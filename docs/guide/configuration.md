@@ -34,6 +34,7 @@ mistake keeps the current settings, and the log names the key.
 | `bots.marker` | `"[bot]"` | Marker before a bot's name in the tab list and chat. Empty: no marker. |
 | `bots.allow_disguise` | `false` | Allow a bot without the marker, or with the name or skin of a player the server knows. The bot keeps its own UUID and gives a name up when that player joins. |
 | `display_name` | `"Almighty"` | The game master's name as players see it: its chat lines ("Almighty: …", "Almighty → you: …" for a private answer), the server's questions and notices, and the source of its commands. 2 to 24 letters, digits, spaces, `_`, `'` or `-`; anything else falls back to "Almighty". Replaces the old `name` setting. |
+| `name` | `""` | The old name (`"Claude"` on installs from before `display_name`): still a word that addresses the game master in chat, shown nowhere. Empty: none. |
 
 ## Files Almighty keeps
 

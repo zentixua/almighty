@@ -35,6 +35,8 @@ public final class GmConfig {
     /** The game master's display name ({@link #name()}): {@code display_name}. Read it through {@link #name()}, which validates it. */
     public static final Setting<String> NAME;
     public static final String DEFAULT_NAME = "Almighty";
+    /** The old {@code name} setting (before {@code display_name}): kept only as a word that still addresses the game master. */
+    public static final Setting<String> LEGACY_NAME;
     public static final Setting<Integer> BOTS_MAX;
     public static final Setting<String> BOTS_MARKER;
     public static final Setting<Boolean> BOTS_ALLOW_DISGUISE;
@@ -92,6 +94,8 @@ public final class GmConfig {
         NAME = b.string("display_name", DEFAULT_NAME, "The game master's name as players see it: its chat lines (\"Almighty: ...\"), the server's questions and",
                         "notices about it, and the source of its commands. 2 to 24 letters, digits, spaces, _ ' or -, starting with a letter",
                         "or digit; anything else falls back to \"" + DEFAULT_NAME + "\". Players can address it by this name in chat.");
+        LEGACY_NAME = b.string("name", "", "The game master's old name (before display_name, \"Claude\" by default then): players who learned it can",
+                        "still address it in chat by it. It is not shown anywhere. Empty: none.");
         ALL = b.all();
     }
 
@@ -110,7 +114,7 @@ public final class GmConfig {
     }
 
     public static boolean validName(String n) {
-        return NAME_SHAPE.matcher(n).matches() && n.codePoints().anyMatch(Character::isLetter);
+        return NAME_SHAPE.matcher(n).matches() && n.codePoints().filter(Character::isLetter).count() >= 2;
     }
 
     /**
@@ -121,6 +125,9 @@ public final class GmConfig {
         java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>();
         for (String n : FEED_NAMES.get()) if (n != null && !n.isBlank()) out.add(n.strip().toLowerCase(java.util.Locale.ROOT));
         out.add(name().toLowerCase(java.util.Locale.ROOT));
+        // An existing install's old name ("Claude") keeps working: players address the game master by what they learned.
+        String old = LEGACY_NAME.get();
+        if (old != null && !old.isBlank()) out.add(old.strip().toLowerCase(java.util.Locale.ROOT));
         return List.copyOf(out);
     }
 

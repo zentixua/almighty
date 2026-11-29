@@ -51,7 +51,7 @@ class GmMessagesTest {
             assertEquals("Merlin → вам: ", GmMessages.get("almighty.say.to_you", "ru_ru").getString());
             assertFalse(GmMessages.raw("almighty.gm.privacy_notice", "en_us").contains(GmMessages.NAME));
             // Not a name players can read, or one that would pose as the server's marker: the default instead.
-            for (String bad : new String[]{"", " ", "[Almighty]", "Merlin: hi", "M", "§cMerlin", "100%", "Mer→lin", "x".repeat(25), "123"}) {
+            for (String bad : new String[]{"", " ", "[Almighty]", "Merlin: hi", "M", "§cMerlin", "100%", "Mer→lin", "x".repeat(25), "123", "A1"}) {
                 name.set(bad);
                 assertEquals(ua.zentix.almighty.GmConfig.DEFAULT_NAME, ua.zentix.almighty.GmConfig.name(), bad);
             }
@@ -63,6 +63,14 @@ class GmMessagesTest {
             name.set(ua.zentix.almighty.GmConfig.DEFAULT_NAME);
         }
         assertEquals(java.util.List.of("almighty", "алмайти"), ua.zentix.almighty.GmConfig.addressNames());
+        // An existing install's old name stays a word that calls it; the name shown stays the display name.
+        try {
+            ua.zentix.almighty.GmConfig.LEGACY_NAME.set("Claude");
+            assertEquals(java.util.List.of("almighty", "алмайти", "claude"), ua.zentix.almighty.GmConfig.addressNames());
+            assertEquals("Almighty", ua.zentix.almighty.GmConfig.name());
+        } finally {
+            ua.zentix.almighty.GmConfig.LEGACY_NAME.set("");
+        }
     }
 
     @Test

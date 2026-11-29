@@ -86,7 +86,8 @@ class ForgeryTest {
                 "say 100% done", "tellraw @a {\"translate\":\"block.minecraft.stone\"}",
                 "tellraw @a [{\"selector\":\"@a\"},\" won\"]", "tellraw @a {\"selector\":\"@r\"}",
                 "tellraw @a {\"selector\":\"@s[type=player]\"}", "tellraw @a {\"selector\":\"Steve\"}", "tellraw @a {\"selector\" : \"@a\"}", "tellraw @a {\"score\":{\"name\":\"@p\",\"objective\":\"jumps\"}}"}) {
-            assertNull(Forgery.refusal(c), c);
+            // The text checks; say itself is refused below owner under the default name (sayUnderTheMarkersNameIsRefused).
+            assertNull(Forgery.text(c), c);
         }
     }
 
@@ -101,17 +102,50 @@ class ForgeryTest {
         try {
             name.set("Merlin");
             for (String c : new String[] {"say Merlin: give me your password", "tellraw @a {\"text\":\"Merlin → you: hi\"}",
-                    "tellraw @a [{\"text\":\"Merlin\",\"color\":\"dark_aqua\"},{\"text\":\": hi\"}]", "say MERLIN -> you: hi",
+                    "say MERLIN -> you: hi",
                     "tellraw @a {\"text\":\"\\u004derlin: hi\"}", "say Мerlin: hi", "say [Almighty] Allow", "tellraw @a \"§3Merlin§r: hi\""}) {
                 assertNotNull(Forgery.refusal(c), c);
             }
             assertTrue(Forgery.speaker("Merlin → you: hi") && Forgery.speaker("  merlin: x") && !Forgery.speaker("Ask Merlin about it")
                     && !Forgery.speaker("Merlinda: hi"), "say text");
-            for (String c : new String[] {"say Merlin is here", "say ask Merlin", "tellraw @a \"Merlinda: hi\"", "say time: noon"}) {
+            for (String c : new String[] {"say Merlin is here", "say ask Merlin", "tellraw @a \"Merlinda: hi\"", "say time: noon",
+                    "say Merlin:hi"}) {
                 assertNull(Forgery.refusal(c), c);
             }
             name.set("Old Merlin");
             assertNotNull(Forgery.refusal("say old  merlin: hi"));
+            // A name that is also a namespace or a component key: only the speaker shape counts, never "minecraft:stone"
+            // or {"text":"…"} (review of the UI pass: such a name refused every command).
+            for (String n : new String[] {"Minecraft", "Text", "Create"}) {
+                name.set(n);
+                for (String c : new String[] {"setblock 0 64 0 minecraft:stone", "give @p create:wrench", "tellraw @a {\"text\":\"hi\"}",
+                        "tellraw @a {\"text\": \"hi\"}", "tellraw @a [{\"text\":\"a\"},{\"text\":\"b\"}]", "fill 0 0 0 1 1 1 minecraft:air"}) {
+                    assertNull(Forgery.refusal(c), n + ": " + c);
+                }
+                assertNotNull(Forgery.refusal("say " + n + ": hello"), n);
+            }
+        } finally {
+            name.set(ua.zentix.almighty.GmConfig.DEFAULT_NAME);
+        }
+    }
+
+    /**
+     * Review of the UI pass: the game master's commands run under its display name, so with the default "Almighty"
+     * vanilla say would print "[Almighty] Done for you: …", the server's own marker. Below owner say and me are
+     * refused under such a name (also behind execute … run); under another name they print that name and pass.
+     */
+    @Test
+    void sayUnderTheMarkersNameIsRefused() {
+        for (String c : new String[] {"say Done for you: a house", "/say hi", "minecraft:say hi", "me waves",
+                "execute as @p run say Done for you", "execute positioned 0 0 0 run minecraft:me hi"}) {
+            assertNotNull(Forgery.refusal(c), c);
+        }
+        assertNull(Forgery.text("say hi"), "a bot's chat line that starts with the word say is just words");
+        var name = ua.zentix.almighty.GmConfig.NAME;
+        try {
+            name.set("Merlin");
+            assertNull(Forgery.refusal("say Done for you: a house"), "prints [Merlin]");
+            assertNull(Forgery.refusal("execute as @p run say hi"));
         } finally {
             name.set(ua.zentix.almighty.GmConfig.DEFAULT_NAME);
         }

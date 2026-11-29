@@ -41,9 +41,28 @@ public final class FeedListeners {
         add(p, "join", where(p));
         GmServer gm = GmServer.of(Mc.server(p));
         // Plan 4.5: joining players are told an AI reads messages addressed to it (safety.privacy_notice); not bots.
-        if (gm != null && gm.bots().of(p) == null && gm.policies().current().safety().privacyNotice()) {
-            p.sendSystemMessage(GmMessages.get("almighty.gm.privacy_notice", p.clientInformation().language(), ua.zentix.almighty.GmConfig.NAME.get()));
-        }
+        if (gm != null && gm.bots().of(p) == null && gm.policies().current().safety().privacyNotice()) privacyNotice(p);
+    }
+
+    /**
+     * The scoreboard tag a player gets once told of the AI (kept with their player data, on every version and loader):
+     * the notice comes on a player's first join, not every join (lead's P16). A new tag name would tell everyone
+     * again, for a notice that changes what it says.
+     */
+    public static final String NOTICE_TAG = "almighty.privacy_notice.1";
+
+    /**
+     * The privacy notice, once per player: a server line (the marker, gray) that says what the AI reads and acts on,
+     * as {@code Addressing} decides it (/gm, its name, a conversation after it answers, all chat of a player alone);
+     * a click puts "/gm " in the chat box. True if it was sent now.
+     */
+    public static boolean privacyNotice(ServerPlayer p) {
+        if (Mc.tags(p).contains(NOTICE_TAG) || !p.addTag(NOTICE_TAG)) return false;
+        String lang = GmMessages.language(p);
+        net.minecraft.network.chat.Component hover = GmMessages.get("almighty.gm.privacy_hover", lang);
+        p.sendSystemMessage(ua.zentix.almighty.policy.Prompts.line(GmMessages.get("almighty.gm.privacy_notice", lang).copy()
+                .withStyle(s -> s.withClickEvent(Mc.suggestCommand("/gm ")).withHoverEvent(Mc.showText(hover)))));
+        return true;
     }
 
     public static void onLogout(ServerPlayer p) {

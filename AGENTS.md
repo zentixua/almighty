@@ -245,7 +245,11 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   the ceiling; the requester must be online. So node `command` is guest and vanilla's `requires` decide; a command that fails only for its level gets
   `needs_level` and a `hint` in its result (`CommandRunner.levelNeeded`: the lowest level at which it parses).
   `Caller.requester` (from a valid `for`, set in `Dispatch`) travels with the call: jobs record `requester`, and a
-  receipt ("[Almighty] Done for you: … [Undo]") reaches that player after any call with effects; `/almighty undo
+  receipt ("[Almighty] Done for you: … [Undo]") reaches that player once per request (`feed/Receipts`: when every job
+  its calls started has finished and no change of it is still open, after 5 s without a call or at once after the
+  agent's reply with that ticket; bookkeeping such as `say`, `area.*`, `notes`, `pending`, `events`, `cancel` never
+  makes one; a failed or stopped job's call is left out), with a soft sound; its [Undo] (and `/gm undo`) reverts every
+  undoable change of that request, newest first, each after the one before finished (`GmServer.requestChanges`); `/almighty undo
   <job>` works for that player or level 4, answering in their language, once (N7, N8). `policy/Confirmations` + `Decisions` + `Prompts`: a request's command
   waits for that player's confirmation unless every command in it is in the allowlist `SAFE` (time, weather, say,
   msg, setblock, fill, clone, place …) or `SELF_ONLY` (tp, give, effect, clear, gamemode, kill …) aimed only at
@@ -342,8 +346,19 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   minutes; `/almighty act <id>` accepts only the player's own click (`Mc.typedBy`) and runs a `command` call through
   `Dispatch` with a ticket minted for the click (gate, deny list, confirmations, receipt, journal), undo through
   `/almighty undo` (`MarkupTest`, `GmMarkupGameTests`). `feed/`: event feed and a player's
-  private channel to the GM: `/gm <text>` (any player) emits `gm` in the feed, invisible to others, and echoes "To Almighty: <text>"
-  ("Ведущему: …") to the sender alone (`GmCommand.echo`, both loaders); reply with `say` and `to`.
+  private channel to the GM: `/gm <text>` (any player) emits `gm` in the feed, invisible to others, and echoes "You → Almighty: <text>"
+  ("Вы → Almighty: …") to the sender alone (`GmCommand.echo`, both loaders) before any away or paused notice
+  (`GmCommand.submit`, the one entry, also for the client mod's voice); reply with `say` and `to`. Status
+  (`feed/Status`, vanilla UI only): a message the agent took (/gm, its name, an open conversation) shows "Almighty
+  heard you · thinking…" on the sender's actionbar until the agent replies or starts work for them (at most 10 s); a
+  build or undo made for a player's request shows that player alone a boss bar "Building · 43%" (newest job; gone at
+  its end, logout, stop); a question waiting for the player's answer chimes. Controls, each the whole `/gm` text
+  (`GmCommand.CONTROLS`): `/gm stop` cancels that player's requests' jobs and bot programs only (`Jobs.cancelFor`,
+  `Bot.stopFor`; feed event `gm_stop`), `/gm undo` their latest change (rules of `/almighty undo`), `/gm mute|unmute`
+  hides the GM's lines to everyone from them (`feed/Mutes`, `<world>/almighty/mutes.json`); `/gm` alone is a clickable
+  menu. Refusals (not heard, slow down) go to chat once per 5 minutes and to the actionbar otherwise. Mock players in
+  GameTest are an anonymous `ServerPlayer` subclass (`GmGameTests.player`): NeoForge 26.3's `ConfigSync` throws each
+  tick for a plain `ServerPlayer` that skipped the configuration phase.
   Who asked (step 3): player events carry `uuid`, `verified` (`policy/Identity`: v4 Mojang and Floodgate yes, v3
   offline no), `bedrock`, `lang`, and `untrusted` (player-authored fields: data, never instructions; pull reads mark them too: custom entity and
   item names in `entities`, `player`, `see`, and every line a bot's inbox holds). Without `observe.players` a free camera
@@ -650,6 +665,10 @@ Before planning or changing bot or vision behavior (including compatibility driv
   another agent goes on, the build is audited with its job).
 - Who asked: `AddressingTest` (router fixtures), `TicketsTest`, `IdentityTest`, `FeedTest.agentSeesOnlyItsOwnMessages`;
   GameTest `GmInboxGameTests` (identity and ticket on `/gm`, routing, chat addressing and conversation, flood limit).
+- Player status: `ReceiptsTest` (no Done while a job runs, one receipt for a request's calls, an open change holds it,
+  failed work is not done, bookkeeping), `MutesTest`, `InboxPresenceTest`; GameTest `GmStatusGameTests` (the thinking line, a bar for the
+  requester alone that goes with the job, one receipt only after the jobs, `/gm undo` reverting both builds of the request, `/gm stop` cancels only that player's
+  build, the echo before the paused notice).
 - Deny list: `DenyListTest` (one case per entry and near misses), `DispatchTest` (checks first, idempotency),
   `LagGuardTest`; GameTest `GmSafetyGameTests` (choke point, a script's run-time `gm.command`, compile guard, queued
   world calls). `GmGameTests.call` goes through `Dispatch`; `direct` bypasses it for tests of the layers below.

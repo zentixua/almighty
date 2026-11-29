@@ -408,6 +408,11 @@ public final class BuildJob extends Job {
     }
 
     @Override
+    public double progress() {
+        return total <= 0 ? (state().finished() ? 1 : 0) : Math.min(1, (double) done / total);
+    }
+
+    @Override
     protected void details(JsonObject out) {
         out.addProperty("dimension", Dims.id(level));
         JsonArray from = new JsonArray(), to = new JsonArray();

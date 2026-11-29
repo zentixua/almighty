@@ -2,6 +2,8 @@ package ua.zentix.almighty;
 
 import ua.zentix.almighty.platform.Setting;
 
+import java.util.List;
+
 /**
  * Game master bridge settings: {@code config/almighty-common.toml} in the server directory (each Crafty server has its own).
  * The bridge token is a separate file alongside it ({@link ua.zentix.almighty.bridge.Token}).
@@ -30,7 +32,11 @@ public final class GmConfig {
     public static final Setting<String> FEED_DEFAULT_AGENT;
     public static final Setting<Integer> FEED_AWAY_SECONDS;
     public static final Setting<Boolean> SCRIPTS_ENABLED;
+    /** The game master's display name ({@link #name()}): {@code display_name}. Read it through {@link #name()}, which validates it. */
     public static final Setting<String> NAME;
+    public static final String DEFAULT_NAME = "Almighty";
+    /** The old {@code name} setting (before {@code display_name}): kept only as a word that still addresses the game master. */
+    public static final Setting<String> LEGACY_NAME;
     public static final Setting<Integer> BOTS_MAX;
     public static final Setting<String> BOTS_MARKER;
     public static final Setting<Boolean> BOTS_ALLOW_DISGUISE;
@@ -62,10 +68,11 @@ public final class GmConfig {
                         "the ring of neighbouring chunks).");
         b.section("feed");
         LAG_MS = b.integer("lag_ms", 1000, 100, 60_000, "Emit a lag event when more than this many ms pass between two server ticks.");
-        FEED_NAMES = b.strings("names", "claude", o -> o instanceof String t && !t.isBlank(), "Words that address the game master in public chat (any case; repeated letters are ignored). Empty: the",
-                        "game master's name (name below).");
-        FEED_TYPO_NAMES = b.strings("typo_names", "claude", o -> o instanceof String t && !t.isBlank(), "Longer names also recognized with one typo (first letter exact). Use only names with no real word one",
-                        "letter away.");
+        FEED_NAMES = b.strings("names", List.of("almighty", "алмайти"), "almighty", o -> o instanceof String t && !t.isBlank(),
+                        "Words that address the game master in public chat (any case; repeated letters are ignored). The game master's",
+                        "display name (display_name below) always addresses it too.");
+        FEED_TYPO_NAMES = b.strings("typo_names", List.of("almighty"), "almighty", o -> o instanceof String t && !t.isBlank(),
+                        "Longer names also recognized with one typo (first letter exact). Use only names with no real word one letter away.");
         FEED_GM_MESSAGES = b.integer("gm_messages", 20, 1, 10_000, "How many messages one player may address to the game master per hour; more are answered by the server",
                         "(\"slow down\") and never reach the agent.");
         FEED_DEFAULT_AGENT = b.string("default_agent", "gm", "Agent that receives messages addressed to the game master while it has made a call in the last minute. Otherwise they go to the most recently active agent with an owner ceiling, if it called within the last minute; if none is, they wait for this agent. /gm @<agent> <text> picks another.");
@@ -84,11 +91,45 @@ public final class GmConfig {
                         "knows (online, whitelisted, operator, or joined before). The bot still has its own UUID: when the real player joins,",
                         "the bot gives the name up.");
         b.section("");
-        NAME = b.string("name", "Claude", "Name the game master uses in chat and as the source of its commands.");
+        NAME = b.string("display_name", DEFAULT_NAME, "The game master's name as players see it: its chat lines (\"Almighty: ...\"), the server's questions and",
+                        "notices about it, and the source of its commands. 2 to 24 letters, digits, spaces, _ ' or -, starting with a letter",
+                        "or digit; anything else falls back to \"" + DEFAULT_NAME + "\". Players can address it by this name in chat.");
+        LEGACY_NAME = b.string("name", "", "The game master's old name (before display_name, \"Claude\" by default then): players who learned it can",
+                        "still address it in chat by it. It is not shown anywhere. Empty: none.");
         ALL = b.all();
     }
 
     private GmConfig() {}
+
+    private static final java.util.regex.Pattern NAME_SHAPE = java.util.regex.Pattern.compile("[\\p{L}\\p{N}][\\p{L}\\p{N} _'-]{1,23}");
+
+    /**
+     * The game master's display name, validated: a name players can read and the server's own lines can quote
+     * ({@link #validName}); otherwise {@value #DEFAULT_NAME}. Never carries a format sign ({@code %}, {@code §}),
+     * brackets, a colon or an arrow, so it cannot pose as the server's marker or break a translated line.
+     */
+    public static String name() {
+        String n = NAME.get();
+        return n != null && validName(n.strip()) ? n.strip() : DEFAULT_NAME;
+    }
+
+    public static boolean validName(String n) {
+        return NAME_SHAPE.matcher(n).matches() && n.codePoints().filter(Character::isLetter).count() >= 2;
+    }
+
+    /**
+     * The words that address the game master in chat: {@code feed.names} and the display name (lead's decision of
+     * 29.11: the name players see is a name they can call; an existing config's own words, such as "claude", stay).
+     */
+    public static List<String> addressNames() {
+        java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>();
+        for (String n : FEED_NAMES.get()) if (n != null && !n.isBlank()) out.add(n.strip().toLowerCase(java.util.Locale.ROOT));
+        out.add(name().toLowerCase(java.util.Locale.ROOT));
+        // An existing install's old name ("Claude") keeps working: players address the game master by what they learned.
+        String old = LEGACY_NAME.get();
+        if (old != null && !old.isBlank()) out.add(old.strip().toLowerCase(java.util.Locale.ROOT));
+        return List.copyOf(out);
+    }
 
     public static long workNanosPerTick() {
         return (long) (WORK_MS_PER_TICK.get() * 1_000_000L);

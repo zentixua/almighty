@@ -109,6 +109,14 @@ public abstract class Job {
         return 0;
     }
 
+    /**
+     * How far the job is, from 0 to 1 (positions done of its total, for a player's progress bar); negative when the
+     * job does not count its progress. Server thread.
+     */
+    public double progress() {
+        return -1;
+    }
+
     /** Whether to announce job completion in the feed (a {@code job} event). */
     public boolean announce() {
         return true;

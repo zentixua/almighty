@@ -269,14 +269,12 @@ public final class AlmightyCommand {
         }
         // One deny node for both: a sign-in code is 4 digits, a confirmation nonce 8 hex characters.
         if (!allow && SignInCommand.isCode(nonce) && Mc.has(source, 4)) return SignInCommand.deny(source, nonce);
-        String answer = gm.decisions().decide(nonce, by, allow);
-        gm.audit().owner(source.getTextName(), allow ? "confirm" : "deny", answer);
-        // Empty: decided by the requester, who hears the translated outcome; else the decider's own line.
-        if (answer.isEmpty()) return 1;
-        boolean decided = !answer.startsWith("Not decided") && !answer.startsWith("No such request");
-        if (decided) source.sendSuccess(() -> ua.zentix.almighty.policy.Prompts.line(answer), false);
-        else source.sendFailure(ua.zentix.almighty.policy.Prompts.line(answer));
-        return decided ? 1 : 0;
+        var answer = gm.decisions().decide(nonce, by, allow);
+        gm.audit().owner(source.getTextName(), allow ? "confirm" : "deny", answer.log());
+        // One line for whoever answered, in their language: what was allowed or cancelled, or why nothing happened.
+        if (answer.decided()) source.sendSuccess(answer::line, false);
+        else source.sendFailure(answer.line());
+        return answer.decided() ? 1 : 0;
     }
 
     /**
@@ -294,7 +292,7 @@ public final class AlmightyCommand {
                 : ua.zentix.almighty.policy.Identity.verified(id) && ua.zentix.almighty.policy.Nodes.holds(id, p.node)
                 && (p.node == ua.zentix.almighty.policy.Node.ENGINE || ua.zentix.almighty.policy.Nodes.holds(id, ua.zentix.almighty.policy.Node.APPROVE)));
         if (!may) {
-            source.sendFailure(ua.zentix.almighty.policy.Prompts.line("No such request (it may have expired)"));
+            source.sendFailure(ua.zentix.almighty.policy.Prompts.line("almighty.decide.gone", ua.zentix.almighty.feed.GmMessages.language(by)));
             return 0;
         }
         Component line = ua.zentix.almighty.policy.Prompts.show(p, ua.zentix.almighty.feed.GmMessages.language(by));
@@ -317,11 +315,92 @@ public final class AlmightyCommand {
             source.sendSuccess(() -> line, false);
             n++;
         }
-        if (n == 0) source.sendSuccess(() -> ua.zentix.almighty.policy.Prompts.line("No requests wait for you"), false);
+        if (n == 0) source.sendSuccess(() -> ua.zentix.almighty.policy.Prompts.line("almighty.inbox.none", lang), false);
         return n;
     }
 
     /** Undo a journal change: the player it was made for (typed by them), or the console / a level-4 operator. */
+    /**
+     * Undo every change of one request ({@code group}, newest first), one after another: each revert starts once the
+     * one before has finished, so a later build over an earlier one is reverted before the earlier one (no false
+     * conflicts). The same rules per change as a single undo; changes already undone are skipped. One "Undoing" line,
+     * a line for a piece that did not finish, and the rest stops there.
+     */
+    private static int undoAll(CommandSourceStack source, GmServer gm, int shown, List<Long> group, String lang) {
+        List<Long> todo = new java.util.ArrayList<>();
+        boolean level4 = Mc.has(source, 4);
+        net.minecraft.server.level.ServerPlayer typed = Mc.typedBy(source);
+        for (long id : group) {
+            var meta = gm.journal().describe(id);
+            if (meta == null || meta.has("undone_by")) continue;
+            boolean mine = typed != null && meta.has("requester") && typed.getUUID().toString().equals(meta.get("requester").getAsString())
+                    && !meta.get("method").getAsString().equals("undo");
+            if (!mine && !level4) {
+                source.sendFailure(ua.zentix.almighty.policy.Prompts.line("almighty.undo.not_yours", lang, String.valueOf(shown)));
+                return 0;
+            }
+            if (gm.reverting(id)) {
+                source.sendSuccess(() -> ua.zentix.almighty.policy.Prompts.line("almighty.undo.running", lang, String.valueOf(shown)), false);
+                return 0;
+            }
+            todo.add(id);
+        }
+        if (todo.isEmpty()) {
+            source.sendSuccess(() -> ua.zentix.almighty.policy.Prompts.line("almighty.undo.already", lang, String.valueOf(shown)), false);
+            return 0;
+        }
+        var server = source.getServer();
+        java.util.concurrent.CompletableFuture<Boolean> chain = java.util.concurrent.CompletableFuture.completedFuture(true);
+        boolean[] first = {true};
+        for (long id : todo) {
+            chain = chain.thenCompose(ok -> {
+                if (!ok) return java.util.concurrent.CompletableFuture.completedFuture(false);
+                return java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+                    try {
+                        return gm.revert(id, null, new com.google.gson.JsonObject(), 0);
+                    } catch (ua.zentix.almighty.bridge.RpcException e) {
+                        throw new java.util.concurrent.CompletionException(e);
+                    }
+                }).thenCompose(f -> f).handle((started, e) -> {
+                    java.util.concurrent.CompletableFuture<Boolean> ended = new java.util.concurrent.CompletableFuture<>();
+                    server.execute(() -> {
+                        Throwable cause = e instanceof java.util.concurrent.CompletionException c && c.getCause() != null ? c.getCause() : e;
+                        if (cause != null) {
+                            source.sendFailure(ua.zentix.almighty.policy.Prompts.line("almighty.undo.failed", lang, String.valueOf(shown),
+                                    String.valueOf(cause.getMessage())));
+                            ended.complete(false);
+                            return;
+                        }
+                        if (first[0]) {
+                            first[0] = false;
+                            source.sendSuccess(() -> ua.zentix.almighty.policy.Prompts.line("almighty.undo.started", lang, String.valueOf(shown)), false);
+                        }
+                        List<ua.zentix.almighty.work.Job> jobs = new java.util.ArrayList<>();
+                        for (com.google.gson.JsonElement j : started.getAsJsonObject().getAsJsonArray("jobs")) {
+                            ua.zentix.almighty.work.Job job = gm.jobs().get(j.getAsLong());
+                            if (job != null) jobs.add(job);
+                        }
+                        java.util.concurrent.CompletableFuture.allOf(jobs.stream().map(ua.zentix.almighty.work.Job::done)
+                                .toArray(java.util.concurrent.CompletableFuture[]::new)).thenRun(() -> server.execute(() -> {
+                            for (ua.zentix.almighty.work.Job job : jobs) {
+                                if (job.state() != ua.zentix.almighty.work.Job.State.DONE) {
+                                    source.sendFailure(ua.zentix.almighty.policy.Prompts.line("almighty.undo.partial", lang, String.valueOf(shown),
+                                            "#" + job.id() + ", " + job.state().id()));
+                                    ended.complete(false);
+                                    return;
+                                }
+                            }
+                            ended.complete(true);
+                        }));
+                    });
+                    return ended;
+                }).thenCompose(f -> f);
+            });
+        }
+        gm.audit().owner(source.getTextName(), "undo", "changes " + todo);
+        return 1;
+    }
+
     private static int undo(CommandSourceStack source, int id) {
         net.minecraft.server.level.ServerPlayer typed = Mc.typedBy(source);
         return undo(source, id, ua.zentix.almighty.feed.GmMessages.language(typed));
@@ -334,24 +413,32 @@ public final class AlmightyCommand {
     public static int undo(CommandSourceStack source, int id, String lang) {
         GmServer gm = GmServer.of(source.getServer());
         if (gm == null) return 0;
+        // A receipt's request made several changes (a house in three builds): its [Undo] reverts them all.
+        List<Long> group = gm.requestChanges(id);
+        if (group.size() > 1) return undoAll(source, gm, id, group, lang);
         var meta = gm.journal().describe(id);
         if (meta == null) {
-            source.sendFailure(ua.zentix.almighty.policy.Prompts.line("almighty.undo.none", lang, String.valueOf(id)));
+            source.sendFailure(ua.zentix.almighty.policy.Prompts.line("almighty.undo.none", lang));
             return 0;
         }
         boolean mine = Mc.typedBy(source) instanceof net.minecraft.server.level.ServerPlayer p && meta.has("requester")
                 && p.getUUID().toString().equals(meta.get("requester").getAsString()) && !meta.get("method").getAsString().equals("undo");
         if (!mine && !Mc.has(source, 4)) {
-            source.sendFailure(ua.zentix.almighty.policy.Prompts.line("almighty.undo.not_yours", lang, String.valueOf(id)));
+            source.sendFailure(ua.zentix.almighty.policy.Prompts.line("almighty.undo.not_yours", lang));
             return 0;
         }
         if (meta.has("undone_by")) {
-            source.sendSuccess(() -> ua.zentix.almighty.policy.Prompts.line("almighty.undo.already", lang, String.valueOf(id)), false);
+            source.sendSuccess(() -> ua.zentix.almighty.policy.Prompts.line("almighty.undo.already", lang), false);
+            return 0;
+        }
+        // Still being made (a build that outlasted its call): it can be undone once it is done, said plainly.
+        if (meta.has("open")) {
+            source.sendFailure(ua.zentix.almighty.policy.Prompts.line("almighty.undo.still_building", lang));
             return 0;
         }
         // Still running (it may yet fail): said as such, not as done.
         if (gm.reverting(id)) {
-            source.sendSuccess(() -> ua.zentix.almighty.policy.Prompts.line("almighty.undo.running", lang, String.valueOf(id)), false);
+            source.sendSuccess(() -> ua.zentix.almighty.policy.Prompts.line("almighty.undo.running", lang), false);
             return 0;
         }
         // Told when the revert ends (stability audit M3): it can fail after it started (chunk budget, a missing
@@ -370,19 +457,19 @@ public final class AlmightyCommand {
                 String m = cause.getMessage() == null ? "" : cause.getMessage();
                 if (cause instanceof ua.zentix.almighty.bridge.RpcException r && r.status() == 409 && (m.contains("already undone") || m.contains("being undone already"))) {
                     String key = m.contains("already undone") ? "almighty.undo.already" : "almighty.undo.running";
-                    source.sendSuccess(() -> ua.zentix.almighty.policy.Prompts.line(key, lang, String.valueOf(id)), false);
+                    source.sendSuccess(() -> ua.zentix.almighty.policy.Prompts.line(key, lang), false);
                     return;
                 }
-                source.sendFailure(ua.zentix.almighty.policy.Prompts.line("almighty.undo.failed", lang, String.valueOf(id), String.valueOf(cause.getMessage())));
+                source.sendFailure(undoFailure("almighty.undo.failed", lang, source, String.valueOf(cause.getMessage())));
                 return;
             }
-            source.sendSuccess(() -> ua.zentix.almighty.policy.Prompts.line("almighty.undo.started", lang, String.valueOf(id)), false);
+            source.sendSuccess(() -> ua.zentix.almighty.policy.Prompts.line("almighty.undo.started", lang), false);
             // Its pieces run over later ticks: a piece that fails (a timeout) is told when it ends.
             for (com.google.gson.JsonElement j : started.getAsJsonObject().getAsJsonArray("jobs")) {
                 ua.zentix.almighty.work.Job job = gm.jobs().get(j.getAsLong());
                 if (job != null) job.done().thenAccept(d -> source.getServer().execute(() -> {
                     if (job.state() != ua.zentix.almighty.work.Job.State.DONE) {
-                        source.sendFailure(ua.zentix.almighty.policy.Prompts.line("almighty.undo.partial", lang, String.valueOf(id),
+                        source.sendFailure(undoFailure("almighty.undo.partial", lang, source,
                                 "#" + job.id() + ", " + job.state().id() + (d.has("error") ? ": " + d.get("error").getAsString() : "")));
                     }
                 }));
@@ -392,6 +479,16 @@ public final class AlmightyCommand {
         return 1;
     }
 
+    /**
+     * A failed undo in plain words (lead's P7: never a raw exception in the line); operators (level 4) find the
+     * server's reason on hover, in English, for the log they may read next.
+     */
+    private static Component undoFailure(String key, String lang, CommandSourceStack source, String reason) {
+        Component line = ua.zentix.almighty.policy.Prompts.line(key, lang);
+        if (!Mc.has(source, 4)) return line;
+        Component hover = ua.zentix.almighty.feed.GmMessages.get("almighty.undo.reason", lang, reason);
+        return line.copy().withStyle(s -> s.withHoverEvent(Mc.showText(hover)));
+    }
 
     /** A player by name: online, else the server's profile cache (players who joined before). */
     private static com.mojang.authlib.GameProfile profile(CommandSourceStack source, String name) {

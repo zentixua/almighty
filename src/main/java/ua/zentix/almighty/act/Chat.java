@@ -23,8 +23,13 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * The game master's words to players: chat with a name ({@code [Claude] ...}), a title in the middle of the screen,
- * or a line above the hotbar. Text is a string ({@code text}) or a JSON text component ({@code component}, as in {@code /tellraw}).
+ * The game master's words to players: chat with its display name, a title in the middle of the screen, or a line
+ * above the hotbar. Text is a string ({@code text}) or a JSON text component ({@code component}, as in {@code /tellraw}).
+ *
+ * <p>Chat has two shapes (Artem, 29.11), the agent's own speech, apart from the server's marked lines
+ * ({@link ua.zentix.almighty.policy.Prompts}): to everyone "Almighty: text" (the name in a calm accent colour, not
+ * bold, the text plain white), and to listed players "Almighty → you: text" in gray italic, as a vanilla whisper
+ * reads, so a private answer never looks public. Neither shape is one a player's chat or {@code /msg} produces.
  */
 public final class Chat {
     private static final Logger LOG = LogUtils.getLogger();
@@ -48,9 +53,11 @@ public final class Chat {
         }
         switch (style) {
             case "chat" -> {
-                Component line = Component.literal("[" + GmConfig.NAME.get() + "] ").withStyle(ChatFormatting.GOLD).append(text);
-                if (args.has("to")) to.forEach(p -> p.sendSystemMessage(Markup.forPlayer(line, p)));
-                else server.getPlayerList().broadcastSystemMessage(line, p -> Markup.forPlayer(line, p), false);
+                if (args.has("to")) to.forEach(p -> p.sendSystemMessage(Markup.forPlayer(whisper(text, ua.zentix.almighty.feed.GmMessages.language(p)), p)));
+                else {
+                    Component line = speech(text);
+                    ua.zentix.almighty.feed.Mutes.broadcast(server, line, p -> Markup.forPlayer(line, p));
+                }
             }
             case "title", "subtitle" -> {
                 int fadeIn = args.integer("fade_in", 10, 0, 200), stay = args.integer("stay", 70, 0, 1200), fadeOut = args.integer("fade_out", 20, 0, 200);
@@ -76,6 +83,20 @@ public final class Chat {
         return out;
     }
 
+    /** The colour of the game master's name in its public lines. */
+    public static final ChatFormatting NAME_COLOR = ChatFormatting.DARK_AQUA;
+
+    /** A public line: "Almighty: text", the name coloured, the text as the agent styled it (white by default). */
+    public static Component speech(Component text) {
+        return Component.empty().append(Component.literal(GmConfig.name()).withStyle(NAME_COLOR)).append(": ").append(text);
+    }
+
+    /** A private line: "Almighty → you: text" in gray italic (the agent's own colours inside stay), in the reader's language. */
+    public static Component whisper(Component text, String lang) {
+        return Component.empty().withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC)
+                .append(ua.zentix.almighty.feed.GmMessages.get("almighty.say.to_you", lang)).append(text);
+    }
+
     /** The prefix of the server's own confirmations and receipts; agent text below owner may not carry it. */
     public static final String RESERVED = "[Almighty]";
 
@@ -94,6 +115,12 @@ public final class Chat {
         }
         if (!owner && ua.zentix.almighty.policy.Forgery.prefix(c.getString())) {
             throw new RpcException(403, "policy", "Text may not contain " + RESERVED + " (reserved for the server's own messages)");
+        }
+        // The server writes the name before the agent's text; text that writes it again ("Almighty: …", "Almighty →
+        // you: …") would read as a second, separate line of the game master's (a forged private answer).
+        if (!owner && ua.zentix.almighty.policy.Forgery.speaker(c.getString())) {
+            throw new RpcException(403, "policy", "Text may not write the game master's name as a speaker (" + GmConfig.name()
+                    + ": or " + GmConfig.name() + " →): the server adds it");
         }
         return c;
     }

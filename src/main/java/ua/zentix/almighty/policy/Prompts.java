@@ -13,65 +13,90 @@ import ua.zentix.almighty.platform.Mc;
 import java.util.List;
 
 /**
- * What players see of confirmations (plan 4.8): rendered by the server from the parsed call ({@link Facts}, beside the
- * agent's optional, cleaned {@link Summary}; the exact call on hover, in the dialog and behind {@code /almighty show}), prefixed with the
- * reserved {@value #PREFIX} (agent text can never carry it, {@code ua.zentix.almighty.act.Chat}), with clickable
- * buttons that type {@code /almighty confirm <nonce>}. Typing the command works too (Bedrock players, the console).
- * Server thread.
+ * What players see of confirmations (plan 4.8) and every other line the server itself sends about the game master:
+ * rendered by the server from the parsed call ({@link Facts}, beside the agent's optional, cleaned {@link Summary};
+ * the exact call on hover, in the dialog and behind {@code /almighty show}), marked with the reserved {@value #PREFIX}
+ * (agent text can never carry it, {@code ua.zentix.almighty.act.Chat}), with clickable buttons that type
+ * {@code /almighty confirm <nonce>}. Typing the command works too (Bedrock players, the console).
+ *
+ * <p>One shape for all of them (Artem, 29.11): the marker in light purple, then plain text in normal weight, white for
+ * a question and gray for a notice, outcome or receipt. Nothing is bold, and the marker's style never reaches the
+ * text after it (each part is a sibling of an empty root). Meaning is in words, never in colour alone: the agent's
+ * words are in quotes after "asks to", the server's facts after "Will run", the buttons say what they do. Server thread.
  */
 public final class Prompts {
     public static final String PREFIX = ua.zentix.almighty.act.Chat.RESERVED;
 
     private Prompts() {}
 
-    static MutableComponent prefix() {
-        return Component.literal(PREFIX + " ").withStyle(ChatFormatting.LIGHT_PURPLE, ChatFormatting.BOLD);
+    /** The reserved marker alone: light purple, normal weight. */
+    static MutableComponent marker() {
+        return Component.literal(PREFIX).withStyle(ChatFormatting.LIGHT_PURPLE);
     }
 
-    private static Component button(Component label, String command, ChatFormatting color) {
-        return Component.literal("[").append(label).append("]").withStyle(s -> s.withColor(color).withBold(true)
+    /** The start of a server line: an empty root (so no style is inherited), the marker and a space. */
+    static MutableComponent start() {
+        return Component.empty().append(marker()).append(" ");
+    }
+
+    private static Component button(Component label, String command, ChatFormatting color, Component hover) {
+        return Component.literal("[").append(label).append("]").withStyle(s -> s.withColor(color)
                 .withClickEvent(Mc.runCommand(command))
-                .withHoverEvent(Mc.showText(Component.literal(command))));
+                .withHoverEvent(Mc.showText(hover)));
     }
 
-    private static Component t(String key, String lang, Object... args) {
-        return ua.zentix.almighty.feed.GmMessages.get(key, lang, args);
+    private static MutableComponent t(String key, String lang, Object... args) {
+        return ua.zentix.almighty.feed.GmMessages.get(key, lang, args).copy();
     }
 
-    /** The question to the player who must decide a requester confirmation, in their language (English or Russian). */
+    /** Whether the question goes to someone other than the requester (a teleport partner). */
+    static boolean partner(Confirmations.Pending p) {
+        return p.confirmer != null && !p.confirmer.equals(p.requester);
+    }
+
+    /** Minutes a question waits ({@link Confirmations#REQUESTER_TTL_MS}, {@link Confirmations#ADMIN_TTL_MS}). */
+    static String minutes(Confirmations.Pending p) {
+        long ms = p.kind == Confirmations.Kind.ADMIN ? Confirmations.ADMIN_TTL_MS : Confirmations.REQUESTER_TTL_MS;
+        return String.valueOf(Math.max(1, ms / 60_000));
+    }
+
+    /**
+     * The question to the player who must decide a requester confirmation, in their language (English or Russian).
+     * On 26.x a request the player made themself also opens a dialog (lead's P14); a teleport partner, whom someone
+     * else's request concerns, is asked in chat only, never interrupted by a window.
+     */
     public static void ask(MinecraftServer server, Confirmations.Pending p) {
         ServerPlayer player = server.getPlayerList().getPlayer(p.confirmer);
         if (player == null) return;
         String lang = ua.zentix.almighty.feed.GmMessages.language(player);
         boolean bedrock = Identity.bedrock(player.getUUID());
         player.sendSystemMessage(question(p, lang, bedrock));
-        // 26.x: the same question as a dialog in front of the player (the chat line stays: Bedrock, a dialog closed with
-        // Later or Escape leaves the request waiting). Not asserted in GameTest: a mock connection keeps no packets.
-        if (!bedrock) {
-            Mc.confirmDialog(player, prefix().append(t("almighty.prompt.dialog_title", lang, name()).copy().withStyle(ChatFormatting.WHITE)),
-                    dialogBody(p, lang), "/almighty confirm " + p.nonce(), "/almighty deny " + p.nonce(),
+        // The chat line stays: Bedrock, and a dialog closed with Later or Escape leaves the request waiting. Not
+        // asserted in GameTest: a mock connection keeps no packets.
+        if (dialog(p, bedrock)) {
+            Mc.confirmDialog(player, t("almighty.prompt.dialog_title", lang), dialogBody(p, lang),
+                    "/almighty confirm " + p.nonce(), "/almighty deny " + p.nonce(),
                     t("almighty.prompt.allow", lang), t("almighty.prompt.deny", lang), t("almighty.prompt.later", lang));
         }
     }
 
-    private static String name() {
-        return GmConfig.NAME.get();
+    /** Whether a question also opens the 26.x dialog: only for the requester's own request, never on Bedrock. */
+    public static boolean dialog(Confirmations.Pending p, boolean bedrock) {
+        return !bedrock && !partner(p);
     }
 
-    /** The dialog's text: who asks, the summary and facts, the exact call in full, and whether it can be undone where that is known. */
+    /** The dialog's text: what it asks, the exact call in full, whether it can be undone where that is known, and how long Later keeps it. */
     public static Component dialogBody(Confirmations.Pending p, String lang) {
-        MutableComponent body = t("almighty.prompt.dialog_body", lang, name()).copy().withStyle(ChatFormatting.WHITE);
-        if (p.confirmer != null && !p.confirmer.equals(p.requester)) {
-            body.append(" ").append(t("almighty.prompt.asked_by", lang, p.requesterName).copy().withStyle(ChatFormatting.WHITE));
-        }
-        body.append("\n").append(what(p.summary, p.facts, p.text, lang, true)).append("\n\n")
-                .append(t("almighty.prompt.exact", lang, p.text).copy().withStyle(ChatFormatting.GRAY));
+        MutableComponent body = Component.empty().withStyle(ChatFormatting.WHITE).append(t("almighty.prompt.dialog_body", lang));
+        body.append("\n").append(what(p.summary, p.facts, p.text, lang)).append("\n\n")
+                .append(t("almighty.prompt.exact", lang, p.text).withStyle(ChatFormatting.GRAY));
         String undo = switch (p.undo) {
             case REVERTIBLE -> "almighty.prompt.dialog_undoable";
             case PERMANENT -> "almighty.prompt.dialog_irreversible";
             case UNSTATED -> null;
         };
-        if (undo != null) body.append("\n\n").append(t(undo, lang).copy().withStyle(ChatFormatting.GRAY));
+        if (undo != null) body.append("\n\n").append(t(undo, lang).withStyle(ChatFormatting.GRAY));
+        body.append("\n\n").append(t("almighty.prompt.dialog_later", lang, minutes(p)).withStyle(ChatFormatting.GRAY));
         return body;
     }
 
@@ -86,111 +111,146 @@ public final class Prompts {
 
     /** The agent's words in the language's quotes (a summary holds no quote characters, so it cannot close them). */
     private static MutableComponent quoted(String summary, String lang) {
-        return t("almighty.prompt.quote", lang, summary).copy();
+        return t("almighty.prompt.quote", lang, summary);
     }
 
     /**
-     * What a call does, as a player reads it: the agent's summary in quotes, marked as its words, then the server's
-     * own facts (always; alone when there is no summary), with the exact call on hover. {@code prompt}: before it
-     * runs ("what runs:"), else after (a receipt or an outcome).
+     * What a call will do, as a player reads it before it runs: the agent's summary in quotes (its own words, said on
+     * hover), then ". Will run:" and the server's own facts (always; alone when there is no summary), the exact call
+     * on hover of the facts.
      */
-    public static MutableComponent what(String summary, List<Facts.Fact> facts, String exact, String lang, boolean prompt) {
+    public static MutableComponent what(String summary, List<Facts.Fact> facts, String exact, String lang) {
         MutableComponent c = Component.empty();
         if (summary != null) {
-            Component hover = t("almighty.prompt.words_hover", lang, name());
-            c.append(quoted(summary, lang).withStyle(s -> s.withColor(ChatFormatting.AQUA).withItalic(true).withHoverEvent(Mc.showText(hover))));
-            c.append(t(prompt ? "almighty.prompt.its_words" : "almighty.prompt.its_words_done", lang).copy().withStyle(ChatFormatting.GRAY));
-            if (prompt) c.append(t("almighty.prompt.what_runs", lang).copy().withStyle(ChatFormatting.GRAY));
+            Component hover = t("almighty.prompt.words_hover", lang);
+            c.append(quoted(summary, lang).withStyle(s -> s.withItalic(true).withHoverEvent(Mc.showText(hover))));
+            c.append(t("almighty.prompt.what_runs", lang));
         }
         Component hover = t("almighty.prompt.exact", lang, exact);
-        c.append(Facts.component(facts, lang).withStyle(s -> s.withColor(ChatFormatting.YELLOW).withHoverEvent(Mc.showText(hover))));
+        c.append(Facts.component(facts, lang).withStyle(s -> s.withHoverEvent(Mc.showText(hover))));
         return c;
+    }
+
+    /**
+     * What a call did (a receipt, an outcome): the player's own words read back, the summary alone with the facts and
+     * the exact call on hover; without a summary the facts stand in the line, the exact call on hover.
+     */
+    public static MutableComponent done(String summary, List<Facts.Fact> facts, String exact, String lang) {
+        if (summary != null) {
+            Component detail = Facts.component(facts, lang).append("\n").append(t("almighty.prompt.exact", lang, exact));
+            return quoted(summary, lang).withStyle(s -> s.withHoverEvent(Mc.showText(detail)));
+        }
+        Component hover = t("almighty.prompt.exact", lang, exact);
+        return Facts.component(facts, lang).withStyle(s -> s.withHoverEvent(Mc.showText(hover)));
     }
 
     public static Component question(Confirmations.Pending p, String lang) {
         return question(p, lang, false);
     }
 
-    /** The chat question; {@code bedrock}: the client shows no hover, so the exact call is written out. */
+    /**
+     * The chat question: "[Almighty] Almighty asks to “summary”. Will run: facts. It cannot be undone. [Allow] [Deny]
+     * [Details] (answer within 2 min)". A teleport partner reads who asks and the facts alone ("Alex asks you to
+     * allow: teleport Alex to Bob."): the agent's summary speaks for the requester, not to the partner.
+     * {@code bedrock}: the client shows no hover, so the exact call is written out.
+     */
     public static Component question(Confirmations.Pending p, String lang, boolean bedrock) {
-        MutableComponent c = prefix().append(t("almighty.prompt.wants", lang, name()).copy().withStyle(ChatFormatting.WHITE));
-        if (p.confirmer != null && !p.confirmer.equals(p.requester)) {
-            c.append(t("almighty.prompt.asked_by", lang, p.requesterName).copy().withStyle(ChatFormatting.WHITE)).append(" ");
+        MutableComponent c = start();
+        MutableComponent text = Component.empty().withStyle(ChatFormatting.WHITE);
+        if (partner(p)) {
+            text.append(t("almighty.prompt.partner", lang, p.requesterName)).append(done(null, p.facts, p.text, lang));
+        } else {
+            text.append(t("almighty.prompt.wants", lang)).append(what(p.summary, p.facts, p.text, lang));
         }
-        c.append(what(p.summary, p.facts, p.text, lang, true))
-                .append(t(ending(p.undo), lang).copy().withStyle(ChatFormatting.GRAY));
-        buttons(c, p, lang, bedrock);
+        text.append(t(ending(p.undo), lang));
+        c.append(text);
+        buttons(c, p, lang);
+        c.append(t("almighty.prompt.expires", lang, minutes(p)).withStyle(ChatFormatting.GRAY));
+        if (bedrock) typed(c, p, lang);
         return c;
     }
 
-    /**
-     * [Allow] [Deny] [Details]; the line ends there for clients that click (the exact call is on hover and behind
-     * [Details]). {@code noClicks} (Bedrock through Geyser, the console): the typed commands and the exact call written out.
-     */
-    private static void buttons(MutableComponent c, Confirmations.Pending p, String lang, boolean noClicks) {
+    /** [Allow] [Deny] [Details]: the words say what each does, the colour only repeats it. */
+    private static void buttons(MutableComponent c, Confirmations.Pending p, String lang) {
         String confirm = "/almighty confirm " + p.nonce(), deny = "/almighty deny " + p.nonce(), show = "/almighty show " + p.nonce();
-        c.append(button(t("almighty.prompt.allow", lang), confirm, ChatFormatting.GREEN)).append(" ")
-                .append(button(t("almighty.prompt.deny", lang), deny, ChatFormatting.RED)).append(" ")
-                .append(Component.literal("[").append(t("almighty.prompt.details", lang)).append("]").withStyle(s -> s
-                        .withColor(ChatFormatting.AQUA).withClickEvent(Mc.runCommand(show))
-                        .withHoverEvent(Mc.showText(t("almighty.prompt.exact", lang, p.text)))));
-        if (!noClicks) return;
-        c.append(t("almighty.prompt.typed", lang, confirm, deny, show).copy().withStyle(ChatFormatting.DARK_GRAY))
-                .append(" ").append(t("almighty.prompt.exact", lang, p.text).copy().withStyle(ChatFormatting.GRAY));
+        c.append(button(t("almighty.prompt.allow", lang), confirm, ChatFormatting.GREEN, Component.literal(confirm))).append(" ")
+                .append(button(t("almighty.prompt.deny", lang), deny, ChatFormatting.RED, Component.literal(deny))).append(" ")
+                .append(button(t("almighty.prompt.details", lang), show, ChatFormatting.AQUA, t("almighty.prompt.exact", lang, p.text)));
+    }
+
+    /** For clients without clicks (Bedrock through Geyser, the console): the typed commands and the exact call written out. */
+    private static void typed(MutableComponent c, Confirmations.Pending p, String lang) {
+        String confirm = "/almighty confirm " + p.nonce(), deny = "/almighty deny " + p.nonce(), show = "/almighty show " + p.nonce();
+        c.append(t("almighty.prompt.typed", lang, confirm, deny, show).withStyle(ChatFormatting.DARK_GRAY))
+                .append(" ").append(t("almighty.prompt.exact", lang, p.text).withStyle(ChatFormatting.GRAY));
     }
 
     /** {@code /almighty show <nonce>}: the exact call written out, for clients without hover (Bedrock) and the console. */
     public static Component show(Confirmations.Pending p, String lang) {
-        return prefix().append(what(p.summary, p.facts, p.text, lang, true)).append("\n")
-                .append(t("almighty.prompt.exact", lang, p.text).copy().withStyle(ChatFormatting.GRAY));
+        return start().append(Component.empty().withStyle(ChatFormatting.WHITE).append(what(p.summary, p.facts, p.text, lang))
+                .append("\n").append(t("almighty.prompt.exact", lang, p.text).withStyle(ChatFormatting.GRAY)));
     }
 
     /**
-     * An admin request put straight to an admin online: "[Almighty] Cloudien wants to “summary” (its own words) — what
-     * runs: … (for Alex, with your rights) [Allow] [Deny] [Details]"; {@code noClicks}: the typed commands and the
-     * exact call written out after it.
+     * An admin request put straight to an admin online: "[Almighty] Alex asks Almighty for something only an admin
+     * can allow: “summary”. Will run: … [Allow] [Deny] [Details] (answer within 30 min)"; {@code noClicks}: the
+     * typed commands and the exact call written out after it.
      */
     public static Component adminQuestion(Confirmations.Pending p, String lang, boolean noClicks) {
-        MutableComponent c = prefix().append(t("almighty.prompt.wants", lang, name()).copy().withStyle(ChatFormatting.WHITE))
-                .append(what(p.summary, p.facts, p.text, lang, true)).append(" ")
-                .append((p.requester != null ? t("almighty.prompt.for_admin", lang, p.requesterName)
-                        : t("almighty.prompt.for_admin_agent", lang, p.caller.name())).copy().withStyle(ChatFormatting.WHITE)).append(" ");
-        buttons(c, p, lang, noClicks);
+        MutableComponent c = start().append(adminText(p, lang)).append(" ");
+        buttons(c, p, lang);
+        c.append(t("almighty.prompt.expires", lang, minutes(p)).withStyle(ChatFormatting.GRAY));
+        if (noClicks) typed(c, p, lang);
         return c;
+    }
+
+    private static MutableComponent adminText(Confirmations.Pending p, String lang) {
+        return Component.empty().withStyle(ChatFormatting.WHITE)
+                .append(p.requester != null ? t("almighty.inbox.player", lang, p.requesterName) : t("almighty.inbox.agent", lang, p.caller.name()))
+                .append(what(p.summary, p.facts, p.text, lang)).append(".");
     }
 
     /** One admin request in {@code /almighty inbox}, in the admin's language ({@code noClicks}: as {@link #adminQuestion}). */
     public static Component inboxLine(Confirmations.Pending p, String lang, boolean noClicks) {
-        MutableComponent c = prefix().append((p.requester != null
-                ? t("almighty.inbox.player", lang, p.requesterName, name()) : t("almighty.inbox.agent", lang, p.caller.name()))
-                .copy().withStyle(ChatFormatting.WHITE))
-                .append(what(p.summary, p.facts, p.text, lang, true))
-                .append(Component.literal(p.count > 1 ? " (×" + p.count + ") " : " "));
+        MutableComponent c = start().append(adminText(p, lang))
+                .append(Component.literal(p.count > 1 ? " (×" + p.count + ") " : " ").withStyle(ChatFormatting.GRAY));
         // The facts stay in the line; the exact call is on hover, behind [Details], or written out without clicks.
-        buttons(c, p, lang, noClicks);
+        buttons(c, p, lang);
+        if (noClicks) typed(c, p, lang);
         return c;
     }
 
-    /** The quiet digest: one line, never one per request. */
+    /** The quiet digest: one line, never one per request, with a [Show] button that lists them. */
     public static Component digest(List<Confirmations.Pending> waiting, String lang) {
-        return prefix().append(t("almighty.inbox.digest", lang, String.valueOf(waiting.size())).copy().withStyle(ChatFormatting.GRAY))
-                .append(Component.literal("/almighty inbox").withStyle(s -> s.withColor(ChatFormatting.AQUA).withUnderlined(true)
-                        .withClickEvent(Mc.runCommand("/almighty inbox"))));
+        return start().append(t("almighty.inbox.digest", lang, String.valueOf(waiting.size())).withStyle(ChatFormatting.GRAY))
+                .append(button(t("almighty.inbox.show", lang), "/almighty inbox", ChatFormatting.AQUA, Component.literal("/almighty inbox")));
     }
 
-    /** A plain server line to a player (receipts, outcomes). */
+    /** A plain server line in English (owners' and the console's lines). */
     public static Component line(String text) {
-        return prefix().append(Component.literal(text).withStyle(ChatFormatting.GRAY));
+        return line(Component.literal(text));
+    }
+
+    /** A server line around text already built (gray unless the text sets its own colour). */
+    public static Component line(Component text) {
+        return start().append(Component.empty().withStyle(ChatFormatting.GRAY).append(text));
     }
 
     /** A translated server line to a player ({@code key} from the lang files, {@code arg} shown as is). */
-    public static Component line(String key, String lang, String... args) {
-        return prefix().append(t(key, lang, (Object[]) args).copy().withStyle(ChatFormatting.GRAY));
+    public static Component line(String key, String lang, Object... args) {
+        return line(t(key, lang, args));
     }
 
-    /** An outcome of a confirmation ("Not allowed: …"), naming the call as the question did. */
+    /** An outcome of a confirmation ("Not allowed: …"), naming the call as a receipt does. */
     public static Component outcome(String key, Confirmations.Pending p, String lang) {
-        return prefix().append(t(key, lang, what(p.summary, p.facts, p.text, lang, false)).copy().withStyle(ChatFormatting.GRAY));
+        return line(t(key, lang, done(p.summary, p.facts, p.text, lang)));
+    }
+
+    /** An outcome with names before the call ("Bob said no: …", "Ann allowed Alex's request: …"). */
+    public static Component outcome(String key, Object[] names, Confirmations.Pending p, String lang) {
+        Object[] args = java.util.Arrays.copyOf(names, names.length + 1);
+        args[names.length] = done(p.summary, p.facts, p.text, lang);
+        return line(t(key, lang, args));
     }
 
     /**
@@ -198,17 +258,9 @@ public final class Prompts {
      * there is no summary), in the player's language; facts and the exact call on hover.
      */
     public static Component receipt(String summary, List<Facts.Fact> facts, String exact, Long job, String lang) {
-        // After the fact the player reads their own words back: the summary alone, the server's facts and the exact
-        // call on hover; without a summary the facts stand in the line.
-        Component detail = Facts.component(facts, lang).append("\n").append(t("almighty.prompt.exact", lang, exact));
-        MutableComponent what = summary != null
-                ? quoted(summary, lang).withStyle(s -> s.withColor(ChatFormatting.AQUA).withHoverEvent(Mc.showText(detail)))
-                : Facts.component(facts, lang).withStyle(s -> s.withColor(ChatFormatting.YELLOW)
-                        .withHoverEvent(Mc.showText(t("almighty.prompt.exact", lang, exact))));
-        MutableComponent c = prefix().append(t("almighty.receipt.done", lang, what).copy().withStyle(ChatFormatting.GRAY));
-        if (job != null) c.append(t("almighty.receipt.undo", lang).copy().withStyle(s -> s.withColor(ChatFormatting.GOLD)
-                .withClickEvent(Mc.runCommand("/almighty undo " + job))
-                .withHoverEvent(Mc.showText(Component.literal("/almighty undo " + job)))));
+        MutableComponent c = start().append(t("almighty.receipt.done", lang, done(summary, facts, exact, lang)).withStyle(ChatFormatting.GRAY));
+        if (job != null) c.append(button(t("almighty.receipt.undo", lang), "/almighty undo " + job, ChatFormatting.AQUA,
+                t("almighty.receipt.undo_hover", lang)));
         return c;
     }
 }

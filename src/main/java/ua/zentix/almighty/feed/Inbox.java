@@ -53,9 +53,7 @@ public final class Inbox {
         this.feed = feed;
         this.tickets = tickets;
         this.agents = agents;
-        List<String> names = new ArrayList<>(GmConfig.FEED_NAMES.get());
-        if (names.isEmpty()) names.add(GmConfig.NAME.get());
-        this.addressing = new Addressing(names, new ArrayList<>(GmConfig.FEED_TYPO_NAMES.get()), System::currentTimeMillis);
+        this.addressing = new Addressing(new ArrayList<>(GmConfig.addressNames()), new ArrayList<>(GmConfig.FEED_TYPO_NAMES.get()), System::currentTimeMillis);
     }
 
     public Addressing addressing() {
@@ -64,6 +62,15 @@ public final class Inbox {
 
     /** {@code /gm [@agent] text}; false if the server refused it (and told the player why). */
     public boolean gm(ServerPlayer player, String text) {
+        return gm(player, text, "gm", null);
+    }
+
+    /**
+     * {@code /gm [@agent] text} from {@code input} ("gm" typed, "voice" from the client mod); false if the server
+     * refused it (and told the player why). {@code accepted} (may be null) runs once the message is accepted and
+     * before anything else reaches the player about it (the echo goes first, then any away or paused notice).
+     */
+    public boolean gm(ServerPlayer player, String text, String input, Runnable accepted) {
         String agent = defaultAgent();
         boolean byName = false;
         String body = text.strip();
@@ -82,18 +89,20 @@ public final class Inbox {
         // Below the agent's trust floor (private: anyone but an owner): the agent would act on it with more than the
         // player's rights, so the message never reaches it; the server answers.
         if (!heard(player, agent)) {
-            player.sendSystemMessage(GmMessages.get("almighty.gm.not_heard", lang(player)).copy().withStyle(ChatFormatting.GRAY));
+            refuse(player, "almighty.gm.not_heard");
             return false;
         }
         // Cooling down after repeated refusals: answered by the server, so the attempts cost no model tokens either.
         if (cooling(player.getUUID()) || !addressing.allow(player.getUUID(), GmConfig.FEED_GM_MESSAGES.get())) {
-            player.sendSystemMessage(GmMessages.get("almighty.gm.slow_down", lang(player)).copy().withStyle(ChatFormatting.GRAY));
+            refuse(player, "almighty.gm.slow_down");
             return false;
         }
         JsonObject d = FeedListeners.where(player);
         d.addProperty("text", body);
         d.add("untrusted", untrusted("text"));
         if (byName) d.addProperty("named", true);
+        if (input != null && !input.equals("gm")) d.addProperty("input", input);
+        if (accepted != null) accepted.run();
         deliver(player, "gm", d, Addressing.Via.GM, agent, byName);
         return true;
     }
@@ -117,7 +126,7 @@ public final class Inbox {
         Addressing.Via via = bot(player) ? null
                 : addressing.chat(player.getUUID(), text, humans().stream().allMatch(p -> p == player));
         if (via == Addressing.Via.NAME && !addressing.allow(player.getUUID(), GmConfig.FEED_GM_MESSAGES.get())) {
-            player.sendSystemMessage(GmMessages.get("almighty.gm.slow_down", lang(player)).copy().withStyle(ChatFormatting.GRAY));
+            refuse(player, "almighty.gm.slow_down");
             via = null;
         } else if ((via == Addressing.Via.ALONE || via == Addressing.Via.CONVERSATION)
                 && !addressing.allowImplicit(player.getUUID(), GmConfig.FEED_GM_MESSAGES.get() * 5)) {
@@ -126,7 +135,11 @@ public final class Inbox {
             via = null;
         }
         String to = defaultAgent();
-        if (via != null && !heard(player, to)) via = null;
+        if (via != null && !heard(player, to)) {
+            // Named, the player clearly meant the GM: told once (throttled), not left in silence (P19).
+            if (via == Addressing.Via.NAME) refuse(player, "almighty.gm.not_heard");
+            via = null;
+        }
         if (via == null) {
             d.addProperty("addressed", false);
             feed.add("chat", d);
@@ -170,16 +183,56 @@ public final class Inbox {
         if (!bot) tickets.mint(id, player.getUUID(), Mc.name(player.getGameProfile()), agentName, seq, verified, named);
         Agents known = agents.get();
         // Away replies only for messages the player clearly meant for the GM (/gm or its name).
-        if (via != Addressing.Via.GM && via != Addressing.Via.NAME) return;
+        if (via != Addressing.Via.GM && via != Addressing.Via.NAME) {
+            // An open conversation: the player is talking to the GM, so they see it heard them (not a solo player's
+            // every line, which reaches the GM unasked).
+            // Only while the agent is there to answer (not paused, present), as for /gm and named lines: an away
+            // agent's conversation shows nothing rather than "thinking" for minutes.
+            boolean paused = ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm && gm.pause().paused(agentName);
+            if (via == Addressing.Via.CONVERSATION && !bot && !paused && present(known, agentName)) status(s -> s.heard(player));
+            return;
+        }
         // Paused by the owner (lead's F8): the agent cannot answer; the player hears it now, not silence.
         if (ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm && gm.pause().paused(agentName)) {
             tell(player, "almighty.gm.paused");
             return;
         }
-        if (known == null) return;
+        if (known == null) {
+            // No bridge (GameTest): presence unknown, so the message counts as taken.
+            if (!bot) status(s -> s.heard(player));
+            return;
+        }
         Agent agent = known.get(agentName);
-        if (agent == null || !agent.present(PRESENT_MS)) away(player);
-        else awaiting.add(new Awaiting(seq, agentName, player.getUUID(), System.currentTimeMillis() + GmConfig.FEED_AWAY_SECONDS.get() * 1000L));
+        if (agent == null || !agent.present(PRESENT_MS)) {
+            away(player);
+            return;
+        }
+        // Taken: "Almighty heard you · thinking…" until the agent answers or starts work (P4, P19).
+        if (!bot) status(s -> s.heard(player));
+        awaiting.add(new Awaiting(seq, agentName, player.getUUID(), System.currentTimeMillis() + GmConfig.FEED_AWAY_SECONDS.get() * 1000L));
+    }
+
+    /** Whether the agent can answer now; no bridge (GameTest): presence unknown, counted as present. */
+    static boolean present(Agents known, String agentName) {
+        if (known == null) return true;
+        Agent agent = known.get(agentName);
+        return agent != null && agent.present(PRESENT_MS);
+    }
+
+    private void status(java.util.function.Consumer<Status> use) {
+        if (ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm) use.accept(gm.status());
+    }
+
+    /**
+     * A message the server did not pass on: the reason in chat at most once per {@link #AWAY_EVERY_MS}, and on the
+     * actionbar every time, so a repeat is answered without filling the chat.
+     */
+    private void refuse(ServerPlayer player, String key) {
+        if (told.due(player.getUUID(), key, System.currentTimeMillis())) {
+            player.sendSystemMessage(GmMessages.get(key, lang(player)).copy().withStyle(ChatFormatting.GRAY));
+        } else {
+            player.sendSystemMessage(GmMessages.get(key, lang(player)).copy().withStyle(ChatFormatting.GRAY), true);
+        }
     }
 
     private void away(ServerPlayer player) {
@@ -232,6 +285,8 @@ public final class Inbox {
     /** The GM replied: {@code to} null means everyone, answering every waiting player. */
     public void replied(Collection<ServerPlayer> to) {
         Collection<UUID> players = to == null ? new ArrayList<>(waiting) : to.stream().map(ServerPlayer::getUUID).toList();
+        // The "thinking" line stops (not blanked: the reply may be on the actionbar itself).
+        status(s -> players.forEach(p -> s.working(p, false)));
         addressing.replied(players);
         players.forEach(waiting::remove);
     }
@@ -267,6 +322,8 @@ public final class Inbox {
     public void left(ServerPlayer player) {
         addressing.forget(player.getUUID());
         waiting.remove(player.getUUID());
+        status(s -> s.left(player));
+        if (ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm) gm.receipts().forget(player.getUUID());
     }
 
     private List<ServerPlayer> humans() {

@@ -205,6 +205,47 @@ public final class GmVoiceGameTests {
         h.succeed();
     }
 
+    /** Live: the owner sets the key after the player joined; the player's client is told at once, and told why when off. */
+    @GameTest(template = "floor", batch = "gm_voice_live")
+    public static void aKeySetAfterJoinReachesTheClient(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        UiChannel.Transport real = UiChannel.transport();
+        Policy before = gm.policies().current();
+        Path dir = Files.createTempDirectory("almighty-voice-live");
+        Voice voice = Voice.start(server, dir, new ElevenLabs(URI.create("http://127.0.0.1:9")));
+        ServerPlayer p = lasting(h, "voice_live", UUID.randomUUID());
+        ServerPlayer quiet = lasting(h, "voice_quiet", UUID.randomUUID());
+        Recording rec = new Recording(real, List.of(p.getUUID(), quiet.getUUID()));
+        try {
+            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\""));
+            Nodes.refresh(server);
+            UiChannel.transport(rec);
+            UiChannel.receive(p, UiProtocol.hello(List.of("voice")));
+            JsonObject first = rec.last(UiProtocol.WELCOME);
+            check(first.getAsJsonObject("features").get("voice").isJsonNull()
+                    && first.getAsJsonObject("features").get("voice_off").getAsString().equals("no_key"), "off, and why: " + first);
+            int sent = rec.sent.size();
+            voice.key(ElevenLabs.ID, ua.zentix.almighty.voice.Secret.of("sk_" + "b".repeat(40)));
+            check(rec.sent.size() == sent + 1, "one fresh welcome, only to the client that said hello: " + rec.sent);
+            JsonObject again = rec.last(UiProtocol.WELCOME);
+            check(again.getAsJsonObject("features").get("voice").isJsonObject() && !again.getAsJsonObject("features").has("voice_off"), "now on: " + again);
+            check(rec.to.stream().noneMatch(id -> id.equals(quiet.getUUID())), "a client that never said hello hears nothing");
+            voice.tick();
+            check(rec.sent.size() == sent + 1, "no change, no message");
+            voice.clearKey();
+            check("no_key".equals(rec.last(UiProtocol.WELCOME).getAsJsonObject("features").get("voice_off").getAsString()), "off again: " + rec.sent);
+        } finally {
+            UiChannel.transport(real);
+            gm.policies().set(before);
+            Nodes.refresh(server);
+            Voice.start(server, Platform.get().configDir().resolve(Almighty.ID));
+            server.getPlayerList().remove(p);
+            server.getPlayerList().remove(quiet);
+        }
+        h.succeed();
+    }
+
     /**
      * Tokens: refused without a key and without the right (almighty.voice, member); with a key, minted against the
      * provider off the server thread and answered on it, the speech minutes reserved; the welcome names the feature

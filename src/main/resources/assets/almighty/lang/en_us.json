@@ -210,5 +210,10 @@
   "almighty.configuration.microphone.tooltip": "Part of the microphone's name; empty: the system default.",
   "almighty.configuration.language": "Language",
   "almighty.configuration.language.tooltip": "The language you speak (en, ru, uk …); auto: detected.",
-  "almighty.configuration.show_hint": "Show the voice hint"
+  "almighty.configuration.show_hint": "Show the voice hint",
+  "almighty.voice.off.no_server": "This server has no Almighty voice",
+  "almighty.voice.off.no_key": "Voice is off: the server owner has not set a speech key",
+  "almighty.voice.off.disabled": "Voice is turned off on this server",
+  "almighty.voice.off.rights": "You may not use voice here (permission almighty.voice)",
+  "almighty.voice.off.unavailable": "Voice is not available on this server"
 }

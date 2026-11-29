@@ -42,6 +42,23 @@ class UiProtocolTest {
         assertEquals(UiProtocol.VOICE_TOKEN, UiProtocol.parse(UiProtocol.voiceToken(1)).type());
     }
 
+    /** Never silent: why the talk key does nothing, from the server's welcome (or its absence). */
+    @Test
+    void voiceOffReasons() throws Exception {
+        assertEquals("almighty.voice.off.no_server", UiProtocol.offKey(null), "no welcome: no Almighty here");
+        for (String r : new String[]{"no_key", "disabled", "rights", "unavailable"}) {
+            UiProtocol.Message w = UiProtocol.parse(UiProtocol.welcome(null, r));
+            assertEquals(r, w.object("features").get("voice_off").getAsString());
+            assertEquals("almighty.voice.off." + r, UiProtocol.offKey(w));
+        }
+        assertEquals("almighty.voice.off.unavailable", UiProtocol.offKey(UiProtocol.parse(UiProtocol.welcome(null, "made_up"))), "an unknown reason");
+        assertEquals("almighty.voice.off.unavailable", UiProtocol.offKey(UiProtocol.parse(UiProtocol.welcome(null))), "an older server: no reason");
+        assertEquals("almighty.voice.off.unavailable", UiProtocol.offKey(UiProtocol.parse("{\"type\":\"welcome\",\"features\":{\"voice_off\":{}}}")));
+        JsonObject on = new JsonObject();
+        on.addProperty("provider", "elevenlabs");
+        assertTrue(!UiProtocol.parse(UiProtocol.welcome(on, "no_key")).object("features").has("voice_off"), "voice on: no reason sent");
+    }
+
     @Test
     void malformed() {
         for (String bad : new String[]{null, "", "not json", "[]", "42", "\"hello\"", "{}", "{\"type\":5}", "{\"type\":\"\"}",

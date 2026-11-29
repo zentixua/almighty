@@ -31,6 +31,8 @@ public final class Almighty {
     public static void tickEnd(MinecraftServer server) {
         GmServer gm = GmServer.of(server);
         if (gm != null) gm.tickEnd();
+        var voice = ua.zentix.almighty.voice.Voice.of(server);
+        if (voice != null && server.getTickCount() % 20 == 0) voice.tick();
     }
 
     /** Before mods that wait for generation at shutdown: GM tickets go first (Incoming's {@code StopDrain}). */

@@ -34,6 +34,12 @@ Public repository: https://github.com/zentixua/almighty. The bridge runs on the 
 **Build it the way an experienced, modern modding team would: on the standards the ecosystem already has, not on
 home-made versions of them.** Every rule below follows from that.
 
+- **Current practice, checked, not remembered.** Follow the standards as they stand now (late 2026), not as a
+  model's training data remembers them, in everything: code, build, tests, CI, the MCP tools and their descriptions,
+  agent harnesses and docs. Before settling on a practice, read the current primary source (the specification, the
+  official docs or changelog, the library's own repository, the vendor's guidance for current models) and name it in
+  the PR. Example: tool descriptions written for 2025 models (long prohibition lists, raw dumps, no `outputSchema`)
+  are not today's MCP practice.
 - **Prior art first.** Before writing a mechanism, find how vanilla, the loader and established mods and libraries
   solve it, and take the first that fits, in this order: (1) vanilla (Brigadier parse trees, `Component` codecs,
   `GameRules`, tags, data components, translation keys, `/dialog` on 26.x); (2) the loader's API (NeoForge, Fabric API);

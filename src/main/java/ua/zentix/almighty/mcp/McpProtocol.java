@@ -204,10 +204,10 @@ public final class McpProtocol {
         if (p.reply != null) return p.reply;
         JsonObject r;
         try {
-            r = content(backend.call(p.call.method(), p.call.params()), settings.images());
+            r = content(p.call.method(), backend.call(p.call.method(), p.call.params()), settings.images());
             r.addProperty("isError", false);
         } catch (RpcException e) {
-            r = toolError(e.code() + ": " + e.getMessage());
+            r = e.status() == 202 ? waiting(e) : toolError(errorText(e));
         } catch (RuntimeException e) {
             r = toolError("internal: " + e.getClass().getSimpleName() + ": " + e.getMessage());
         }
@@ -215,10 +215,16 @@ public final class McpProtocol {
     }
 
     /**
-     * A bridge result as MCP content: an image result gives the PNG as image content and the rest as text, so
-     * clients without vision still read the legend. With {@code images} off, only the text, with a note.
+     * A bridge result as MCP content: a one-line plain summary first where {@link Brief} has one, then the result as
+     * JSON text (unchanged, so agents keep reading its fields). An image result gives the PNG as image content and
+     * the rest as text, so clients without vision still read the legend; with {@code images} off, only the text, with
+     * a note.
+     * <p>
+     * No {@code structuredContent} (research 29.11.2026): Codex passes only {@code structuredContent} to the model
+     * when it is present (codex-rs/protocol models.rs), and Claude Code reportedly does the same, so images and the
+     * summary would be lost. Add it per tool, with an {@code outputSchema}, once both clients keep the text beside it.
      */
-    static JsonObject content(JsonElement result, boolean images) {
+    static JsonObject content(String method, JsonElement result, boolean images) {
         JsonArray content = new JsonArray();
         JsonElement rest = result;
         if (result != null && result.isJsonObject() && result.getAsJsonObject().has("png_base64")) {
@@ -235,13 +241,45 @@ public final class McpProtocol {
             }
             rest = copy;
         }
-        JsonObject text = new JsonObject();
-        text.addProperty("type", "text");
-        text.addProperty("text", PRETTY.toJson(rest));
-        content.add(text);
+        String brief = rest == null ? null : Brief.of(method, rest);
+        if (brief != null) content.add(text(brief));
+        content.add(text(PRETTY.toJson(rest)));
         JsonObject out = new JsonObject();
         out.add("content", content);
         return out;
+    }
+
+    /**
+     * A bridge error as the model reads it: code and message, then the error's own fields (a policy refusal's
+     * {@code node} and {@code allowed}, a level's {@code needs_level}) so the model can correct the call.
+     */
+    static String errorText(RpcException e) {
+        String out = e.code() + ": " + e.getMessage();
+        if (e.details() != null && !e.details().isEmpty()) out += "\n" + PRETTY.toJson(e.details());
+        return out;
+    }
+
+    /**
+     * A call that waits for a person (202 {@code pending}) is not a failure: the model gets an ordinary result that
+     * says so, with the id to poll, instead of an error it might retry.
+     */
+    static JsonObject waiting(RpcException e) {
+        JsonObject state = e.details() == null ? new JsonObject() : e.details().deepCopy();
+        state.addProperty("state", "pending");
+        JsonArray content = new JsonArray();
+        content.add(text(e.getMessage() + " Not done yet: it runs if they allow it; poll pending {id} rather than repeating the call."));
+        content.add(text(PRETTY.toJson(state)));
+        JsonObject r = new JsonObject();
+        r.add("content", content);
+        r.addProperty("isError", false);
+        return r;
+    }
+
+    private static JsonObject text(String s) {
+        JsonObject text = new JsonObject();
+        text.addProperty("type", "text");
+        text.addProperty("text", s);
+        return text;
     }
 
     private static Reply checkModernHeaders(Map<String, String> headers, JsonElement id, String method, JsonObject params, String metaVersion) {

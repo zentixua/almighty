@@ -15,8 +15,9 @@ description: "Building in the world with Almighty - build ops (fill, set, layers
     layers bottom to top, rows north to south, characters west to east; a symbol not in the palette leaves the
     block as it is.
 - Blocks are written as in `/setblock` (`minecraft:` optional, states in brackets).
-- The answer holds the job id. `build {undo: id}` restores blocks and block entity contents of that job. Undo does
-  not bring back entities or anything that dropped outside the box (a torch on a removed wall becomes an item).
+- The answer holds the job id. `build {undo: id}` restores blocks and block entity contents of that job where
+  nobody changed them since. Writes drop almost no items (a torch on a removed wall just goes; rails and redstone may
+  still pop off); undo does not bring back entities.
 - A build waits for its chunks by itself. To look at or read a place where no player is, first
   `area {action: "prepare", start: [x,z], end: [x,z], wait: 30}`; release it when done.
 - Check your work: `view {kind: "blocks", start, end}` returns the blocks as text in the same layer format as

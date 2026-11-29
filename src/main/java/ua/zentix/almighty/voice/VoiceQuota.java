@@ -87,13 +87,17 @@ public final class VoiceQuota {
         if (u != null) u.state = State.ISSUED;
     }
 
-    /** The client's report for utterance {@code n}: charge what it streamed (at least {@link #MIN_CHARGE}), once. */
-    public synchronized void settle(UUID player, long n, double seconds) {
+    /**
+     * The client's report for utterance {@code n}: charge what it streamed (at least {@link #MIN_CHARGE}), once;
+     * false when it counted for nothing (not issued, another utterance, a repeat).
+     */
+    public synchronized boolean settle(UUID player, long n, double seconds) {
         Use u = find(player, n, State.ISSUED);
-        if (u == null) return;
+        if (u == null) return false;
         double s = Double.isFinite(seconds) ? seconds : u.reserved;
         u.seconds = (int) Math.max(Math.min(MIN_CHARGE, u.reserved), Math.min(u.reserved, Math.ceil(s)));
         u.state = State.SETTLED;
+        return true;
     }
 
     /** The token for utterance {@code n} was never issued (the provider refused): its reservation goes back. */

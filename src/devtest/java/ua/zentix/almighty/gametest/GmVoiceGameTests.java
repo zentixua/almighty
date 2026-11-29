@@ -291,8 +291,10 @@ public final class GmVoiceGameTests {
                     check(voice.feature(member).get("seconds_left").getAsInt() == 540, "60 s reserved until the client reports");
                     UiChannel.receive(member, UiProtocol.voiceUsed(1, 30));
                     check(voice.feature(member).get("seconds_left").getAsInt() == 540, "another utterance's report counts for nothing");
-                    UiChannel.receive(member, UiProtocol.voiceUsed(2, 20.5));
+                    UiChannel.receive(member, UiProtocol.voiceUsed(2, 20.5, 380, "sent", 42));
                     check(voice.feature(member).get("seconds_left").getAsInt() == 579, "settled to 21 s: " + voice.feature(member));
+                    UiChannel.receive(member, "{\"type\":\"voice.used\",\"n\":2,\"seconds\":1,\"outcome\":{},\"text_length\":\"x\"}");
+                    check(voice.feature(member).get("seconds_left").getAsInt() == 579, "a repeat or malformed report changes nothing");
                     check(rec.to.stream().allMatch(id -> id.equals(member.getUUID()) || id.equals(guest.getUUID())), "only the asking players");
                 } catch (RuntimeException e) {
                     failure[0] = e.getMessage();

@@ -83,7 +83,8 @@ public final class UiChannel {
                 else voice.requestToken(player, n, reply -> send(player, reply));
             }
             case UiProtocol.VOICE_USED -> {
-                if (voice != null) voice.used(player, UiProtocol.utterance(m), m.number("seconds", Double.NaN));
+                if (voice != null) voice.used(player, UiProtocol.utterance(m), m.number("seconds", Double.NaN),
+                        m.number("first_partial_ms", -1), m.string("outcome"), m.number("text_length", 0));
             }
             default -> {
                 // A newer client's message: ignored (its hello told it what this server understands).

@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** The client's voice states without the game: Idle → Recording → Finishing → Sent, cancel, the cap, stale events. */
 class VoiceSessionTest {
     private final List<String> did = new ArrayList<>();
+    private final List<String> ends = new ArrayList<>();
     private final VoiceSession s = new VoiceSession(new VoiceSession.Effects() {
         @Override
         public void start(int id) {
@@ -24,8 +25,9 @@ class VoiceSessionTest {
         }
 
         @Override
-        public void abort(int id) {
+        public void abort(int id, String outcome, int textLength) {
             did.add("abort " + id);
+            ends.add(outcome + " " + textLength);
         }
 
         @Override
@@ -49,6 +51,7 @@ class VoiceSessionTest {
         s.committed(1, "мост здесь.", 3400);
         assertEquals(VoiceSession.State.SENT, s.state());
         assertEquals(List.of("start 1", "stop 1", "abort 1", "send Построй мост здесь."), did);
+        assertEquals(List.of("sent " + "Построй мост здесь.".length()), ends, "the end reports how it went");
         s.tick(3400 + VoiceSession.SENT_MS);
         assertEquals(VoiceSession.State.IDLE, s.state());
     }
@@ -76,6 +79,7 @@ class VoiceSessionTest {
         s.press(400);
         assertTrue(s.escape(500), "Esc while finishing cancels too");
         assertFalse(did.stream().anyMatch(d -> d.startsWith("send")));
+        assertEquals(List.of("cancelled 0", "cancelled 0"), ends);
     }
 
     @Test
@@ -108,6 +112,7 @@ class VoiceSessionTest {
         s.committed(1, "  ", 1200);
         assertEquals(VoiceSession.State.ERROR, s.state());
         assertEquals("nothing_heard", s.error());
+        assertEquals("error:nothing_heard 0", ends.get(ends.size() - 1));
         s.tick(1200 + VoiceSession.ERROR_MS);
         assertEquals(VoiceSession.State.IDLE, s.state());
         s.press(10_000);

@@ -399,7 +399,10 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `almighty-common.toml`, declared in `VoiceConfig`), then an ElevenLabs single-use token minted off the server
   thread (`ElevenLabs`, `max_session_duration_seconds` = the reservation). The key: console `/almighty voice key`
   (`VoiceCommand`) or `config/almighty/voice.key` (600), held as `Secret` (redacted). A spoken `ask` goes through
-  `voice/AskBridge` to `GmCommand.submit` (the `/gm` path), its `gm` event marked `input: "voice"`. Client classes
+  `voice/AskBridge` to `GmCommand.submit` (the `/gm` path), its `gm` event marked `input: "voice"`. Owner's log (INFO, `Almighty voice:`): one line per finished
+  utterance from the client's `voice.used` (`first_partial_ms`, `outcome`, `text_length`: clamped, known words only,
+  only for an issued token; `Voice.usageLine`) and one per refused token (`Voice.refusalLine`); never audio, text,
+  tokens or the key (`VoiceLogTest`). Client classes
   (`client/`, `neoforge/AlmightyNeoForgeClient`, `fabric/AlmightyFabricClient`) load only from the client entry
   points; server code reaches the client only through `UiChannel.client`. `client/voice/VoiceSession` is the plain
   state machine; `Microphone` (javax.sound, own thread) and `ScribeStream` (java.net.http WebSocket) feed it through

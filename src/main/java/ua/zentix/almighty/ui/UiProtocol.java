@@ -20,7 +20,7 @@ import java.util.List;
  * S→C welcome {ui_version, features: {voice: {provider, minutes_left, max_seconds} | null}}
  * C→S ask {text, via: "voice"}                   S→C ask.result {ok, refusal?}
  * C→S voice.token {n}                            S→C voice.token_result {n, token, provider, model, expires_ms, max_seconds} | {n, refusal}
- * C→S voice.used {n, seconds}
+ * C→S voice.used {n, seconds, first_partial_ms, outcome, text_length}
  * </pre>
  * {@code n} is the client's utterance number: a token result and a usage report belong to that utterance only.
  * <pre>
@@ -161,8 +161,16 @@ public final class UiProtocol {
     }
 
     public static String voiceUsed(long n, double seconds) {
+        return voiceUsed(n, seconds, -1, null, 0);
+    }
+
+    /** {@code firstPartialMs}: from the start to the first words back, -1 if none; {@code outcome}: sent, cancelled, error:<key>. */
+    public static String voiceUsed(long n, double seconds, long firstPartialMs, String outcome, int textLength) {
         JsonObject o = new JsonObject();
         o.addProperty("n", n);
+        o.addProperty("first_partial_ms", firstPartialMs);
+        if (outcome != null) o.addProperty("outcome", outcome);
+        o.addProperty("text_length", textLength);
         o.addProperty("seconds", Math.round(seconds * 10) / 10.0);
         return emit(VOICE_USED, o);
     }

@@ -18,8 +18,11 @@ public final class VoiceSession {
         /** Stop capturing and commit what was said (the provider answers with the final words). */
         void stop(int id);
 
-        /** Drop utterance {@code id}: stop capturing, close the connection, send nothing. */
-        void abort(int id);
+        /**
+         * Utterance {@code id} is over: stop capturing, close the connection. {@code outcome}: {@code sent},
+         * {@code cancelled} or {@code error:<key>}; {@code textLength}: the characters sent (0 unless sent).
+         */
+        void abort(int id, String outcome, int textLength);
 
         /** Send the final words to the game master. */
         void send(String text);
@@ -103,7 +106,7 @@ public final class VoiceSession {
     /** Esc: true if it cancelled an utterance (the caller consumes the key). */
     public boolean escape(long now) {
         if (!active()) return false;
-        effects.abort(id);
+        effects.abort(id, "cancelled", 0);
         state = State.CANCELLED;
         until = now + CANCELLED_MS;
         return true;
@@ -185,13 +188,12 @@ public final class VoiceSession {
 
     private void finish(long now) {
         String text = text();
-        // Whatever happens next, this utterance's connection is done.
-        effects.abort(id);
         if (text.isEmpty()) {
             fail("nothing_heard", now);
             return;
         }
         text = clip(text);
+        effects.abort(id, "sent", text.length());
         sent = text;
         effects.send(text);
         state = State.SENT;
@@ -199,7 +201,7 @@ public final class VoiceSession {
     }
 
     private void fail(String key, long now) {
-        effects.abort(id);
+        effects.abort(id, "error:" + key, 0);
         state = State.ERROR;
         error = key;
         until = now + ERROR_MS;

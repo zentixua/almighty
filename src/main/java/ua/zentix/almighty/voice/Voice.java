@@ -136,6 +136,19 @@ public final class Voice {
     public void requestToken(ServerPlayer player, long n, Consumer<String> reply) {
         UUID id = player.getUUID();
         VoiceKey.Loaded k = key;
+        Consumer<String> answer = reply;
+        reply = text -> {
+            if (text.contains("\"refusal\"")) {
+                try {
+                    String why = UiProtocol.parse(text).string("refusal");
+                    LOG.info(refusalLine(ua.zentix.almighty.platform.Mc.name(player.getGameProfile()), id, providerId(), why));
+                } catch (UiProtocol.Malformed ignored) {
+                    // Our own message: always well formed.
+                }
+            }
+            answer.accept(text);
+        };
+        Consumer<String> out = reply;
         if (!VoiceConfig.ENABLED.get()) {
             reply.accept(UiProtocol.tokenRefused(n, "disabled"));
             return;
@@ -164,6 +177,7 @@ public final class Voice {
             return;
         }
         provider.mint(k.secret(), r.seconds()).whenComplete((token, error) -> server.execute(() -> {
+            Consumer<String> send = out;
             done(id);
             if (error != null) {
                 quota.refund(id, n);
@@ -172,11 +186,11 @@ public final class Voice {
                 // The exception's message never holds the key (ElevenLabs.MintException).
                 LOG.warn("Almighty voice: no token for {}: {}", ua.zentix.almighty.platform.Mc.name(player.getGameProfile()),
                         error.getCause() != null ? error.getCause().getMessage() : error.getMessage());
-                reply.accept(UiProtocol.tokenRefused(n, reason));
+                send.accept(UiProtocol.tokenRefused(n, reason));
                 return;
             }
             quota.issued(id, n);
-            reply.accept(UiProtocol.tokenResult(n, token, k.provider(), ElevenLabs.MODEL, ElevenLabs.TOKEN_MS, r.seconds()));
+            send.accept(UiProtocol.tokenResult(n, token, k.provider(), ElevenLabs.MODEL, ElevenLabs.TOKEN_MS, r.seconds()));
         }));
     }
 
@@ -184,9 +198,44 @@ public final class Voice {
         minting.computeIfPresent(id, (k, c) -> c <= 1 ? null : c - 1);
     }
 
-    /** The client's report of how long utterance {@code n} streamed. */
-    public void used(ServerPlayer player, long n, double seconds) {
-        quota.settle(player.getUUID(), n, seconds);
+    /**
+     * The client's report of utterance {@code n}: how long it streamed (settles the quota) and, for the owner's log,
+     * when the first words came back, how it ended and how long the text was. Untrusted: only a report for an issued
+     * token counts, numbers are clamped, the outcome is one of the client's known keys ({@link #OUTCOMES}).
+     */
+    public void used(ServerPlayer player, long n, double seconds, double firstPartialMs, String outcome, double textLength) {
+        if (!quota.settle(player.getUUID(), n, seconds)) return;
+        LOG.info(usageLine(ua.zentix.almighty.platform.Mc.name(player.getGameProfile()), player.getUUID(), providerId(),
+                firstPartialMs, seconds, outcome, textLength));
+    }
+
+    /** How an utterance may end, as the client reports it; anything else is logged as {@code unknown}. */
+    static final java.util.Set<String> OUTCOMES = java.util.Set.of("sent", "cancelled", "error:no_mic", "error:network",
+            "error:provider", "error:nothing_heard", "error:not_sent", "error:too_long", "error:refused.key_rejected",
+            "error:refused.provider_busy", "error:refused.provider_error", "error:refused.busy");
+
+    /**
+     * One INFO line per finished utterance: player, provider, time to the first words, speech length, outcome, text
+     * length. Never the audio, the text, a token or the key: every client value is a clamped number or a known word.
+     */
+    static String usageLine(String name, UUID id, String provider, double firstPartialMs, double seconds, String outcome, double textLength) {
+        long first = Double.isFinite(firstPartialMs) && firstPartialMs >= 0 ? (long) Math.min(firstPartialMs, 600_000) : -1;
+        double speech = Double.isFinite(seconds) ? Math.max(0, Math.min(seconds, VoiceQuota.MAX_UTTERANCE + ElevenLabs.SESSION_GRACE)) : -1;
+        long length = Double.isFinite(textLength) ? (long) Math.max(0, Math.min(textLength, UiProtocol.MAX_ASK)) : 0;
+        String how = outcome != null && OUTCOMES.contains(outcome) ? outcome : "unknown";
+        return String.format(java.util.Locale.ROOT, "Almighty voice: %s (%s) %s, first words %s, speech %.1f s, %s, text %d characters",
+                plainName(name), id, provider, first < 0 ? "none" : first + " ms", speech, how, length);
+    }
+
+    /** One INFO line per refused token request (quota, rights, no key, provider error …). */
+    static String refusalLine(String name, UUID id, String provider, String reason) {
+        String why = reason != null && reason.matches("[a-z_]{1,32}") ? reason : "unknown";
+        return String.format(java.util.Locale.ROOT, "Almighty voice: %s (%s) %s, token refused: %s", plainName(name), id, provider, why);
+    }
+
+    /** A player name as the log shows it: name characters only (the profile's, never client text). */
+    private static String plainName(String name) {
+        return name == null ? "?" : name.replaceAll("[^A-Za-z0-9_.*-]", "?");
     }
 
     VoiceQuota quota() {

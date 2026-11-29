@@ -26,6 +26,9 @@ public final class VoiceController implements VoiceSession.Effects {
     /** The utterance whose token the server is minting; 0: none. */
     private int awaitingToken;
     private boolean tokenGranted;
+    /** When the current utterance started, and when its first words came back (0: not yet), client clock. */
+    private long startedAt;
+    private long firstWordsAt;
 
     public VoiceController(Consumer<String> server, LongSupplier clock) {
         this.server = server;
@@ -51,6 +54,9 @@ public final class VoiceController implements VoiceSession.Effects {
             public void event(Scribe.Event e) {
                 events.add(() -> {
                     long now = clock.getAsLong();
+                    if ((e.kind() == Scribe.Kind.PARTIAL || e.kind() == Scribe.Kind.COMMITTED) && id == session.id() && firstWordsAt == 0) {
+                        firstWordsAt = now;
+                    }
                     switch (e.kind()) {
                         case PARTIAL -> session.partial(id, e.text());
                         case COMMITTED -> session.committed(id, e.text(), now);
@@ -72,6 +78,8 @@ public final class VoiceController implements VoiceSession.Effects {
         });
         stream = s;
         tokenGranted = false;
+        startedAt = clock.getAsLong();
+        firstWordsAt = 0;
         mic = new Microphone(ClientConfig.MICROPHONE.get(), new Microphone.Sink() {
             @Override
             public void opened(int sampleRate) {
@@ -105,7 +113,7 @@ public final class VoiceController implements VoiceSession.Effects {
     }
 
     @Override
-    public void abort(int id) {
+    public void abort(int id, String outcome, int textLength) {
         if (mic != null) mic.stop();
         mic = null;
         ScribeStream s = stream;
@@ -114,7 +122,11 @@ public final class VoiceController implements VoiceSession.Effects {
         if (s != null) {
             s.close();
             // The quota is charged by what was streamed (the server holds the reservation until told).
-            if (tokenGranted) server.accept(UiProtocol.voiceUsed(id, s.secondsSent()));
+            // Cancelled and failed utterances are reported too: the owner's log sees every issued token's end.
+            if (tokenGranted) {
+                long first = firstWordsAt == 0 ? -1 : firstWordsAt - startedAt;
+                server.accept(UiProtocol.voiceUsed(id, s.secondsSent(), first, outcome, textLength));
+            }
         }
         tokenGranted = false;
     }

@@ -25,9 +25,17 @@ final class Program {
     /** The call already returned without waiting: completion emits {@code bot_done} to the feed. */
     volatile boolean detached;
 
+    /** The player whose request gave this program (the call's ticket), or null when the agent acted on its own. */
+    final java.util.UUID requester;
+
     Program(long id, List<Steps.Step> steps) {
+        this(id, steps, null);
+    }
+
+    Program(long id, List<Steps.Step> steps, java.util.UUID requester) {
         this.id = id;
         this.steps = steps;
+        this.requester = requester;
     }
 
     CompletableFuture<JsonObject> done() {

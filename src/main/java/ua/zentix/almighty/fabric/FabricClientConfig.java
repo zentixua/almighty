@@ -10,7 +10,8 @@ import java.util.List;
 /**
  * The client part's {@code config/almighty-client.toml} on Fabric (NightConfig, as {@link FabricConfig}): each
  * {@link ClientConfig} setting with its comment; a missing or mistyped value gets its default. Read at start;
- * {@link Setting#set} writes the file.
+ * {@link Setting#set} writes the file. Its own few lines rather than {@link FabricConfig}: that class holds the common
+ * file's single static state (and its reload on the server tick); a client file needs neither.
  */
 final class FabricClientConfig {
     private FabricClientConfig() {}

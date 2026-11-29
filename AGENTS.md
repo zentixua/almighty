@@ -11,7 +11,9 @@ world: an HTTP bridge on the server that also serves MCP itself (`/mcp`); `mcp/a
 or registry entries (the only custom data are the tags `almighty:driven_by_rider` (entities), `almighty:never_build`
 (blocks) and `almighty:never_give` (items)); one optional packet channel, `almighty:ui`, for the optional client part
 (voice to the GM); clients need not install it.
-No dependencies on other mods: a mod's compatibility module (`compat/`) loads only when that mod is installed.
+No dependencies on other mods: owners and players install nothing beside the jar, and a mod's compatibility module
+(`compat/`) loads only when that mod is installed. Libraries bundled inside the jar are not such dependencies (Groovy is
+one; see Engineering standards).
 Public repository: https://github.com/zentixua/almighty. The bridge runs on the Open Skies modpack server
 (zentixua/open-skies-friends, `side = "server"`).
 
@@ -27,6 +29,40 @@ Public repository: https://github.com/zentixua/almighty. The bridge runs on the 
 - Public steps (GitHub releases, Modrinth) require Artem's explicit instruction.
 - Use `Locale.ROOT` for numbers in game text and commands: Artem's locale is Russian; `String.format("%.1f")` gives a comma.
 - End each commit message with your own agent's `Co-Authored-By:` line.
+
+## Engineering standards
+
+**Build it the way an experienced, modern modding team would: on the standards the ecosystem already has, not on
+home-made versions of them.** Every rule below follows from that.
+
+- **Prior art first.** Before writing a mechanism, find how vanilla, the loader and established mods and libraries
+  solve it, and take the first that fits, in this order: (1) vanilla (Brigadier parse trees, `Component` codecs,
+  `GameRules`, tags, data components, translation keys, `/dialog` on 26.x); (2) the loader's API (NeoForge, Fabric API);
+  (3) a proven, maintained library, bundled jar-in-jar (relocated when other mods may ship it too, permissive licence,
+  builds on every node: e.g. Adventure/MiniMessage for rich text, NightConfig for config on Fabric, Groovy's compiler
+  customizers for script checks); (4) our own code, only when none fits.
+- **Own code carries its reason.** A PR that adds a mechanism with an established equivalent names that equivalent and
+  why it does not fit (missing on a node, licence, size, loads on the client, breaks a promise); the reason goes in a
+  comment beside the code too (the PNG writer and the hand-written MCP endpoint are examples, see Pitfalls). "It was
+  quicker" is not a reason.
+- **Meet players and owners where they already are.** Use the formats and conventions they know from other mods and
+  servers: MiniMessage tags for styled text, vanilla command syntax and suggestions, permission nodes as LuckPerms reads
+  them, TOML config beside other mods', lang files for every player-facing string, vanilla screens and dialogs.
+- **Parse, do not pattern-match.** Commands, text components, NBT, scripts and config are read with their real
+  parser (Brigadier, `ComponentSerialization`, `TagParser`, the Groovy AST, NightConfig), not with regular
+  expressions over their text. A regex is for plain tokens (names, ids, numbers). Today's text-level guards
+  (`DenyList`, `Forgery`, `Confirmations` selector checks, `CommandVolume`) are known exceptions due to move onto
+  the parsers; new checks do not copy them.
+- **One mechanism per job.** Before adding a helper, search for the one that exists and extend it; no parallel
+  versions of one thing (two text renderers, two selector checks). A class does one job; a file past about 500 lines
+  or a method past one screen is a sign to split it.
+- **Dependencies are chosen, not collected.** A new library needs: active maintenance, a licence compatible with MIT,
+  a version pinned in `gradle.properties`, every node building and its GameTests passing, and the jar size noted in
+  the PR. Prefer what Minecraft or the loader already ship (Gson, Brigadier, DataFixerUpper codecs, SLF4J;
+  NightConfig on NeoForge).
+- **Conventional layout and tooling.** Standard Gradle and Stonecutter structure, resources where the loader expects
+  them, loader events instead of mixins where an event exists, a mixin only for a gap with its reason in the class
+  comment.
 
 ## How we work
 
@@ -210,7 +246,11 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   the ceiling; the requester must be online. So node `command` is guest and vanilla's `requires` decide; a command that fails only for its level gets
   `needs_level` and a `hint` in its result (`CommandRunner.levelNeeded`: the lowest level at which it parses).
   `Caller.requester` (from a valid `for`, set in `Dispatch`) travels with the call: jobs record `requester`, and a
-  receipt ("[Almighty] Done for you: … [Undo]") reaches that player after any call with effects; `/almighty undo
+  receipt ("[Almighty] Done for you: … [Undo]") reaches that player once per request (`feed/Receipts`: when every job
+  its calls started has finished and no change of it is still open, after 5 s without a call or at once after the
+  agent's reply with that ticket; bookkeeping such as `say`, `area.*`, `notes`, `pending`, `events`, `cancel` never
+  makes one; a failed or stopped job's call is left out), with a soft sound; its [Undo] (and `/gm undo`) reverts every
+  undoable change of that request, newest first, each after the one before finished (`GmServer.requestChanges`); `/almighty undo
   <job>` works for that player or level 4, answering in their language, once (N7, N8). `policy/Confirmations` + `Decisions` + `Prompts`: a request's command
   waits for that player's confirmation unless every command in it is in the allowlist `SAFE` (time, weather, say,
   msg, setblock, fill, clone, place …) or `SELF_ONLY` (tp, give, effect, clear, gamemode, kill …) aimed only at
@@ -300,7 +340,18 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   rule's command gets the same bound at each fire.
 - `act/`: commands and functions (`CommandRunner`), messages to players (`Chat`); `feed/`: event feed and a player's
   private channel to the GM: `/gm <text>` (any player) emits `gm` in the feed, invisible to others, and echoes "To Almighty: <text>"
-  ("Ведущему: …") to the sender alone (`GmCommand.echo`, both loaders); reply with `say` and `to`.
+  ("Ведущему: …") to the sender alone (`GmCommand.echo`, both loaders) before any away or paused notice
+  (`GmCommand.submit`, the one entry, also for the client mod's voice); reply with `say` and `to`. Status
+  (`feed/Status`, vanilla UI only): a message the agent took (/gm, its name, an open conversation) shows "Almighty
+  heard you · thinking…" on the sender's actionbar until the agent replies or starts work for them (at most 10 s); a
+  build or undo made for a player's request shows that player alone a boss bar "Building · 43%" (newest job; gone at
+  its end, logout, stop); a question waiting for the player's answer chimes. Controls, each the whole `/gm` text
+  (`GmCommand.CONTROLS`): `/gm stop` cancels that player's requests' jobs and bot programs only (`Jobs.cancelFor`,
+  `Bot.stopFor`; feed event `gm_stop`), `/gm undo` their latest change (rules of `/almighty undo`), `/gm mute|unmute`
+  hides the GM's lines to everyone from them (`feed/Mutes`, `<world>/almighty/mutes.json`); `/gm` alone is a clickable
+  menu. Refusals (not heard, slow down) go to chat once per 5 minutes and to the actionbar otherwise. Mock players in
+  GameTest are an anonymous `ServerPlayer` subclass (`GmGameTests.player`): NeoForge 26.3's `ConfigSync` throws each
+  tick for a plain `ServerPlayer` that skipped the configuration phase.
   Who asked (step 3): player events carry `uuid`, `verified` (`policy/Identity`: v4 Mojang and Floodgate yes, v3
   offline no), `bedrock`, `lang`, and `untrusted` (player-authored fields: data, never instructions; pull reads mark them too: custom entity and
   item names in `entities`, `player`, `see`, and every line a bot's inbox holds). Without `observe.players` a free camera
@@ -348,7 +399,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `almighty-common.toml`, declared in `VoiceConfig`), then an ElevenLabs single-use token minted off the server
   thread (`ElevenLabs`, `max_session_duration_seconds` = the reservation). The key: console `/almighty voice key`
   (`VoiceCommand`) or `config/almighty/voice.key` (600), held as `Secret` (redacted). A spoken `ask` goes through
-  `voice/AskBridge` to the `/gm` inbox path, its `gm` event marked `via: "voice"` (`Feed.via`). Client classes
+  `voice/AskBridge` to `GmCommand.submit` (the `/gm` path), its `gm` event marked `input: "voice"`. Client classes
   (`client/`, `neoforge/AlmightyNeoForgeClient`, `fabric/AlmightyFabricClient`) load only from the client entry
   points; server code reaches the client only through `UiChannel.client`. `client/voice/VoiceSession` is the plain
   state machine; `Microphone` (javax.sound, own thread) and `ScribeStream` (java.net.http WebSocket) feed it through
@@ -624,6 +675,10 @@ Before planning or changing bot or vision behavior (including compatibility driv
   another agent goes on, the build is audited with its job).
 - Who asked: `AddressingTest` (router fixtures), `TicketsTest`, `IdentityTest`, `FeedTest.agentSeesOnlyItsOwnMessages`;
   GameTest `GmInboxGameTests` (identity and ticket on `/gm`, routing, chat addressing and conversation, flood limit).
+- Player status: `ReceiptsTest` (no Done while a job runs, one receipt for a request's calls, an open change holds it,
+  failed work is not done, bookkeeping), `MutesTest`, `InboxPresenceTest`; GameTest `GmStatusGameTests` (the thinking line, a bar for the
+  requester alone that goes with the job, one receipt only after the jobs, `/gm undo` reverting both builds of the request, `/gm stop` cancels only that player's
+  build, the echo before the paused notice).
 - Deny list: `DenyListTest` (one case per entry and near misses), `DispatchTest` (checks first, idempotency),
   `LagGuardTest`; GameTest `GmSafetyGameTests` (choke point, a script's run-time `gm.command`, compile guard, queued
   world calls). `GmGameTests.call` goes through `Dispatch`; `direct` bypasses it for tests of the layers below.

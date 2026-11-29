@@ -29,6 +29,8 @@ method and the known pitfalls.
 ## Changes
 
 - Keep a pull request to one change, and describe what an owner, a player or an agent will see.
+- Use what vanilla, the loader or an established library already provides before writing your own; a new
+  mechanism names the standard it replaces and why ([AGENTS.md](AGENTS.md), Engineering standards).
 - Code, comments, logs, commits and developer documentation are in English. Text for players and owners (the README,
   `docs/guide`, release notes, `en_us`/`ru_ru`) is in English and Russian, updated in the same pull request, with no
   mixing inside a file.

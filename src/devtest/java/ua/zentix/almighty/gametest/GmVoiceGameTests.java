@@ -40,7 +40,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.player;
 /**
  * The optional client part's channel (ui/UiProtocol) on a server: a player whose client lacks the channel is never
  * sent anything and nothing breaks; a spoken {@code ask} is the same {@code gm} feed event as {@code /gm} (ticket,
- * routing, untrusted text) marked {@code via: "voice"}; voice tokens are refused without a key or the right, and
+ * routing, untrusted text) marked {@code input: "voice"}; voice tokens are refused without a key or the right, and
  * minted off the server thread against the provider (here a local stand-in) within the speech quota. Mock
  * connections cannot carry a client's channel registration on every loader, so the replies are seen through a
  * recording transport around the loader's own.
@@ -163,7 +163,7 @@ public final class GmVoiceGameTests {
         h.succeed();
     }
 
-    /** A spoken message is a /gm message: the same gm event (ticket, routing, untrusted text), via voice, and the client hears it went. */
+    /** A spoken message is a /gm message: the same gm event (ticket, routing, untrusted text), input voice, and the client hears it went. */
     @GameTest(template = "floor", batch = "gm_voice_ask")
     public static void askIsTheSameGmEventMarkedVoice(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
@@ -185,12 +185,13 @@ public final class GmVoiceGameTests {
             }
             check(events.size() == 2, "two gm events (the too long one never reaches the feed): " + events);
             JsonObject typed = events.get(0), spoken = events.get(1);
-            check(typed.get("via").getAsString().equals("gm"), "typed: " + typed);
-            check(spoken.get("via").getAsString().equals("voice"), "spoken: " + spoken);
+            check(typed.get("via").getAsString().equals("gm") && !typed.has("input"), "typed: " + typed);
+            check(spoken.get("via").getAsString().equals("gm") && spoken.get("input").getAsString().equals("voice"), "spoken: " + spoken);
             check(spoken.get("text").getAsString().equals("build a tower"), "text: " + spoken);
             check(spoken.has("ticket") && spoken.get("addressed").getAsBoolean() && spoken.get("untrusted").toString().contains("text"), "as /gm: " + spoken);
             java.util.Set<String> a = new java.util.TreeSet<>(typed.keySet()), b = new java.util.TreeSet<>(spoken.keySet());
-            check(a.equals(b), "the same fields: " + a + " vs " + b);
+            a.add("input");
+            check(a.equals(b), "the same fields, and input: " + a + " vs " + b);
             check(gm.tickets().check(spoken.get("ticket").getAsString(), spoken.get("agent").getAsString()).player().equals(p.getUUID()),
                     "the ticket is the speaker's");
             JsonObject result = rec.last(UiProtocol.ASK_RESULT);

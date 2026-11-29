@@ -19,6 +19,9 @@ import java.util.function.LongSupplier;
  * {@code quota / MIN_CHARGE} tokens an hour (40 at the default 10 minutes), so such a client can use at most about
  * {@code (MAX_UTTERANCE + 5) / MIN_CHARGE} (about 4) times its quota, and the server's daily cap bounds the owner's
  * bill the same way. An honest short message costs {@link #MIN_CHARGE}. Thread-safe.
+ *
+ * <p>Not {@code policy/Quotas}: that one charges a known amount before the work runs, per player and hour; speech is
+ * reserved before it is known, settled later by a report, and also capped server-wide per day.
  */
 public final class VoiceQuota {
     /** Longest utterance a token is reserved for (the client's hard cap). */

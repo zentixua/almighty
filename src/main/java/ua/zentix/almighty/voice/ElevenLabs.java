@@ -110,12 +110,18 @@ public final class ElevenLabs {
      * {@code sampleRate}, and an optional language hint ({@code null} or {@code auto}: the provider detects it).
      */
     public static URI realtime(URI api, String token, String model, int sampleRate, String language) {
+        return realtime(api, token, model, sampleRate, language, null);
+    }
+
+    /** As above with a commit strategy ({@code manual}, {@code vad}, {@code turn_prediction}); null: the model's ({@link ScribeModels#commitStrategy}). */
+    public static URI realtime(URI api, String token, String model, int sampleRate, String language, String strategy) {
         String ws = api.getScheme().equals("http") ? "ws" : "wss";
         String m = ScribeModels.valid(model) ? model : ScribeModels.NEWEST_KNOWN;
         StringBuilder q = new StringBuilder("/v1/speech-to-text/realtime?model_id=").append(m)
                 .append("&token=").append(java.net.URLEncoder.encode(token, java.nio.charset.StandardCharsets.UTF_8))
                 .append("&audio_format=pcm_").append(sampleRate)
-                .append("&commit_strategy=manual");
+                .append("&commit_strategy=").append(strategy != null && ScribeModels.STRATEGIES.contains(strategy) ? strategy : ScribeModels.commitStrategy(m));
+        if (!"manual".equals(strategy)) q.append("&vad_silence_threshold_secs=").append(ScribeModels.SILENCE_SECONDS);
         if (language != null && !language.isBlank() && !language.equalsIgnoreCase("auto")) {
             String code = language.strip().toLowerCase(Locale.ROOT);
             if (code.matches("[a-z]{2,3}")) q.append("&language_code=").append(code);

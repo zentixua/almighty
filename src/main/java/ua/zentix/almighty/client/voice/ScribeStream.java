@@ -38,6 +38,8 @@ public final class ScribeStream {
     private byte[] last;
     private String token;
     private String model;
+    /** Commit strategy override (the smoke tool); null: the model's. */
+    private String strategy;
     private int rate;
     private boolean connecting;
     private boolean ending;
@@ -61,6 +63,11 @@ public final class ScribeStream {
         this.token = token;
         this.model = model;
         connectIfReady();
+    }
+
+    /** A commit strategy other than the model's (tools only). */
+    public synchronized void strategy(String strategy) {
+        this.strategy = strategy;
     }
 
     public synchronized void rate(int rate) {
@@ -124,7 +131,7 @@ public final class ScribeStream {
     private void connectIfReady() {
         if (closed || connecting || token == null || rate == 0) return;
         connecting = true;
-        URI uri = ElevenLabs.realtime(api, token, model, rate, language);
+        URI uri = ElevenLabs.realtime(api, token, model, rate, language, strategy);
         HTTP.newWebSocketBuilder().connectTimeout(Duration.ofSeconds(8)).buildAsync(uri, new Receiver())
                 .whenComplete((ws, error) -> {
                     if (error != null) {

@@ -58,7 +58,7 @@ public final class VoiceController implements VoiceSession.Effects {
                         firstWordsAt = now;
                     }
                     switch (e.kind()) {
-                        case PARTIAL -> session.partial(id, e.text());
+                        case PARTIAL -> session.partial(id, e.text(), now);
                         case COMMITTED -> session.committed(id, e.text(), now);
                         case ERROR -> session.failed(id, errorKey(e.text()), now);
                         default -> { }

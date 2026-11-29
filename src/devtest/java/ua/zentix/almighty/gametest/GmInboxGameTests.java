@@ -213,7 +213,7 @@ public final class GmInboxGameTests {
         UUID id = UUID.randomUUID();
         ServerPlayer a = player(h, "inbox-o", id);
         Policy before = gm.policies().current();
-        gm.policies().set(Policy.parse("preset = \"public\"\nowners = [\"" + id + "\"]"));
+        gm.policies().set(Policy.parse("preset = \"public\"\nidentity = \"proxy\"\nowners = [\"" + id + "\"]"));
         try {
             long after = end(gm);
             int sent = ua.zentix.almighty.GmConfig.FEED_GM_MESSAGES.get() + 5;

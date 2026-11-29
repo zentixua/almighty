@@ -26,7 +26,9 @@ import java.util.regex.Pattern;
  * "[Almighty] Allow"), and {@code nbt} parts (an entity's, a block's or storage's data, a sign's text). Player
  * selectors stay: account names hold only letters, digits and underscores;</li>
  * <li>the name {@code almighty} in the command's letters, or in the letters its text parts show once keys and the
- * values of fields never shown (colour, selector, score, nbt …) are taken out.</li>
+ * values of fields never shown (colour, selector, score, nbt …) are taken out;</li>
+ * <li>the game master's display name written as a speaker, followed by {@code :} or {@code →} ({@code ->}), the shape
+ * of its own chat lines ({@code "Merlin: …"}, {@code "Merlin → you: …"}; {@link #speaker}).</li>
  * </ul>
  * An accident and forgery guard on text the agent sends, deliberately strict: ordinary building, give and chat
  * commands never spell these. Pure.
@@ -77,7 +79,47 @@ public final class Forgery {
         String shows = worldText(flat);
         if (shows != null) return shows;
         if (names(flat)) return "Below owner, commands may not carry [Almighty] (reserved for the server's own messages)";
+        String name = speakerKey(ua.zentix.almighty.GmConfig.name());
+        if (speaker(flat, name) || speaker(shown(flat), name)) {
+            return "Below owner, text may not write the game master's name as a speaker (" + ua.zentix.almighty.GmConfig.name()
+                    + ": or " + ua.zentix.almighty.GmConfig.name() + " →): that is the shape of its own lines";
+        }
         return null;
+    }
+
+    /**
+     * Whether shown text (a say line) writes the game master's display name as a speaker: the name, then {@code :} or
+     * an arrow ({@code →}, {@code ->}), folded as {@link #refusal} folds (case, accents, look-alike letters, colour
+     * codes, anything between the parts but letters).
+     */
+    public static boolean speaker(String shown) {
+        return speaker(fold(decode(shown)), speakerKey(ua.zentix.almighty.GmConfig.name()));
+    }
+
+    /** The display name as {@link #speaker} looks for it: folded, its words (letters of any script) one space apart. */
+    static String speakerKey(String name) {
+        return fold(name).replaceAll("[^\\p{L}]+", " ").strip();
+    }
+
+    /** {@code folded}: text already folded; {@code name}: from {@link #speakerKey}. */
+    static boolean speaker(String folded, String name) {
+        if (name.isEmpty()) return false;
+        // Letters stay, the speech marks stay, everything else is one space: a name split by spaces inside it, quotes
+        // or a colour part ("Mer", "lin") is out of reach, a name followed by a mark in another part is not.
+        String s = folded.replaceAll("§.?", " ").replace("->", "→").replace("⇒", "→").replace("➜", "→")
+                .replaceAll("[^\\p{L}:→]+", " ");
+        for (int i = s.indexOf(name); i >= 0; i = s.indexOf(name, i + 1)) {
+            if (i > 0 && Character.isLetter(s.charAt(i - 1))) continue;
+            int j = i + name.length();
+            if (j < s.length() && s.charAt(j) == ' ') j++;
+            if (j < s.length() && (s.charAt(j) == ':' || s.charAt(j) == '→')) return true;
+        }
+        return false;
+    }
+
+    /** What a component shows: keys and the values of fields never shown taken out (as {@link #names} reads it). */
+    private static String shown(String flat) {
+        return KEY.matcher(HIDDEN_PAIR.matcher(flat).replaceAll(" ")).replaceAll(" ");
     }
 
     /** Why a text part would show what the world holds (a mob's name, stored nbt), or null. */
@@ -116,8 +158,7 @@ public final class Forgery {
     /** The name, in all the letters, or in the letters a component shows (keys and their hidden values taken out). */
     private static boolean names(String flat) {
         if (letters(flat).contains("almighty")) return true;
-        String shown = KEY.matcher(HIDDEN_PAIR.matcher(flat).replaceAll(" ")).replaceAll(" ");
-        return letters(shown).contains("almighty");
+        return letters(shown(flat)).contains("almighty");
     }
 
     private static Map<Character, Character> lookalikes(String pairs) {

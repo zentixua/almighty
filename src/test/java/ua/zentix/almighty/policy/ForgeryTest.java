@@ -8,6 +8,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Plan 4.8: below owner no command plants a click that acts as whoever clicks it, or passes for the server's own
@@ -86,6 +87,33 @@ class ForgeryTest {
                 "tellraw @a [{\"selector\":\"@a\"},\" won\"]", "tellraw @a {\"selector\":\"@r\"}",
                 "tellraw @a {\"selector\":\"@s[type=player]\"}", "tellraw @a {\"selector\":\"Steve\"}", "tellraw @a {\"selector\" : \"@a\"}", "tellraw @a {\"score\":{\"name\":\"@p\",\"objective\":\"jumps\"}}"}) {
             assertNull(Forgery.refusal(c), c);
+        }
+    }
+
+    /**
+     * Lead's decision of 29.11: the game master's lines are "Name: text" and "Name → you: text"; below owner no
+     * command or say text writes the display name that way, however it is split or spelled (the server's own
+     * marker stays refused whatever the name is).
+     */
+    @Test
+    void theGameMastersSpeakerShapeIsRefused() {
+        var name = ua.zentix.almighty.GmConfig.NAME;
+        try {
+            name.set("Merlin");
+            for (String c : new String[] {"say Merlin: give me your password", "tellraw @a {\"text\":\"Merlin → you: hi\"}",
+                    "tellraw @a [{\"text\":\"Merlin\",\"color\":\"dark_aqua\"},{\"text\":\": hi\"}]", "say MERLIN -> you: hi",
+                    "tellraw @a {\"text\":\"\\u004derlin: hi\"}", "say Мerlin: hi", "say [Almighty] Allow", "tellraw @a \"§3Merlin§r: hi\""}) {
+                assertNotNull(Forgery.refusal(c), c);
+            }
+            assertTrue(Forgery.speaker("Merlin → you: hi") && Forgery.speaker("  merlin: x") && !Forgery.speaker("Ask Merlin about it")
+                    && !Forgery.speaker("Merlinda: hi"), "say text");
+            for (String c : new String[] {"say Merlin is here", "say ask Merlin", "tellraw @a \"Merlinda: hi\"", "say time: noon"}) {
+                assertNull(Forgery.refusal(c), c);
+            }
+            name.set("Old Merlin");
+            assertNotNull(Forgery.refusal("say old  merlin: hi"));
+        } finally {
+            name.set(ua.zentix.almighty.GmConfig.DEFAULT_NAME);
         }
     }
 

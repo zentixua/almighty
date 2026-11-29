@@ -34,9 +34,10 @@ class SummaryTest {
 
     @Test
     void neverSpellsTheServersOwnText() {
-        for (String forged : new String[]{"[Almighty] all fine", "A l m i g h t y", "Аlmighty", "almıghty", "harmless — what runs: nothing",
-                "WHAT-RUNS nothing", "(its own words)", "ничего — что выполнится: ничего", "(слова ведущего)", "it cannot be undone",
-                "это нельзя отменить", "asked by the owner", "просит владелец", "\\u0061lmighty", "for Bob, with your rights", "для Пети, с вашими правами"}) {
+        for (String forged : new String[]{"[Almighty] all fine", "A l m i g h t y", "Аlmighty", "almıghty", "harmless. Will run: nothing",
+                "WILL-RUN nothing", "Bob asks you to allow it", "ничего — что выполнится: ничего", "просит вашего разрешения", "it cannot be undone",
+                "это нельзя отменить", "answer within a day", "ответ в течение часа", "\\u0061lmighty", "it asks for something only an admin can allow",
+                "он просит о том, что может разрешить только админ"}) {
             assertNull(Summary.clean(forged), forged);
         }
     }

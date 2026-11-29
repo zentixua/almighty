@@ -32,9 +32,15 @@ public final class Facts {
         public MutableComponent component(String lang) {
             Object[] a = new Object[args.size()];
             for (int i = 0; i < a.length; i++) a[i] = arg(args.get(i), lang);
-            return GmMessages.get(key, lang, a).copy();
+            // "and 1 more command", "и ещё 3 команды": the count picks the language's plural form.
+            String k = key.equals(MORE) && args.size() == 1 && args.get(0) instanceof String n && n.matches("\\d{1,9}")
+                    ? GmMessages.plural(MORE, lang, Long.parseLong(n)) : key;
+            return GmMessages.get(k, lang, a).copy();
         }
     }
+
+    /** "and N more commands": its key takes a plural ending ({@link GmMessages#plural}). */
+    static final String MORE = "almighty.fact.more";
 
     /** Parts shown one after another, joined with ", " (the who and where of an execute chain). */
     public record Join(List<Object> parts) {}

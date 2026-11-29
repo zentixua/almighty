@@ -23,9 +23,9 @@ mistake keeps the current settings, and the log names the key.
 | `work.build_max_blocks` | `2000000` | Most block positions in one build. |
 | `work.max_chunks` | `1500` | Most chunks the game master keeps loaded at once for builds and prepared areas, counting a ring of neighbouring chunks. |
 | `feed.lag_ms` | `1000` | Write a `lag` event when more than this many ms pass between two ticks. |
-| `feed.names` | `[]` | Words that address the game master in public chat (any case; stretched letters are ignored). Empty: its `name`. |
-| `feed.typo_names` | `[]` | Longer names also recognised with one typo (first letter exact). Use only names that are not one letter away from a real word. Empty: none. |
-| `feed.gm_messages` | `20` | Messages one player may address to the game master per hour; more get a "try again later" reply from the server and never reach the agent. |
+| `feed.names` | `["almighty", "алмайти"]` | Words that address the game master in public chat (any case; stretched letters are ignored), besides its `display_name`. |
+| `feed.typo_names` | `["almighty"]` | Longer names also recognised with one typo (first letter exact). Use only names that are not one letter away from a real word. Empty: none. |
+| `feed.gm_messages` | `20` | Messages one player may address to the game master per hour; more get a reply from the server saying when they can write again and never reach the agent. |
 | `feed.default_agent` | `"gm"` | The agent that receives messages addressed to the game master while it runs (made a call in the last minute). Otherwise they go to the owner's own app (an agent with ceiling `owner`) that runs; `/gm @<agent> <text>` picks another. |
 | `feed.away_seconds` | `30` | If the agent has not read a message after this many seconds, the server tells the player the game master is away (the message is kept). |
 | `audit.days` | `30` | Days of audit log kept in `logs/almighty/`. |
@@ -33,7 +33,7 @@ mistake keeps the current settings, and the log names the key.
 | `bots.max` | `8` | Most bots on the server at once. A bot costs the server as much as a player. |
 | `bots.marker` | `"[bot]"` | Marker before a bot's name in the tab list and chat. Empty: no marker. |
 | `bots.allow_disguise` | `false` | Allow a bot without the marker, or with the name or skin of a player the server knows. The bot keeps its own UUID and gives a name up when that player joins. |
-| `name` | `"Claude"` | The game master's name in chat and as the source of its commands. |
+| `display_name` | `"Almighty"` | The game master's name as players see it: its chat lines ("Almighty: …", "Almighty → you: …" for a private answer), the server's questions and notices, and the source of its commands. 2 to 24 letters, digits, spaces, `_`, `'` or `-`; anything else falls back to "Almighty". Replaces the old `name` setting. |
 
 ## Files Almighty keeps
 

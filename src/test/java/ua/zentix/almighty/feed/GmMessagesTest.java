@@ -3,29 +3,76 @@ package ua.zentix.almighty.feed;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class GmMessagesTest {
     @Test
     void unmodifiedClientsReceiveThePlayersLanguage() {
-        assertEquals("Ведущий не запущен на этом сервере", GmMessages.unavailable("ru_ru").getString());
-        assertEquals("Ведущий не запущен на этом сервере", GmMessages.unavailable("ru_RU").getString());
-        assertEquals("The game master is not running on this server", GmMessages.unavailable("en_us").getString());
-        assertEquals("The game master is not running on this server", GmMessages.unavailable("de_de").getString());
+        assertEquals("Almighty не запущен на этом сервере.", GmMessages.unavailable("ru_ru").getString());
+        assertEquals("Almighty не запущен на этом сервере.", GmMessages.unavailable("ru_RU").getString());
+        assertEquals("Almighty is not running on this server.", GmMessages.unavailable("en_us").getString());
+        assertEquals("Almighty is not running on this server.", GmMessages.unavailable("de_de").getString());
     }
 
     /** Every player-facing line exists in both languages with the same placeholders (the audit found prompts English-only). */
     @Test
     void bothLanguagesHaveEveryLineAndPlaceholder() throws Exception {
         com.google.gson.JsonObject en = read("en_us"), ru = read("ru_ru");
-        assertEquals(en.keySet(), ru.keySet());
+        // Russian has one plural form more than English ("и ещё 3 команды"); every other key is in both.
+        java.util.Set<String> ruOnly = new java.util.HashSet<>(ru.keySet());
+        ruOnly.removeAll(en.keySet());
+        assertEquals(java.util.Set.of("almighty.fact.more.few"), ruOnly);
+        assertTrue(ru.keySet().containsAll(en.keySet()));
         for (String k : en.keySet()) {
             assertEquals(count(en.get(k).getAsString()), count(ru.get(k).getAsString()), k);
+            assertEquals(en.get(k).getAsString().contains(GmMessages.NAME), ru.get(k).getAsString().contains(GmMessages.NAME), k + " names the GM in both");
         }
         assertEquals("Сделано по вашей просьбе: /time set day ", GmMessages.get("almighty.receipt.done", "ru_ru", "/time set day").getString());
-        assertEquals("Not allowed: x", GmMessages.get("almighty.outcome.not_allowed", "en_gb", "x").getString());
-        // Lead's note: the sender's own copy of a /gm line, the same on every node.
-        assertEquals("To Almighty: hi", GmCommand.echo("hi", "en_us").getString());
-        assertEquals("Ведущему: привет", GmCommand.echo("привет", "ru_ru").getString());
+        assertEquals("An admin said no: x", GmMessages.get("almighty.outcome.not_allowed", "en_gb", "x").getString());
+        // Lead's note: the sender's own copy of a /gm line, the same on every node, under the GM's one name.
+        assertEquals("You → Almighty: hi", GmCommand.echo("hi", "en_us").getString());
+        assertEquals("Вы → Almighty: привет", GmCommand.echo("привет", "ru_ru").getString());
+    }
+
+    /**
+     * Artem's decision of 29.11: one name everywhere, the display name from the config. A line that names the game
+     * master carries the configured name, under a key no client translates (a client with its own copy of the
+     * lang file would show the default name).
+     */
+    @Test
+    void linesNameTheGameMasterByItsDisplayName() {
+        var name = ua.zentix.almighty.GmConfig.NAME;
+        try {
+            name.set("Merlin");
+            var c = GmMessages.get("almighty.prompt.dialog_title", "en_us");
+            assertEquals("Merlin asks your permission", c.getString());
+            assertTrue(((net.minecraft.network.chat.contents.TranslatableContents) c.getContents()).getKey().endsWith("#"));
+            assertEquals("Merlin → вам: ", GmMessages.get("almighty.say.to_you", "ru_ru").getString());
+            assertFalse(GmMessages.raw("almighty.gm.privacy_notice", "en_us").contains(GmMessages.NAME));
+            // Not a name players can read, or one that would pose as the server's marker: the default instead.
+            for (String bad : new String[]{"", " ", "[Almighty]", "Merlin: hi", "M", "§cMerlin", "100%", "Mer→lin", "x".repeat(25), "123"}) {
+                name.set(bad);
+                assertEquals(ua.zentix.almighty.GmConfig.DEFAULT_NAME, ua.zentix.almighty.GmConfig.name(), bad);
+            }
+            name.set("Старый Мерлин");
+            assertEquals("Старый Мерлин", ua.zentix.almighty.GmConfig.name());
+            // The words that call it in chat follow the name; the config's own words stay.
+            assertEquals(java.util.List.of("almighty", "алмайти", "старый мерлин"), ua.zentix.almighty.GmConfig.addressNames());
+        } finally {
+            name.set(ua.zentix.almighty.GmConfig.DEFAULT_NAME);
+        }
+        assertEquals(java.util.List.of("almighty", "алмайти"), ua.zentix.almighty.GmConfig.addressNames());
+    }
+
+    @Test
+    void pluralForms() {
+        assertEquals("almighty.fact.more.one", GmMessages.plural("almighty.fact.more", "en_us", 1));
+        assertEquals("almighty.fact.more.many", GmMessages.plural("almighty.fact.more", "en_us", 2));
+        assertEquals("almighty.fact.more.one", GmMessages.plural("almighty.fact.more", "ru_ru", 21));
+        assertEquals("almighty.fact.more.few", GmMessages.plural("almighty.fact.more", "ru_ru", 3));
+        assertEquals("almighty.fact.more.many", GmMessages.plural("almighty.fact.more", "ru_ru", 12));
+        assertEquals("almighty.fact.more.many", GmMessages.plural("almighty.fact.more", "ru_ru", 5));
     }
 
     private static com.google.gson.JsonObject read(String lang) throws Exception {

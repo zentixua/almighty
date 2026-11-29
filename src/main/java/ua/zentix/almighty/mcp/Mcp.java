@@ -1,8 +1,6 @@
 package ua.zentix.almighty.mcp;
 
 import com.mojang.logging.LogUtils;
-import net.minecraft.ChatFormatting;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import org.slf4j.Logger;
@@ -115,7 +113,9 @@ public final class Mcp {
         server.execute(() -> {
             for (ServerPlayer player : server.getPlayerList().getPlayers()) {
                 if (Mc.opLevel(server, player.getGameProfile()) >= 4) {
-                    player.sendSystemMessage(Component.literal("[Almighty] " + text).withStyle(ChatFormatting.GOLD));
+                    // The server's own marked line (lead's P24), in the operator's language; the code is never in it.
+                    player.sendSystemMessage(ua.zentix.almighty.policy.Prompts.line("almighty.signin.notice",
+                            ua.zentix.almighty.feed.GmMessages.language(player), p.client().name(), p.address()));
                 }
             }
         });

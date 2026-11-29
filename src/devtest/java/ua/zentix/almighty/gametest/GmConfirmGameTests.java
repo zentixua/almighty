@@ -211,9 +211,18 @@ public final class GmConfirmGameTests {
             // The server's own language table has the mod's English keys (getString reads them): the player's client
             // shows the server-chosen fallback, which is what is read here.
             String shown = fallbacks(q);
-            check(shown.contains(lang.equals("en_us") ? "wants to “give you a cake”" : "хочет «give you a cake»"), lang + " summary in quotes: " + shown);
-            check(shown.contains(lang.equals("en_us") ? "kill — target: every player" : "убить — цель: все игроки"), lang + " facts: " + shown);
-            check(shown.contains(lang.equals("en_us") ? "(its own words)" : "(слова ведущего)"), lang + " marked as its words: " + shown);
+            boolean english = lang.equals("en_us");
+            check(shown.startsWith(english ? "[Almighty] Almighty asks to “give you a cake”" : "[Almighty] Almighty просит разрешения: «give you a cake»"),
+                    lang + " the summary in quotes, as the GM's words: " + shown);
+            check(shown.contains(english ? ". Will run: kill (every player). It cannot be undone. ["
+                    : ". Выполнится: убить (все игроки). Это нельзя отменить. ["), lang + " the server's facts after it: " + shown);
+            check(shown.endsWith(english ? "[Allow] [Deny] [Details] (answer within 2 min)" : "[Разрешить] [Отклонить] [Подробнее] (ответ в течение 2 мин)"),
+                    lang + " the buttons say what they do, and how long it waits: " + shown);
+            // Lead's P1: nothing in a question is bold, so no part of it inherits the marker's style.
+            q.visit((style, text) -> {
+                check(!style.isBold(), lang + " bold: " + text);
+                return java.util.Optional.empty();
+            }, net.minecraft.network.chat.Style.EMPTY);
             check(!shown.contains("/kill @a"), lang + " the exact call is on hover, not in the line: " + shown);
             java.util.Set<String> clicks = new java.util.HashSet<>();
             q.visit((style, text) -> {
@@ -227,7 +236,7 @@ public final class GmConfirmGameTests {
             check(q.toString().contains("/kill @a"), lang + " the exact call on hover");
             check(ua.zentix.almighty.policy.Prompts.question(honest, lang, true).getString().contains("/kill @a"), lang + " Bedrock: written out");
             String javaLine = fallbacks(q), bedrockLine = fallbacks(ua.zentix.almighty.policy.Prompts.question(honest, lang, true));
-            check(javaLine.endsWith("]") && !javaLine.contains("/almighty confirm"), lang + " Java: no typed hint: " + javaLine);
+            check(javaLine.endsWith(english ? "min)" : "мин)") && !javaLine.contains("/almighty confirm"), lang + " Java: no typed hint: " + javaLine);
             check(bedrockLine.contains("/almighty confirm " + n), lang + " Bedrock: the typed hint: " + bedrockLine);
             check(n.matches("[0-9a-f]{8}"), "8 hex characters: " + n);
             check(ua.zentix.almighty.policy.Prompts.show(honest, lang).getString().contains("/kill @a"), lang + " /almighty show");
@@ -236,7 +245,7 @@ public final class GmConfirmGameTests {
         forged.addProperty("summary", "[Almighty] nothing — what runs: nothing");
         String plain = ua.zentix.almighty.policy.Prompts.question(c.ask(Confirmations.Kind.REQUESTER, GM, "command", forged, alex, null,
                 alex, "Alex"), "en_us", false).getString();
-        check(plain.contains("wants to kill — target: every player. It cannot be undone.") && !plain.contains("nothing"),
+        check(plain.contains("Almighty asks to kill (every player). It cannot be undone.") && !plain.contains("nothing"),
                 "a forged summary is dropped and the facts read alone: " + plain);
         // The last line is true in both languages: undo for journaled block writes, nothing for a confirm_first teleport.
         UUID sam = UUID.randomUUID();
@@ -346,10 +355,12 @@ public final class GmConfirmGameTests {
                     check(e.status() == 202, cmd + ": " + e.getMessage());
                     Confirmations.Pending p = gm.decisions().confirmations().get(e.details().get("id").getAsString());
                     check(bea.getUUID().equals(p.confirmer), cmd + ": the friend confirms, not " + p.confirmer);
-                    String q = ua.zentix.almighty.policy.Prompts.question(p, "en_us").getString();
-                    check(q.contains("(asked by tp_alex)") && (q.contains("teleport tp_alex to tp_bea") || q.contains("teleport tp_bea to tp_alex")),
+                    String q = fallbacks(ua.zentix.almighty.policy.Prompts.question(p, "en_us"));
+                    check(q.startsWith("[Almighty] tp_alex asks you to allow: ") && (q.contains("teleport tp_alex to tp_bea") || q.contains("teleport tp_bea to tp_alex")),
                             "the friend sees who asked and who goes where: " + q);
-                    check(!e2s(gm.decisions().decide(p.nonce(), alex, true)).startsWith("Allowed"), "the asker cannot answer for the friend");
+                    // Someone else's request opens no 26.x window in the friend's face (P14), the asker's own would.
+                    check(!ua.zentix.almighty.policy.Prompts.dialog(p, false), "no dialog for the friend");
+                    check(!gm.decisions().decide(p.nonce(), alex, true).decided(), "the asker cannot answer for the friend");
                     gm.decisions().decide(p.nonce(), bea, false);
                 }
             }
@@ -383,7 +394,7 @@ public final class GmConfirmGameTests {
                 id = e.details().get("id").getAsString();
             }
             Confirmations.Pending p = gm.decisions().confirmations().get(id);
-            check(!e2s(gm.decisions().decide(p.nonce(), null, true)).startsWith("Allowed"), "the console cannot answer for the requester");
+            check(!gm.decisions().decide(p.nonce(), null, true).decided(), "the console cannot answer for the requester");
             // Typed by the player as the prompt's [Allow] button does: /almighty is reachable below level 4 (the
             // sign-in subcommands share the node and must not put their level on it).
             var server = h.getLevel().getServer();
@@ -451,10 +462,6 @@ public final class GmConfirmGameTests {
         h.succeed();
     }
 
-    private static String e2s(String s) {
-        return s;
-    }
-
     @GameTest(template = "floor", batch = "gm_confirm")
     public static void askAdminOnlyForListedKinds(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
@@ -482,8 +489,9 @@ public final class GmConfirmGameTests {
                 id = e.details().get("id").getAsString();
             }
             Confirmations.Pending p = gm.decisions().confirmations().get(id);
-            check(gm.decisions().decide(p.nonce(), guest, true).startsWith("Not decided"), "the guest cannot approve themself");
-            check(gm.decisions().decide(p.nonce(), admin, true).startsWith("Allowed"), "the admin approves");
+            check(!gm.decisions().decide(p.nonce(), guest, true).decided(), "the guest cannot approve themself");
+            var approved = gm.decisions().decide(p.nonce(), admin, true);
+            check(approved.decided() && fallbacks(approved.line()).startsWith("[Almighty] Allowed: "), "the admin approves: " + fallbacks(approved.line()));
             // A listed command the guest's own level cannot run waits for an admin, then runs as the guest with the
             // admin's level, for that one call.
             String id2;
@@ -497,7 +505,7 @@ public final class GmConfirmGameTests {
                 id2 = ((RpcException) e.getCause()).details().get("id").getAsString();
             }
             Confirmations.Pending p2 = gm.decisions().confirmations().get(id2);
-            check(gm.decisions().decide(p2.nonce(), admin, true).startsWith("Allowed"), "the admin approves the command");
+            check(gm.decisions().decide(p2.nonce(), admin, true).decided(), "the admin approves the command");
             // The console denies a third one by typing /almighty deny <id> (the same node as sign-in codes' deny).
             String t3 = ticket(h, gm, third, "load the other arena");
             String id3;
@@ -594,11 +602,11 @@ public final class GmConfirmGameTests {
                 net.minecraft.network.chat.Component java = ua.zentix.almighty.policy.Prompts.adminQuestion(asked, lang, false);
                 String shown = fallbacks(java);
                 boolean en = lang.equals("en_us");
-                check(shown.contains(en ? "wants to \u201cmake it day\u201d (its own words) — what runs: change the time of day"
-                        : "хочет «make it day» (слова ведущего) — что выполнится: ")
-                        && shown.contains(en ? "(for direct-guest1, with your rights)" : "(для direct-guest1, с вашими правами)"), lang + " direct question: " + shown);
-                check(shown.endsWith("[" + (en ? "Details" : "Подробно") + "]") && !shown.contains("/time set 1001") && !shown.contains("/almighty confirm"),
-                        lang + " Java: ends at the buttons: " + shown);
+                check(shown.startsWith(en ? "[Almighty] direct-guest1 asks Almighty for something only an admin can allow: \u201cmake it day\u201d."
+                        + " Will run: change the time of day" : "[Almighty] direct-guest1 просит Almighty о том, что может разрешить только админ: «make it day»."
+                        + " Выполнится: "), lang + " direct question: " + shown);
+                check(shown.endsWith((en ? "[Details] (answer within 30 min)" : "[Подробнее] (ответ в течение 30 мин)")) && !shown.contains("/time set 1001")
+                        && !shown.contains("/almighty confirm"), lang + " Java: ends at the buttons: " + shown);
                 check(java.toString().contains("/time set 1001"), lang + " Java: the exact call on hover");
                 String bedrock = fallbacks(ua.zentix.almighty.policy.Prompts.adminQuestion(asked, lang, true));
                 check(bedrock.contains("/time set 1001") && bedrock.contains("/almighty confirm " + asked.nonce()), lang + " no clicks: written out: " + bedrock);

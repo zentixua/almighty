@@ -345,7 +345,10 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   [dim]>`, `<coords:x y z>`, `<action:undo>`): minted per line, bound to its recipients (each once) and the agent, 10
   minutes; `/almighty act <id>` accepts only the player's own click (`Mc.typedBy`) and runs a `command` call through
   `Dispatch` with a ticket minted for the click (gate, deny list, confirmations, receipt, journal), undo through
-  `/almighty undo` (`MarkupTest`, `GmMarkupGameTests`). `feed/`: event feed and a player's
+  `/almighty undo` (`MarkupTest`, `GmMarkupGameTests`). A tp button's own command, bound to its click's ticket
+  (`Tickets.clickCommand`), runs at vanilla's `/tp` level 2 for its clicker (`GmServer.commandAs`): members and guests
+  have level 0, so without it the button fails for every non-operator. Markup over 8192 characters, a tag over 512
+  and more than 32 open tags stay literal: the parse runs on the server thread once per recipient. `feed/`: event feed and a player's
   private channel to the GM: `/gm <text>` (any player) emits `gm` in the feed, invisible to others, and echoes "You → Almighty: <text>"
   ("Вы → Almighty: …") to the sender alone (`GmCommand.echo`, both loaders) before any away or paused notice
   (`GmCommand.submit`, the one entry, also for the client mod's voice); reply with `say` and `to`. Status

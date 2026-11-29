@@ -35,16 +35,28 @@ public final class GmCommand {
             source.sendFailure(Component.literal("/gm speaks only for the player who types it"));
             return 0;
         }
-        GmServer gm = GmServer.of(source.getServer());
-        if (gm == null) {
+        if (GmServer.of(source.getServer()) == null) {
             source.sendFailure(GmMessages.unavailable(player.clientInformation().language()));
             return 0;
         }
-        // Refused (over the hourly limit): the server already told the player; no echo.
-        if (!gm.inbox().gm(player, text)) return 0;
-        // false: only the sender, never broadcast to operators. The "received" acknowledgement.
-        source.sendSuccess(() -> echo(text, GmMessages.language(player)), false);
-        return 1;
+        return submit(player, text, "gm") ? 1 : 0;
+    }
+
+    /**
+     * The one entry for a player's message to the game master: {@code /gm <text>} and the client mod's voice
+     * ({@code via} "gm" typed, "voice" spoken). The caller has made sure the player themself said it. On acceptance
+     * the player sees their echo first, then any away or paused notice; refused (not heard, over the limit), the
+     * server tells them why and there is no echo. Server thread. False if refused or the GM is not running.
+     */
+    public static boolean submit(ServerPlayer player, String text, String via) {
+        GmServer gm = GmServer.of(Mc.server(player));
+        if (gm == null) {
+            player.sendSystemMessage(GmMessages.unavailable(GmMessages.language(player)));
+            return false;
+        }
+        String lang = GmMessages.language(player);
+        // Only the sender, never broadcast to operators. The "received" acknowledgement, before any notice.
+        return gm.inbox().gm(player, text, via, () -> player.sendSystemMessage(echo(text, lang)));
     }
 
     /** The sender's own copy of their /gm line, in their language: "To Almighty: …" / "Ведущему: …" (every node). */

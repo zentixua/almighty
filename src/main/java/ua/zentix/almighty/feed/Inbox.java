@@ -64,6 +64,15 @@ public final class Inbox {
 
     /** {@code /gm [@agent] text}; false if the server refused it (and told the player why). */
     public boolean gm(ServerPlayer player, String text) {
+        return gm(player, text, "gm", null);
+    }
+
+    /**
+     * {@code /gm [@agent] text} from {@code input} ("gm" typed, "voice" from the client mod); false if the server
+     * refused it (and told the player why). {@code accepted} (may be null) runs once the message is accepted and
+     * before anything else reaches the player about it (the echo goes first, then any away or paused notice).
+     */
+    public boolean gm(ServerPlayer player, String text, String input, Runnable accepted) {
         String agent = defaultAgent();
         boolean byName = false;
         String body = text.strip();
@@ -94,6 +103,8 @@ public final class Inbox {
         d.addProperty("text", body);
         d.add("untrusted", untrusted("text"));
         if (byName) d.addProperty("named", true);
+        if (input != null && !input.equals("gm")) d.addProperty("input", input);
+        if (accepted != null) accepted.run();
         deliver(player, "gm", d, Addressing.Via.GM, agent, byName);
         return true;
     }

@@ -69,6 +69,7 @@ public final class AlmightyNeoForge {
             GmCommand.register(e.getDispatcher());
             SignInCommand.register(e.getDispatcher());
             AlmightyCommand.register(e.getDispatcher());
+            ua.zentix.almighty.act.ChatActions.register(e.getDispatcher());
         });
         bus.addListener((PermissionGatherEvent.Nodes e) -> e.addNodes(platform.nodes().toArray(new PermissionNode<?>[0])));
         // Bots: marker before the name, and a real player's login takes the name back.

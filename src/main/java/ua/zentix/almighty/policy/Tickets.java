@@ -111,6 +111,11 @@ public final class Tickets {
         return t == null || t.expires() < clockMillis.getAsLong() ? null : t;
     }
 
+    /** End a ticket before its time (a chat button's ticket lives only for its one call). */
+    public void forget(String id) {
+        byId.remove(id);
+    }
+
     public int size() {
         return byId.size();
     }

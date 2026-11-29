@@ -27,7 +27,9 @@ public enum Node {
     // Commands run as the requester (or at the floor's permission level): vanilla's own checks decide what runs.
     POLICY("policy", Role.GUEST, "read and propose changes to Almighty's own files (friction follows who asked)"),
     COMMAND("command", Role.GUEST, "run commands and functions with the requester's own permission level"),
-    ENGINE("engine", Role.OWNER, "scripts and rules with scripts (code in the server JVM)");
+    ENGINE("engine", Role.OWNER, "scripts and rules with scripts (code in the server JVM)"),
+    // A player's own right, not an agent's: the client part's voice to the game master (the owner's speech minutes).
+    VOICE("voice", Role.MEMBER, "speak to the game master by voice (the owner's speech-to-text minutes)");
 
     private final String id;
     private final Role defaultRole;
@@ -60,5 +62,13 @@ public enum Node {
 
     public String description() {
         return description;
+    }
+
+    /**
+     * A right only players use for themselves ({@link #VOICE}): never part of an agent's rights, so it neither decides
+     * who an agent hears ({@link Nodes#covers}) nor shows in an agent's {@code status} rights.
+     */
+    public boolean playerOnly() {
+        return this == VOICE;
     }
 }

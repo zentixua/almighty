@@ -39,6 +39,24 @@ public final class Feed {
         return boot;
     }
 
+    /**
+     * How a {@code gm} event added on this thread arrived when it is not typed ({@code voice}: spoken through the
+     * client part, {@code voice/AskBridge}); null: as {@code Inbox} says. Server thread, around one call.
+     */
+    private static final ThreadLocal<String> VIA = new ThreadLocal<>();
+
+    /** Run {@code body} with {@code gm} events it adds marked {@code via} (see {@link #VIA}). */
+    public static <T> T via(String via, java.util.function.Supplier<T> body) {
+        String outer = VIA.get();
+        VIA.set(via);
+        try {
+            return body.get();
+        } finally {
+            if (outer == null) VIA.remove();
+            else VIA.set(outer);
+        }
+    }
+
     /** Add an event: {@code data} fields go alongside the sequence number, time and type; returns its number. */
     public long add(String type, JsonObject data) {
         lock.lock();
@@ -48,6 +66,8 @@ public final class Feed {
             event.addProperty("time", System.currentTimeMillis());
             event.addProperty("type", type);
             for (Map.Entry<String, JsonElement> e : data.entrySet()) event.add(e.getKey(), e.getValue());
+            String via = VIA.get();
+            if (via != null && type.equals("gm")) event.addProperty("via", via);
             ring[(int) (next % CAPACITY)] = event;
             long seq = next++;
             added.signalAll();

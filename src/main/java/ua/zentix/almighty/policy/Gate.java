@@ -396,7 +396,7 @@ public final class Gate implements Dispatch.Check {
     /** The nodes these rights hold: the refusal's hint and {@code status} rights. */
     public JsonArray allowed(Rights r) {
         JsonArray out = new JsonArray();
-        for (Node n : Node.values()) if (r.holds(n, holder)) out.add(n.key());
+        for (Node n : Node.values()) if (!n.playerOnly() && r.holds(n, holder)) out.add(n.key());
         return out;
     }
 

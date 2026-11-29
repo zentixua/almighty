@@ -33,10 +33,12 @@ public final class AlmightyFabric implements ModInitializer {
         Platform.set(new FabricPlatform());
         FabricConfig.load(FabricLoader.getInstance().getConfigDir().resolve(Almighty.ID + "-common.toml"));
         Registry.register(BuiltInRegistries.TICKET_TYPE, Areas.TICKET_ID, Areas.TICKET);
+        FabricUi.register();
 
         CommandRegistrationCallback.EVENT.register((dispatcher, context, selection) -> {
             GmCommand.register(dispatcher);
             SignInCommand.register(dispatcher);
+            ua.zentix.almighty.voice.VoiceCommand.register(dispatcher);
             AlmightyCommand.register(dispatcher);
         });
         // A real player's login takes a bot's name back first, then the feed sees the join (NeoForge: HIGHEST, LOWEST).

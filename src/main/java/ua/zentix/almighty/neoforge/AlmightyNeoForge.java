@@ -46,6 +46,8 @@ public final class AlmightyNeoForge {
         modBus.addListener((net.neoforged.neoforge.registries.RegisterEvent e) -> e.register(
                 net.minecraft.core.registries.Registries.TICKET_TYPE, ua.zentix.almighty.world.Areas.TICKET_ID, () -> ua.zentix.almighty.world.Areas.TICKET));
         *///?}
+        // The optional client part's channel (ui/UiProtocol), both sides.
+        modBus.addListener(NeoForgeUi::register);
         IEventBus bus = NeoForge.EVENT_BUS;
         // Feed: observe only, last (the bus does not deliver events canceled by another mod here).
         bus.addListener(EventPriority.LOWEST, (ServerChatEvent e) -> FeedListeners.onChat(e.getPlayer(), e.getRawText()));
@@ -68,6 +70,7 @@ public final class AlmightyNeoForge {
         bus.addListener((RegisterCommandsEvent e) -> {
             GmCommand.register(e.getDispatcher());
             SignInCommand.register(e.getDispatcher());
+            ua.zentix.almighty.voice.VoiceCommand.register(e.getDispatcher());
             AlmightyCommand.register(e.getDispatcher());
         });
         bus.addListener((PermissionGatherEvent.Nodes e) -> e.addNodes(platform.nodes().toArray(new PermissionNode<?>[0])));

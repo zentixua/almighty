@@ -1,0 +1,141 @@
+package ua.zentix.almighty.client;
+
+import com.google.gson.JsonObject;
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
+import ua.zentix.almighty.client.voice.VoiceController;
+import ua.zentix.almighty.client.voice.VoiceSession;
+import ua.zentix.almighty.ui.UiChannel;
+import ua.zentix.almighty.ui.UiProtocol;
+
+import java.util.List;
+
+/**
+ * The optional client part (the same jar installed on a client): talk to the game master by voice. Loaded only by the
+ * loader's client entry point, never on a dedicated server. On joining a server whose connection has the
+ * {@code almighty:ui} channel it says {@code hello}; a {@code welcome} offering voice enables the "Talk to Almighty"
+ * key (unbound by default). Everything here runs on the client thread; server messages are moved onto it.
+ */
+public final class AlmightyClient {
+    public static final String SOURCE = "voice";
+    public static final KeyMapping TALK = ClientMc.keyMapping("key.almighty.talk");
+
+    private static ClientHooks hooks;
+    private static VoiceController voice;
+    /** The server's voice feature (welcome), or null: no voice here. */
+    private static JsonObject feature;
+    private static boolean wasDown;
+
+    private AlmightyClient() {}
+
+    /** The loader's client entry point, once. */
+    public static void init(ClientHooks h) {
+        hooks = h;
+        voice = new VoiceController(m -> {
+            if (hooks.connected()) hooks.send(m);
+        }, System::currentTimeMillis);
+        UiChannel.client = text -> Minecraft.getInstance().execute(() -> receive(text));
+    }
+
+    /** Joined a server (play phase): say hello where the server has the channel. */
+    public static void joined() {
+        feature = null;
+        wasDown = false;
+        if (hooks != null && hooks.connected()) hooks.send(UiProtocol.hello(List.of("voice", "status")));
+    }
+
+    public static void left() {
+        feature = null;
+        if (voice != null) voice.reset();
+        StatusLine.clear(SOURCE);
+    }
+
+    static void receive(String text) {
+        UiProtocol.Message m;
+        try {
+            m = UiProtocol.parse(text);
+        } catch (UiProtocol.Malformed e) {
+            return;
+        }
+        switch (m.type()) {
+            case UiProtocol.WELCOME -> welcome(m);
+            case UiProtocol.VOICE_TOKEN_RESULT -> voice.tokenResult(m);
+            case UiProtocol.ASK_RESULT -> voice.askResult(m);
+            default -> { }
+        }
+    }
+
+    private static void welcome(UiProtocol.Message m) {
+        JsonObject features = m.object("features");
+        feature = features != null && features.get("voice") instanceof JsonObject v ? v : null;
+        if (feature != null && ClientConfig.SHOW_HINT.get()) {
+            if (TALK.isUnbound()) {
+                ClientMc.toast(Component.translatable("almighty.voice.hint.title"), Component.translatable("almighty.voice.hint.text"));
+            }
+            ClientConfig.SHOW_HINT.set(false);
+            ClientConfig.save.run();
+        }
+    }
+
+    /** Client tick end: the key, then the session's events and clock, then the status line. */
+    public static void tick() {
+        if (voice == null) return;
+        Minecraft mc = Minecraft.getInstance();
+        long now = System.currentTimeMillis();
+        VoiceSession s = voice.session();
+        boolean pressed = false;
+        while (TALK.consumeClick()) pressed = true;
+        boolean down = TALK.isDown();
+        if (mc.player == null) {
+            wasDown = false;
+        } else if (pressed) {
+            if (feature == null) {
+                StatusLine.show(SOURCE, Component.translatable("almighty.voice.unavailable").withStyle(ChatFormatting.GRAY), 10, 3000);
+            } else {
+                s.press(now);
+            }
+        } else if (wasDown && !down && ClientConfig.HOLD_TO_TALK.get()) {
+            s.release(now);
+        }
+        wasDown = down;
+        voice.tick();
+        show(s, now);
+    }
+
+    /** Esc while an utterance runs: cancel it and keep the pause menu closed. */
+    public static boolean escape() {
+        return voice != null && voice.session().escape(System.currentTimeMillis());
+    }
+
+    private static void show(VoiceSession s, long now) {
+        Minecraft mc = Minecraft.getInstance();
+        switch (s.state()) {
+            case IDLE -> StatusLine.clear(SOURCE);
+            case RECORDING -> {
+                Component dot = Component.literal((now / 500) % 2 == 0 ? "● " : "○ ").withStyle(ChatFormatting.RED);
+                String text = s.text();
+                Component body;
+                if (text.isEmpty()) {
+                    Component key = ClientConfig.HOLD_TO_TALK.get() ? Component.translatable("almighty.voice.release")
+                            : TALK.getTranslatedKeyMessage();
+                    body = Component.translatable("almighty.voice.listening", key).withStyle(ChatFormatting.GRAY);
+                } else {
+                    int room = StatusLine.maxWidth(mc.getWindow().getGuiScaledWidth()) - mc.font.width("● ") - mc.font.width(" 60s");
+                    body = Component.literal(StatusLine.tail(mc.font, text, room)).withStyle(ChatFormatting.WHITE);
+                }
+                Component left = Component.literal(" " + s.secondsLeft(now) + "s").withStyle(ChatFormatting.DARK_GRAY);
+                StatusLine.show(SOURCE, Component.empty().append(dot).append(body).append(left), 10, 1000);
+            }
+            case FINISHING -> {
+                int room = StatusLine.maxWidth(mc.getWindow().getGuiScaledWidth()) - mc.font.width("… ");
+                StatusLine.show(SOURCE, Component.literal("… ").withStyle(ChatFormatting.GRAY)
+                        .append(Component.literal(StatusLine.tail(mc.font, s.text(), room)).withStyle(ChatFormatting.GRAY)), 10, 1000);
+            }
+            case SENT -> StatusLine.show(SOURCE, Component.translatable("almighty.voice.sent").withStyle(ChatFormatting.GREEN), 10, 1000);
+            case CANCELLED -> StatusLine.show(SOURCE, Component.translatable("almighty.voice.cancelled").withStyle(ChatFormatting.GRAY), 10, 1000);
+            case ERROR -> StatusLine.show(SOURCE, Component.translatable("almighty.voice.error." + s.error()).withStyle(ChatFormatting.RED), 10, 1000);
+        }
+    }
+}

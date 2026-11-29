@@ -10,11 +10,16 @@ import java.util.List;
 final class NeoForgeConfig {
     private NeoForgeConfig() {}
 
-    @SuppressWarnings({"unchecked", "rawtypes"})
     static ModConfigSpec build() {
+        return build(ua.zentix.almighty.voice.VoiceConfig.with(GmConfig.ALL));
+    }
+
+    /** Any declared settings as one spec (the common file; the client part's {@code almighty-client.toml}). */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    static ModConfigSpec build(List<Setting<?>> settings) {
         ModConfigSpec.Builder b = new ModConfigSpec.Builder();
         String open = "";
-        for (Setting<?> s : GmConfig.ALL) {
+        for (Setting<?> s : settings) {
             if (!s.section().equals(open)) {
                 if (!open.isEmpty()) b.pop();
                 if (!s.section().isEmpty()) b.push(s.section());

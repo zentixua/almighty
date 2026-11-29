@@ -1,0 +1,87 @@
+package ua.zentix.almighty.ui;
+
+import net.minecraft.server.level.ServerPlayer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import ua.zentix.almighty.GmServer;
+import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.voice.AskBridge;
+import ua.zentix.almighty.voice.Voice;
+
+import java.util.function.Consumer;
+
+/**
+ * The server's end of the optional client part's channel ({@link UiProtocol}). The server never speaks first: it
+ * answers a client's {@code hello} and requests, and only to a player whose connection registered the channel
+ * ({@link Transport#has}); vanilla clients and bots never hear a byte of it. Messages arrive on the server thread
+ * (both loaders run payload handlers there). Each loader sets its {@link Transport}; the client part, when the jar is
+ * also a client mod, sets {@link #client} for messages to it, so this class never names a client class.
+ */
+public final class UiChannel {
+    private static final Logger LOG = LoggerFactory.getLogger("almighty");
+
+    /** How the loader sends a payload and knows whether a player's connection has the channel. */
+    public interface Transport {
+        boolean has(ServerPlayer player);
+
+        void send(ServerPlayer player, UiPayload payload);
+    }
+
+    private static volatile Transport transport;
+    /** The client part's receiver for server messages (set only by the client entry point); null on a server. */
+    public static volatile Consumer<String> client;
+
+    private UiChannel() {}
+
+    public static void transport(Transport t) {
+        transport = t;
+    }
+
+    /** Whether this player may be sent anything: a real, connected player whose client registered the channel. */
+    public static boolean reaches(ServerPlayer player) {
+        Transport t = transport;
+        if (t == null || player.hasDisconnected()) return false;
+        GmServer gm = GmServer.of(Mc.server(player));
+        if (gm != null && gm.bots().of(player) != null) return false;
+        try {
+            return t.has(player);
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /** Send a message to a player whose client has the channel; false (nothing sent) otherwise. */
+    public static boolean send(ServerPlayer player, String message) {
+        if (!reaches(player)) return false;
+        transport.send(player, new UiPayload(message));
+        return true;
+    }
+
+    /** A message from a player's client (server thread). Malformed or unknown messages are dropped. */
+    public static void receive(ServerPlayer player, String text) {
+        UiProtocol.Message m;
+        try {
+            m = UiProtocol.parse(text);
+        } catch (UiProtocol.Malformed e) {
+            LOG.debug("Almighty: dropped a malformed ui message from {}: {}", Mc.name(player.getGameProfile()), e.getMessage());
+            return;
+        }
+        GmServer gm = GmServer.of(Mc.server(player));
+        if (gm != null && gm.bots().of(player) != null) return;
+        Voice voice = Voice.of(Mc.server(player));
+        switch (m.type()) {
+            case UiProtocol.HELLO -> send(player, UiProtocol.welcome(voice == null ? null : voice.feature(player)));
+            case UiProtocol.ASK -> send(player, UiProtocol.askResult(AskBridge.ask(player, UiProtocol.askText(m))));
+            case UiProtocol.VOICE_TOKEN -> {
+                if (voice == null) send(player, UiProtocol.tokenRefused("unavailable"));
+                else voice.requestToken(player, reply -> send(player, reply));
+            }
+            case UiProtocol.VOICE_USED -> {
+                if (voice != null) voice.used(player, m.number("seconds", Double.NaN));
+            }
+            default -> {
+                // A newer client's message: ignored (its hello told it what this server understands).
+            }
+        }
+    }
+}

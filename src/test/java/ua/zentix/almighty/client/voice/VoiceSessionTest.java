@@ -64,6 +64,32 @@ class VoiceSessionTest {
         assertEquals(List.of("start 1"), did);
     }
 
+    /** Review: leaving a server with the key held must not swallow the first press on the next server. */
+    @Test
+    void leavingWithTheKeyHeldForgetsIt() {
+        s.key(true, 0);
+        assertEquals(VoiceSession.State.RECORDING, s.state());
+        s.escape(100);
+        s.resetKey();
+        s.tick(100 + VoiceSession.CANCELLED_MS);
+        s.key(true, 5000);
+        assertEquals(VoiceSession.State.RECORDING, s.state(), "the first press on the next server starts");
+        assertEquals(List.of("start 1", "abort 1", "start 2"), did);
+    }
+
+    /** Review: voice offered while the key is already held starts nothing until a fresh press. */
+    @Test
+    void aKeyHeldBeforeVoiceIsOfferedStartsNothing() {
+        s.observeKey(true);
+        for (long t = 0; t <= 1000; t += 50) s.key(true, t);
+        assertEquals(VoiceSession.State.IDLE, s.state());
+        s.key(false, 1050);
+        assertEquals(VoiceSession.State.IDLE, s.state());
+        s.key(true, 1100);
+        assertEquals(VoiceSession.State.RECORDING, s.state(), "a real press after release starts");
+        assertEquals(List.of("start 1"), did);
+    }
+
     @Test
     void holdThenReleaseSends() {
         for (long t = 0; t <= 1000; t += 50) s.key(true, t);

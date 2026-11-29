@@ -110,9 +110,13 @@ public final class AlmightyClient {
         while (TALK.consumeClick()) clicked = true;
         boolean down = TALK.isDown() && mc.player != null;
         boolean tapped = clicked && !down && !wasDown && mc.player != null;
-        if ((down && !wasDown || tapped) && feature == null) {
-            StatusLine.show(SOURCE, Component.translatable("almighty.voice.unavailable").withStyle(ChatFormatting.GRAY), 10, 3000);
-        } else if (feature != null) {
+        if (feature == null) {
+            // Not offered here: the key is only observed, so welcome arriving mid-hold starts nothing.
+            s.observeKey(down);
+            if (down && !wasDown || tapped) {
+                StatusLine.show(SOURCE, Component.translatable("almighty.voice.unavailable").withStyle(ChatFormatting.GRAY), 10, 3000);
+            }
+        } else {
             if (tapped) s.key(true, now);
             s.key(down, now);
         }

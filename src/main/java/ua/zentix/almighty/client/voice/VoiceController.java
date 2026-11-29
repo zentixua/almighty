@@ -166,6 +166,7 @@ public final class VoiceController implements VoiceSession.Effects {
     /** Leaving the server: drop whatever runs. */
     public void reset() {
         session.escape(clock.getAsLong());
+        session.resetKey();
         events.clear();
     }
 

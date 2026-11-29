@@ -110,6 +110,21 @@ public final class VoiceSession {
         if (!down) pressStarted = false;
     }
 
+    /**
+     * The key's state while voice is not offered (no server feature yet, or none): recorded without acting, so a key
+     * still held when voice becomes available starts nothing until it is released and pressed again.
+     */
+    public void observeKey(boolean down) {
+        keyDown = down;
+        pressStarted = false;
+    }
+
+    /** Forget the key's state (leaving a server): the next press on the next server is a fresh press. */
+    public void resetKey() {
+        keyDown = false;
+        pressStarted = false;
+    }
+
     /** One press (the key went down). */
     public void press(long now) {
         switch (state) {

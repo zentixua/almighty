@@ -10,7 +10,9 @@ A server-side NeoForge mod for Minecraft 1.21.1 through which an AI agent (game 
 world: an HTTP bridge on the server that also serves MCP itself (`/mcp`); `mcp/almighty.py` is an optional CLI and stdio relay. No custom blocks, items, packets
 or registry entries (the only custom data are the tags `almighty:driven_by_rider` (entities), `almighty:never_build`
 (blocks) and `almighty:never_give` (items)); clients need not install it.
-No dependencies on other mods: a mod's compatibility module (`compat/`) loads only when that mod is installed.
+No dependencies on other mods: owners and players install nothing beside the jar, and a mod's compatibility module
+(`compat/`) loads only when that mod is installed. Libraries bundled inside the jar are not such dependencies (Groovy is
+one; see Engineering standards).
 Public repository: https://github.com/zentixua/almighty. The bridge runs on the Open Skies modpack server
 (zentixua/open-skies-friends, `side = "server"`).
 
@@ -26,6 +28,37 @@ Public repository: https://github.com/zentixua/almighty. The bridge runs on the 
 - Public steps (GitHub releases, Modrinth) require Artem's explicit instruction.
 - Use `Locale.ROOT` for numbers in game text and commands: Artem's locale is Russian; `String.format("%.1f")` gives a comma.
 - End each commit message with your own agent's `Co-Authored-By:` line.
+
+## Engineering standards
+
+**Build it the way an experienced, modern modding team would: on the standards the ecosystem already has, not on
+home-made versions of them.** Every rule below follows from that.
+
+- **Prior art first.** Before writing a mechanism, find how vanilla, the loader and established mods and libraries
+  solve it, and take the first that fits, in this order: (1) vanilla (Brigadier parse trees, `Component` codecs,
+  `GameRules`, tags, data components, `/dialog`, translation keys); (2) the loader's API (NeoForge, Fabric API);
+  (3) a proven, maintained library, bundled jar-in-jar (relocated when other mods may ship it too, permissive licence,
+  builds on every node: e.g. Adventure/MiniMessage for rich text, NightConfig for config, Groovy's compiler customizers
+  for script checks); (4) our own code, only when none fits.
+- **Own code carries its reason.** A PR that adds a mechanism with an established equivalent names that equivalent and
+  why it does not fit (missing on a node, licence, size, loads on the client, breaks a promise); the reason goes in a
+  comment beside the code too (the PNG writer and the hand-written MCP endpoint are examples, see Pitfalls). "It was
+  quicker" is not a reason.
+- **Meet players and owners where they already are.** Use the formats and conventions they know from other mods and
+  servers: MiniMessage tags for styled text, vanilla command syntax and suggestions, permission nodes as LuckPerms reads
+  them, TOML config beside other mods', lang files for every player-facing string, vanilla screens and dialogs.
+- **Parse, do not pattern-match.** Commands, text components, NBT, scripts and config are read with their real
+  parser (Brigadier, `ComponentSerialization`, `TagParser`, the Groovy AST, NightConfig), not with regular
+  expressions over their text. A regex is for plain tokens (names, ids, numbers).
+- **One mechanism per job.** Before adding a helper, search for the one that exists and extend it; no parallel
+  versions of one thing (two text renderers, two selector checks). A class does one job; a file past about 500 lines
+  or a method past one screen is a sign to split it.
+- **Dependencies are chosen, not collected.** A new library needs: active maintenance, a licence compatible with MIT,
+  a version pinned in `gradle.properties`, every node building and its GameTests passing, and the jar size noted in
+  the PR. Prefer what Minecraft or the loader already ship (Gson, Brigadier, DataFixerUpper codecs, SLF4J, NightConfig).
+- **Conventional layout and tooling.** Standard Gradle and Stonecutter structure, resources where the loader expects
+  them, loader events instead of mixins where an event exists, a mixin only for a gap with its reason in the class
+  comment.
 
 ## How we work
 

@@ -322,6 +322,87 @@ public final class AlmightyCommand {
     }
 
     /** Undo a journal change: the player it was made for (typed by them), or the console / a level-4 operator. */
+    /**
+     * Undo every change of one request ({@code group}, newest first), one after another: each revert starts once the
+     * one before has finished, so a later build over an earlier one is reverted before the earlier one (no false
+     * conflicts). The same rules per change as a single undo; changes already undone are skipped. One "Undoing" line,
+     * a line for a piece that did not finish, and the rest stops there.
+     */
+    private static int undoAll(CommandSourceStack source, GmServer gm, int shown, List<Long> group, String lang) {
+        List<Long> todo = new java.util.ArrayList<>();
+        boolean level4 = Mc.has(source, 4);
+        net.minecraft.server.level.ServerPlayer typed = Mc.typedBy(source);
+        for (long id : group) {
+            var meta = gm.journal().describe(id);
+            if (meta == null || meta.has("undone_by")) continue;
+            boolean mine = typed != null && meta.has("requester") && typed.getUUID().toString().equals(meta.get("requester").getAsString())
+                    && !meta.get("method").getAsString().equals("undo");
+            if (!mine && !level4) {
+                source.sendFailure(ua.zentix.almighty.policy.Prompts.line("almighty.undo.not_yours", lang, String.valueOf(shown)));
+                return 0;
+            }
+            if (gm.reverting(id)) {
+                source.sendSuccess(() -> ua.zentix.almighty.policy.Prompts.line("almighty.undo.running", lang, String.valueOf(shown)), false);
+                return 0;
+            }
+            todo.add(id);
+        }
+        if (todo.isEmpty()) {
+            source.sendSuccess(() -> ua.zentix.almighty.policy.Prompts.line("almighty.undo.already", lang, String.valueOf(shown)), false);
+            return 0;
+        }
+        var server = source.getServer();
+        java.util.concurrent.CompletableFuture<Boolean> chain = java.util.concurrent.CompletableFuture.completedFuture(true);
+        boolean[] first = {true};
+        for (long id : todo) {
+            chain = chain.thenCompose(ok -> {
+                if (!ok) return java.util.concurrent.CompletableFuture.completedFuture(false);
+                return java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+                    try {
+                        return gm.revert(id, null, new com.google.gson.JsonObject(), 0);
+                    } catch (ua.zentix.almighty.bridge.RpcException e) {
+                        throw new java.util.concurrent.CompletionException(e);
+                    }
+                }).thenCompose(f -> f).handle((started, e) -> {
+                    java.util.concurrent.CompletableFuture<Boolean> ended = new java.util.concurrent.CompletableFuture<>();
+                    server.execute(() -> {
+                        Throwable cause = e instanceof java.util.concurrent.CompletionException c && c.getCause() != null ? c.getCause() : e;
+                        if (cause != null) {
+                            source.sendFailure(ua.zentix.almighty.policy.Prompts.line("almighty.undo.failed", lang, String.valueOf(shown),
+                                    String.valueOf(cause.getMessage())));
+                            ended.complete(false);
+                            return;
+                        }
+                        if (first[0]) {
+                            first[0] = false;
+                            source.sendSuccess(() -> ua.zentix.almighty.policy.Prompts.line("almighty.undo.started", lang, String.valueOf(shown)), false);
+                        }
+                        List<ua.zentix.almighty.work.Job> jobs = new java.util.ArrayList<>();
+                        for (com.google.gson.JsonElement j : started.getAsJsonObject().getAsJsonArray("jobs")) {
+                            ua.zentix.almighty.work.Job job = gm.jobs().get(j.getAsLong());
+                            if (job != null) jobs.add(job);
+                        }
+                        java.util.concurrent.CompletableFuture.allOf(jobs.stream().map(ua.zentix.almighty.work.Job::done)
+                                .toArray(java.util.concurrent.CompletableFuture[]::new)).thenRun(() -> server.execute(() -> {
+                            for (ua.zentix.almighty.work.Job job : jobs) {
+                                if (job.state() != ua.zentix.almighty.work.Job.State.DONE) {
+                                    source.sendFailure(ua.zentix.almighty.policy.Prompts.line("almighty.undo.partial", lang, String.valueOf(shown),
+                                            "#" + job.id() + ", " + job.state().id()));
+                                    ended.complete(false);
+                                    return;
+                                }
+                            }
+                            ended.complete(true);
+                        }));
+                    });
+                    return ended;
+                }).thenCompose(f -> f);
+            });
+        }
+        gm.audit().owner(source.getTextName(), "undo", "changes " + todo);
+        return 1;
+    }
+
     private static int undo(CommandSourceStack source, int id) {
         net.minecraft.server.level.ServerPlayer typed = Mc.typedBy(source);
         return undo(source, id, ua.zentix.almighty.feed.GmMessages.language(typed));
@@ -334,6 +415,9 @@ public final class AlmightyCommand {
     public static int undo(CommandSourceStack source, int id, String lang) {
         GmServer gm = GmServer.of(source.getServer());
         if (gm == null) return 0;
+        // A receipt's request made several changes (a house in three builds): its [Undo] reverts them all.
+        List<Long> group = gm.requestChanges(id);
+        if (group.size() > 1) return undoAll(source, gm, id, group, lang);
         var meta = gm.journal().describe(id);
         if (meta == null) {
             source.sendFailure(ua.zentix.almighty.policy.Prompts.line("almighty.undo.none", lang, String.valueOf(id)));

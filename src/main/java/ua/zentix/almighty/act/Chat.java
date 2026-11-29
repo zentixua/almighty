@@ -50,7 +50,7 @@ public final class Chat {
             case "chat" -> {
                 Component line = Component.literal("[" + GmConfig.NAME.get() + "] ").withStyle(ChatFormatting.GOLD).append(text);
                 if (args.has("to")) to.forEach(p -> p.sendSystemMessage(line));
-                else server.getPlayerList().broadcastSystemMessage(line, false);
+                else ua.zentix.almighty.feed.Mutes.broadcast(server, line);
             }
             case "title", "subtitle" -> {
                 int fadeIn = args.integer("fade_in", 10, 0, 200), stay = args.integer("stay", 70, 0, 1200), fadeOut = args.integer("fade_out", 20, 0, 200);

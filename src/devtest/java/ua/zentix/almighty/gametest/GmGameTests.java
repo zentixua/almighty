@@ -602,7 +602,9 @@ public final class GmGameTests {
     static ServerPlayer player(GameTestHelper h, String name, UUID id) {
         GameProfile profile = new GameProfile(id, name);
         CommonListenerCookie cookie = CommonListenerCookie.createInitial(profile, false);
-        ServerPlayer player = new ServerPlayer(h.getLevel().getServer(), h.getLevel(), profile, cookie.clientInformation());
+        // An anonymous subclass, as vanilla's GameTestPlayer: NeoForge 26.3's ConfigSync checks every tick that each
+        // plain ServerPlayer went through the configuration phase, which a mock player kept across ticks never did.
+        ServerPlayer player = new ServerPlayer(h.getLevel().getServer(), h.getLevel(), profile, cookie.clientInformation()) {};
         Connection connection = new Connection(PacketFlow.SERVERBOUND);
         new EmbeddedChannel(connection);
         // Client with all server mods: mods send their packets on login (Immersive Aircraft).

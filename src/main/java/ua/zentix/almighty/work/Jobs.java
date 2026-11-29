@@ -154,6 +154,22 @@ public final class Jobs {
         return false;
     }
 
+    /** Jobs waiting or running, in submission order (a copy). */
+    public List<Job> active() {
+        return List.copyOf(active);
+    }
+
+    /**
+     * Cancel every waiting or running job made for this player's requests ({@code /gm stop}); others' jobs and the
+     * agents' own go on. Returns the cancelled jobs.
+     */
+    public List<Job> cancelFor(java.util.UUID requester) {
+        List<Job> mine = new ArrayList<>();
+        for (Job job : active) if (requester.equals(job.requester())) mine.add(job);
+        for (Job job : mine) cancel(job.id());
+        return mine;
+    }
+
     /** Server shutdown: cancel every job and release their tickets. */
     public void cancelAll() {
         for (Job job : active) job.cancel();

@@ -21,29 +21,162 @@ public final class GmCommand {
 
     private GmCommand() {}
 
+    /** The player's own controls: {@code /gm stop|undo|mute|unmute}, each the whole text (a longer text is a message). */
+    static final java.util.List<String> CONTROLS = java.util.List.of("stop", "undo", "mute", "unmute");
+
     public static void register(com.mojang.brigadier.CommandDispatcher<CommandSourceStack> dispatcher) {
+        // One greedy argument, as before: a literal "stop" child would make "/gm stop the music" unparsable (brigadier
+        // tries only the literal once its word matches), so the controls are the whole text, suggested on tab.
         dispatcher.register(Commands.literal(NAME)
+                .executes(c -> menu(c.getSource()))
                 .then(Commands.argument("text", StringArgumentType.greedyString())
+                        .suggests((c, b) -> net.minecraft.commands.SharedSuggestionProvider.suggest(CONTROLS, b))
                         .executes(c -> send(c.getSource(), StringArgumentType.getString(c, "text")))));
     }
 
-    static int send(CommandSourceStack source, String text) throws CommandSyntaxException {
+    /** The player who typed this; null (and the source told) for any other source. */
+    private static ServerPlayer typing(CommandSourceStack source) throws CommandSyntaxException {
         ServerPlayer player = source.getPlayerOrException();
         // Only what the player typed: "execute as <player> run gm …" (from the GM, a function or another player)
         // would otherwise speak, and mint a ticket, in that player's name.
         if (Mc.typedBy(source) != player) {
-            source.sendFailure(Component.literal("/gm speaks only for the player who types it"));
-            return 0;
+            source.sendFailure(GmMessages.get("almighty.gm.not_typed", GmMessages.language(player)));
+            return null;
         }
-        GmServer gm = GmServer.of(source.getServer());
-        if (gm == null) {
+        return player;
+    }
+
+    static int send(CommandSourceStack source, String text) throws CommandSyntaxException {
+        ServerPlayer player = typing(source);
+        if (player == null) return 0;
+        String control = text.strip().toLowerCase(java.util.Locale.ROOT);
+        if (CONTROLS.contains(control)) {
+            GmServer gm = GmServer.of(source.getServer());
+            if (gm == null) {
+                source.sendFailure(GmMessages.unavailable(GmMessages.language(player)));
+                return 0;
+            }
+            return switch (control) {
+                case "stop" -> stop(gm, player);
+                case "undo" -> undo(gm, source, player);
+                default -> mute(gm, player, control.equals("mute"));
+            };
+        }
+        if (GmServer.of(source.getServer()) == null) {
             source.sendFailure(GmMessages.unavailable(player.clientInformation().language()));
             return 0;
         }
-        // Refused (over the hourly limit): the server already told the player; no echo.
-        if (!gm.inbox().gm(player, text)) return 0;
-        // false: only the sender, never broadcast to operators. The "received" acknowledgement.
-        source.sendSuccess(() -> echo(text, GmMessages.language(player)), false);
+        return submit(player, text, "gm") ? 1 : 0;
+    }
+
+    /**
+     * The one entry for a player's message to the game master: {@code /gm <text>} and the client mod's voice
+     * ({@code via} "gm" typed, "voice" spoken). The caller has made sure the player themself said it. On acceptance
+     * the player sees their echo first, then any away or paused notice; refused (not heard, over the limit), the
+     * server tells them why and there is no echo. Server thread. False if refused or the GM is not running.
+     */
+    public static boolean submit(ServerPlayer player, String text, String via) {
+        GmServer gm = GmServer.of(Mc.server(player));
+        if (gm == null) {
+            player.sendSystemMessage(GmMessages.unavailable(GmMessages.language(player)));
+            return false;
+        }
+        String lang = GmMessages.language(player);
+        // Only the sender, never broadcast to operators. The "received" acknowledgement, before any notice.
+        return gm.inbox().gm(player, text, via, () -> player.sendSystemMessage(echo(text, lang)));
+    }
+
+    /** The game master's name as players read it; one place, so the configured display name can replace it. */
+    private static String name() {
+        return Status.name();
+    }
+
+    private static Component t(String key, ServerPlayer player, Object... args) {
+        return GmMessages.get(key, GmMessages.language(player), args);
+    }
+
+    /** {@code /gm} alone: a one-line menu, "Almighty · [Ask] [Stop] [Undo last] [Mute]". */
+    static int menu(CommandSourceStack source) throws CommandSyntaxException {
+        ServerPlayer player = typing(source);
+        if (player == null) return 0;
+        GmServer gm = GmServer.of(source.getServer());
+        if (gm == null) {
+            source.sendFailure(GmMessages.unavailable(GmMessages.language(player)));
+            return 0;
+        }
+        player.sendSystemMessage(menu(player, gm.mutes().muted(player.getUUID())));
+        return 1;
+    }
+
+    /** The menu line for this player (muted: [Unmute] in place of [Mute]). */
+    public static Component menu(ServerPlayer player, boolean muted) {
+        net.minecraft.network.chat.MutableComponent line = Component.literal(name()).withStyle(ChatFormatting.AQUA)
+                .append(Component.literal(" ·").withStyle(ChatFormatting.GRAY));
+        line.append(button(t("almighty.gm.menu.ask", player), t("almighty.gm.menu.ask_hint", player, name()), Mc.suggestCommand("/gm ")));
+        line.append(button(t("almighty.gm.menu.stop", player), t("almighty.gm.menu.stop_hint", player, name()), Mc.runCommand("/gm stop")));
+        line.append(button(t("almighty.gm.menu.undo", player), t("almighty.gm.menu.undo_hint", player), Mc.runCommand("/gm undo")));
+        line.append(muted
+                ? button(t("almighty.gm.menu.unmute", player), t("almighty.gm.menu.unmute_hint", player, name()), Mc.runCommand("/gm unmute"))
+                : button(t("almighty.gm.menu.mute", player), t("almighty.gm.menu.mute_hint", player, name()), Mc.runCommand("/gm mute")));
+        return line;
+    }
+
+    private static Component button(Component label, Component hint, net.minecraft.network.chat.ClickEvent click) {
+        return Component.literal(" [").append(label).append("]").withStyle(s -> s.withColor(ChatFormatting.GREEN)
+                .withClickEvent(click).withHoverEvent(Mc.showText(hint)));
+    }
+
+    /**
+     * {@code /gm stop}: cancel the builds and undos waiting or running for this player's requests and the bot
+     * programs given for them; nothing of other players or of the agent's own. The agent learns it from the feed
+     * ({@code gm_stop}). Returns 1 if anything stopped.
+     */
+    static int stop(GmServer gm, ServerPlayer player) {
+        java.util.UUID me = player.getUUID();
+        var jobs = gm.jobs().cancelFor(me);
+        int programs = 0;
+        for (var bot : gm.bots().all()) programs += bot.stopFor(me, "stopped by " + Mc.name(player.getGameProfile()));
+        gm.status().working(me, true);
+        // Work that finished before the stop sends no "Done" after it.
+        gm.receipts().forget(me);
+        boolean any = !jobs.isEmpty() || programs > 0;
+        com.google.gson.JsonObject d = FeedListeners.where(player);
+        com.google.gson.JsonArray ids = new com.google.gson.JsonArray();
+        jobs.forEach(j -> ids.add(j.id()));
+        d.add("jobs", ids);
+        d.addProperty("programs", programs);
+        gm.feed().add("gm_stop", d);
+        player.sendSystemMessage(t(any ? "almighty.gm.stopped" : "almighty.gm.stopped_none", player, name())
+                .copy().withStyle(ChatFormatting.GRAY));
+        return any ? 1 : 0;
+    }
+
+    /**
+     * {@code /gm undo}: undo this player's latest change (made for their request, not itself an undo, not undone),
+     * with the rules of {@code /almighty undo}. Still running: the player is told to stop it first.
+     */
+    static int undo(GmServer gm, CommandSourceStack source, ServerPlayer player) {
+        String me = player.getUUID().toString();
+        for (var e : gm.journal().list(1000)) {
+            com.google.gson.JsonObject c = e.getAsJsonObject();
+            if (!c.has("requester") || !c.get("requester").getAsString().equals(me)) continue;
+            if (c.get("method").getAsString().equals("undo") || c.has("undone_by")) continue;
+            if (c.has("open")) {
+                // A rule's change collects its writes for up to a minute: the one before it is the player's latest.
+                if (c.get("method").getAsString().startsWith("rule ")) continue;
+                player.sendSystemMessage(t("almighty.gm.undo_running", player).copy().withStyle(ChatFormatting.GRAY));
+                return 0;
+            }
+            return ua.zentix.almighty.command.AlmightyCommand.undo(source, (int) c.get("id").getAsLong(), GmMessages.language(player));
+        }
+        player.sendSystemMessage(t("almighty.gm.undo_none", player).copy().withStyle(ChatFormatting.GRAY));
+        return 0;
+    }
+
+    /** {@code /gm mute|unmute}: the GM's lines to everyone stop or start reaching this player (kept with the world). */
+    static int mute(GmServer gm, ServerPlayer player, boolean mute) {
+        gm.mutes().set(player.getUUID(), mute);
+        player.sendSystemMessage(t(mute ? "almighty.gm.muted" : "almighty.gm.unmuted", player, name()).copy().withStyle(ChatFormatting.GRAY));
         return 1;
     }
 

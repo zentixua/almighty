@@ -40,6 +40,7 @@ public final class AlmightyFabric implements ModInitializer {
             SignInCommand.register(dispatcher);
             ua.zentix.almighty.voice.VoiceCommand.register(dispatcher);
             AlmightyCommand.register(dispatcher);
+            ua.zentix.almighty.act.ChatActions.register(dispatcher);
         });
         // A real player's login takes a bot's name back first, then the feed sees the join (NeoForge: HIGHEST, LOWEST).
         // Fabric API fires these where NeoForge fires its logged-in/out events: the end of PlayerList.placeNewPlayer and

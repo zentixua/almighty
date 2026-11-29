@@ -43,10 +43,16 @@ public final class Mutes {
      * log as vanilla's broadcast does.
      */
     public static void broadcast(net.minecraft.server.MinecraftServer server, net.minecraft.network.chat.Component line) {
+        broadcast(server, line, p -> line);
+    }
+
+    /** As {@link #broadcast(net.minecraft.server.MinecraftServer, net.minecraft.network.chat.Component)}, each player reading their own rendering. */
+    public static void broadcast(net.minecraft.server.MinecraftServer server, net.minecraft.network.chat.Component line,
+                                 java.util.function.Function<net.minecraft.server.level.ServerPlayer, net.minecraft.network.chat.Component> forPlayer) {
         Mutes mutes = ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm ? gm.mutes() : null;
         server.sendSystemMessage(line);
         for (var p : server.getPlayerList().getPlayers()) {
-            if (mutes == null || !mutes.muted(p.getUUID())) p.sendSystemMessage(line);
+            if (mutes == null || !mutes.muted(p.getUUID())) p.sendSystemMessage(forPlayer.apply(p));
         }
     }
 

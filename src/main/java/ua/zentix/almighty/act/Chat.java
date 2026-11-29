@@ -53,8 +53,11 @@ public final class Chat {
         }
         switch (style) {
             case "chat" -> {
-                if (args.has("to")) to.forEach(p -> p.sendSystemMessage(whisper(text, ua.zentix.almighty.feed.GmMessages.language(p))));
-                else ua.zentix.almighty.feed.Mutes.broadcast(server, speech(text));
+                if (args.has("to")) to.forEach(p -> p.sendSystemMessage(Markup.forPlayer(whisper(text, ua.zentix.almighty.feed.GmMessages.language(p)), p)));
+                else {
+                    Component line = speech(text);
+                    ua.zentix.almighty.feed.Mutes.broadcast(server, line, p -> Markup.forPlayer(line, p));
+                }
             }
             case "title", "subtitle" -> {
                 int fadeIn = args.integer("fade_in", 10, 0, 200), stay = args.integer("stay", 70, 0, 1200), fadeOut = args.integer("fade_out", 20, 0, 200);
@@ -108,7 +111,7 @@ public final class Chat {
             c = ComponentSerialization.CODEC.parse(server.registryAccess().createSerializationContext(JsonOps.INSTANCE), json)
                     .getOrThrow(error -> RpcException.badRequest("component: " + error));
         } else {
-            c = Component.literal(args.string("text"));
+            c = Markup.text(server, args, owner);
         }
         if (!owner && ua.zentix.almighty.policy.Forgery.prefix(c.getString())) {
             throw new RpcException(403, "policy", "Text may not contain " + RESERVED + " (reserved for the server's own messages)");

@@ -1,0 +1,284 @@
+package ua.zentix.almighty.act;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+import ua.zentix.almighty.GmServer;
+import ua.zentix.almighty.bridge.Caller;
+import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.feed.GmMessages;
+import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.policy.Identity;
+import ua.zentix.almighty.policy.Tickets;
+
+import java.security.SecureRandom;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.LongSupplier;
+
+/**
+ * Chat buttons the game master puts in a line ({@link Markup}: {@code <action:tp 1 64 2>}, {@code <coords:…>},
+ * {@code <action:undo>}). The server mints each one: bound to the players who received that line (each may use it
+ * once), the agent that spoke and the minute it was sent; valid {@value #TTL_MS} ms. A click runs
+ * {@code /almighty act <id>}, accepted only from the player's own typing or click ({@link Mc#typedBy}), and the
+ * action then runs as that player's request: a {@code command} call through {@code Dispatch} with a ticket minted
+ * for the click, so the gate, the deny list (far coordinates), confirmations, receipts and the journal apply as to
+ * any request. A new kind is one {@link Kind} entry in {@link #KINDS}.
+ */
+public final class ChatActions {
+    public static final long TTL_MS = 10 * 60_000;
+    static final int MAX = 4096;
+    /** What a button runs; the id follows. */
+    public static final String COMMAND = "/almighty act ";
+    private static final SecureRandom RANDOM = new SecureRandom();
+
+    private ChatActions() {}
+
+    /** One kind of button: which arguments it takes, what it shows, what a click does. */
+    public interface Kind {
+        boolean valid(List<String> args);
+
+        /** Without a label of the agent's own. */
+        Component label(List<String> args, String lang);
+
+        /** Exactly what a click does, in the reader's language. */
+        Component hover(List<String> args, String lang);
+
+        /** Run for {@code player} (on the server thread); the reply goes to {@code source}. */
+        void run(GmServer gm, Action action, ServerPlayer player, CommandSourceStack source);
+    }
+
+    /** A minted button. */
+    public record Action(String id, Markup.Spec spec, Caller caller, Set<UUID> recipients, Set<UUID> used, long created, long journalUpTo) {}
+
+    /** Teleport the clicking player: {@code x y z [dimension]}, absolute numbers only. */
+    static final Kind TP = new Kind() {
+        @Override
+        public boolean valid(List<String> a) {
+            return (a.size() == 3 || a.size() == 4) && Markup.number(a.get(0)) && Markup.number(a.get(1)) && Markup.number(a.get(2))
+                    && (a.size() == 3 || Markup.dimension(a.get(3)));
+        }
+
+        @Override
+        public Component label(List<String> a, String lang) {
+            return GmMessages.get("almighty.markup.tp.label", lang);
+        }
+
+        @Override
+        public Component hover(List<String> a, String lang) {
+            return GmMessages.get("almighty.markup.tp.hover", lang, place(a, lang));
+        }
+
+        @Override
+        public void run(GmServer gm, Action action, ServerPlayer player, CommandSourceStack source) {
+            List<String> a = action.spec().args();
+            String lang = GmMessages.language(player);
+            String xyz = String.join(" ", a.subList(0, 3));
+            String dim = a.size() == 4 ? (a.get(3).contains(":") ? a.get(3) : "minecraft:" + a.get(3)) : null;
+            if (dim != null) {
+                try {
+                    ua.zentix.almighty.world.Dims.level(source.getServer(), dim);
+                } catch (RpcException e) {
+                    source.sendFailure(GmMessages.get("almighty.markup.no_place", lang));
+                    return;
+                }
+            }
+            // @s of a request is the requester: the command runs as the player's own source.
+            String tp = "tp @s " + xyz;
+            JsonObject params = new JsonObject();
+            String command = dim == null ? tp : "execute in " + dim + " run " + tp;
+            params.addProperty("commands", command);
+            // Members and guests lack vanilla's level for /tp: this one command of this click runs at it.
+            request(gm, action, player, source, "command", params, command);
+        }
+    };
+
+    /** Undo the newest change made for the clicking player before the button was sent (as {@code /almighty undo}). */
+    static final Kind UNDO = new Kind() {
+        @Override
+        public boolean valid(List<String> a) {
+            return a.isEmpty();
+        }
+
+        @Override
+        public Component label(List<String> a, String lang) {
+            return GmMessages.get("almighty.markup.undo.label", lang);
+        }
+
+        @Override
+        public Component hover(List<String> a, String lang) {
+            return GmMessages.get("almighty.markup.undo.hover", lang);
+        }
+
+        @Override
+        public void run(GmServer gm, Action action, ServerPlayer player, CommandSourceStack source) {
+            String me = player.getUUID().toString();
+            long change = 0;
+            for (JsonElement e : gm.journal().list(1000)) {
+                JsonObject c = e.getAsJsonObject();
+                if (c.get("id").getAsLong() > action.journalUpTo()) continue;
+                if (c.has("requester") && c.get("requester").getAsString().equals(me) && !c.get("method").getAsString().equals("undo")) {
+                    if (!c.has("undone_by")) change = c.get("id").getAsLong();
+                    break;
+                }
+            }
+            if (change == 0) {
+                source.sendFailure(GmMessages.get("almighty.markup.nothing_to_undo", GmMessages.language(player)));
+                return;
+            }
+            ua.zentix.almighty.command.AlmightyCommand.undo(source, (int) change, GmMessages.language(player));
+        }
+    };
+
+    public static final Map<String, Kind> KINDS = Map.of("tp", TP, "undo", UNDO);
+
+    private static final Map<String, Action> ACTIONS = new ConcurrentHashMap<>();
+    private static volatile LongSupplier clock = System::currentTimeMillis;
+    private static volatile Action newest;
+
+    /** Replace the clock (tests: expiry); null restores the wall clock. */
+    public static void clock(LongSupplier c) {
+        clock = c == null ? System::currentTimeMillis : c;
+    }
+
+    /** The button minted last (tests read its id, as a click would). */
+    public static Action newest() {
+        return newest;
+    }
+
+    /** Mint a button for {@code recipients} (no one: none minted, the tag stays literal); its id. */
+    static String mint(MinecraftServer server, Caller caller, Markup.Spec spec, List<UUID> recipients) {
+        if (recipients.isEmpty()) return null;
+        long now = clock.getAsLong();
+        if (ACTIONS.size() >= MAX) {
+            ACTIONS.values().removeIf(a -> a.created() + TTL_MS < now);
+            while (ACTIONS.size() >= MAX) {
+                ACTIONS.values().stream().min(java.util.Comparator.comparingLong(Action::created)).ifPresent(a -> ACTIONS.remove(a.id()));
+            }
+        }
+        byte[] b = new byte[6];
+        RANDOM.nextBytes(b);
+        String id = HexFormat.of().formatHex(b);
+        GmServer gm = GmServer.of(server);
+        long upTo = 0;
+        if (gm != null && gm.journal() != null) {
+            JsonArray newest = gm.journal().list(1);
+            if (!newest.isEmpty()) upTo = newest.get(0).getAsJsonObject().get("id").getAsLong();
+        }
+        Action a = new Action(id, spec, caller, Set.copyOf(recipients), ConcurrentHashMap.newKeySet(), now, upTo);
+        ACTIONS.put(id, a);
+        newest = a;
+        return id;
+    }
+
+    /** {@code /almighty act <id>}: every player may type it; the server checks the button is theirs. */
+    public static void register(com.mojang.brigadier.CommandDispatcher<CommandSourceStack> dispatcher) {
+        LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal("almighty");
+        root.then(Commands.literal("act").then(Commands.argument("id", StringArgumentType.word())
+                .executes(c -> act(c.getSource(), StringArgumentType.getString(c, "id")))));
+        dispatcher.register(root);
+    }
+
+    /** Run button {@code id} for whoever clicked it; 1 if it ran (or went to a confirmation). */
+    public static int act(CommandSourceStack source, String id) {
+        ServerPlayer player = Mc.typedBy(source);
+        if (player == null) {
+            source.sendFailure(GmMessages.get("almighty.markup.players_only", "en_us"));
+            return 0;
+        }
+        String lang = GmMessages.language(player);
+        GmServer gm = GmServer.of(source.getServer());
+        Action action = ACTIONS.get(id.toLowerCase(java.util.Locale.ROOT));
+        if (gm == null || action == null || action.created() + TTL_MS < clock.getAsLong()) {
+            if (action != null) ACTIONS.remove(action.id());
+            source.sendFailure(GmMessages.get("almighty.markup.expired", lang));
+            return 0;
+        }
+        if (!action.recipients().contains(player.getUUID())) {
+            source.sendFailure(GmMessages.get("almighty.markup.not_yours", lang));
+            return 0;
+        }
+        if (!action.used().add(player.getUUID())) {
+            source.sendFailure(GmMessages.get("almighty.markup.used", lang));
+            return 0;
+        }
+        if (action.used().containsAll(action.recipients())) ACTIONS.remove(action.id());
+        KINDS.get(action.spec().kind()).run(gm, action, player, source);
+        return 1;
+    }
+
+    /** Call {@code method} for {@code player}, as the agent that sent the button, with a ticket for this click. */
+    static void request(GmServer gm, Action action, ServerPlayer player, CommandSourceStack source, String method, JsonObject params) {
+        request(gm, action, player, source, method, params, null);
+    }
+
+    static void request(GmServer gm, Action action, ServerPlayer player, CommandSourceStack source, String method, JsonObject params, String teleport) {
+        String lang = GmMessages.language(player);
+        // Buttons come only from an agent's say (Markup.text): the click is that agent's call for this player. Not the
+        // say's own requester: Dispatch takes the requester from this click's ticket (receipts, journal, refusals).
+        Caller caller = new Caller(action.caller().agent(), action.caller().address());
+        Tickets.Ticket t = gm.tickets().mint(Tickets.newId(), player.getUUID(), Mc.name(player.getGameProfile()),
+                caller.agent().name(), 0, Identity.verified(player.getUUID()));
+        if (teleport != null) gm.tickets().clickCommand(t.id(), teleport);
+        params.addProperty("for", t.id());
+        MinecraftServer server = source.getServer();
+        try {
+            gm.dispatch().invoke(caller, method, params).whenComplete((result, error) -> server.execute(() -> {
+                Throwable cause = error instanceof CompletionException c && c.getCause() != null ? c.getCause() : error;
+                // The ticket was for this one call (the agent can read it in the audit): it ends with the call, except
+                // while the call waits for a confirmation, which runs it later with the same ticket.
+                if (!(cause instanceof RpcException r && r.status() == 202)) gm.tickets().forget(t.id());
+                if (cause != null) {
+                    refused(cause, source, lang);
+                } else if (ua.zentix.almighty.policy.Decisions.failed(result)) {
+                    boolean level = result instanceof JsonArray list && list.size() > 0 && list.get(0).getAsJsonObject().has("needs_level");
+                    source.sendFailure(GmMessages.get(level ? "almighty.markup.no_level" : "almighty.markup.failed", lang));
+                }
+                // Done: the server's receipt says so (one line, as for any request).
+            }));
+        } catch (RpcException | RuntimeException e) {
+            if (!(e instanceof RpcException r && r.status() == 202)) gm.tickets().forget(t.id());
+            refused(e, source, lang);
+        }
+    }
+
+    private static void refused(Throwable e, CommandSourceStack source, String lang) {
+        // Waiting for a confirmation: the server's own question is already on its way.
+        if (e instanceof RpcException r && r.status() == 202) return;
+        boolean policy = e instanceof RpcException r && (r.status() == 403 || r.status() == 423 || r.status() == 429);
+        source.sendFailure(GmMessages.get(policy ? "almighty.markup.refused" : "almighty.markup.failed", lang));
+    }
+
+    /** "120 64 -40" or "120 64 -40 in the Nether", in the reader's language. */
+    static Component place(List<String> a, String lang) {
+        String xyz = String.join(" ", a.subList(0, 3));
+        if (a.size() < 4) return Component.literal(xyz);
+        String dim = a.get(3).startsWith("minecraft:") ? a.get(3).substring("minecraft:".length()) : a.get(3);
+        Component where = switch (dim) {
+            case "overworld", "the_nether", "the_end" -> GmMessages.get("almighty.markup.dim." + dim, lang);
+            default -> Component.literal(dim);
+        };
+        return GmMessages.get("almighty.markup.place_in", lang, xyz, where);
+    }
+
+    /** Forget every button (tests; otherwise buttons end by their time). */
+    public static void clear() {
+        ACTIONS.clear();
+    }
+
+    static int size() {
+        return ACTIONS.size();
+    }
+}

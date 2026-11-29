@@ -59,11 +59,11 @@ Run Minecraft commands, as typed in chat without the slash, or the lines of a fu
 
 ## say
 
-Messages to players: style chat (with the game master's name), title, subtitle or actionbar; to - who gets it (everyone by default); component - JSON text as in /tellraw instead of text.
+Messages to players: style chat (with the game master's name), title, subtitle or actionbar; to - who gets it (everyone by default); component - JSON text as in /tellraw instead of text. Write for Minecraft chat: short lines (about 50 characters), one idea per line; anything the player would act on is a button (<action:tp x y z>, <coords:x y z>, click:copy), never text to retype. text takes MiniMessage-style tags: <action:tp x y z [dim]>label</action> (teleports the reader, once, as their own request), <coords:x y z> ([x y z] button), <action:undo> (undoes the reader's newest change), <click:copy_to_clipboard:'..'>, <click:open_url:'https://..'>, <click:suggest_command:'/gm ..'>, <hover:show_text:'..'>, <red> <#ff8800> <b> <i> <u> <br>. A tag you may not use stays as plain text.
 
 | Parameter | Type | Notes |
 |---|---|---|
-| `text` | string |  |
+| `text` | string | Chat text; MiniMessage-style tags make colours and buttons |
 | `component` | object | JSON text component |
 | `to` | array | Player names |
 | `style` | string | one of `chat`, `title`, `subtitle`, `actionbar`; default `"chat"` |

@@ -338,7 +338,18 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   positions in all (`act/CommandVolume`, 400 "use build"): larger work uses `build`. Below owner, a fill/clone/fillbiome
   under an `execute` that repeats per entity (`as|at @e|@a` without `limit=1`, `on passengers`) is refused, and a
   rule's command gets the same bound at each fire.
-- `act/`: commands and functions (`CommandRunner`), messages to players (`Chat`); `feed/`: event feed and a player's
+- `act/`: commands and functions (`CommandRunner`), messages to players (`Chat`). Chat markup (`Markup`): an agent's
+  `say {text}` with MiniMessage-style tags (our own parser of a small subset: Adventure would need relocation on both
+  loaders and its JSON differs by version); below owner only colours, b/i/u, br, hover show_text and open_url, copy and
+  `/gm` suggestions; other tags stay literal text; in-process lines (a rule's say, filled from players' text) are never
+  parsed; each recipient reads it in their language (`Markup.forPlayer`). Buttons (`ChatActions`: `<action:tp x y z
+  [dim]>`, `<coords:x y z>`, `<action:undo>`): minted per line, bound to its recipients (each once) and the agent, 10
+  minutes; `/almighty act <id>` accepts only the player's own click (`Mc.typedBy`) and runs a `command` call through
+  `Dispatch` with a ticket minted for the click (gate, deny list, confirmations, receipt, journal), undo through
+  `/almighty undo` (`MarkupTest`, `GmMarkupGameTests`). A tp button's own command, bound to its click's ticket
+  (`Tickets.clickCommand`), runs at vanilla's `/tp` level 2 for its clicker (`GmServer.commandAs`): members and guests
+  have level 0, so without it the button fails for every non-operator. Markup over 8192 characters, a tag over 512
+  and more than 32 open tags stay literal: the parse runs on the server thread once per recipient. `feed/`: event feed and a player's
   private channel to the GM: `/gm <text>` (any player) emits `gm` in the feed, invisible to others, and echoes "You → Almighty: <text>"
   ("Вы → Almighty: …") to the sender alone (`GmCommand.echo`, both loaders) before any away or paused notice
   (`GmCommand.submit`, the one entry, also for the client mod's voice); reply with `say` and `to`. Status

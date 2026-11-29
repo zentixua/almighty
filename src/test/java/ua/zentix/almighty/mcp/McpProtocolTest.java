@@ -225,12 +225,12 @@ class McpProtocolTest {
     @Test
     void imagesComeWithTheirTextUnlessTurnedOff() {
         JsonElement snapshot = JsonParser.parseString("{\"png_base64\":\"iVBORw0KGgo=\",\"legend\":{\"x\":1}}");
-        JsonArray with = McpProtocol.content(snapshot, true).getAsJsonArray("content");
+        JsonArray with = McpProtocol.content("map", snapshot, true).getAsJsonArray("content");
         assertEquals("image", with.get(0).getAsJsonObject().get("type").getAsString());
         assertEquals("image/png", with.get(0).getAsJsonObject().get("mimeType").getAsString());
         assertTrue(with.get(1).getAsJsonObject().get("text").getAsString().contains("legend"));
         assertFalse(with.get(1).toString().contains("iVBOR"));
-        JsonArray without = McpProtocol.content(snapshot, false).getAsJsonArray("content");
+        JsonArray without = McpProtocol.content("map", snapshot, false).getAsJsonArray("content");
         assertEquals(1, without.size());
         assertTrue(without.get(0).toString().contains("images=false"));
     }
@@ -248,5 +248,65 @@ class McpProtocolTest {
         assertEquals(List.of("command {\"commands\":[\"time set day\"]}"), b.calls);
         JsonObject bot = send(legacy, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"bot\",\"arguments\":{}}}", compact, b).body();
         assertTrue(bot.has("error"), "full-only tools are unknown in the compact profile");
+    }
+
+    /** A result's summary line comes first, in its own block; the JSON block after it is the result unchanged. */
+    @Test
+    void resultsLeadWithAPlainSummary() {
+        FakeBackend b = new FakeBackend();
+        b.answer = JsonParser.parseString("{\"tps\": 19.8, \"mspt\": 12.4, \"players\": [\"Alex\", \"Steve\"], \"gm\": {\"jobs\": 1, "
+                + "\"chunks_held\": 9, \"lag_guard\": false}, \"connection\": {\"problems\": [\"x\"]}}");
+        Map<String, String> legacy = Map.of("mcp-protocol-version", "2025-06-18");
+        JsonObject r = send(legacy, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"status\"}}", FULL, b)
+                .body().getAsJsonObject("result");
+        JsonArray content = r.getAsJsonArray("content");
+        assertEquals(2, content.size());
+        assertEquals("Server: 2 players online (Alex, Steve), 19.8 TPS, mspt 12.4; your work: jobs running 1, chunks held 9; "
+                + "1 setup problem in connection.problems (tell the owner).", content.get(0).getAsJsonObject().get("text").getAsString());
+        assertEquals(b.answer, JsonParser.parseString(content.get(1).getAsJsonObject().get("text").getAsString()), "the JSON block is the whole result");
+        assertFalse(r.has("structuredContent"), "Codex would show only structuredContent and drop the summary and images");
+
+        assertEquals("2 events (1 chat, 1 gm); 1 addressed to an agent: check its agent field and ticket; next after = 8.",
+                Brief.of("events", JsonParser.parseString("{\"boot\":\"b\",\"next\":8,\"dropped\":0,\"events\":[{\"type\":\"chat\",\"addressed\":false},"
+                        + "{\"type\":\"gm\",\"addressed\":true}]}")));
+        assertEquals("No new events; next after = 3.", Brief.of("events", JsonParser.parseString("{\"next\":3,\"events\":[]}")));
+        assertEquals("1 of 2 commands failed (first: kill Bob); see errors and needs_level.", Brief.of("command", JsonParser.parseString(
+                "[{\"command\":\"time set day\",\"ok\":true},{\"command\":\"kill Bob\",\"ok\":false,\"needs_level\":2}]")));
+        assertEquals("build job 4: running; still going: job {id: 4, wait: 30}.", Brief.of("build", JsonParser.parseString(
+                "{\"id\":4,\"kind\":\"build\",\"state\":\"running\"}")));
+        assertEquals("3 entities: 2 zombie, 1 skeleton.", Brief.of("entities", JsonParser.parseString(
+                "{\"total\":3,\"by_type\":{\"minecraft:zombie\":2,\"minecraft:skeleton\":1},\"nearest\":[]}")));
+        assertEquals(null, Brief.of("blocks", JsonParser.parseString("{\"palette\":{}}")), "results without a summary get none");
+        assertEquals(null, Brief.of("status", JsonParser.parseString("[1]")), "a malformed result just has no line");
+        assertEquals("2 bots.", Brief.of("bots", JsonParser.parseString("[{},{}]")));
+    }
+
+    /** A call waiting for a player's confirmation is not a failure; a refusal carries its fields so the model can fix it. */
+    @Test
+    void pendingIsAResultAndRefusalsCarryTheirFields() {
+        McpProtocol.Backend b = new McpProtocol.Backend() {
+            @Override
+            public String instructions() {
+                return "";
+            }
+
+            @Override
+            public JsonElement call(String method, JsonObject params) throws RpcException {
+                if (method.equals("command")) throw new RpcException(202, "pending", "Waiting for Alex to confirm in game: kill Bob").detail("id", "3f9a0c1b2d4e");
+                throw new RpcException(403, "policy", "Not allowed").detail("node", "almighty.build");
+            }
+        };
+        Map<String, String> legacy = Map.of("mcp-protocol-version", "2025-06-18");
+        JsonObject pending = send(legacy, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"command\",\"arguments\":{\"commands\":[\"kill Bob\"]}}}",
+                FULL, b).body().getAsJsonObject("result");
+        assertFalse(pending.get("isError").getAsBoolean(), "waiting for a person is not an error");
+        JsonObject state = JsonParser.parseString(pending.getAsJsonArray("content").get(1).getAsJsonObject().get("text").getAsString()).getAsJsonObject();
+        assertEquals("pending", state.get("state").getAsString());
+        assertEquals("3f9a0c1b2d4e", state.get("id").getAsString());
+        JsonObject refused = send(legacy, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"build\",\"arguments\":{\"undo\":1}}}",
+                FULL, b).body().getAsJsonObject("result");
+        assertTrue(refused.get("isError").getAsBoolean());
+        String text = refused.getAsJsonArray("content").get(0).getAsJsonObject().get("text").getAsString();
+        assertTrue(text.startsWith("policy: Not allowed") && text.contains("almighty.build"), text);
     }
 }

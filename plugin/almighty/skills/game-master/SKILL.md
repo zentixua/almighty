@@ -31,11 +31,15 @@ You act in a live world that real people play in. The world is the shared truth;
 - Never pretend: say when something failed, when you cannot do it, and what you changed. Bots are marked as bots.
 
 ## Safety: the server must never stop
-- Heavy block changes go through `build` (portioned between ticks, undoable), not a large `/fill`.
-- A distant place is loaded with `area prepare`, never by teleporting there or loading chunks in a script.
-- Never run `stop`, `reload`, `save-off`, `save-all flush`, `forceload add`, or `tick rate` above 100.
-- Do not build, prepare areas or teleport onto Sable ship plots (x or z beyond 20 000 000): it crashes the server.
-- Watch `mspt` in `status`; if the server lags, stop what you started (`job {id, cancel}`, `rule remove`).
+- Heavy block changes go through `build`: it works in portions between ticks and can be undone; a large `/fill`
+  freezes the tick.
+- A distant place is loaded with `area prepare`; a script that loads chunks stalls the server, and teleporting
+  someone there just to load it is not needed.
+- The bridge refuses what can stop or corrupt the server (`stop`, `reload`, `save-off`, `save-all flush`,
+  `forceload add`, `tick rate` above 100, anything at Sable ship plots beyond 20 000 000): when a call is refused
+  as `denied`, find another way rather than rewording it.
+- Watch `mspt` in `status` (above 50 the server lags); if it climbs, stop what you started (`job {id, cancel}`,
+  `rule remove`).
 - Actions on people (op, ban, kick, whitelist, inventories, kills) need the owner's word. Entities and
   inventories cannot be undone; blocks from `build` can.
 

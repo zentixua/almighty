@@ -36,10 +36,10 @@ home-made versions of them.** Every rule below follows from that.
 
 - **Prior art first.** Before writing a mechanism, find how vanilla, the loader and established mods and libraries
   solve it, and take the first that fits, in this order: (1) vanilla (Brigadier parse trees, `Component` codecs,
-  `GameRules`, tags, data components, `/dialog`, translation keys); (2) the loader's API (NeoForge, Fabric API);
+  `GameRules`, tags, data components, translation keys, `/dialog` on 26.x); (2) the loader's API (NeoForge, Fabric API);
   (3) a proven, maintained library, bundled jar-in-jar (relocated when other mods may ship it too, permissive licence,
-  builds on every node: e.g. Adventure/MiniMessage for rich text, NightConfig for config, Groovy's compiler customizers
-  for script checks); (4) our own code, only when none fits.
+  builds on every node: e.g. Adventure/MiniMessage for rich text, NightConfig for config on Fabric, Groovy's compiler
+  customizers for script checks); (4) our own code, only when none fits.
 - **Own code carries its reason.** A PR that adds a mechanism with an established equivalent names that equivalent and
   why it does not fit (missing on a node, licence, size, loads on the client, breaks a promise); the reason goes in a
   comment beside the code too (the PNG writer and the hand-written MCP endpoint are examples, see Pitfalls). "It was
@@ -49,13 +49,16 @@ home-made versions of them.** Every rule below follows from that.
   them, TOML config beside other mods', lang files for every player-facing string, vanilla screens and dialogs.
 - **Parse, do not pattern-match.** Commands, text components, NBT, scripts and config are read with their real
   parser (Brigadier, `ComponentSerialization`, `TagParser`, the Groovy AST, NightConfig), not with regular
-  expressions over their text. A regex is for plain tokens (names, ids, numbers).
+  expressions over their text. A regex is for plain tokens (names, ids, numbers). Today's text-level guards
+  (`DenyList`, `Forgery`, `Confirmations` selector checks, `CommandVolume`) are known exceptions due to move onto
+  the parsers; new checks do not copy them.
 - **One mechanism per job.** Before adding a helper, search for the one that exists and extend it; no parallel
   versions of one thing (two text renderers, two selector checks). A class does one job; a file past about 500 lines
   or a method past one screen is a sign to split it.
 - **Dependencies are chosen, not collected.** A new library needs: active maintenance, a licence compatible with MIT,
   a version pinned in `gradle.properties`, every node building and its GameTests passing, and the jar size noted in
-  the PR. Prefer what Minecraft or the loader already ship (Gson, Brigadier, DataFixerUpper codecs, SLF4J, NightConfig).
+  the PR. Prefer what Minecraft or the loader already ship (Gson, Brigadier, DataFixerUpper codecs, SLF4J;
+  NightConfig on NeoForge).
 - **Conventional layout and tooling.** Standard Gradle and Stonecutter structure, resources where the loader expects
   them, loader events instead of mixins where an event exists, a mixin only for a gap with its reason in the class
   comment.

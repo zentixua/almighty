@@ -1,0 +1,70 @@
+package ua.zentix.almighty.ui;
+
+import com.google.gson.JsonObject;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** The client part's messages: each one round-trips, malformed payloads are refused, ask text is cleaned. */
+class UiProtocolTest {
+    @Test
+    void roundTrip() throws Exception {
+        UiProtocol.Message h = UiProtocol.parse(UiProtocol.hello(List.of("voice", "status")));
+        assertEquals(UiProtocol.HELLO, h.type());
+        assertEquals(UiProtocol.UI_VERSION, (int) h.number("ui_version", 0));
+        assertEquals(2, h.body().getAsJsonArray("features").size());
+
+        JsonObject voice = new JsonObject();
+        voice.addProperty("provider", "elevenlabs");
+        voice.addProperty("minutes_left", 10);
+        UiProtocol.Message w = UiProtocol.parse(UiProtocol.welcome(voice));
+        assertEquals("elevenlabs", w.object("features").getAsJsonObject("voice").get("provider").getAsString());
+        assertTrue(UiProtocol.parse(UiProtocol.welcome(null)).object("features").get("voice").isJsonNull(), "no voice: an explicit null");
+
+        UiProtocol.Message a = UiProtocol.parse(UiProtocol.ask("Привет, построй мост", "voice"));
+        assertEquals("Привет, построй мост", UiProtocol.askText(a));
+        assertEquals("voice", a.string("via"));
+
+        UiProtocol.Message t = UiProtocol.parse(UiProtocol.tokenResult(7, "sutkn_1", "elevenlabs", "scribe_v2_realtime", 840_000, 60));
+        assertEquals("sutkn_1", t.string("token"));
+        assertEquals(60, (int) t.number("max_seconds", 0));
+        assertEquals(7, UiProtocol.utterance(t), "a token result names its utterance");
+        assertEquals("quota_player", UiProtocol.parse(UiProtocol.tokenRefused(3, "quota_player")).string("refusal"));
+        UiProtocol.Message used = UiProtocol.parse(UiProtocol.voiceUsed(3, 4.234));
+        assertEquals(4.2, used.number("seconds", 0));
+        assertEquals(3, UiProtocol.utterance(used));
+        assertEquals(false, UiProtocol.parse(UiProtocol.askResult("refused")).body().get("ok").getAsBoolean());
+        assertEquals(UiProtocol.VOICE_TOKEN, UiProtocol.parse(UiProtocol.voiceToken(1)).type());
+    }
+
+    @Test
+    void malformed() {
+        for (String bad : new String[]{null, "", "not json", "[]", "42", "\"hello\"", "{}", "{\"type\":5}", "{\"type\":\"\"}",
+                "{\"type\":{}}", "{\"type\":\"hello\"", "{\"type\":\"ask\",\"text\":\"" + "x".repeat(UiProtocol.MAX_CHARS) + "\"}"}) {
+            assertThrows(UiProtocol.Malformed.class, () -> UiProtocol.parse(bad), String.valueOf(bad));
+        }
+    }
+
+    @Test
+    void fieldsOfTheWrongTypeAreAbsent() throws Exception {
+        UiProtocol.Message m = UiProtocol.parse("{\"type\":\"ask\",\"text\":{\"a\":1},\"seconds\":\"5\"}");
+        assertNull(UiProtocol.askText(m));
+        assertEquals(-1, m.number("seconds", -1));
+        assertNull(m.object("features"));
+        for (String n : new String[]{"-1", "1.5", "\"2\"", "1e300", "null"}) {
+            assertEquals(-1, UiProtocol.utterance(UiProtocol.parse("{\"type\":\"voice.used\",\"n\":" + n + "}")), n);
+        }
+    }
+
+    /** Control characters and the formatting sign become spaces (the chat would refuse them). */
+    @Test
+    void askTextIsCleaned() throws Exception {
+        assertEquals("build a bridge here c", UiProtocol.askText(UiProtocol.parse(UiProtocol.ask("  build\n a \u0000bridge\t here §c ", "voice"))));
+        assertNull(UiProtocol.askText(UiProtocol.parse(UiProtocol.ask(" \n\t ", "voice"))));
+    }
+}

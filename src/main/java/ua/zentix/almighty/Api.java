@@ -95,6 +95,8 @@ public final class Api {
             return gm.onMain(() -> {
                 JsonObject s = Observe.status(gm).getAsJsonObject();
                 if (rights != null) s.add("rights", rights);
+                var voice = ua.zentix.almighty.voice.Voice.of(server);
+                if (voice != null) s.add("voice", voice.status());
                 return s;
             });
         });

@@ -7,9 +7,10 @@ The mod presents itself to players as "An almighty AI for your Minecraft server"
 (README, settings, bridge errors, tool descriptions, logs) is in English.
 
 A server-side NeoForge mod for Minecraft 1.21.1 through which an AI agent (game master, GM) sees and acts in the
-world: an HTTP bridge on the server that also serves MCP itself (`/mcp`); `mcp/almighty.py` is an optional CLI and stdio relay. No custom blocks, items, packets
+world: an HTTP bridge on the server that also serves MCP itself (`/mcp`); `mcp/almighty.py` is an optional CLI and stdio relay. No custom blocks, items
 or registry entries (the only custom data are the tags `almighty:driven_by_rider` (entities), `almighty:never_build`
-(blocks) and `almighty:never_give` (items)); clients need not install it.
+(blocks) and `almighty:never_give` (items)); one optional packet channel, `almighty:ui`, for the optional client part
+(voice to the GM); clients need not install it.
 No dependencies on other mods: owners and players install nothing beside the jar, and a mod's compatibility module
 (`compat/`) loads only when that mod is installed. Libraries bundled inside the jar are not such dependencies (Groovy is
 one; see Engineering standards).
@@ -399,6 +400,26 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   (MIT, shipped by Sable itself; `compileOnly` here). Do not touch Sable internals: no API guarantees, and some classes
   do not load on a dedicated server (signatures with `ClientLevel`; Groovy cannot see them either; scripts access
   ships only through `gm.ship`).
+- Optional client part and voice (`ui/`, `voice/`, `client/`): the same jar on a client adds push-to-talk voice to
+  the GM. Channel `almighty:ui` (`ui/UiProtocol`: one JSON payload type, loader version frozen at "1", our own
+  `hello`/`ui_version` for compatibility; registered optional both ways by `neoforge/NeoForgeUi`, `fabric/FabricUi`);
+  the server only answers, and only players whose connection has the channel (`UiChannel.reaches`, never bots).
+  `voice/Voice`: `voice.token` → node `almighty.voice` (member; `Node.playerOnly`, never an agent right), quotas
+  (`VoiceQuota`: each token reserves up to 60 s, settled by the client's `voice.used` for that utterance `n`, at least
+  15 s, which bounds an under-reporting client to about 4× its quota; `[voice]` in
+  `almighty-common.toml`, declared in `VoiceConfig`), then an ElevenLabs single-use token minted off the server
+  thread (`ElevenLabs`, `max_session_duration_seconds` = the reservation). The key: console `/almighty voice key`
+  (`VoiceCommand`) or `config/almighty/voice.key` (600), held as `Secret` (redacted). A spoken `ask` goes through
+  `voice/AskBridge` to `GmCommand.submit` (the `/gm` path), its `gm` event marked `input: "voice"`. Owner's log (INFO, `Almighty voice:`): one line per finished
+  utterance from the client's `voice.used` (`first_partial_ms`, `outcome`, `text_length`: clamped, known words only,
+  only for an issued token; `Voice.usageLine`) and one per refused token (`Voice.refusalLine`); never audio, text,
+  tokens or the key (`VoiceLogTest`). Client classes
+  (`client/`, `neoforge/AlmightyNeoForgeClient`, `fabric/AlmightyFabricClient`) load only from the client entry
+  points; server code reaches the client only through `UiChannel.client`. `client/voice/VoiceSession` is the plain
+  state machine; `Microphone` (javax.sound, own thread) and `ScribeStream` (java.net.http WebSocket) feed it through
+  a queue drained on the client tick; `client/StatusLine` is the HUD line above the action bar (any source).
+  `tools/voice_smoke.sh` checks the provider end to end with a key. Tests: `UiProtocolTest`, `VoiceQuotaTest`,
+  `ElevenLabsTest`, `ScribeTest`, `VoiceSessionTest`; GameTest `GmVoiceGameTests`.
 - `mixin/PlayerListMixin`: respawning a bot with its own class (see Bots and vision for why). `mixin/LevelChunkMixin`:
   the change journal's hook on `LevelChunk.setBlockState` (no event reports every block write); records only
   while GM work runs on that thread (`Journal.current`), otherwise one volatile read.

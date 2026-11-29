@@ -20,6 +20,7 @@ public final class Almighty {
 
     public static void started(MinecraftServer server) {
         GmServer.start(server, Platform.get().configDir().resolve(ID));
+        ua.zentix.almighty.voice.Voice.start(server, Platform.get().configDir().resolve(ID));
     }
 
     public static void tickStart(MinecraftServer server) {
@@ -40,5 +41,6 @@ public final class Almighty {
 
     public static void stopped(MinecraftServer server) {
         GmServer.stopped(server);
+        ua.zentix.almighty.voice.Voice.stop(server);
     }
 }

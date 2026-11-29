@@ -1,0 +1,193 @@
+package ua.zentix.almighty.ui;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
+import com.google.gson.JsonParser;
+
+import java.util.List;
+
+/**
+ * Messages of the optional client part on the payload channel {@value #CHANNEL}: one JSON object per payload, its
+ * {@code type} beside its fields. The loader channel's version ({@value #CHANNEL_VERSION}) never changes: a client
+ * and server of different releases still connect, and what each understands is agreed in our own {@code hello}
+ * ({@code ui_version}, {@code features}). Unknown types and fields are ignored; a malformed message is dropped.
+ * Plain Java: unit-tested without the game.
+ *
+ * <pre>
+ * C→S hello {ui_version, features: ["voice", "status"]}
+ * S→C welcome {ui_version, features: {voice: {provider, minutes_left, max_seconds} | null}}
+ * C→S ask {text, via: "voice"}                   S→C ask.result {ok, refusal?}
+ * C→S voice.token {n}                            S→C voice.token_result {n, token, provider, model, expires_ms, max_seconds} | {n, refusal}
+ * C→S voice.used {n, seconds, first_partial_ms, outcome, text_length}
+ * </pre>
+ * {@code n} is the client's utterance number: a token result and a usage report belong to that utterance only.
+ * <pre>
+ * </pre>
+ */
+public final class UiProtocol {
+    /** The payload channel; registered optional, so vanilla clients and servers without the mod connect. */
+    public static final String CHANNEL = "almighty:ui";
+    /** Frozen forever: compatibility goes in {@code hello}'s {@code ui_version}. */
+    public static final String CHANNEL_VERSION = "1";
+    /** This release's message set. */
+    public static final int UI_VERSION = 1;
+    /** Longest payload text either side accepts (characters; a token result is well under 1 KB). */
+    public static final int MAX_CHARS = 8192;
+    /** Longest text a player may send through {@code ask}: the chat line limit, as {@code /gm} has. */
+    public static final int MAX_ASK = 256;
+
+    public static final String HELLO = "hello";
+    public static final String WELCOME = "welcome";
+    public static final String ASK = "ask";
+    public static final String ASK_RESULT = "ask.result";
+    public static final String VOICE_TOKEN = "voice.token";
+    public static final String VOICE_TOKEN_RESULT = "voice.token_result";
+    public static final String VOICE_USED = "voice.used";
+
+    private UiProtocol() {}
+
+    /** A malformed payload: not JSON, not an object, no type, or too long. */
+    public static final class Malformed extends Exception {
+        public Malformed(String why) {
+            super(why);
+        }
+    }
+
+    /** One message: its type and the whole object (fields beside {@code type}). */
+    public record Message(String type, JsonObject body) {
+        /** A string field, or null when absent or not a string. */
+        public String string(String key) {
+            JsonElement e = body.get(key);
+            return e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isString() ? e.getAsString() : null;
+        }
+
+        /** A number field, or {@code fallback} when absent or not a number. */
+        public double number(String key, double fallback) {
+            JsonElement e = body.get(key);
+            return e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isNumber() ? e.getAsDouble() : fallback;
+        }
+
+        /** An object field, or null. */
+        public JsonObject object(String key) {
+            JsonElement e = body.get(key);
+            return e != null && e.isJsonObject() ? e.getAsJsonObject() : null;
+        }
+    }
+
+    public static Message parse(String text) throws Malformed {
+        if (text == null || text.isEmpty()) throw new Malformed("empty");
+        if (text.length() > MAX_CHARS) throw new Malformed("too long");
+        JsonElement root;
+        try {
+            root = JsonParser.parseString(text);
+        } catch (JsonParseException | IllegalStateException e) {
+            throw new Malformed("not JSON");
+        }
+        if (root == null || !root.isJsonObject()) throw new Malformed("not an object");
+        JsonObject o = root.getAsJsonObject();
+        JsonElement type = o.get("type");
+        if (type == null || !type.isJsonPrimitive() || !type.getAsJsonPrimitive().isString() || type.getAsString().isEmpty()) {
+            throw new Malformed("no type");
+        }
+        return new Message(type.getAsString(), o);
+    }
+
+    /** The payload text of a message: {@code type} first, then the fields. */
+    public static String emit(String type, JsonObject fields) {
+        JsonObject o = new JsonObject();
+        o.addProperty("type", type);
+        if (fields != null) for (var e : fields.entrySet()) if (!e.getKey().equals("type")) o.add(e.getKey(), e.getValue());
+        return o.toString();
+    }
+
+    public static String hello(List<String> features) {
+        JsonObject o = new JsonObject();
+        o.addProperty("ui_version", UI_VERSION);
+        JsonArray f = new JsonArray();
+        features.forEach(f::add);
+        o.add("features", f);
+        return emit(HELLO, o);
+    }
+
+    /** {@code voice}: the voice feature for this player, or null when the server offers none. */
+    public static String welcome(JsonObject voice) {
+        JsonObject o = new JsonObject();
+        o.addProperty("ui_version", UI_VERSION);
+        JsonObject f = new JsonObject();
+        f.add("voice", voice == null ? com.google.gson.JsonNull.INSTANCE : voice);
+        o.add("features", f);
+        return emit(WELCOME, o);
+    }
+
+    public static String ask(String text, String via) {
+        JsonObject o = new JsonObject();
+        o.addProperty("text", text);
+        o.addProperty("via", via);
+        return emit(ASK, o);
+    }
+
+    public static String askResult(String refusal) {
+        JsonObject o = new JsonObject();
+        o.addProperty("ok", refusal == null);
+        if (refusal != null) o.addProperty("refusal", refusal);
+        return emit(ASK_RESULT, o);
+    }
+
+    public static String voiceToken(long n) {
+        JsonObject o = new JsonObject();
+        o.addProperty("n", n);
+        return emit(VOICE_TOKEN, o);
+    }
+
+    public static String tokenResult(long n, String token, String provider, String model, long expiresMs, int maxSeconds) {
+        JsonObject o = new JsonObject();
+        o.addProperty("n", n);
+        o.addProperty("token", token);
+        o.addProperty("provider", provider);
+        o.addProperty("model", model);
+        o.addProperty("expires_ms", expiresMs);
+        o.addProperty("max_seconds", maxSeconds);
+        return emit(VOICE_TOKEN_RESULT, o);
+    }
+
+    /** A refused token request: {@code reason} is a short key the client translates ({@code almighty.voice.refused.<reason>}). */
+    public static String tokenRefused(long n, String reason) {
+        JsonObject o = new JsonObject();
+        o.addProperty("n", n);
+        o.addProperty("refusal", reason);
+        return emit(VOICE_TOKEN_RESULT, o);
+    }
+
+    public static String voiceUsed(long n, double seconds) {
+        return voiceUsed(n, seconds, -1, null, 0);
+    }
+
+    /** {@code firstPartialMs}: from the start to the first words back, -1 if none; {@code outcome}: sent, cancelled, error:<key>. */
+    public static String voiceUsed(long n, double seconds, long firstPartialMs, String outcome, int textLength) {
+        JsonObject o = new JsonObject();
+        o.addProperty("n", n);
+        o.addProperty("first_partial_ms", firstPartialMs);
+        if (outcome != null) o.addProperty("outcome", outcome);
+        o.addProperty("text_length", textLength);
+        o.addProperty("seconds", Math.round(seconds * 10) / 10.0);
+        return emit(VOICE_USED, o);
+    }
+
+    /** The utterance number of a voice message: a whole number from 0, else -1 (never matches a reservation). */
+    public static long utterance(Message m) {
+        double n = m.number("n", -1);
+        return n >= 0 && n <= 1e15 && n == Math.floor(n) ? (long) n : -1;
+    }
+
+    /** The text of an {@code ask}, stripped of control characters and outer blanks; null if empty or not a string. */
+    public static String askText(Message m) {
+        String t = m.string("text");
+        if (t == null) return null;
+        StringBuilder b = new StringBuilder(t.length());
+        t.codePoints().forEach(c -> b.appendCodePoint(Character.isISOControl(c) || c == '§' ? ' ' : c));
+        String s = b.toString().strip().replaceAll("\\s+", " ");
+        return s.isEmpty() ? null : s;
+    }
+}

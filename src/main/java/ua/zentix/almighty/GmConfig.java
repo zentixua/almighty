@@ -73,8 +73,8 @@ public final class GmConfig {
                         "display name (display_name below) always addresses it too.");
         FEED_TYPO_NAMES = b.strings("typo_names", List.of("almighty"), "almighty", o -> o instanceof String t && !t.isBlank(),
                         "Longer names also recognized with one typo (first letter exact). Use only names with no real word one letter away.");
-        FEED_GM_MESSAGES = b.integer("gm_messages", 20, 1, 10_000, "How many messages one player may address to the game master per hour; more are answered by the server",
-                        "(\"slow down\") and never reach the agent.");
+        FEED_GM_MESSAGES = b.integer("gm_messages", 120, 1, 10_000, "How many messages one player may address to the game master per hour; more are answered by the server",
+                        "(\"slow down\") and never reach the agent. The server's owners have no limit.");
         FEED_DEFAULT_AGENT = b.string("default_agent", "gm", "Agent that receives messages addressed to the game master while it has made a call in the last minute. Otherwise they go to the most recently active agent with an owner ceiling, if it called within the last minute; if none is, they wait for this agent. /gm @<agent> <text> picks another.");
         FEED_AWAY_SECONDS = b.integer("away_seconds", 30, 5, 3600, "If the agent has not read a message this many seconds after it arrived, the server tells the player",
                         "the game master is away (the message is kept).");

@@ -37,6 +37,11 @@ public final class UiChannel {
         transport = t;
     }
 
+    /** The loader's transport (GameTest wraps it to see what would be sent). */
+    public static Transport transport() {
+        return transport;
+    }
+
     /** Whether this player may be sent anything: a real, connected player whose client registered the channel. */
     public static boolean reaches(ServerPlayer player) {
         Transport t = transport;

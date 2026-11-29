@@ -48,6 +48,12 @@ public final class Voice {
         if (current.key != null) LOG.info("Almighty voice: {} key loaded", current.key.provider());
     }
 
+    /** Server start with another provider address (GameTest: a local stand-in for the provider). */
+    public static Voice start(MinecraftServer server, Path configDir, ElevenLabs provider) {
+        current = new Voice(server, configDir.resolve(VoiceKey.FILE), provider);
+        return current;
+    }
+
     public static void stop(MinecraftServer server) {
         Voice v = current;
         if (v != null && v.server == server) current = null;

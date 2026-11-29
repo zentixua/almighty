@@ -1,0 +1,269 @@
+package ua.zentix.almighty.gametest;
+
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.mojang.authlib.GameProfile;
+import com.sun.net.httpserver.HttpServer;
+import io.netty.channel.embedded.EmbeddedChannel;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestAssertException;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.Connection;
+import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.CommonListenerCookie;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import ua.zentix.almighty.Almighty;
+import ua.zentix.almighty.GmServer;
+import ua.zentix.almighty.platform.Platform;
+import ua.zentix.almighty.policy.Nodes;
+import ua.zentix.almighty.policy.Policy;
+import ua.zentix.almighty.ui.UiChannel;
+import ua.zentix.almighty.ui.UiPayload;
+import ua.zentix.almighty.ui.UiProtocol;
+import ua.zentix.almighty.voice.ElevenLabs;
+import ua.zentix.almighty.voice.Voice;
+
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+import static ua.zentix.almighty.gametest.GmGameTests.gm;
+import static ua.zentix.almighty.gametest.GmGameTests.player;
+
+/**
+ * The optional client part's channel (ui/UiProtocol) on a server: a player whose client lacks the channel is never
+ * sent anything and nothing breaks; a spoken {@code ask} is the same {@code gm} feed event as {@code /gm} (ticket,
+ * routing, untrusted text) marked {@code via: "voice"}; voice tokens are refused without a key or the right, and
+ * minted off the server thread against the provider (here a local stand-in) within the speech quota. Mock
+ * connections cannot carry a client's channel registration on every loader, so the replies are seen through a
+ * recording transport around the loader's own.
+ */
+@GameTestHolder(Almighty.ID)
+@PrefixGameTestTemplate(false)
+public final class GmVoiceGameTests {
+    private GmVoiceGameTests() {}
+
+    private static void check(boolean ok, String what) {
+        if (!ok) throw new GameTestAssertException(what);
+    }
+
+    /** Records what the server would send to the listed players (the others: the loader's own answer). */
+    private static final class Recording implements UiChannel.Transport {
+        final UiChannel.Transport real;
+        final List<UUID> clients;
+        final List<String> sent = new java.util.concurrent.CopyOnWriteArrayList<>();
+        final List<UUID> to = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+        Recording(UiChannel.Transport real, List<UUID> clients) {
+            this.real = real;
+            this.clients = clients;
+        }
+
+        @Override
+        public boolean has(ServerPlayer player) {
+            return clients.contains(player.getUUID()) || real.has(player);
+        }
+
+        @Override
+        public void send(ServerPlayer player, UiPayload payload) {
+            to.add(player.getUUID());
+            sent.add(payload.json());
+        }
+
+        JsonObject last(String type) {
+            for (int i = sent.size() - 1; i >= 0; i--) {
+                JsonObject o = com.google.gson.JsonParser.parseString(sent.get(i)).getAsJsonObject();
+                if (o.get("type").getAsString().equals(type)) return o;
+            }
+            return null;
+        }
+    }
+
+    /**
+     * A player whose client has every other mod's channels but not Almighty's (a client without the client part).
+     * NeoForge: the mock setup of every registered channel, ours removed (a bare connection cannot join: Immersive
+     * Aircraft sends its own packets on login, which NeoForge refuses without their channels); Fabric: mock
+     * connections register no channels at all.
+     */
+    private static ServerPlayer withoutChannel(GameTestHelper h, String name) {
+        GameProfile profile = new GameProfile(UUID.randomUUID(), name);
+        CommonListenerCookie cookie = CommonListenerCookie.createInitial(profile, false);
+        ServerPlayer player = new ServerPlayer(h.getLevel().getServer(), h.getLevel(), profile, cookie.clientInformation());
+        Connection connection = new Connection(PacketFlow.SERVERBOUND);
+        new EmbeddedChannel(connection);
+        Platform.get().configureMockConnection(connection);
+        //? if neoforge {
+        var setup = net.neoforged.neoforge.network.registration.ChannelAttributes.getPayloadSetup(connection);
+        java.util.Map<net.minecraft.network.ConnectionProtocol, java.util.Map<net.minecraft.resources.ResourceLocation, net.neoforged.neoforge.network.registration.NetworkChannel>> without = new java.util.HashMap<>();
+        setup.channels().forEach((protocol, channels) -> {
+            var kept = new java.util.HashMap<>(channels);
+            kept.remove(UiPayload.TYPE.id());
+            without.put(protocol, kept);
+        });
+        net.neoforged.neoforge.network.registration.ChannelAttributes.setPayloadSetup(connection,
+                new net.neoforged.neoforge.network.registration.NetworkPayloadSetup(without));
+        //?}
+        h.getLevel().getServer().getPlayerList().placeNewPlayer(connection, player, cookie);
+        //? if >=26.1
+        /*player.connection.handleAcceptPlayerLoad(new net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket());*/
+        return player;
+    }
+
+    /** A vanilla client (no channel) is never sent a byte, whatever it sends; the real transport says it lacks the channel. */
+    @GameTest(template = "floor", batch = "gm_voice_vanilla")
+    public static void aClientWithoutTheChannelGetsNothing(GameTestHelper h) {
+        UiChannel.Transport real = UiChannel.transport();
+        ServerPlayer p = withoutChannel(h, "voice_vanilla");
+        Recording rec = new Recording(real, List.of());
+        try {
+            check(real != null, "the loader set a transport");
+            check(!real.has(p), "a connection without the channel");
+            ServerPlayer modded = player(h, "voice_modded", UUID.randomUUID());
+            //? if neoforge
+            check(real.has(modded), "the same mock setup with the channel has it (the check is real)");
+            h.getLevel().getServer().getPlayerList().remove(modded);
+            check(!UiChannel.reaches(p), "not reached");
+            UiChannel.transport(rec);
+            check(!UiChannel.send(p, UiProtocol.welcome(null)), "nothing sent");
+            // A forged or confused client sending anyway: handled, never answered, never a crash.
+            UiChannel.receive(p, UiProtocol.hello(List.of("voice")));
+            UiChannel.receive(p, UiProtocol.voiceToken());
+            UiChannel.receive(p, "{not json");
+            UiChannel.receive(p, "{\"type\":\"unknown.thing\"}");
+            check(rec.sent.isEmpty(), "sent: " + rec.sent);
+        } finally {
+            UiChannel.transport(real);
+            h.getLevel().getServer().getPlayerList().remove(p);
+        }
+        h.succeed();
+    }
+
+    /** A spoken message is a /gm message: the same gm event (ticket, routing, untrusted text), via voice, and the client hears it went. */
+    @GameTest(template = "floor", batch = "gm_voice_ask")
+    public static void askIsTheSameGmEventMarkedVoice(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        UiChannel.Transport real = UiChannel.transport();
+        Policy before = gm.policies().current();
+        ServerPlayer p = player(h, "voice_ask", UUID.randomUUID());
+        Recording rec = new Recording(real, List.of(p.getUUID()));
+        try {
+            gm.policies().set(Policy.parse("preset = \"public\""));
+            UiChannel.transport(rec);
+            long after = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+            h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm build a bridge");
+            UiChannel.receive(p, UiProtocol.ask("  build a tower\n", "voice"));
+            UiChannel.receive(p, UiProtocol.ask("x".repeat(UiProtocol.MAX_ASK + 1), "voice"));
+            List<JsonObject> events = new ArrayList<>();
+            for (JsonElement e : gm.feed().read(after, 4096, 0).getAsJsonArray("events")) {
+                JsonObject o = e.getAsJsonObject();
+                if (o.get("type").getAsString().equals("gm") && "voice_ask".equals(o.has("player") ? o.get("player").getAsString() : null)) events.add(o);
+            }
+            check(events.size() == 2, "two gm events (the too long one never reaches the feed): " + events);
+            JsonObject typed = events.get(0), spoken = events.get(1);
+            check(typed.get("via").getAsString().equals("gm"), "typed: " + typed);
+            check(spoken.get("via").getAsString().equals("voice"), "spoken: " + spoken);
+            check(spoken.get("text").getAsString().equals("build a tower"), "text: " + spoken);
+            check(spoken.has("ticket") && spoken.get("addressed").getAsBoolean() && spoken.get("untrusted").toString().contains("text"), "as /gm: " + spoken);
+            java.util.Set<String> a = new java.util.TreeSet<>(typed.keySet()), b = new java.util.TreeSet<>(spoken.keySet());
+            check(a.equals(b), "the same fields: " + a + " vs " + b);
+            check(gm.tickets().check(spoken.get("ticket").getAsString(), spoken.get("agent").getAsString()).player().equals(p.getUUID()),
+                    "the ticket is the speaker's");
+            JsonObject result = rec.last(UiProtocol.ASK_RESULT);
+            check(result != null && !result.get("ok").getAsBoolean() && result.get("refusal").getAsString().equals("too_long"), "last result: " + result);
+            check(rec.sent.stream().filter(s -> s.contains("\"ok\":true")).count() == 1, "the first was delivered: " + rec.sent);
+        } finally {
+            UiChannel.transport(real);
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(p);
+        }
+        h.succeed();
+    }
+
+    /**
+     * Tokens: refused without a key and without the right (almighty.voice, member); with a key, minted against the
+     * provider off the server thread and answered on it, the speech minutes reserved; the welcome names the feature
+     * only where it is usable.
+     */
+    @GameTest(template = "floor", batch = "gm_voice_token", timeoutTicks = 200)
+    public static void tokensNeedKeyRightAndQuota(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        UiChannel.Transport real = UiChannel.transport();
+        Policy before = gm.policies().current();
+        HttpServer provider = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        provider.createContext("/v1/single-use-token/realtime_scribe", ex -> {
+            byte[] b = ("{\"token\":\"sutkn_test_" + ex.getRequestHeaders().getFirst("xi-api-key").length() + "\"}").getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(200, b.length);
+            ex.getResponseBody().write(b);
+            ex.close();
+        });
+        provider.start();
+        Path dir = Files.createTempDirectory("almighty-voice");
+        Voice voice = Voice.start(server, dir, new ElevenLabs(URI.create("http://127.0.0.1:" + provider.getAddress().getPort())));
+        ServerPlayer member = player(h, "voice_member", UUID.randomUUID());
+        ServerPlayer guest = player(h, "voice_guest", UUID.nameUUIDFromBytes("OfflinePlayer:voice_guest".getBytes(StandardCharsets.UTF_8)));
+        Recording rec = new Recording(real, List.of(member.getUUID(), guest.getUUID()));
+        Runnable restore = () -> {
+            UiChannel.transport(real);
+            gm.policies().set(before);
+            Nodes.refresh(server);
+            provider.stop(0);
+            Voice.start(server, Platform.get().configDir().resolve(Almighty.ID));
+            server.getPlayerList().remove(member);
+            server.getPlayerList().remove(guest);
+        };
+        try {
+            // Friends with proxy identity: a random UUID is a verified member, the name-derived one an unverified guest.
+            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\""));
+            Nodes.refresh(server);
+            UiChannel.transport(rec);
+            UiChannel.receive(member, UiProtocol.voiceToken());
+            check("no_key".equals(rec.last(UiProtocol.VOICE_TOKEN_RESULT).get("refusal").getAsString()), "no key: " + rec.sent);
+            UiChannel.receive(member, UiProtocol.hello(List.of("voice")));
+            check(rec.last(UiProtocol.WELCOME).getAsJsonObject("features").get("voice").isJsonNull(), "no key, no voice feature");
+            voice.key(ElevenLabs.ID, ua.zentix.almighty.voice.Secret.of("sk_" + "a".repeat(40)));
+            check(!voice.status().toString().contains("aaaa"), "status shows no key material: " + voice.status());
+            UiChannel.receive(guest, UiProtocol.voiceToken());
+            check("rights".equals(rec.last(UiProtocol.VOICE_TOKEN_RESULT).get("refusal").getAsString()), "a guest: " + rec.sent);
+            UiChannel.receive(guest, UiProtocol.hello(List.of("voice")));
+            check(rec.last(UiProtocol.WELCOME).getAsJsonObject("features").get("voice").isJsonNull(), "a guest is offered no voice");
+            UiChannel.receive(member, UiProtocol.hello(List.of("voice")));
+            JsonObject feature = rec.last(UiProtocol.WELCOME).getAsJsonObject("features").getAsJsonObject("voice");
+            check(feature != null && feature.get("provider").getAsString().equals("elevenlabs") && feature.get("seconds_left").getAsInt() == 600, "member: " + feature);
+            UiChannel.receive(member, UiProtocol.voiceToken());
+        } catch (Exception | Error e) {
+            restore.run();
+            throw e;
+        }
+        // Checked once the provider answered; the shared state is restored exactly once, pass or fail.
+        String[] failure = new String[1];
+        boolean[] done = new boolean[1];
+        h.succeedWhen(() -> {
+            if (!done[0]) {
+                JsonObject r = rec.last(UiProtocol.VOICE_TOKEN_RESULT);
+                check(r != null && r.has("token"), "waiting for the token: " + rec.sent);
+                done[0] = true;
+                try {
+                    check(r.get("token").getAsString().equals("sutkn_test_43"), "the provider got the key in its header: " + r);
+                    check(r.get("max_seconds").getAsInt() == 60 && r.get("model").getAsString().equals(ElevenLabs.MODEL), "result: " + r);
+                    check(voice.feature(member).get("seconds_left").getAsInt() == 540, "60 s reserved until the client reports");
+                    UiChannel.receive(member, UiProtocol.voiceUsed(3.2));
+                    check(voice.feature(member).get("seconds_left").getAsInt() == 596, "settled to 4 s: " + voice.feature(member));
+                    check(rec.to.stream().allMatch(id -> id.equals(member.getUUID()) || id.equals(guest.getUUID())), "only the asking players");
+                } catch (RuntimeException e) {
+                    failure[0] = e.getMessage();
+                } finally {
+                    restore.run();
+                }
+            }
+            if (failure[0] != null) throw new GameTestAssertException(failure[0]);
+        });
+    }
+}

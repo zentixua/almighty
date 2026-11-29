@@ -98,8 +98,10 @@ public final class ChatActions {
             // @s of a request is the requester: the command runs as the player's own source.
             String tp = "tp @s " + xyz;
             JsonObject params = new JsonObject();
-            params.addProperty("commands", dim == null ? tp : "execute in " + dim + " run " + tp);
-            request(gm, action, player, source, "command", params);
+            String command = dim == null ? tp : "execute in " + dim + " run " + tp;
+            params.addProperty("commands", command);
+            // Members and guests lack vanilla's level for /tp: this one command of this click runs at it.
+            request(gm, action, player, source, "command", params, command);
         }
     };
 
@@ -219,12 +221,17 @@ public final class ChatActions {
 
     /** Call {@code method} for {@code player}, as the agent that sent the button, with a ticket for this click. */
     static void request(GmServer gm, Action action, ServerPlayer player, CommandSourceStack source, String method, JsonObject params) {
+        request(gm, action, player, source, method, params, null);
+    }
+
+    static void request(GmServer gm, Action action, ServerPlayer player, CommandSourceStack source, String method, JsonObject params, String teleport) {
         String lang = GmMessages.language(player);
         // Buttons come only from an agent's say (Markup.text): the click is that agent's call for this player. Not the
         // say's own requester: Dispatch takes the requester from this click's ticket (receipts, journal, refusals).
         Caller caller = new Caller(action.caller().agent(), action.caller().address());
         Tickets.Ticket t = gm.tickets().mint(Tickets.newId(), player.getUUID(), Mc.name(player.getGameProfile()),
                 caller.agent().name(), 0, Identity.verified(player.getUUID()));
+        if (teleport != null) gm.tickets().clickCommand(t.id(), teleport);
         params.addProperty("for", t.id());
         MinecraftServer server = source.getServer();
         try {

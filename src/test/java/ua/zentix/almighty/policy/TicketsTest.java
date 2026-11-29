@@ -9,6 +9,7 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -64,5 +65,17 @@ class TicketsTest {
         assertEquals(32, Tickets.newId().length(), "128 bits");
         for (int i = 0; i < Tickets.MAX + 50; i++) tickets.mint(Tickets.newId(), alex, "Alex", "gm", i, true);
         assertTrue(tickets.size() <= Tickets.MAX);
+    }
+
+    @Test
+    void aButtonsTicketRaisesOnlyItsOwnCommand() {
+        String id = Tickets.newId();
+        tickets.mint(id, alex, "Alex", "gm", 0, true);
+        tickets.clickCommand(id, "tp @s 1 64 2");
+        assertTrue(tickets.isClickCommand(id, java.util.List.of("tp @s 1 64 2")));
+        assertFalse(tickets.isClickCommand(id, java.util.List.of("tp @s 1 64 3")), "another command under the ticket");
+        assertFalse(tickets.isClickCommand(id, java.util.List.of("tp @s 1 64 2", "give @s diamond")), "an added command");
+        tickets.forget(id);
+        assertFalse(tickets.isClickCommand(id, java.util.List.of("tp @s 1 64 2")), "gone with its ticket");
     }
 }

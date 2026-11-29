@@ -139,7 +139,7 @@ public final class GmServer {
         });
         gate.adminCheck((caller, method, params, rights) -> {
             try {
-                return onMain(() -> adminAsks(rights, method, params, commandAs(rights))).get(10, java.util.concurrent.TimeUnit.SECONDS);
+                return onMain(() -> adminAsks(rights, method, params, commandAs(rights, Confirmations.commands(method, params)))).get(10, java.util.concurrent.TimeUnit.SECONDS);
             } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
                 return false;
             } catch (InterruptedException e) {
@@ -150,7 +150,7 @@ public final class GmServer {
         // Lead's F1: whether a request's commands parse at the requester's level, checked where they would run.
         gate.levelCheck((caller, method, params, rights) -> {
             CompletableFuture<Integer> needed = onMain(() -> {
-                ua.zentix.almighty.act.CommandRunner.As as = commandAs(rights);
+                ua.zentix.almighty.act.CommandRunner.As as = commandAs(rights, Confirmations.commands(method, params));
                 ua.zentix.almighty.bridge.Args args = new ua.zentix.almighty.bridge.Args(params, caller);
                 int max = 0;
                 for (String c : Confirmations.commands(method, params)) max = Math.max(max, ua.zentix.almighty.act.CommandRunner.levelNeeded(server, args, as, c));
@@ -812,6 +812,22 @@ public final class GmServer {
         if (p == null) throw RpcException.conflict(r.ticket().name() + " is offline: a request runs as its player, who must be online");
         int level = Math.max(Mc.opLevel(server, p.getGameProfile()), Nodes.role(p.getUUID()).commandLevel());
         return new ua.zentix.almighty.act.CommandRunner.As(Math.min(level, r.ceiling().commandLevel()), p);
+    }
+
+    /** Vanilla's level for {@code /tp}: a chat button's teleport of its own clicker runs at least at it. */
+    public static final int TELEPORT_LEVEL = 2;
+
+    /**
+     * {@link #commandAs(Gate.Rights)} for these commands. A chat button's teleport (the clicking player moved to
+     * coordinates the button carries, a command the server built from checked numbers and bound to the click's own
+     * ticket) runs at least at {@link #TELEPORT_LEVEL}, capped by the ceiling: vanilla's {@code /tp} needs level 2,
+     * which members and guests lack, and the click is that player's own wish to go there. The gate, deny list,
+     * zones and confirmations still check the call as any other.
+     */
+    public ua.zentix.almighty.act.CommandRunner.As commandAs(Gate.Rights r, java.util.List<String> commands) throws RpcException {
+        ua.zentix.almighty.act.CommandRunner.As as = commandAs(r);
+        if (r == null || r.ticket() == null || as.player() == null || !tickets.isClickCommand(r.ticket().id(), commands)) return as;
+        return new ua.zentix.almighty.act.CommandRunner.As(Math.max(as.level(), Math.min(TELEPORT_LEVEL, r.ceiling().commandLevel())), as.player());
     }
 
     /**

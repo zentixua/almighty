@@ -52,6 +52,15 @@ public final class Markup {
 
     /** Actions one line may carry; more stay literal. */
     static final int MAX_ACTIONS = 16;
+    /**
+     * Longer text is shown literally: the parse runs on the server thread, once per recipient, so its cost is bounded
+     * by these three (text length × open tags, text length × tag length).
+     */
+    static final int MAX_TEXT = 8192;
+    /** A tag longer than this (its body with quotes) stays literal text. */
+    static final int MAX_TAG = 512;
+    /** Tags open at once; a deeper one stays literal text. */
+    static final int MAX_OPEN = 32;
     private static final Pattern NUMBER = Pattern.compile("-?\\d{1,9}(\\.\\d{1,4})?");
     private static final Pattern DIMENSION = Pattern.compile("[a-z0-9_.-]+(:[a-z0-9_./-]+)?");
     private static final Pattern HEX = Pattern.compile("#[0-9a-fA-F]{6}");
@@ -169,6 +178,7 @@ public final class Markup {
         }
 
         Component parse() {
+            if (src.length() > MAX_TEXT) return Component.literal(src);
             int i = 0;
             while (i < src.length()) {
                 char ch = src.charAt(i);
@@ -194,7 +204,7 @@ public final class Markup {
         /** The index of the {@code >} that closes the tag opened at {@code start} (quotes may hold one), or -1. */
         private int tagEnd(int start) {
             char quote = 0;
-            for (int i = start + 1; i < src.length(); i++) {
+            for (int i = start + 1, last = Math.min(src.length(), start + 1 + MAX_TAG); i < last; i++) {
                 char c = src.charAt(i);
                 if (c == '<' && quote == 0) return -1;
                 if (c == '\\' && quote != 0 && i + 1 < src.length()) {
@@ -212,8 +222,14 @@ public final class Markup {
 
         private Style style() {
             Style s = Style.EMPTY;
-            for (var it = open.descendingIterator(); it.hasNext(); ) s = it.next().style.applyTo(s);
-            return s;
+            Style button = null;
+            for (var it = open.descendingIterator(); it.hasNext(); ) {
+                Frame f = it.next();
+                s = f.style().applyTo(s);
+                if (f.name().equals("action")) button = f.style();
+            }
+            // A button's own click and hover win over tags inside its label: its hover says exactly what it does.
+            return button == null ? s : s.withClickEvent(button.getClickEvent()).withHoverEvent(button.getHoverEvent());
         }
 
         private void flush() {
@@ -251,7 +267,7 @@ public final class Markup {
                 }
             }
             Style s = simple(name, args);
-            if (s == null) return false;
+            if (s == null || !selfClosing && open.size() >= MAX_OPEN) return false;
             flush();
             String key = COLOUR_TAGS.contains(name) || colour(name) != null || HEX.matcher(name).matches() ? "color" : canonical(name);
             if (!selfClosing) open.push(new Frame(key, s));
@@ -351,7 +367,7 @@ public final class Markup {
             flush();
             Style s = Style.EMPTY.withColor(ChatFormatting.GREEN).withClickEvent(Mc.runCommand(ChatActions.COMMAND + id))
                     .withHoverEvent(Mc.showText(kind.hover(rest, lang)));
-            if (selfClosing || !hasClose("action")) {
+            if (selfClosing || !hasClose("action") || open.size() >= MAX_OPEN) {
                 out.append(kind.label(rest, lang).copy().setStyle(s.applyTo(style())));
             } else {
                 open.push(new Frame("action", s));

@@ -129,4 +129,21 @@ class MarkupTest {
         assertEquals("<coords:1 2 3>", Markup.render("<coords:1 2 3>", false, "en_us", spec -> null).getString());
     }
 
+    @Test
+    void agentSizedTextStaysCheap() {
+        // The parse runs on the server thread for every recipient: open tags, tag length and text length are bounded.
+        String open = "<b>x".repeat(Markup.MAX_TEXT / 4);
+        String quotes = "<'\\'".repeat(Markup.MAX_TEXT / 4);
+        long start = System.nanoTime();
+        Component deep = below(open);
+        below(quotes);
+        below("<b>x".repeat(Markup.MAX_TEXT));
+        assertTrue(System.nanoTime() - start < 2_000_000_000L, "parsing took " + (System.nanoTime() - start) / 1_000_000 + " ms");
+        assertEquals(open.replace("<b>", "").length() + (Markup.MAX_TEXT / 4 - Markup.MAX_OPEN) * 3, deep.getString().length(),
+                "tags past the open limit stay literal");
+        String longer = "<red>" + "y".repeat(Markup.MAX_TEXT);
+        assertEquals(longer, below(longer).getString(), "text over the limit is literal");
+        String tag = "<color:'" + "z".repeat(Markup.MAX_TAG) + "'>a";
+        assertEquals(tag, below(tag).getString(), "a tag over its limit is literal");
+    }
 }

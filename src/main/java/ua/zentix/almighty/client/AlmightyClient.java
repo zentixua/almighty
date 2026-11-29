@@ -27,6 +27,8 @@ public final class AlmightyClient {
     /** The server's voice feature (welcome), or null: no voice here. */
     private static JsonObject feature;
     private static boolean wasDown;
+    /** When the hello is still owed (the channel list may arrive just after joining); 0: said or given up. */
+    private static long helloUntil;
 
     private AlmightyClient() {}
 
@@ -43,11 +45,27 @@ public final class AlmightyClient {
     public static void joined() {
         feature = null;
         wasDown = false;
-        if (hooks != null && hooks.connected()) hooks.send(UiProtocol.hello(List.of("voice", "status")));
+        helloUntil = System.currentTimeMillis() + HELLO_WAIT_MS;
+        hello();
+    }
+
+    /** How long after joining the server's channel list may still arrive (Fabric registers play channels then). */
+    static final long HELLO_WAIT_MS = 10_000;
+
+    private static void hello() {
+        if (helloUntil == 0 || hooks == null) return;
+        if (hooks.connected()) {
+            helloUntil = 0;
+            hooks.send(UiProtocol.hello(List.of("voice", "status")));
+        } else if (System.currentTimeMillis() > helloUntil) {
+            // A server without the mod (or without its channel): stay silent.
+            helloUntil = 0;
+        }
     }
 
     public static void left() {
         feature = null;
+        helloUntil = 0;
         if (voice != null) voice.reset();
         StatusLine.clear(SOURCE);
     }
@@ -82,6 +100,7 @@ public final class AlmightyClient {
     /** Client tick end: the key, then the session's events and clock, then the status line. */
     public static void tick() {
         if (voice == null) return;
+        hello();
         Minecraft mc = Minecraft.getInstance();
         long now = System.currentTimeMillis();
         VoiceSession s = voice.session();
@@ -90,14 +109,16 @@ public final class AlmightyClient {
         boolean down = TALK.isDown();
         if (mc.player == null) {
             wasDown = false;
-        } else if (pressed) {
-            if (feature == null) {
-                StatusLine.show(SOURCE, Component.translatable("almighty.voice.unavailable").withStyle(ChatFormatting.GRAY), 10, 3000);
-            } else {
-                s.press(now);
+        } else {
+            if (pressed) {
+                if (feature == null) {
+                    StatusLine.show(SOURCE, Component.translatable("almighty.voice.unavailable").withStyle(ChatFormatting.GRAY), 10, 3000);
+                } else {
+                    s.press(now);
+                }
             }
-        } else if (wasDown && !down && ClientConfig.HOLD_TO_TALK.get()) {
-            s.release(now);
+            // Hold to talk: the key is up again (a tap shorter than a tick too: pressed, but no longer down).
+            if (ClientConfig.HOLD_TO_TALK.get() && !down && (wasDown || pressed)) s.release(now);
         }
         wasDown = down;
         voice.tick();

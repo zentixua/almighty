@@ -73,9 +73,32 @@ plus notes that mods, datapacks and you leave for it.
 Then ask it something: "show me a map of spawn", "who is online", "what mods does this server have". The full
 walkthrough, other machines and other apps: [Getting started](docs/guide/getting-started.md).
 
+## Voice (optional client)
+
+Players can talk to the game master instead of typing `/gm`. It needs the same Almighty jar on the player's client
+as well; everyone else keeps joining with an unmodified client, and a client with the jar still joins servers
+without it. Every node's jar has the client part.
+
+**Owner.** Voice uses ElevenLabs Scribe v2 Realtime speech-to-text with your API key, which stays on the server:
+type `/almighty voice key elevenlabs <key>` in the server console (or put `elevenlabs <key>` in
+`config/almighty/voice.key`, readable only by the server's user), and `/almighty voice key clear` to remove it. For
+each message the server gives the player's client a single-use token (15 minutes, one session) and the client
+streams the speech to ElevenLabs with it. ElevenLabs bills the key's account by audio time, about $0.22 per hour
+of speech. Limits in `config/almighty-common.toml`, `[voice]`: `player_minutes_per_hour` (10) and
+`server_minutes_per_day` (120); each message is at most 60 seconds. `/almighty voice` shows whether voice is on and
+the minutes used. Who may speak: the permission `almighty.voice` (default: member, as `/gm` on a friends server).
+
+**Players.** Put the jar for your Minecraft version and loader into your client's `mods/` folder, then bind
+"Talk to Almighty" in Controls (it has no key at first; the game reminds you once). Press the key and speak: your
+words appear above the hotbar as you talk and you keep playing; press it again to send (or choose "hold to talk" in
+the mod's settings: release to send). Esc cancels. The text goes to the game master exactly as `/gm <text>` would.
+Settings (`config/almighty-client.toml`, or the mod list on NeoForge): hold to talk, microphone, language (auto).
+On macOS the launcher needs microphone access (System Settings, Privacy and Security, Microphone).
+
 ## Requirements
 
-Almighty runs only on the server. Players join with an unmodified client of the server's Minecraft version.
+Almighty runs on the server. Players join with an unmodified client of the server's Minecraft version; the same jar
+on a client adds [voice](#voice-optional-client).
 
 | Minecraft | Loader | Java | Jar |
 |---|---|---|---|

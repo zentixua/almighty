@@ -10,7 +10,6 @@ import ua.zentix.almighty.policy.Nodes;
 import ua.zentix.almighty.ui.UiProtocol;
 
 import java.nio.file.Path;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
@@ -31,8 +30,10 @@ public final class Voice {
     private final Path keyFile;
     private final ElevenLabs provider;
     private final VoiceQuota quota = new VoiceQuota(System::currentTimeMillis);
-    /** Players whose token is being minted: one at a time each. */
-    private final Set<UUID> minting = ConcurrentHashMap.newKeySet();
+    /** Tokens being minted per player: at most {@link #MINTING_PER_PLAYER} at once. */
+    private final java.util.Map<UUID, Integer> minting = new ConcurrentHashMap<>();
+    /** A cancelled utterance's token may still be on its way when the player speaks again. */
+    static final int MINTING_PER_PLAYER = 2;
     private volatile VoiceKey.Loaded key;
 
     Voice(MinecraftServer server, Path keyFile, ElevenLabs provider) {
@@ -132,50 +133,60 @@ public final class Voice {
      * A player's {@code voice.token}: answered through {@code reply} (a payload text) on the server thread, at once
      * when refused, else when the provider answers.
      */
-    public void requestToken(ServerPlayer player, Consumer<String> reply) {
+    public void requestToken(ServerPlayer player, long n, Consumer<String> reply) {
         UUID id = player.getUUID();
         VoiceKey.Loaded k = key;
         if (!VoiceConfig.ENABLED.get()) {
-            reply.accept(UiProtocol.tokenRefused("disabled"));
+            reply.accept(UiProtocol.tokenRefused(n, "disabled"));
             return;
         }
         if (k == null) {
-            reply.accept(UiProtocol.tokenRefused("no_key"));
+            reply.accept(UiProtocol.tokenRefused(n, "no_key"));
             return;
         }
         if (!allowed(player)) {
-            reply.accept(UiProtocol.tokenRefused("rights"));
+            reply.accept(UiProtocol.tokenRefused(n, "rights"));
             return;
         }
-        if (!minting.add(id)) {
-            reply.accept(UiProtocol.tokenRefused("busy"));
+        if (n < 0) {
+            reply.accept(UiProtocol.tokenRefused(n, "busy"));
             return;
         }
-        VoiceQuota.Reservation r = quota.reserve(id, perHour(), perDay());
+        if (minting.merge(id, 1, Integer::sum) > MINTING_PER_PLAYER) {
+            done(id);
+            reply.accept(UiProtocol.tokenRefused(n, "busy"));
+            return;
+        }
+        VoiceQuota.Reservation r = quota.reserve(id, n, perHour(), perDay());
         if (!r.granted()) {
-            minting.remove(id);
-            reply.accept(UiProtocol.tokenRefused(r.refusal()));
+            done(id);
+            reply.accept(UiProtocol.tokenRefused(n, r.refusal()));
             return;
         }
         provider.mint(k.secret(), r.seconds()).whenComplete((token, error) -> server.execute(() -> {
-            minting.remove(id);
+            done(id);
             if (error != null) {
-                quota.refund(id);
+                quota.refund(id, n);
                 String reason = error instanceof ElevenLabs.MintException m ? m.reason()
                         : error.getCause() instanceof ElevenLabs.MintException m ? m.reason() : "provider_error";
                 // The exception's message never holds the key (ElevenLabs.MintException).
                 LOG.warn("Almighty voice: no token for {}: {}", ua.zentix.almighty.platform.Mc.name(player.getGameProfile()),
                         error.getCause() != null ? error.getCause().getMessage() : error.getMessage());
-                reply.accept(UiProtocol.tokenRefused(reason));
+                reply.accept(UiProtocol.tokenRefused(n, reason));
                 return;
             }
-            reply.accept(UiProtocol.tokenResult(token, k.provider(), ElevenLabs.MODEL, ElevenLabs.TOKEN_MS, r.seconds()));
+            quota.issued(id, n);
+            reply.accept(UiProtocol.tokenResult(n, token, k.provider(), ElevenLabs.MODEL, ElevenLabs.TOKEN_MS, r.seconds()));
         }));
     }
 
-    /** The client's report of how long it streamed. */
-    public void used(ServerPlayer player, double seconds) {
-        quota.settle(player.getUUID(), seconds);
+    private void done(UUID id) {
+        minting.computeIfPresent(id, (k, c) -> c <= 1 ? null : c - 1);
+    }
+
+    /** The client's report of how long utterance {@code n} streamed. */
+    public void used(ServerPlayer player, long n, double seconds) {
+        quota.settle(player.getUUID(), n, seconds);
     }
 
     VoiceQuota quota() {

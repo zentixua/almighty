@@ -116,6 +116,24 @@ public final class GmVoiceGameTests {
         return player;
     }
 
+    /**
+     * A mock player that stays online across ticks: a subclass, as GameTest's own mock players are (NeoForge 26.x
+     * syncs configs each tick to every plain {@code ServerPlayer} and fails for one that skipped the configuration
+     * phase).
+     */
+    private static ServerPlayer lasting(GameTestHelper h, String name, UUID id) {
+        GameProfile profile = new GameProfile(id, name);
+        CommonListenerCookie cookie = CommonListenerCookie.createInitial(profile, false);
+        ServerPlayer player = new ServerPlayer(h.getLevel().getServer(), h.getLevel(), profile, cookie.clientInformation()) {};
+        Connection connection = new Connection(PacketFlow.SERVERBOUND);
+        new EmbeddedChannel(connection);
+        Platform.get().configureMockConnection(connection);
+        h.getLevel().getServer().getPlayerList().placeNewPlayer(connection, player, cookie);
+        //? if >=26.1
+        /*player.connection.handleAcceptPlayerLoad(new net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket());*/
+        return player;
+    }
+
     /** A vanilla client (no channel) is never sent a byte, whatever it sends; the real transport says it lacks the channel. */
     @GameTest(template = "floor", batch = "gm_voice_vanilla")
     public static void aClientWithoutTheChannelGetsNothing(GameTestHelper h) {
@@ -134,7 +152,7 @@ public final class GmVoiceGameTests {
             check(!UiChannel.send(p, UiProtocol.welcome(null)), "nothing sent");
             // A forged or confused client sending anyway: handled, never answered, never a crash.
             UiChannel.receive(p, UiProtocol.hello(List.of("voice")));
-            UiChannel.receive(p, UiProtocol.voiceToken());
+            UiChannel.receive(p, UiProtocol.voiceToken(1));
             UiChannel.receive(p, "{not json");
             UiChannel.receive(p, "{\"type\":\"unknown.thing\"}");
             check(rec.sent.isEmpty(), "sent: " + rec.sent);
@@ -191,7 +209,7 @@ public final class GmVoiceGameTests {
      * provider off the server thread and answered on it, the speech minutes reserved; the welcome names the feature
      * only where it is usable.
      */
-    @GameTest(template = "floor", batch = "gm_voice_token", timeoutTicks = 200)
+    @GameTest(template = "floor", batch = "gm_voice_token", timeoutTicks = 4000)
     public static void tokensNeedKeyRightAndQuota(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         var server = h.getLevel().getServer();
@@ -207,8 +225,8 @@ public final class GmVoiceGameTests {
         provider.start();
         Path dir = Files.createTempDirectory("almighty-voice");
         Voice voice = Voice.start(server, dir, new ElevenLabs(URI.create("http://127.0.0.1:" + provider.getAddress().getPort())));
-        ServerPlayer member = player(h, "voice_member", UUID.randomUUID());
-        ServerPlayer guest = player(h, "voice_guest", UUID.nameUUIDFromBytes("OfflinePlayer:voice_guest".getBytes(StandardCharsets.UTF_8)));
+        ServerPlayer member = lasting(h, "voice_member", UUID.randomUUID());
+        ServerPlayer guest = lasting(h, "voice_guest", UUID.nameUUIDFromBytes("OfflinePlayer:voice_guest".getBytes(StandardCharsets.UTF_8)));
         Recording rec = new Recording(real, List.of(member.getUUID(), guest.getUUID()));
         Runnable restore = () -> {
             UiChannel.transport(real);
@@ -224,38 +242,56 @@ public final class GmVoiceGameTests {
             gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\""));
             Nodes.refresh(server);
             UiChannel.transport(rec);
-            UiChannel.receive(member, UiProtocol.voiceToken());
+            UiChannel.receive(member, UiProtocol.voiceToken(1));
             check("no_key".equals(rec.last(UiProtocol.VOICE_TOKEN_RESULT).get("refusal").getAsString()), "no key: " + rec.sent);
             UiChannel.receive(member, UiProtocol.hello(List.of("voice")));
             check(rec.last(UiProtocol.WELCOME).getAsJsonObject("features").get("voice").isJsonNull(), "no key, no voice feature");
             voice.key(ElevenLabs.ID, ua.zentix.almighty.voice.Secret.of("sk_" + "a".repeat(40)));
             check(!voice.status().toString().contains("aaaa"), "status shows no key material: " + voice.status());
-            UiChannel.receive(guest, UiProtocol.voiceToken());
+            UiChannel.receive(guest, UiProtocol.voiceToken(1));
             check("rights".equals(rec.last(UiProtocol.VOICE_TOKEN_RESULT).get("refusal").getAsString()), "a guest: " + rec.sent);
             UiChannel.receive(guest, UiProtocol.hello(List.of("voice")));
             check(rec.last(UiProtocol.WELCOME).getAsJsonObject("features").get("voice").isJsonNull(), "a guest is offered no voice");
             UiChannel.receive(member, UiProtocol.hello(List.of("voice")));
             JsonObject feature = rec.last(UiProtocol.WELCOME).getAsJsonObject("features").getAsJsonObject("voice");
             check(feature != null && feature.get("provider").getAsString().equals("elevenlabs") && feature.get("seconds_left").getAsInt() == 600, "member: " + feature);
-            UiChannel.receive(member, UiProtocol.voiceToken());
+            UiChannel.receive(member, UiProtocol.voiceToken(2));
         } catch (Exception | Error e) {
             restore.run();
             throw e;
         }
-        // Checked once the provider answered; the shared state is restored exactly once, pass or fail.
+        // Checked once the provider answered (by the wall clock: GameTest ticks may run far faster than real time);
+        // the shared state (policy, transport, voice) is restored exactly once, pass, fail or time-out.
         String[] failure = new String[1];
         boolean[] done = new boolean[1];
+        long deadline = System.currentTimeMillis() + 10_000;
         h.succeedWhen(() -> {
             if (!done[0]) {
                 JsonObject r = rec.last(UiProtocol.VOICE_TOKEN_RESULT);
-                check(r != null && r.has("token"), "waiting for the token: " + rec.sent);
+                if (r == null || !r.has("token")) {
+                    if (System.currentTimeMillis() < deadline) {
+                        try {
+                            Thread.sleep(5);
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                        }
+                        throw new GameTestAssertException("waiting for the token: " + rec.sent);
+                    }
+                    done[0] = true;
+                    failure[0] = "no token within 10 s: " + rec.sent;
+                    restore.run();
+                    throw new GameTestAssertException(failure[0]);
+                }
                 done[0] = true;
                 try {
                     check(r.get("token").getAsString().equals("sutkn_test_43"), "the provider got the key in its header: " + r);
+                    check(r.get("n").getAsInt() == 2, "the result names its utterance: " + r);
                     check(r.get("max_seconds").getAsInt() == 60 && r.get("model").getAsString().equals(ElevenLabs.MODEL), "result: " + r);
                     check(voice.feature(member).get("seconds_left").getAsInt() == 540, "60 s reserved until the client reports");
-                    UiChannel.receive(member, UiProtocol.voiceUsed(3.2));
-                    check(voice.feature(member).get("seconds_left").getAsInt() == 596, "settled to 4 s: " + voice.feature(member));
+                    UiChannel.receive(member, UiProtocol.voiceUsed(1, 30));
+                    check(voice.feature(member).get("seconds_left").getAsInt() == 540, "another utterance's report counts for nothing");
+                    UiChannel.receive(member, UiProtocol.voiceUsed(2, 20.5));
+                    check(voice.feature(member).get("seconds_left").getAsInt() == 579, "settled to 21 s: " + voice.feature(member));
                     check(rec.to.stream().allMatch(id -> id.equals(member.getUUID()) || id.equals(guest.getUUID())), "only the asking players");
                 } catch (RuntimeException e) {
                     failure[0] = e.getMessage();

@@ -19,8 +19,11 @@ import java.util.List;
  * C→S hello {ui_version, features: ["voice", "status"]}
  * S→C welcome {ui_version, features: {voice: {provider, minutes_left, max_seconds} | null}}
  * C→S ask {text, via: "voice"}                   S→C ask.result {ok, refusal?}
- * C→S voice.token {}                             S→C voice.token_result {token, provider, model, expires_ms, max_seconds} | {refusal}
- * C→S voice.used {seconds}
+ * C→S voice.token {n}                            S→C voice.token_result {n, token, provider, model, expires_ms, max_seconds} | {n, refusal}
+ * C→S voice.used {n, seconds}
+ * </pre>
+ * {@code n} is the client's utterance number: a token result and a usage report belong to that utterance only.
+ * <pre>
  * </pre>
  */
 public final class UiProtocol {
@@ -132,12 +135,15 @@ public final class UiProtocol {
         return emit(ASK_RESULT, o);
     }
 
-    public static String voiceToken() {
-        return emit(VOICE_TOKEN, null);
+    public static String voiceToken(long n) {
+        JsonObject o = new JsonObject();
+        o.addProperty("n", n);
+        return emit(VOICE_TOKEN, o);
     }
 
-    public static String tokenResult(String token, String provider, String model, long expiresMs, int maxSeconds) {
+    public static String tokenResult(long n, String token, String provider, String model, long expiresMs, int maxSeconds) {
         JsonObject o = new JsonObject();
+        o.addProperty("n", n);
         o.addProperty("token", token);
         o.addProperty("provider", provider);
         o.addProperty("model", model);
@@ -147,16 +153,24 @@ public final class UiProtocol {
     }
 
     /** A refused token request: {@code reason} is a short key the client translates ({@code almighty.voice.refused.<reason>}). */
-    public static String tokenRefused(String reason) {
+    public static String tokenRefused(long n, String reason) {
         JsonObject o = new JsonObject();
+        o.addProperty("n", n);
         o.addProperty("refusal", reason);
         return emit(VOICE_TOKEN_RESULT, o);
     }
 
-    public static String voiceUsed(double seconds) {
+    public static String voiceUsed(long n, double seconds) {
         JsonObject o = new JsonObject();
+        o.addProperty("n", n);
         o.addProperty("seconds", Math.round(seconds * 10) / 10.0);
         return emit(VOICE_USED, o);
+    }
+
+    /** The utterance number of a voice message: a whole number from 0, else -1 (never matches a reservation). */
+    public static long utterance(Message m) {
+        double n = m.number("n", -1);
+        return n >= 0 && n <= 1e15 && n == Math.floor(n) ? (long) n : -1;
     }
 
     /** The text of an {@code ask}, stripped of control characters and outer blanks; null if empty or not a string. */

@@ -95,7 +95,7 @@ public final class VoiceController implements VoiceSession.Effects {
         });
         mic.start();
         awaitingToken = id;
-        server.accept(UiProtocol.voiceToken());
+        server.accept(UiProtocol.voiceToken(id));
     }
 
     @Override
@@ -114,7 +114,7 @@ public final class VoiceController implements VoiceSession.Effects {
         if (s != null) {
             s.close();
             // The quota is charged by what was streamed (the server holds the reservation until told).
-            if (tokenGranted) server.accept(UiProtocol.voiceUsed(s.secondsSent()));
+            if (tokenGranted) server.accept(UiProtocol.voiceUsed(id, s.secondsSent()));
         }
         tokenGranted = false;
     }
@@ -126,13 +126,14 @@ public final class VoiceController implements VoiceSession.Effects {
 
     /** The server's {@code voice.token_result} (client thread). */
     public void tokenResult(UiProtocol.Message m) {
+        long n = UiProtocol.utterance(m);
         int id = awaitingToken;
-        awaitingToken = 0;
-        if (id == 0 || id != session.id() || !session.active() || stream == null) {
-            // A token for an utterance already cancelled: it is never used; tell the server nothing was streamed.
-            if (m.string("token") != null) server.accept(UiProtocol.voiceUsed(0));
+        if (id == 0 || n != id || id != session.id() || !session.active() || stream == null) {
+            // Another (cancelled) utterance's answer: its token is never used; the server hears nothing was streamed.
+            if (m.string("token") != null) server.accept(UiProtocol.voiceUsed(n, 0));
             return;
         }
+        awaitingToken = 0;
         String refusal = m.string("refusal");
         String token = m.string("token");
         if (refusal != null || token == null) {

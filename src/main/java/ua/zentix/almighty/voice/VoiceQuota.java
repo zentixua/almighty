@@ -7,36 +7,45 @@ import java.util.UUID;
 import java.util.function.LongSupplier;
 
 /**
- * Speech minutes: each player over a sliding hour and the whole server over a sliding day. Every issued token
- * reserves up to {@link #MAX_UTTERANCE} seconds at once (the provider also closes that session after them, so a
- * client cannot stream longer than it reserved); the client's {@code voice.used} report then settles the reservation
- * down to what it streamed, at least {@link #MIN_CHARGE} seconds. A client that never reports keeps the whole
- * reservation charged, and a new token for the same player settles the previous one in full. So a modified client can
- * at worst under-report within its reservation; it can never use more than the quotas reserve. Thread-safe.
+ * Speech minutes: each player over a sliding hour and the whole server over a sliding day. Every token reserves up to
+ * {@link #MAX_UTTERANCE} seconds when it is asked for (the provider closes that session after them plus a little
+ * grace). Once the token was issued, the client's {@code voice.used} report for that utterance (its number {@code n})
+ * settles the reservation to what it streamed, but never below {@link #MIN_CHARGE} seconds; a report before the
+ * token was issued, for another utterance, or a second one, changes nothing. A token never reported stays charged in
+ * full, and so does an issued one still open when the same player asks for the next.
+ *
+ * <p>The server cannot hear what a client streams: a modified client that under-reports pays {@link #MIN_CHARGE}
+ * per token while the provider may run each session up to its reservation. The minimum charge bounds that: at most
+ * {@code quota / MIN_CHARGE} tokens an hour (40 at the default 10 minutes), so such a client can use at most about
+ * {@code (MAX_UTTERANCE + 5) / MIN_CHARGE} (about 4) times its quota, and the server's daily cap bounds the owner's
+ * bill the same way. An honest short message costs {@link #MIN_CHARGE}. Thread-safe.
  */
 public final class VoiceQuota {
     /** Longest utterance a token is reserved for (the client's hard cap). */
     public static final int MAX_UTTERANCE = 60;
-    /** Seconds a settled token is charged at least (connecting costs the provider too). */
-    public static final int MIN_CHARGE = 2;
+    /** Seconds a token is charged at least, whatever the client reports (see the class comment). */
+    public static final int MIN_CHARGE = 15;
     /** A token is issued only when at least this much is left. */
     public static final int MIN_START = 5;
     static final long HOUR_MS = 3_600_000;
     static final long DAY_MS = 24 * HOUR_MS;
 
+    private enum State { MINTING, ISSUED, SETTLED }
+
     private static final class Use {
         final long time;
         final UUID player;
+        final long n;
         final int reserved;
         int seconds;
-        boolean open;
+        State state = State.MINTING;
 
-        Use(long time, UUID player, int reserved) {
+        Use(long time, UUID player, long n, int reserved) {
             this.time = time;
             this.player = player;
+            this.n = n;
             this.reserved = reserved;
             this.seconds = reserved;
-            this.open = true;
         }
     }
 
@@ -54,38 +63,41 @@ public final class VoiceQuota {
         this.clock = clock;
     }
 
-    /** Reserve an utterance for {@code player}, within {@code perHour} seconds an hour and the server's {@code perDay}. */
-    public synchronized Reservation reserve(UUID player, int perHour, int perDay) {
+    /** Reserve utterance {@code n} for {@code player}, within {@code perHour} seconds an hour and the server's {@code perDay}. */
+    public synchronized Reservation reserve(UUID player, long n, int perHour, int perDay) {
         long now = clock.getAsLong();
         prune(now);
-        // An earlier token never reported: it stays charged in full.
-        for (Use u : uses) if (u.open && u.player.equals(player)) u.open = false;
+        // An earlier token issued but never reported: it stays charged in full.
+        for (Use u : uses) if (u.state == State.ISSUED && u.player.equals(player)) u.state = State.SETTLED;
         int playerLeft = perHour - used(player, now);
         int serverLeft = perDay - used(null, now);
         if (serverLeft < MIN_START) return new Reservation(0, "quota_server");
         if (playerLeft < MIN_START) return new Reservation(0, "quota_player");
         int seconds = Math.min(MAX_UTTERANCE, Math.min(playerLeft, serverLeft));
-        uses.add(new Use(now, player, seconds));
+        uses.add(new Use(now, player, n, seconds));
         return new Reservation(seconds, null);
     }
 
-    /** The client's report: charge what it streamed (within its open reservation), once. */
-    public synchronized void settle(UUID player, double seconds) {
-        for (Use u : uses) {
-            if (u.open && u.player.equals(player)) {
-                double s = Double.isFinite(seconds) ? seconds : u.reserved;
-                u.seconds = (int) Math.max(MIN_CHARGE, Math.min(u.reserved, Math.ceil(s)));
-                u.open = false;
-                return;
-            }
-        }
+    /** The token for utterance {@code n} reached the client: from now on its report counts. */
+    public synchronized void issued(UUID player, long n) {
+        Use u = find(player, n, State.MINTING);
+        if (u != null) u.state = State.ISSUED;
     }
 
-    /** The token was never issued (the provider refused): its reservation goes back. */
-    public synchronized void refund(UUID player) {
+    /** The client's report for utterance {@code n}: charge what it streamed (at least {@link #MIN_CHARGE}), once. */
+    public synchronized void settle(UUID player, long n, double seconds) {
+        Use u = find(player, n, State.ISSUED);
+        if (u == null) return;
+        double s = Double.isFinite(seconds) ? seconds : u.reserved;
+        u.seconds = (int) Math.max(Math.min(MIN_CHARGE, u.reserved), Math.min(u.reserved, Math.ceil(s)));
+        u.state = State.SETTLED;
+    }
+
+    /** The token for utterance {@code n} was never issued (the provider refused): its reservation goes back. */
+    public synchronized void refund(UUID player, long n) {
         for (Iterator<Use> it = uses.iterator(); it.hasNext(); ) {
             Use u = it.next();
-            if (u.open && u.player.equals(player)) {
+            if (u.state == State.MINTING && u.player.equals(player) && u.n == n) {
                 it.remove();
                 return;
             }
@@ -104,6 +116,11 @@ public final class VoiceQuota {
         long now = clock.getAsLong();
         prune(now);
         return used(null, now);
+    }
+
+    private Use find(UUID player, long n, State state) {
+        for (Use u : uses) if (u.state == state && u.player.equals(player) && u.n == n) return u;
+        return null;
     }
 
     /** Seconds over the last hour (a player) or day (null: the server). */

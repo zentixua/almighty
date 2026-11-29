@@ -78,11 +78,12 @@ public final class UiChannel {
             case UiProtocol.HELLO -> send(player, UiProtocol.welcome(voice == null ? null : voice.feature(player)));
             case UiProtocol.ASK -> send(player, UiProtocol.askResult(AskBridge.ask(player, UiProtocol.askText(m))));
             case UiProtocol.VOICE_TOKEN -> {
-                if (voice == null) send(player, UiProtocol.tokenRefused("unavailable"));
-                else voice.requestToken(player, reply -> send(player, reply));
+                long n = UiProtocol.utterance(m);
+                if (voice == null) send(player, UiProtocol.tokenRefused(n, "unavailable"));
+                else voice.requestToken(player, n, reply -> send(player, reply));
             }
             case UiProtocol.VOICE_USED -> {
-                if (voice != null) voice.used(player, m.number("seconds", Double.NaN));
+                if (voice != null) voice.used(player, UiProtocol.utterance(m), m.number("seconds", Double.NaN));
             }
             default -> {
                 // A newer client's message: ignored (its hello told it what this server understands).

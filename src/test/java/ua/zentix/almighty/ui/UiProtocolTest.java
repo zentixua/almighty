@@ -30,13 +30,16 @@ class UiProtocolTest {
         assertEquals("Привет, построй мост", UiProtocol.askText(a));
         assertEquals("voice", a.string("via"));
 
-        UiProtocol.Message t = UiProtocol.parse(UiProtocol.tokenResult("sutkn_1", "elevenlabs", "scribe_v2_realtime", 840_000, 60));
+        UiProtocol.Message t = UiProtocol.parse(UiProtocol.tokenResult(7, "sutkn_1", "elevenlabs", "scribe_v2_realtime", 840_000, 60));
         assertEquals("sutkn_1", t.string("token"));
         assertEquals(60, (int) t.number("max_seconds", 0));
-        assertEquals("quota_player", UiProtocol.parse(UiProtocol.tokenRefused("quota_player")).string("refusal"));
-        assertEquals(4.2, UiProtocol.parse(UiProtocol.voiceUsed(4.234)).number("seconds", 0));
+        assertEquals(7, UiProtocol.utterance(t), "a token result names its utterance");
+        assertEquals("quota_player", UiProtocol.parse(UiProtocol.tokenRefused(3, "quota_player")).string("refusal"));
+        UiProtocol.Message used = UiProtocol.parse(UiProtocol.voiceUsed(3, 4.234));
+        assertEquals(4.2, used.number("seconds", 0));
+        assertEquals(3, UiProtocol.utterance(used));
         assertEquals(false, UiProtocol.parse(UiProtocol.askResult("refused")).body().get("ok").getAsBoolean());
-        assertEquals(UiProtocol.VOICE_TOKEN, UiProtocol.parse(UiProtocol.voiceToken()).type());
+        assertEquals(UiProtocol.VOICE_TOKEN, UiProtocol.parse(UiProtocol.voiceToken(1)).type());
     }
 
     @Test
@@ -53,6 +56,9 @@ class UiProtocolTest {
         assertNull(UiProtocol.askText(m));
         assertEquals(-1, m.number("seconds", -1));
         assertNull(m.object("features"));
+        for (String n : new String[]{"-1", "1.5", "\"2\"", "1e300", "null"}) {
+            assertEquals(-1, UiProtocol.utterance(UiProtocol.parse("{\"type\":\"voice.used\",\"n\":" + n + "}")), n);
+        }
     }
 
     /** Control characters and the formatting sign become spaces (the chat would refuse them). */

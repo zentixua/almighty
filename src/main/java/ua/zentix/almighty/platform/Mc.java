@@ -548,6 +548,18 @@ public final class Mc {
         //?}
     }
 
+    /**
+     * The data version whose text JSON the game reads, for Adventure's JSON options (chat markup, {@code act/Markup}):
+     * 1.21.1 is 3955 (camelCase events, {@code value}); 26.x reads the newest shape (snake_case events) that Adventure
+     * knows. A constant, not {@code SharedConstants}: unit tests run without the game's version detected.
+     */
+    public static final int TEXT_DATA_VERSION =
+            //? if >=26.1 {
+            /*Integer.MAX_VALUE;
+            *///?} else {
+            3955;
+            //?}
+
     public static HoverEvent showText(Component text) {
         //? if >=26.1 {
         /*return new HoverEvent.ShowText(text);

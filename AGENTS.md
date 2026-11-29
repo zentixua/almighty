@@ -339,9 +339,11 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   under an `execute` that repeats per entity (`as|at @e|@a` without `limit=1`, `on passengers`) is refused, and a
   rule's command gets the same bound at each fire.
 - `act/`: commands and functions (`CommandRunner`), messages to players (`Chat`). Chat markup (`Markup`): an agent's
-  `say {text}` with MiniMessage-style tags (our own parser of a small subset: Adventure would need relocation on both
-  loaders and its JSON differs by version); below owner only colours, b/i/u, br, hover show_text and open_url, copy and
-  `/gm` suggestions; other tags stay literal text; in-process lines (a rule's say, filled from players' text) are never
+  `say {text}` in MiniMessage, parsed by Kyori Adventure's own MiniMessage bundled in the jar and relocated to
+  `ua.zentix.almighty.lib.adventure` (`gradle/adventure.gradle`, Shadow; adventure-platform-mod has no 1.21.1 build),
+  non-strict with a resolver set per line: below owner only colours, b/i/u, br, hover show_text and open_url, copy and
+  `/gm` suggestions, the owner every standard tag; a tag not in the set stays literal text; the tree is flattened to
+  one level and built as vanilla components through `Mc` (`Markup.toGame`); in-process lines (a rule's say, filled from players' text) are never
   parsed; each recipient reads it in their language (`Markup.forPlayer`). Buttons (`ChatActions`: `<action:tp x y z
   [dim]>`, `<coords:x y z>`, `<action:undo>`): minted per line, bound to its recipients (each once) and the agent, 10
   minutes; `/almighty act <id>` accepts only the player's own click (`Mc.typedBy`) and runs a `command` call through

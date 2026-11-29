@@ -1,6 +1,5 @@
 package ua.zentix.almighty.act;
 
-import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
@@ -13,14 +12,26 @@ import ua.zentix.almighty.feed.GmMessages;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.Forgery;
 
+import com.google.gson.JsonElement;
+import com.mojang.serialization.JsonOps;
+import net.minecraft.network.chat.ComponentSerialization;
+import ua.zentix.almighty.lib.adventure.text.event.ClickEvent;
+import ua.zentix.almighty.lib.adventure.text.event.HoverEvent;
+import ua.zentix.almighty.lib.adventure.text.format.NamedTextColor;
+import ua.zentix.almighty.lib.adventure.text.format.TextDecoration;
+import ua.zentix.almighty.lib.adventure.text.minimessage.Context;
+import ua.zentix.almighty.lib.adventure.text.minimessage.MiniMessage;
+import ua.zentix.almighty.lib.adventure.text.minimessage.tag.Tag;
+import ua.zentix.almighty.lib.adventure.text.minimessage.tag.resolver.ArgumentQueue;
+import ua.zentix.almighty.lib.adventure.text.minimessage.tag.resolver.TagResolver;
+import ua.zentix.almighty.lib.adventure.text.minimessage.tag.standard.StandardTags;
+import ua.zentix.almighty.lib.adventure.text.serializer.gson.GsonComponentSerializer;
+import ua.zentix.almighty.lib.adventure.text.serializer.json.JSONOptions;
+
 import java.net.URI;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.regex.Pattern;
@@ -29,10 +40,11 @@ import java.util.regex.Pattern;
  * Chat markup for {@code say {text}}: the tag subset of Kyori Adventure's MiniMessage that a game master needs, so a
  * line can carry colours, hovers and buttons instead of text the player has to retype.
  *
- * <p>Our own parser rather than bundled MiniMessage: Adventure would have to be relocated (Fabric mods bundle
- * adventure-platform, unrelocated classes would clash), which needs a shading plugin on both loaders and five nodes;
- * its JSON shape differs between 1.21.1 and 26.x; and the subset below is small. The tags build vanilla components
- * directly through {@link Mc}'s click and hover builders, which already differ by version.
+ * <p>Parsed by Kyori Adventure's MiniMessage itself, bundled in the jar and relocated to
+ * {@code ua.zentix.almighty.lib.adventure} ({@code gradle/adventure.gradle}: Fabric mods ship Adventure unrelocated, and
+ * Kyori's adventure-platform-mod has no 1.21.1 build). Not strict, so a tag it does not know stays text; each line gets
+ * a resolver set for the speaker's rights, in which a tag that is not allowed is simply not known. The result goes to
+ * the game as vanilla components ({@link #toGame}).
  *
  * <p>Tags (MiniMessage spelling): colours ({@code <red>}, {@code <#ff8800>}, {@code <color:gray>}), {@code <b>},
  * {@code <i>}, {@code <u>}, {@code <newline>}/{@code <br>}, {@code <hover:show_text:'text'>},
@@ -59,15 +71,11 @@ public final class Markup {
     static final int MAX_TEXT = 8192;
     /** A tag longer than this (its body with quotes) stays literal text. */
     static final int MAX_TAG = 512;
-    /** Tags open at once; a deeper one stays literal text. */
-    static final int MAX_OPEN = 32;
     private static final Pattern NUMBER = Pattern.compile("-?\\d{1,9}(\\.\\d{1,4})?");
     private static final Pattern DIMENSION = Pattern.compile("[a-z0-9_.-]+(:[a-z0-9_./-]+)?");
-    private static final Pattern HEX = Pattern.compile("#[0-9a-fA-F]{6}");
-    private static final Map<String, String> ALIASES = Map.of("grey", "gray", "dark_grey", "dark_gray");
-    private static final Set<String> COLOUR_TAGS = Set.of("color", "colour", "c");
-    private static final Set<String> COLOURS = Set.of("black", "dark_blue", "dark_green", "dark_aqua", "dark_red", "dark_purple",
-            "gold", "gray", "dark_gray", "blue", "green", "aqua", "red", "light_purple", "yellow", "white");
+    /** Adventure ↔ the game's text JSON, in the shape this node's game reads. */
+    private static final GsonComponentSerializer JSON = GsonComponentSerializer.builder()
+            .options(JSONOptions.byDataVersion().at(Mc.TEXT_DATA_VERSION)).build();
 
     /** What an action tag asks for: {@code kind} and its arguments, checked by the kind ({@link ChatActions.Kind}). */
     public record Spec(String kind, List<String> args) {}
@@ -77,7 +85,7 @@ public final class Markup {
      * each action tag in order of appearance (null: the tag stays literal).
      */
     public static Component render(String text, boolean owner, String lang, Function<Spec, String> idFor) {
-        return new Parser(text, owner, lang == null ? "en_us" : lang, idFor, false).parse();
+        return new Parser(text, owner, lang == null ? "en_us" : lang, idFor).parse();
     }
 
     /** Whether the text has anything that looks like a tag (plain text skips the parser and stays exactly as written). */
@@ -121,7 +129,7 @@ public final class Markup {
         if (recipients.size() == 1 && server.getPlayerList().getPlayer(recipients.get(0)) instanceof ServerPlayer only) {
             lang = GmMessages.language(only);
         }
-        Component shown = new Parser(text, owner, lang == null ? "en_us" : lang, mint, false).parse();
+        Component shown = new Parser(text, owner, lang == null ? "en_us" : lang, mint).parse();
         LAST.set(new Prepared(text, owner, List.copyOf(ids), shown));
         return shown;
     }
@@ -152,317 +160,269 @@ public final class Markup {
         return out;
     }
 
-    // The parser.
+    // The parser: one MiniMessage per line, its resolvers bound to that line's rights, language and actions.
 
-    /** One open tag: its name (colours share {@code color}) and the style it sets. */
-    private record Frame(String name, Style style) {}
+    /** Marks a labelled button's own part (a private-use character, removed before the line is shown). */
+    private static final String BUTTON = "\uE000";
 
     private static final class Parser {
         private final String src;
         private final boolean owner;
         private final String lang;
         private final Function<Spec, String> idFor;
-        /** Inside a hover: no clicks, hovers or actions. */
-        private final boolean nested;
-        private final MutableComponent out = Component.empty();
-        private final Deque<Frame> open = new ArrayDeque<>();
-        private final StringBuilder pending = new StringBuilder();
+        /** The clicks of the buttons this line made: inside a labelled button they win over the label's own tags. */
+        private final List<ClickEvent<?>> buttons = new ArrayList<>();
+        /** Each button's own label, shown when the agent gave none ({@code <action:undo/>} or an empty one). */
+        private final java.util.Map<ClickEvent<?>, ua.zentix.almighty.lib.adventure.text.Component> labels = new java.util.HashMap<>();
         private int actions;
 
-        Parser(String src, boolean owner, String lang, Function<Spec, String> idFor, boolean nested) {
+        Parser(String src, boolean owner, String lang, Function<Spec, String> idFor) {
             this.src = src;
             this.owner = owner;
             this.lang = lang;
             this.idFor = idFor;
-            this.nested = nested;
         }
 
         Component parse() {
             if (src.length() > MAX_TEXT) return Component.literal(src);
-            int i = 0;
-            while (i < src.length()) {
-                char ch = src.charAt(i);
-                if (ch == '\\' && i + 1 < src.length() && src.charAt(i + 1) == '<') {
-                    pending.append('<');
-                    i += 2;
-                    continue;
-                }
-                if (ch == '<') {
-                    int end = tagEnd(i);
-                    if (end > 0 && tag(src.substring(i + 1, end))) {
-                        i = end + 1;
-                        continue;
+            var parsed = MiniMessage.builder().strict(false).tags(resolvers(false)).build().deserialize(src);
+            return toGame(flatten(parsed));
+        }
+
+        /** The tags this line may use; {@code nested}: inside a hover (no clicks, hovers, insertions or buttons). */
+        private TagResolver resolvers(boolean nested) {
+            List<TagResolver> all = new ArrayList<>();
+            all.add(StandardTags.color());
+            all.add(StandardTags.decorations(TextDecoration.BOLD));
+            all.add(StandardTags.decorations(TextDecoration.ITALIC));
+            all.add(StandardTags.decorations(TextDecoration.UNDERLINED));
+            all.add(StandardTags.newline());
+            all.add(StandardTags.reset());
+            if (owner) {
+                // The owner's line: every standard tag (gradients, translations, fonts …) except the two below,
+                // which are ours for everyone (hovers hold no buttons; clicks keep their URL colons).
+                all.add(StandardTags.decorations());
+                all.add(StandardTags.gradient());
+                all.add(StandardTags.rainbow());
+                all.add(StandardTags.transition());
+                all.add(StandardTags.shadowColor());
+                all.add(StandardTags.font());
+                all.add(StandardTags.keybind());
+                all.add(StandardTags.translatable());
+                all.add(StandardTags.translatableFallback());
+                all.add(StandardTags.selector());
+                all.add(StandardTags.score());
+                all.add(StandardTags.nbt());
+                all.add(StandardTags.pride());
+                all.add(StandardTags.sprite());
+                all.add(StandardTags.sequentialHead());
+                if (!nested) all.add(StandardTags.insertion());
+            }
+            List<TagResolver> bounded = new ArrayList<>();
+            for (TagResolver r : all) bounded.add(bounded(r));
+            if (!nested) {
+                bounded.add(TagResolver.resolver("click", (args, ctx) -> click(args)));
+                bounded.add(TagResolver.resolver("hover", (args, ctx) -> hover(args)));
+                bounded.add(TagResolver.resolver("action", (args, ctx) -> action(args)));
+                bounded.add(TagResolver.resolver("coords", (args, ctx) -> coords(args)));
+            }
+            return TagResolver.resolver(bounded);
+        }
+
+        /** A standard resolver whose tag stays text when it is over {@link #MAX_TAG} or its arguments are wrong. */
+        private static TagResolver bounded(TagResolver inner) {
+            return new TagResolver() {
+                @Override
+                public Tag resolve(String name, ArgumentQueue args, Context ctx) {
+                    if (!inner.has(name) || length(args) > MAX_TAG) return null;
+                    try {
+                        return inner.resolve(name, args, ctx);
+                    } catch (RuntimeException e) {
+                        return null;
                     }
                 }
-                pending.append(ch);
-                i++;
-            }
-            flush();
+
+                @Override
+                public boolean has(String name) {
+                    return inner.has(name);
+                }
+            };
+        }
+
+        /** The tag's arguments, each in turn, then put back for the resolver. */
+        private static List<String> values(ArgumentQueue args) {
+            List<String> out = new ArrayList<>();
+            while (args.hasNext()) out.add(args.pop().value());
+            args.reset();
             return out;
         }
 
-        /** The index of the {@code >} that closes the tag opened at {@code start} (quotes may hold one), or -1. */
-        private int tagEnd(int start) {
-            char quote = 0;
-            for (int i = start + 1, last = Math.min(src.length(), start + 1 + MAX_TAG); i < last; i++) {
-                char c = src.charAt(i);
-                if (c == '<' && quote == 0) return -1;
-                if (c == '\\' && quote != 0 && i + 1 < src.length()) {
-                    i++;
-                } else if (quote != 0) {
-                    if (c == quote) quote = 0;
-                } else if (c == '\'' || c == '"') {
-                    quote = c;
-                } else if (c == '>') {
-                    return i;
-                }
-            }
-            return -1;
+        private static int length(ArgumentQueue args) {
+            int n = 0;
+            for (String v : values(args)) n += v.length() + 1;
+            return n;
         }
 
-        private Style style() {
-            Style s = Style.EMPTY;
-            Style button = null;
-            for (var it = open.descendingIterator(); it.hasNext(); ) {
-                Frame f = it.next();
-                s = f.style().applyTo(s);
-                if (f.name().equals("action")) button = f.style();
-            }
-            // A button's own click and hover win over tags inside its label: its hover says exactly what it does.
-            return button == null ? s : s.withClickEvent(button.getClickEvent()).withHoverEvent(button.getHoverEvent());
-        }
-
-        private void flush() {
-            if (pending.isEmpty()) return;
-            out.append(Component.literal(pending.toString()).setStyle(style()));
-            pending.setLength(0);
-        }
-
-        /** Apply one tag (without its brackets); false leaves it as literal text. */
-        private boolean tag(String body) {
-            if (body.isEmpty()) return false;
-            if (body.charAt(0) == '/') return close(body.substring(1).trim());
-            boolean selfClosing = body.endsWith("/");
-            if (selfClosing) body = body.substring(0, body.length() - 1);
-            List<String> parts = split(body);
-            String name = parts.get(0).toLowerCase(Locale.ROOT);
-            List<String> args = parts.subList(1, parts.size());
-            switch (name) {
-                case "newline", "br" -> {
-                    pending.append('\n');
-                    return true;
-                }
-                case "reset" -> {
-                    flush();
-                    open.clear();
-                    return true;
-                }
-                case "action" -> {
-                    return action(args, selfClosing);
-                }
-                case "coords" -> {
-                    return coords(args);
-                }
-                default -> {
-                }
-            }
-            Style s = simple(name, args);
-            if (s == null || !selfClosing && open.size() >= MAX_OPEN) return false;
-            flush();
-            String key = COLOUR_TAGS.contains(name) || colour(name) != null || HEX.matcher(name).matches() ? "color" : canonical(name);
-            if (!selfClosing) open.push(new Frame(key, s));
-            return true;
-        }
-
-        /** The style of a tag that only styles what follows it; null if unknown or not allowed. */
-        private Style simple(String name, List<String> args) {
-            TextColor c = colour(name);
-            if (c != null) return Style.EMPTY.withColor(c);
-            if (HEX.matcher(name).matches()) return Style.EMPTY.withColor(TextColor.fromRgb(Integer.parseInt(name.substring(1), 16)));
-            switch (canonical(name)) {
-                case "color" -> {
-                    if (args.size() != 1) return null;
-                    String v = args.get(0).toLowerCase(Locale.ROOT);
-                    TextColor named = colour(v);
-                    if (named != null) return Style.EMPTY.withColor(named);
-                    return HEX.matcher(v).matches() ? Style.EMPTY.withColor(TextColor.fromRgb(Integer.parseInt(v.substring(1), 16))) : null;
-                }
-                case "bold" -> {
-                    return Style.EMPTY.withBold(true);
-                }
-                case "italic" -> {
-                    return Style.EMPTY.withItalic(true);
-                }
-                case "underlined" -> {
-                    return Style.EMPTY.withUnderlined(true);
-                }
-                case "strikethrough" -> {
-                    return owner ? Style.EMPTY.withStrikethrough(true) : null;
-                }
-                case "obfuscated" -> {
-                    return owner ? Style.EMPTY.withObfuscated(true) : null;
-                }
-                case "insert" -> {
-                    return owner && args.size() == 1 ? Style.EMPTY.withInsertion(args.get(0)) : null;
-                }
-                case "hover" -> {
-                    if (nested || args.size() != 2 || !args.get(0).equalsIgnoreCase("show_text")) return null;
-                    Component shown = new Parser(args.get(1), owner, lang, idFor, true).parse();
-                    // The server's marker is its own, in a hover too.
-                    if (!owner && Forgery.prefix(shown.getString())) return null;
-                    return Style.EMPTY.withHoverEvent(Mc.showText(shown));
-                }
-                case "click" -> {
-                    return nested || args.size() != 2 ? null : click(args.get(0).toLowerCase(Locale.ROOT), args.get(1));
-                }
-                default -> {
-                    return null;
-                }
-            }
-        }
-
-        private Style click(String action, String value) {
+        /** {@code <click:action:value>}: the value is the rest (a URL has colons of its own). */
+        private Tag click(ArgumentQueue args) {
+            List<String> v = values(args);
+            if (v.size() < 2 || length(args) > MAX_TAG) return null;
+            String action = v.get(0).toLowerCase(Locale.ROOT);
+            String value = String.join(":", v.subList(1, v.size()));
             if (action.startsWith("minecraft:")) action = action.substring("minecraft:".length());
-            switch (action) {
+            ClickEvent<?> event = switch (action) {
                 case "open_url" -> {
                     try {
                         URI u = new URI(value);
                         String scheme = u.getScheme() == null ? "" : u.getScheme().toLowerCase(Locale.ROOT);
-                        if (!scheme.equals("https") && !scheme.equals("http") || u.getHost() == null) return null;
+                        yield (scheme.equals("https") || scheme.equals("http")) && u.getHost() != null ? ClickEvent.openUrl(value) : null;
                     } catch (java.net.URISyntaxException e) {
-                        return null;
+                        yield null;
                     }
-                    return Style.EMPTY.withClickEvent(Mc.openUrl(value));
                 }
-                case "copy_to_clipboard", "copy" -> {
-                    return Style.EMPTY.withClickEvent(Mc.copyToClipboard(value));
-                }
-                case "suggest_command" -> {
-                    // Below owner a suggestion only puts a message to the game master in the chat box.
-                    if (!owner && !(value.equals("/gm") || value.startsWith("/gm "))) return null;
-                    return Style.EMPTY.withClickEvent(Mc.suggestCommand(value));
-                }
-                case "run_command" -> {
-                    return owner && value.startsWith("/") ? Style.EMPTY.withClickEvent(Mc.runCommand(value)) : null;
-                }
-                default -> {
-                    return null;
-                }
-            }
+                case "copy_to_clipboard", "copy" -> ClickEvent.copyToClipboard(value);
+                // Below owner a suggestion only puts a message to the game master in the chat box.
+                case "suggest_command" -> owner || value.equals("/gm") || value.startsWith("/gm ") ? ClickEvent.suggestCommand(value) : null;
+                case "run_command" -> owner && value.startsWith("/") ? ClickEvent.runCommand(value) : null;
+                default -> null;
+            };
+            return event == null ? null : Tag.styling(event);
+        }
+
+        /** {@code <hover:show_text:'text'>}: the text is markup without clicks, hovers or buttons. */
+        private Tag hover(ArgumentQueue args) {
+            List<String> v = values(args);
+            if (v.size() < 2 || !v.get(0).equalsIgnoreCase("show_text") || length(args) > MAX_TAG) return null;
+            var shown = MiniMessage.builder().strict(false).tags(resolvers(true)).build().deserialize(String.join(":", v.subList(1, v.size())));
+            // The server's marker is its own, in a hover too.
+            if (!owner && Forgery.prefix(toGame(shown).getString())) return null;
+            return Tag.styling(HoverEvent.showText(shown));
         }
 
         /** {@code <action:kind args>label</action>}: a button the server minted; without a label, the kind's own. */
-        private boolean action(List<String> args, boolean selfClosing) {
-            if (nested || args.isEmpty() || actions >= MAX_ACTIONS) return false;
-            List<String> words = words(args);
+        private Tag action(ArgumentQueue args) {
+            if (actions >= MAX_ACTIONS || length(args) > MAX_TAG) return null;
+            List<String> words = words(values(args));
             String kindName = words.get(0).toLowerCase(Locale.ROOT);
             ChatActions.Kind kind = ChatActions.KINDS.get(kindName);
-            if (kind == null) return false;
+            if (kind == null) return null;
             List<String> rest = List.copyOf(words.subList(1, words.size()));
-            if (!kind.valid(rest)) return false;
-            Spec spec = new Spec(kindName, rest);
-            String id = idFor == null ? null : idFor.apply(spec);
-            if (id == null) return false;
+            if (!kind.valid(rest)) return null;
+            String id = idFor == null ? null : idFor.apply(new Spec(kindName, rest));
+            if (id == null) return null;
             actions++;
-            flush();
-            Style s = Style.EMPTY.withColor(ChatFormatting.GREEN).withClickEvent(Mc.runCommand(ChatActions.COMMAND + id))
-                    .withHoverEvent(Mc.showText(kind.hover(rest, lang)));
-            if (selfClosing || !hasClose("action") || open.size() >= MAX_OPEN) {
-                out.append(kind.label(rest, lang).copy().setStyle(s.applyTo(style())));
-            } else {
-                open.push(new Frame("action", s));
-            }
-            return true;
+            ClickEvent<?> click = ClickEvent.runCommand(ChatActions.COMMAND + id);
+            buttons.add(click);
+            var style = ua.zentix.almighty.lib.adventure.text.format.Style.style(NamedTextColor.GREEN, click,
+                    HoverEvent.showText(fromGame(kind.hover(rest, lang))));
+            var label = fromGame(kind.label(rest, lang));
+            // Without a closing tag in the line the button shows the kind's own label, not the rest of the line.
+            if (!src.toLowerCase(Locale.ROOT).contains("</action")) return Tag.selfClosingInserting(label.style(style));
+            // The agent's label becomes its children; a self-closed tag has none and gets the kind's label (flatten).
+            // MiniMessage drops empty parts, so the button's own part holds a marker that flatten removes.
+            labels.put(click, label);
+            return Tag.inserting(ua.zentix.almighty.lib.adventure.text.Component.text(BUTTON).style(style));
         }
 
         /** {@code <coords:x y z [dim]>}: "[x y z]" as a teleport button; shift-click puts the numbers in the chat box. */
-        private boolean coords(List<String> args) {
-            if (nested || args.isEmpty() || actions >= MAX_ACTIONS) return false;
-            List<String> rest = words(args);
-            ChatActions.Kind tp = ChatActions.KINDS.get("tp");
-            if (!tp.valid(rest)) return false;
+        private Tag coords(ArgumentQueue args) {
+            if (actions >= MAX_ACTIONS || length(args) > MAX_TAG) return null;
+            List<String> rest = words(values(args));
+            if (!ChatActions.KINDS.get("tp").valid(rest)) return null;
             String id = idFor == null ? null : idFor.apply(new Spec("tp", List.copyOf(rest)));
-            if (id == null) return false;
+            if (id == null) return null;
             actions++;
-            flush();
             String xyz = String.join(" ", rest.subList(0, 3));
+            ClickEvent<?> click = ClickEvent.runCommand(ChatActions.COMMAND + id);
+            buttons.add(click);
             Component hover = GmMessages.get("almighty.markup.coords.hover", lang, ChatActions.place(rest, lang));
-            Style s = Style.EMPTY.withColor(ChatFormatting.GREEN).withClickEvent(Mc.runCommand(ChatActions.COMMAND + id))
-                    .withHoverEvent(Mc.showText(hover)).withInsertion(xyz);
-            out.append(Component.literal("[" + xyz + "]").setStyle(s.applyTo(style())));
-            return true;
+            return Tag.selfClosingInserting(ua.zentix.almighty.lib.adventure.text.Component.text("[" + xyz + "]", NamedTextColor.GREEN)
+                    .clickEvent(click).hoverEvent(HoverEvent.showText(fromGame(hover))).insertion(xyz));
         }
 
-        private boolean hasClose(String name) {
-            return src.toLowerCase(Locale.ROOT).contains("</" + name);
+        /**
+         * The tree as one level of parts, each with its whole style: vanilla's codec and the client recurse per level,
+         * and a line of thousands of unclosed tags would nest that deep. Inside a button its click and hover win over
+         * tags in its label, so its hover says exactly what it does.
+         */
+        private ua.zentix.almighty.lib.adventure.text.Component flatten(ua.zentix.almighty.lib.adventure.text.Component root) {
+            var out = ua.zentix.almighty.lib.adventure.text.Component.text();
+            flatten(root, ua.zentix.almighty.lib.adventure.text.format.Style.empty(), null, out);
+            return out.build();
         }
 
-        /** {@code </name>}: closes the newest open tag of that name and what opened after it; unknown: literal. */
-        private boolean close(String name) {
-            String n = name.toLowerCase(Locale.ROOT);
-            int colon = n.indexOf(':');
-            if (colon > 0) n = n.substring(0, colon);
-            String key = COLOUR_TAGS.contains(n) || colour(n) != null || HEX.matcher(n).matches() ? "color" : canonical(n);
-            boolean found = false;
-            for (Frame f : open) {
-                if (f.name.equals(key)) {
-                    found = true;
-                    break;
-                }
+        private void flatten(ua.zentix.almighty.lib.adventure.text.Component c, ua.zentix.almighty.lib.adventure.text.format.Style parent,
+                ua.zentix.almighty.lib.adventure.text.format.Style button, ua.zentix.almighty.lib.adventure.text.TextComponent.Builder out) {
+            var style = c.style().merge(parent, ua.zentix.almighty.lib.adventure.text.format.Style.Merge.Strategy.IF_ABSENT_ON_TARGET);
+            if (button == null && style.clickEvent() != null && buttons.contains(style.clickEvent())) button = style;
+            if (button != null) style = style.clickEvent(button.clickEvent()).hoverEvent(button.hoverEvent());
+            var label = button == null ? null : labels.get(button.clickEvent());
+            if (label != null && c instanceof ua.zentix.almighty.lib.adventure.text.TextComponent t && t.content().startsWith(BUTTON)) {
+                String rest = t.content().substring(BUTTON.length());
+                c = t.content(rest);
+                if (rest.isEmpty() && c.children().isEmpty()) out.append(label.style(label.style().merge(style)));
             }
-            if (!found) return false;
-            flush();
-            while (!open.isEmpty()) {
-                if (open.pop().name.equals(key)) break;
-            }
-            return true;
+            boolean empty = c instanceof ua.zentix.almighty.lib.adventure.text.TextComponent t && t.content().isEmpty();
+            if (!empty) out.append(c.children(List.of()).style(style));
+            for (var child : c.children()) flatten(child, style, button, out);
         }
     }
 
-    private static String canonical(String name) {
-        return switch (name) {
-            case "b" -> "bold";
-            case "i", "em" -> "italic";
-            case "u" -> "underlined";
-            case "st" -> "strikethrough";
-            case "obf" -> "obfuscated";
-            case "colour", "c" -> "color";
-            default -> name;
-        };
-    }
-
-    /** A named chat colour (vanilla's sixteen; grey spellings too), else null. */
-    private static TextColor colour(String name) {
-        String n = ALIASES.getOrDefault(name, name);
-        // By enum name: ChatFormatting's own lookups differ by version (26.3 has no getByName or isColor).
-        return COLOURS.contains(n) ? TextColor.fromLegacyFormat(ChatFormatting.valueOf(n.toUpperCase(Locale.ROOT))) : null;
-    }
-
-    /** Tag arguments: split on {@code :} outside quotes; quotes removed, {@code \} escapes inside them. */
-    static List<String> split(String body) {
-        List<String> parts = new ArrayList<>();
-        StringBuilder cur = new StringBuilder();
-        char quote = 0;
-        for (int i = 0; i < body.length(); i++) {
-            char c = body.charAt(i);
-            if (quote != 0) {
-                if (c == '\\' && i + 1 < body.length()) cur.append(body.charAt(++i));
-                else if (c == quote) quote = 0;
-                else cur.append(c);
-            } else if (c == '\'' || c == '"') {
-                quote = c;
-            } else if (c == ':' && !parts.isEmpty() && (parts.get(0).equalsIgnoreCase("click") || parts.get(0).equalsIgnoreCase("hover")) && parts.size() >= 2) {
-                // The value of a click or hover is the rest: a URL has colons of its own.
-                cur.append(c);
-            } else if (c == ':') {
-                parts.add(cur.toString());
-                cur.setLength(0);
-            } else {
-                cur.append(c);
-            }
+    /**
+     * Adventure's component as the game's. Text and translations are built directly, their styles through
+     * {@link Mc}'s click and hover builders, which already carry the version differences: vanilla's text codec loads
+     * the item registries when it initializes (its hover events can show items), which plain unit tests on 1.21.1
+     * cannot bootstrap under NeoForge, and the parts the tags make are only these. Anything else (the owner's
+     * keybind, selector, score and nbt tags) goes through Adventure's JSON for this node and vanilla's codec.
+     * The owner's font and shadow colour tags are not carried over.
+     */
+    static Component toGame(ua.zentix.almighty.lib.adventure.text.Component c) {
+        MutableComponent out;
+        if (c instanceof ua.zentix.almighty.lib.adventure.text.TextComponent t) {
+            out = Component.literal(t.content());
+        } else if (c instanceof ua.zentix.almighty.lib.adventure.text.TranslatableComponent t) {
+            Object[] args = t.arguments().stream().map(a -> (Object) toGame(a.asComponent())).toArray();
+            out = Component.translatableWithFallback(t.key(), t.fallback(), args);
+        } else {
+            return ComponentSerialization.CODEC.parse(JsonOps.INSTANCE, JSON.serializeToTree(c)).getOrThrow();
         }
-        parts.add(cur.toString());
-        return parts;
+        out.setStyle(style(c.style()));
+        for (var child : c.children()) out.append(toGame(child));
+        return out;
+    }
+
+    private static Style style(ua.zentix.almighty.lib.adventure.text.format.Style a) {
+        Style s = Style.EMPTY;
+        if (a.color() != null) s = s.withColor(TextColor.fromRgb(a.color().value()));
+        s = s.withBold(state(a.decoration(TextDecoration.BOLD))).withItalic(state(a.decoration(TextDecoration.ITALIC)))
+                .withUnderlined(state(a.decoration(TextDecoration.UNDERLINED)))
+                .withStrikethrough(state(a.decoration(TextDecoration.STRIKETHROUGH)))
+                .withObfuscated(state(a.decoration(TextDecoration.OBFUSCATED)));
+        if (a.insertion() != null) s = s.withInsertion(a.insertion());
+        ClickEvent<?> click = a.clickEvent();
+        if (click != null && click.payload() instanceof ClickEvent.Payload.Text text) {
+            String v = text.value();
+            var action = click.action();
+            if (action == ClickEvent.Action.OPEN_URL) s = s.withClickEvent(Mc.openUrl(v));
+            else if (action == ClickEvent.Action.RUN_COMMAND) s = s.withClickEvent(Mc.runCommand(v));
+            else if (action == ClickEvent.Action.SUGGEST_COMMAND) s = s.withClickEvent(Mc.suggestCommand(v));
+            else if (action == ClickEvent.Action.COPY_TO_CLIPBOARD) s = s.withClickEvent(Mc.copyToClipboard(v));
+        }
+        HoverEvent<?> hover = a.hoverEvent();
+        if (hover != null && hover.action() == HoverEvent.Action.SHOW_TEXT) {
+            s = s.withHoverEvent(Mc.showText(toGame((ua.zentix.almighty.lib.adventure.text.Component) hover.value())));
+        }
+        return s;
+    }
+
+    private static Boolean state(TextDecoration.State state) {
+        return state == TextDecoration.State.NOT_SET ? null : state == TextDecoration.State.TRUE;
+    }
+
+    /** The game's component (our translated labels and hovers) in Adventure's tree. */
+    static ua.zentix.almighty.lib.adventure.text.Component fromGame(Component c) {
+        JsonElement json = ComponentSerialization.CODEC.encodeStart(JsonOps.INSTANCE, c).getOrThrow();
+        return JSON.deserializeFromTree(json);
     }
 
     /** Action arguments: {@code <action:tp 1 2 3>} and {@code <action:tp:1:2:3>} alike. */

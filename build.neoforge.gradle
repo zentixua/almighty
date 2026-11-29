@@ -12,6 +12,7 @@ base { archivesName = "almighty" }
 version = "${mod_version}+${minecraft_version}-neoforge"
 
 java.toolchain.languageVersion = JavaLanguageVersion.of(java_version as int)
+apply from: rootProject.file('gradle/adventure.gradle')
 
 // GameTest is for Gradle runs only; not included in the jar.
 sourceSets {

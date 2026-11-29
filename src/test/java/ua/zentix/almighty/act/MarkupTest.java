@@ -13,12 +13,13 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Chat markup ({@link Markup}): the MiniMessage subset renders as vanilla styles; below owner only the allowed tags
- * work, and every other tag stays as literal text (never run, never an error). Hovers and buttons need the game
- * bootstrapped (hover events read registries): {@code GmMarkupGameTests}.
+ * work, and every other tag stays as literal text (never run, never an error). Buttons and translated hovers:
+ * {@code GmMarkupGameTests}. The parser is Adventure's MiniMessage, relocated into the jar ({@link #theRelocatedMiniMessageLoads}).
  */
 class MarkupTest {
     private static Component below(String text) {
@@ -139,11 +140,25 @@ class MarkupTest {
         below(quotes);
         below("<b>x".repeat(Markup.MAX_TEXT));
         assertTrue(System.nanoTime() - start < 2_000_000_000L, "parsing took " + (System.nanoTime() - start) / 1_000_000 + " ms");
-        assertEquals(open.replace("<b>", "").length() + (Markup.MAX_TEXT / 4 - Markup.MAX_OPEN) * 3, deep.getString().length(),
-                "tags past the open limit stay literal");
+        // MiniMessage has no open-tag limit: the parts come out flat (one level), however deep the tags.
+        assertEquals(open.replace("<b>", "").length(), deep.getString().length(), "every open tag applies");
+        assertTrue(deep.getSiblings().stream().allMatch(s -> s.getSiblings().isEmpty()), "one level of parts");
         String longer = "<red>" + "y".repeat(Markup.MAX_TEXT);
         assertEquals(longer, below(longer).getString(), "text over the limit is literal");
         String tag = "<color:'" + "z".repeat(Markup.MAX_TAG) + "'>a";
         assertEquals(tag, below(tag).getString(), "a tag over its limit is literal");
+    }
+
+    @Test
+    void theRelocatedMiniMessageLoads() throws Exception {
+        // The bundled copy (gradle/adventure.gradle), never another mod's net.kyori classes.
+        Class<?> mm = Class.forName("ua.zentix.almighty.lib.adventure.text.minimessage.MiniMessage");
+        assertEquals(Markup.class.getClassLoader(), mm.getClassLoader(), "loaded beside the mod's own classes");
+        for (var f : Markup.class.getDeclaredFields()) {
+            assertFalse(f.getType().getName().startsWith("net.kyori"), f.getName());
+        }
+        assertThrows(ClassNotFoundException.class, () -> Class.forName("net.kyori.adventure.text.minimessage.MiniMessage"),
+                "nothing unrelocated on the mod's classpath");
+        assertEquals("hi", below("<red>hi").getString(), "and it is what parses the line");
     }
 }

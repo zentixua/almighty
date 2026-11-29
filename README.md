@@ -89,10 +89,10 @@ of speech. Limits in `config/almighty-common.toml`, `[voice]`: `player_minutes_p
 the minutes used. Who may speak: the permission `almighty.voice` (default: member, as `/gm` on a friends server).
 
 **Players.** Put the jar for your Minecraft version and loader into your client's `mods/` folder, then bind
-"Talk to Almighty" in Controls (it has no key at first; the game reminds you once). Press the key and speak: your
-words appear above the hotbar as you talk and you keep playing; press it again to send (or choose "hold to talk" in
-the mod's settings: release to send). Esc cancels. The text goes to the game master exactly as `/gm <text>` would.
-Settings (`config/almighty-client.toml`, or the mod list on NeoForge): hold to talk, microphone, language (auto).
+"Talk to Almighty" in Controls (it has no key at first; the game reminds you once). Hold the key and speak, then
+release it to send; or tap it once, speak, and tap again to send. Your words appear above the hotbar as you talk and
+you keep playing. Esc cancels. The text goes to the game master exactly as `/gm <text>` would.
+Settings (`config/almighty-client.toml`, or the mod list on NeoForge): microphone, language (auto).
 On macOS the launcher needs microphone access (System Settings, Privacy and Security, Microphone).
 
 ## Requirements

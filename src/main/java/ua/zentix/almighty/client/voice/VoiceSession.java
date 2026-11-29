@@ -3,8 +3,10 @@ package ua.zentix.almighty.client.voice;
 /**
  * One player's voice messages as a state machine, plain Java (unit-tested without the game; the client calls it on
  * its main thread only). Idle → Recording (live words) → Finishing (the final words after the commit) → Sent (2 s)
- * → Idle; Esc cancels while recording or finishing; an error shows for a few seconds. Toggle mode: the first press
- * starts, the second stops and sends; hold mode: release stops and sends. A recording stops by itself at its cap
+ * → Idle; Esc cancels while recording or finishing; an error shows for a few seconds. The key is read as its state
+ * each tick ({@link #key}), so only a real press counts, never the keyboard's auto-repeat: a press starts; released
+ * after {@link #HOLD_MS} it was push-to-talk and sends; a shorter tap keeps recording until the next press sends.
+ * A recording shorter than {@link #MIN_RECORDING_MS} is dropped silently (a double tap). A recording stops by itself at its cap
  * (60 s, or what the server reserved). Every utterance has its own number: late events of an earlier one are ignored.
  */
 public final class VoiceSession {
@@ -29,6 +31,10 @@ public final class VoiceSession {
     }
 
     public static final int DEFAULT_CAP_SECONDS = 60;
+    /** A press held at least this long was push-to-talk: releasing it sends. */
+    public static final long HOLD_MS = 400;
+    /** A recording stopped sooner than this is dropped without a word: nothing was said yet. */
+    public static final long MIN_RECORDING_MS = 300;
     /** How long to wait for the final words after the commit before using the last live words. */
     public static final long FINISH_MS = 6_000;
     public static final long SENT_MS = 2_000;
@@ -41,6 +47,9 @@ public final class VoiceSession {
     private State state = State.IDLE;
     private int id;
     private long startedAt;
+    /** The key's state at the last {@link #key} call, and whether its current press started this recording. */
+    private boolean keyDown;
+    private boolean pressStarted;
     private long until;
     private int capSeconds = DEFAULT_CAP_SECONDS;
     private String partial = "";
@@ -89,18 +98,31 @@ public final class VoiceSession {
         return (int) Math.max(0, (startedAt + capSeconds * 1000L - now + 999) / 1000);
     }
 
-    /** The key went down. */
-    public void press(long now) {
-        switch (state) {
-            case IDLE, SENT, CANCELLED, ERROR -> begin(now);
-            case RECORDING -> stop(now);
-            case FINISHING -> { /* the final words are on their way */ }
-        }
+    /**
+     * The key's physical state, every tick: only its transitions act. Down while idle starts; down while recording
+     * stops and sends; up after a press that started the recording and lasted {@link #HOLD_MS} stops and sends.
+     */
+    public void key(boolean down, long now) {
+        if (down == keyDown) return;
+        keyDown = down;
+        if (down) press(now);
+        else if (pressStarted && state == State.RECORDING && now - startedAt >= HOLD_MS) stop(now);
+        if (!down) pressStarted = false;
     }
 
-    /** The key went up (hold to talk only). */
-    public void release(long now) {
-        if (state == State.RECORDING) stop(now);
+    /** One press (the key went down). */
+    public void press(long now) {
+        switch (state) {
+            case IDLE, SENT, CANCELLED, ERROR -> {
+                begin(now);
+                pressStarted = true;
+            }
+            case RECORDING -> {
+                pressStarted = false;
+                stop(now);
+            }
+            case FINISHING -> { /* the final words are on their way */ }
+        }
     }
 
     /** Esc: true if it cancelled an utterance (the caller consumes the key). */
@@ -141,7 +163,19 @@ public final class VoiceSession {
     /** Something failed for this utterance: the microphone, the token, the provider. */
     public void failed(int utterance, String key, long now) {
         if (utterance != id || !active()) return;
+        // The provider giving up on an utterance that brought back no words after we stopped it (too little audio):
+        // nothing was heard, not a failure worth a red line.
+        if (state == State.FINISHING && text().isEmpty() && (key.equals("provider") || key.equals("nothing_heard"))) {
+            quiet("error:nothing_heard");
+            return;
+        }
         fail(key, now);
+    }
+
+    /** End the utterance without a status line. */
+    private void quiet(String outcome) {
+        effects.abort(id, outcome, 0);
+        state = State.IDLE;
     }
 
     /** The server did not take the message (it told the player why in chat). */
@@ -181,6 +215,10 @@ public final class VoiceSession {
     }
 
     private void stop(long now) {
+        if (now - startedAt < MIN_RECORDING_MS) {
+            quiet("cancelled");
+            return;
+        }
         state = State.FINISHING;
         until = now + FINISH_MS;
         effects.stop(id);

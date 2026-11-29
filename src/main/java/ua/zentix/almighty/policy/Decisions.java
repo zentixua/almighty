@@ -1,6 +1,7 @@
 package ua.zentix.almighty.policy;
 
 import com.google.gson.JsonObject;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import ua.zentix.almighty.bridge.Dispatch;
@@ -105,30 +106,50 @@ public final class Decisions {
         return Identity.verified(id) && Nodes.holds(id, p.node) && (p.node == Node.ENGINE || Nodes.holds(id, Node.APPROVE));
     }
 
-    /** {@code /almighty confirm|deny <nonce>}: {@code by} null is the console. Returns the answer for the decider. */
-    public String decide(String nonce, ServerPlayer by, boolean allow) {
+    /**
+     * The decider's answer: {@code line} for them, {@code log} for the audit (English), {@code decided} whether the
+     * answer counted.
+     */
+    public record Answer(Component line, String log, boolean decided) {}
+
+    /**
+     * {@code /almighty confirm|deny <nonce>}: {@code by} null is the console. Every line is built for the one who
+     * reads it, in their language (lead's P5: never {@code getString()} through the server's English table), and
+     * says plainly what happened, without the server's internal words (P7: no node keys).
+     */
+    public Answer decide(String nonce, ServerPlayer by, boolean allow) {
         UUID id = by == null ? null : by.getUUID();
-        if (confirmations.guessLocked(id)) return "No such request: too many wrong codes, try again in 10 minutes";
+        String lang = ua.zentix.almighty.feed.GmMessages.language(by);
+        if (confirmations.guessLocked(id)) return refused("almighty.decide.locked", lang, "too many wrong codes");
         Confirmations.Pending p = confirmations.byNonce(nonce, id);
-        if (p == null) return "No such request (it may have expired)";
+        if (p == null) return refused("almighty.decide.gone", lang, "no such request");
         String name = by == null ? "the console" : Mc.name(by.getGameProfile());
         String why = confirmations.decide(p, id, name, allow, node -> Nodes.holds(id, node));
-        if (why != null) return "Not decided: " + why;
-        event(p);
-        // Plan 4.8: an admin's decision is told to the owners online (the owner's own decisions need no notice).
-        if (p.kind == Confirmations.Kind.ADMIN) {
-            java.util.Set<UUID> owners = this.owners.get();
-            String line = name + (allow ? " allowed: " : " denied: ") + Prompts.what(p.summary, p.facts, p.text, "en_us", false).getString()
-                    + " (for " + p.requesterName + "; exact call: " + p.text + ")";
-            for (UUID o : owners) if (!o.equals(id)) tell(o, line);
+        if (why != null) {
+            String key = why.startsWith("already") ? "almighty.decide.already" : why.equals("expired") ? "almighty.decide.expired"
+                    : why.startsWith("only") ? "almighty.decide.not_yours" : "almighty.decide.no_right";
+            return refused(key, lang, "not decided: " + why);
         }
-        // Lead's F3: the requester who decided hears the translated outcome only; anyone else (an admin, the console)
-        // gets one line in their own language.
+        event(p);
+        // Plan 4.8: an admin's decision is told to the owners online (the owner's own decisions need no notice), each
+        // in their own language, the exact call on hover.
+        if (p.kind == Confirmations.Kind.ADMIN) {
+            String whose = p.requesterName != null ? p.requesterName : p.caller.name();
+            for (UUID o : owners.get()) {
+                ServerPlayer owner = o.equals(id) ? null : server.getPlayerList().getPlayer(o);
+                if (owner != null) owner.sendSystemMessage(Prompts.outcome(allow ? "almighty.outcome.owner_allowed" : "almighty.outcome.owner_denied",
+                        new Object[]{name, whose}, p, ua.zentix.almighty.feed.GmMessages.language(owner)));
+            }
+        }
+        // Lead's F3: whoever decided hears one line in their own language: the requester "Cancelled" or "Allowed",
+        // anyone else (a partner, an admin, the console) "Denied" or "Allowed". The requester is told who said no
+        // (P15): the partner by name, an admin as an admin.
         boolean self = id != null && id.equals(p.requester);
-        String lang = by == null ? "en_us" : ua.zentix.almighty.feed.GmMessages.language(by);
+        String log = (allow ? "allowed: " : "denied: ") + Facts.english(p.facts) + " (" + p.text + ")";
         if (!allow) {
-            tell(p.requester, "almighty.outcome.not_allowed", p);
-            return self ? "" : ua.zentix.almighty.feed.GmMessages.get("almighty.outcome.denied", lang, plain(p, lang)).getString();
+            if (!self && p.kind == Confirmations.Kind.REQUESTER) tell(p.requester, "almighty.outcome.declined_by", name, p);
+            else if (!self) tell(p.requester, "almighty.outcome.not_allowed", p);
+            return new Answer(Prompts.outcome(self ? "almighty.outcome.cancelled" : "almighty.outcome.denied", p, lang), log, true);
         }
         // The exact parameters that were shown. An admin's approval is carried by the running confirmation itself
         // (Pending.decider), never by a ticket in the parameters that could outlive this one call.
@@ -141,12 +162,12 @@ public final class Decisions {
             // receipt ("Done for you", with [Undo]), so no second "Done" line.
             if (e != null || failed(v)) tell(p.requester, "almighty.outcome.failed", p);
         }));
-        return self ? "" : ua.zentix.almighty.feed.GmMessages.get("almighty.outcome.allowed", lang, plain(p, lang)).getString();
+        // "Allowed", never "Done": the receipt says done when it is (P21: the click is answered at once).
+        return new Answer(Prompts.outcome("almighty.outcome.allowed", p, lang), log, true);
     }
 
-    /** The call as the decider's answer names it: summary and facts in words, the exact call after them. */
-    private static String plain(Confirmations.Pending p, String lang) {
-        return Prompts.what(p.summary, p.facts, p.text, lang, false).getString() + " (" + p.text + ")";
+    private static Answer refused(String key, String lang, String log) {
+        return new Answer(Prompts.line(key, lang), log, false);
     }
 
     /** Whether a call's result reports a failed command ({@code ok: false} in a command list). */
@@ -183,6 +204,13 @@ public final class Decisions {
         if (player == null) return;
         ServerPlayer p = server.getPlayerList().getPlayer(player);
         if (p != null) p.sendSystemMessage(Prompts.outcome(key, pending, ua.zentix.almighty.feed.GmMessages.language(p)));
+    }
+
+    /** As {@link #tell(UUID, String, Confirmations.Pending)}, naming who decided ("Bob said no: …"). */
+    private void tell(UUID player, String key, String by, Confirmations.Pending pending) {
+        if (player == null) return;
+        ServerPlayer p = server.getPlayerList().getPlayer(player);
+        if (p != null) p.sendSystemMessage(Prompts.outcome(key, new Object[]{by}, pending, ua.zentix.almighty.feed.GmMessages.language(p)));
     }
 
     private void event(Confirmations.Pending p) {

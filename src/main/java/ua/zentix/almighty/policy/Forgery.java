@@ -26,7 +26,9 @@ import java.util.regex.Pattern;
  * "[Almighty] Allow"), and {@code nbt} parts (an entity's, a block's or storage's data, a sign's text). Player
  * selectors stay: account names hold only letters, digits and underscores;</li>
  * <li>the name {@code almighty} in the command's letters, or in the letters its text parts show once keys and the
- * values of fields never shown (colour, selector, score, nbt …) are taken out.</li>
+ * values of fields never shown (colour, selector, score, nbt …) are taken out;</li>
+ * <li>the game master's display name written as a speaker, followed by {@code :} or {@code →} ({@code ->}), the shape
+ * of its own chat lines ({@code "Merlin: …"}, {@code "Merlin → you: …"}; {@link #speaker}).</li>
  * </ul>
  * An accident and forgery guard on text the agent sends, deliberately strict: ordinary building, give and chat
  * commands never spell these. Pure.
@@ -38,6 +40,7 @@ public final class Forgery {
     private static final Pattern CUSTOM = Pattern.compile("(action|type)\\W*:\\W*(minecraft:)?custom\\b");
     private static final Pattern INTERPRET = Pattern.compile("interpret\\W*:\\W*(true|1b?\\b)");
     private static final Pattern ROOT = Pattern.compile("^(minecraft:)?dialog\\b");
+    private static final Pattern SAY = Pattern.compile("^(minecraft:)?(say|me)\\b");
     /** A selector text part and its pattern (JSON or SNBT, any quoting). */
     private static final Pattern SELECTOR_PART = Pattern.compile("selector[\\s\"']*:[\\s\"']*(@[a-z](?:\\[[^\\]]*])?|[^\\s\"',}\\]]+)");
     private static final Pattern KEYBIND_PART = Pattern.compile("(?<![a-z0-9_])\\W?keybind\\W*:");
@@ -60,8 +63,33 @@ public final class Forgery {
 
     private Forgery() {}
 
-    /** Why {@code command} may not run below owner, or null. */
+    /** Why {@code command} may not run below owner, or null: {@link #text}, and no {@code say}/{@code me} under a name that prints as the marker. */
     public static String refusal(String command) {
+        String why = text(command);
+        if (why != null) return why;
+        // The game master's own command source carries its display name: with the default "Almighty", vanilla say
+        // prints "[Almighty] …", the server's own marker (review of the UI pass); me prints "* Almighty …".
+        if (markerName(ua.zentix.almighty.GmConfig.name())) {
+            for (String seg : DenyList.segments(fold(decode(command)))) {
+                if (SAY.matcher(trim(seg)).find()) {
+                    return "Below owner, say and me print the game master's name in brackets, as the server's own [Almighty] lines read:"
+                            + " use the say method instead";
+                }
+            }
+        }
+        return null;
+    }
+
+    /** Whether a name, folded, spells the server's marker word (vanilla say would print it as "[Almighty]"). */
+    static boolean markerName(String name) {
+        return letters(fold(name)).contains("almighty");
+    }
+
+    /**
+     * Why text a player reads (a command's text, a bot's chat or sign line) may not be shown below owner, or null:
+     * the checks of the class comment, none of which depend on whose name the text runs under.
+     */
+    public static String text(String command) {
         String text = fold(decode(command));
         for (String seg : DenyList.segments(text)) {
             if (ROOT.matcher(trim(seg)).find()) return "Below owner, commands may not show dialogs (dialog)";
@@ -77,7 +105,41 @@ public final class Forgery {
         String shows = worldText(flat);
         if (shows != null) return shows;
         if (names(flat)) return "Below owner, commands may not carry [Almighty] (reserved for the server's own messages)";
+        if (speaker(flat, ua.zentix.almighty.GmConfig.name())) {
+            return "Below owner, text may not write the game master's name as a speaker (" + ua.zentix.almighty.GmConfig.name()
+                    + ": or " + ua.zentix.almighty.GmConfig.name() + " →): that is the shape of its own lines";
+        }
         return null;
+    }
+
+    /**
+     * Whether shown text (a say line) writes the game master's display name as a speaker, as its own lines start:
+     * the name, then {@code :} followed by a space or the end ("Merlin: hi"), or an arrow ({@code →}, {@code ->}:
+     * "Merlin → you"). Folded as {@link #refusal} folds (case, accents, look-alike letters, escapes, colour codes),
+     * but nothing else is taken out, so {@code minecraft:stone} or {@code "text":"…"} never match a name "Minecraft"
+     * or "Text". A name and a colon in separate text parts are not read together.
+     */
+    public static boolean speaker(String shown) {
+        return speaker(fold(decode(shown)), ua.zentix.almighty.GmConfig.name());
+    }
+
+    /** {@code folded}: text already folded; {@code name}: the display name as configured. */
+    static boolean speaker(String folded, String name) {
+        String[] words = fold(name).split("[^\\p{L}\\p{N}]+");
+        StringBuilder key = new StringBuilder();
+        for (String w : words) {
+            if (w.isEmpty()) continue;
+            if (!key.isEmpty()) key.append("[\\s_'-]+");
+            key.append(Pattern.quote(w));
+        }
+        if (key.isEmpty()) return false;
+        Pattern p = Pattern.compile("(?<![\\p{L}\\p{N}_])" + key + "\\s*(?::(?=\\s|$)|→|->|⇒|➜)");
+        return p.matcher(folded.replaceAll("§.", "")).find();
+    }
+
+    /** What a component shows: keys and the values of fields never shown taken out (as {@link #names} reads it). */
+    private static String shown(String flat) {
+        return KEY.matcher(HIDDEN_PAIR.matcher(flat).replaceAll(" ")).replaceAll(" ");
     }
 
     /** Why a text part would show what the world holds (a mob's name, stored nbt), or null. */
@@ -116,8 +178,7 @@ public final class Forgery {
     /** The name, in all the letters, or in the letters a component shows (keys and their hidden values taken out). */
     private static boolean names(String flat) {
         if (letters(flat).contains("almighty")) return true;
-        String shown = KEY.matcher(HIDDEN_PAIR.matcher(flat).replaceAll(" ")).replaceAll(" ");
-        return letters(shown).contains("almighty");
+        return letters(shown(flat)).contains("almighty");
     }
 
     private static Map<Character, Character> lookalikes(String pairs) {

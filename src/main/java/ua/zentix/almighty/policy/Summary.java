@@ -19,8 +19,8 @@ public final class Summary {
     public static final String PARAM = "summary";
 
     /** Lang keys whose text is the server's own voice in a prompt or receipt; a summary may not spell them. */
-    private static final List<String> RESERVED_KEYS = List.of("almighty.prompt.what_runs", "almighty.prompt.its_words",
-            "almighty.prompt.irreversible", "almighty.prompt.undoable", "almighty.prompt.asked_by", "almighty.prompt.for_admin", "almighty.prompt.for_admin_agent");
+    private static final List<String> RESERVED_KEYS = List.of("almighty.prompt.what_runs", "almighty.prompt.irreversible",
+            "almighty.prompt.undoable", "almighty.prompt.partner", "almighty.prompt.expires", "almighty.inbox.player", "almighty.inbox.agent");
 
     private Summary() {}
 
@@ -35,6 +35,7 @@ public final class Summary {
     static String forged(String text) {
         String letters = letters(Forgery.fold(Forgery.decode(text)));
         if (letters.contains("almighty")) return "it spells the server's name";
+        if (Forgery.speaker(text)) return "it writes the game master's name as a speaker";
         for (String key : RESERVED_KEYS) {
             for (String lang : List.of("en_us", "ru_ru")) {
                 // A label with an argument in it ("(for %s, with your rights)") is checked part by part: the summary

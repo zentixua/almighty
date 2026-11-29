@@ -15,7 +15,7 @@ how much of that it may do, for whom and where. Players install nothing.
 - **See the world:** a top-down map, a building from any side, or the view through any player's or bot's eyes.
 - **Follow the game:** chat, joins, deaths, advancements and player commands reach it as they happen.
 - **Talk to players:** in chat, as a title or above the hotbar. Players can write to it privately with
-  `/gm <text>`, or address it by name in chat ("Claude" by default). By default, each player who joins is told that an AI
+  `/gm <text>`, or address it by name in chat ("Almighty" by default). By default, each player who joins is told that an AI
   reads the public chat and acts on messages addressed to it.
 - **Build:** from a few blocks up to two million, placed a little each tick so the server keeps running.
 - **Run the game:** commands, items for players, and rules that react to events of the game and of other mods.
@@ -177,7 +177,7 @@ Almighty подключает к серверу ИИ-агента, наприм�
 - **Видит мир:** карта сверху, постройка с любой стороны или вид глазами любого игрока или бота.
 - **Следит за игрой:** чат, входы, смерти, достижения и команды игроков приходят к нему сразу.
 - **Говорит с игроками:** в чате, заголовком или над хотбаром. Игроки могут написать ему лично командой
-  `/gm <текст>` или позвать по имени в чате (по умолчанию «Claude»). По умолчанию каждому вошедшему игроку сообщают, что
+  `/gm <текст>` или позвать по имени в чате (по умолчанию «Almighty» или «алмайти»). По умолчанию каждому вошедшему игроку сообщают, что
   ИИ читает общий чат и действует по обращённым к нему сообщениям.
 - **Строит:** от пары блоков до двух миллионов, понемногу каждый тик, так что сервер продолжает работать.
 - **Управляет игрой:** команды, предметы для игроков и правила, которые реагируют на события игры и других модов.

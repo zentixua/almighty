@@ -195,7 +195,7 @@ public final class GmJournalGameTests {
 
     /**
      * Lead's N7 and N8: a receipt's [Undo] answers in the player's language, says "Undoing" only once it started, and a
-     * second click on the same link says once, plainly, that it is already undone (never "by change 0").
+     * second click on the same link says once, plainly, that it is already undone (lead's P22: no "change 42" words).
      */
     @GameTest(template = "floor", batch = "gm_journal_undo_words", timeoutTicks = 300)
     public static void undoRepliesInThePlayersLanguageAndOnce(GameTestHelper h) throws Exception {
@@ -231,12 +231,12 @@ public final class GmJournalGameTests {
         h.startSequence()
                 .thenWaitUntil(() -> check(gm.journal().describe(id).has("undone_by") && h.getLevel().getBlockState(a).isAir(), "undone"))
                 .thenExecute(() -> {
-                    check(said.size() == 1 && said.get(0).contains("Отменяю изменение " + id), "one Russian line once it started: " + said);
+                    check(said.size() == 1 && said.get(0).equals("[Almighty] Отменяю. Блоки, изменённые после этого, остаются как есть."), "one Russian line once it started, no internal id: " + said);
                     said.clear();
                     ua.zentix.almighty.command.AlmightyCommand.undo(source, (int) id, "ru_ru");
                 })
                 .thenWaitUntil(() -> check(!said.isEmpty(), "the second click answers"))
-                .thenExecute(() -> check(said.size() == 1 && said.get(0).contains("Изменение " + id + " уже отменено.") && !said.get(0).contains(" 0"),
+                .thenExecute(() -> check(said.size() == 1 && said.get(0).equals("[Almighty] Это уже отменено."),
                         "the second click says once that it is already undone: " + said))
                 .thenSucceed();
     }

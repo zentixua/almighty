@@ -48,7 +48,7 @@ public final class Status {
 
     /** The game master's name as players read it. One place, so the configured display name can replace it. */
     static String name() {
-        return "Almighty";
+        return ua.zentix.almighty.GmConfig.name();
     }
 
     /** An addressed message the agent took: "Almighty heard you · thinking…" on the player's actionbar. */

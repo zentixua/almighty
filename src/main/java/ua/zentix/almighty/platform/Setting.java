@@ -102,7 +102,12 @@ public final class Setting<T> {
         }
 
         public Setting<List<? extends String>> strings(String key, String newElement, Predicate<Object> element, String... comment) {
-            return add(new Setting<>(Kind.STRING_LIST, section, key, List.of(), null, null, element, newElement, List.of(comment)));
+            return strings(key, List.of(), newElement, element, comment);
+        }
+
+        /** A list with a default ({@code def}) other than empty. */
+        public Setting<List<? extends String>> strings(String key, List<String> def, String newElement, Predicate<Object> element, String... comment) {
+            return add(new Setting<>(Kind.STRING_LIST, section, key, List.copyOf(def), null, null, element, newElement, List.of(comment)));
         }
 
         public List<Setting<?>> all() {

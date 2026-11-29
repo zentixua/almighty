@@ -29,6 +29,7 @@ import ua.zentix.almighty.gametest.GmRuleGameTests;
 import ua.zentix.almighty.gametest.GmSafetyGameTests;
 import ua.zentix.almighty.gametest.GmScriptGameTests;
 import ua.zentix.almighty.gametest.GmStatusGameTests;
+import ua.zentix.almighty.gametest.GmVoiceGameTests;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -57,7 +58,7 @@ public final class GmTestRegistry {
     private static final List<Class<?>> CLASSES = List.of(GmGameTests.class, GmAuditGameTests.class, GmBotGameTests.class,
             GmConfirmGameTests.class, GmGateGameTests.class, GmInboxGameTests.class, GmJournalGameTests.class,
             GmLadderGameTests.class, GmLimitsGameTests.class, GmRuleGameTests.class, GmSafetyGameTests.class,
-            GmScriptGameTests.class, GmStatusGameTests.class);
+            GmScriptGameTests.class, GmStatusGameTests.class, GmVoiceGameTests.class);
 
     // One test: its id, method, 1.21.1 attributes and namespace.
     public record Entry(Identifier id, Method method, GameTest test, String namespace) {

@@ -3,7 +3,7 @@
   "id": "almighty",
   "version": "${mod_version}",
   "name": "Almighty",
-  "description": "An AI game master for your Minecraft server. A server-side bridge through which an AI agent sees the world, follows events and acts on the server: commands, builds with undo, rules on game events and bot players, with per-player permissions. Serves MCP. Clients need nothing.",
+  "description": "An AI game master for your Minecraft server. A server-side bridge through which an AI agent sees the world, follows events and acts on the server: commands, builds with undo, rules on game events and bot players, with per-player permissions. Serves MCP. Clients need nothing; installing it on the client adds voice to the game master.",
   "authors": ["${mod_authors}"],
   "contact": {
     "homepage": "${mod_url}",
@@ -14,7 +14,8 @@
   "icon": "almighty.png",
   "environment": "*",
   "entrypoints": {
-    "main": ["ua.zentix.almighty.fabric.AlmightyFabric"]
+    "main": ["ua.zentix.almighty.fabric.AlmightyFabric"],
+    "client": ["ua.zentix.almighty.fabric.AlmightyFabricClient"]
   },
   "mixins": ["almighty.mixins.json", "almighty.fabric.mixins.json"],
   "accessWidener": "almighty.classtweaker",

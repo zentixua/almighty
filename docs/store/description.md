@@ -111,7 +111,7 @@ models all work. For a server on a VPS or a hosting panel, see
 
 **Minecraft 26.3 · NeoForge 26.3.0.118+ or Fabric Loader 0.20.1+ with Fabric API 0.167.0+ · Java 25**
 
-Almighty runs on the server only; players join with a plain client. No other mods are required. Immersive
+Almighty runs on the server; players join with a plain client. The same jar on a client is optional and adds voice to the game master. No other mods are required. Immersive
 Aircraft (1.21.1, 26.1.2), Sable (1.21.1), Open Parties and Claims, FTB Chunks (1.21.1, 26.1.2), protection mods
 that use the Common Protection API (Fabric) and LuckPerms are optional; their support loads only when they are
 installed.
@@ -123,7 +123,7 @@ installed.
 **Does it include an AI?** No. You bring the AI app, with its own subscription or a local model. The mod is the
 bridge between the app and your server.
 
-**Client or server?** Server only. It starts on dedicated servers; for a single-player or LAN world, set
+**Client or server?** Server. Players need nothing; installed on a client too, the jar adds voice to the game master. It starts on dedicated servers; for a single-player or LAN world, set
 `bridge.integrated = true` in `config/almighty-common.toml`.
 
 **How demanding is it?** Game master work is capped at 3 ms per tick and backs off while the server lags. Each bot

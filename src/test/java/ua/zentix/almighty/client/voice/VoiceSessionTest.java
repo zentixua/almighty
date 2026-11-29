@@ -1,0 +1,155 @@
+package ua.zentix.almighty.client.voice;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** The client's voice states without the game: Idle → Recording → Finishing → Sent, cancel, the cap, stale events. */
+class VoiceSessionTest {
+    private final List<String> did = new ArrayList<>();
+    private final List<String> ends = new ArrayList<>();
+    private final VoiceSession s = new VoiceSession(new VoiceSession.Effects() {
+        @Override
+        public void start(int id) {
+            did.add("start " + id);
+        }
+
+        @Override
+        public void stop(int id) {
+            did.add("stop " + id);
+        }
+
+        @Override
+        public void abort(int id, String outcome, int textLength) {
+            did.add("abort " + id);
+            ends.add(outcome + " " + textLength);
+        }
+
+        @Override
+        public void send(String text) {
+            did.add("send " + text);
+        }
+    });
+
+    @Test
+    void toggleSpeakAndSend() {
+        assertEquals(VoiceSession.State.IDLE, s.state());
+        s.press(0);
+        assertEquals(VoiceSession.State.RECORDING, s.state());
+        s.partial(1, "постро");
+        assertEquals("постро", s.text());
+        s.committed(1, "Построй", 500);
+        s.partial(1, "мост");
+        assertEquals("Построй мост", s.text());
+        s.press(3000);
+        assertEquals(VoiceSession.State.FINISHING, s.state());
+        s.committed(1, "мост здесь.", 3400);
+        assertEquals(VoiceSession.State.SENT, s.state());
+        assertEquals(List.of("start 1", "stop 1", "abort 1", "send Построй мост здесь."), did);
+        assertEquals(List.of("sent " + "Построй мост здесь.".length()), ends, "the end reports how it went");
+        s.tick(3400 + VoiceSession.SENT_MS);
+        assertEquals(VoiceSession.State.IDLE, s.state());
+    }
+
+    @Test
+    void holdToTalkReleaseSends() {
+        s.press(0);
+        s.release(2000);
+        assertEquals(VoiceSession.State.FINISHING, s.state());
+        s.release(2100);
+        assertEquals(List.of("start 1", "stop 1"), did, "a second release does nothing");
+    }
+
+    @Test
+    void escapeCancelsAndSendsNothing() {
+        assertFalse(s.escape(0), "Esc when idle is the game's");
+        s.press(0);
+        s.partial(1, "never mind");
+        assertTrue(s.escape(100));
+        assertEquals(VoiceSession.State.CANCELLED, s.state());
+        s.committed(1, "never mind", 200);
+        assertEquals(List.of("start 1", "abort 1"), did);
+        s.press(300);
+        assertEquals(VoiceSession.State.RECORDING, s.state(), "a new utterance right away");
+        s.press(400);
+        assertTrue(s.escape(500), "Esc while finishing cancels too");
+        assertFalse(did.stream().anyMatch(d -> d.startsWith("send")));
+        assertEquals(List.of("cancelled 0", "cancelled 0"), ends);
+    }
+
+    @Test
+    void capStopsTheRecording() {
+        s.press(0);
+        s.cap(1, 20);
+        s.partial(1, "a long story");
+        s.tick(19_999);
+        assertEquals(VoiceSession.State.RECORDING, s.state());
+        assertEquals(1, s.secondsLeft(19_000));
+        s.tick(20_000);
+        assertEquals(VoiceSession.State.FINISHING, s.state(), "the server's reservation is the cap");
+        s.tick(20_000 + VoiceSession.FINISH_MS);
+        assertEquals(VoiceSession.State.SENT, s.state(), "no final words in time: the live ones are sent");
+        assertEquals("send a long story", did.get(did.size() - 1));
+    }
+
+    @Test
+    void defaultCapIsSixtySeconds() {
+        s.press(0);
+        s.cap(1, 600);
+        s.tick(60_000);
+        assertEquals(VoiceSession.State.FINISHING, s.state());
+    }
+
+    @Test
+    void nothingHeardAndErrors() {
+        s.press(0);
+        s.press(1000);
+        s.committed(1, "  ", 1200);
+        assertEquals(VoiceSession.State.ERROR, s.state());
+        assertEquals("nothing_heard", s.error());
+        assertEquals("error:nothing_heard 0", ends.get(ends.size() - 1));
+        s.tick(1200 + VoiceSession.ERROR_MS);
+        assertEquals(VoiceSession.State.IDLE, s.state());
+        s.press(10_000);
+        s.failed(2, "refused.quota_player", 10_100);
+        assertEquals("refused.quota_player", s.error());
+        s.press(20_000);
+        s.closed(3, 20_100);
+        assertEquals("network", s.error(), "the connection dropping mid-recording");
+        s.press(30_000);
+        s.partial(4, "hi");
+        s.press(31_000);
+        s.closed(4, 31_100);
+        assertEquals(VoiceSession.State.SENT, s.state(), "closed after the commit: the words so far go");
+        s.notSent(31_200);
+        assertEquals("not_sent", s.error());
+    }
+
+    @Test
+    void staleEventsAreIgnored() {
+        s.press(0);
+        s.escape(10);
+        s.press(20);
+        s.partial(1, "old");
+        s.failed(1, "network", 30);
+        s.cap(1, 5);
+        assertEquals("", s.text());
+        assertEquals(VoiceSession.State.RECORDING, s.state());
+        s.tick(5_100);
+        assertEquals(VoiceSession.State.RECORDING, s.state(), "the old utterance's cap does not apply");
+    }
+
+    @Test
+    void longTextIsClippedAtAWord() {
+        String text = "слово ".repeat(80).strip();
+        String clipped = VoiceSession.clip(text);
+        assertTrue(clipped.length() <= VoiceSession.MAX_TEXT);
+        assertTrue(clipped.endsWith("слово"));
+        assertEquals("short", VoiceSession.clip("short"));
+    }
+}

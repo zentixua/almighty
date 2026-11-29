@@ -131,7 +131,7 @@ public final class Nodes {
      * needs for every event).
      */
     public static boolean covers(UUID id, Role floor, boolean noWait) {
-        for (Node n : Node.values()) if (floor.atLeast(n.defaultRole()) && !holds(id, n, noWait)) return false;
+        for (Node n : Node.values()) if (!n.playerOnly() && floor.atLeast(n.defaultRole()) && !holds(id, n, noWait)) return false;
         Integer op = Identity.verified(id) ? ops.get(id) : null;
         int level = Math.max(op == null ? 0 : op, role(id).commandLevel());
         return level >= floor.commandLevel();

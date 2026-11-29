@@ -33,7 +33,7 @@ final class FabricConfig {
         config.load();
         FabricConfig.file = config;
         boolean changed = false;
-        for (Setting<?> s : GmConfig.ALL) {
+        for (Setting<?> s : ua.zentix.almighty.voice.VoiceConfig.with(GmConfig.ALL)) {
             List<String> path = path(s);
             Object raw = config.get(path);
             Object value = valid(s, raw);

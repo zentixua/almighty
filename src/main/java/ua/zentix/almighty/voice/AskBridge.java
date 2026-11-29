@@ -1,0 +1,25 @@
+package ua.zentix.almighty.voice;
+
+import net.minecraft.server.level.ServerPlayer;
+import ua.zentix.almighty.feed.GmCommand;
+import ua.zentix.almighty.ui.UiProtocol;
+
+/**
+ * A spoken message (the client part's {@code ask}) goes the way of {@code /gm <text>}: the same inbox path (rights,
+ * hourly limit, routing, ticket, away replies), the same {@code gm} feed event (still {@code via: "gm"}, the way it was addressed), marked {@code input: "voice"}. The text
+ * is the player's own words, so it is untrusted as any {@code /gm} text, and at most {@value UiProtocol#MAX_ASK}
+ * characters, the chat limit {@code /gm} has. Server thread.
+ */
+public final class AskBridge {
+    public static final String VIA = "voice";
+
+    private AskBridge() {}
+
+    /** Ask the game master; the refusal key ({@code too_long}, {@code empty}, {@code refused}), or null when delivered. */
+    public static String ask(ServerPlayer player, String text) {
+        if (text == null) return "empty";
+        if (text.length() > UiProtocol.MAX_ASK) return "too_long";
+        // The /gm path itself: inbox (rights, limits, routing, ticket, notices), the echo, the "unavailable" answer.
+        return GmCommand.submit(player, text, VIA) ? null : "refused";
+    }
+}

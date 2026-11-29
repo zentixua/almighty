@@ -338,8 +338,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   under an `execute` that repeats per entity (`as|at @e|@a` without `limit=1`, `on passengers`) is refused, and a
   rule's command gets the same bound at each fire.
 - `act/`: commands and functions (`CommandRunner`), messages to players (`Chat`); `feed/`: event feed and a player's
-  private channel to the GM: `/gm <text>` (any player) emits `gm` in the feed, invisible to others, and echoes "To Almighty: <text>"
-  ("Ведущему: …") to the sender alone (`GmCommand.echo`, both loaders) before any away or paused notice
+  private channel to the GM: `/gm <text>` (any player) emits `gm` in the feed, invisible to others, and echoes "You → Almighty: <text>"
+  ("Вы → Almighty: …") to the sender alone (`GmCommand.echo`, both loaders) before any away or paused notice
   (`GmCommand.submit`, the one entry, also for the client mod's voice); reply with `say` and `to`. Status
   (`feed/Status`, vanilla UI only): a message the agent took (/gm, its name, an open conversation) shows "Almighty
   heard you · thinking…" on the sender's actionbar until the agent replies or starts work for them (at most 10 s); a

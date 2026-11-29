@@ -206,6 +206,24 @@ public final class GmInboxGameTests {
         h.succeed();
     }
 
+    /**
+     * Lead's P16: the privacy notice comes once per player, not on every join; the player data keeps that it was
+     * told (a scoreboard tag, so it outlives the session on every version and loader).
+     */
+    @GameTest(template = "floor", batch = "gm_inbox")
+    public static void thePrivacyNoticeComesOncePerPlayer(GameTestHelper h) {
+        ServerPlayer a = player(h, "notice-a", UUID.randomUUID());
+        try {
+            a.removeTag(ua.zentix.almighty.feed.FeedListeners.NOTICE_TAG);
+            check(ua.zentix.almighty.feed.FeedListeners.privacyNotice(a), "told on the first join");
+            check(ua.zentix.almighty.platform.Mc.tags(a).contains(ua.zentix.almighty.feed.FeedListeners.NOTICE_TAG), "remembered with the player");
+            check(!ua.zentix.almighty.feed.FeedListeners.privacyNotice(a), "not told again");
+        } finally {
+            h.getLevel().getServer().getPlayerList().remove(a);
+        }
+        h.succeed();
+    }
+
     private static Policy open(GmServer gm) throws Policy.Invalid {
         Policy before = gm.policies().current();
         gm.policies().set(Policy.parse("preset = \"public\""));

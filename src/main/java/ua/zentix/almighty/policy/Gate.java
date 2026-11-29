@@ -266,7 +266,8 @@ public final class Gate implements Dispatch.Check {
                     if (o.get(k) instanceof com.google.gson.JsonPrimitive line) texts.add(line.getAsString());
                 }
                 for (String t : texts) {
-                    String why = Forgery.refusal(t);
+                    // Chat and sign lines are text, not commands (a bot's "say hi" in chat is just words).
+                    String why = Forgery.text(t);
                     if (why != null) throw new RpcException(403, "policy", why);
                 }
             }

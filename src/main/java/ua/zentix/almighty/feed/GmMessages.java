@@ -20,17 +20,45 @@ public final class GmMessages {
         return get("almighty.gm.unavailable", language);
     }
 
-    /** A translated line: the client's own translation if it has the mod, else English or Russian by its language. */
+    /** Where a line names the game master: replaced by its display name ({@link ua.zentix.almighty.GmConfig#name()}). */
+    public static final String NAME = "{name}";
+
+    /**
+     * A translated line: the client's own translation if it has the mod, else English or Russian by its language. A
+     * line that names the game master is the server's text with the display name filled in, under a key no client
+     * translates ({@code <key>#}), so a renamed game master is never shown by its default name.
+     */
     public static Component get(String key, String language, Object... args) {
-        JsonObject table = language.toLowerCase(Locale.ROOT).startsWith("ru_") ? RUSSIAN : ENGLISH;
-        String fallback = table.has(key) ? table.get(key).getAsString() : ENGLISH.get(key).getAsString();
-        return Component.translatableWithFallback(key, fallback, args);
+        String text = text(key, language);
+        if (text.contains(NAME)) return Component.translatableWithFallback(key + "#", text.replace(NAME, ua.zentix.almighty.GmConfig.name()), args);
+        return Component.translatableWithFallback(key, text, args);
     }
 
-    /** The server's own text for a key (English or Russian by {@code language}), without arguments filled in. */
+    /** The server's own text for a key (English or Russian by {@code language}), the display name filled in, arguments not. */
     public static String raw(String key, String language) {
+        return text(key, language).replace(NAME, ua.zentix.almighty.GmConfig.name());
+    }
+
+    private static String text(String key, String language) {
         JsonObject table = language.toLowerCase(Locale.ROOT).startsWith("ru_") ? RUSSIAN : ENGLISH;
         return table.has(key) ? table.get(key).getAsString() : ENGLISH.get(key).getAsString();
+    }
+
+    /**
+     * The plural form of {@code base} for {@code n} in the language: {@code <base>.one}, {@code .few} (Russian 2–4)
+     * or {@code .many} ("1 more command", "2 more commands"; "ещё 1 команда", "ещё 3 команды", "ещё 5 команд").
+     */
+    public static String plural(String base, String language, long n) {
+        String form;
+        if (language.toLowerCase(Locale.ROOT).startsWith("ru_")) {
+            long ten = n % 10, hundred = n % 100;
+            form = ten == 1 && hundred != 11 ? "one" : ten >= 2 && ten <= 4 && (hundred < 12 || hundred > 14) ? "few" : "many";
+        } else {
+            form = n == 1 ? "one" : "many";
+        }
+        JsonObject table = language.toLowerCase(Locale.ROOT).startsWith("ru_") ? RUSSIAN : ENGLISH;
+        String key = base + "." + form;
+        return table.has(key) || ENGLISH.has(key) ? key : base + ".many";
     }
 
     /** A player's client language ({@code en_us} when unknown). */

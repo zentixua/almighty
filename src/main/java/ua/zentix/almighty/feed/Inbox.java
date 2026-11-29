@@ -53,9 +53,7 @@ public final class Inbox {
         this.feed = feed;
         this.tickets = tickets;
         this.agents = agents;
-        List<String> names = new ArrayList<>(GmConfig.FEED_NAMES.get());
-        if (names.isEmpty()) names.add(GmConfig.NAME.get());
-        this.addressing = new Addressing(names, new ArrayList<>(GmConfig.FEED_TYPO_NAMES.get()), System::currentTimeMillis);
+        this.addressing = new Addressing(new ArrayList<>(GmConfig.addressNames()), new ArrayList<>(GmConfig.FEED_TYPO_NAMES.get()), System::currentTimeMillis);
     }
 
     public Addressing addressing() {

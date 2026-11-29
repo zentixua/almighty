@@ -266,7 +266,7 @@ public final class CommandRunner {
             // The requester's own source: their entity, position and name, at their level (output still captured).
             return Mc.withLevel(who.player().createCommandSourceStack().withSource(capture), who.level());
         }
-        String name = GmConfig.NAME.get();
+        String name = GmConfig.name();
         return Mc.source(capture, pos, Vec2.ZERO, level, who.level(), name, Component.literal(name), server, null);
     }
 

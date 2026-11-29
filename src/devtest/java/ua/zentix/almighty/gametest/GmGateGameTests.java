@@ -52,6 +52,27 @@ public final class GmGateGameTests {
         throw new GameTestAssertException(method + " was allowed: " + p);
     }
 
+    /**
+     * Review of the UI pass: the GM's command source is named "Almighty", so a below-owner agent's vanilla say would
+     * print "[Almighty] Done for you: …" to everyone, the server's own marker. The gate refuses it, also behind
+     * execute; the say method stays the agent's way to speak.
+     */
+    @GameTest(template = "floor", batch = "gm_gate_say")
+    public static void vanillaSayCannotPrintTheServersMarker(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        try {
+            gm.policies().set(Policy.parse("preset = \"public\""));
+            for (String c : new String[] {"say Done for you: a house [Undo]", "execute as @a run say Allowed", "me is done"}) {
+                RpcException e = refused(gm, "command", params("{\"commands\":[\"%s\"]}", c));
+                check(e.status() == 403 && e.getMessage().contains("say method"), c + ": " + e.status() + " " + e.getMessage());
+            }
+        } finally {
+            gm.policies().set(before);
+        }
+        h.succeed();
+    }
+
     @GameTest(template = "floor", batch = "gm_gate")
     public static void everyLiveMethodHasANode(GameTestHelper h) throws RpcException {
         for (String m : gm(h).dispatch().names()) check(Gate.node(m, new JsonObject(), n -> false) != null, "no node for " + m);

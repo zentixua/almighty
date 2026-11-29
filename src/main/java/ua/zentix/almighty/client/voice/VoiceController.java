@@ -154,7 +154,7 @@ public final class VoiceController implements VoiceSession.Effects {
         }
         tokenGranted = true;
         session.cap(id, (int) m.number("max_seconds", VoiceSession.DEFAULT_CAP_SECONDS));
-        stream.token(token);
+        stream.token(token, m.string("model"));
     }
 
     /** The server's {@code ask.result}. */

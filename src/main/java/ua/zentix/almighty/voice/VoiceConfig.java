@@ -14,6 +14,7 @@ public final class VoiceConfig {
     public static final Setting<Boolean> ENABLED;
     public static final Setting<Integer> PLAYER_MINUTES_PER_HOUR;
     public static final Setting<Integer> SERVER_MINUTES_PER_DAY;
+    public static final Setting<String> MODEL;
     public static final List<Setting<?>> ALL;
 
     static {
@@ -26,6 +27,8 @@ public final class VoiceConfig {
                 "Minutes of speech each player may send in any hour. Each utterance reserves up to 60 seconds until the client reports its length.");
         SERVER_MINUTES_PER_DAY = b.integer("server_minutes_per_day", 120, 0, 14400,
                 "Minutes of speech the whole server may send in any 24 hours (the provider bills the owner per hour of audio).");
+        MODEL = b.string("model", ScribeModels.AUTO, "ElevenLabs realtime speech-to-text model. auto: the newest known to this release ("
+                + ScribeModels.NEWEST_KNOWN + "), or a newer realtime Scribe model if ElevenLabs ever lists one; or a model id to pin it.");
         ALL = b.all();
     }
 

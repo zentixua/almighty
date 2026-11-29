@@ -79,7 +79,8 @@ Players can talk to the game master instead of typing `/gm`. It needs the same A
 as well; everyone else keeps joining with an unmodified client, and a client with the jar still joins servers
 without it. Every node's jar has the client part.
 
-**Owner.** Voice uses ElevenLabs Scribe v2 Realtime speech-to-text with your API key, which stays on the server:
+**Owner.** Voice uses ElevenLabs' newest realtime speech-to-text model (`[voice] model = "auto"`, today Scribe v3 Live; set
+an id there to pin one) with your API key, which stays on the server:
 type `/almighty voice key elevenlabs <key>` in the server console (or put `elevenlabs <key>` in
 `config/almighty/voice.key`, readable only by the server's user), and `/almighty voice key clear` to remove it. For
 each message the server gives the player's client a single-use token (15 minutes, one session) and the client

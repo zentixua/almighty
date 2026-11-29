@@ -13,7 +13,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.regex.Pattern;
 
 /**
- * ElevenLabs Scribe v2 Realtime: the server mints a single-use token with the owner's key
+ * ElevenLabs realtime Scribe ({@link ScribeModels}): the server mints a single-use token with the owner's key
  * ({@code POST /v1/single-use-token/realtime_scribe}, header {@code xi-api-key}; the token is valid 15 minutes and
  * consumed on first use), and the client streams speech with it straight to the provider's WebSocket
  * ({@code /v1/speech-to-text/realtime?token=…}). The key never leaves the server. The session closes after
@@ -22,7 +22,6 @@ import java.util.regex.Pattern;
  */
 public final class ElevenLabs {
     public static final String ID = "elevenlabs";
-    public static final String MODEL = "scribe_v2_realtime";
     public static final URI API = URI.create("https://api.elevenlabs.io");
     /** Seconds of grace beyond the reservation for connecting and the final commit. */
     static final int SESSION_GRACE = 5;
@@ -79,6 +78,17 @@ public final class ElevenLabs {
                 });
     }
 
+    /**
+     * {@code GET /v1/models} with the key (any answer is fine to ignore: it lists no speech-to-text models today, and
+     * a key without the Models permission gets 401); completes with the body of a 200, else null.
+     */
+    public CompletableFuture<String> listModels(Secret key) {
+        HttpRequest r = HttpRequest.newBuilder(api.resolve("/v1/models")).timeout(Duration.ofSeconds(10))
+                .header("xi-api-key", key.reveal()).header("Accept", "application/json").GET().build();
+        return http.sendAsync(r, HttpResponse.BodyHandlers.ofString())
+                .handle((resp, error) -> error == null && resp.statusCode() == 200 ? resp.body() : null);
+    }
+
     /** The token in a response, or the refusal for its status. */
     static String token(int status, String body) {
         if (status == 401 || status == 403) throw new MintException("key_rejected", "the provider refused the key (HTTP " + status + ")");
@@ -99,9 +109,10 @@ public final class ElevenLabs {
      * The realtime WebSocket address for a token: manual commits (the client commits when the player stops), PCM at
      * {@code sampleRate}, and an optional language hint ({@code null} or {@code auto}: the provider detects it).
      */
-    public static URI realtime(URI api, String token, int sampleRate, String language) {
+    public static URI realtime(URI api, String token, String model, int sampleRate, String language) {
         String ws = api.getScheme().equals("http") ? "ws" : "wss";
-        StringBuilder q = new StringBuilder("/v1/speech-to-text/realtime?model_id=").append(MODEL)
+        String m = ScribeModels.valid(model) ? model : ScribeModels.NEWEST_KNOWN;
+        StringBuilder q = new StringBuilder("/v1/speech-to-text/realtime?model_id=").append(m)
                 .append("&token=").append(java.net.URLEncoder.encode(token, java.nio.charset.StandardCharsets.UTF_8))
                 .append("&audio_format=pcm_").append(sampleRate)
                 .append("&commit_strategy=manual");

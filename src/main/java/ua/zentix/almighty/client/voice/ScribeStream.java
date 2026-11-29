@@ -37,6 +37,7 @@ public final class ScribeStream {
     private final List<byte[]> waiting = new ArrayList<>();
     private byte[] last;
     private String token;
+    private String model;
     private int rate;
     private boolean connecting;
     private boolean ending;
@@ -52,7 +53,13 @@ public final class ScribeStream {
     }
 
     public synchronized void token(String token) {
+        token(token, null);
+    }
+
+    /** The server's token and the model it chose for it (null: the newest known). */
+    public synchronized void token(String token, String model) {
         this.token = token;
+        this.model = model;
         connectIfReady();
     }
 
@@ -117,7 +124,7 @@ public final class ScribeStream {
     private void connectIfReady() {
         if (closed || connecting || token == null || rate == 0) return;
         connecting = true;
-        URI uri = ElevenLabs.realtime(api, token, rate, language);
+        URI uri = ElevenLabs.realtime(api, token, model, rate, language);
         HTTP.newWebSocketBuilder().connectTimeout(Duration.ofSeconds(8)).buildAsync(uri, new Receiver())
                 .whenComplete((ws, error) -> {
                     if (error != null) {

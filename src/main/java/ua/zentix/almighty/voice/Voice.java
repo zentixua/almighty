@@ -35,6 +35,10 @@ public final class Voice {
     /** A cancelled utterance's token may still be on its way when the player speaks again. */
     static final int MINTING_PER_PLAYER = 2;
     private volatile VoiceKey.Loaded key;
+    /** The newest realtime Scribe model ElevenLabs listed (null: none listed, the usual case; see ScribeModels). */
+    private volatile String discovered;
+    private volatile long discoveredAt;
+    static final long DISCOVERY_MS = 24 * 3_600_000L;
 
     Voice(MinecraftServer server, Path keyFile, ElevenLabs provider) {
         this.server = server;
@@ -47,6 +51,7 @@ public final class Voice {
     public static void start(MinecraftServer server, Path configDir) {
         current = new Voice(server, configDir.resolve(VoiceKey.FILE), new ElevenLabs());
         if (current.key != null) LOG.info("Almighty voice: {} key loaded", current.key.provider());
+        current.discover();
     }
 
     /** Server start with another provider address (GameTest: a local stand-in for the provider). */
@@ -74,11 +79,35 @@ public final class Voice {
     public void key(String providerId, Secret secret) throws java.io.IOException {
         VoiceKey.write(keyFile, providerId, secret);
         key = new VoiceKey.Loaded(providerId, secret);
+        discoveredAt = 0;
+        discover();
     }
 
     public void clearKey() throws java.io.IOException {
         VoiceKey.clear(keyFile);
         key = null;
+    }
+
+    /**
+     * Ask the provider's model listing, off the server thread, at most once a day (and when the key changes): if it
+     * ever lists a realtime Scribe model newer than the newest known, "auto" uses it. One log line either way.
+     */
+    void discover() {
+        VoiceKey.Loaded k = key;
+        long now = System.currentTimeMillis();
+        if (k == null || now - discoveredAt < DISCOVERY_MS) return;
+        discoveredAt = now;
+        provider.listModels(k.secret()).thenAccept(body -> {
+            String newest = body == null ? null : ScribeModels.newest(body);
+            discovered = newest;
+            LOG.info("Almighty voice: model {} ({})", model(), newest != null ? "the newest realtime model ElevenLabs lists"
+                    : body == null ? "model list unavailable; the newest known" : "ElevenLabs lists no realtime speech models; the newest known");
+        });
+    }
+
+    /** The realtime model a token is for now: {@code [voice] model}, or with "auto" the newest discovered or known. */
+    public String model() {
+        return ScribeModels.resolve(VoiceConfig.MODEL.get(), discovered);
     }
 
     /** Whether voice is offered at all: enabled in the config and a key set. */
@@ -105,6 +134,7 @@ public final class Voice {
         o.addProperty("provider", providerId());
         o.addProperty("enabled", VoiceConfig.ENABLED.get());
         o.addProperty("key_set", key != null);
+        o.addProperty("model", model());
         o.addProperty("minutes_used_today", Math.round(quota.usedToday() / 6.0) / 10.0);
         o.addProperty("server_minutes_per_day", VoiceConfig.SERVER_MINUTES_PER_DAY.get());
         o.addProperty("player_minutes_per_hour", VoiceConfig.PLAYER_MINUTES_PER_HOUR.get());
@@ -121,7 +151,7 @@ public final class Voice {
         if (!on() || !allowed(player)) return null;
         JsonObject o = new JsonObject();
         o.addProperty("provider", providerId());
-        o.addProperty("model", ElevenLabs.MODEL);
+        o.addProperty("model", model());
         int left = quota.left(player.getUUID(), perHour(), perDay());
         o.addProperty("minutes_left", left / 60);
         o.addProperty("seconds_left", left);
@@ -149,6 +179,7 @@ public final class Voice {
             answer.accept(text);
         };
         Consumer<String> out = reply;
+        discover();
         if (!VoiceConfig.ENABLED.get()) {
             reply.accept(UiProtocol.tokenRefused(n, "disabled"));
             return;
@@ -190,7 +221,7 @@ public final class Voice {
                 return;
             }
             quota.issued(id, n);
-            send.accept(UiProtocol.tokenResult(n, token, k.provider(), ElevenLabs.MODEL, ElevenLabs.TOKEN_MS, r.seconds()));
+            send.accept(UiProtocol.tokenResult(n, token, k.provider(), model(), ElevenLabs.TOKEN_MS, r.seconds()));
         }));
     }
 

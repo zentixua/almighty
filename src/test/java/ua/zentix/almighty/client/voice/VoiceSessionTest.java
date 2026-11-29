@@ -56,13 +56,83 @@ class VoiceSessionTest {
         assertEquals(VoiceSession.State.IDLE, s.state());
     }
 
+    /** Artem's bug: holding the key ticks isDown=true over and over (and 1.21.1 repeats clicks); it never restarts. */
     @Test
-    void holdToTalkReleaseSends() {
+    void aHeldKeyNeverRestarts() {
+        for (long t = 0; t <= 3000; t += 50) s.key(true, t);
+        assertEquals(VoiceSession.State.RECORDING, s.state());
+        assertEquals(List.of("start 1"), did);
+    }
+
+    /** Review: leaving a server with the key held must not swallow the first press on the next server. */
+    @Test
+    void leavingWithTheKeyHeldForgetsIt() {
+        s.key(true, 0);
+        assertEquals(VoiceSession.State.RECORDING, s.state());
+        s.escape(100);
+        s.resetKey();
+        s.tick(100 + VoiceSession.CANCELLED_MS);
+        s.key(true, 5000);
+        assertEquals(VoiceSession.State.RECORDING, s.state(), "the first press on the next server starts");
+        assertEquals(List.of("start 1", "abort 1", "start 2"), did);
+    }
+
+    /** Review: voice offered while the key is already held starts nothing until a fresh press. */
+    @Test
+    void aKeyHeldBeforeVoiceIsOfferedStartsNothing() {
+        s.observeKey(true);
+        for (long t = 0; t <= 1000; t += 50) s.key(true, t);
+        assertEquals(VoiceSession.State.IDLE, s.state());
+        s.key(false, 1050);
+        assertEquals(VoiceSession.State.IDLE, s.state());
+        s.key(true, 1100);
+        assertEquals(VoiceSession.State.RECORDING, s.state(), "a real press after release starts");
+        assertEquals(List.of("start 1"), did);
+    }
+
+    @Test
+    void holdThenReleaseSends() {
+        for (long t = 0; t <= 1000; t += 50) s.key(true, t);
+        s.key(false, 1050);
+        assertEquals(VoiceSession.State.FINISHING, s.state(), "push-to-talk: release sends");
+        s.key(false, 1100);
+        assertEquals(List.of("start 1", "stop 1"), did, "only transitions act");
+    }
+
+    @Test
+    void tapThenTapSends() {
+        s.key(true, 0);
+        s.key(false, 150);
+        assertEquals(VoiceSession.State.RECORDING, s.state(), "a tap shorter than the hold time keeps recording");
+        s.key(false, 2000);
+        s.key(true, 3000);
+        assertEquals(VoiceSession.State.FINISHING, s.state(), "the next press sends");
+        s.key(false, 4000);
+        assertEquals(List.of("start 1", "stop 1"), did, "releasing that second press does nothing more");
+        s.committed(1, "hello", 4100);
+        assertEquals(VoiceSession.State.SENT, s.state());
+    }
+
+    @Test
+    void aDoubleTapIsDroppedSilently() {
+        s.key(true, 0);
+        s.key(false, 60);
+        s.key(true, 200);
+        assertEquals(VoiceSession.State.IDLE, s.state(), "under 0.3 s: no status line");
+        assertEquals(List.of("start 1", "abort 1"), did);
+        assertEquals(List.of("cancelled 0"), ends);
+    }
+
+    @Test
+    void providerGivingUpOnSilenceIsQuiet() {
         s.press(0);
-        s.release(2000);
-        assertEquals(VoiceSession.State.FINISHING, s.state());
-        s.release(2100);
-        assertEquals(List.of("start 1", "stop 1"), did, "a second release does nothing");
+        s.press(1000);
+        s.failed(1, "provider", 1100);
+        assertEquals(VoiceSession.State.IDLE, s.state(), "no words, after our own stop: no red line");
+        assertEquals("error:nothing_heard 0", ends.get(ends.size() - 1));
+        s.press(2000);
+        s.failed(2, "provider", 2500);
+        assertEquals(VoiceSession.State.ERROR, s.state(), "while recording it is a real failure");
     }
 
     @Test
@@ -76,8 +146,8 @@ class VoiceSessionTest {
         assertEquals(List.of("start 1", "abort 1"), did);
         s.press(300);
         assertEquals(VoiceSession.State.RECORDING, s.state(), "a new utterance right away");
-        s.press(400);
-        assertTrue(s.escape(500), "Esc while finishing cancels too");
+        s.press(800);
+        assertTrue(s.escape(900), "Esc while finishing cancels too");
         assertFalse(did.stream().anyMatch(d -> d.startsWith("send")));
         assertEquals(List.of("cancelled 0", "cancelled 0"), ends);
     }

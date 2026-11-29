@@ -104,21 +104,21 @@ public final class AlmightyClient {
         Minecraft mc = Minecraft.getInstance();
         long now = System.currentTimeMillis();
         VoiceSession s = voice.session();
-        boolean pressed = false;
-        while (TALK.consumeClick()) pressed = true;
-        boolean down = TALK.isDown();
-        if (mc.player == null) {
-            wasDown = false;
-        } else {
-            if (pressed) {
-                if (feature == null) {
-                    StatusLine.show(SOURCE, Component.translatable("almighty.voice.unavailable").withStyle(ChatFormatting.GRAY), 10, 3000);
-                } else {
-                    s.press(now);
-                }
+        // The key's state, not its clicks: 1.21.1 clicks a held key again on every keyboard auto-repeat.
+        // Clicks are drained so they never pile up; one only counts as a tap shorter than a tick (up again already).
+        boolean clicked = false;
+        while (TALK.consumeClick()) clicked = true;
+        boolean down = TALK.isDown() && mc.player != null;
+        boolean tapped = clicked && !down && !wasDown && mc.player != null;
+        if (feature == null) {
+            // Not offered here: the key is only observed, so welcome arriving mid-hold starts nothing.
+            s.observeKey(down);
+            if (down && !wasDown || tapped) {
+                StatusLine.show(SOURCE, Component.translatable("almighty.voice.unavailable").withStyle(ChatFormatting.GRAY), 10, 3000);
             }
-            // Hold to talk: the key is up again (a tap shorter than a tick too: pressed, but no longer down).
-            if (ClientConfig.HOLD_TO_TALK.get() && !down && (wasDown || pressed)) s.release(now);
+        } else {
+            if (tapped) s.key(true, now);
+            s.key(down, now);
         }
         wasDown = down;
         voice.tick();
@@ -139,8 +139,7 @@ public final class AlmightyClient {
                 String text = s.text();
                 Component body;
                 if (text.isEmpty()) {
-                    Component key = ClientConfig.HOLD_TO_TALK.get() ? Component.translatable("almighty.voice.release")
-                            : TALK.getTranslatedKeyMessage();
+                    Component key = TALK.getTranslatedKeyMessage();
                     body = Component.translatable("almighty.voice.listening", key).withStyle(ChatFormatting.GRAY);
                 } else {
                     int room = StatusLine.maxWidth(mc.getWindow().getGuiScaledWidth()) - mc.font.width("● ") - mc.font.width(" 60s");

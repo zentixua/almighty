@@ -9,7 +9,6 @@ import java.util.List;
  * mod list). Declared once here and bound by the loader's client entry point.
  */
 public final class ClientConfig {
-    public static final Setting<Boolean> HOLD_TO_TALK;
     public static final Setting<String> MICROPHONE;
     public static final Setting<String> LANGUAGE;
     public static final Setting<Boolean> SHOW_HINT;
@@ -20,8 +19,6 @@ public final class ClientConfig {
     static {
         Setting.Declarer b = new Setting.Declarer();
         b.section("voice");
-        HOLD_TO_TALK = b.bool("hold_to_talk", false, "Hold the \"Talk to Almighty\" key while speaking; releasing it sends.",
-                "Off: press once to start, press again to send.");
         MICROPHONE = b.string("microphone", "", "Part of the microphone's name; empty: the system default.");
         LANGUAGE = b.string("language", "auto", "Language you speak (ISO 639-1 code such as en, ru, uk); auto: detected.");
         SHOW_HINT = b.bool("show_hint", true, "Show once where to set the voice key when a server offers voice.");

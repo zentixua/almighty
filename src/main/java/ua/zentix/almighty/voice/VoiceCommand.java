@@ -47,8 +47,8 @@ public final class VoiceCommand {
         var s = v.status();
         String state = !s.get("enabled").getAsBoolean() ? "off (voice.enabled = false)"
                 : !s.get("key_set").getAsBoolean() ? "off: no key (console: /almighty voice key elevenlabs <key>)" : "on";
-        String text = String.format(Locale.ROOT, "Voice: %s, %s. Used in the last 24 hours: %.1f of %d minutes; each player %d minutes an hour.",
-                s.get("provider").getAsString(), state, s.get("minutes_used_today").getAsDouble(),
+        String text = String.format(Locale.ROOT, "Voice: %s (model %s), %s. Used in the last 24 hours: %.1f of %d minutes; each player %d minutes an hour.",
+                s.get("provider").getAsString(), s.get("model").getAsString(), state, s.get("minutes_used_today").getAsDouble(),
                 s.get("server_minutes_per_day").getAsInt(), s.get("player_minutes_per_hour").getAsInt());
         source.sendSuccess(() -> Component.literal(text), false);
         return 1;

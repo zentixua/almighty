@@ -154,7 +154,7 @@ public final class VoiceController implements VoiceSession.Effects {
         }
         tokenGranted = true;
         session.cap(id, (int) m.number("max_seconds", VoiceSession.DEFAULT_CAP_SECONDS));
-        stream.token(token);
+        stream.token(token, m.string("model"));
     }
 
     /** The server's {@code ask.result}. */
@@ -166,6 +166,7 @@ public final class VoiceController implements VoiceSession.Effects {
     /** Leaving the server: drop whatever runs. */
     public void reset() {
         session.escape(clock.getAsLong());
+        session.resetKey();
         events.clear();
     }
 

@@ -22,6 +22,7 @@ public final class VoiceSmoke {
     public static void main(String[] args) throws Exception {
         String wav = args.length > 0 ? args[0] : "src/test/resources/voice/ru.wav";
         String language = args.length > 1 ? args[1] : "auto";
+        String model = ScribeModels.resolve(args.length > 2 ? args[2] : System.getenv("ELEVENLABS_MODEL"), null);
         String key = System.getenv("ELEVENLABS_API_KEY");
         String token = System.getenv("ELEVENLABS_TOKEN");
         if (token == null) {
@@ -44,7 +45,7 @@ public final class VoiceSmoke {
         if (f.getChannels() != 1 || f.getSampleSizeInBits() != 16 || f.isBigEndian() || f.getEncoding() != AudioFormat.Encoding.PCM_SIGNED) {
             throw new IllegalArgumentException("need 16-bit signed little-endian mono PCM, got " + f);
         }
-        System.out.println("streaming " + wav + " at " + rate + " Hz, language " + language);
+        System.out.println("streaming " + wav + " at " + rate + " Hz, language " + language + ", model " + model);
 
         CountDownLatch done = new CountDownLatch(1);
         long start = System.currentTimeMillis();
@@ -80,7 +81,7 @@ public final class VoiceSmoke {
             }
         });
         stream.rate(rate);
-        stream.token(token);
+        stream.token(token, model);
         byte[] chunk = new byte[rate / 10 * 2];
         int n;
         while ((n = in.readNBytes(chunk, 0, chunk.length)) > 0) {

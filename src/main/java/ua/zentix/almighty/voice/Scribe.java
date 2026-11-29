@@ -8,7 +8,7 @@ import java.util.Base64;
 import java.util.Set;
 
 /**
- * The realtime speech-to-text WebSocket messages of ElevenLabs Scribe v2 Realtime (API reference, 29.11.2026): the
+ * The realtime speech-to-text WebSocket messages of ElevenLabs realtime Scribe models (v2 Realtime, v3 Live; API reference, 29.11.2026): the
  * client sends {@code input_audio_chunk} ({@code audio_base_64}, {@code commit}, {@code sample_rate}); the server
  * sends {@code session_started}, {@code partial_transcript} and {@code committed_transcript} ({@code text}), or an
  * error type with {@code error}. Plain Java: the client and the unit tests share it.

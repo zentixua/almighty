@@ -131,18 +131,20 @@ class ElevenLabsTest {
 
     @Test
     void realtimeAddress() {
-        URI u = ElevenLabs.realtime(ElevenLabs.API, "sutkn_abc+/=", 16000, "RU");
+        URI u = ElevenLabs.realtime(ElevenLabs.API, "sutkn_abc+/=", "scribe_v3_live", 16000, "RU");
         assertEquals("wss", u.getScheme());
         assertEquals("api.elevenlabs.io", u.getHost());
         assertEquals("/v1/speech-to-text/realtime", u.getPath());
         String q = u.getRawQuery();
-        assertTrue(q.contains("model_id=scribe_v2_realtime"));
+        assertTrue(q.contains("model_id=scribe_v3_live"));
+        assertTrue(ElevenLabs.realtime(ElevenLabs.API, "t", "x&token=evil", 16000, null).getRawQuery().startsWith("model_id=scribe_v3_live&"),
+                "a malformed model id from the server falls back to the newest known");
         assertTrue(q.contains("token=sutkn_abc%2B%2F%3D"), q);
         assertTrue(q.contains("audio_format=pcm_16000"));
         assertTrue(q.contains("commit_strategy=manual"));
         assertTrue(q.contains("language_code=ru"));
-        assertFalse(ElevenLabs.realtime(ElevenLabs.API, "t", 48000, "auto").getRawQuery().contains("language_code"));
-        assertFalse(ElevenLabs.realtime(ElevenLabs.API, "t", 48000, "ru&x=1").getRawQuery().contains("language_code"), "no injected parameters");
-        assertEquals("ws", ElevenLabs.realtime(URI.create("http://127.0.0.1:9"), "t", 16000, null).getScheme());
+        assertFalse(ElevenLabs.realtime(ElevenLabs.API, "t", null, 48000, "auto").getRawQuery().contains("language_code"));
+        assertFalse(ElevenLabs.realtime(ElevenLabs.API, "t", null, 48000, "ru&x=1").getRawQuery().contains("language_code"), "no injected parameters");
+        assertEquals("ws", ElevenLabs.realtime(URI.create("http://127.0.0.1:9"), "t", null, 16000, null).getScheme());
     }
 }

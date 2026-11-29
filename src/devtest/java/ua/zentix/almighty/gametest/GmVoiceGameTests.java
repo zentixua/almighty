@@ -287,7 +287,7 @@ public final class GmVoiceGameTests {
                 try {
                     check(r.get("token").getAsString().equals("sutkn_test_43"), "the provider got the key in its header: " + r);
                     check(r.get("n").getAsInt() == 2, "the result names its utterance: " + r);
-                    check(r.get("max_seconds").getAsInt() == 60 && r.get("model").getAsString().equals(ElevenLabs.MODEL), "result: " + r);
+                    check(r.get("max_seconds").getAsInt() == 60 && r.get("model").getAsString().equals(voice.model()), "result: " + r);
                     check(voice.feature(member).get("seconds_left").getAsInt() == 540, "60 s reserved until the client reports");
                     UiChannel.receive(member, UiProtocol.voiceUsed(1, 30));
                     check(voice.feature(member).get("seconds_left").getAsInt() == 540, "another utterance's report counts for nothing");

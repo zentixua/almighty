@@ -72,6 +72,9 @@ public final class GmServer {
     private final Dispatch dispatch;
     private final Tickets tickets = new Tickets(System::currentTimeMillis);
     private final Inbox inbox;
+    private final ua.zentix.almighty.feed.Status status;
+    private final ua.zentix.almighty.feed.Receipts receipts = new ua.zentix.almighty.feed.Receipts(System::currentTimeMillis);
+    private final ua.zentix.almighty.feed.Mutes mutes;
     private final Pause pause = new Pause();
     private final ua.zentix.almighty.policy.Quotas quotas = new ua.zentix.almighty.policy.Quotas(System::currentTimeMillis);
     private final ua.zentix.almighty.bridge.CallRate callRate = new ua.zentix.almighty.bridge.CallRate(System::currentTimeMillis);
@@ -113,6 +116,9 @@ public final class GmServer {
         // One agent paused: all its rules stop; pause of all keeps the owner's (rules.paused above).
         rules.agentPaused(pause::pausedAlone);
         this.inbox = new Inbox(server, feed, tickets, () -> bridge == null ? null : bridge.agents());
+        this.status = new ua.zentix.almighty.feed.Status(server, System::currentTimeMillis);
+        this.mutes = new ua.zentix.almighty.feed.Mutes(server instanceof net.minecraft.gametest.framework.GameTestServer ? null
+                : server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("mutes.json"));
         // A kept message follows the agent players are routed to now (lead's N6).
         tickets.handover((t, agent) -> inbox.handsOver(t.agent(), agent, t.player()));
         this.roles = new ua.zentix.almighty.policy.Roles(GmServer.configDir == null ? null : GmServer.configDir.resolve("roles.json"),
@@ -123,7 +129,14 @@ public final class GmServer {
         // Bot names from a thread-safe set the bots keep (the gate runs on bridge threads).
         this.gate = new Gate(policies, tickets, Nodes::holds, bots::isBotName);
         this.decisions = new Decisions(server, new Confirmations(System::currentTimeMillis), tickets, feed);
-        gate.confirmations(decisions.confirmations(), decisions::prompt);
+        gate.confirmations(decisions.confirmations(), p -> {
+            decisions.prompt(p);
+            // A question that waits for this player's answer: a soft chime so it is not lost in busy chat (P25).
+            if (p.kind == Confirmations.Kind.REQUESTER) server.execute(() -> {
+                var who = server.getPlayerList().getPlayer(p.confirmer);
+                if (who != null) ua.zentix.almighty.feed.Status.chime(who, true);
+            });
+        });
         gate.adminCheck((caller, method, params, rights) -> {
             try {
                 return onMain(() -> adminAsks(rights, method, params, commandAs(rights))).get(10, java.util.concurrent.TimeUnit.SECONDS);
@@ -208,32 +221,98 @@ public final class GmServer {
                 return ((Journal.Change) token).id;
             }
         });
-        // Receipts: a player whose request changed something hears it at once, with undo for builds (plan 4.2).
+        // Receipts (plan 4.2, lead's P2/P11): one per request, once every job its calls started has finished.
         dispatch.listen((caller, method, params, text, result, error, nanos, change) -> {
+            if (method.equals("say") && error == null) {
+                // A reply: the "thinking" line stops (blanked unless the reply is itself on the actionbar), and the
+                // request it answers may now give its receipt.
+                boolean bar = params.get("style") instanceof com.google.gson.JsonPrimitive st && st.getAsString().equals("actionbar");
+                java.util.List<String> to = new ArrayList<>();
+                if (params.get("to") instanceof com.google.gson.JsonArray a) a.forEach(e -> { if (e.isJsonPrimitive()) to.add(e.getAsString()); });
+                else if (params.get("to") instanceof com.google.gson.JsonPrimitive one) to.add(one.getAsString());
+                String ticket = caller.requester() != null ? ticket(params) : null;
+                server.execute(() -> {
+                    if (ticket != null) receipts.replied(ticket);
+                    if (to.isEmpty()) server.getPlayerList().getPlayers().forEach(pl -> status.working(pl.getUUID(), !bar));
+                    for (String name : to) {
+                        var pl = server.getPlayerList().getPlayerByName(name);
+                        if (pl != null) status.working(pl.getUUID(), !bar);
+                    }
+                });
+            }
             if (caller.requester() == null) return;
             if (error instanceof RpcException r && r.status() == 403 && r.code().equals("policy")) {
                 server.execute(() -> inbox.refused(caller.requester()));
                 return;
             }
             if (error != null || Api.readOnly(method, params)) return;
-            // A reply is its own answer (lead's F2): no "Done for you: say" under it.
-            if (method.equals("say")) return;
+            java.util.UUID player = caller.requester();
+            server.execute(() -> status.working(player, true));
+            if (ua.zentix.almighty.feed.Receipts.bookkeeping(method)) return;
             // Commands report per command; a receipt only for what actually happened.
             if (ua.zentix.almighty.policy.Decisions.failed(result)) return;
-            // What the player reads: the agent's summary beside the server's own facts; the exact call on hover.
-            String exact = Confirmations.render(method, params);
-            String summary = ua.zentix.almighty.policy.Summary.of(params);
+            String ticket = ticket(params);
+            if (ticket == null) return;
+            JsonObject kept = params.deepCopy();
+            JsonElement res = result instanceof JsonElement e ? e.deepCopy() : null;
             long recorded = change;
-            server.execute(() -> {
-                net.minecraft.server.level.ServerPlayer p = server.getPlayerList().getPlayer(caller.requester());
-                // [Undo] only for a change that recorded something (a change with no writes is gone by now).
-                Long undoable = recorded > 0 && journal.describe(recorded) != null ? recorded : null;
-                if (p == null) return;
-                // @s of a request is the requester (it runs as their own source).
-                var facts = ua.zentix.almighty.policy.Facts.of(method, params, Mc.name(p.getGameProfile()));
-                p.sendSystemMessage(ua.zentix.almighty.policy.Prompts.receipt(summary, facts, exact, undoable, ua.zentix.almighty.feed.GmMessages.language(p)));
-            });
+            server.execute(() -> receipts.call(ticket, player, method, kept, res, recorded));
         });
+    }
+
+    /** A call's ticket ({@code for}), or null. */
+    private static String ticket(JsonObject params) {
+        return params.get("for") instanceof com.google.gson.JsonPrimitive t ? t.getAsString() : null;
+    }
+
+    /** Tick end: requests whose work is all done hear their one receipt. */
+    private void sendReceipts() {
+        if (server.getTickCount() % 10 != 0) return;
+        for (var done : receipts.due(id -> {
+            ua.zentix.almighty.work.Job j = jobs.get(id);
+            if (j == null) return ua.zentix.almighty.feed.Receipts.JobState.GONE;
+            if (!j.state().finished()) return ua.zentix.almighty.feed.Receipts.JobState.GOING;
+            return j.state() == ua.zentix.almighty.work.Job.State.DONE ? ua.zentix.almighty.feed.Receipts.JobState.DONE
+                    : ua.zentix.almighty.feed.Receipts.JobState.ENDED;
+        }, id -> journal.describe(id) instanceof JsonObject m && m.has("open"))) {
+            receipt(done);
+        }
+    }
+
+    /** "Done for you: … [Undo]" for a finished request: its last call that wrote blocks leads, with its undo. */
+    private void receipt(ua.zentix.almighty.feed.Receipts.Done done) {
+        net.minecraft.server.level.ServerPlayer p = server.getPlayerList().getPlayer(done.player());
+        if (p == null) return;
+        ua.zentix.almighty.feed.Receipts.Call lead = null;
+        Long undoable = null;
+        for (var c : done.calls()) {
+            JsonObject meta = c.change() > 0 ? journal.describe(c.change()) : null;
+            if (meta != null && !meta.has("open") && !meta.has("undone_by")) {
+                lead = c;
+                undoable = c.change();
+            }
+        }
+        if (lead == null) lead = done.calls().getLast();
+        String summary = ua.zentix.almighty.policy.Summary.of(lead.params());
+        StringBuilder exact = new StringBuilder();
+        for (var c : done.calls()) {
+            if (summary == null) summary = ua.zentix.almighty.policy.Summary.of(c.params());
+            if (!exact.isEmpty()) exact.append('\n');
+            exact.append(Confirmations.render(c.method(), c.params()));
+        }
+        // @s of a request is the requester (it runs as their own source).
+        var facts = ua.zentix.almighty.policy.Facts.of(lead.method(), lead.params(), Mc.name(p.getGameProfile()));
+        p.sendSystemMessage(ua.zentix.almighty.policy.Prompts.receipt(summary, facts, exact.toString(), undoable,
+                ua.zentix.almighty.feed.GmMessages.language(p)));
+        ua.zentix.almighty.feed.Status.chime(p, false);
+        receiptsSent++;
+    }
+
+    /** Receipts sent this run (tests). */
+    private int receiptsSent;
+
+    public int receiptsSent() {
+        return receiptsSent;
     }
 
     /** This server's game master; null if the server has not started yet or has already stopped. */
@@ -348,6 +427,8 @@ public final class GmServer {
         closeRuleChanges(false);
         journal.flush();
         inbox.tick(server.getTickCount());
+        status.tick(server.getTickCount(), jobs.active());
+        sendReceipts();
         decisions.tick(server.getTickCount());
         if (server.getTickCount() % 20 == 0) Nodes.refresh(server);
         if (server.getTickCount() % 72_000 == 0) quotas.prune();
@@ -399,6 +480,7 @@ public final class GmServer {
         bots.stop();
         rules.stop();
         jobs.cancelAll();
+        status.stop();
         closeRuleChanges(true);
         journal.stop();
         audit.stop();
@@ -1003,6 +1085,18 @@ public final class GmServer {
             }
         }
         return stopped;
+    }
+
+    public ua.zentix.almighty.feed.Status status() {
+        return status;
+    }
+
+    public ua.zentix.almighty.feed.Receipts receipts() {
+        return receipts;
+    }
+
+    public ua.zentix.almighty.feed.Mutes mutes() {
+        return mutes;
     }
 
     public Inbox inbox() {

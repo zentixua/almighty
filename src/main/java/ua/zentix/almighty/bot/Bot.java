@@ -208,14 +208,39 @@ public final class Bot {
      * this method from a script's {@code act(list, true)}, passing a list of maps instead of steps.
      */
     Program start(List<Steps.Step> steps, boolean replace) {
-        String by = ua.zentix.almighty.bridge.Dispatch.current().name();
+        ua.zentix.almighty.bridge.Caller caller = ua.zentix.almighty.bridge.Dispatch.current();
+        String by = caller.name();
         // Paused (including a rule started inside a paused agent's call): no new program for the bot.
         if (bots.paused(by)) throw new IllegalStateException("paused by the owner (/almighty resume)");
         controller = by;
         if (replace) cancelAll("replaced by a new program");
-        Program program = new Program(++programIds, steps);
+        Program program = new Program(++programIds, steps, caller.requester());
         programs.add(program);
         return program;
+    }
+
+    /**
+     * {@code /gm stop}: cancel the running and queued programs made for this player's requests, releasing the keys
+     * if the running one was such; other programs go on. Server thread, outside this bot's tick. Returns how many.
+     */
+    public int stopFor(java.util.UUID requester, String why) {
+        int n = 0;
+        if (current != null && requester.equals(current.requester)) {
+            current.cancel(this, why);
+            finished(current);
+            current = null;
+            n++;
+            if (online()) controls.releaseAll(player());
+        }
+        for (java.util.Iterator<Program> it = programs.iterator(); it.hasNext(); ) {
+            Program p = it.next();
+            if (!requester.equals(p.requester)) continue;
+            it.remove();
+            p.cancel(this, why);
+            finished(p);
+            n++;
+        }
+        return n;
     }
 
     void cancelAll(String why) {

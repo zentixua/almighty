@@ -634,4 +634,16 @@ public final class Mc {
         return d.getTitle();
         //?}
     }
+
+    // Player status UI.
+
+    /** A progress boss bar (26.x takes its UUID explicitly). */
+    public static net.minecraft.server.level.ServerBossEvent bossBar(Component name, net.minecraft.world.BossEvent.BossBarColor color,
+            net.minecraft.world.BossEvent.BossBarOverlay overlay) {
+        //? if >=26.1 {
+        /*return new net.minecraft.server.level.ServerBossEvent(java.util.UUID.randomUUID(), name, color, overlay);
+        *///?} else {
+        return new net.minecraft.server.level.ServerBossEvent(name, color, overlay);
+        //?}
+    }
 }

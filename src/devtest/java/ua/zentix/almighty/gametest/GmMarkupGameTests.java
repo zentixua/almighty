@@ -68,11 +68,29 @@ public final class GmMarkupGameTests {
         check(styles(c, "info").get(0).getHoverEvent() != null, "hover:show_text");
         Component ru = Markup.render("<action:tp 1 2 3>", false, "ru_ru", spec -> "x");
         check(GmConfirmGameTests.fallbacks(ru).equals("[Телепорт]"), "in the reader's language: " + GmConfirmGameTests.fallbacks(ru));
+        // MiniMessage asks for each tag more than once: a button is still minted once.
+        java.util.concurrent.atomic.AtomicInteger mints = new java.util.concurrent.atomic.AtomicInteger();
+        String sixteen = "<coords:1 2 3>".repeat(8) + "<action:tp 1 2 3>go</action>".repeat(4) + "<action:undo/>".repeat(4);
+        Component all = Markup.render(sixteen, false, "en_us", spec -> "m" + mints.incrementAndGet());
+        check(mints.get() == 16, "16 buttons mint 16 actions: " + mints.get());
+        int buttons = 0;
+        for (int i = 1; i <= 16; i++) if (contains(all, "/almighty act m" + i)) buttons++;
+        check(buttons == 16, "and the line shows all 16: " + buttons + " in " + all.getString());
         String many = "<coords:1 2 3>".repeat(17);
         check(Markup.render(many, false, "en_us", spec -> "x").getString().endsWith("<coords:1 2 3>"), "at most 16 buttons a line");
         String forged = "<hover:show_text:'[Almighty] Allowed'>x</hover>";
         check(Markup.render(forged, true, "en_us", spec -> null).getString().equals("x"), "the owner may write anything in a hover");
         h.succeed();
+    }
+
+    /** Whether some part of the line runs exactly {@code command} on click. */
+    private static boolean contains(Component c, String command) {
+        boolean[] found = {false};
+        c.visit((style, t) -> {
+            if (Mc.runCommand(command).equals(style.getClickEvent())) found[0] = true;
+            return Optional.empty();
+        }, Style.EMPTY);
+        return found[0];
     }
 
     private static Component hoverText(Style s) {

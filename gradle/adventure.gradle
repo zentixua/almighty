@@ -1,0 +1,39 @@
+// Kyori Adventure MiniMessage for chat markup (act/Markup), bundled inside the mod jar and relocated to
+// ua.zentix.almighty.lib.* so it never meets another mod's Adventure (Fabric mods often ship it unrelocated).
+// adventure-platform-mod (Kyori's jar-in-jar mod for NeoForge and Fabric) was the first choice but has no release
+// for Minecraft 1.21.1 (6.0.x is [1.21,1.21.1), 6.1.0 starts at 1.21.2), and it adds mixins and client code.
+// The relocated jar is built once per node by Shadow, compiled against (our sources import the relocated names)
+// and unpacked into main's output, so the dev runs, the tests and the final jar all carry the same classes.
+// Gson is the game's own and is not bundled.
+configurations { adventure { transitive = true } }
+dependencies {
+    adventure("net.kyori:adventure-text-minimessage:${adventure_version}")
+    adventure("net.kyori:adventure-text-serializer-gson:${adventure_version}")
+}
+configurations.adventure {
+    exclude group: 'com.google.code.gson'
+    exclude group: 'org.jetbrains'
+    exclude group: 'org.jspecify'
+    exclude group: 'com.google.auto.service'
+}
+// The Shadow plugin is on the root build's classpath (stonecutter.gradle), which a script plugin does not see by name.
+def shadowJarType = project.buildscript.classLoader.loadClass('com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar')
+def relocateAdventure = tasks.register('relocateAdventure', shadowJarType) {
+    archiveFileName = 'adventure-relocated.jar'
+    destinationDirectory = layout.buildDirectory.dir('adventure')
+    configurations = [project.configurations.adventure]
+    relocate 'net.kyori.adventure', 'ua.zentix.almighty.lib.adventure'
+    relocate 'net.kyori.examination', 'ua.zentix.almighty.lib.examination'
+    relocate 'net.kyori.option', 'ua.zentix.almighty.lib.option'
+    mergeServiceFiles()
+    exclude 'module-info.class', 'META-INF/versions/*/module-info.class', 'META-INF/maven/**', 'META-INF/MANIFEST.MF'
+}
+def unpackAdventure = tasks.register('unpackAdventure', Sync) {
+    from(zipTree(relocateAdventure.flatMap { it.archiveFile }))
+    into layout.buildDirectory.dir('adventure/classes')
+    exclude 'META-INF/MANIFEST.MF'
+}
+sourceSets.main.output.dir(unpackAdventure.map { it.destinationDir }, builtBy: unpackAdventure)
+dependencies {
+    compileOnly files(relocateAdventure.flatMap { it.archiveFile }).builtBy(relocateAdventure)
+}

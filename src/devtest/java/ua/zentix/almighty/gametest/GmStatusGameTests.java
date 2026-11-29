@@ -206,7 +206,8 @@ public final class GmStatusGameTests {
             h.getLevel().getServer().getPlayerList().remove(alex);
             h.getLevel().getServer().getPlayerList().remove(bob);
         }
-        h.succeed();
+        // The cancelled builds' leases go at a later tick end: a test that counts GM tickets may run next.
+        h.startSequence().thenWaitUntil(() -> check(GmTickets.count(h.getLevel()) == 0, "leases of the stopped builds released")).thenSucceed();
     }
 
     /** P3: the echo of a /gm line reaches the player before the "paused" notice; a paused agent shows no thinking line. */

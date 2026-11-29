@@ -411,7 +411,12 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   15 s, which bounds an under-reporting client to about 4× its quota; `[voice]` in
   `almighty-common.toml`, declared in `VoiceConfig`), then an ElevenLabs single-use token minted off the server
   thread (model: `[voice] model`, `auto` = `ScribeModels.NEWEST_KNOWN`, scribe_v3_live, since `/v1/models` lists no
-  speech-to-text models; a realtime Scribe model it ever lists wins, checked once a day off-thread) (`ElevenLabs`, `max_session_duration_seconds` = the reservation). The key: console `/almighty voice key`
+  speech-to-text models; a realtime Scribe model it ever lists wins, checked once a day off-thread); commits: the provider's (`ScribeModels.commitStrategy`: `turn_prediction` on scribe_v3_live and newer, `vad` before,
+  1.0 s of silence), never `manual` (one growing segment is re-decoded on mic noise and its words keep flipping); the
+  client's final commit flushes the tail (padded with 0.3 s of silence: a commit of under 0.3 s of uncommitted audio is
+  `commit_throttled` and closes the session) and is followed by a 0.5 s silent marker commit; the provider answers each
+  commit in order, so after the stop non-empty commits are appended and the first empty one ends the wait
+  (`VoiceSession`, bounded by 6 s; closing our side early drops the answers) (`ElevenLabs`, `max_session_duration_seconds` = the reservation). The key: console `/almighty voice key`
   (`VoiceCommand`) or `config/almighty/voice.key` (600), held as `Secret` (redacted). A spoken `ask` goes through
   `voice/AskBridge` to `GmCommand.submit` (the `/gm` path), its `gm` event marked `input: "voice"`. Owner's log (INFO, `Almighty voice:`): one line per finished
   utterance from the client's `voice.used` (`first_partial_ms`, `outcome`, `text_length`: clamped, known words only,

@@ -19,7 +19,15 @@ public final class Scribe {
     public enum Kind { STARTED, PARTIAL, COMMITTED, ERROR, OTHER }
 
     /** One server message: its kind, the transcript text (partial, committed) or error type and message. */
-    public record Event(Kind kind, String text, String error) {}
+    public record Event(Kind kind, String text, String error, String raw) {
+        Event(Kind kind, String text, String error) {
+            this(kind, text, error, null);
+        }
+
+        Event with(String message) {
+            return new Event(kind, text, error, message);
+        }
+    }
 
     /** Server message types that are errors (each carries {@code error}). */
     static final Set<String> ERRORS = Set.of("error", "auth_error", "quota_exceeded", "commit_throttled", "unaccepted_terms",
@@ -37,6 +45,10 @@ public final class Scribe {
     }
 
     public static Event parse(String text) {
+        return read(text).with(text);
+    }
+
+    private static Event read(String text) {
         JsonObject o;
         try {
             JsonElement e = JsonParser.parseString(text);

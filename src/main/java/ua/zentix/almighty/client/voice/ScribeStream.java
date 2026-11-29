@@ -34,14 +34,18 @@ public final class ScribeStream {
 
     private final String language;
     private final Listener listener;
-    private final List<byte[]> waiting = new ArrayList<>();
+    /** A chunk waiting for the socket, and whether it commits. */
+    private record Pending(byte[] pcm, boolean commit) {}
+
+    private final List<Pending> waiting = new ArrayList<>();
     private byte[] last;
     private String token;
     private String model;
+    /** Commit strategy override (the smoke tool); null: the model's. */
+    private String strategy;
     private int rate;
     private boolean connecting;
     private boolean ending;
-    private boolean committed;
     private boolean closed;
     private long samplesSent;
     private WebSocket socket;
@@ -63,6 +67,11 @@ public final class ScribeStream {
         connectIfReady();
     }
 
+    /** A commit strategy other than the model's (tools only). */
+    public synchronized void strategy(String strategy) {
+        this.strategy = strategy;
+    }
+
     public synchronized void rate(int rate) {
         this.rate = rate;
         connectIfReady();
@@ -80,9 +89,16 @@ public final class ScribeStream {
     public synchronized void end() {
         if (closed || ending) return;
         ending = true;
-        if (last == null) last = new byte[Math.max(rate, 16000) / 10 * 2];
-        queue(last, true);
+        int r = Math.max(rate, 16000);
+        // The provider refuses a commit of under 0.3 s of uncommitted audio (commit_throttled, and it closes the session,
+        // dropping the answer), so the final commit carries 0.3 s of silence after the last chunk.
+        byte[] tail = last == null ? new byte[0] : last;
+        queue(java.util.Arrays.copyOf(tail, tail.length + r * 3 / 10 * 2), true);
         last = null;
+        // Then a marker: 0.5 s of silence, committed too. The provider answers commits in order, its own (silence, turns)
+        // included, and the marker's answer is empty, so the first empty commit after the end means every answer due
+        // has arrived (VoiceSession.committed).
+        queue(new byte[r / 2 * 2], true);
     }
 
     /** Close now (cancel, done, or failure). */
@@ -103,8 +119,7 @@ public final class ScribeStream {
 
     private void queue(byte[] chunk, boolean commit) {
         if (socket == null) {
-            if (commit) committed = true;
-            waiting.add(chunk);
+            waiting.add(new Pending(chunk, commit));
             return;
         }
         send(chunk, commit);
@@ -124,7 +139,7 @@ public final class ScribeStream {
     private void connectIfReady() {
         if (closed || connecting || token == null || rate == 0) return;
         connecting = true;
-        URI uri = ElevenLabs.realtime(api, token, model, rate, language);
+        URI uri = ElevenLabs.realtime(api, token, model, rate, language, strategy);
         HTTP.newWebSocketBuilder().connectTimeout(Duration.ofSeconds(8)).buildAsync(uri, new Receiver())
                 .whenComplete((ws, error) -> {
                     if (error != null) {
@@ -141,9 +156,9 @@ public final class ScribeStream {
             return;
         }
         socket = ws;
-        List<byte[]> backlog = new ArrayList<>(waiting);
+        List<Pending> backlog = new ArrayList<>(waiting);
         waiting.clear();
-        for (int i = 0; i < backlog.size(); i++) send(backlog.get(i), committed && i == backlog.size() - 1);
+        for (Pending p : backlog) send(p.pcm(), p.commit());
     }
 
     private void fail(String key) {

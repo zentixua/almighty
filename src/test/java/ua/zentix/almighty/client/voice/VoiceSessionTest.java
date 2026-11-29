@@ -49,10 +49,12 @@ class VoiceSessionTest {
         s.press(3000);
         assertEquals(VoiceSession.State.FINISHING, s.state());
         s.committed(1, "мост здесь.", 3400);
+        assertEquals(VoiceSession.State.FINISHING, s.state(), "a non-empty commit after the stop: the marker's answer is still due");
+        s.committed(1, "", 3440);
         assertEquals(VoiceSession.State.SENT, s.state());
         assertEquals(List.of("start 1", "stop 1", "abort 1", "send Построй мост здесь."), did);
         assertEquals(List.of("sent " + "Построй мост здесь.".length()), ends, "the end reports how it went");
-        s.tick(3400 + VoiceSession.SENT_MS);
+        s.tick(3440 + VoiceSession.SENT_MS);
         assertEquals(VoiceSession.State.IDLE, s.state());
     }
 
@@ -62,6 +64,97 @@ class VoiceSessionTest {
         for (long t = 0; t <= 3000; t += 50) s.key(true, t);
         assertEquals(VoiceSession.State.RECORDING, s.state());
         assertEquals(List.of("start 1"), did);
+    }
+
+    /** The provider commits each segment on its own (silence, end of a turn): they join, frozen, in order. */
+    @Test
+    void segmentsJoinAndTheEmptyFinalCommitSendsAtOnce() {
+        s.key(true, 0);
+        s.partial(1, "Привет, ведущий!");
+        s.committed(1, "Привет, ведущий!", 3000);
+        s.partial(1, "Построй");
+        assertEquals("Привет, ведущий! Построй", s.text(), "the live words follow the frozen ones");
+        s.committed(1, "Построй мост.", 6000);
+        s.key(false, 7000);
+        assertEquals(VoiceSession.State.FINISHING, s.state());
+        s.committed(1, "", 7050);
+        assertEquals(VoiceSession.State.SENT, s.state(), "the empty answer to the final commit: nothing left, send now");
+        assertEquals("send Привет, ведущий! Построй мост.", did.get(did.size() - 1));
+    }
+
+    /** Released after a pause: everything committed; the tail's empty answer finishes it at once. */
+    @Test
+    void releaseAfterFullCommitFinishesWithoutWaiting() {
+        s.key(true, 0);
+        s.committed(1, "Построй мост.", 4000);
+        s.key(false, 6000);
+        s.committed(1, "", 6040);
+        assertEquals(VoiceSession.State.SENT, s.state(), "not the 6 s wait");
+        assertEquals("send Построй мост.", did.get(did.size() - 1));
+    }
+
+    /** Review of #133 (1): A committed, B started, released before B's first partial: B's answer is waited for. */
+    @Test
+    void releasedBeforeTheNextSegmentsFirstWordsWaitsForThem() {
+        s.key(true, 0);
+        s.committed(1, "Привет.", 2000);
+        s.key(false, 3100);
+        s.tick(3100 + 1000);
+        assertEquals(VoiceSession.State.FINISHING, s.state(), "no timer from the state at release");
+        s.committed(1, "Построй мост.", 4200);
+        assertEquals(VoiceSession.State.FINISHING, s.state());
+        s.committed(1, "", 4240);
+        assertEquals("send Привет. Построй мост.", did.get(did.size() - 1));
+    }
+
+    /** Review of #133 (2): the provider's own commit of A lands right after release; the tail B still comes. */
+    @Test
+    void anOwnCommitRightAfterReleaseDoesNotEndTheWait() {
+        s.key(true, 0);
+        s.partial(1, "Привет");
+        s.key(false, 3000);
+        s.committed(1, "Привет.", 3010);
+        s.tick(3010 + 1000);
+        assertEquals(VoiceSession.State.FINISHING, s.state(), "a non-empty commit never ends the wait");
+        s.committed(1, "Построй мост.", 4100);
+        s.committed(1, "", 4140);
+        assertEquals("send Привет. Построй мост.", did.get(did.size() - 1));
+    }
+
+    /** No answer at all (a connection that neither answers nor closes): what was heard goes after the bounded wait. */
+    @Test
+    void noAnswerFallsBackAfterTheBoundedWait() {
+        s.key(true, 0);
+        s.committed(1, "Привет.", 2000);
+        s.partial(1, "Построй");
+        s.key(false, 3000);
+        s.tick(3000 + VoiceSession.FINISH_MS - 1);
+        assertEquals(VoiceSession.State.FINISHING, s.state());
+        s.tick(3000 + VoiceSession.FINISH_MS);
+        assertEquals("send Привет. Построй", did.get(did.size() - 1));
+    }
+
+    /** Review of #133 (3): the connection failing after the stop sends what was committed, no red line. */
+    @Test
+    void aNetworkErrorAfterCommittedWordsSendsThem() {
+        s.key(true, 0);
+        s.committed(1, "Построй мост.", 3000);
+        s.partial(1, "и баш");
+        s.key(false, 4000);
+        s.failed(1, "network", 4050);
+        assertEquals(VoiceSession.State.SENT, s.state());
+        assertEquals("send Построй мост.", did.get(did.size() - 1), "committed words only: the live ones may still be wrong");
+    }
+
+    /** The provider failing on the final commit after words were committed: what was committed is sent, no red line. */
+    @Test
+    void anErrorAfterCommittedWordsSendsThem() {
+        s.key(true, 0);
+        s.committed(1, "Построй мост.", 3000);
+        s.key(false, 4000);
+        s.failed(1, "provider", 4100);
+        assertEquals(VoiceSession.State.SENT, s.state());
+        assertEquals("send Построй мост.", did.get(did.size() - 1));
     }
 
     /** Review of #129: a welcome turning voice off mid-utterance drops it; nothing is sent, late words are ignored. */
@@ -127,6 +220,7 @@ class VoiceSessionTest {
         s.key(false, 4000);
         assertEquals(List.of("start 1", "stop 1"), did, "releasing that second press does nothing more");
         s.committed(1, "hello", 4100);
+        s.committed(1, "", 4140);
         assertEquals(VoiceSession.State.SENT, s.state());
     }
 

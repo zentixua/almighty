@@ -141,7 +141,14 @@ class ElevenLabsTest {
                 "a malformed model id from the server falls back to the newest known");
         assertTrue(q.contains("token=sutkn_abc%2B%2F%3D"), q);
         assertTrue(q.contains("audio_format=pcm_16000"));
-        assertTrue(q.contains("commit_strategy=manual"));
+        assertTrue(q.contains("commit_strategy=turn_prediction"), "scribe_v3_live predicts turns: " + q);
+        assertTrue(q.contains("vad_silence_threshold_secs=1.0"));
+        String v2 = ElevenLabs.realtime(ElevenLabs.API, "t", "scribe_v2_realtime", 16000, null).getRawQuery();
+        assertTrue(v2.contains("commit_strategy=vad"), "scribe_v2_realtime refuses turn_prediction (invalid_request, 29.11.2026): " + v2);
+        String manual = ElevenLabs.realtime(ElevenLabs.API, "t", "scribe_v3_live", 16000, null, "manual").getRawQuery();
+        assertTrue(manual.contains("commit_strategy=manual") && !manual.contains("vad_silence"), "an explicit override (tools): " + manual);
+        assertTrue(ElevenLabs.realtime(ElevenLabs.API, "t", "scribe_v3_live", 16000, null, "bogus&x=1").getRawQuery()
+                .contains("commit_strategy=turn_prediction&"), "an unknown strategy falls back to the model's");
         assertTrue(q.contains("language_code=ru"));
         assertFalse(ElevenLabs.realtime(ElevenLabs.API, "t", null, 48000, "auto").getRawQuery().contains("language_code"));
         assertFalse(ElevenLabs.realtime(ElevenLabs.API, "t", null, 48000, "ru&x=1").getRawQuery().contains("language_code"), "no injected parameters");

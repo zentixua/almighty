@@ -37,6 +37,7 @@ public final class VoiceSession {
     public static final long MIN_RECORDING_MS = 300;
     /** How long to wait for the final words after the commit before using the last live words. */
     public static final long FINISH_MS = 6_000;
+
     public static final long SENT_MS = 2_000;
     public static final long CANCELLED_MS = 1_500;
     public static final long ERROR_MS = 5_000;
@@ -166,18 +167,26 @@ public final class VoiceSession {
         if (utterance == id && seconds > 0) capSeconds = Math.min(DEFAULT_CAP_SECONDS, seconds);
     }
 
+    /** Live words of the segment not yet committed (they may still change). */
     public void partial(int utterance, String text) {
         if (utterance == id && active()) partial = text == null ? "" : text;
     }
 
+    /**
+     * A committed segment: frozen, joined after the earlier ones. The provider commits on its own (silence, the end of
+     * a turn) and answers each of the client's commits, in order: after the stop the client commits the tail and then
+     * an empty marker (ScribeStream.end), so while finishing a non-empty commit (an own commit still on its way, or
+     * the tail) is appended and the wait goes on, and the first empty one means every answer due has arrived.
+     */
     public void committed(int utterance, String text, long now) {
         if (utterance != id || !active()) return;
-        if (text != null && !text.isBlank()) {
+        boolean words = text != null && !text.isBlank();
+        if (words) {
             if (!committed.isEmpty()) committed.append(' ');
             committed.append(text.strip());
         }
         partial = "";
-        if (state == State.FINISHING) finish(now);
+        if (state == State.FINISHING && !words) finish(now);
     }
 
     /** The provider's connection ended (after a commit it means no more words will come). */
@@ -194,6 +203,12 @@ public final class VoiceSession {
         // nothing was heard, not a failure worth a red line.
         if (state == State.FINISHING && text().isEmpty() && (key.equals("provider") || key.equals("nothing_heard"))) {
             quiet("error:nothing_heard");
+            return;
+        }
+        // Anything failing after the stop (the provider, the network) once words were committed: send what was committed.
+        if (state == State.FINISHING && !committed.isEmpty()) {
+            partial = "";
+            finish(now);
             return;
         }
         fail(key, now);
@@ -247,6 +262,7 @@ public final class VoiceSession {
             return;
         }
         state = State.FINISHING;
+        // Bounded: if the answers never come (a lost connection that does not close), what was heard goes anyway.
         until = now + FINISH_MS;
         effects.stop(id);
     }

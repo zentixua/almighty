@@ -61,6 +61,22 @@ public final class ScribeModels {
         return major * 1000 + minor;
     }
 
+    /** The commit strategies the realtime API knows. */
+    public static final java.util.Set<String> STRATEGIES = java.util.Set.of("manual", "vad", "turn_prediction");
+    /** Silence (seconds) after which the provider commits a segment: a breath does not split a sentence, a stop does. */
+    public static final String SILENCE_SECONDS = "1.0";
+
+    /**
+     * How the provider cuts an utterance into committed segments. Never {@code manual}: one ever-growing uncommitted
+     * segment is decoded again every few hundred ms, and on a real microphone's noise the words keep flipping until
+     * the player sends (29.11.2026). The provider commits on silence ({@code vad}), and a model that predicts turns
+     * ({@code scribe_v3_live} and newer) also when the speaker has finished ({@code turn_prediction}); committed
+     * text never changes. The client's own commit on release still flushes the tail.
+     */
+    public static String commitStrategy(String model) {
+        return model != null && version(model) >= version(NEWEST_KNOWN) ? "turn_prediction" : "vad";
+    }
+
     /** The model to use: a valid pinned id as configured, else the discovered newest, else {@link #NEWEST_KNOWN}. */
     public static String resolve(String configured, String discovered) {
         String c = configured == null ? AUTO : configured.strip().toLowerCase(Locale.ROOT);

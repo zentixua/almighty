@@ -37,6 +37,19 @@ class ScribeTest {
         }
     }
 
+    /** The empty commit the provider sends in answer to a final commit with nothing left (29.11.2026). */
+    @Test
+    void anEmptyCommitIsACommit() {
+        Scribe.Event e = Scribe.parse("{\"message_type\":\"committed_transcript\",\"text\":\"\"}");
+        assertEquals(Scribe.Kind.COMMITTED, e.kind());
+        assertEquals("", e.text());
+        assertEquals("{\"message_type\":\"committed_transcript\",\"text\":\"\"}", e.raw());
+        assertEquals("turn_prediction", ScribeModels.commitStrategy("scribe_v3_live"));
+        assertEquals("turn_prediction", ScribeModels.commitStrategy("scribe_v4_realtime"));
+        assertEquals("vad", ScribeModels.commitStrategy("scribe_v2_realtime"));
+        assertEquals("vad", ScribeModels.commitStrategy(null));
+    }
+
     @Test
     void audioChunk() {
         byte[] pcm = {1, 2, 3, 4, 5, 6};

@@ -91,7 +91,8 @@ public final class VoiceSmoke {
                     case PARTIAL -> System.out.printf(java.util.Locale.ROOT, "%6d ms  partial:   %s%n", ms, e.text());
                     case COMMITTED -> {
                         System.out.printf(java.util.Locale.ROOT, "%6d ms  COMMITTED: \"%s\"%n", ms, e.text());
-                        if (ended[0]) done.countDown();
+                        // As the client: after the end, the first empty commit (the marker's answer) closes the utterance.
+                        if (ended[0] && e.text().isBlank()) done.countDown();
                     }
                     case ERROR -> {
                         System.out.printf(java.util.Locale.ROOT, "%6d ms  error %s: %s%n", ms, e.text(), e.error());
@@ -103,7 +104,7 @@ public final class VoiceSmoke {
 
             @Override
             public void closed() {
-                System.out.println("connection closed");
+                System.out.printf(java.util.Locale.ROOT, "%6d ms  connection closed by the provider%n", System.currentTimeMillis() - start);
                 done.countDown();
             }
 

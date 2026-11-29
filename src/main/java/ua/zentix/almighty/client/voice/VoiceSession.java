@@ -37,13 +37,7 @@ public final class VoiceSession {
     public static final long MIN_RECORDING_MS = 300;
     /** How long to wait for the final words after the commit before using the last live words. */
     public static final long FINISH_MS = 6_000;
-    /**
-     * After the stop, with everything already committed and no live words: how long to wait for the provider's answer
-     * to the final commit (it answers within ~50 ms, an empty commit when nothing was left) before sending anyway.
-     */
-    public static final long QUIET_FINISH_MS = 500;
-    /** After a non-empty commit while finishing: how long to wait in case another segment's commit follows. */
-    public static final long SETTLE_MS = 300;
+
     public static final long SENT_MS = 2_000;
     public static final long CANCELLED_MS = 1_500;
     public static final long ERROR_MS = 5_000;
@@ -173,21 +167,16 @@ public final class VoiceSession {
         if (utterance == id && seconds > 0) capSeconds = Math.min(DEFAULT_CAP_SECONDS, seconds);
     }
 
+    /** Live words of the segment not yet committed (they may still change). */
     public void partial(int utterance, String text) {
-        partial(utterance, text, 0);
-    }
-
-    /** Live words of the segment not yet committed (they may still change); while finishing, wait for their commit. */
-    public void partial(int utterance, String text, long now) {
-        if (utterance != id || !active()) return;
-        partial = text == null ? "" : text;
-        if (state == State.FINISHING && !partial.isBlank() && now > 0) until = Math.max(until, now + FINISH_MS);
+        if (utterance == id && active()) partial = text == null ? "" : text;
     }
 
     /**
      * A committed segment: frozen, joined after the earlier ones. The provider commits on its own (silence, the end of
-     * a turn) and once more for the client's final commit: while finishing, an empty commit is that answer with nothing
-     * left, so the message goes at once; a non-empty one may be the tail, so the message goes after a short settle.
+     * a turn) and answers each of the client's commits, in order: after the stop the client commits the tail and then
+     * an empty marker (ScribeStream.end), so while finishing a non-empty commit (an own commit still on its way, or
+     * the tail) is appended and the wait goes on, and the first empty one means every answer due has arrived.
      */
     public void committed(int utterance, String text, long now) {
         if (utterance != id || !active()) return;
@@ -197,10 +186,7 @@ public final class VoiceSession {
             committed.append(text.strip());
         }
         partial = "";
-        if (state == State.FINISHING) {
-            if (!words) finish(now);
-            else until = now + SETTLE_MS;
-        }
+        if (state == State.FINISHING && !words) finish(now);
     }
 
     /** The provider's connection ended (after a commit it means no more words will come). */
@@ -219,8 +205,8 @@ public final class VoiceSession {
             quiet("error:nothing_heard");
             return;
         }
-        // The provider failing on the final commit after words were committed: send what was committed.
-        if (state == State.FINISHING && !committed.isEmpty() && (key.equals("provider") || key.equals("nothing_heard"))) {
+        // Anything failing after the stop (the provider, the network) once words were committed: send what was committed.
+        if (state == State.FINISHING && !committed.isEmpty()) {
             partial = "";
             finish(now);
             return;
@@ -276,8 +262,8 @@ public final class VoiceSession {
             return;
         }
         state = State.FINISHING;
-        // Everything already committed (the speaker paused before releasing): only the answer to the final commit is due.
-        until = now + (partial.isBlank() && !committed.isEmpty() ? QUIET_FINISH_MS : FINISH_MS);
+        // Bounded: if the answers never come (a lost connection that does not close), what was heard goes anyway.
+        until = now + FINISH_MS;
         effects.stop(id);
     }
 

@@ -67,6 +67,7 @@ public final class FeedListeners {
 
     public static void onLogout(ServerPlayer p) {
         add(p, "leave", where(p));
+        ua.zentix.almighty.ui.UiChannel.left(p);
         GmServer gm = GmServer.of(Mc.server(p));
         if (gm != null) gm.inbox().left(p);
     }

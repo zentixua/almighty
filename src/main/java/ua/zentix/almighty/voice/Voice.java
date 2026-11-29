@@ -45,6 +45,7 @@ public final class Voice {
         this.keyFile = keyFile;
         this.provider = provider;
         this.key = VoiceKey.read(keyFile);
+        this.shown = shownNow();
     }
 
     /** Server start: the key from {@code <configDir>/voice.key}. */
@@ -81,11 +82,13 @@ public final class Voice {
         key = new VoiceKey.Loaded(providerId, secret);
         discoveredAt = 0;
         discover();
+        tick();
     }
 
     public void clearKey() throws java.io.IOException {
         VoiceKey.clear(keyFile);
         key = null;
+        tick();
     }
 
     /**
@@ -144,6 +147,29 @@ public final class Voice {
     /** Whether this player may use voice now (right only; quotas are checked per token). */
     public boolean allowed(ServerPlayer player) {
         return Nodes.holds(player.getUUID(), Node.VOICE);
+    }
+
+    /** Why voice is off for this player ({@code disabled}, {@code no_key}, {@code rights}), or null when it is on. */
+    public String offReason(ServerPlayer player) {
+        if (!VoiceConfig.ENABLED.get()) return "disabled";
+        if (key == null) return "no_key";
+        if (!allowed(player)) return "rights";
+        return null;
+    }
+
+    /** What voice looks like to players now (enabled, key set): a change re-sends every greeted client its welcome. */
+    private String shown;
+
+    private String shownNow() {
+        return VoiceConfig.ENABLED.get() + "/" + (key != null) + "/" + VoiceConfig.MODEL.get();
+    }
+
+    /** Server thread, once a second and after a key change: tell greeted clients when voice turned on or off. */
+    public void tick() {
+        String now = shownNow();
+        if (now.equals(shown)) return;
+        shown = now;
+        ua.zentix.almighty.ui.UiChannel.welcomeAgain(server);
     }
 
     /** {@code welcome}'s voice feature for this player, or null (off, no key, or no right). */

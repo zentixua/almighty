@@ -26,6 +26,10 @@ public final class AlmightyClient {
     private static VoiceController voice;
     /** The server's voice feature (welcome), or null: no voice here. */
     private static JsonObject feature;
+    /** The server's last welcome (null: none, a server without Almighty's channel); why voice is off. */
+    private static UiProtocol.Message welcomed;
+    /** The status line source of "voice is off" notices (the voice line itself is cleared while idle). */
+    static final String NOTICE = "voice.notice";
     private static boolean wasDown;
     /** When the hello is still owed (the channel list may arrive just after joining); 0: said or given up. */
     private static long helloUntil;
@@ -44,6 +48,7 @@ public final class AlmightyClient {
     /** Joined a server (play phase): say hello where the server has the channel. */
     public static void joined() {
         feature = null;
+        welcomed = null;
         wasDown = false;
         helloUntil = System.currentTimeMillis() + HELLO_WAIT_MS;
         hello();
@@ -65,6 +70,8 @@ public final class AlmightyClient {
 
     public static void left() {
         feature = null;
+        welcomed = null;
+        StatusLine.clear(NOTICE);
         helloUntil = 0;
         if (voice != null) voice.reset();
         StatusLine.clear(SOURCE);
@@ -86,8 +93,13 @@ public final class AlmightyClient {
     }
 
     private static void welcome(UiProtocol.Message m) {
+        welcomed = m;
+        if (m.object("features") != null && m.object("features").get("voice") instanceof JsonObject) StatusLine.clear(NOTICE);
         JsonObject features = m.object("features");
+        boolean had = feature != null;
         feature = features != null && features.get("voice") instanceof JsonObject v ? v : null;
+        // The server turned voice off mid-utterance: the key is no longer read, so drop what runs now.
+        if (had && feature == null && voice != null) voice.reset();
         if (feature != null && ClientConfig.SHOW_HINT.get()) {
             if (TALK.isUnbound()) {
                 ClientMc.toast(Component.translatable("almighty.voice.hint.title"), Component.translatable("almighty.voice.hint.text"));
@@ -114,7 +126,8 @@ public final class AlmightyClient {
             // Not offered here: the key is only observed, so welcome arriving mid-hold starts nothing.
             s.observeKey(down);
             if (down && !wasDown || tapped) {
-                StatusLine.show(SOURCE, Component.translatable("almighty.voice.unavailable").withStyle(ChatFormatting.GRAY), 10, 3000);
+                // Never silent: why the key does nothing here, for a few seconds.
+                StatusLine.show(NOTICE, Component.translatable(UiProtocol.offKey(welcomed)).withStyle(ChatFormatting.GRAY), 10, 4000);
             }
         } else {
             if (tapped) s.key(true, now);

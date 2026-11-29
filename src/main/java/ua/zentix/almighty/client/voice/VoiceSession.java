@@ -119,6 +119,18 @@ public final class VoiceSession {
         pressStarted = false;
     }
 
+    /**
+     * Voice went away (leaving the server, or the server turned it off mid-utterance): an utterance still running is
+     * dropped without sending, and the key is forgotten, so nothing keeps streaming once the key is no longer read.
+     */
+    public void voiceOff() {
+        if (active()) {
+            effects.abort(id, "cancelled", 0);
+            state = State.IDLE;
+        }
+        resetKey();
+    }
+
     /** Forget the key's state (leaving a server): the next press on the next server is a fresh press. */
     public void resetKey() {
         keyDown = false;

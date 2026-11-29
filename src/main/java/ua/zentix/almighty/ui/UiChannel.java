@@ -8,6 +8,8 @@ import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.voice.AskBridge;
 import ua.zentix.almighty.voice.Voice;
 
+import com.google.gson.JsonObject;
+
 import java.util.function.Consumer;
 
 /**
@@ -55,6 +57,28 @@ public final class UiChannel {
         }
     }
 
+    /** Players whose client said hello (so the server may tell them when voice changes). */
+    private static final java.util.Set<java.util.UUID> GREETED = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** The player left: forget their hello. */
+    public static void left(ServerPlayer player) {
+        GREETED.remove(player.getUUID());
+    }
+
+    static String welcome(ServerPlayer player, Voice voice) {
+        if (voice == null) return UiProtocol.welcome(null, "unavailable");
+        JsonObject feature = voice.feature(player);
+        return UiProtocol.welcome(feature, feature == null ? voice.offReason(player) : null);
+    }
+
+    /** Voice changed (key, enabled, model): every online player whose client said hello gets a fresh welcome. */
+    public static void welcomeAgain(net.minecraft.server.MinecraftServer server) {
+        Voice voice = Voice.of(server);
+        for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+            if (GREETED.contains(p.getUUID())) send(p, welcome(p, voice));
+        }
+    }
+
     /** Send a message to a player whose client has the channel; false (nothing sent) otherwise. */
     public static boolean send(ServerPlayer player, String message) {
         if (!reaches(player)) return false;
@@ -75,7 +99,10 @@ public final class UiChannel {
         if (gm != null && gm.bots().of(player) != null) return;
         Voice voice = Voice.of(Mc.server(player));
         switch (m.type()) {
-            case UiProtocol.HELLO -> send(player, UiProtocol.welcome(voice == null ? null : voice.feature(player)));
+            case UiProtocol.HELLO -> {
+                GREETED.add(player.getUUID());
+                send(player, welcome(player, voice));
+            }
             case UiProtocol.ASK -> send(player, UiProtocol.askResult(AskBridge.ask(player, UiProtocol.askText(m))));
             case UiProtocol.VOICE_TOKEN -> {
                 long n = UiProtocol.utterance(m);

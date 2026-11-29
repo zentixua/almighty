@@ -17,7 +17,8 @@ import java.util.List;
  *
  * <pre>
  * C→S hello {ui_version, features: ["voice", "status"]}
- * S→C welcome {ui_version, features: {voice: {provider, minutes_left, max_seconds} | null}}
+ * S→C welcome {ui_version, features: {voice: {provider, minutes_left, max_seconds} | null, voice_off?: reason}}
+ *     (sent again whenever voice turns on or off for the player: the key set or cleared, voice enabled or disabled)
  * C→S ask {text, via: "voice"}                   S→C ask.result {ok, refusal?}
  * C→S voice.token {n}                            S→C voice.token_result {n, token, provider, model, expires_ms, max_seconds} | {n, refusal}
  * C→S voice.used {n, seconds, first_partial_ms, outcome, text_length}
@@ -113,10 +114,16 @@ public final class UiProtocol {
 
     /** {@code voice}: the voice feature for this player, or null when the server offers none. */
     public static String welcome(JsonObject voice) {
+        return welcome(voice, null);
+    }
+
+    /** As {@link #welcome(JsonObject)}, with why voice is off ({@code no_key}, {@code disabled}, {@code rights} …) when it is. */
+    public static String welcome(JsonObject voice, String off) {
         JsonObject o = new JsonObject();
         o.addProperty("ui_version", UI_VERSION);
         JsonObject f = new JsonObject();
         f.add("voice", voice == null ? com.google.gson.JsonNull.INSTANCE : voice);
+        if (voice == null && off != null) f.addProperty("voice_off", off);
         o.add("features", f);
         return emit(WELCOME, o);
     }
@@ -173,6 +180,21 @@ public final class UiProtocol {
         o.addProperty("text_length", textLength);
         o.addProperty("seconds", Math.round(seconds * 10) / 10.0);
         return emit(VOICE_USED, o);
+    }
+
+    /** Reasons a server gives for voice being off; any other is shown as {@code unavailable}. */
+    public static final java.util.Set<String> OFF_REASONS = java.util.Set.of("no_key", "disabled", "rights", "unavailable");
+
+    /**
+     * The translation key a client shows when the talk key is pressed but voice is off: {@code welcome} is the
+     * server's last welcome, or null when none came (a server without Almighty, or without its channel).
+     */
+    public static String offKey(Message welcome) {
+        if (welcome == null) return "almighty.voice.off.no_server";
+        JsonObject f = welcome.object("features");
+        JsonElement r = f == null ? null : f.get("voice_off");
+        String reason = r != null && r.isJsonPrimitive() ? r.getAsString() : "unavailable";
+        return "almighty.voice.off." + (OFF_REASONS.contains(reason) ? reason : "unavailable");
     }
 
     /** The utterance number of a voice message: a whole number from 0, else -1 (never matches a reservation). */

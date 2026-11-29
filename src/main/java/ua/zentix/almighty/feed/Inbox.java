@@ -188,8 +188,10 @@ public final class Inbox {
         if (via != Addressing.Via.GM && via != Addressing.Via.NAME) {
             // An open conversation: the player is talking to the GM, so they see it heard them (not a solo player's
             // every line, which reaches the GM unasked).
-            if (via == Addressing.Via.CONVERSATION && !bot && !(ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm
-                    && gm.pause().paused(agentName))) status(s -> s.heard(player));
+            // Only while the agent is there to answer (not paused, present), as for /gm and named lines: an away
+            // agent's conversation shows nothing rather than "thinking" for minutes.
+            boolean paused = ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm && gm.pause().paused(agentName);
+            if (via == Addressing.Via.CONVERSATION && !bot && !paused && present(known, agentName)) status(s -> s.heard(player));
             return;
         }
         // Paused by the owner (lead's F8): the agent cannot answer; the player hears it now, not silence.
@@ -210,6 +212,13 @@ public final class Inbox {
         // Taken: "Almighty heard you · thinking…" until the agent answers or starts work (P4, P19).
         if (!bot) status(s -> s.heard(player));
         awaiting.add(new Awaiting(seq, agentName, player.getUUID(), System.currentTimeMillis() + GmConfig.FEED_AWAY_SECONDS.get() * 1000L));
+    }
+
+    /** Whether the agent can answer now; no bridge (GameTest): presence unknown, counted as present. */
+    static boolean present(Agents known, String agentName) {
+        if (known == null) return true;
+        Agent agent = known.get(agentName);
+        return agent != null && agent.present(PRESENT_MS);
     }
 
     private void status(java.util.function.Consumer<Status> use) {

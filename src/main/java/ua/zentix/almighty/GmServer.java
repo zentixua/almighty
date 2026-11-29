@@ -285,12 +285,21 @@ public final class GmServer {
         if (p == null) return;
         ua.zentix.almighty.feed.Receipts.Call lead = null;
         Long undoable = null;
+        List<Long> changes = new ArrayList<>();
         for (var c : done.calls()) {
             JsonObject meta = c.change() > 0 ? journal.describe(c.change()) : null;
             if (meta != null && !meta.has("open") && !meta.has("undone_by")) {
                 lead = c;
                 undoable = c.change();
+                changes.addFirst(c.change());
             }
+        }
+        // [Undo] (and /gm undo) reverts the whole request, newest change first, not just the last call's change.
+        List<Long> group = List.copyOf(changes);
+        for (long id : group) requestChanges.put(id, group);
+        for (var it = requestChanges.keySet().iterator(); requestChanges.size() > 4000 && it.hasNext(); ) {
+            it.next();
+            it.remove();
         }
         if (lead == null) lead = done.calls().getLast();
         String summary = ua.zentix.almighty.policy.Summary.of(lead.params());
@@ -306,6 +315,17 @@ public final class GmServer {
                 ua.zentix.almighty.feed.GmMessages.language(p)));
         ua.zentix.almighty.feed.Status.chime(p, false);
         receiptsSent++;
+    }
+
+    /** Each change of a receipt's request → all of that request's undoable changes, newest first (bounded). */
+    private final Map<Long, List<Long>> requestChanges = new LinkedHashMap<>();
+
+    /**
+     * The changes one undo of change {@code id} reverts, newest first: every undoable change of the request whose
+     * receipt it was on, or the change alone. Server thread.
+     */
+    public List<Long> requestChanges(long id) {
+        return requestChanges.getOrDefault(id, List.of(id));
     }
 
     /** Receipts sent this run (tests). */

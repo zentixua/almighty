@@ -96,7 +96,7 @@ public final class GmStatusGameTests {
      * A build made for Alex shows a progress bar to Alex alone; two builds and a reply for one request give one
      * receipt, and only after the jobs have finished; the bar goes when the work ends.
      */
-    @GameTest(template = "floor", batch = "gm_status_bar", timeoutTicks = 1200, skyAccess = true)
+    @GameTest(template = "floor", batch = "gm_status_bar", timeoutTicks = 3000, skyAccess = true)
     public static void barForTheRequesterAndOneReceiptAfterTheJob(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
@@ -146,6 +146,17 @@ public final class GmStatusGameTests {
                     check(job.state() == Job.State.DONE, "build: " + job.describe());
                     check(gm.receiptsSent() == sent + 1, "one receipt per request: " + (gm.receiptsSent() - sent));
                     check(gm.status().bar(alex.getUUID()) == null, "the bar went with the job");
+                    // The request's [Undo] covers both builds: /gm undo finds Alex's latest change, its request has two.
+                    long newest = second.get().join().getAsJsonObject().get("change").getAsLong();
+                    check(gm.requestChanges(newest).size() == 2, "the receipt's undo covers the request: " + gm.requestChanges(newest));
+                    h.assertBlockPresent(net.minecraft.world.level.block.Blocks.STONE, new BlockPos(0, 2, 0));
+                    h.assertBlockPresent(net.minecraft.world.level.block.Blocks.GOLD_BLOCK, new BlockPos(20, 10, 20));
+                    h.getLevel().getServer().getCommands().performPrefixedCommand(alex.createCommandSourceStack(), "gm undo");
+                })
+                .thenWaitUntil(() -> {
+                    h.assertBlockPresent(net.minecraft.world.level.block.Blocks.AIR, new BlockPos(20, 10, 20));
+                    h.assertBlockPresent(net.minecraft.world.level.block.Blocks.AIR, new BlockPos(0, 2, 0));
+                    h.assertBlockPresent(net.minecraft.world.level.block.Blocks.AIR, new BlockPos(31, 9, 31));
                 })
                 .thenExecute(() -> {
                     GmServer.clock = clock;

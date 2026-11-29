@@ -372,7 +372,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   decides what is addressed (`Addressing`, the `router.mjs` logic: `/gm`, a name from `feed.names` or one typo of
   `feed.typo_names`, a 3-minute conversation after addressing or a `say` reply, a player alone), limits each player
   (`feed.gm_messages` per hour for `/gm` and named lines, "slow down" from the server, no event; a solo player's or
-  open conversation's lines have a silent 5× limit), never treats a GM bot's chat as addressed (a bot's `/gm` reaches the agent without a ticket), routes to one agent
+  open conversation's lines have a silent 5× limit; the policy's owners have none), never treats a GM bot's chat as addressed (a bot's `/gm` reaches the agent without a ticket), routes to one agent
   (`/gm @<agent> …` when that agent exists, else `feed.default_agent`) and mints a ticket (`policy/Tickets`: 128 random bits, bound to player UUID, agent and event,
   10 minutes, never extended). Addressed events: `addressed`, `via` (gm, name, conversation, alone), `agent`,
   `ticket`; other chat has `addressed: false`. `events {mine: true}` leaves out messages routed to other agents; a

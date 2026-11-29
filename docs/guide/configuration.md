@@ -25,7 +25,7 @@ mistake keeps the current settings, and the log names the key.
 | `feed.lag_ms` | `1000` | Write a `lag` event when more than this many ms pass between two ticks. |
 | `feed.names` | `["almighty", "алмайти"]` | Words that address the game master in public chat (any case; stretched letters are ignored), besides its `display_name`. |
 | `feed.typo_names` | `["almighty"]` | Longer names also recognised with one typo (first letter exact). Use only names that are not one letter away from a real word. Empty: none. |
-| `feed.gm_messages` | `20` | Messages one player may address to the game master per hour; more get a reply from the server saying when they can write again and never reach the agent. |
+| `feed.gm_messages` | `120` | Messages one player may address to the game master per hour; more get a reply from the server saying when they can write again and never reach the agent. The server's owners have no limit. |
 | `feed.default_agent` | `"gm"` | The agent that receives messages addressed to the game master while it runs (made a call in the last minute). Otherwise they go to the owner's own app (an agent with ceiling `owner`) that runs; `/gm @<agent> <text>` picks another. |
 | `feed.away_seconds` | `30` | If the agent has not read a message after this many seconds, the server tells the player the game master is away (the message is kept). |
 | `audit.days` | `30` | Days of audit log kept in `logs/almighty/`. |

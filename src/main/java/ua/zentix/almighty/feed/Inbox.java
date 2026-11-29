@@ -93,7 +93,7 @@ public final class Inbox {
             return false;
         }
         // Cooling down after repeated refusals: answered by the server, so the attempts cost no model tokens either.
-        if (cooling(player.getUUID()) || !addressing.allow(player.getUUID(), GmConfig.FEED_GM_MESSAGES.get())) {
+        if (limited(player) && (cooling(player.getUUID()) || !addressing.allow(player.getUUID(), GmConfig.FEED_GM_MESSAGES.get()))) {
             refuse(player, "almighty.gm.slow_down");
             return false;
         }
@@ -105,6 +105,15 @@ public final class Inbox {
         if (accepted != null) accepted.run();
         deliver(player, "gm", d, Addressing.Via.GM, agent, byName);
         return true;
+    }
+
+    /**
+     * Whether the per-player message limits apply: a flood guard for the agent's time and tokens, which the owner
+     * pays for, so the server's owners (verified, {@code policy.toml}) are never told to slow down (playtest 29.11:
+     * the owner hit the limit while playing with friends).
+     */
+    private static boolean limited(ServerPlayer player) {
+        return ua.zentix.almighty.policy.Nodes.role(player.getUUID()) != ua.zentix.almighty.policy.Role.OWNER;
     }
 
     /**
@@ -125,10 +134,10 @@ public final class Inbox {
         // A GM bot's chat is the GM's own voice, never a message to it.
         Addressing.Via via = bot(player) ? null
                 : addressing.chat(player.getUUID(), text, humans().stream().allMatch(p -> p == player));
-        if (via == Addressing.Via.NAME && !addressing.allow(player.getUUID(), GmConfig.FEED_GM_MESSAGES.get())) {
+        if (via == Addressing.Via.NAME && limited(player) && !addressing.allow(player.getUUID(), GmConfig.FEED_GM_MESSAGES.get())) {
             refuse(player, "almighty.gm.slow_down");
             via = null;
-        } else if ((via == Addressing.Via.ALONE || via == Addressing.Via.CONVERSATION)
+        } else if ((via == Addressing.Via.ALONE || via == Addressing.Via.CONVERSATION) && limited(player)
                 && !addressing.allowImplicit(player.getUUID(), GmConfig.FEED_GM_MESSAGES.get() * 5)) {
             // Ordinary chat of a solo player or an open conversation: over its own, larger limit it quietly stops
             // reaching the GM; the player is never told off for chatting.

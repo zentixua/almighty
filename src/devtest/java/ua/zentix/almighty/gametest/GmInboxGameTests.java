@@ -206,6 +206,26 @@ public final class GmInboxGameTests {
         h.succeed();
     }
 
+    /** Playtest 29.11: the owner pays for the agent, so the per-player limit never tells an owner to slow down. */
+    @GameTest(template = "floor", batch = "gm_inbox")
+    public static void theOwnerHasNoMessageLimit(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        UUID id = UUID.randomUUID();
+        ServerPlayer a = player(h, "inbox-o", id);
+        Policy before = gm.policies().current();
+        gm.policies().set(Policy.parse("preset = \"public\"\nowners = [\"" + id + "\"]"));
+        try {
+            long after = end(gm);
+            int sent = ua.zentix.almighty.GmConfig.FEED_GM_MESSAGES.get() + 5;
+            for (int i = 0; i < sent; i++) gmCommand(h, a, "build " + i);
+            check(of(gm, after, "inbox-o").size() == sent, "every owner message minted: " + of(gm, after, "inbox-o").size());
+        } finally {
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(a);
+        }
+        h.succeed();
+    }
+
     /**
      * Lead's P16: the privacy notice comes once per player, not on every join; the player data keeps that it was
      * told (a scoreboard tag, so it outlives the session on every version and loader).

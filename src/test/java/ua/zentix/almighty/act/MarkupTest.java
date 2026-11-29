@@ -140,13 +140,24 @@ class MarkupTest {
         below(quotes);
         below("<b>x".repeat(Markup.MAX_TEXT));
         assertTrue(System.nanoTime() - start < 2_000_000_000L, "parsing took " + (System.nanoTime() - start) / 1_000_000 + " ms");
-        // MiniMessage has no open-tag limit: the parts come out flat (one level), however deep the tags.
-        assertEquals(open.replace("<b>", "").length(), deep.getString().length(), "every open tag applies");
-        assertTrue(deep.getSiblings().stream().allMatch(s -> s.getSiblings().isEmpty()), "one level of parts");
+        assertEquals(open, deep.getString(), "a line past the open-tag limit stays literal");
+        String fine = "<b>x".repeat(Markup.MAX_OPEN);
+        assertEquals("x".repeat(Markup.MAX_OPEN), below(fine).getString(), "up to the limit every tag applies");
+        String closed = "<b>x</b>".repeat(Markup.MAX_TAGS + 1);
+        assertEquals(closed, below(closed).getString(), "so does a line with too many tags in all");
         String longer = "<red>" + "y".repeat(Markup.MAX_TEXT);
         assertEquals(longer, below(longer).getString(), "text over the limit is literal");
         String tag = "<color:'" + "z".repeat(Markup.MAX_TAG) + "'>a";
         assertEquals(tag, below(tag).getString(), "a tag over its limit is literal");
+    }
+
+    @Test
+    void deepNestingIsLiteralNotAStackOverflow() {
+        // MiniMessage builds its tree recursively: thousands of open tags would overflow the server thread's stack.
+        String deep = "<b>".repeat(2730);
+        assertEquals(deep, below(deep).getString());
+        String hover = "<hover:show_text:'" + "<b>".repeat(Markup.MAX_OPEN + 1) + "'>x</hover>";
+        assertEquals(hover, below(hover).getString(), "a hover's text is bounded the same way");
     }
 
     @Test

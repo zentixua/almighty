@@ -71,6 +71,12 @@ public final class Markup {
     static final int MAX_TEXT = 8192;
     /** A tag longer than this (its body with quotes) stays literal text. */
     static final int MAX_TAG = 512;
+    /**
+     * A line with more tags open at once, or more tags in all, is shown as literal text: MiniMessage has no such cap,
+     * builds its tree recursively (a few thousand open tags overflow the stack) and costs milliseconds per deep line.
+     */
+    static final int MAX_OPEN = 32;
+    static final int MAX_TAGS = 256;
     private static final Pattern NUMBER = Pattern.compile("-?\\d{1,9}(\\.\\d{1,4})?");
     private static final Pattern DIMENSION = Pattern.compile("[a-z0-9_.-]+(:[a-z0-9_./-]+)?");
     /** Adventure ↔ the game's text JSON, in the shape this node's game reads. */
@@ -98,7 +104,8 @@ public final class Markup {
     /** The line being sent on this thread (Chat.say renders and sends on the server thread without leaving it). */
     private static final ThreadLocal<Prepared> LAST = new ThreadLocal<>();
 
-    private record Prepared(String text, boolean owner, List<String> ids, Component shown) {}
+    /** {@code byLang}: the line rendered once per reader's language (a parse per recipient would cost the tick). */
+    private record Prepared(String text, boolean owner, List<String> ids, Component shown, java.util.Map<String, Component> byLang) {}
 
     /**
      * {@code say}'s text as a component: plain text unchanged; marked-up text parsed with the caller's rights, its
@@ -130,7 +137,7 @@ public final class Markup {
             lang = GmMessages.language(only);
         }
         Component shown = new Parser(text, owner, lang == null ? "en_us" : lang, mint).parse();
-        LAST.set(new Prepared(text, owner, List.copyOf(ids), shown));
+        LAST.set(new Prepared(text, owner, List.copyOf(ids), shown, new java.util.HashMap<>()));
         return shown;
     }
 
@@ -141,8 +148,10 @@ public final class Markup {
     public static Component forPlayer(Component line, ServerPlayer player) {
         Prepared p = LAST.get();
         if (p == null || !contains(line, p.shown)) return line;
-        java.util.Iterator<String> ids = p.ids.iterator();
-        Component again = render(p.text, p.owner, GmMessages.language(player), spec -> ids.hasNext() ? ids.next() : null);
+        Component again = p.byLang.computeIfAbsent(GmMessages.language(player), lang -> {
+            java.util.Iterator<String> ids = p.ids.iterator();
+            return render(p.text, p.owner, lang, spec -> ids.hasNext() ? ids.next() : null);
+        });
         return replace(line, p.shown, again);
     }
 
@@ -184,7 +193,7 @@ public final class Markup {
         }
 
         Component parse() {
-            if (src.length() > MAX_TEXT) return Component.literal(src);
+            if (src.length() > MAX_TEXT || tooManyTags(src)) return Component.literal(src);
             var parsed = MiniMessage.builder().strict(false).tags(resolvers(false)).build().deserialize(src);
             return toGame(flatten(parsed));
         }
@@ -263,6 +272,24 @@ public final class Markup {
             return n;
         }
 
+        /** Each button tag's result, by where it starts in the line. */
+        private final java.util.Map<Integer, java.util.Optional<Tag>> minted = new java.util.HashMap<>();
+
+        /**
+         * A button tag resolved once per line: MiniMessage asks a resolver for the same tag in its pre-process pass and
+         * again while building the tree (5.2.0, {@code TokenParser.resolvePreProcessTags} then {@code buildTree}), both
+         * over the same text when no tag pre-processes, so a tag is known by its first argument's position. Minting
+         * on each ask would spend two buttons of the line's cap and of {@link ChatActions}' store per button.
+         * The position comes from MiniMessage's internal {@code TagPart} (pinned version; {@code MarkupTest} and
+         * {@code GmMarkupGameTests} count the mints).
+         */
+        private Tag once(ArgumentQueue args, java.util.function.Supplier<Tag> make) {
+            if (!args.hasNext()) return null;
+            Object first = args.peek();
+            if (!(first instanceof ua.zentix.almighty.lib.adventure.text.minimessage.internal.parser.node.TagPart part)) return make.get();
+            return minted.computeIfAbsent(part.token().startIndex(), k -> java.util.Optional.ofNullable(make.get())).orElse(null);
+        }
+
         /** {@code <click:action:value>}: the value is the rest (a URL has colons of its own). */
         private Tag click(ArgumentQueue args) {
             List<String> v = values(args);
@@ -293,7 +320,9 @@ public final class Markup {
         private Tag hover(ArgumentQueue args) {
             List<String> v = values(args);
             if (v.size() < 2 || !v.get(0).equalsIgnoreCase("show_text") || length(args) > MAX_TAG) return null;
-            var shown = MiniMessage.builder().strict(false).tags(resolvers(true)).build().deserialize(String.join(":", v.subList(1, v.size())));
+            String text = String.join(":", v.subList(1, v.size()));
+            if (tooManyTags(text)) return null;
+            var shown = MiniMessage.builder().strict(false).tags(resolvers(true)).build().deserialize(text);
             // The server's marker is its own, in a hover too.
             if (!owner && Forgery.prefix(toGame(shown).getString())) return null;
             return Tag.styling(HoverEvent.showText(shown));
@@ -301,6 +330,10 @@ public final class Markup {
 
         /** {@code <action:kind args>label</action>}: a button the server minted; without a label, the kind's own. */
         private Tag action(ArgumentQueue args) {
+            return once(args, () -> mintAction(args));
+        }
+
+        private Tag mintAction(ArgumentQueue args) {
             if (actions >= MAX_ACTIONS || length(args) > MAX_TAG) return null;
             List<String> words = words(values(args));
             String kindName = words.get(0).toLowerCase(Locale.ROOT);
@@ -326,6 +359,10 @@ public final class Markup {
 
         /** {@code <coords:x y z [dim]>}: "[x y z]" as a teleport button; shift-click puts the numbers in the chat box. */
         private Tag coords(ArgumentQueue args) {
+            return once(args, () -> mintCoords(args));
+        }
+
+        private Tag mintCoords(ArgumentQueue args) {
             if (actions >= MAX_ACTIONS || length(args) > MAX_TAG) return null;
             List<String> rest = words(values(args));
             if (!ChatActions.KINDS.get("tp").valid(rest)) return null;
@@ -366,6 +403,31 @@ public final class Markup {
             if (!empty) out.append(c.children(List.of()).style(style));
             for (var child : c.children()) flatten(child, style, button, out);
         }
+    }
+
+    /**
+     * Whether the text opens more than {@link #MAX_OPEN} tags at once or {@link #MAX_TAGS} in all: a cost bound over
+     * its {@code <} characters before MiniMessage parses it (not a parse: a stray {@code <} counts as a tag too, which
+     * only makes the bound stricter).
+     */
+    static boolean tooManyTags(String text) {
+        int open = 0, all = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '\\') {
+                i++;
+            } else if (c == '<') {
+                if (i + 1 < text.length() && text.charAt(i + 1) == '/') {
+                    open = Math.max(0, open - 1);
+                    continue;
+                }
+                int end = i + 1, last = Math.min(text.length(), i + 1 + MAX_TAG);
+                while (end < last && text.charAt(end) != '>') end++;
+                if (end < last && text.charAt(end - 1) == '/') continue;
+                if (++open > MAX_OPEN || ++all > MAX_TAGS) return true;
+            }
+        }
+        return false;
     }
 
     /**

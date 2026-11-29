@@ -343,7 +343,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `ua.zentix.almighty.lib.adventure` (`gradle/adventure.gradle`, Shadow; adventure-platform-mod has no 1.21.1 build),
   non-strict with a resolver set per line: below owner only colours, b/i/u, br, hover show_text and open_url, copy and
   `/gm` suggestions, the owner every standard tag; a tag not in the set stays literal text; the tree is flattened to
-  one level and built as vanilla components through `Mc` (`Markup.toGame`); in-process lines (a rule's say, filled from players' text) are never
+  one level and built as vanilla components through `Mc` (`Markup.toGame`); each button tag mints once (MiniMessage resolves a tag twice, `Markup.once`); a line renders once per language; in-process lines (a rule's say, filled from players' text) are never
   parsed; each recipient reads it in their language (`Markup.forPlayer`). Buttons (`ChatActions`: `<action:tp x y z
   [dim]>`, `<coords:x y z>`, `<action:undo>`): minted per line, bound to its recipients (each once) and the agent, 10
   minutes; `/almighty act <id>` accepts only the player's own click (`Mc.typedBy`) and runs a `command` call through

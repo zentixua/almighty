@@ -96,7 +96,10 @@ public final class AlmightyClient {
         welcomed = m;
         if (m.object("features") != null && m.object("features").get("voice") instanceof JsonObject) StatusLine.clear(NOTICE);
         JsonObject features = m.object("features");
+        boolean had = feature != null;
         feature = features != null && features.get("voice") instanceof JsonObject v ? v : null;
+        // The server turned voice off mid-utterance: the key is no longer read, so drop what runs now.
+        if (had && feature == null && voice != null) voice.reset();
         if (feature != null && ClientConfig.SHOW_HINT.get()) {
             if (TALK.isUnbound()) {
                 ClientMc.toast(Component.translatable("almighty.voice.hint.title"), Component.translatable("almighty.voice.hint.text"));

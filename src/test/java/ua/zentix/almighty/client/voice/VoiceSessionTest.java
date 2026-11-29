@@ -64,6 +64,23 @@ class VoiceSessionTest {
         assertEquals(List.of("start 1"), did);
     }
 
+    /** Review of #129: a welcome turning voice off mid-utterance drops it; nothing is sent, late words are ignored. */
+    @Test
+    void voiceTurnedOffMidUtteranceIsDropped() {
+        s.key(true, 0);
+        s.partial(1, "build a");
+        s.voiceOff();
+        assertEquals(VoiceSession.State.IDLE, s.state());
+        assertEquals(List.of("start 1", "abort 1"), did);
+        assertEquals(List.of("cancelled 0"), ends);
+        s.committed(1, "build a tower", 500);
+        s.key(false, 600);
+        s.tick(70_000);
+        assertFalse(did.stream().anyMatch(d -> d.startsWith("send")), "nothing reaches the game master: " + did);
+        s.voiceOff();
+        assertEquals(List.of("start 1", "abort 1"), did, "idle: nothing more to drop");
+    }
+
     /** Review: leaving a server with the key held must not swallow the first press on the next server. */
     @Test
     void leavingWithTheKeyHeldForgetsIt() {

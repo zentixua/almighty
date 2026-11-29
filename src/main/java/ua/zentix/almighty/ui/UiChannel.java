@@ -60,6 +60,11 @@ public final class UiChannel {
     /** Players whose client said hello (so the server may tell them when voice changes). */
     private static final java.util.Set<java.util.UUID> GREETED = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
+    /** The player left: forget their hello. */
+    public static void left(ServerPlayer player) {
+        GREETED.remove(player.getUUID());
+    }
+
     static String welcome(ServerPlayer player, Voice voice) {
         if (voice == null) return UiProtocol.welcome(null, "unavailable");
         JsonObject feature = voice.feature(player);

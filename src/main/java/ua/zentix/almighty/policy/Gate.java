@@ -442,16 +442,30 @@ public final class Gate implements Dispatch.Check {
      * such lines per decider an hour ({@code Decisions.OWNER_ASKS_PER_HOUR}); never on a public preset, never to guests.
      */
     void ownerAsk(Caller caller, String method, JsonObject params, Rights r, Node node, RpcException e) {
+        ownerAsk(caller, method, params, r, node, node.defaultRole(), node.id(), node.description(), null, e);
+    }
+
+    /**
+     * The same ask for effect kinds (F5): the decider needs {@code command} and the role {@code needed};
+     * {@code grantKinds} the kinds [Members, tonight/always] would give, or null for [Allow]/[Deny] only.
+     */
+    public void ownerAsk(Caller caller, String method, JsonObject params, Rights r, Role needed, String quietKey, String what,
+                         java.util.List<String> grantKinds, RpcException e) {
+        ownerAsk(caller, method, params, r, Node.COMMAND, needed, quietKey, what, grantKinds, e);
+    }
+
+    private void ownerAsk(Caller caller, String method, JsonObject params, Rights r, Node node, Role needed, String quietKey,
+                          String what, java.util.List<String> grantKinds, RpcException e) {
         if (confirmations == null || r.ticket == null || !r.ticket.verified() || !Nodes.dedicated()) return;
         if (!"ask_owner_now".equals(aboveRights.get()) || policies.current().preset() == Policy.Preset.PUBLIC) return;
-        if (node.defaultRole().compareTo(Role.ADMIN) > 0 || !r.ceiling.atLeast(node.defaultRole())) return;
+        if (needed.compareTo(Role.ADMIN) > 0 || !r.ceiling.atLeast(needed)) return;
         String plain = e.details().get("plain").getAsString();
-        if (confirmations.quieted(r.ticket.player(), node)) {
+        if (confirmations.quieted(r.ticket.player(), quietKey)) {
             e.detail("asked", new com.google.gson.JsonPrimitive(false));
             e.detail("plain", plain + " The owner already said no to this tonight.");
             return;
         }
-        java.util.List<String> deciders = Nodes.onlineDeciders(node, r.ticket.player());
+        java.util.List<String> deciders = Nodes.onlineDeciders(node, needed, r.ticket.player());
         if (deciders.isEmpty()) return;
         Confirmations.Pending p;
         try {
@@ -460,11 +474,22 @@ public final class Gate implements Dispatch.Check {
             e.detail("asked", new com.google.gson.JsonPrimitive(false));
             return;
         }
-        p.ownerAsk = true;
-        // A right is given to a role only up to a builder's, and never to guests: on a public or private preset the
-        // guest floor is every stranger and every guest-floor agent (review of #152).
-        if (node.defaultRole().compareTo(Role.BUILDER) <= 0 && r.effective() != Role.GUEST) p.grantRole = r.effective();
-        if (p.count == 1) prompter.prompt(p);
+        if (p.count == 1) {
+            // Set once, as the owner's line shows them: a merged repeat (another player's identical call, which may
+            // mean other kinds or another role) never changes what [Members, …] or [Deny] act on (review of #156).
+            p.ownerAsk = true;
+            p.quietKey = quietKey;
+            p.what = what;
+            p.needed = needed;
+            // A right is given to a role only up to a builder's, and never to guests: on a public or private preset
+            // the guest floor is every stranger and every guest-floor agent (review of #152).
+            boolean grantable = node != Node.COMMAND ? needed.compareTo(Role.BUILDER) <= 0 : grantKinds != null;
+            if (grantable && r.effective() != Role.GUEST) {
+                p.grantKinds = grantKinds;
+                p.grantRole = r.effective();
+            }
+            prompter.prompt(p);
+        }
         String names = deciders.size() == 1 ? deciders.get(0)
                 : String.join(", ", deciders.subList(0, deciders.size() - 1)) + " and " + deciders.get(deciders.size() - 1);
         e.detail("asked", new com.google.gson.JsonPrimitive(true));

@@ -82,4 +82,25 @@ class RolesTest {
         long six = ZonedDateTime.of(2026, 12, 1, 6, 0, 0, 0, warsaw).toInstant().toEpochMilli();
         assertEquals(ZonedDateTime.of(2026, 12, 2, 6, 0, 0, 0, warsaw).toInstant().toEpochMilli(), Decisions.tonightEnd(six, warsaw));
     }
+
+    /** F10 on F5: effect kinds given to a role; never the kinds no click gives, nor guests; a hand edit cannot add them. */
+    @Test
+    void effectKindGrants(@TempDir Path dir) throws Exception {
+        Roles roles = new Roles(dir.resolve("roles.json"), now::get);
+        assertNull(roles.grantEffect("others.take", Role.MEMBER, 0, "Artem"));
+        assertTrue(roles.effectHeld("others.take", Role.MEMBER) && roles.effectHeld("others.take", Role.ADMIN));
+        assertFalse(roles.effectHeld("others.take", Role.GUEST));
+        assertEquals(java.util.Set.of("others.take"), roles.effectKinds(Role.BUILDER));
+        for (String k : Roles.NEVER_GRANTED) assertNotNull(roles.grantEffect(k, Role.MEMBER, 0, "Artem"), k);
+        assertNotNull(roles.grantEffect("others.take", Role.GUEST, 0, "Artem"));
+        assertNotNull(roles.grantEffect("no.such", Role.MEMBER, 0, "Artem"));
+        assertNotNull(roles.grantEffects(java.util.List.of("others.prank", "others.harm"), Role.MEMBER, 0, "Artem"));
+        assertFalse(roles.effectHeld("others.prank", Role.MEMBER), "all or nothing");
+        Files.writeString(dir.resolve("kind-grants.json"),
+                "{\"effect:others.harm\":{\"role\":\"member\"},\"effect:code\":{\"role\":\"builder\"},\"effect:others.prank\":{\"role\":\"guest\"},\"effect:others.take\":{\"role\":\"member\"}}");
+        Roles edited = new Roles(dir.resolve("roles.json"), now::get);
+        assertEquals(java.util.Set.of("others.take"), edited.effectKinds(Role.BUILDER), "only what a click could give");
+        assertTrue(edited.clearKey(Roles.EFFECT + "others.take"));
+        assertTrue(edited.effectKinds(Role.ADMIN).isEmpty());
+    }
 }

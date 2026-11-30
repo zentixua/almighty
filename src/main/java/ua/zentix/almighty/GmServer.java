@@ -814,6 +814,7 @@ public final class GmServer {
         jobs.cancelAll();
         status.stop();
         closeRuleChanges(true);
+        strikeShots.stop();
         journal.stop();
         audit.stop();
         requests.close();
@@ -1417,9 +1418,12 @@ public final class GmServer {
                         ? source.getLevel() : ua.zentix.almighty.world.Dims.level(server, dim);
                 java.util.List<int[]> at = new ArrayList<>(e.places().subList(0, Math.min(16, e.places().size())));
                 if (at.isEmpty()) at.add(new int[] {(int) Math.floor(source.getPosition().x), 0, (int) Math.floor(source.getPosition().z)});
+                // The table's reach for this command (a nuke's ruins reach far beyond a missile's crater), else the window's.
+                var match = e.matched() == null ? null : effects.table().lookup(java.util.List.of(e.matched().split("\\.")));
+                int reach = match != null && match.entry().reach() > 0 ? match.entry().reach() : Journal.STRIKE_REACH;
                 for (int[] p : at) {
                     journal.strike(change.id, dim, p[0], p[2]);
-                    if (level != null) strikeShots.take(change.id, level, p[0], p[2], Journal.STRIKE_REACH);
+                    if (level != null) strikeShots.take(change.id, level, p[0], p[2], reach);
                 }
             }
             return out;
@@ -1436,6 +1440,10 @@ public final class GmServer {
         o.addProperty("within", Journal.STRIKE_REACH);
         o.addProperty("seconds", Journal.STRIKE_TICKS / 20);
         return o;
+    }
+
+    public ua.zentix.almighty.audit.StrikeShots strikeShots() {
+        return strikeShots;
     }
 
     public ua.zentix.almighty.policy.effect.Effects effects() {
@@ -1933,6 +1941,9 @@ public final class GmServer {
                     journal.reverting(id, true);
                 }
                 else {
+                    // F8b: a strike's snapshot is compared first, in slices at tick end (a nuke's took 200 ms whole); the
+                    // undo waits for it here, on the bridge thread.
+                    onMain(() -> strikeShots.finish(id)).get(10, TimeUnit.SECONDS).get(60, TimeUnit.SECONDS);
                     // A late run after the timeout below must not mark the change reverting for good (F8 review).
                     java.util.concurrent.atomic.AtomicBoolean gaveUp = new java.util.concurrent.atomic.AtomicBoolean();
                     try {

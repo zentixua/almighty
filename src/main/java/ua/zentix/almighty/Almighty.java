@@ -28,6 +28,15 @@ public final class Almighty {
         if (gm != null) gm.tickStart();
     }
 
+    /**
+     * A chunk became a full chunk on the server (the loader's chunk-load event): an open strike window copies it before
+     * anything can write to it (F8b; a mod loads its strike's target and strikes it in the same tick).
+     */
+    public static void chunkLoaded(net.minecraft.server.level.ServerLevel level, net.minecraft.world.level.chunk.LevelChunk chunk) {
+        GmServer gm = GmServer.of(level.getServer());
+        if (gm != null) gm.strikeShots().loaded(level, chunk);
+    }
+
     public static void tickEnd(MinecraftServer server) {
         GmServer gm = GmServer.of(server);
         if (gm != null) gm.tickEnd();

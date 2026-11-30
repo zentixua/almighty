@@ -71,7 +71,7 @@ public final class Api {
     private static final Logger LOG = LogUtils.getLogger();
     /** Methods that may wait for seconds (feed long poll, job waits): served by the bridge's long-poll pool. */
     public static final java.util.Set<String> LONG = java.util.Set.of(
-            "events", "job", "build", "undo", "area.prepare", "map", "look", "see", "bot.act", "bot.spawn", "pending");
+            "events", "job", "build", "undo", "area.prepare", "map", "look", "see", "bot.act", "bot.spawn", "pending", "web.read");
 
     /** Whether a call has no effects: idempotency keys are ignored for it. {@code notes} with {@code text} writes a note. */
     public static boolean readOnly(String method, JsonObject params) {
@@ -83,7 +83,7 @@ public final class Api {
     /** Methods without effects on the world, whatever their parameters. */
     public static final java.util.Set<String> READ_ONLY = java.util.Set.of(
             "status", "players", "player", "entities", "blocks", "map", "look", "see", "jobs", "job", "areas",
-            "bots", "bot", "ships", "rules", "event.types", "events", "audit", "pending", "changes");
+            "bots", "bot", "ships", "rules", "event.types", "events", "audit", "pending", "changes", "web.read");
 
     private Api() {}
 
@@ -130,6 +130,8 @@ public final class Api {
             }
             return Knowledge.notes(gm, a, new Notes.Author(a.caller().name(), requester == null ? null : requester.toString(), confirmed));
         });
+        // F20: a public web page, read on this bridge thread (never the server thread); the page is untrusted data.
+        m.put("web.read", a -> CompletableFuture.completedFuture(ua.zentix.almighty.web.WebRead.read(a.string("url"))));
         m.put("players", a -> gm.onMain(() -> Observe.players(server)));
         m.put("player", a -> gm.onMain(() -> Observe.player(server, a)));
         m.put("entities", a -> gm.onMain(() -> Observe.entities(server, a)));

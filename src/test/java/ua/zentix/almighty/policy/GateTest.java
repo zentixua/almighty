@@ -25,7 +25,7 @@ class GateTest {
     static final List<String> METHODS = List.of("status", "notes", "players", "player", "entities", "command", "function", "say",
             "blocks", "map", "look", "build", "undo", "jobs", "job", "cancel", "area.prepare", "area.release", "areas", "bots",
             "bot", "bot.spawn", "bot.remove", "bot.act", "see", "ships", "script", "rule.add", "rule.remove", "rules",
-            "event.types", "events", "audit", "give", "pending", "changes", "file");
+            "event.types", "events", "audit", "give", "pending", "changes", "file", "web.read");
 
     private final Agents agents = Agents.of(Map.of("gm", "g".repeat(32), "mod", "m".repeat(32)));
     private final Caller gm = new Caller(agents.get("gm"), "127.0.0.1");
@@ -134,6 +134,21 @@ class GateTest {
         assertThrows(RpcException.class, () -> pub.check(gm, "see", json("{\"uuid\":\"" + admin + "\",\"for\":\"" + t + "\"}")));
         assertThrows(RpcException.class, () -> pub.check(gm, "player", json("{\"name\":\"Guest\"}")), "no ticket: no self");
         assertThrows(RpcException.class, () -> pub.check(gm, "players", json("{\"for\":\"" + t + "\"}")), "the list is others too");
+    }
+
+    /** F20: web.read is a member's right: friends' agents and members read pages, a public server's guests do not. */
+    @Test
+    void webReadIsAMembersRight() throws Exception {
+        assertEquals(Node.WEB_READ, Gate.node("web.read", json("{\"url\":\"https://x.example/\"}"), n -> false));
+        assertEquals(Role.MEMBER, Node.WEB_READ.defaultRole());
+        gate("preset = \"friends\"").check(gm, "web.read", json("{\"url\":\"https://x.example/\"}"));
+        Gate pub = gate("preset = \"public\"");
+        RpcException e = assertThrows(RpcException.class, () -> pub.check(gm, "web.read", json("{\"url\":\"https://x.example/\"}")));
+        assertEquals("almighty.web.read", e.details().get("node").getAsString());
+        String t = Tickets.newId();
+        tickets.mint(t, guest, "Guest", "gm", 1, true);
+        assertThrows(RpcException.class, () -> pub.check(gm, "web.read", json("{\"url\":\"https://x.example/\",\"for\":\"" + t + "\"}")),
+                "a guest's request does not read the web either");
     }
 
     @Test

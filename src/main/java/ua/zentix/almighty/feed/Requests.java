@@ -72,6 +72,8 @@ public final class Requests {
         String lease, worker, leaseAgent;
         long expires;
         int attempts;
+        /** When its last lease ended without a heartbeat (0: none since it was last taken). */
+        long lostAt;
         boolean secret, prank;
         boolean verified, named;
 
@@ -103,6 +105,11 @@ public final class Requests {
     private long nextOrder = 1;
     private boolean dirty;
     private long taken, closed, requeued;
+    /** Agent → when it last took, renewed or reported its limits: it works through requests (V2's status follows them). */
+    private final Map<String, Long> served = new java.util.HashMap<>();
+    private final Limits limits = new Limits();
+    /** An agent that took, renewed or reported nothing for this long no longer counts as working through requests. */
+    static final long SERVED_MS = 2 * LEASE_MS;
 
     /** {@code file} null: nothing is saved (GameTest). */
     public Requests(LongSupplier clock, Path file) {
@@ -262,6 +269,7 @@ public final class Requests {
         long left = TimeUnit.MILLISECONDS.toNanos(waitMs);
         lock.lock();
         try {
+            served.put(agent, clock.getAsLong());
             while (true) {
                 long now = clock.getAsLong();
                 expire(now);
@@ -288,6 +296,7 @@ public final class Requests {
                     next.worker = worker;
                     next.leaseAgent = agent;
                     next.expires = now + LEASE_MS;
+                    next.lostAt = 0;
                     byLease.put(next.lease, next);
                     taken++;
                     dirty = true;
@@ -320,6 +329,7 @@ public final class Requests {
         try {
             Request r = leased(lease, agent);
             r.expires = clock.getAsLong() + LEASE_MS;
+            served.put(agent, clock.getAsLong());
             JsonObject out = new JsonObject();
             out.addProperty("request", r.id);
             out.addProperty("lease", r.lease);
@@ -407,6 +417,69 @@ public final class Requests {
         }
     }
 
+    /**
+     * The harness's word on its owner's limits ({@code requests.limit}): {@code reached} with a reason ({@code workers}
+     * or {@code budget}) for {@code lane} (null: every lane) holds for {@value Limits#TTL_MS} ms unless repeated; not
+     * reached clears it. Returns how many of this agent's requests wait behind it.
+     */
+    public JsonObject limit(String agent, String lane, String reason, boolean reached) throws RpcException {
+        if (reached && (reason == null || !Limits.REASONS.contains(reason))) {
+            throw RpcException.badRequest("reason: workers (all of the owner's workers are busy) or budget (the owner's budget is spent for now)");
+        }
+        lock.lock();
+        try {
+            long now = clock.getAsLong();
+            served.put(agent, now);
+            limits.set(agent, lane, reason, reached, now);
+            int waiting = 0;
+            for (Request r : open.values()) if (r.lease == null && r.agent.equals(agent) && (lane == null || lane.equals(r.lane))) waiting++;
+            JsonObject out = new JsonObject();
+            out.addProperty("reached", reached);
+            if (reached) {
+                out.addProperty("reason", reason);
+                out.addProperty("expires_in", Limits.TTL_MS / 1000);
+            }
+            out.addProperty("waiting", waiting);
+            return out;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * What a player's newest open request looks like to them (brief X5): whether its agent works through requests
+     * ({@code served}), whether a worker holds it, when its last lease was lost (0: not since taken), and, only while
+     * the owner's limits hold it back, its place among its agent's waiting requests (1 = next) and the limit's reason.
+     */
+    public record View(boolean served, boolean leased, long lostAt, int position, String limit) {}
+
+    /** The player's newest open request as {@link View}; null when they have none. */
+    public View view(UUID player) {
+        lock.lock();
+        try {
+            long now = clock.getAsLong();
+            expire(now);
+            Request mine = null;
+            for (Request r : open.values()) if (r.player.equals(player) && (mine == null || r.last() > mine.last())) mine = r;
+            if (mine == null) return null;
+            Long seen = served.get(mine.agent);
+            boolean serving = seen != null && now - seen <= SERVED_MS;
+            if (mine.lease != null) return new View(serving, true, 0, 0, null);
+            Limits.Limit l = serving ? limits.of(mine.agent, mine.lane, now) : null;
+            int position = 0;
+            if (l != null) {
+                position = 1;
+                for (Request r : open.values()) {
+                    if (r != mine && r.lease == null && r.agent.equals(mine.agent) && r.order < mine.order
+                            && limits.of(r.agent, r.lane, now) == l) position++;
+                }
+            }
+            return new View(serving, false, mine.lostAt, position, l == null ? null : l.reason());
+        } finally {
+            lock.unlock();
+        }
+    }
+
     /** Leases not renewed in time end (the request goes back at its place); idle queued requests are dropped. */
     public void tick(long now) {
         lock.lock();
@@ -423,6 +496,7 @@ public final class Requests {
             if (r.lease != null && r.expires < now) {
                 LOG.info("Almighty: lease on request {} of {} ended without a heartbeat; back in the queue", r.id, r.name);
                 release(r);
+                r.lostAt = now;
                 r.attempts++;
                 requeued++;
                 back = true;

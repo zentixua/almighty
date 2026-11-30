@@ -355,8 +355,7 @@ public final class Inbox {
     /** The GM replied: {@code to} null means everyone, answering every waiting player. */
     public void replied(Collection<ServerPlayer> to) {
         Collection<UUID> players = to == null ? new ArrayList<>(waiting) : to.stream().map(ServerPlayer::getUUID).toList();
-        // The "thinking" line stops (not blanked: the reply may be on the actionbar itself).
-        status(s -> players.forEach(p -> s.working(p, false)));
+        // The players' status lines end in GmServer's say listener, which knows the request the reply answers.
         addressing.replied(players);
         players.forEach(waiting::remove);
     }

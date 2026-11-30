@@ -227,4 +227,57 @@ class RequestsTest {
         clock.addAndGet(Requests.CLOSED_MS + 1);
         assertNull(rq.currentFor(id("Ann")));
     }
+
+    /** Brief X5: a place in line only while the harness says its owner's limits hold requests back, and only after it. */
+    @Test
+    void aPlaceInLineOnlyWhileALimitHolds() throws Exception {
+        say(rq, "Ann", "a tower");
+        say(rq, "Bob", "a bridge");
+        Requests.View ann = rq.view(id("Ann"));
+        assertFalse(ann.served(), "no harness took anything yet: the agent does not work through requests");
+        assertEquals(0, ann.position());
+        assertNull(rq.view(id("Cid")), "no request, no view");
+        assertNull(rq.take("gm", "other", null, 0, (a, p) -> true), "an empty poll in another lane");
+        assertTrue(rq.view(id("Ann")).served(), "a take marks the agent as working through requests");
+        assertEquals(0, rq.view(id("Ann")).position(), "no word from the harness: no queue");
+        assertThrows(RpcException.class, () -> rq.limit("gm", null, "tired", true));
+        JsonObject l = rq.limit("gm", null, "workers", true);
+        assertEquals(2, l.get("waiting").getAsInt(), l.toString());
+        assertEquals(1, rq.view(id("Ann")).position());
+        assertEquals(2, rq.view(id("Bob")).position());
+        assertEquals("workers", rq.view(id("Bob")).limit());
+        // Another agent's limit holds back only its own requests.
+        rq.limit("other", null, "budget", true);
+        assertEquals("workers", rq.view(id("Ann")).limit());
+        // A lane's limit covers that lane only.
+        rq.limit("gm", null, null, false);
+        rq.limit("gm", "master", "budget", true);
+        assertEquals(0, rq.view(id("Ann")).position(), "Ann's request is in talk");
+        // Not repeated: the word lapses.
+        rq.limit("gm", null, "workers", true);
+        clock.addAndGet(Limits.TTL_MS + 1);
+        assertEquals(0, rq.view(id("Ann")).position(), "a dead dispatcher leaves nobody reading busy");
+        rq.limit("gm", null, "workers", true);
+        JsonObject taken = take(null);
+        assertEquals("Ann", taken.get("player").getAsString());
+        Requests.View held = rq.view(id("Ann"));
+        assertTrue(held.leased() && held.position() == 0, "a held request is not in line");
+        assertEquals(1, rq.view(id("Bob")).position(), "Bob moves up");
+        clock.addAndGet(Requests.SERVED_MS + 1);
+        assertFalse(rq.view(id("Bob")).served(), "a harness silent for two minutes no longer counts");
+    }
+
+    /** Brief X5: a lease lost without a heartbeat is marked until the request is taken again. */
+    @Test
+    void aLostLeaseIsMarkedUntilTakenAgain() throws Exception {
+        say(rq, "Ann", "a tower");
+        take(null);
+        assertEquals(0, rq.view(id("Ann")).lostAt());
+        clock.addAndGet(Requests.LEASE_MS + 1);
+        Requests.View lost = rq.view(id("Ann"));
+        assertFalse(lost.leased());
+        assertEquals(clock.get(), lost.lostAt());
+        take(null);
+        assertEquals(0, rq.view(id("Ann")).lostAt(), "taken again: no longer lost");
+    }
 }

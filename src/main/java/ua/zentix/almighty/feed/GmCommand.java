@@ -151,7 +151,7 @@ public final class GmCommand {
         var jobs = gm.jobs().cancelFor(me);
         int programs = 0;
         for (var bot : gm.bots().all()) programs += bot.stopFor(me, "stopped by " + Mc.name(player.getGameProfile()));
-        gm.status().working(me, true);
+        gm.status().end(me, true);
         // Work that finished before the stop sends no "Done" after it.
         gm.receipts().forget(me);
         boolean any = !jobs.isEmpty() || programs > 0;

@@ -86,7 +86,7 @@ public final class Api {
             "status", "players", "player", "entities", "blocks", "map", "look", "see", "jobs", "job", "areas",
             "bots", "bot", "ships", "rules", "event.types", "events", "audit", "pending", "changes", "web.read",
             // Requests change the queue, not the world: no journal change, no audit line per heartbeat, allowed while paused.
-            "requests.take", "requests.heartbeat", "requests.handoff", "requests.done", "memory.search");
+            "requests.take", "requests.heartbeat", "requests.handoff", "requests.done", "requests.limit", "memory.search");
 
     private Api() {}
 
@@ -544,6 +544,8 @@ public final class Api {
             }
             if (taken.has("follow_up")) return CompletableFuture.completedFuture(taken);
             java.util.UUID player = java.util.UUID.fromString(taken.get("uuid").getAsString());
+            // A request back from the queue (a lost lease) shows its player "thinking" again (brief X5).
+            gm.server().execute(() -> gm.status().taken(player));
             String name = taken.get("player").getAsString();
             StringBuilder words = new StringBuilder();
             String dim = null;
@@ -578,9 +580,23 @@ public final class Api {
             if (lane == null) throw RpcException.badRequest("lane: the lane that takes it over (talk, master …)");
             String note = a.string("note", "");
             if (note.length() > 2000) throw RpcException.badRequest("note: at most 2000 characters");
-            return CompletableFuture.completedFuture(gm.requests().handoff(a.string("lease"), a.caller().name(), lane, note));
+            java.util.UUID player = gm.requests().bound(a.string("lease"), a.caller().name()).player();
+            JsonObject out = gm.requests().handoff(a.string("lease"), a.caller().name(), lane, note);
+            // The player sees "on it" at once, with no model turn (brief X5).
+            gm.server().execute(() -> gm.status().handedOff(player));
+            return CompletableFuture.completedFuture(out);
         });
-        m.put("requests.done", a -> CompletableFuture.completedFuture(gm.requests().done(a.string("lease"), a.caller().name())));
+        m.put("requests.done", a -> {
+            java.util.UUID player = gm.requests().bound(a.string("lease"), a.caller().name()).player();
+            JsonObject out = gm.requests().done(a.string("lease"), a.caller().name());
+            // Closed: the player's line ends (a follow-up the holder never got keeps it open, and the line with it).
+            if (out.get("closed").getAsBoolean()) gm.server().execute(() -> gm.status().end(player, true));
+            return CompletableFuture.completedFuture(out);
+        });
+        // The harness's word that the owner's limits (max workers, budget) hold requests back: only then do players
+        // see their place in line (brief X5; no queue by design otherwise).
+        m.put("requests.limit", a -> CompletableFuture.completedFuture(gm.requests().limit(a.caller().name(), lane(a, null),
+                a.string("reason", null), a.bool("reached", true))));
         m.put("memory.search", a -> {
             java.util.UUID player = a.caller().requester();
             if (player == null) throw RpcException.badRequest("memory.search: the player's memory, with lease (or for)");

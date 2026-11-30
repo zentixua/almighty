@@ -319,6 +319,11 @@ public final class GmServer {
         dispatch.around(new Dispatch.Around() {
             @Override
             public Object begin(ua.zentix.almighty.bridge.Caller caller, String method, JsonObject params) {
+                // A script holds the server thread while it runs: "on it" goes out before it starts (brief X5).
+                if (method.equals("script") && caller.requester() != null) {
+                    java.util.UUID player = caller.requester();
+                    server.execute(() -> status.onIt(player));
+                }
                 return journal.begin(caller.name(), method, caller.requester());
             }
 
@@ -356,12 +361,17 @@ public final class GmServer {
                         && ask.isBoolean() && ask.getAsBoolean()) {
                     inbox.friction().askedBack(caller.requester());
                 }
+                // The line ends for the players the reply reaches: those in to; without to, the request's own player
+                // (brief X5: a public line for one request is no answer to another's), or everyone when it answers
+                // no request (an agent that does not pass for).
+                java.util.UUID asker = caller.requester();
                 server.execute(() -> {
                     if (ticket != null) receipts.replied(ticket);
-                    if (to.isEmpty()) server.getPlayerList().getPlayers().forEach(pl -> status.working(pl.getUUID(), !bar));
+                    if (to.isEmpty() && asker != null) status.end(asker, !bar);
+                    else if (to.isEmpty()) server.getPlayerList().getPlayers().forEach(pl -> status.end(pl.getUUID(), !bar));
                     for (String name : to) {
                         var pl = server.getPlayerList().getPlayerByName(name);
-                        if (pl != null) status.working(pl.getUUID(), !bar);
+                        if (pl != null) status.end(pl.getUUID(), !bar);
                     }
                 });
             }
@@ -384,8 +394,9 @@ public final class GmServer {
             }
             if (error != null || Api.readOnly(method, params)) return;
             java.util.UUID player = caller.requester();
-            server.execute(() -> status.working(player, true));
             if (ua.zentix.almighty.feed.Receipts.bookkeeping(method)) return;
+            // Work for the player: a line still showing says "on it" (brief X5); only their reply or done ends it.
+            server.execute(() -> status.onIt(player));
             // Commands report per command; a receipt only for what actually happened.
             if (ua.zentix.almighty.policy.Decisions.failed(result)) return;
             String ticket = ticket(params);
@@ -398,6 +409,7 @@ public final class GmServer {
         // Requests and memory (scaling X1): GameTest keeps them in memory, as the audit.
         boolean test = server instanceof net.minecraft.gametest.framework.GameTestServer;
         this.requests = new ua.zentix.almighty.feed.Requests(System::currentTimeMillis, test ? null : worldAlmighty.resolve("requests.json"));
+        status.requests(requests::view);
         int restored = requests.load(tickets::restore);
         if (restored > 0) LOG.info("Almighty: {} open requests from the last run are back in the queue", restored);
         this.memory = new ua.zentix.almighty.memory.Memory(test ? null : worldAlmighty.resolve("memory"),
@@ -599,6 +611,8 @@ public final class GmServer {
         p.sendSystemMessage(ua.zentix.almighty.policy.Prompts.receipt(summary, facts, exact.toString(), undoable,
                 ua.zentix.almighty.feed.GmMessages.language(p)));
         ua.zentix.almighty.feed.Status.chime(p, false);
+        // The receipt is a real answer: a line still showing ends with it.
+        status.end(p.getUUID(), true);
         receiptsSent++;
         // A global setting another request changed after this one: the player hears what holds now, beside the receipt.
         List<Long> lanes = new ArrayList<>();

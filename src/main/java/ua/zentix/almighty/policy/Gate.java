@@ -175,6 +175,18 @@ public final class Gate implements Dispatch.Check {
 
     private ContentCheck contentCheck = (c, m, p, r) -> {};
 
+    private java.util.function.BooleanSupplier byEffect = () -> false;
+
+    /**
+     * Feedback F5: whether rights are decided by effect (the world's profile is not legacy). Then the gate asks no
+     * requester anything: a command call is decided by effect in its own task ({@code GmServer.decide}), and a call
+     * within the requester's rights runs at once (design 3.1: owners and anyone acting within their rights are never
+     * asked); on legacy, {@code policy.toml} version 1 and its questions decide as before.
+     */
+    public void byEffect(java.util.function.BooleanSupplier byEffect) {
+        this.byEffect = byEffect;
+    }
+
     public void contentCheck(ContentCheck check) {
         this.contentCheck = check;
     }
@@ -184,12 +196,23 @@ public final class Gate implements Dispatch.Check {
         if ((method.equals("command") || method.equals("function")) && r.effective() != Role.OWNER) contentCheck.check(caller, method, params, r);
     }
 
+    /**
+     * By effect (F5), the requester is still asked where the owner listed the kind in {@code [safety] confirm_first}:
+     * the owner's own word, not a default question.
+     */
+    private boolean ownersAsk(String method, JsonObject params) {
+        java.util.Set<String> first = policies.current().safety().confirmFirst();
+        if (first.isEmpty()) return false;
+        for (String k : Confirmations.kinds(method, params)) if (first.contains(k)) return true;
+        return false;
+    }
+
     private void requesterConfirms(Caller caller, String method, JsonObject params, Rights r, Node node, boolean decided) throws RpcException {
         if (!decided && confirmations != null && r.ticket != null && Nodes.role(r.ticket.player()) != Role.OWNER
                 && Confirmations.needsRequester(method, params, r.ticket.name(), r.ticket.player(), policies.current().safety().confirmFirst())) {
             contentFirst(caller, method, params, r);
             // Lead's F1: a command the requester could not run anyway is not put to them (it would fail after Allow).
-            if (method.equals("command")) {
+            if (method.equals("command") && !params.has(BY_EFFECT)) {
                 int needs = levelCheck.needed(caller, method, params, r);
                 // Above the requester's level but listed in ask_admin: not theirs to allow (Allow would fail), an
                 // admin's, who reads the facts and the exact call and decides with their own rights (the command
@@ -312,12 +335,16 @@ public final class Gate implements Dispatch.Check {
         params.remove(ZONE_ONLY);
         params.remove(ZONE_GRANT);
         params.remove(ADMIN_ONLY);
+        params.remove(BY_EFFECT);
         Node node = node(method, params, isBot);
         if (node == null) throw new RpcException(403, "policy", "No permission node for " + method + ": refused by default");
         Rights r = rights(caller, params);
         if (method.equals("say") && replyToRequester(params, r.ticket)) node = Node.SPEAK_REPLY;
         node = selfScoped(method, params, r.ticket, node);
         boolean decided = Confirmations.running() != null;
+        // F5: decided once here and carried to the method, so the gate and the run never disagree about the profile.
+        boolean effect = byEffect.getAsBoolean();
+        if (effect && (method.equals("command") || method.equals("function"))) params.addProperty(BY_EFFECT, true);
         // Below owner, commands may not plant buttons that run commands as whoever clicks, nor fake the server's prefix
         // (tellraw, title, signs, books, data): a forged "[Almighty] … [Allow]" would run as the admin who clicks it.
         if ((method.equals("command") || method.equals("function")) && r.effective() != Role.OWNER) {
@@ -346,7 +373,7 @@ public final class Gate implements Dispatch.Check {
             }
         }
         if (r.holds(node, holder)) {
-            requesterConfirms(caller, method, params, r, node, decided);
+            if (!effect || ownersAsk(method, params)) requesterConfirms(caller, method, params, r, node, decided);
             return;
         }
         // A request beyond the player's rights, where a permission plugin grants the node in some zone (the dynamic
@@ -355,7 +382,7 @@ public final class Gate implements Dispatch.Check {
             for (Policy.Zone z : policies.current().zones().values()) {
                 if (Nodes.holdsIn(r.ticket.player(), node, z.name())) {
                     // The same confirmations as a grant everywhere (confirm_first; review of #98).
-                    requesterConfirms(caller, method, params, r, node, decided);
+                    if (!effect || ownersAsk(method, params)) requesterConfirms(caller, method, params, r, node, decided);
                     params.addProperty(ZONE_GRANT, true);
                     return;
                 }
@@ -454,9 +481,17 @@ public final class Gate implements Dispatch.Check {
      * an executable grant would be one copy away from being run).
      */
     void notYours(RpcException e, Rights r, Node node) {
-        e.detail("missing", node.description());
+        notYours(e, r, node.description(), node.defaultRole());
+    }
+
+    /**
+     * The same fields for a right by effect (F5): {@code what} in plain words, {@code needed} the lowest role that holds
+     * it in the world's profile.
+     */
+    public void notYours(RpcException e, Rights r, String what, Role needed) {
+        e.detail("missing", what);
         JsonArray who = new JsonArray();
-        boolean ceiling = !r.ceiling.atLeast(node.defaultRole());
+        boolean ceiling = !r.ceiling.atLeast(needed);
         String names;
         if (!Nodes.dedicated()) {
             // Single-player or LAN: the host decides (F16), unless it is the host who asks.
@@ -470,7 +505,7 @@ public final class Gate implements Dispatch.Check {
             // The agent's ceiling and floor are the owner's file, and an unverified player is a guest whatever role an
             // admin grants: only an owner can change those. Otherwise owners and the admins online.
             boolean ownerOnly = ceiling || r.ticket == null || !r.ticket.verified();
-            java.util.List<String> d = Nodes.deciders(ownerOnly ? Role.OWNER : node.defaultRole(), r.ticket == null ? null : r.ticket.player());
+            java.util.List<String> d = Nodes.deciders(ownerOnly ? Role.OWNER : needed, r.ticket == null ? null : r.ticket.player());
             java.util.List<String> named = new java.util.ArrayList<>();
             for (String n : d) if (n != null) named.add(n);
             named.forEach(who::add);
@@ -482,7 +517,7 @@ public final class Gate implements Dispatch.Check {
         String beyond = ceiling ? "This is beyond what this game master may ever do on this server"
                 : r.ticket != null ? "This is beyond " + r.ticket.name() + "'s rights here"
                 : "This is beyond what the game master may do here on its own";
-        String plain = beyond + " (" + node.description() + "). "
+        String plain = beyond + " (" + what + "). "
                 + (names == null ? "Nobody here can allow it." : names + " can allow it.");
         e.detail("plain", plain);
     }
@@ -492,6 +527,11 @@ public final class Gate implements Dispatch.Check {
     public static final String ZONE_ONLY = "\u0000zone_only";
     /** Set by the gate when only a zone-scoped grant of the requester's allows the call (dropped from incoming parameters). */
     public static final String ZONE_GRANT = "\u0000zone_grant";
+    /**
+     * Set by the gate on a command or function call it let through to be decided by effect (F5; dropped from incoming
+     * parameters): the method follows the gate's reading of the profile, never its own later one.
+     */
+    public static final String BY_EFFECT = "\u0000by_effect";
     /** Set by the gate when it skipped the requester's question because an admin must decide (dropped from incoming parameters). */
     public static final String ADMIN_ONLY = "\u0000admin_only";
     /** Methods whose box is known to the method (and checked there): the only ones an agent_may zone can allow. */

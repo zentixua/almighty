@@ -150,6 +150,36 @@ public final class EffectTable {
 
     /** The tables in server data (server thread: the resource manager changes on {@code /reload}). */
     public static EffectTable fromData(ResourceManager resources, List<String> errors) {
+        return parse(dataTexts(resources, errors), errors);
+    }
+
+    /**
+     * The data tables, then the owner's own files {@code config/almighty/effects/*.json} (in name order), which win:
+     * an owner classifies a mod's commands without a datapack ("Incoming strikes are explosive").
+     */
+    public static EffectTable fromDataAndOwner(ResourceManager resources, java.nio.file.Path ownerDir, List<String> errors) {
+        Map<String, String> texts = dataTexts(resources, errors);
+        for (java.nio.file.Path f : ownerFiles(ownerDir)) {
+            try {
+                texts.put("config:" + f.getFileName(), java.nio.file.Files.readString(f, java.nio.charset.StandardCharsets.UTF_8));
+            } catch (IOException e) {
+                errors.add("config/almighty/effects/" + f.getFileName() + ": " + e.getMessage());
+            }
+        }
+        return parse(texts, errors);
+    }
+
+    /** The owner's effect files, by name; none when the folder is absent or unreadable. */
+    public static List<java.nio.file.Path> ownerFiles(java.nio.file.Path dir) {
+        if (dir == null || !java.nio.file.Files.isDirectory(dir)) return List.of();
+        try (var s = java.nio.file.Files.list(dir)) {
+            return s.filter(f -> f.getFileName().toString().endsWith(".json") && java.nio.file.Files.isRegularFile(f)).sorted().toList();
+        } catch (IOException e) {
+            return List.of();
+        }
+    }
+
+    private static Map<String, String> dataTexts(ResourceManager resources, List<String> errors) {
         Map<ResourceLocation, Resource> found = new TreeMap<>(resources.listResources(DIR, f -> f.getPath().endsWith(".json")));
         Map<String, String> texts = new LinkedHashMap<>();
         found.forEach((id, r) -> {
@@ -159,6 +189,6 @@ public final class EffectTable {
                 errors.add(id + ": " + e.getMessage());
             }
         });
-        return parse(texts, errors);
+        return texts;
     }
 }

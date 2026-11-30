@@ -1,0 +1,114 @@
+package ua.zentix.almighty.policy.effect;
+
+import org.junit.jupiter.api.Test;
+import ua.zentix.almighty.policy.ContentLimits;
+import ua.zentix.almighty.policy.Profiles;
+import ua.zentix.almighty.policy.Role;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Rights by effect (feedback F5), the whole table: every kind × every role × the friends and public templates as
+ * shipped, against design 2.2 written out here. A change to a template or to {@link Decide} that moves one cell fails
+ * with the cell named.
+ */
+class DecideTest {
+    static final List<String> GUEST = List.of("read", "chat.reply");
+
+    /** Design 2.2, cumulative per role (owner: every kind). */
+    static final Map<String, List<List<String>>> TABLE = Map.of(
+            "creative-friends", List.of(GUEST,
+                    List.of("chat.all", "blocks", "self.move", "self.state", "self.creative", "self.items", "spawn", "world.shared",
+                            "world.explosive", "others.give", "others.move", "others.prank", "others.take"),
+                    List.of("world.rules", "others.harm"),
+                    List.of("server.admin")),
+            "survival-friends", List.of(GUEST,
+                    List.of("chat.all", "blocks", "self.move", "self.state", "self.items", "spawn", "world.shared", "others.give",
+                            "others.move", "others.prank"),
+                    List.of("self.creative", "world.explosive", "world.rules", "others.take"),
+                    List.of("others.harm", "server.admin")),
+            "public", List.of(GUEST,
+                    List.of("blocks", "self.state"),
+                    List.of("chat.all", "self.move", "self.items", "spawn", "world.shared"),
+                    List.of("self.creative", "world.explosive", "world.rules", "others.give", "others.move", "others.prank",
+                            "others.take", "others.harm", "server.admin")));
+    static final Map<String, int[]> MAX_LEVEL = Map.of(
+            "creative-friends", new int[]{0, 2, 2, 3, 4},
+            "survival-friends", new int[]{0, 2, 2, 3, 4},
+            "public", new int[]{0, 0, 2, 3, 4});
+
+    static Profiles.Profile template(String name) throws IOException, Profiles.Invalid {
+        try (InputStream in = DecideTest.class.getResourceAsStream("/data/almighty/almighty/profiles/" + name + ".toml")) {
+            return Profiles.parse(name, "mod:almighty", new String(in.readAllBytes(), StandardCharsets.UTF_8));
+        }
+    }
+
+    static Effect effect(String kind) {
+        return new Effect("x", true, List.of("x"), kind.equals(Effect.MODS) ? null : "x", kind, Set.of(), EffectTable.Target.NONE, Map.of(), false,
+                "minecraft:overworld", List.of(), ContentLimits.Amounts.NONE, 0, 1, null);
+    }
+
+    @Test
+    void everyKindByEveryRoleInTheTemplates() throws Exception {
+        List<String> wrong = new ArrayList<>();
+        int cells = 0;
+        for (var t : TABLE.entrySet()) {
+            Profiles.Profile p = template(t.getKey());
+            Set<String> held = new LinkedHashSet<>();
+            for (Role role : Role.values()) {
+                if (role.ordinal() < t.getValue().size()) held.addAll(t.getValue().get(role.ordinal()));
+                for (String kind : EffectTable.KINDS) {
+                    cells++;
+                    Decide.Decision d = Decide.decide(List.of(effect(kind)), Effects.allowance(p, role, 0, Role.OWNER, 0));
+                    Decide.Outcome expected;
+                    if (kind.equals(Effect.RESET)) expected = role == Role.OWNER ? Decide.Outcome.ASK_RESET : Decide.Outcome.REFUSE;
+                    else if (kind.equals(Effect.MODS) || role == Role.OWNER || held.contains(kind)) expected = Decide.Outcome.RUN;
+                    else expected = Decide.Outcome.REFUSE;
+                    if (d.outcome() != expected) wrong.add(t.getKey() + " " + role.id() + " " + kind + ": " + d.outcome() + " (" + d.reason() + ")");
+                    if (expected == Decide.Outcome.REFUSE && d.outcome() == Decide.Outcome.REFUSE && !d.missing().contains(kind)) {
+                        wrong.add(t.getKey() + " " + role.id() + " " + kind + ": refusal does not name the kind");
+                    }
+                }
+                int level = Effects.allowance(p, role, 0, Role.OWNER, 0).power();
+                if (level != MAX_LEVEL.get(t.getKey())[role.ordinal()]) wrong.add(t.getKey() + " " + role.id() + " runs at " + level);
+            }
+        }
+        assertTrue(wrong.isEmpty(), wrong.size() + " of " + cells + " cells wrong: " + String.join("\n", wrong));
+        assertEquals(3 * 5 * EffectTable.KINDS.size(), cells);
+    }
+
+    /** The agent ceiling caps the power; a player's own op level is never lowered by their role. */
+    @Test
+    void powerIsTheRoleUnderTheCeilingNeverBelowOwnLevel() throws Exception {
+        Profiles.Profile p = template("survival-friends");
+        assertEquals(2, Effects.allowance(p, Role.MEMBER, 0, Role.ADMIN, 0).power());
+        assertEquals(3, Effects.allowance(p, Role.MEMBER, 3, Role.ADMIN, 0).power(), "an op member keeps level 3");
+        assertEquals(3, Effects.allowance(p, Role.MEMBER, 4, Role.ADMIN, 0).power(), "the ceiling caps the op level");
+        // A member's request needing level 3 (a gamerule they hold the kind for elsewhere) is refused with the number.
+        Decide.Decision d = Decide.decide(List.of(effect("self.state")), Effects.allowance(p, Role.MEMBER, 0, Role.ADMIN, 3));
+        assertEquals(Decide.LEVEL, d.layer());
+        // An unclassified mod command never runs above the player's own level, whatever the role.
+        Decide.Decision mod = Decide.decide(List.of(effect(Effect.MODS)), Effects.allowance(p, Role.ADMIN, 0, Role.OWNER, 2));
+        assertEquals(Decide.Outcome.REFUSE, mod.outcome());
+        assertEquals(0, mod.level());
+    }
+
+    /** A call with several commands is refused as a whole when one of them is beyond the role. */
+    @Test
+    void oneForbiddenCommandRefusesTheCall() throws Exception {
+        Profiles.Profile p = template("survival-friends");
+        Decide.Decision d = Decide.decide(List.of(effect("self.items"), effect("others.harm")), Effects.allowance(p, Role.MEMBER, 0, Role.OWNER, 0));
+        assertEquals(Decide.Outcome.REFUSE, d.outcome());
+        assertEquals(Set.of("others.harm"), d.missing());
+    }
+}

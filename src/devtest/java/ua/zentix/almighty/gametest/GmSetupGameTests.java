@@ -95,6 +95,8 @@ public final class GmSetupGameTests {
             Files.deleteIfExists(gm.profiles().worldToml());
             Files.deleteIfExists(gm.norms().file());
             gm.profiles().reread();
+            // Read now: the gate uses the last profile read, and the next test may be on legacy.
+            gm.profile();
             Nodes.host(null);
             gm.policies().set(before);
             h.getLevel().getServer().getPlayerList().remove(owner);

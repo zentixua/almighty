@@ -10,6 +10,53 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** policy.toml: the template parses, mistakes are named, floors follow the preset and never pass the ceiling. */
 class PolicyTest {
+    /** The status a gate gives a member's request of {@code command} (200: passes the gate; 202 asked; 403 refused). */
+    private static int status(Gate g, Tickets tickets, String command) {
+        String t = UUID.randomUUID().toString().replace("-", "");
+        tickets.mint(t, UUID.randomUUID(), "Member", "gm", 1, true);
+        com.google.gson.JsonObject p = new com.google.gson.JsonObject();
+        com.google.gson.JsonArray c = new com.google.gson.JsonArray();
+        c.add(command);
+        p.add("commands", c);
+        p.addProperty("for", t);
+        try {
+            g.check(new ua.zentix.almighty.bridge.Caller(ua.zentix.almighty.bridge.Agents.of(java.util.Map.of("gm", "g".repeat(32))).get("gm"),
+                    "127.0.0.1"), "command", p);
+            return 200;
+        } catch (ua.zentix.almighty.bridge.RpcException e) {
+            return e.status();
+        }
+    }
+
+    private static Gate gate(Tickets tickets, Boolean byEffect) throws Exception {
+        Gate g = new Gate(Policies.of(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"")), tickets,
+                (id, node) -> Role.MEMBER.atLeast(node.defaultRole()), n -> false);
+        g.confirmations(new Confirmations(System::currentTimeMillis), x -> {});
+        if (byEffect != null) g.byEffect(() -> byEffect);
+        return g;
+    }
+
+    /**
+     * Rule 1 of the feedback plan (F5): a world on the legacy profile (policy.toml version 1) decides exactly as
+     * before the switch: the same questions and passes for the same requests; only a world on a profile decides by
+     * effect, where the gate puts no question to the requester (the command is decided when it runs).
+     */
+    @Test
+    void v1MeansTheSame() throws Exception {
+        Tickets tickets = new Tickets(System::currentTimeMillis);
+        java.util.List<String> commands = java.util.List.of("time set day", "setblock 0 64 0 stone", "give Bob bread", "tp Bob 0 64 0",
+                "kill @e[type=pig]", "summon minecraft:villager", "gamerule keepInventory true", "data get entity @s",
+                "tp @s 0 100 0", "effect give @s speed 30", "spreadplayers 0 0 0 10 false Member", "op Bob");
+        Gate before = gate(tickets, null), legacy = gate(tickets, false), profile = gate(tickets, true);
+        int asked = 0;
+        for (String c : commands) {
+            int was = status(before, tickets, c);
+            assertEquals(was, status(legacy, tickets, c), "legacy decides as before: " + c);
+            if (was == 202) asked++;
+            assertEquals(200, status(profile, tickets, c), "by effect the gate asks nothing: " + c);
+        }
+        assertTrue(asked >= 5, "today's gate asks a member for others' things, summons, game rules and op: " + asked);
+    }
     @Test
     void templateIsTodaysBehaviour() throws Exception {
         Policy p = Policy.parse(Policy.template(Policy.Preset.PRIVATE));

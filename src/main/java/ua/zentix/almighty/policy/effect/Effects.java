@@ -40,27 +40,70 @@ public final class Effects {
 
     private final MinecraftServer server;
     private final Predicate<String> isBot;
+    private final java.nio.file.Path ownerDir;
     private Object seen;
+    private String ownerSeen = "";
     private EffectTable table = EffectTable.EMPTY;
     private List<String> errors = List.of();
     private final Deque<JsonObject> recent = new ArrayDeque<>();
 
-    public Effects(MinecraftServer server, Predicate<String> isBot) {
+    public Effects(MinecraftServer server, Predicate<String> isBot, java.nio.file.Path ownerDir) {
         this.server = server;
         this.isBot = isBot;
+        this.ownerDir = ownerDir;
     }
 
-    /** The tables of the server's current data (read again after {@code /reload}). */
+    /** The tables of the server's current data and the owner's files (read again after {@code /reload} or an edit). */
     public EffectTable table() {
         var resources = server.getResourceManager();
-        if (resources != seen) {
+        String owner = ownerSignature();
+        if (resources != seen || !owner.equals(ownerSeen)) {
+            ownerSeen = owner;
             List<String> errs = new ArrayList<>();
-            table = EffectTable.fromData(resources, errs);
+            table = EffectTable.fromDataAndOwner(resources, ownerDir, errs);
             errors = List.copyOf(errs);
             errs.forEach(e -> LOG.warn("Almighty effects: {}", e));
             seen = resources;
         }
         return table;
+    }
+
+    /** Where the owner's own effect files live ({@code config/almighty/effects/}). */
+    public java.nio.file.Path ownerDir() {
+        return ownerDir;
+    }
+
+    private long ownerCheckedAt;
+    private String ownerSignature = "";
+
+    /**
+     * The owner's files as names, sizes and times, listed at most every 2 seconds (the server thread decides with the
+     * table per call and per function line): an edit is read within 2 seconds.
+     */
+    private String ownerSignature() {
+        long now = System.currentTimeMillis();
+        if (now - ownerCheckedAt < 2000 && ownerCheckedAt != 0) return ownerSignature;
+        ownerCheckedAt = now;
+        ownerSignature = listOwnerFiles();
+        return ownerSignature;
+    }
+
+    /** Read the owner's files again on the next call (after writing one). */
+    public void reread() {
+        ownerCheckedAt = 0;
+    }
+
+    private String listOwnerFiles() {
+        StringBuilder b = new StringBuilder();
+        for (java.nio.file.Path f : EffectTable.ownerFiles(ownerDir)) {
+            try {
+                b.append(f.getFileName()).append(':').append(java.nio.file.Files.size(f)).append(':')
+                        .append(java.nio.file.Files.getLastModifiedTime(f).toMillis()).append(';');
+            } catch (java.io.IOException e) {
+                b.append(f.getFileName()).append(":?;");
+            }
+        }
+        return b.toString();
     }
 
     public List<String> errors() {

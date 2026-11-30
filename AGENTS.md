@@ -338,7 +338,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   Quotas (`build_blocks`, `give_items`, `summons` = 300) are charged by `Gate.charge` whatever the path (methods,
   `setblock`/`fill`/`clone`, `give`/`item replace`, `summon`), times the entities an `execute as|at` runs it for,
   all or nothing (`Quotas.chargeAll`), and only for a command its own source can run.
-- Effects (feedback F4, `policy/effect/`, in shadow until F5): every command call is read into `Effect`s from
+- Effects (feedback F4, `policy/effect/`; deciding since F5 on a world with a profile): every command call is read into `Effect`s from
   vanilla's parse (`EffectReader` over `CommandWalk`, with the source it runs with): the literal path of the command
   that runs (aliases resolved: tp → teleport), its kind from the data tables `data/<ns>/almighty/effects/*.json`
   (`EffectTable`: longest prefix, kinds by target self|others|entities|none, later files and datapacks override;
@@ -349,10 +349,22 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `others.harm`, and the content limit that refuses it. `Decide` is the pure decision by layers (content limits →
   allowance by kind in the profile → command level: the role's `max_level`, never below the player's own op level,
   under the ceiling; `mods` only at the player's own level → owner limits → map reset asks an owner, the owner too →
-  run). In shadow (`Effects.shadow`) each command call is logged at INFO (`Almighty effect: …`, today's answer beside
-  the one by effect in the world's profile, `survival-friends` while on legacy) and kept for `/almighty check recent`;
-  `/almighty check <player> <command>` shows the effect, today's answer and every layer by effect. Nothing is decided
-  by effect yet. Tests: `EffectTableTest`, `CheckCommandTest`, GameTest `GmEffectsGameTests`.
+  run). The owner's own tables `config/almighty/effects/*.json` load after the data ones and win (read again when a
+  file changes). On a world on `legacy` the effect is shadow only (`Effects.shadow`: logged at INFO, `Almighty
+  effect: …`, today's answer beside the one by effect in `survival-friends`, kept for `/almighty check recent`).
+  On any other profile (F5) the decision switches: the gate reads the profile once and marks the call
+  (`Gate.BY_EFFECT`, dropped from incoming parameters; the method follows the mark), and asks no requester anything
+  but what the owner listed in `[safety] confirm_first` (`Confirmations.SAFE`/`SELF_ONLY`, the teleport partner and
+  the level pre-check retire there); a `command` call is decided by `GmServer.decide` in the server task that then
+  runs it (selectors resolved once), as the requester's own source at `Decision.level` (a chat button's own tp keeps
+  its click level); a `function` below the owner runs line by line (at most `CommandRunner.MAX_LINES`), each line
+  decided at its turn: a refused first line refuses the call, a later one stops the rest and the call answers with
+  what ran (`ok: false`, `stopped` with `ran_lines`); a map reset asks an owner once (only the owner's yes to that
+  call passes), never after other lines of a function (409). Refusals are 403
+  `policy` with `layer`, `kinds` and F10's `missing` (the kinds in plain words, `Effect.WORDS`), `who_can_allow` and
+  `plain`. Methods other than command and function keep their nodes. `/almighty check <player> <command>` shows the
+  effect, today's answer and every layer. Tests: `EffectTableTest`, `CheckCommandTest`, `DecideTest`,
+  `PolicyTest.v1MeansTheSame`, GameTest `GmEffectsGameTests`, `GmDecideGameTests`.
 - `policy/DenyList`: built-in deny list (from `crash_guard.py`), refused for every agent and harness: `stop`, `reload`,
   `save-off`, `save-all flush`, `forceload add`, `tick rate` > 100, `almighty …` (agents and policy are the owner's),
   far commands, builds, areas and bot spawns at Sable plot coordinates (|x| or |z| ≥ 20 000 000), bot chat commands;
@@ -513,7 +525,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   "norms.md"}`; a norms write changes no right. Profiles (`policy/Profiles`): templates
   `data/<ns>/almighty/profiles/<name>.toml` (creative-friends, survival-friends, rp, minigames, public, skyblock,
   singleplayer, legacy; a datapack overrides, the owner's copy in `config/almighty/profiles/` wins; no UUIDs), each
-  with roles' effect kinds (cumulative up the ladder, read by F5, not enforced before it), limits, `[style] replies`
+  with roles' effect kinds (cumulative up the ladder; commands are decided by them since F5), limits, `[style] replies`
   and a norms example. A world picks one in `<world>/almighty/world.toml` (`profile = "<name>"`, owner origin, `file`
   path `world.toml`); none is `legacy`: policy.toml v1 decides and replies stay public. `status` gives `profile` and
   `style`; a `say` with a ticket and no `to` goes to the requester alone where the style says (`private`, or `auto`

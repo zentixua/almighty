@@ -444,8 +444,19 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   requester's change needs `undo.any`; reverting an undo (a redo) needs the owner. `changes {limit?}` lists them;
   receipts and audit lines carry the change id. A declarative rule's command writes go to one change per rule
   (method `rule <name>`, its creator as agent and requester), open for up to a minute (`GmServer.RULE_CHANGE_TICKS`),
-  then revertible. Block-entity-only edits (container contents), entities and
-  inventories are not recorded. Writes are recorded at the start of `setBlockState` (true order; a block that
+  then revertible. Players and summons (F6): around a `command`, `function`, `script`, `give` or `undo` call on the
+  server thread (`GmServer.onMain`) every online non-bot player is copied before and after (`audit/PlayerSnapshot`,
+  about 8 µs per player); what changed (slots, effects, experience, game mode, place) is one delta record per
+  player, and the index lists `players`. Fresh entities (`mixin/ServerLevelMixin` on `addFreshEntity`: not loaded or
+  re-dimensioned ones; not players, item drops, experience) get the tag `almighty.c<change>` and a record with a
+  fingerprint of what they hold (`Journal.held`: every `/item` slot through `Entity.getSlot`). Undo
+  (`GmServer.revertOthers`; entities once, `entities_undone`; each player once, `restored`) discards loaded tagged
+  entities that still hold what they held (`missing`, `kept` for the rest: a dressed armour stand stays) and
+  restores players as one plan per change (`PlayerSnapshot.restore`): a slot goes back only where it still holds
+  what the change left (more of the same item keeps the later count, `slotBack`), and what the change took comes
+  back only if everything it gave can be taken back (half a trade never duplicates). An offline player's part stays
+  pending (`incomplete`; the change is not marked undone); a player who died in the call is not recorded (drops).
+  Block-entity-only edits (container contents), killed or moved entities and the ender chest are not recorded. Writes are recorded at the start of `setBlockState` (true order; a block that
   rewrites itself while placed, such as redstone wire, reverts exactly). The index is saved at most every 5 s
   (tick end) and keeps at most 1000 changes; a change still running cannot be reverted; a revert is split into
   pieces of consecutive writes within 128×128 blocks (so spread-out changes stay within the chunk budget) that run
@@ -630,7 +641,7 @@ and in the file until removed by name; move an unreadable rules file aside (`rul
   a door half or a torch that a write breaks drops no free item (lead's F4); a block broken by a write's knock-on
   shape update (a lantern under a ceiling an undo removed), where vanilla clears that flag, drops nothing either
   (not blocks that pop off in `neighborChanged`: rails, redstone wire)
-  (`BuildJob.writing`, `mixin/LevelMixin`, lead's N9; `aHangingLanternDropsNothingOnUndo`). Undo does not restore entities.
+  (`BuildJob.writing`, `mixin/LevelMixin`, lead's N9; `aHangingLanternDropsNothingOnUndo`). Undo does not bring back killed entities.
 - A completed job's description in its future is shared by all waiters: copy responses (`GmServer.await`), or a
   snapshot would append the image to the shared object, retaining it in history and returning it again.
 - A method called on the server thread (GameTest) runs immediately (`server.execute` does not enqueue on that

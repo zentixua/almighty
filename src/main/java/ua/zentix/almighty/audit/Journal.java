@@ -38,8 +38,11 @@ import java.util.function.Function;
  * The change journal (plan 4.9, step 8): every block write made while a GM call or GM job runs — builds, commands,
  * functions, scripts alike — is recorded with its state before and after (and the block entity data before), in
  * {@code <world>/almighty/changes/<id>.bin}, appended as it happens, so a crash mid-build leaves an undoable change.
- * Undo is conflict-aware: a position goes back only if it still holds what the change put there. Entities and
- * inventories are not recorded (only block states and block entity data).
+ * Undo is conflict-aware: a position goes back only if it still holds what the change put there. Besides blocks, a
+ * change records what its call did to players ({@link PlayerSnapshot}: inventory slots, effects, experience, game mode,
+ * place) and the entities it summoned (tagged {@code almighty.c<change>}, {@link #summonTag}), so undo discards them
+ * (in loaded chunks) and puts players back (feedback F6). Container contents edited without a block write, entities
+ * the call killed or moved, and item drops are not recorded.
  *
  * <p>Recording is switched on per thread ({@link #current}) by the code that runs GM work, and read by the one hook
  * on {@code LevelChunk.setBlockState}; with nothing recording, the hook costs one volatile read. Server thread only,
@@ -88,6 +91,11 @@ public final class Journal {
         private final Map<BlockState, Integer> palette = new IdentityHashMap<>();
         private final List<String> dims = new ArrayList<>();
         private long count;
+        /** Block writes alone (the index's {@code positions}); {@link #count} also counts player deltas and entities. */
+        private long blocks;
+        private int entities;
+        /** Players whose state this change altered (the index's {@code players}, newest first in {@code changes}). */
+        private final java.util.LinkedHashSet<UUID> players = new java.util.LinkedHashSet<>();
         private int refs = 1;
         private boolean closed;
         /** A write to disk failed: nothing more is recorded, but the change still closes normally. */
@@ -154,30 +162,43 @@ public final class Journal {
             return kept != null ? kept : now;
         }
 
+        private void open() throws IOException {
+            if (out != null) return;
+            Files.createDirectories(dir);
+            out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(file.toFile(), true), 1 << 16));
+            // Who and what, first in the file: after a crash the change is known even if the index never saw it end.
+            JsonObject head = new JsonObject();
+            head.addProperty("id", id);
+            head.addProperty("agent", agent);
+            head.addProperty("method", method);
+            if (requester != null) head.addProperty("requester", requester.toString());
+            head.addProperty("time", time);
+            out.writeByte(4);
+            out.writeUTF(head.toString());
+        }
+
+        private int dim(String dim) throws IOException {
+            int d = dims.indexOf(dim);
+            if (d < 0) {
+                dims.add(dim);
+                d = dims.size() - 1;
+                out.writeByte(1);
+                out.writeUTF(dim);
+            }
+            return d;
+        }
+
+        private void failed(IOException e) {
+            LOG.error("Almighty journal: change {} cannot be written ({}); it will not be fully undoable", id, e.toString());
+            failed = true;
+        }
+
         /** The hook: one block write of this change. */
         public void record(String dim, BlockPos pos, BlockState before, BlockState after, CompoundTag tagBefore) {
             if (closed || failed) return;
             try {
-                if (out == null) {
-                    Files.createDirectories(dir);
-                    out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(file.toFile(), true), 1 << 16));
-                    // Who and what, first in the file: after a crash the change is known even if the index never saw it end.
-                    JsonObject head = new JsonObject();
-                    head.addProperty("id", id);
-                    head.addProperty("agent", agent);
-                    head.addProperty("method", method);
-                    if (requester != null) head.addProperty("requester", requester.toString());
-                    head.addProperty("time", time);
-                    out.writeByte(4);
-                    out.writeUTF(head.toString());
-                }
-                int d = dims.indexOf(dim);
-                if (d < 0) {
-                    dims.add(dim);
-                    d = dims.size() - 1;
-                    out.writeByte(1);
-                    out.writeUTF(dim);
-                }
+                open();
+                int d = dim(dim);
                 int b = state(before), a = state(after);
                 out.writeByte(tagBefore == null ? 2 : 3);
                 out.writeByte(d);
@@ -186,10 +207,49 @@ public final class Journal {
                 out.writeInt(a);
                 if (tagBefore != null) NbtIo.write(tagBefore, out);
                 count++;
+                blocks++;
                 total++;
             } catch (IOException e) {
-                LOG.error("Almighty journal: change {} cannot be written ({}); it will not be fully undoable", id, e.toString());
-                failed = true;
+                failed(e);
+            }
+        }
+
+        /** What this change's call did to one player ({@link PlayerSnapshot}), encoded. Server thread. */
+        public void player(PlayerSnapshot.Delta delta, CompoundTag encoded) {
+            if (closed || failed) return;
+            try {
+                open();
+                out.writeByte(5);
+                NbtIo.write(encoded, out);
+                players.add(delta.player());
+                count++;
+                total++;
+            } catch (IOException e) {
+                failed(e);
+            }
+        }
+
+        /**
+         * The hook on a fresh entity (a summon, a script's spawn): tagged {@link #summonTag} (a vanilla scoreboard tag,
+         * saved with the entity) and recorded, so an undo can discard it. Server thread.
+         */
+        public void summoned(String dim, net.minecraft.world.entity.Entity entity) {
+            if (closed || failed) return;
+            try {
+                open();
+                entity.addTag(summonTag(id));
+                int d = dim(dim);
+                out.writeByte(6);
+                out.writeByte(d);
+                UUID u = entity.getUUID();
+                out.writeLong(u.getMostSignificantBits());
+                out.writeLong(u.getLeastSignificantBits());
+                out.writeInt(held(entity));
+                count++;
+                entities++;
+                total++;
+            } catch (IOException e) {
+                failed(e);
             }
         }
 
@@ -213,8 +273,55 @@ public final class Journal {
         }
     }
 
-    /** A change read back for undo: positions with their states, in write order. */
-    public record Records(List<String> dims, int[] dim, long[] pos, BlockState[] before, BlockState[] after, CompoundTag[] tag, int size) {}
+    /** The scoreboard tag of entities summoned by change {@code id}. */
+    public static String summonTag(long id) {
+        return "almighty.c" + id;
+    }
+
+    /** An entity a change summoned: its dimension, UUID and what it held then ({@link #held}). */
+    public record Summoned(String dim, UUID id, int held) {}
+
+    /** Every slot {@code /item} can reach on an entity (vanilla's own slot names), but a player's ender chest and cursor. */
+    private static volatile int[] entitySlots;
+
+    private static int[] entitySlots() {
+        int[] s = entitySlots;
+        if (s != null) return s;
+        java.util.TreeSet<Integer> all = new java.util.TreeSet<>();
+        net.minecraft.world.inventory.SlotRanges.singleSlotNames().filter(n -> !n.startsWith("enderchest.") && !n.startsWith("player."))
+                .forEach(n -> all.addAll(net.minecraft.world.inventory.SlotRanges.nameToIds(n).slots()));
+        s = all.stream().mapToInt(Integer::intValue).toArray();
+        entitySlots = s;
+        return s;
+    }
+
+    /**
+     * A fingerprint of the items an entity holds (equipment, a frame's item, a horse's saddle and chest, a villager's
+     * inventory, a minecart's contents), through vanilla's slot access ({@code Entity.getSlot}, as {@code /item}).
+     * An undo leaves a summoned entity whose fingerprint changed since: a player dressed the armour stand or loaded
+     * the donkey, and discarding it would destroy their items.
+     */
+    public static int held(net.minecraft.world.entity.Entity e) {
+        int h = 1;
+        for (int slot : entitySlots()) {
+            net.minecraft.world.entity.SlotAccess a = e.getSlot(slot);
+            net.minecraft.world.item.ItemStack st = a == null ? net.minecraft.world.item.ItemStack.EMPTY : a.get();
+            h = 31 * h + (st.isEmpty() ? 0 : net.minecraft.world.item.ItemStack.hashItemAndComponents(st) * 31 + st.getCount());
+        }
+        return h;
+    }
+
+    /**
+     * A change read back for undo: positions with their states, in write order ({@code size} of them); the player
+     * deltas ({@link PlayerSnapshot.Delta}, still encoded) and summoned entities, in record order.
+     */
+    public record Records(List<String> dims, int[] dim, long[] pos, BlockState[] before, BlockState[] after, CompoundTag[] tag, int size,
+                          List<CompoundTag> players, List<Summoned> entities) {
+        /** Whether anything in it can be undone. */
+        public boolean empty() {
+            return size == 0 && players.isEmpty() && entities.isEmpty();
+        }
+    }
 
     private final Path dir;
     private final Map<Long, JsonObject> index = new LinkedHashMap<>();
@@ -253,7 +360,13 @@ public final class Journal {
             return;
         }
         e.remove("open");
-        e.addProperty("positions", c.count);
+        e.addProperty("positions", c.blocks);
+        if (c.entities > 0) e.addProperty("entities", c.entities);
+        if (!c.players.isEmpty()) {
+            JsonArray ps = new JsonArray();
+            for (UUID u : c.players) ps.add(u.toString());
+            e.add("players", ps);
+        }
         trim();
         dirty = true;
     }
@@ -331,6 +444,31 @@ public final class Journal {
         }
     }
 
+    /**
+     * Whether change {@code id}'s summoned entities were already discarded ({@code player} null), or that player's
+     * part was already put back ({@link #markRestored}): a revert that runs again never takes a count back twice.
+     */
+    public synchronized boolean restored(long id, UUID player) {
+        JsonObject e = index.get(id);
+        if (e == null) return false;
+        if (player == null) return e.has("entities_undone");
+        if (!e.has("restored")) return false;
+        for (var u : e.getAsJsonArray("restored")) if (u.getAsString().equals(player.toString())) return true;
+        return false;
+    }
+
+    /** Mark change {@code id}'s summoned entities discarded ({@code player} null) or one player's part put back. */
+    public synchronized void markRestored(long id, UUID player) {
+        JsonObject e = index.get(id);
+        if (e == null) return;
+        if (player == null) e.addProperty("entities_undone", true);
+        else {
+            if (!e.has("restored")) e.add("restored", new JsonArray());
+            e.getAsJsonArray("restored").add(player.toString());
+        }
+        dirty = true;
+    }
+
     /** Read a change's records ({@code states}: block state from its saved form). */
     public Records read(long id, Function<CompoundTag, BlockState> states) throws IOException {
         Path f = dir.resolve(id + ".bin");
@@ -341,6 +479,8 @@ public final class Journal {
         long[] pos = new long[cap];
         BlockState[] before = new BlockState[cap], after = new BlockState[cap];
         CompoundTag[] tag = new CompoundTag[cap];
+        List<CompoundTag> players = new ArrayList<>();
+        List<Summoned> entities = new ArrayList<>();
         try (InputStream raw = Files.newInputStream(f); DataInputStream in = new DataInputStream(new java.io.BufferedInputStream(raw))) {
             while (true) {
                 int type;
@@ -363,6 +503,14 @@ public final class Journal {
                         }
                         case 1 -> dims.add(in.readUTF());
                         case 4 -> in.readUTF();
+                        case 5 -> players.add(NbtIo.read(in, NbtAccounter.unlimitedHeap()));
+                        case 6 -> {
+                            int d = in.readUnsignedByte();
+                            long most = in.readLong(), least = in.readLong();
+                            int held = in.readInt();
+                            if (d >= dims.size()) throw new IOException("change " + id + " is corrupt");
+                            entities.add(new Summoned(dims.get(d), new UUID(most, least), held));
+                        }
                         case 2, 3 -> {
                             if (n == cap) {
                                 cap *= 2;
@@ -389,7 +537,7 @@ public final class Journal {
                 }
             }
         }
-        return new Records(dims, dim, pos, before, after, tag, n);
+        return new Records(dims, dim, pos, before, after, tag, n, players, entities);
     }
 
     private void trim() {
@@ -398,6 +546,8 @@ public final class Journal {
         for (int i = ids.size() - 1; i >= 0; i--) {
             JsonObject e = index.get(ids.get(i));
             kept += e.has("positions") ? e.get("positions").getAsLong() : 0;
+            kept += e.has("entities") ? e.get("entities").getAsLong() : 0;
+            kept += e.has("players") ? e.getAsJsonArray("players").size() : 0;
             if ((kept > MAX_POSITIONS || ids.size() - i > MAX_CHANGES) && !e.has("open")) {
                 index.remove(ids.get(i));
                 try {

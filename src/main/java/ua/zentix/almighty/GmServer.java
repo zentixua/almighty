@@ -1000,7 +1000,7 @@ public final class GmServer {
             } catch (java.io.IOException e) {
                 throw RpcException.notFound("Change " + id + " cannot be read: " + e.getMessage());
             }
-            if (r.size() == 0) throw RpcException.conflict("Change " + id + " changed no blocks");
+            if (r.empty()) throw RpcException.conflict("Change " + id + " changed nothing that can be undone");
             rec = r;
 
             // Pieces of consecutive writes, each within one dimension and 128×128 blocks: a change spread over the map is
@@ -1089,11 +1089,14 @@ public final class GmServer {
                 for (Job j : started) jobs().cancel(j.id());
                 throw e;
             }
+            // Entities and players at once, once the block pieces are queued (newest record first).
+            JsonObject others = revertOthers(rec, id);
+            boolean whole = !others.has("incomplete");
             Journal.Change now = Journal.current();
             long by = now == null ? 0 : now.id;
             // Marked undone only when every piece has finished; a failed piece leaves the change revertible again.
             CompletableFuture.allOf(started.stream().map(Job::done).toArray(CompletableFuture[]::new)).thenRun(() -> server.execute(() -> {
-                if (started.stream().allMatch(j -> j.state() == Job.State.DONE)) journal.undone(id, by);
+                if (whole && started.stream().allMatch(j -> j.state() == Job.State.DONE)) journal.undone(id, by);
                 reverting.remove(id);
             }));
             JsonArray jobs = new JsonArray();
@@ -1102,7 +1105,10 @@ public final class GmServer {
             out.addProperty("change", id);
             out.add("jobs", jobs);
             out.addProperty("positions", rec.size());
-            out.addProperty("note", "positions changed since are left and counted as conflicts in each job; entities and inventories are not undone");
+            for (String k : others.keySet()) out.add(k, others.get(k));
+            out.addProperty("note", "what changed since is left: positions as conflicts in each job, player slots and effects as conflicts per player; "
+                    + "summoned entities in unloaded chunks (entities.missing) or holding what a player gave them (entities.kept) stay"
+                    + (whole ? "" : "; players offline (incomplete) are put back by undoing it again once they are online"));
             return out;
         });
         // A revert that never started its pieces (refused) is no longer running.
@@ -1117,6 +1123,64 @@ public final class GmServer {
                 return (JsonElement) o;
             });
         });
+    }
+
+    /**
+     * Undo what change {@code id} did to entities and players (server thread): its summoned entities that are loaded,
+     * still carry its tag and hold what they held when summoned are discarded (an armour stand a player dressed since
+     * stays: {@code entities.kept}); the player deltas are restored as one plan ({@link
+     * ua.zentix.almighty.audit.PlayerSnapshot#restore}), each player once. Returns the {@code entities} and
+     * {@code players} result fields, and {@code incomplete} when a player was offline (the change then stays revertible
+     * for them).
+     */
+    JsonObject revertOthers(Journal.Records rec, long id) {
+        JsonObject out = new JsonObject();
+        if (!rec.entities().isEmpty() && !journal.restored(id, null)) {
+            int removed = 0, missing = 0, kept = 0;
+            String tag = Journal.summonTag(id);
+            for (int i = rec.entities().size() - 1; i >= 0; i--) {
+                Journal.Summoned s = rec.entities().get(i);
+                net.minecraft.server.level.ServerLevel level = ua.zentix.almighty.audit.PlayerSnapshot.level(server, s.dim());
+                net.minecraft.world.entity.Entity e = level == null ? null : level.getEntity(s.id());
+                if (e == null || e.isRemoved() || !Mc.tags(e).contains(tag)) {
+                    missing++;
+                } else if (Journal.held(e) != s.held()) {
+                    kept++;
+                } else {
+                    e.discard();
+                    removed++;
+                }
+            }
+            JsonObject en = new JsonObject();
+            en.addProperty("removed", removed);
+            // Killed since, or in a chunk that is not loaded now; or holding what a player gave it. Each keeps its tag.
+            if (missing > 0) en.addProperty("missing", missing);
+            if (kept > 0) en.addProperty("kept", kept);
+            if (missing + kept > 0) en.addProperty("tag", tag);
+            out.add("entities", en);
+            journal.markRestored(id, null);
+        }
+        List<ua.zentix.almighty.audit.PlayerSnapshot.Delta> deltas = new ArrayList<>();
+        for (net.minecraft.nbt.CompoundTag t : rec.players()) {
+            try {
+                var d = ua.zentix.almighty.audit.PlayerSnapshot.read(server, t);
+                if (!journal.restored(id, d.player())) deltas.add(d);
+            } catch (RuntimeException e) {
+                LOG.warn("Almighty journal: change {} has a player record that cannot be read: {}", id, e.toString());
+            }
+        }
+        if (!deltas.isEmpty()) {
+            JsonArray players = new JsonArray();
+            JsonArray offline = new JsonArray();
+            for (var r : ua.zentix.almighty.audit.PlayerSnapshot.restore(server, deltas, null, true)) {
+                players.add(r.json());
+                if (r.online()) journal.markRestored(id, r.player());
+                else offline.add(r.name());
+            }
+            out.add("players", players);
+            if (!offline.isEmpty()) out.add("incomplete", offline);
+        }
+        return out;
     }
 
     /** Whether an undo of this change is running now (its pieces are queued or working). */
@@ -1209,7 +1273,9 @@ public final class GmServer {
             try {
                 // Completed inside the caller's scope: continuations that run here (thenCompose on the server thread)
                 // still act as this caller, so a job they submit is tagged with the right agent.
-                Dispatch.as(caller, () -> Journal.with(change, () -> out.complete(call.run())));
+                // Players are watched around calls that can touch them: what it did to each goes into its change (F6).
+                Dispatch.as(caller, () -> Journal.with(change, () -> ua.zentix.almighty.audit.PlayerSnapshot.around(server, change,
+                        () -> out.complete(call.run()))));
             } catch (VirtualMachineError e) {
                 if (!(e instanceof StackOverflowError)) throw e;
                 out.completeExceptionally(e);

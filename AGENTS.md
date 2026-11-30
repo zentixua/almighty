@@ -2,6 +2,9 @@
 
 These rules apply to every contributor, human or agent. Read this file in full before starting.
 
+**The goal is [docs/VISION.md](docs/VISION.md)** (Artem, 30.11.2026): what Almighty must be for players, owners and
+agents. Judge every feature, design and release against it; a measurable gate names the item it proves.
+
 The mod presents itself to players as "An almighty AI for your Minecraft server" in README.ru.md and
 "An AI game master for your Minecraft server" in README.md, the main, English README. Text for owners and agents
 (README, settings, bridge errors, tool descriptions, logs) is in English.

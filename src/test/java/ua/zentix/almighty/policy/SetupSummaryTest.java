@@ -55,5 +55,6 @@ class SetupSummaryTest {
         assertEquals(w, Setup.world(w.render()));
         assertEquals(new Setup.World(Profiles.LEGACY, false, false), Setup.world(""));
         assertThrows(Profiles.Invalid.class, () -> Setup.world("setup = \"maybe\""));
+        assertEquals("rp", Setup.world("profile = \"rp\"\nlater = 1\n", false).profile(), "a file on disk is read leniently");
     }
 }

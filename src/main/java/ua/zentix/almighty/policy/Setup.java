@@ -42,7 +42,13 @@ public final class Setup {
         }
     }
 
+    /** A world file as the agent proposes it: unknown keys are mistakes, named. */
     public static World world(String text) throws Profiles.Invalid {
+        return world(text, true);
+    }
+
+    /** {@code strict}: refuse unknown keys (a proposal); a file on disk is read leniently (keys a later version adds). */
+    static World world(String text, boolean strict) throws Profiles.Invalid {
         Config c;
         try {
             c = new TomlParser().parse(text);
@@ -50,7 +56,7 @@ public final class Setup {
             throw new Profiles.Invalid("world.toml: not TOML: " + e.getMessage());
         }
         for (String key : keys(c)) {
-            if (!Set.of("profile", "setup", "lan").contains(key)) throw new Profiles.Invalid("world.toml: unknown key " + key + " (profile, setup, lan)");
+            if (strict && !Set.of("profile", "setup", "lan").contains(key)) throw new Profiles.Invalid("world.toml: unknown key " + key + " (profile, setup, lan)");
         }
         Object p = c.get("profile");
         String profile = LEGACY;
@@ -68,7 +74,7 @@ public final class Setup {
     public static World world(Path worldToml) throws Profiles.Invalid {
         if (worldToml == null || !Files.isRegularFile(worldToml)) return new World(LEGACY, false, false);
         try {
-            return world(Files.readString(worldToml, StandardCharsets.UTF_8));
+            return world(Files.readString(worldToml, StandardCharsets.UTF_8), false);
         } catch (IOException e) {
             throw new Profiles.Invalid("world.toml: " + e.getMessage());
         }

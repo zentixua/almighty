@@ -131,42 +131,45 @@ public final class ConfigFiles {
         if (!profiles.exists(asked.profile())) {
             throw RpcException.badRequest("world.toml refused: no profile " + asked.profile() + " (" + String.join(", ", profiles.all().keySet()) + ")");
         }
-        // The profile on disk now (the cached one may be up to a few seconds old).
-        Setup.World now;
-        try {
-            now = Setup.world(p);
-        } catch (Profiles.Invalid e) {
-            now = new Setup.World(Profiles.LEGACY, false, false);
-        }
-        Profiles.Profile old = profiles.all().getOrDefault(now.profile(), Profiles.LEGACY_FALLBACK);
-        Profiles.Profile neu = profiles.all().getOrDefault(asked.profile(), Profiles.LEGACY_FALLBACK);
-        String grants = Setup.grants(old, neu);
-        boolean console = a.caller().agent() == null;
-        boolean clicked = applied();
-        if (grants != null && !console) {
-            JsonObject proposal = a.raw().deepCopy();
-            proposal.remove(SECOND);
-            // Only the server's words reach the owner here: no agent summary beside the rendered grants.
-            proposal.remove(Summary.PARAM);
-            if (!clicked) {
-                throw asker.propose(new Args(proposal, a.caller()), "Apply the " + neu.name() + " profile to this world (from " + old.name()
-                        + ")", grants, "the owner (setup: the " + neu.name() + " profile)");
+        // One lock with setupDone and the LAN mark: read, decide and write the world file together.
+        synchronized (profiles) {
+            // The profile on disk now (the cached one may be up to a few seconds old).
+            Setup.World now;
+            try {
+                now = Setup.world(p);
+            } catch (Profiles.Invalid e) {
+                now = new Setup.World(Profiles.LEGACY, false, false);
             }
-            if (policies.current().identity() == Identity.Mode.OFFLINE && !a.raw().has(SECOND)) {
-                proposal.addProperty(SECOND, true);
-                throw asker.propose(new Args(proposal, a.caller()), "Second check: apply the " + neu.name() + " profile although this "
-                        + "server does not verify who players are", "This server does not verify who players are (identity offline): anyone "
-                        + "can join with a friend's name and get these rights.\n" + grants, "the owner (second check: offline identity)");
+            Profiles.Profile old = profiles.all().getOrDefault(now.profile(), Profiles.LEGACY_FALLBACK);
+            Profiles.Profile neu = profiles.all().getOrDefault(asked.profile(), Profiles.LEGACY_FALLBACK);
+            String grants = Setup.grants(old, neu);
+            boolean console = a.caller().agent() == null;
+            boolean clicked = applied();
+            if (grants != null && !console) {
+                JsonObject proposal = a.raw().deepCopy();
+                proposal.remove(SECOND);
+                // Only the server's words reach the owner here: no agent summary beside the rendered grants.
+                proposal.remove(Summary.PARAM);
+                if (!clicked) {
+                    throw asker.propose(new Args(proposal, a.caller()), "Apply the " + neu.name() + " profile to this world (from " + old.name()
+                            + ")", grants, "the owner (setup: the " + neu.name() + " profile)");
+                }
+                if (policies.current().identity() == Identity.Mode.OFFLINE && !a.raw().has(SECOND)) {
+                    proposal.addProperty(SECOND, true);
+                    throw asker.propose(new Args(proposal, a.caller()), "Second check: apply the " + neu.name() + " profile although this "
+                            + "server does not verify who players are", "This server does not verify who players are (identity offline): anyone "
+                            + "can join with a friend's name and get these rights.\n" + grants, "the owner (second check: offline identity)");
+                }
             }
+            Setup.write(p, new Setup.World(asked.profile(), false, now.lanAsked()));
+            profiles.reread();
+            JsonObject out = done(WORLD, "write", grants == null ? "applied (it only restricts)" : console ? "applied (the console)"
+                    : "applied (the owner clicked Apply)");
+            out.addProperty("profile", neu.name());
+            out.addProperty("summary", Setup.summary(neu));
+            out.addProperty("undo", "write the previous profile back (" + old.name() + "): a narrowing applies at once");
+            return out;
         }
-        Setup.write(p, new Setup.World(asked.profile(), false, now.lanAsked()));
-        profiles.reread();
-        JsonObject out = done(WORLD, "write", grants == null ? "applied (it only restricts)" : console ? "applied (the console)"
-                : "applied (the owner clicked Apply)");
-        out.addProperty("profile", neu.name());
-        out.addProperty("summary", Setup.summary(neu));
-        out.addProperty("undo", "write the previous profile back (" + old.name() + "): a narrowing applies at once");
-        return out;
     }
 
     /** The game's asker: an admin confirmation of the exact call, decided by a holder of {@code almighty.engine}. */

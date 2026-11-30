@@ -370,8 +370,10 @@ public final class GmServer {
         // GameTest sets its own policies per test and starts from today's behaviour.
         boolean existing = java.nio.file.Files.exists(configDir.resolve("token")) || server instanceof net.minecraft.gametest.framework.GameTestServer;
         GmServer.configDir = configDir;
-        // A world that never ran Almighty (setup by conversation, F16): read before anything writes there.
-        boolean freshWorld = !java.nio.file.Files.exists(server.getWorldPath(LevelResource.ROOT).resolve("almighty"));
+        // A new world (setup by conversation, F16): never played (game time under 10 s) and without Almighty's folder.
+        // The folder alone is not enough: a world that ran Almighty may never have written there.
+        boolean freshWorld = server.overworld().getGameTime() < 200
+                && !java.nio.file.Files.exists(server.getWorldPath(LevelResource.ROOT).resolve("almighty"));
         GmServer gm = new GmServer(server);
         current = gm;
         // Decision D1: a fresh install starts as a friends' server; an existing one keeps today's behaviour (private).
@@ -616,12 +618,15 @@ public final class GmServer {
         hostOwner();
     }
 
-    /** On a single-player (integrated) world with the singleplayer profile, its host is the owner (F16). */
+    /** On a single-player (integrated) world set up by Almighty (any profile but legacy), its host is the owner (F16). */
     void hostOwner() {
         if (server.isDedicatedServer()) return;
         profiles.refresh(server.getResourceManager(), System.currentTimeMillis());
         com.mojang.authlib.GameProfile host = server.getSingleplayerProfile();
-        if (host != null && profiles.active().name().equals("singleplayer")) Nodes.host(ua.zentix.almighty.platform.Mc.id(host));
+        // Any profile this world chose since (the LAN host's friends profile too): the host stays the owner of their game.
+        if (host != null && !profiles.active().name().equals(ua.zentix.almighty.policy.Profiles.LEGACY)) {
+            Nodes.host(ua.zentix.almighty.platform.Mc.id(host));
+        }
     }
 
     /** Whether setup by conversation is still open for this world (F16): {@code {pending, profile, hint}} or null when done. */

@@ -792,6 +792,12 @@ public final class Journal {
         if (set != null && set.size() < MAX_TRACKED) set.add(pos);
     }
 
+    /** What change {@code id} recorded itself so far (empty if untracked); tracking goes on. */
+    public it.unimi.dsi.fastutil.longs.LongSet tracked(long id) {
+        var set = tracked.get(id);
+        return set == null ? it.unimi.dsi.fastutil.longs.LongSets.EMPTY_SET : set;
+    }
+
     /** What change {@code id} recorded itself (empty if untracked); tracking ends. */
     public it.unimi.dsi.fastutil.longs.LongOpenHashSet takeTracked(long id) {
         var set = tracked.remove(id);

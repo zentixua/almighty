@@ -18,57 +18,63 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Strike snapshots (feedback F8b): a mod's strike that breaks blocks without a vanilla {@code Explosion} is still
- * undoable. Incoming's nuclear ruins, measured on 30.11.2026, write chunk sections directly: of 14 886 positions a
- * 1 kt ground burst changed within 64 blocks, 3 062 went through {@code LevelChunk.setBlockState} (the journal's write
- * hook), so a hook there alone would miss four in five.
+ * undoable. Measured with Incoming 3.14.3 on 30.11.2026: of 136 906 positions a 1 kt ground burst changed within 256
+ * blocks, 4 100 went through {@code LevelChunk.setBlockState} (the journal's write hook); its ruins write chunk
+ * sections directly, and it also puts new section objects in place of old ones, which no write hook can see.
  *
- * <p>So a strike window ({@link Journal#strike}) watches the block sections of its box instead: every section of a
- * loaded chunk there (and of a chunk that loads during the window, through the loader's chunk-load event) is
- * registered, and the first write into a registered section, by any code, copies it first
- * ({@code mixin/LevelChunkSectionMixin}; vanilla's own {@code PalettedContainer.copy}) with the data of its block
- * entities. Memory grows with what the strike touches, not with the box. When the window closes, or before the change
- * is undone, each copied section is compared with the world: every position where something was destroyed or replaced
- * (the old state was not air) or fire appeared becomes a write of the change, old state to current, with the old
- * block entity data, as the write hook records it. The undo that follows is the journal's usual conflict-aware revert.
- * Positions the change already recorded through the hook (a blast inside the call or the window) are skipped.
+ * <p>So a strike window ({@link Journal#strike}) copies the block sections of its box when it opens (vanilla's own
+ * {@code PalettedContainer.copy}; a section of air alone is not copied, as only fire there could count) with the data
+ * of their block entities, and copies a chunk that loads during the window through the loader's chunk-load event,
+ * before anything can write to it (a mod loads its strike's target and strikes it in the same tick). When the window
+ * closes, or before the change is undone, each copy is compared with the section at the same place now: every
+ * position where something was destroyed or replaced (the old state was not air) or fire appeared becomes a write of
+ * the change, old state to current, with the old block entity data, as the write hook records it. The undo that
+ * follows is the journal's usual conflict-aware revert. Positions the change already recorded through the hook (a
+ * blast inside the call or the window) are skipped. The comparison runs in slices at tick end; an undo waits for it.
  *
  * <p>Trade-off, stated in the guide: within the window's box and time, a player's own breaking counts with the strike
- * (placing on air never does); an undo of the strike puts such a block back. Bounded: {@link #MAX_SECTIONS} copies,
- * {@link #MAX_WATCHED} watched sections, {@link #MAX_TAGS} block entities per snapshot. Server thread only, except the
- * mixin's lookup, which any thread may make (worldgen writes to unregistered sections: one map miss).
+ * (placing on air never does); an undo of the strike puts such a block back. Bounded: {@link #MAX_SECTIONS} copies
+ * over all windows, {@link #MAX_TAGS} block entities per snapshot. Server thread only.
  */
 public final class StrikeShots {
     private static final Logger LOG = LogUtils.getLogger();
-    /** Sections copied at most over all open snapshots (about 2-8 KB each). */
-    static final int MAX_SECTIONS = 16_384;
-    /** Sections watched at most (a reference each). */
-    static final int MAX_WATCHED = 262_144;
+    /** Sections copied at most over all open snapshots (2-8 KB each on real terrain; uniform ones are tiny). */
+    static final int MAX_SECTIONS = 32_768;
     /** Block entities saved at most per snapshot. */
     static final int MAX_TAGS = 8_192;
-    /** Diff time per tick for windows that ended (an undo's diff runs whole: the undo needs it first). */
+    /** Diff time per tick (an undo waits for its change's diff to finish). */
     static final long DIFF_NANOS_PER_TICK = 2_000_000;
 
-    private record Watch(StrikeShots owner, Shot shot, LevelChunk chunk, int cx, int cz, int index) {}
+    /** A copied section; {@code states} null: air alone then (only fire there can count); done once compared. */
+    private static final class Sec {
+        final int cx, cz, index;
+        final PalettedContainer<BlockState> states;
+        boolean done;
 
-    private record Sec(int cx, int cz, int index, PalettedContainer<BlockState> states) {}
+        Sec(int cx, int cz, int index, PalettedContainer<BlockState> states) {
+            this.cx = cx;
+            this.cz = cz;
+            this.index = index;
+            this.states = states;
+        }
+    }
 
     private static final class Shot {
         final long id;
         final ServerLevel level;
         final String dim;
         final long until;
-        /** Chunk boxes {min x, min z, max x, max z}: chunks loading there during the window are watched too. */
+        /** Chunk boxes {min x, min z, max x, max z}: chunks loading there during the window are copied as they load. */
         final List<int[]> boxes = new ArrayList<>();
         final List<Sec> secs = new ArrayList<>();
-        final it.unimi.dsi.fastutil.longs.LongOpenHashSet copied = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+        final it.unimi.dsi.fastutil.longs.LongOpenHashSet chunks = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
         final Map<Long, CompoundTag> tags = new HashMap<>();
         /** Set when the diff starts: what the change recorded itself (skipped). */
         it.unimi.dsi.fastutil.longs.LongOpenHashSet own;
-        int next, recorded, viaHook, skipped;
+        int next, recorded, viaHook, skipped, copies;
         long nanos, t0;
 
         Shot(long id, ServerLevel level, String dim, long until) {
@@ -79,35 +85,18 @@ public final class StrikeShots {
         }
     }
 
-    /** Watched sections by identity ({@code LevelChunkSection} keeps {@code Object}'s equality). */
-    private static final Map<LevelChunkSection, Watch> WATCHED = new ConcurrentHashMap<>();
-    private static volatile boolean watching;
-
     private final Journal journal;
     private final List<Shot> shots = new ArrayList<>();
     private int sections;
     private long ticks;
     private boolean warned;
 
-    /** Measurement only (system property {@code almighty.strike.measure}): positions the write hook saw in open boxes. */
+    /** Measurement only (system property {@code almighty.strike.measure}): positions the write hook saw. */
     public static final boolean MEASURE = Boolean.getBoolean("almighty.strike.measure");
     private static final it.unimi.dsi.fastutil.longs.LongOpenHashSet HOOKED = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
 
     public StrikeShots(Journal journal) {
         this.journal = journal;
-    }
-
-    /** Whether any section is watched (the section hook's first, volatile, check). */
-    public static boolean watching() {
-        return watching;
-    }
-
-    /** The section hook: {@code section} is about to be written; a watched one is copied first, once. */
-    public static void writing(LevelChunkSection section) {
-        Watch w = WATCHED.get(section);
-        if (w == null || !w.shot().level.getServer().isSameThread()) return;
-        WATCHED.remove(section);
-        w.owner().copy(w);
     }
 
     /** Measurement: a write through {@code LevelChunk.setBlockState} (any source). */
@@ -119,7 +108,7 @@ public final class StrikeShots {
         return HOOKED.contains(key);
     }
 
-    /** Watches the loaded chunks within {@code reach} of {@code (x, z)} for change {@code id}. */
+    /** Copies the loaded chunks within {@code reach} of {@code (x, z)} for change {@code id} (once per chunk). */
     public void take(long id, ServerLevel level, int x, int z, int reach) {
         long t0 = System.nanoTime();
         Shot shot = null;
@@ -131,75 +120,58 @@ public final class StrikeShots {
         }
         int[] box = {(x - reach) >> 4, (z - reach) >> 4, (x + reach) >> 4, (z + reach) >> 4};
         shot.boxes.add(box);
-        int watched = 0;
+        int before = shot.copies;
         for (int cx = box[0]; cx <= box[2]; cx++) {
             for (int cz = box[1]; cz <= box[3]; cz++) {
+                if (shot.chunks.contains(Mc.chunkKey(cx, cz))) continue;
                 LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
-                if (chunk != null) watched += watch(shot, chunk, cx, cz);
+                if (chunk != null && !copyChunk(shot, chunk, cx, cz)) break;
             }
         }
-        LOG.info("Almighty strike: change {}: watching {} sections within {} blocks of {} {} ({} ms)", id, watched, reach, x, z,
+        LOG.info("Almighty strike: change {}: copied {} sections within {} blocks of {} {} in {} ms", id, shot.copies - before, reach, x, z,
                 String.format(java.util.Locale.ROOT, "%.2f", (System.nanoTime() - t0) / 1e6));
     }
 
-    private int watch(Shot shot, LevelChunk chunk, int cx, int cz) {
+    /** One chunk's sections (air-only ones as a mark) and block entity data; false when the limit is reached. */
+    private boolean copyChunk(Shot shot, LevelChunk chunk, int cx, int cz) {
         LevelChunkSection[] arr = chunk.getSections();
-        int n = 0;
+        int nonAir = 0;
+        for (LevelChunkSection sec : arr) if (!sec.hasOnlyAir()) nonAir++;
+        if (sections + nonAir > MAX_SECTIONS) {
+            if (!warned) LOG.warn("Almighty strike: snapshot limit reached ({} sections); beyond it strikes are recorded only through explosions", MAX_SECTIONS);
+            warned = true;
+            return false;
+        }
+        shot.chunks.add(Mc.chunkKey(cx, cz));
         for (int i = 0; i < arr.length; i++) {
-            if (shot.copied.contains(key(cx, cz, i))) continue;
-            if (WATCHED.size() >= MAX_WATCHED) {
-                warn("watched sections", MAX_WATCHED);
-                break;
-            }
-            if (WATCHED.putIfAbsent(arr[i], new Watch(this, shot, chunk, cx, cz, i)) == null) n++;
+            boolean air = arr[i].hasOnlyAir();
+            shot.secs.add(new Sec(cx, cz, i, air ? null : arr[i].getStates().copy()));
+            if (!air) shot.copies++;
         }
-        watching = !WATCHED.isEmpty();
-        return n;
-    }
-
-    private static long key(int cx, int cz, int index) {
-        return Mc.chunkKey(cx, cz) * 64 + index;
-    }
-
-    private void warn(String what, int max) {
-        if (!warned) LOG.warn("Almighty strike: {} limit reached ({}); beyond it strikes are recorded only through explosions", what, max);
-        warned = true;
-    }
-
-    /** The first write into a watched section: copy it, with its block entities' data, before the write. */
-    private void copy(Watch w) {
-        Shot s = w.shot();
-        if (s.own != null || !shots.contains(s)) return;
-        if (sections >= MAX_SECTIONS) {
-            warn("snapshot", MAX_SECTIONS);
-            return;
+        sections += nonAir;
+        for (Map.Entry<BlockPos, BlockEntity> e : chunk.getBlockEntities().entrySet()) {
+            if (shot.tags.size() >= MAX_TAGS) break;
+            shot.tags.put(e.getKey().asLong(), e.getValue().saveWithFullMetadata(shot.level.registryAccess()));
         }
-        LevelChunkSection section = w.chunk().getSections()[w.index()];
-        if (!s.copied.add(key(w.cx(), w.cz(), w.index()))) return;
-        s.secs.add(new Sec(w.cx(), w.cz(), w.index(), section.getStates().copy()));
-        sections++;
-        int minY = s.level.getSectionYFromSectionIndex(w.index()) << 4;
-        for (Map.Entry<BlockPos, BlockEntity> e : w.chunk().getBlockEntities().entrySet()) {
-            if (s.tags.size() >= MAX_TAGS) break;
-            int y = e.getKey().getY();
-            if (y < minY || y >= minY + 16) continue;
-            s.tags.put(e.getKey().asLong(), e.getValue().saveWithFullMetadata(s.level.registryAccess()));
-        }
+        return true;
     }
 
-    /** The loader's chunk-load event: a chunk in an open window's box is watched before anything writes to it. */
+    /** The loader's chunk-load event: a chunk in an open window's box is copied before anything writes to it. */
     public void loaded(ServerLevel level, LevelChunk chunk) {
         if (shots.isEmpty() || !level.getServer().isSameThread()) return;
         int cx = Mc.chunkX(chunk.getPos()), cz = Mc.chunkZ(chunk.getPos());
         for (Shot s : shots) {
-            if (s.level != level || s.own != null) continue;
+            if (s.level != level || s.own != null || s.chunks.contains(Mc.chunkKey(cx, cz))) continue;
             for (int[] box : s.boxes) {
                 if (cx < box[0] || cx > box[2] || cz < box[1] || cz > box[3]) continue;
-                watch(s, chunk, cx, cz);
+                copyChunk(s, chunk, cx, cz);
                 break;
             }
         }
     }
+
+    /** Undos waiting for their change's diff, by change id. */
+    private final Map<Long, java.util.concurrent.CompletableFuture<Void>> finishing = new HashMap<>();
 
     /** Tick end: snapshots whose window ended are compared and recorded, a slice of sections per tick. */
     public void tick() {
@@ -222,9 +194,6 @@ public final class StrikeShots {
         for (Shot s : shots) if (s.id == id) return true;
         return false;
     }
-
-    /** Undos waiting for their change's diff, by change id. */
-    private final Map<Long, java.util.concurrent.CompletableFuture<Void>> finishing = new HashMap<>();
 
     /**
      * Starts comparing change {@code id}'s snapshots now (before its undo), in slices at tick end; the future completes
@@ -255,7 +224,7 @@ public final class StrikeShots {
         finished(id);
     }
 
-    /** The diff starts: no more copies; what the change recorded itself is skipped. */
+    /** The diff starts: what the change recorded itself is skipped. */
     private void start(long id) {
         it.unimi.dsi.fastutil.longs.LongOpenHashSet own = null;
         for (Shot s : shots) {
@@ -263,15 +232,13 @@ public final class StrikeShots {
             if (own == null) own = journal.takeTracked(id);
             s.own = own;
             s.t0 = System.nanoTime();
-            WATCHED.values().removeIf(w -> w.shot() == s);
         }
-        watching = !WATCHED.isEmpty();
     }
 
     private void done(Shot s) {
-        sections -= s.secs.size();
+        sections -= s.copies;
         LOG.info("Almighty strike: change {}: {} positions recorded from {} copied sections{}, {} already recorded; diff {} ms over {} ms",
-                s.id, s.recorded, s.secs.size(), MEASURE ? " (" + s.viaHook + " of them written through LevelChunk.setBlockState)" : "",
+                s.id, s.recorded, s.copies, MEASURE ? " (" + s.viaHook + " of them written through LevelChunk.setBlockState)" : "",
                 s.skipped, String.format(java.util.Locale.ROOT, "%.1f", s.nanos / 1e6),
                 String.format(java.util.Locale.ROOT, "%.0f", (System.nanoTime() - s.t0) / 1e6));
         if (shots.isEmpty()) {
@@ -290,34 +257,12 @@ public final class StrikeShots {
                 s.next = s.secs.size();
                 return true;
             }
-            BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
             while (s.next < s.secs.size()) {
                 if (System.nanoTime() > deadline) return false;
                 Sec sec = s.secs.get(s.next++);
-                LevelChunk chunk = s.level.getChunkSource().getChunkNow(sec.cx(), sec.cz());
-                if (chunk == null) continue;
-                PalettedContainer<BlockState> now = chunk.getSections()[sec.index()].getStates();
-                int baseY = s.level.getSectionYFromSectionIndex(sec.index()) << 4;
-                for (int y = 0; y < 16; y++) {
-                    for (int z = 0; z < 16; z++) {
-                        for (int x = 0; x < 16; x++) {
-                            BlockState before = sec.states().get(x, y, z);
-                            BlockState after = now.get(x, y, z);
-                            if (before == after) continue;
-                            // Destroyed or replaced, or set on fire: never a block placed on air (normal play goes on).
-                            if (before.isAir() && !(after.getBlock() instanceof BaseFireBlock)) continue;
-                            p.set((sec.cx() << 4) + x, baseY + y, (sec.cz() << 4) + z);
-                            long key = p.asLong();
-                            if (s.own.contains(key)) {
-                                s.skipped++;
-                                continue;
-                            }
-                            if (MEASURE && hookedAt(key)) s.viaHook++;
-                            c.record(s.dim, p.immutable(), before, after, s.tags.get(key));
-                            s.recorded++;
-                        }
-                    }
-                }
+                if (sec.done) continue;
+                LevelChunk chunk = s.level.getChunkSource().getChunkNow(sec.cx, sec.cz);
+                if (chunk != null) compare(s, sec, chunk, c, s.own);
             }
             return true;
         } finally {
@@ -325,10 +270,63 @@ public final class StrikeShots {
         }
     }
 
-    /** Server stop: nothing more is watched (the snapshots are dropped; their windows end with the server). */
+    /**
+     * One copied section against the section at its place in {@code chunk} now (whichever object holds it: a mod may
+     * have put a new one there); differences become the change's writes.
+     */
+    private void compare(Shot s, Sec sec, LevelChunk chunk, Journal.Change c, it.unimi.dsi.fastutil.longs.LongSet own) {
+        sec.done = true;
+        PalettedContainer<BlockState> now = chunk.getSections()[sec.index].getStates();
+        if (sec.states == null && !now.maybeHas(st -> st.getBlock() instanceof BaseFireBlock)) return;
+        BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+        int baseY = s.level.getSectionYFromSectionIndex(sec.index) << 4;
+        BlockState air = net.minecraft.world.level.block.Blocks.AIR.defaultBlockState();
+        for (int y = 0; y < 16; y++) {
+            for (int z = 0; z < 16; z++) {
+                for (int x = 0; x < 16; x++) {
+                    BlockState before = sec.states == null ? air : sec.states.get(x, y, z);
+                    BlockState after = now.get(x, y, z);
+                    if (before == after) continue;
+                    // Destroyed or replaced, or set on fire: never a block placed on air (normal play goes on).
+                    if (before.isAir() && !(after.getBlock() instanceof BaseFireBlock)) continue;
+                    p.set((sec.cx << 4) + x, baseY + y, (sec.cz << 4) + z);
+                    long key = p.asLong();
+                    if (own.contains(key)) {
+                        s.skipped++;
+                        continue;
+                    }
+                    if (MEASURE && hookedAt(key)) s.viaHook++;
+                    c.record(s.dim, p.immutable(), before, after, s.tags.get(key));
+                    s.recorded++;
+                }
+            }
+        }
+    }
+
+    /**
+     * The loader's chunk-unload event: a copied chunk leaving memory during its window is compared now, while its data
+     * is still there (everyone left the struck area: its chunks unload before the window closes).
+     */
+    public void unloading(ServerLevel level, LevelChunk chunk) {
+        if (shots.isEmpty() || !level.getServer().isSameThread()) return;
+        int cx = Mc.chunkX(chunk.getPos()), cz = Mc.chunkZ(chunk.getPos());
+        long key = Mc.chunkKey(cx, cz);
+        for (Shot s : shots) {
+            if (s.level != level || !s.chunks.contains(key)) continue;
+            Journal.Change c = null;
+            for (Sec sec : s.secs) {
+                if (sec.done || sec.cx != cx || sec.cz != cz) continue;
+                if (c == null) c = journal.extend(s.id);
+                if (c == null) break;
+                long t0 = System.nanoTime();
+                compare(s, sec, chunk, c, s.own != null ? s.own : journal.tracked(s.id));
+                s.nanos += System.nanoTime() - t0;
+            }
+        }
+    }
+
+    /** Server stop: the snapshots are dropped (their windows end with the server). */
     public void stop() {
-        WATCHED.clear();
-        watching = false;
         shots.clear();
         finishing.values().forEach(f -> f.complete(null));
         finishing.clear();

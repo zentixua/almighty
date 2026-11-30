@@ -97,6 +97,11 @@ public final class AlmightyNeoForge {
                 Almighty.chunkLoaded(level, chunk);
             }
         });
+        bus.addListener(EventPriority.HIGHEST, (net.neoforged.neoforge.event.level.ChunkEvent.Unload e) -> {
+            if (e.getLevel() instanceof net.minecraft.server.level.ServerLevel level && e.getChunk() instanceof net.minecraft.world.level.chunk.LevelChunk chunk) {
+                Almighty.chunkUnloading(level, chunk);
+            }
+        });
         // Normal priority: GM tickets are removed before Incoming's StopDrain (LOWEST) waits for generation.
         bus.addListener((ServerStoppingEvent e) -> Almighty.stopping(e.getServer()));
         bus.addListener((ServerStoppedEvent e) -> Almighty.stopped(e.getServer()));

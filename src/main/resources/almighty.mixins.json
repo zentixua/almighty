@@ -8,7 +8,6 @@
     "ExplosionMixin",
     "FireBlockMixin",
     "LevelChunkMixin",
-    "LevelChunkSectionMixin",
     "LevelMixin",
     "PlayerListMixin",
     "ServerLevelMixin"

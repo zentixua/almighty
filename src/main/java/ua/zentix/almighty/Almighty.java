@@ -37,6 +37,12 @@ public final class Almighty {
         if (gm != null) gm.strikeShots().loaded(level, chunk);
     }
 
+    /** A full chunk is about to unload (the loader's event): an open strike window compares its copy now (F8b). */
+    public static void chunkUnloading(net.minecraft.server.level.ServerLevel level, net.minecraft.world.level.chunk.LevelChunk chunk) {
+        GmServer gm = GmServer.of(level.getServer());
+        if (gm != null) gm.strikeShots().unloading(level, chunk);
+    }
+
     public static void tickEnd(MinecraftServer server) {
         GmServer gm = GmServer.of(server);
         if (gm != null) gm.tickEnd();

@@ -64,6 +64,7 @@ public final class AlmightyFabric implements ModInitializer {
         });
         ServerTickEvents.END_SERVER_TICK.register(Almighty::tickEnd);
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents.CHUNK_LOAD.register((level, chunk, generated) -> Almighty.chunkLoaded(level, chunk));
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents.CHUNK_UNLOAD.register(Almighty::chunkUnloading);
         // Before other mods' stopping listeners (NeoForge: normal priority, before LOWEST): GM tickets go first, so a
         // mod waiting for generation at shutdown does not wait on them.
         net.minecraft.resources.ResourceLocation first = net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(Almighty.ID, "first");

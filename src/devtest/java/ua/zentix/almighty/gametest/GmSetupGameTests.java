@@ -292,11 +292,15 @@ public final class GmSetupGameTests {
                 check(en.refused() >= 1 && en.total() == 5 && en.wouldRun() == 5 && en.name().equals("mig-ENOT"), "ENOT: " + en);
                 check(mf.refused() == 2 && mf.asked() == 0 && mf.wouldRun() == 0, "Martin: " + mf);
                 check(offer.players().stream().noneMatch(c -> c.player().equals(owner.getUUID())), "the owner's own requests are not counted");
-                String line = ua.zentix.almighty.policy.Prompts.migrationOffer(offer, gm.migrationProfile(), "en_us").getString();
+                String code = gm.switchCode(owner.getUUID());
+                String line = ua.zentix.almighty.policy.Prompts.migrationOffer(offer, gm.migrationProfile(), "en_us", code).getString();
                 check(line.contains("mig-ENOT was refused " + (en.refused() == 1 ? "once" : en.refused() + " times")) && line.contains("With the survival-friends template, 5 of those would have just worked")
                         && line.contains("[Switch]") && line.contains("[Show me]"), "the owner's line: " + line);
                 gm.audit().owner("test", "F17 offer", line);
 
+                // [Switch] carries the code of the server's own line: a planted click with another code (or none) does nothing.
+                check(!gm.useSwitchCode(owner.getUUID(), "00000000") && !gm.useSwitchCode(enotId, code), "a wrong code, or another player's");
+                check(gm.useSwitchCode(owner.getUUID(), code) && !gm.useSwitchCode(owner.getUUID(), code), "the line's code, once");
                 // The owner's click: this world decides by the template; ENOT's give runs at once now.
                 check(gm.migrate("setup-owner") == null && profileOnDisk(gm).equals("survival-friends") && !gm.migrationOpen(), "switched");
                 gm.profile();

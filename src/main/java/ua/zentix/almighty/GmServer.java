@@ -761,25 +761,64 @@ public final class GmServer {
     }
 
     /**
-     * F17: the offer from this server's own audit of the last day: files read off the server thread, counted and
-     * named on it (the future completes on the server thread).
+     * F17: the offer from this server's own audit of the last day, read and counted off the server thread (names from
+     * the shadow lines, the online snapshots or the profile cache). One computation is shared for 30 s, so repeated
+     * {@code /almighty migrate} costs nothing more. Completes with null when the audit could not be read (logged).
      */
-    public CompletableFuture<ua.zentix.almighty.policy.Migration.Offer> migrationOffer() {
+    public synchronized CompletableFuture<ua.zentix.almighty.policy.Migration.Offer> migrationOffer() {
+        long now = System.currentTimeMillis();
+        if (offerCache != null && now - offerAt < 30_000) return offerCache;
         java.time.Instant since = java.time.Instant.now().minusMillis(ua.zentix.almighty.policy.Migration.WINDOW_MS);
         java.util.Set<java.util.UUID> owners = policies.current().owners();
-        return CompletableFuture.supplyAsync(() -> audit.since(since))
-                .thenApplyAsync(lines -> ua.zentix.almighty.policy.Migration.offer(lines, since, owners, id -> {
-                    var online = server.getPlayerList().getPlayer(id);
-                    return online != null ? Mc.name(online.getGameProfile()) : Mc.cachedName(server, id);
-                }), server);
+        offerAt = now;
+        offerCache = CompletableFuture.supplyAsync(() -> ua.zentix.almighty.policy.Migration.offer(audit.since(since), since, owners, id -> {
+            String n = Nodes.knownName(id);
+            return n != null ? n : Mc.cachedName(server, id);
+        })).exceptionally(e -> {
+            LOG.warn("Almighty: the migration offer could not be read from the audit: {}", e.toString());
+            return null;
+        });
+        return offerCache;
     }
+
+    private CompletableFuture<ua.zentix.almighty.policy.Migration.Offer> offerCache;
+    private long offerAt;
 
     /** Owners told this run: one line each, at most once per server run. */
     private final java.util.Set<java.util.UUID> migrationTold = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     /**
-     * F17: a policy owner joining a world still on today's rules gets the one line, once per run, when the audit has
-     * something to show (nothing refused or asked: no line).
+     * F17: the switch codes the server's own offer lines carry ({@code /almighty migrate switch <code>}), per owner,
+     * 30 minutes, used once: a click an agent planted in a chat line (an owner-ceiling agent may write any click)
+     * cannot switch the world without the server's own line and its numbers.
+     */
+    private final java.util.Map<java.util.UUID, String> switchCodes = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.Map<java.util.UUID, Long> switchCodeUntil = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** A fresh switch code for this owner's offer line. */
+    public String switchCode(java.util.UUID owner) {
+        byte[] b = new byte[4];
+        new java.security.SecureRandom().nextBytes(b);
+        String code = java.util.HexFormat.of().formatHex(b);
+        switchCodes.put(owner, code);
+        switchCodeUntil.put(owner, System.currentTimeMillis() + 30 * 60_000L);
+        return code;
+    }
+
+    /** Whether {@code code} is this owner's live switch code; used once. */
+    public boolean useSwitchCode(java.util.UUID owner, String code) {
+        String c = switchCodes.get(owner);
+        Long until = switchCodeUntil.get(owner);
+        if (c == null || until == null || System.currentTimeMillis() > until || !java.security.MessageDigest.isEqual(
+                c.getBytes(java.nio.charset.StandardCharsets.UTF_8), code.getBytes(java.nio.charset.StandardCharsets.UTF_8))) return false;
+        switchCodes.remove(owner);
+        switchCodeUntil.remove(owner);
+        return true;
+    }
+
+    /**
+     * F17: a policy owner joining a world still on today's rules gets the one line, once per run, when the audit shows
+     * a request the template would have run (none: no line).
      */
     public void offerMigration(net.minecraft.server.level.ServerPlayer player) {
         java.util.UUID id = player.getUUID();
@@ -787,11 +826,11 @@ public final class GmServer {
         // Its buttons are /almighty migrate, the console's and a level-4 owner's (AlmightyCommand.isTrueOwner).
         if (Mc.opLevel(server, player.getGameProfile()) < 4) return;
         if (!migrationTold.add(id)) return;
-        migrationOffer().thenAccept(o -> {
-            if (o.empty() || !migrationOpen() || player.hasDisconnected()) return;
+        migrationOffer().thenAcceptAsync(o -> {
+            if (o == null || o.wouldRun() == 0 || !migrationOpen() || player.hasDisconnected()) return;
             player.sendSystemMessage(ua.zentix.almighty.policy.Prompts.migrationOffer(o, migrationProfile(),
-                    ua.zentix.almighty.feed.GmMessages.language(player)));
-        });
+                    ua.zentix.almighty.feed.GmMessages.language(player), switchCode(id)));
+        }, server);
     }
 
     /**

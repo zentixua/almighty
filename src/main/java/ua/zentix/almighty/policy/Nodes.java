@@ -82,6 +82,11 @@ public final class Nodes {
         return owners;
     }
 
+    /** A player's name from the snapshots (online now, or seen this run); null if unknown. Any thread. */
+    public static String knownName(UUID id) {
+        return names.getOrDefault(id, seen.get(id));
+    }
+
     /** Whether this is a dedicated server (false: single-player or LAN, the host alone decides). */
     public static boolean dedicated() {
         return dedicated;

@@ -393,10 +393,12 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   a player's refused, asked or game-refused command call to the audit (`Audit.shadow`, method `effect.shadow`,
   `today`, `by_effect`). A verified level-4 policy owner joining gets one line per server run
   (`GmServer.offerMigration`, `Prompts.migrationOffer`) when the last day has any: each player's refused and asked
-  requests and how many the `survival-friends` template would have run (`Migration.offer` over `Audit.since`, read
-  off the server thread, owners left out), with [Switch] and [Show me]. `/almighty migrate [show|switch|undo]`
-  (console or a true owner): `switch` writes `world.toml` with that template, setup done; `undo` goes back to
-  `legacy`. Never on a public preset or single-player. Tests: `PolicyTest.v1MeansTheSame`, `v1ToV2OfferUsesAudit`,
+  requests and how many the `survival-friends` template would have run (`Migration.offer` over `Audit.since`, which
+  keeps only requesters' lines in the window; read and counted off the server thread, shared for 30 s, owners left
+  out; no line when none would have run), with [Switch] and [Show me]. `/almighty migrate [show|switch|undo]`
+  (console or a true owner): `switch` writes `world.toml` with that template, setup done, and from a player needs the
+  code of the server's own line (`GmServer.switchCode`, 30 minutes, once: an owner-ceiling agent can plant any click);
+  `undo` goes back to `legacy`. Never on a public preset or single-player. Tests: `PolicyTest.v1MeansTheSame`, `v1ToV2OfferUsesAudit`,
   GameTest `GmSetupGameTests.existingInstallOfferedWithNumbers`.
 - `policy/DenyList`: built-in deny list (from `crash_guard.py`), refused for every agent and harness: `stop`, `reload`,
   `save-off`, `save-all flush`, `forceload add`, `tick rate` > 100, `almighty …` (agents and policy are the owner's),

@@ -55,10 +55,13 @@ public final class AlmightyCommand {
                 .then(Commands.literal("clear").then(Commands.argument("right", StringArgumentType.greedyString())
                         .executes(c -> clearGrant(c.getSource(), StringArgumentType.getString(c, "right").trim())))));
         // F17: the switch from today's rules to rights by profile, with numbers from this server's own audit.
-        root.then(trueOwner("migrate").executes(c -> migrate(c.getSource(), "offer"))
-                .then(Commands.literal("show").executes(c -> migrate(c.getSource(), "show")))
-                .then(Commands.literal("switch").executes(c -> migrate(c.getSource(), "switch")))
-                .then(Commands.literal("undo").executes(c -> migrate(c.getSource(), "undo"))));
+        root.then(trueOwner("migrate").executes(c -> migrate(c.getSource(), "offer", null))
+                .then(Commands.literal("show").executes(c -> migrate(c.getSource(), "show", null)))
+                // A player switches only with the code of the server's own offer line; the console without one.
+                .then(Commands.literal("switch").executes(c -> migrate(c.getSource(), "switch", null))
+                        .then(Commands.argument("code", StringArgumentType.word())
+                                .executes(c -> migrate(c.getSource(), "switch", StringArgumentType.getString(c, "code")))))
+                .then(Commands.literal("undo").executes(c -> migrate(c.getSource(), "undo", null))));
         // The exact call of a waiting question, written out (Bedrock players see no hover; the console).
         root.then(Commands.literal("show").then(Commands.argument("nonce", StringArgumentType.word())
                 .executes(c -> show(c.getSource(), StringArgumentType.getString(c, "nonce")))));
@@ -392,7 +395,7 @@ public final class AlmightyCommand {
      * {@code /almighty migrate [show|switch|undo]} (F17): the owner's line again, the requests behind its numbers, the
      * switch of this world to the template the numbers came from, and the way back.
      */
-    private static int migrate(CommandSourceStack source, String action) {
+    private static int migrate(CommandSourceStack source, String action, String code) {
         GmServer gm = GmServer.of(source.getServer());
         if (gm == null) return 0;
         net.minecraft.server.level.ServerPlayer by = Mc.typedBy(source);
@@ -400,6 +403,10 @@ public final class AlmightyCommand {
         String who = by == null ? "the console" : Mc.name(by.getGameProfile());
         switch (action) {
             case "switch" -> {
+                if (by != null && (code == null || !gm.useSwitchCode(by.getUUID(), code))) {
+                    source.sendFailure(ua.zentix.almighty.policy.Prompts.line("almighty.migrate.code", lang));
+                    return 0;
+                }
                 String why = gm.migrate(who);
                 if (why != null) {
                     source.sendFailure(why.equals("not_open") ? ua.zentix.almighty.policy.Prompts.line("almighty.migrate.not_open", lang, gm.profile().name())
@@ -419,19 +426,24 @@ public final class AlmightyCommand {
             }
             default -> {
                 if (!gm.migrationOpen()) {
-                    source.sendFailure(ua.zentix.almighty.policy.Prompts.line("almighty.migrate.not_open", lang, gm.profile().name()));
+                    source.sendFailure(gm.profile().name().equals(ua.zentix.almighty.policy.Profiles.LEGACY)
+                            ? ua.zentix.almighty.policy.Prompts.line("almighty.migrate.not_here", lang)
+                            : ua.zentix.almighty.policy.Prompts.line("almighty.migrate.not_open", lang, gm.profile().name()));
                     return 0;
                 }
-                // Read off the server thread, answered on it.
-                gm.migrationOffer().thenAccept(o -> {
-                    if (o.empty()) {
+                // Read and counted off the server thread, answered on it.
+                gm.migrationOffer().thenAcceptAsync(o -> {
+                    if (o == null) {
+                        source.sendFailure(Component.literal("The audit could not be read; see the server log"));
+                    } else if (o.empty()) {
                         source.sendSystemMessage(ua.zentix.almighty.policy.Prompts.line("almighty.migrate.nothing", lang));
                     } else if (action.equals("offer")) {
-                        source.sendSystemMessage(ua.zentix.almighty.policy.Prompts.migrationOffer(o, gm.migrationProfile(), lang));
+                        source.sendSystemMessage(ua.zentix.almighty.policy.Prompts.migrationOffer(o, gm.migrationProfile(), lang,
+                                by == null ? "" : gm.switchCode(by.getUUID())));
                     } else {
                         source.sendSystemMessage(Component.literal(migrationDetails(o, gm.migrationProfile())));
                     }
-                });
+                }, source.getServer());
                 return 1;
             }
         }
@@ -456,7 +468,7 @@ public final class AlmightyCommand {
             out.append("\n  ").append(e.has("player") ? e.get("player").getAsString() : "?").append(": ").append(commands)
                     .append(" (today ").append(e.has("today") ? e.get("today").getAsString() : "?").append("; ").append(profile).append(": runs)");
         }
-        out.append("\nSwitch: /almighty migrate switch (undo: /almighty migrate undo). Other templates: the guide, Permissions.");
+        out.append("\nSwitch: [Switch] on the offer line (/almighty migrate), or /almighty migrate switch from the console; undo: /almighty migrate undo.");
         return out.toString();
     }
 

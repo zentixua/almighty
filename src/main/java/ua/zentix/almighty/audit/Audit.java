@@ -164,14 +164,16 @@ public final class Audit {
     }
 
     /**
-     * The entries since {@code since}: from the files when they are written (today's and the days back to
-     * {@code since}), else from memory (GameTest). Reads files: call off the server thread.
+     * F17: the requesters' entries since {@code since} (lines with a {@code requester} inside the window; parameters
+     * kept only on shadow lines), from the files when they are written (the days back to {@code since}), else from
+     * memory (GameTest). Filtered while reading, so a busy day is never held whole. Reads files: call off the server
+     * thread.
      */
     public List<JsonObject> since(Instant since) {
         List<JsonObject> out = new ArrayList<>();
         if (dir == null) {
             synchronized (recent) {
-                for (JsonObject e : recent) out.add(e.deepCopy());
+                for (JsonObject e : recent) keep(e, since, out);
             }
             return out;
         }
@@ -182,8 +184,10 @@ public final class Audit {
             try (java.io.BufferedReader r = Files.newBufferedReader(f, java.nio.charset.StandardCharsets.UTF_8)) {
                 String line;
                 while ((line = r.readLine()) != null) {
+                    // Most lines are agents' own calls: skipped before parsing.
+                    if (!line.contains("\"requester\"")) continue;
                     try {
-                        if (com.google.gson.JsonParser.parseString(line) instanceof JsonObject o) out.add(o);
+                        if (com.google.gson.JsonParser.parseString(line) instanceof JsonObject o) keep(o, since, out);
                     } catch (RuntimeException ignored) {
                         // A line cut by a crash: skip it.
                     }
@@ -193,6 +197,23 @@ public final class Audit {
             }
         }
         return out;
+    }
+
+    private static void keep(JsonObject e, Instant since, List<JsonObject> out) {
+        if (!e.has("requester") || !(e.get("time") instanceof com.google.gson.JsonPrimitive t)) return;
+        try {
+            if (Instant.parse(t.getAsString()).isBefore(since)) return;
+        } catch (RuntimeException x) {
+            return;
+        }
+        JsonObject c = new JsonObject();
+        for (String k : new String[]{"time", "requester", "player", "method", "outcome", "status", "today", "by_effect"}) {
+            if (e.has(k)) c.add(k, e.get(k));
+        }
+        if (ua.zentix.almighty.policy.Migration.SHADOW.equals(c.has("method") ? c.get("method").getAsString() : null) && e.has("params")) {
+            c.add("params", e.get("params"));
+        }
+        out.add(c);
     }
 
     /** Record an owner action (pause, revoke, undo …) from the console or a command. */

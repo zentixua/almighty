@@ -248,9 +248,9 @@ public final class Prompts {
      * "In the last day ENOT was refused 5 times and asked 4 times. With the survival-friends template, 6 of those
      * would have just worked. [Switch] [Show me]".
      */
-    public static Component migrationOffer(Migration.Offer o, String profile, String lang) {
+    public static Component migrationOffer(Migration.Offer o, String profile, String lang, String switchCode) {
         return line(t("almighty.migrate.offer", lang, Migration.who(o, lang), profile, String.valueOf(o.wouldRun())))
-                .copy().append(" ").append(button(t("almighty.migrate.switch", lang), "/almighty migrate switch", ChatFormatting.GREEN,
+                .copy().append(" ").append(button(t("almighty.migrate.switch", lang), "/almighty migrate switch " + switchCode, ChatFormatting.GREEN,
                         t("almighty.migrate.switch_hover", lang, profile)))
                 .append(" ").append(button(t("almighty.migrate.show", lang), "/almighty migrate show", ChatFormatting.GRAY,
                         t("almighty.migrate.show_hover", lang)));

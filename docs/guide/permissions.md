@@ -213,8 +213,9 @@ level 4) joins, they get one line, once per server run, if the last day had any 
 > have just worked. [Switch] [Show me]
 
 - **[Show me]** (`/almighty migrate show`) lists those requests and what the template would have done.
-- **[Switch]** (`/almighty migrate switch`) sets this world's profile to `survival-friends` in
-  `<world>/almighty/world.toml`.
+- **[Switch]** sets this world's profile to `survival-friends` in `<world>/almighty/world.toml`. The button
+  carries a code that only the server's own line has (30 minutes, once), so a click hidden in someone else's chat
+  line cannot switch your world. From the console: `/almighty migrate switch`.
 - `/almighty migrate undo` puts the world back on `legacy`, and `/almighty migrate` shows the line again.
 
 Another template is chosen by asking the game master (Rights by effect, above). Requests refused by a capability (a

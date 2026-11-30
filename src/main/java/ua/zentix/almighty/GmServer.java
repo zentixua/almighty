@@ -195,6 +195,8 @@ public final class GmServer {
         this.profiles = new ua.zentix.almighty.policy.Profiles.Loaded(almightyConfig.resolve("profiles"), worldAlmighty.resolve("world.toml"));
         this.files = new ua.zentix.almighty.policy.ConfigFiles(almightyConfig, policies, gate, ua.zentix.almighty.policy.ConfigFiles.digest(decisions))
                 .world(norms, profiles);
+        // Read the profiles once now (server thread), so a profile can be chosen before anything asks for one.
+        profiles.refresh(server.getResourceManager(), System.currentTimeMillis());
         dispatch.requester((caller, params) -> {
             try {
                 return params.get("for").isJsonPrimitive() ? tickets.check(params.get("for").getAsString(), caller.name()).player() : null;

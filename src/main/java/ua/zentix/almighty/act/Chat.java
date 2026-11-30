@@ -36,12 +36,10 @@ public final class Chat {
 
     private Chat() {}
 
-    /** The requester to reply to alone under the world's style, or null (public as asked). Server thread. */
-    private static ServerPlayer privateReply(MinecraftServer server, Args args, String style) {
-        if (args.has("to") || !style.equals("chat") || args.caller().requester() == null) return null;
-        if (!(GmServer.of(server) instanceof GmServer gm)) return null;
-        if (!gm.profile().style().replyPrivately(server.getPlayerList().getPlayerCount())) return null;
-        return server.getPlayerList().getPlayer(args.caller().requester());
+    /** Whether the world's style sends this reply to its requester alone (never public instead). Server thread. */
+    private static boolean privateReply(MinecraftServer server, Args args, String style) {
+        if (args.has("to") || !style.equals("chat") || args.caller().requester() == null) return false;
+        return GmServer.of(server) instanceof GmServer gm && gm.profile().style().replyPrivately(server.getPlayerList().getPlayerCount());
     }
 
     public static JsonElement say(MinecraftServer server, Args args) throws RpcException {
@@ -50,9 +48,12 @@ public final class Chat {
         List<ServerPlayer> to = new ArrayList<>();
         // The world's [style] (F11): a reply to a request without recipients goes to its requester alone where the
         // profile says so (private, or auto above public_fallback_at players online); legacy keeps public chat.
-        ServerPlayer only = privateReply(server, args, style);
-        boolean addressed = args.has("to") || only != null;
-        if (only != null) {
+        boolean styled = privateReply(server, args, style);
+        boolean addressed = args.has("to") || styled;
+        if (styled) {
+            ServerPlayer only = server.getPlayerList().getPlayer(args.caller().requester());
+            // A private reply whose requester has left goes to nobody: never to public chat instead.
+            if (only == null) throw RpcException.notFound("The player who asked is not online: the reply was not sent");
             to.add(only);
         } else if (args.has("to")) {
             List<String> missing = new ArrayList<>();

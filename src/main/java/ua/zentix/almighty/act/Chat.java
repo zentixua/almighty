@@ -74,7 +74,13 @@ public final class Chat {
         if (args.bool("done", false)) {
             String ticket = args.string("for", null);
             if (requester == null || ticket == null) throw RpcException.badRequest("done: with for, the ticket of the request this line closes");
-            if (GmServer.of(server) instanceof GmServer gm) {
+            // Only a chat line the requester actually reads can be their receipt (it carries the [Undo]); otherwise the
+            // server's own receipt stays.
+            ServerPlayer asker = server.getPlayerList().getPlayer(requester);
+            boolean reaches = style.equals("chat") && asker != null && (addressed ? to.contains(asker)
+                    : !(GmServer.of(server) instanceof GmServer g && g.mutes() != null && g.mutes().muted(requester)));
+            if (!reaches) closed = "kept";
+            else if (GmServer.of(server) instanceof GmServer gm) {
                 String[] state = {null};
                 undo = gm.closeByReply(ticket, s -> state[0] = s);
                 closed = state[0];
@@ -113,7 +119,8 @@ public final class Chat {
         JsonObject out = new JsonObject();
         out.addProperty("players", to.size());
         if (closed != null) {
-            // closed: this line was the receipt; working: the server's receipt comes when the work ends; none: nothing open.
+            // closed: this line was the receipt; working: the server's receipt comes when the work ends; kept: the line
+            // does not reach the requester as chat, so the server's receipt stays; none: nothing open.
             out.addProperty("request", closed);
             if (undo != null) out.addProperty("undo_change", undo);
         }

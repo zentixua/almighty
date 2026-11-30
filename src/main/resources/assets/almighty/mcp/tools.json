@@ -169,7 +169,7 @@
      },
      "done": {
       "type": "boolean",
-      "description": "With for: this line closes that request. If its work has all finished, this line is the player's receipt (the server adds [Undo] for what can be undone and sends no \"Done for you\" line of its own); while work still runs, the server's receipt comes when it ends. The result's request says which: closed, working or none."
+      "description": "With for: this line closes that request. If its work has all finished, this line is the player's receipt (the server adds [Undo] for what can be undone and sends no \"Done for you\" line of its own); while work still runs, the server's receipt comes when it ends. Only a chat line that reaches the requester can be the receipt. The result's request says which: closed, working, kept (the line does not reach them as chat: the server's receipt stays) or none."
      },
      "ask": {
       "type": "boolean",

@@ -188,10 +188,18 @@ public final class GmStatusGameTests {
                 .join().getAsJsonObject();
         check(said.get("request").getAsString().equals("closed"), "the work is done: this line is the receipt: " + said);
         check(said.has("undo_change"), "its [Undo] reverts the request's change: " + said + " after " + set);
+        // An actionbar line cannot carry the [Undo]: that request keeps the server's own receipt.
+        String ticket3 = ticket(h, gm, alex, "another gold block");
+        BlockPos other = h.absolutePos(new BlockPos(2, 2, 1));
+        gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"setblock %d %d %d minecraft:gold_block\"],\"for\":\"%s\"}",
+                other.getX(), other.getY(), other.getZ(), ticket3)).join();
+        JsonObject kept = gm.dispatch().invoke(GM, "say", params("{\"text\":\"done\",\"to\":[\"done-alex\"],\"style\":\"actionbar\",\"for\":\"%s\",\"done\":true}", ticket3))
+                .join().getAsJsonObject();
+        check(kept.get("request").getAsString().equals("kept"), "an actionbar line is not the receipt: " + kept);
         String ticket2 = ticket(h, gm, alex, "build something");
         gm.dispatch().invoke(GM, "say", params("{\"text\":\"Where: here or at spawn?\",\"to\":[\"done-alex\"],\"for\":\"%s\",\"ask\":true}", ticket2)).join();
         h.runAfterDelay(30, () -> {
-            check(gm.receiptsSent() == sent, "no server receipt besides the agent's line: " + (gm.receiptsSent() - sent));
+            check(gm.receiptsSent() == sent + 1, "one server receipt, for the kept request only: " + (gm.receiptsSent() - sent));
             JsonObject mine = null;
             for (var e : gm.inbox().friction().snapshot(3_600_000L).getAsJsonArray("players")) {
                 if (e.getAsJsonObject().get("uuid").getAsString().equals(alex.getUUID().toString())) mine = e.getAsJsonObject();

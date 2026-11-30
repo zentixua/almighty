@@ -568,8 +568,8 @@ class Runner:
             try:
                 r = await self.bridge.call("requests.heartbeat", {"lease": lease})
             except BridgeError as e:
-                if e.status in (403, 409):
-                    self.held.pop(lease, None)
+                # A lease closed by done or a handoff while this call was on its way is not lost (X7 counted 3 so).
+                if e.status in (403, 409) and self.held.pop(lease, None) is not None:
                     self.stats["lost_leases"] += 1
                 continue
             except Exception:

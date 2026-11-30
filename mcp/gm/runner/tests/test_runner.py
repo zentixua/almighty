@@ -20,6 +20,12 @@ from budget import Budget  # noqa: E402
 from consolidator import Consolidator, urgent  # noqa: E402
 from sessions import Starts, TurnResult  # noqa: E402
 
+try:
+    from httpx import ReadTimeout   # what Bridge.call raises on a timeout
+except ImportError:   # CI runs these tests without httpx: the same shape, not a BridgeError
+    class ReadTimeout(Exception):
+        pass
+
 
 class Base(unittest.IsolatedAsyncioTestCase):
     def make(self, **kw):
@@ -580,6 +586,104 @@ class Settings(unittest.TestCase):
         with self.assertRaises(ValueError):
             config.load(f.name, env={})
         os.unlink(f.name)
+
+
+class TransportErrors(Base):
+    """Review of #172: the bridge's transport errors (httpx timeouts, resets) are not BridgeError; none may leave a
+    lease held and renewed forever while the player hears nothing."""
+
+    async def test_timeout_during_rescue_still_closes(self):
+        r = self.make()
+        self.factory.script = lambda s, t: TurnResult(final="Here you go.", said=False)
+
+        def say(p):
+            raise ReadTimeout("timed out")
+        self.bridge.answers["say"] = say
+        r.accept(fakes.take("Ann", "l1"))
+        await self.settle()
+        self.assertEqual([{"lease": "l1", "seen": 1}], self.bridge.of("requests.done"))
+        self.assertEqual({}, r.held, "no lease left for heartbeats to renew")
+
+    async def test_unexpected_error_in_a_turn_releases_the_lease(self):
+        r = self.make()
+
+        async def boom(c, item):
+            raise ReadTimeout("timed out")
+        r.turn = boom
+        r.accept(fakes.take("Ann", "l1"))
+        await self.settle()
+        self.assertEqual({}, r.held)
+        self.assertEqual([{"lease": "l1", "lane": "talk"}], self.bridge.of("requests.handoff"), "back to the queue")
+        await r.heartbeat_once()
+        self.assertEqual([], self.bridge.of("requests.heartbeat"), "never renewed again")
+        self.assertEqual(0, r.load(), "not counted against max_workers")
+
+    async def test_unexpected_error_in_the_master_releases_the_lease(self):
+        r = self.make()
+
+        def session(*a, **k):
+            raise ReadTimeout("timed out")
+        self.factory.session = session
+        r.accept(fakes.take("Ann", "l1", lane="master", notes=["castle"]))
+        await self.settle()
+        self.assertEqual({}, r.held)
+        self.assertEqual([{"lease": "l1", "lane": "master"}], self.bridge.of("requests.handoff"))
+
+    async def test_release_failing_too_still_forgets_the_lease(self):
+        r = self.make()
+
+        async def boom(c, item):
+            raise ReadTimeout("timed out")
+        r.turn = boom
+
+        def handoff(p):
+            raise ReadTimeout("timed out")
+        self.bridge.answers["requests.handoff"] = handoff
+        r.accept(fakes.take("Ann", "l1"))
+        await self.settle()
+        self.assertEqual({}, r.held, "it runs out on the server and comes back through take")
+
+
+class LateErrors(Base):
+    async def test_an_error_after_the_reply_is_not_retried(self):
+        """Review of #172: a result error after a say went through must not retry and reply twice."""
+        r = self.make()
+        self.factory.script = lambda s, t: TurnResult(said=True, late_error="result error error_during_execution")
+        r.accept(fakes.take("Ann", "l1"))
+        await self.settle()
+        self.assertEqual(1, len(self.factory.turn_texts), "one turn")
+        self.assertEqual(0, r.stats["failed_attempts"])
+        self.assertEqual([], self.bridge.of("say"), "nothing sent again")
+        self.assertEqual([{"lease": "l1", "seen": 1}], self.bridge.of("requests.done"))
+
+
+class SuspendOrder(Base):
+    async def test_a_message_during_the_close_resumes_after_it(self):
+        r = self.make(idle_suspend=90)
+        r.accept(fakes.take("Ann", "l1"))
+        await self.settle()
+        first = r.convs["Ann"].session
+        gate = asyncio.Event()
+        close = first.close
+
+        async def slow_close():
+            await gate.wait()
+            await close()
+        first.close = slow_close
+        self.clock.t += 91
+        suspending = asyncio.ensure_future(r.reap_once())
+        for _ in range(5):
+            await self._sleep(0)
+        self.assertEqual(first.session_id, r.convs["Ann"].suspended[0], "the id is kept before the session goes")
+        r.accept(fakes.take("Ann", "l2", text="and a pier"))
+        for _ in range(5):
+            await self._sleep(0)
+        self.assertEqual(1, len(self.factory.made), "no session starts while the old process closes")
+        gate.set()
+        await suspending
+        await self.settle()
+        self.assertTrue(first.closed)
+        self.assertEqual(first.session_id, r.convs["Ann"].session.resumed_from, "resumed, not started anew")
 
 
 if __name__ == "__main__":

@@ -72,6 +72,7 @@ class Conversation:
         self.context = None            # the newest full context, for a fresh process on a retry
         self.rights_sent = None
         self.current = None            # the item whose turn runs now (the handoff tool acts on it)
+        self.closing = None            # a suspend's close still running
 
 
 def sections(context):
@@ -156,8 +157,13 @@ class Runner:
             c.busy = True
             try:
                 await self.answer(c, item)
-            except Exception as e:   # never lose the loop: the lease runs out and the request comes back
+            except Exception as e:
+                # Anything unexpected (the bridge's own transport errors among them): the request goes back to the
+                # queue now, so no lease is renewed forever for a player who never hears back (review of #172).
                 self.log(f"front {c.player}: {type(e).__name__}: {e}")
+                h = self.held.get(item.lease)
+                if h and h.holder == "front" and not item.master_holds:
+                    await self.release(item)
             finally:
                 c.busy = False
 
@@ -230,7 +236,7 @@ class Runner:
         self.held.pop(lease, None)
         try:
             await self.bridge.call("requests.done", {"lease": lease, "seen": h.answered})
-        except BridgeError as e:
+        except Exception as e:   # not closed: the lease runs out on the server and the request comes back
             self.log(f"done {h.item.player}: {e}")
 
     async def turn(self, c, item):
@@ -267,11 +273,13 @@ class Runner:
             self.stats["rescued"] += 1
             try:
                 await self.bridge.call("say", {"text": res.final[:1000], "to": [item.player], "lease": item.lease})
-            except BridgeError as e:
+            except Exception as e:   # BridgeError or the transport's own (a timeout, a reset): never fatal here
                 self.log(f"rescue say {item.player}: {e}")
 
     async def session_for(self, c, item, retry=False):
         """The conversation's live session, a resumed one, or a new one; True when it starts from the full memory."""
+        if c.closing:
+            await asyncio.shield(c.closing)
         now = self.clock()
         gap = now - c.last_message if c.last_message else 0
         c.last_message = now
@@ -317,10 +325,16 @@ class Runner:
 
     async def suspend(self, c):
         s = c.session
-        c.session = None
         if s:
-            await s.close()   # the process ends before the id may be resumed by a message arriving meanwhile
+            # The id is kept before the session is let go, and a message arriving meanwhile waits for the process to
+            # end (session_for awaits `closing`) before resuming it: never a new session, never two processes on one id.
             c.suspended = (s.session_id, s.context_tokens) if s.session_id else None
+            c.session = None
+            c.closing = asyncio.ensure_future(s.close())
+            try:
+                await c.closing
+            finally:
+                c.closing = None
             self.stats["suspended"] += 1
         self.cons.soon(c.player)
 
@@ -380,8 +394,8 @@ class Runner:
                 return "the master already works on this request; answer the player yourself"
             try:
                 await self.bridge.call("requests.handoff", {"lease": item.lease, "lane": "master", "note": task[:2000]})
-            except BridgeError as e:
-                return f"not handed off: {e.message}"
+            except Exception as e:
+                return f"not handed off: {getattr(e, 'message', None) or type(e).__name__}"
             item.handed_off = True
             self.held.pop(item.lease, None)   # the lease ended; the dispatcher takes it again in lane master
             self.stats["handoffs"] += 1
@@ -393,12 +407,21 @@ class Runner:
         self.held.pop(item.lease, None)
         try:
             await self.bridge.call("requests.handoff", {"lease": item.lease, "lane": item.lane or "talk"})
-        except BridgeError as e:
+        except Exception as e:   # unreleased: no heartbeat renews it any more, so it runs out and comes back anyway
             self.log(f"release {item.player}: {e}")
 
     # ---- the master lane -------------------------------------------------------------------------------------
 
     async def master(self, item):
+        """A master task; any unexpected exception sends the request back to its lane instead of holding its lease."""
+        try:
+            await self.master_task(item)
+        except Exception as e:
+            self.log(f"master {item.player}: {type(e).__name__}: {e}")
+            if item.lease in self.held:
+                await self.release(item)
+
+    async def master_task(self, item):
         h = self.held.get(item.lease)
         if self.budget.reached():
             self.stats["budget_holds"] += 1

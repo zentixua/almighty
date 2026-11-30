@@ -24,6 +24,7 @@ class TurnResult:
     err: str | None = None
     cost: float = 0.0
     handed_off: bool = False
+    late_error: str | None = None   # failed after the reply reached the player: not retried
 
 
 def options(settings, lane, system, token, worker, env, cfg_dir, resume=None, runner_tools=False):
@@ -150,8 +151,13 @@ class Session:
                             raise RuntimeError(f"result error {m.subtype}")
             await asyncio.wait_for(consume(), timeout)
         except Exception as e:  # a killed process, a timeout, an API error: a failed attempt, retried by the caller
-            res.err = f"{type(e).__name__}: {e}"[:300]
             self.alive = False
+            if res.said:
+                # The player already has the answer: retrying would reply twice (review of #172). The session is
+                # spent; the next message starts a new one from the server's memory.
+                res.late_error = f"{type(e).__name__}: {e}"[:300]
+            else:
+                res.err = f"{type(e).__name__}: {e}"[:300]
         res.handed_off = self.handed_off
         self.last_used = time.time()
         return res

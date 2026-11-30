@@ -162,8 +162,10 @@ public final class Status {
     public void onIt(UUID player) {
         Shown s = lines.get(player);
         ServerPlayer p = server.getPlayerList().getPlayer(player);
-        if (s == null || p == null || s.line == Line.ON_IT) return;
-        show(p, Line.ON_IT);
+        if (s == null || p == null) return;
+        // Already "on it": more work renews the hold without sending the line again.
+        if (s.line == Line.ON_IT) s.set(Line.ON_IT, now() + s.skew);
+        else show(p, Line.ON_IT);
     }
 
     /** A worker took the player's request: a player with no line sees "thinking" again (a request back in the queue). */

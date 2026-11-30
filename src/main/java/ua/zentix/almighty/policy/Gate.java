@@ -395,13 +395,18 @@ public final class Gate implements Dispatch.Check {
         boolean ceiling = !r.ceiling.atLeast(node.defaultRole());
         String names;
         if (!Nodes.dedicated()) {
-            names = null;
+            // Single-player or LAN: the host decides (F16), unless it is the host who asks.
+            String host = Nodes.hostName();
+            names = host == null || (r.ticket != null && r.ticket.player().equals(Nodes.host())) ? null : host;
+            if (names != null) who.add(names);
         } else if (policies.current().preset() == Policy.Preset.PUBLIC) {
             who.add("staff");
             names = "The server's staff";
         } else {
-            // The agent's own ceiling is the owner's file: only an owner can raise it. Otherwise owners and admins.
-            java.util.List<String> d = Nodes.deciders(ceiling ? Role.OWNER : node.defaultRole(), r.ticket == null ? null : r.ticket.player());
+            // The agent's ceiling and floor are the owner's file, and an unverified player is a guest whatever role an
+            // admin grants: only an owner can change those. Otherwise owners and the admins online.
+            boolean ownerOnly = ceiling || r.ticket == null || !r.ticket.verified();
+            java.util.List<String> d = Nodes.deciders(ownerOnly ? Role.OWNER : node.defaultRole(), r.ticket == null ? null : r.ticket.player());
             java.util.List<String> named = new java.util.ArrayList<>();
             for (String n : d) if (n != null) named.add(n);
             named.forEach(who::add);

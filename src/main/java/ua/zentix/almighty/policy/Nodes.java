@@ -152,6 +152,17 @@ public final class Nodes {
     /** The host of a single-player world on the singleplayer profile (F16): the owner of their own game. */
     private static volatile UUID host;
 
+    /** The single-player host (F16), or null. */
+    public static UUID host() {
+        return host;
+    }
+
+    /** The host's name when seen since start, or null. */
+    public static String hostName() {
+        UUID h = host;
+        return h == null ? null : names.getOrDefault(h, seen.get(h));
+    }
+
     public static void host(UUID id) {
         host = id;
     }

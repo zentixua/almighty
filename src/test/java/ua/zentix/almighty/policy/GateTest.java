@@ -187,11 +187,21 @@ class GateTest {
             e = assertThrows(RpcException.class, () -> pub.check(gm, "build", json("{\"for\":\"" + t + "\"}")));
             assertEquals("[\"staff\"]", e.details().get("who_can_allow").toString());
             assertTrue(e.details().get("plain").getAsString().endsWith("The server's staff can allow it."), e.details().get("plain").getAsString());
-            // Unasked: the agent on its own, the same deciders.
-            e = assertThrows(RpcException.class, () -> g.check(gm, "script", json("{\"code\":\"1\"}")));
+            // Unasked: the agent's floor is the owner's file, so only the owner (no admin) can allow it.
+            e = assertThrows(RpcException.class, () -> g.check(gm, "area.prepare", json("{}")));
+            assertEquals("[\"Artem\"]", e.details().get("who_can_allow").toString(), "unasked: the owner only");
             assertTrue(e.details().get("plain").getAsString().startsWith("This is beyond what the game master may do here on its own"), e.details().get("plain").getAsString());
-            // Single-player: the host alone; nobody to ask.
+            // An unverified asker: an admin's role grant would not reach them; the owner only.
+            String u = Tickets.newId();
+            tickets.mint(u, guest, "Guest", "gm", 2, false);
+            e = assertThrows(RpcException.class, () -> g.check(gm, "build", json("{\"for\":\"" + u + "\"}")));
+            assertEquals("[\"Artem\"]", e.details().get("who_can_allow").toString(), "unverified: the owner only");
+            // LAN: the host decides; single-player without a known host: nobody to ask.
             Nodes.snapshot(Map.of(artem, "Artem"), Map.of(), false);
+            Nodes.host(artem);
+            e = assertThrows(RpcException.class, () -> g.check(gm, "build", json("{\"for\":\"" + t + "\"}")));
+            assertEquals("[\"Artem\"]", e.details().get("who_can_allow").toString(), "LAN: the host");
+            Nodes.host(null);
             e = assertThrows(RpcException.class, () -> g.check(gm, "build", json("{\"for\":\"" + t + "\"}")));
             assertEquals("[]", e.details().get("who_can_allow").toString());
             assertTrue(e.details().get("plain").getAsString().endsWith("Nobody here can allow it."));
@@ -201,6 +211,7 @@ class GateTest {
                 assertFalse(text.contains("/") || text.contains("lp ") || text.contains("almighty."), f + ": " + text);
             }
         } finally {
+            Nodes.host(null);
             Nodes.snapshot(Map.of(), Map.of(), true);
             Nodes.start(null, Policy::defaults);
         }

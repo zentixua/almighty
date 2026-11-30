@@ -46,7 +46,7 @@ import java.util.function.Supplier;
  * <p>Secrecy is enforced here, in code, after retrieval (V7, V23): a {@code secret} entry is its requester's alone,
  * others see only that something private happened; a {@code prank} keeps the act visible and hides its author from
  * everyone but the requester; personal acts (items, effects, the requester's own teleport) are theirs; others see the
- * server's own description of an act (a command's text), never the agent's summary. A player's search never returns
+ * server's own description of a command or a prank, never the agent's summary of it. A player's search never returns
  * another player's words.
  *
  * <p>Thread-safe (one lock); files under {@code <world>/almighty/memory/} are written on a thread of their own, never
@@ -189,7 +189,11 @@ public final class Memory {
     public void flag(UUID player, String request, Privacy.Flags f, long now) {
         if (!f.any()) return;
         synchronized (lock) {
-            if (f.secret()) secretAt.merge(player, now, Math::max);
+            if (f.secret()) {
+                secretAt.merge(player, now, Math::max);
+                // Saved with the agreements: a restart within the window keeps later agreements secret.
+                dirtyShared = true;
+            }
             for (Entry e : log) {
                 if (!player.equals(e.player)) continue;
                 if ((request != null && request.equals(e.request)) || (now - e.time >= 0 && now - e.time <= FLAG_BACK_MS)) {
@@ -321,12 +325,14 @@ public final class Memory {
     }
 
     /**
-     * What a viewer may read of an entry: the agent's summary for its requester; others see a command's own text (the
-     * summary may carry a reason the requester gave, the study's M10), and the summary of other acts.
+     * What a viewer may read of an entry: the agent's summary for its requester. Others see the server's own
+     * description of a command (the summary may carry a reason the requester gave, the study's M10) and of a prank
+     * (the summary may name its author); of other acts the summary ("a windmill"), which is what makes the GM one
+     * being across players (V1).
      */
     private String what(Entry e, UUID viewer) {
         if (e.player != null && e.player.equals(viewer)) return e.what;
-        return e.method.equals("command") || e.method.equals("function") ? e.detail : e.what;
+        return e.prank || e.method.equals("command") || e.method.equals("function") ? e.detail : e.what;
     }
 
     /** A placeholder or a visible entry, as the viewer may see it. */
@@ -537,8 +543,8 @@ public final class Memory {
         }
     }
 
-    /** Write what changed now (the saver thread, or {@link #close}). */
-    public void save() {
+    /** Write what changed now (the saver thread, or {@link #close}); one write at a time. */
+    public synchronized void save() {
         if (dir == null) return;
         Map<Path, String> writes = new LinkedHashMap<>();
         synchronized (lock) {

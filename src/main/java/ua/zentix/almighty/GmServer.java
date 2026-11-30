@@ -376,26 +376,31 @@ public final class GmServer {
         if (method.equals("say")) {
             String line = params.get("text") instanceof com.google.gson.JsonPrimitive tx ? tx.getAsString()
                     : params.has("component") ? params.get("component").toString() : "";
-            if (player != null) {
-                memory.said(player, name, line, now);
-                return;
-            }
             java.util.List<String> to = new ArrayList<>();
             if (params.get("to") instanceof com.google.gson.JsonArray a) a.forEach(e -> { if (e.isJsonPrimitive()) to.add(e.getAsString()); });
             else if (params.get("to") instanceof com.google.gson.JsonPrimitive one) to.add(one.getAsString());
-            if (to.isEmpty() || to.size() > 8) return;
-            for (String n : to) {
-                java.util.UUID id = memory.uuidOf(n);
-                var online = id == null ? server.getPlayerList().getPlayerByName(n) : null;
-                if (online != null) id = online.getUUID();
-                if (id != null) memory.said(id, n, line, now);
+            // A line joins the transcripts of those who got it: the requester's when it names no one (a reply), else
+            // each player named (at most 8), the requester only if named; never someone it was not sent to.
+            if (to.isEmpty()) {
+                if (player != null) memory.said(player, name, line, now);
+                return;
             }
+            if (to.size() > 8) return;
+            // The player list is read on the server thread.
+            server.execute(() -> {
+                for (String n : to) {
+                    var online = server.getPlayerList().getPlayerByName(n);
+                    java.util.UUID id = online != null ? online.getUUID() : memory.uuidOf(n);
+                    if (id != null) memory.said(id, online != null ? Mc.name(online.getGameProfile()) : n, line, now);
+                }
+            });
             return;
         }
         if (Api.readOnly(method, params) || ua.zentix.almighty.feed.Receipts.bookkeeping(method) || NOT_ACTS.contains(method)
                 || method.startsWith("requests.") || method.startsWith("memory.")) return;
         if (ua.zentix.almighty.policy.Decisions.failed(result)) return;
-        String request = player == null ? null : requests.openFor(player);
+        // The request the act belongs to: open, or closed while its work still ran (done before the build ended).
+        String request = player == null ? null : requests.currentFor(player);
         ua.zentix.almighty.memory.Privacy.Flags flags = request == null ? ua.zentix.almighty.memory.Privacy.Flags.NONE : requests.flags(request);
         String detail;
         if (method.equals("command") || method.equals("function")) {
@@ -443,7 +448,8 @@ public final class GmServer {
         String name = Mc.name(player.getGameProfile());
         long now = System.currentTimeMillis();
         java.util.Set<String> others = new java.util.LinkedHashSet<>(memory.names());
-        for (var p : server.getPlayerList().getPlayers()) others.add(Mc.name(p.getGameProfile()));
+        // Players, not the GM's own bots: a message naming a bot is not aimed at anyone.
+        for (var p : server.getPlayerList().getPlayers()) if (bots.of(p) == null) others.add(Mc.name(p.getGameProfile()));
         others.remove(name);
         var flags = ua.zentix.almighty.memory.Privacy.classify(text, others);
         int[] pos = {player.getBlockX(), player.getBlockY(), player.getBlockZ()};
@@ -682,7 +688,7 @@ public final class GmServer {
         journal.flush();
         inbox.tick(server.getTickCount());
         if (server.getTickCount() % 20 == 0) requests.tick(System.currentTimeMillis());
-        if (server.getTickCount() % 100 == 0) requests.save(false);
+        if (server.getTickCount() % 100 == 0) requests.saveSoon();
         status.tick(server.getTickCount(), jobs.active());
         sendReceipts();
         decisions.tick(server.getTickCount());
@@ -740,7 +746,7 @@ public final class GmServer {
         closeRuleChanges(true);
         journal.stop();
         audit.stop();
-        requests.save(true);
+        requests.close();
         memory.close();
         areas.releaseAll();
     }

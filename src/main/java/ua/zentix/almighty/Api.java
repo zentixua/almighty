@@ -576,7 +576,7 @@ public final class Api {
             String kind = a.string("kind");
             if (!kind.equals("secret") && !kind.equals("prank")) throw RpcException.badRequest("kind: secret or prank");
             var flags = new ua.zentix.almighty.memory.Privacy.Flags(kind.equals("secret"), kind.equals("prank"), false);
-            String request = gm.requests().openFor(player);
+            String request = gm.requests().currentFor(player);
             if (request != null) gm.requests().flag(request, flags);
             gm.memory().flag(player, request, flags, System.currentTimeMillis());
             JsonObject out = new JsonObject();
@@ -592,7 +592,7 @@ public final class Api {
                 throw RpcException.badRequest("text: at most " + ua.zentix.almighty.memory.Memory.PROJECT_TEXT + " characters");
             }
             java.util.UUID player = a.caller().requester();
-            String request = player == null ? null : gm.requests().openFor(player);
+            String request = player == null ? null : gm.requests().currentFor(player);
             boolean secret = request != null && gm.requests().flags(request).secret();
             if (!gm.memory().project(name, text, player, player == null ? null : requesterName(gm, a), request, secret, System.currentTimeMillis())) {
                 throw RpcException.conflict("A project of that name is another player's private note: choose another name");

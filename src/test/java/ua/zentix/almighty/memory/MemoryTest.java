@@ -135,12 +135,14 @@ class MemoryTest {
 
     @Test
     void markRecentHidesEarlierPrankAuthor() {
-        act(65, "Kos", "Kos#1", "build: creeper statue at Lena's door");
+        act(65, "Kos", "Kos#1", "build", "Kos's joke: creeper statue at Lena's door", "blocks at 5 64 5: creeper statue", null, false,
+                Privacy.Flags.NONE);
         act(20, "Kos", "Kos#0", "build: old shed");
         st.flag(id("Kos"), "Kos#2", flags(false, true), at(66));
         String dig = ctx("Lena", "creeper statue shed");
         assertTrue(dig.contains("creeper"), dig);
-        assertFalse(dig.contains("Kos: build: creeper"), dig);
+        assertFalse(dig.contains("for Kos: Kos"), dig);
+        assertFalse(dig.contains("joke"), "a prank's summary (it may name its author) is not shown to others: " + dig);
         assertTrue(dig.contains("for Kos: build: old shed"), "46 minutes before the plea: not covered\n" + dig);
     }
 

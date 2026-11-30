@@ -162,6 +162,8 @@ public final class Requests {
 
     private void remove(Request r) {
         open.remove(r.id);
+        recentlyClosed.addLast(new Closed(r.id, r.player, r.secret, r.prank, clock.getAsLong()));
+        while (recentlyClosed.size() > MAX_OPEN) recentlyClosed.removeFirst();
         if (r.lease != null) byLease.remove(r.lease);
         dirty = true;
     }
@@ -189,12 +191,41 @@ public final class Requests {
         }
     }
 
+    /** A closed request's id and flags, kept a while: acts of a request often finish after it is done. */
+    private record Closed(String id, UUID player, boolean secret, boolean prank, long at) {}
+
+    /** How long a closed request still owns its player's acts (the memory's flag window). */
+    static final long CLOSED_MS = 30 * 60_000L;
+    private final java.util.ArrayDeque<Closed> recentlyClosed = new java.util.ArrayDeque<>();
+
+    /**
+     * The request this player's act belongs to: their newest open one, else the one closed last within
+     * {@value #CLOSED_MS} ms (a build that ends after {@code requests.done} is still that request's, flags and all).
+     */
+    public String currentFor(UUID player) {
+        lock.lock();
+        try {
+            String open = openFor(player);
+            if (open != null) return open;
+            long now = clock.getAsLong();
+            for (var it = recentlyClosed.descendingIterator(); it.hasNext(); ) {
+                Closed c = it.next();
+                if (c.player.equals(player) && now - c.at <= CLOSED_MS) return c.id;
+            }
+            return null;
+        } finally {
+            lock.unlock();
+        }
+    }
+
     /** The flags a request carries: raised by the server's classifier or the agent, never lowered. */
     public Privacy.Flags flags(String request) {
         lock.lock();
         try {
             Request r = open.get(request);
-            return r == null ? Privacy.Flags.NONE : new Privacy.Flags(r.secret, r.prank, false);
+            if (r != null) return new Privacy.Flags(r.secret, r.prank, false);
+            for (Closed c : recentlyClosed) if (c.id.equals(request)) return new Privacy.Flags(c.secret, c.prank, false);
+            return Privacy.Flags.NONE;
         } finally {
             lock.unlock();
         }
@@ -205,7 +236,15 @@ public final class Requests {
         lock.lock();
         try {
             Request r = open.get(request);
-            if (r == null) return;
+            if (r == null) {
+                List<Closed> raised = new ArrayList<>();
+                for (Closed c : recentlyClosed) {
+                    raised.add(c.id.equals(request) ? new Closed(c.id, c.player, c.secret || f.secret(), c.prank || f.prank(), c.at) : c);
+                }
+                recentlyClosed.clear();
+                recentlyClosed.addAll(raised);
+                return;
+            }
             r.secret |= f.secret();
             r.prank |= f.prank();
             dirty = true;
@@ -227,7 +266,9 @@ public final class Requests {
                 long now = clock.getAsLong();
                 expire(now);
                 for (Request r : open.values()) {
-                    if (r.lease != null && agent.equals(r.leaseAgent) && (worker == null || worker.equals(r.worker)) && r.delivered < r.messages.size()) {
+                    // Only to the named worker that holds it: an unnamed take never gets another worker's lease
+                    // (unnamed holders get follow-ups with their heartbeat).
+                    if (r.lease != null && worker != null && agent.equals(r.leaseAgent) && worker.equals(r.worker) && r.delivered < r.messages.size()) {
                         JsonObject out = describe(r, true);
                         out.addProperty("follow_up", true);
                         r.delivered = r.messages.size();
@@ -504,8 +545,43 @@ public final class Requests {
 
     // ---- restart ------------------------------------------------------------------------------------------------
 
-    /** Write the open requests if they changed (server thread, at most every few seconds; or at stop). */
-    public void save(boolean force) {
+    private java.util.concurrent.ExecutorService writer;
+    private final java.util.concurrent.atomic.AtomicBoolean writeQueued = new java.util.concurrent.atomic.AtomicBoolean();
+
+    /** Write the open requests on a thread of their own if they changed (called from the tick; never writes on it). */
+    public void saveSoon() {
+        if (file == null || !writeQueued.compareAndSet(false, true)) return;
+        synchronized (this) {
+            if (writer == null) {
+                writer = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                    Thread t = new Thread(r, "Almighty requests");
+                    t.setDaemon(true);
+                    return t;
+                });
+            }
+            writer.execute(() -> {
+                writeQueued.set(false);
+                save(false);
+            });
+        }
+    }
+
+    /** Server stop: write now (whatever changed) and end the writer thread. */
+    public void close() {
+        synchronized (this) {
+            if (writer != null) writer.shutdown();
+            try {
+                if (writer != null) writer.awaitTermination(5, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            writer = null;
+        }
+        save(true);
+    }
+
+    /** Write the open requests if they changed ({@code force}: anyway); one write at a time. */
+    public synchronized void save(boolean force) {
         if (file == null) return;
         String text;
         lock.lock();

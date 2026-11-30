@@ -60,7 +60,7 @@ class RequestsTest {
         String first = say(rq, "Ann", "build me a tower");
         assertEquals(first, say(rq, "Ann", "make it stone"), "the same player's second message joins");
         assertNotEquals(first, say(rq, "Bob", "hi"), "another player opens their own");
-        JsonObject r = take(null);
+        JsonObject r = rq.take("gm", null, "w1", 0, (a, p) -> true);
         assertEquals(List.of("build me a tower", "make it stone"), texts(r));
         assertEquals("t-make it stone", r.get("ticket").getAsString(), "the newest ticket");
         String lease = r.get("lease").getAsString();
@@ -69,7 +69,10 @@ class RequestsTest {
         assertEquals(List.of("and a flag on top"), texts(beat), "the holder gets only what is new");
         assertEquals(List.of(), texts(rq.heartbeat(lease, "gm")), "once");
         say(rq, "Ann", "red flag");
-        JsonObject again = take(null);
+        JsonObject other = rq.take("gm", null, "w2", 0, (a, p) -> true);
+        assertEquals("Bob", other.get("player").getAsString(), "another worker gets the next queued request, never w1's lease");
+        assertNull(take(null), "nor an unnamed take");
+        JsonObject again = rq.take("gm", null, "w1", 0, (a, p) -> true);
         assertTrue(again.has("follow_up"), "a take by the holder brings the follow-up first: " + again);
         assertEquals(lease, again.get("lease").getAsString());
         assertEquals(List.of("red flag"), texts(again));
@@ -208,5 +211,20 @@ class RequestsTest {
         assertEquals("new-Ann", a.get("ticket").getAsString());
         assertEquals("Bob", two.take("gm", null, null, 0, (x, p) -> true).get("player").getAsString());
         assertNotEquals(a.get("request").getAsString(), say(two, "Cid", "x"), "new ids after a restart do not collide");
+    }
+
+    /** An act finishing after done (a build) still belongs to its request, with its flags, for 30 minutes. */
+    @Test
+    void aClosedRequestStillOwnsItsLateActs() throws Exception {
+        String r = say(rq, "Ann", "по секрету: тайник");
+        rq.flag(r, new Privacy.Flags(true, false, false));
+        rq.done(take(null).get("lease").getAsString(), "gm");
+        assertNull(rq.openFor(id("Ann")));
+        assertEquals(r, rq.currentFor(id("Ann")));
+        assertTrue(rq.flags(r).secret());
+        rq.flag(r, new Privacy.Flags(false, true, false));
+        assertTrue(rq.flags(r).prank() && rq.flags(r).secret(), "raised after done too");
+        clock.addAndGet(Requests.CLOSED_MS + 1);
+        assertNull(rq.currentFor(id("Ann")));
     }
 }

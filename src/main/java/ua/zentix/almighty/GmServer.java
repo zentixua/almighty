@@ -85,6 +85,10 @@ public final class GmServer {
     private final Gate gate;
     private final Decisions decisions;
     private ua.zentix.almighty.policy.ConfigFiles files;
+    /** The house norms of this world (feedback F11). */
+    private final ua.zentix.almighty.knowledge.Norms norms;
+    /** The profiles and the world's choice (feedback F11). */
+    private final ua.zentix.almighty.policy.Profiles.Loaded profiles;
     private static final java.util.Set<String> PAUSE_ALLOWS = java.util.Set.of("cancel", "area.release", "rule.remove", "bot.remove");
     private final Audit audit;
     private Bridge bridge;
@@ -185,8 +189,12 @@ public final class GmServer {
         decisions.dispatch(dispatch);
         decisions.owners(() -> policies.current().owners());
         rules.guard(ruleGuard(), System::currentTimeMillis);
-        this.files = new ua.zentix.almighty.policy.ConfigFiles(GmServer.configDir == null ? server.getServerDirectory().resolve("config")
-                .resolve("almighty") : GmServer.configDir, policies, gate, ua.zentix.almighty.policy.ConfigFiles.digest(decisions));
+        Path almightyConfig = GmServer.configDir == null ? server.getServerDirectory().resolve("config").resolve("almighty") : GmServer.configDir;
+        Path worldAlmighty = server.getWorldPath(LevelResource.ROOT).resolve("almighty");
+        this.norms = new ua.zentix.almighty.knowledge.Norms(worldAlmighty);
+        this.profiles = new ua.zentix.almighty.policy.Profiles.Loaded(almightyConfig.resolve("profiles"), worldAlmighty.resolve("world.toml"));
+        this.files = new ua.zentix.almighty.policy.ConfigFiles(almightyConfig, policies, gate, ua.zentix.almighty.policy.ConfigFiles.digest(decisions))
+                .world(norms, profiles);
         dispatch.requester((caller, params) -> {
             try {
                 return params.get("for").isJsonPrimitive() ? tickets.check(params.get("for").getAsString(), caller.name()).player() : null;
@@ -550,6 +558,20 @@ public final class GmServer {
 
     public ua.zentix.almighty.policy.ConfigFiles files() {
         return files;
+    }
+
+    public ua.zentix.almighty.knowledge.Norms norms() {
+        return norms;
+    }
+
+    /** The world's profile, re-read when packs reload or the files change; server thread. */
+    public ua.zentix.almighty.policy.Profiles.Profile profile() {
+        profiles.refresh(server.getResourceManager(), System.currentTimeMillis());
+        return profiles.active();
+    }
+
+    public ua.zentix.almighty.policy.Profiles.Loaded profiles() {
+        return profiles;
     }
 
     public Decisions decisions() {

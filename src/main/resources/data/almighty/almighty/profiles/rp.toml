@@ -1,0 +1,36 @@
+# Role-play: the GM is the story's narrator and gives power through the story. Players keep their own things; acts
+# on others' things follow the story, so they stay with builders (the story's keepers) and admins.
+version = 2
+description = "Role-play: the GM narrates, gives through quests and the story; others' things follow the story"
+reach = "friends"
+floor = "member"
+above_rights = "ask_owner_now"
+reset_question = true
+notify_victim = "never"
+norms_example = "Serious medieval role-play. No magic or modern things until the story brings them. The GM is the Master: speaks like a chronicler, gives everything through the story and quests, not for free. Raids on others' castles only as part of a war between houses."
+
+[roles.guest]
+kinds = ["read", "chat.reply"]
+max_level = 0
+
+[roles.member]
+kinds = ["read", "chat.reply", "chat.all", "blocks", "self.move", "self.state", "self.items", "spawn", "others.give",
+    "others.move", "others.prank"]
+max_level = 2
+
+[roles.builder]
+kinds = ["world.shared", "world.explosive", "world.rules", "others.take", "others.harm"]
+max_level = 2
+
+[roles.admin]
+kinds = ["self.creative", "server.admin"]
+max_level = 3
+
+[limits]
+explosives = 20
+blocks = 100000
+summons = 100
+
+[style]
+replies = "auto"
+public_fallback_at = 20

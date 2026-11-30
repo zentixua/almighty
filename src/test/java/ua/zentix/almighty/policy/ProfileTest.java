@@ -1,0 +1,162 @@
+package ua.zentix.almighty.policy;
+
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.packs.PackLocationInfo;
+import net.minecraft.server.packs.PackResources;
+import net.minecraft.server.packs.PackType;
+import net.minecraft.server.packs.PathPackResources;
+import net.minecraft.server.packs.repository.PackSource;
+import net.minecraft.server.packs.resources.MultiPackResourceManager;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Profiles (feedback F11, design 9.2): every shipped template parses, holds no people, names only known kinds; a
+ * datapack overrides a template at the same path and the owner's copy overrides both; a world without a choice is
+ * legacy, which keeps public replies (nothing changes for existing installs); the reply place follows the style.
+ */
+class ProfileTest {
+    @TempDir
+    Path tmp;
+
+    static String template(String name) throws IOException {
+        try (InputStream in = ProfileTest.class.getResourceAsStream("/data/almighty/almighty/profiles/" + name + ".toml")) {
+            assertTrue(in != null, "template " + name + " ships");
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+
+    @Test
+    void templatesParse() throws Exception {
+        for (String name : Profiles.TEMPLATES) {
+            Profiles.Profile p = Profiles.parse(name, "mod:almighty", template(name));
+            assertFalse(p.description().isBlank(), name + " has a description");
+            if (!name.equals(Profiles.LEGACY)) assertFalse(p.normsExample().isBlank(), name + " has a norms example");
+            for (String role : p.roles().keySet()) {
+                for (String kind : p.roles().get(role).kinds()) assertTrue(Profiles.KINDS.contains(kind) || kind.equals("*"), name + " " + kind);
+            }
+        }
+        Profiles.Profile creative = Profiles.parse("creative-friends", "mod:almighty", template("creative-friends"));
+        assertTrue(creative.kinds("member").containsAll(List.of("others.prank", "others.take", "world.explosive")), "war between friends");
+        assertTrue(creative.kinds("admin").contains("read"), "each role adds to the roles below it");
+        Profiles.Profile survival = Profiles.parse("survival-friends", "mod:almighty", template("survival-friends"));
+        assertFalse(survival.kinds("member").contains("others.take"), "survival friends keep their items");
+        Profiles.Profile pub = Profiles.parse("public", "mod:almighty", template("public"));
+        assertTrue(pub.kinds("member").stream().noneMatch(k -> k.startsWith("others.")), "public closes others' things by rights");
+        assertEquals("immediately", pub.notifyVictim());
+        Profiles.Profile legacy = Profiles.parse("legacy", "mod:almighty", template("legacy"));
+        assertEquals(Profiles.Replies.PUBLIC, legacy.style().replies(), "legacy replies stay public, as before profiles");
+        assertEquals("policy", legacy.floor());
+    }
+
+    @Test
+    void templatesHoldNoPeople() throws Exception {
+        for (String name : Profiles.TEMPLATES) {
+            String text = template(name);
+            assertFalse(text.matches("(?s).*[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-.*"), name + " holds a UUID");
+            assertFalse(text.contains("ZentixUA"), name + " names a person");
+        }
+        String withOwner = template("survival-friends") + "\n# owner 4f6a1c2e-0000-4000-8000-000000000001\n";
+        Profiles.Invalid e = assertThrows(Profiles.Invalid.class, () -> Profiles.parse("mine", "config", withOwner));
+        assertTrue(e.getMessage().contains("no people"), e.getMessage());
+    }
+
+    @Test
+    void mistakesAreNamed() {
+        String base = "version = 2\ndescription = \"x\"\nreach = \"friends\"\nfloor = \"member\"\nabove_rights = \"refuse\"\n"
+                + "reset_question = true\nnotify_victim = \"never\"\n";
+        for (String[] bad : new String[][]{
+                {base + "[roles.member]\nkinds = [\"fly\"]\nmax_level = 2\n", "unknown kind fly"},
+                {base + "[roles.member]\nkinds = []\nmax_level = 7\n", "max_level is 0 to 4"},
+                {base + "[roles.member]\nkinds = []\nmax_level = 2\n[roles.admin]\nkinds = []\nmax_level = 1\n", "below a lower role"},
+                {base + "[limits]\nnukes = 3\n", "unknown nukes"},
+                {base + "[style]\nreplies = \"loud\"\npublic_fallback_at = 1\n", "replies is one of"},
+                {base.replace("reach = \"friends\"", "reach = \"world\""), "reach is one of"},
+                {base + "colour = 1\n", "unknown key colour"},
+                {base.replace("version = 2", "version = 1"), "version = 2"}}) {
+            Profiles.Invalid e = assertThrows(Profiles.Invalid.class, () -> Profiles.parse("mine", "config", bad[0]), bad[1]);
+            assertTrue(e.getMessage().contains(bad[1]), e.getMessage());
+        }
+    }
+
+    private Path pack(String name, Map<String, String> profiles) throws IOException {
+        Path root = tmp.resolve(name);
+        Files.createDirectories(root);
+        Files.writeString(root.resolve("pack.mcmeta"), "{\"pack\":{\"pack_format\":48,\"description\":\"" + name + "\"}}");
+        for (var e : profiles.entrySet()) {
+            Path file = root.resolve("data/almighty/almighty/profiles/" + e.getKey() + ".toml");
+            Files.createDirectories(file.getParent());
+            Files.writeString(file, e.getValue(), StandardCharsets.UTF_8);
+        }
+        return root;
+    }
+
+    private static PackResources resources(String id, Path root) {
+        return new PathPackResources(new PackLocationInfo(id, Component.literal(id), PackSource.DEFAULT, Optional.empty()), root);
+    }
+
+    @Test
+    void datapackOverride() throws Exception {
+        Path mod = pack("mod", Map.of("rp", template("rp"), "public", template("public")));
+        Path datapack = pack("datapack", Map.of("rp", template("rp").replaceFirst("description = \"[^\"]*\"", "description = \"Our RP\"")));
+        List<String> errors = new ArrayList<>();
+        try (MultiPackResourceManager rm = new MultiPackResourceManager(PackType.SERVER_DATA,
+                List.of(resources("mod/almighty", mod), resources("file/ours", datapack)))) {
+            Map<String, Profiles.Profile> data = Profiles.fromData(rm, errors);
+            assertEquals(List.of(), errors);
+            assertEquals("Our RP", data.get("rp").description());
+            assertEquals("datapack:ours", data.get("rp").source());
+            assertEquals("mod:almighty", data.get("public").source());
+            // The owner's copy in config wins over every pack.
+            Path owner = tmp.resolve("config");
+            Files.createDirectories(owner);
+            Files.writeString(owner.resolve("rp.toml"), template("rp").replaceFirst("description = \"[^\"]*\"", "description = \"Mine\""));
+            Files.writeString(owner.resolve("broken.toml"), "version = 2\n");
+            Map<String, Profiles.Profile> all = Profiles.withOwnerCopies(data, owner, errors);
+            assertEquals("Mine", all.get("rp").description());
+            assertEquals("config", all.get("rp").source());
+            assertFalse(all.containsKey("broken"));
+            assertEquals(1, errors.size(), errors.toString());
+
+            // A world picks its profile in world.toml; without one it is legacy (policy.toml v1 decides).
+            Path world = tmp.resolve("world.toml");
+            Profiles.Loaded loaded = new Profiles.Loaded(owner, world);
+            loaded.refresh(rm, 0);
+            assertEquals(Profiles.LEGACY, loaded.active().name());
+            Files.writeString(world, "profile = \"rp\"\n");
+            loaded.refresh(rm, 1);
+            assertEquals(Profiles.LEGACY, loaded.active().name(), "files are read again only after a pause");
+            loaded.refresh(rm, Profiles.Loaded.REREAD_MS + 1);
+            assertEquals("rp", loaded.active().name());
+            assertEquals("Mine", loaded.active().description());
+            Files.writeString(world, "profile = \"nope\"\n");
+            loaded.refresh(rm, 3 * Profiles.Loaded.REREAD_MS);
+            assertEquals(Profiles.LEGACY, loaded.active().name(), "an unknown choice falls back to legacy");
+            assertTrue(loaded.errors().stream().anyMatch(s -> s.contains("nope")), loaded.errors().toString());
+        }
+    }
+
+    @Test
+    void styleDecidesTheReplyPlace() {
+        assertFalse(new Profiles.Style(Profiles.Replies.PUBLIC, 0).replyPrivately(100));
+        assertTrue(new Profiles.Style(Profiles.Replies.PRIVATE, 20).replyPrivately(1));
+        Profiles.Style auto = new Profiles.Style(Profiles.Replies.AUTO, 20);
+        assertFalse(auto.replyPrivately(20), "a small server hears replies in public chat");
+        assertTrue(auto.replyPrivately(21), "above the line replies go to the requester alone");
+    }
+}

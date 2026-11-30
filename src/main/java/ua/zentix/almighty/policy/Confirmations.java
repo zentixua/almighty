@@ -394,7 +394,6 @@ public final class Confirmations {
     /** A call too long to show in full is refused rather than shown clipped (the decider must see all of it). */
     static final int MAX_SHOWN = 1000;
 
-    /** Wait for the requester: 202 {@code pending} with the id (never the nonce). */
     /** F10: [No] to an owner's ask quiets that right from that requester until {@code until} (the evening). */
     private final Map<String, Long> quiet = new java.util.HashMap<>();
 
@@ -408,6 +407,7 @@ public final class Confirmations {
         return quiet.containsKey(requester + "/" + node.id());
     }
 
+    /** Wait for the requester: 202 {@code pending} with the id (never the nonce). */
     public synchronized Pending ask(Kind kind, Caller caller, String method, JsonObject params, UUID confirmer, Node node,
                                     UUID requester, String requesterName) throws RpcException {
         return ask(kind, caller, method, params, confirmer, node, requester, requesterName, null);

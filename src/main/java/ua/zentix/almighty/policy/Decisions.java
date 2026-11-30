@@ -65,6 +65,8 @@ public final class Decisions {
     static final int DIRECT_PER_ADMIN = 3;
     static final long DIRECT_WINDOW_MS = 10 * 60_000;
     private final java.util.Map<UUID, java.util.Deque<Long>> directByAdmin = new java.util.HashMap<>();
+    static final int OWNER_ASKS_PER_HOUR = 6;
+    private final java.util.Map<UUID, java.util.Deque<Long>> ownerAsksByDecider = new java.util.HashMap<>();
     private final java.util.Map<String, Set<UUID>> prompted = new java.util.LinkedHashMap<>();
 
     /** The admins a request was put to directly (tests, and the owners' notice). */
@@ -91,6 +93,17 @@ public final class Decisions {
             if (recent.size() >= DIRECT_PER_ADMIN) {
                 all = false;
                 continue;
+            }
+            java.util.Deque<Long> hour = null;
+            if (p.ownerAsk) {
+                // F10: an owner's one-line asks, at most OWNER_ASKS_PER_HOUR per decider; the rest wait in the inbox.
+                hour = ownerAsksByDecider.computeIfAbsent(id, k -> new java.util.ArrayDeque<>());
+                while (!hour.isEmpty() && now - hour.peekFirst() >= 3_600_000) hour.pollFirst();
+                if (hour.size() >= OWNER_ASKS_PER_HOUR) {
+                    all = false;
+                    continue;
+                }
+                hour.addLast(now);
             }
             recent.addLast(now);
             told.add(id);
@@ -201,10 +214,13 @@ public final class Decisions {
         if (p.grantRole == null || roles == null) return refused("almighty.grant.not_offered", lang, "no grant offered for this request");
         if (id != null && !(Identity.verified(id) && Nodes.role(id) == Role.OWNER)) return refused("almighty.grant.owner_only", lang, "only an owner gives a right to a role");
         String name = by == null ? "the console" : Mc.name(by.getGameProfile());
+        // The grant rides on the decision: only an ask still waiting that this owner may decide (review of #152: an
+        // old line clicked after a [Deny] or after expiry gives nothing and says the request is gone).
+        Answer run = decide(nonce, by, true);
+        if (!run.decided()) return run;
         long until = always ? 0 : tonightEnd(System.currentTimeMillis(), zone.get());
         String why = roles.grantKind(p.node, p.grantRole, until, name);
-        if (why != null) return refused("almighty.grant.not_offered", lang, "not granted: " + why);
-        Answer run = decide(nonce, by, true);
+        if (why != null) return new Answer(run.line(), run.log() + "; not granted: " + why, true);
         String log = "granted " + p.node.key() + " to " + p.grantRole.id() + (always ? " always" : " until 06:00") + "; " + run.log();
         return new Answer(Prompts.line(always ? "almighty.grant.always" : "almighty.grant.tonight", lang,
                 ua.zentix.almighty.feed.GmMessages.raw("almighty.grant.role." + p.grantRole.id(), lang), p.node.description()), log, true);

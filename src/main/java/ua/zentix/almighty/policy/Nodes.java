@@ -286,7 +286,8 @@ public final class Nodes {
         // guest whatever a plugin says; everyone else is the handler's to decide.
         Role ladder = role(id);
         if (ladder == Role.OWNER) return true;
-        if (!Identity.verified(id)) return roleHolds(Role.GUEST, node);
+        // Kind grants (F10) never reach an unverified name: the owner gave the right to people, not to claims.
+        if (!Identity.verified(id)) return Role.GUEST.atLeast(node.defaultRole());
         Handler h = handler;
         Boolean forced = h == null ? null : h.get(id, node);
         if (forced != null) return forced;

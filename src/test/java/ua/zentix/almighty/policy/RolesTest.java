@@ -44,12 +44,14 @@ class RolesTest {
         assertNotNull(roles.grantKind(Node.BOTS_ADMIN, Role.MEMBER, 0, "Artem"), "admin rights are never given by a click");
         assertNotNull(roles.grantKind(Node.ENGINE, Role.BUILDER, 0, "Artem"), "code never");
         assertNotNull(roles.grantKind(Node.AREA, Role.OWNER, 0, "Artem"));
+        assertNotNull(roles.grantKind(Node.AREA, Role.GUEST, 0, "Artem"), "never to guests: every stranger and unverified name");
         assertNotNull(roles.grantKind(Node.BUILD, Role.MEMBER, 0, "Artem"), "members build already");
         // A hand-edited file cannot smuggle in a right above a builder's.
-        Files.writeString(dir.resolve("kind-grants.json"), "{\"engine\":{\"role\":\"member\"},\"bots.admin\":{\"role\":\"member\"},\"area\":{\"role\":\"member\"}}");
+        Files.writeString(dir.resolve("kind-grants.json"), "{\"rules\":{\"role\":\"guest\"},\"engine\":{\"role\":\"member\"},\"bots.admin\":{\"role\":\"member\"},\"area\":{\"role\":\"member\"}}");
         Roles edited = new Roles(dir.resolve("roles.json"), now::get);
         assertFalse(edited.kindHeld(Node.ENGINE, Role.MEMBER));
         assertFalse(edited.kindHeld(Node.BOTS_ADMIN, Role.MEMBER));
+        assertFalse(edited.kindHeld(Node.RULES, Role.GUEST), "nor guests by hand");
         assertTrue(edited.kindHeld(Node.AREA, Role.MEMBER));
     }
 

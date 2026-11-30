@@ -411,11 +411,12 @@ public final class Gate implements Dispatch.Check {
      * call once with the decider's rights (the {@code ask_admin} path), [Tonight] and [Always] also give the right to
      * the requester's role (owners only; only rights up to a builder's), [Deny] quiets that right from that player
      * for the evening. The refusal stays a 403 for the agent, with {@code asked: true}, {@code asking} and the
-     * {@code id} to poll. Limits are the admin asks': one per player per 10 minutes, 20 an hour, identical asks merged.
+     * {@code id} to poll. Limits are the admin asks' (one per player per 10 minutes, 20 an hour, identical asks merged) and at most six
+     * such lines per decider an hour ({@code Decisions.OWNER_ASKS_PER_HOUR}); never on a public preset, never to guests.
      */
     void ownerAsk(Caller caller, String method, JsonObject params, Rights r, Node node, RpcException e) {
         if (confirmations == null || r.ticket == null || !r.ticket.verified() || !Nodes.dedicated()) return;
-        if (!"ask_owner_now".equals(aboveRights.get())) return;
+        if (!"ask_owner_now".equals(aboveRights.get()) || policies.current().preset() == Policy.Preset.PUBLIC) return;
         if (node.defaultRole().compareTo(Role.ADMIN) > 0 || !r.ceiling.atLeast(node.defaultRole())) return;
         String plain = e.details().get("plain").getAsString();
         if (confirmations.quieted(r.ticket.player(), node)) {
@@ -433,7 +434,9 @@ public final class Gate implements Dispatch.Check {
             return;
         }
         p.ownerAsk = true;
-        if (node.defaultRole().compareTo(Role.BUILDER) <= 0) p.grantRole = r.effective();
+        // A right is given to a role only up to a builder's, and never to guests: on a public or private preset the
+        // guest floor is every stranger and every guest-floor agent (review of #152).
+        if (node.defaultRole().compareTo(Role.BUILDER) <= 0 && r.effective() != Role.GUEST) p.grantRole = r.effective();
         if (p.count == 1) prompter.prompt(p);
         String names = deciders.size() == 1 ? deciders.get(0)
                 : String.join(", ", deciders.subList(0, deciders.size() - 1)) + " and " + deciders.get(deciders.size() - 1);

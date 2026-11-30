@@ -194,6 +194,9 @@ public final class GmGrantGameTests {
             RpcException e = refused(gm, "area.prepare", params(area(h, t)));
             Confirmations.Pending p = gm.decisions().confirmations().get(e.details().get("id").getAsString());
             check(gm.decisions().decide(p.nonce(), owner, false).decided(), "[Deny]");
+            // The old line's [Members, always] clicked after the answer gives nothing (review of #152).
+            check(!gm.decisions().grant(p.nonce(), owner, true).decided(), "a decided ask grants nothing");
+            check(!gm.roles().kindHeld(Node.AREA, Role.MEMBER), "nothing given after [Deny]");
             RpcException later = refused(gm, "area.prepare", params(area(h, ticket(h, gm, friend, "please"))));
             check(!later.details().get("asked").getAsBoolean() && later.details().get("plain").getAsString().endsWith("said no to this tonight."),
                     "quiet tonight: " + later.details());

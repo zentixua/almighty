@@ -81,7 +81,7 @@ public final class Roles {
      */
     public synchronized String grantKind(Node node, Role role, long until, String by) {
         if (node.defaultRole().compareTo(Role.BUILDER) > 0) return node.key() + " is above a builder's rights: never granted to a role by a click";
-        if (role == null || role == Role.OWNER) return "a right is granted to a role below owner";
+        if (role == null || role == Role.OWNER || role == Role.GUEST) return "a right is granted to a role between member and admin";
         if (role.atLeast(node.defaultRole())) return role.id() + " already holds " + node.key();
         kinds.put(node.id(), new KindGrant(node.id(), role, until, by));
         Policies.CHANGES.incrementAndGet();
@@ -106,7 +106,7 @@ public final class Roles {
                 Role r = Role.parse(g.get("role").getAsString());
                 Node n = null;
                 for (Node x : Node.values()) if (x.id().equals(e.getKey())) n = x;
-                if (r == null || r == Role.OWNER || n == null || n.defaultRole().compareTo(Role.BUILDER) > 0) continue;
+                if (r == null || r == Role.OWNER || r == Role.GUEST || n == null || n.defaultRole().compareTo(Role.BUILDER) > 0) continue;
                 kinds.put(n.id(), new KindGrant(n.id(), r, g.has("until") ? g.get("until").getAsLong() : 0, g.has("by") ? g.get("by").getAsString() : ""));
             }
         } catch (IOException | RuntimeException e) {

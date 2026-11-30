@@ -413,6 +413,33 @@ public final class GmGateGameTests {
         h.succeed();
     }
 
+    /**
+     * F10 on the live server: a refusal above a friend's rights names what is missing and the owner online who can
+     * allow it (from the server's own player snapshot), never the asker, and carries no command that would grant it.
+     */
+    @GameTest(template = "floor", batch = "gm_gate_who")
+    public static void refusalNamesWhoCanAllowLive(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        UUID ownerId = UUID.randomUUID();
+        ServerPlayer owner = player(h, "who-owner", ownerId), friend = player(h, "who-friend", UUID.randomUUID());
+        try {
+            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + ownerId + "\"]"));
+            ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+            String t = ticket(h, gm, friend, "run my script");
+            RpcException e = refused(gm, "script", params("{\"code\":\"1 + 1\",\"for\":\"%s\"}", t));
+            check(e.status() == 403 && e.details().get("missing").getAsString().contains("scripts"), "missing: " + e.details());
+            check(e.details().getAsJsonArray("who_can_allow").toString().equals("[\"who-owner\"]"), "who_can_allow: " + e.details());
+            String plain = e.details().get("plain").getAsString();
+            check(plain.startsWith("This is beyond who-friend's rights here (") && plain.endsWith("who-owner can allow it.") && !plain.contains("/"), "plain: " + plain);
+        } finally {
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(owner);
+            h.getLevel().getServer().getPlayerList().remove(friend);
+        }
+        h.succeed();
+    }
+
     private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p, String text) throws InterruptedException {
         long after = gm.feed().read(0, 4096, 0).get("next").getAsLong();
         h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);

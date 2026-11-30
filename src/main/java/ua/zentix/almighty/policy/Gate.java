@@ -378,8 +378,51 @@ public final class Gate implements Dispatch.Check {
         RpcException e = new RpcException(403, "policy", "Not allowed: " + node.key() + " (" + node.description() + "); " + as);
         e.detail("node", node.key());
         e.detail("allowed", allowed(r));
+        notYours(e, r, node);
         throw e;
     }
+
+    /**
+     * F10: what a "not yours" refusal tells the agent to relay. {@code missing}: the right in plain words;
+     * {@code who_can_allow}: who could give it (names of the owners and the admins online on a private or friends
+     * server; {@code ["staff"]} on a public one, whose staff are not named to strangers; nobody in single-player);
+     * {@code plain}: one sentence to pass on. Never a command that grants it (a result is the agent's to read, and
+     * an executable grant would be one copy away from being run).
+     */
+    void notYours(RpcException e, Rights r, Node node) {
+        e.detail("missing", node.description());
+        JsonArray who = new JsonArray();
+        boolean ceiling = !r.ceiling.atLeast(node.defaultRole());
+        String names;
+        if (!Nodes.dedicated()) {
+            // Single-player or LAN: the host decides (F16), unless it is the host who asks.
+            String host = Nodes.hostName();
+            names = host == null || (r.ticket != null && r.ticket.player().equals(Nodes.host())) ? null : host;
+            if (names != null) who.add(names);
+        } else if (policies.current().preset() == Policy.Preset.PUBLIC) {
+            who.add("staff");
+            names = "The server's staff";
+        } else {
+            // The agent's ceiling and floor are the owner's file, and an unverified player is a guest whatever role an
+            // admin grants: only an owner can change those. Otherwise owners and the admins online.
+            boolean ownerOnly = ceiling || r.ticket == null || !r.ticket.verified();
+            java.util.List<String> d = Nodes.deciders(ownerOnly ? Role.OWNER : node.defaultRole(), r.ticket == null ? null : r.ticket.player());
+            java.util.List<String> named = new java.util.ArrayList<>();
+            for (String n : d) if (n != null) named.add(n);
+            named.forEach(who::add);
+            names = named.isEmpty() ? (d.isEmpty() ? null : "The server owner")
+                    : named.size() == 1 ? named.get(0) : String.join(", ", named.subList(0, named.size() - 1)) + " or " + named.get(named.size() - 1);
+            if (named.size() < d.size() && !named.isEmpty()) names += " or the server owner";
+        }
+        e.detail("who_can_allow", who);
+        String beyond = ceiling ? "This is beyond what this game master may ever do on this server"
+                : r.ticket != null ? "This is beyond " + r.ticket.name() + "'s rights here"
+                : "This is beyond what the game master may do here on its own";
+        String plain = beyond + " (" + node.description() + "). "
+                + (names == null ? "Nobody here can allow it." : names + " can allow it.");
+        e.detail("plain", plain);
+    }
+
 
     /** Set by the gate on a call it let through only for an {@code agent_may} zone; the method then checks the box. */
     public static final String ZONE_ONLY = "\u0000zone_only";
@@ -451,6 +494,7 @@ public final class Gate implements Dispatch.Check {
         RpcException e = new RpcException(403, "policy", "Not allowed: " + node.key() + " (" + why + ")");
         e.detail("node", node.key());
         e.detail("allowed", allowed(r));
+        notYours(e, r, node);
         throw e;
     }
 

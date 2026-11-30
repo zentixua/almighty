@@ -187,7 +187,9 @@ public final class GmBotGameTests {
                     check(hasEvent(h, after, "bot", "bot", "GmTestWalker"), "bot event on leave");
                     for (JsonElement e : events(h, after).getAsJsonArray("events")) {
                         JsonObject o = e.getAsJsonObject();
-                        if (o.get("type").getAsString().equals("join")) check(o.has("bot"), "join without bot flag: " + o);
+                        // Other tests' mock players may join meanwhile; only this bot's join is checked.
+                        if (o.get("type").getAsString().equals("join") && o.has("player") && o.get("player").getAsString().equals("GmTestWalker"))
+                            check(o.has("bot"), "join without bot flag: " + o);
                     }
                 })
                 // Lease release removes tickets at tick end.

@@ -344,12 +344,15 @@ public final class GmBotGameTests {
                     check(hasEvent(h, after, "chat", "text", "привет всем"), "bot chat in the feed: " + events(h, after));
                     check(hasEvent(h, after, "gm", "text", "вижу пещеру"), "bot /gm in the feed: " + events(h, after));
                     // An agent's bot mints no ticket with its /gm (rights audit m9): no requester made by spawning bots.
+                    boolean ownGm = false;
                     for (JsonElement e : events(h, after).getAsJsonArray("events")) {
                         JsonObject o = e.getAsJsonObject();
                         // This bot's own /gm: other tests' players' /gm lines carry tickets, rightly, while this runs (26.x).
                         boolean mine = o.has("player") && o.get("player").getAsString().equals("GmTestTalker");
+                        if (mine && o.get("type").getAsString().equals("gm")) ownGm = true;
                         check(!(mine && o.get("type").getAsString().equals("gm") && o.has("ticket")), "a bot's /gm carries a ticket: " + o);
                     }
+                    check(ownGm, "the bot's own /gm is in the feed: " + events(h, after));
                     check(hasEvent(h, after, "bot_chat", "text", "тайное слово"), "whisper to bot in the feed: " + events(h, after));
                     boolean whisper = false;
                     for (JsonElement m : bot.describe(0).getAsJsonArray("inbox")) {

@@ -129,6 +129,13 @@ public final class Journal {
         public final boolean afterwards;
         /** Flushes since this afterwards-change last recorded or was entered ({@link #flush} closes idle ones). */
         private int idle;
+        /** Kept in the index though it wrote nothing: it opened a strike window ({@link #strike}). */
+        private boolean keep;
+
+        /** Keep this change though its call writes nothing (a strike window points at it). */
+        public void keep() {
+            keep = true;
+        }
 
         Change(long id, String agent, String method, UUID requester) {
             this(id, agent, method, requester, dir.resolve(id + ".bin"), false);
@@ -510,10 +517,20 @@ public final class Journal {
 
     synchronized void ended(Change c) {
         active.remove(c);
+        if (c.afterwards && extensions.get(c.id) == c) extensions.remove(c.id);
         JsonObject e = index.get(c.id);
-        if (e == null) return;
+        if (e == null) {
+            // Trimmed away while its afterwards still wrote: that file goes too (F8 review).
+            if (c.afterwards) {
+                try {
+                    Files.deleteIfExists(c.file);
+                } catch (IOException ignored) {
+                    // Gone already.
+                }
+            }
+            return;
+        }
         if (c.afterwards) {
-            if (extensions.get(c.id) == c) extensions.remove(c.id);
             if (c.count == 0) {
                 try {
                     Files.deleteIfExists(c.file);
@@ -526,14 +543,29 @@ public final class Journal {
             e.addProperty("positions", (e.has("positions") ? e.get("positions").getAsLong() : 0) + c.blocks);
             if (c.entities > 0) e.addProperty("entities", (e.has("entities") ? e.get("entities").getAsLong() : 0) + c.entities);
             e.addProperty("afterwards", e.has("afterwards") ? e.get("afterwards").getAsInt() + 1 : 1);
+            // Who the blast or fire touched counts as the change's (F7's victim list and restore read these).
+            JsonArray more = area(c);
+            if (more != null) e.add("area", mergeAreas(e.has("area") ? e.getAsJsonArray("area") : new JsonArray(), more));
+            union(e, "near", c.near);
+            union(e, "players", c.players);
             trim();
             dirty = true;
             return;
         }
-        if (c.count == 0) {
+        if (c.count == 0 && !c.keep) {
             // Nothing written: nothing on disk either (the index never saved it as open with records).
             index.remove(c.id);
             return;
+        }
+        if (c.count == 0) {
+            // A strike window points at it: its (empty) file must exist, as later files are read after it.
+            try {
+                c.open();
+                c.out.close();
+            } catch (IOException ex) {
+                LOG.warn("Almighty journal: change {}: {}", c.id, ex.toString());
+            }
+            c.out = null;
         }
         e.remove("open");
         e.addProperty("positions", c.blocks);
@@ -543,31 +575,8 @@ public final class Journal {
             for (UUID u : c.near) ns.add(u.toString());
             e.add("near", ns);
         }
-        if (!c.boxes.isEmpty()) {
-            JsonArray area = new JsonArray();
-            for (var b : c.boxes.entrySet()) {
-                JsonObject a = new JsonObject();
-                a.addProperty("dim", c.dims.get(b.getKey()));
-                java.util.Set<Long> set = c.chunks.get(b.getKey());
-                if (set != null && set.size() <= AREA_CHUNKS) {
-                    JsonArray cs = new JsonArray(), claimed = new JsonArray();
-                    String dim = c.dims.get(b.getKey());
-                    set.stream().sorted().forEach(k -> {
-                        cs.add(k);
-                        if (claimedNow != null && claimedNow.test(dim, k)) claimed.add(k);
-                    });
-                    a.add("chunks", cs);
-                    // Chunks some claim kept strangers out of when the change ended: only those can be a victim's claim.
-                    if (!claimed.isEmpty()) a.add("claimed", claimed);
-                } else {
-                    JsonArray box = new JsonArray();
-                    for (int v : b.getValue()) box.add(v);
-                    a.add("box", box);
-                }
-                area.add(a);
-            }
-            e.add("area", area);
-        }
+        JsonArray area = area(c);
+        if (area != null) e.add("area", area);
         if (!c.players.isEmpty()) {
             JsonArray ps = new JsonArray();
             for (UUID u : c.players) ps.add(u.toString());
@@ -575,6 +584,106 @@ public final class Journal {
         }
         trim();
         dirty = true;
+    }
+
+    /** The chunks (or, beyond {@link #AREA_CHUNKS}, the chunk box) a change wrote in, per dimension; null if none. */
+    private JsonArray area(Change c) {
+        if (c.boxes.isEmpty()) return null;
+        JsonArray area = new JsonArray();
+        for (var b : c.boxes.entrySet()) {
+            JsonObject a = new JsonObject();
+            a.addProperty("dim", c.dims.get(b.getKey()));
+            java.util.Set<Long> set = c.chunks.get(b.getKey());
+            if (set != null && set.size() <= AREA_CHUNKS) {
+                JsonArray cs = new JsonArray(), claimed = new JsonArray();
+                String dim = c.dims.get(b.getKey());
+                set.stream().sorted().forEach(k -> {
+                    cs.add(k);
+                    if (claimedNow != null && claimedNow.test(dim, k)) claimed.add(k);
+                });
+                a.add("chunks", cs);
+                // Chunks some claim kept strangers out of when the change ended: only those can be a victim's claim.
+                if (!claimed.isEmpty()) a.add("claimed", claimed);
+            } else {
+                JsonArray box = new JsonArray();
+                for (int v : b.getValue()) box.add(v);
+                a.add("box", box);
+            }
+            area.add(a);
+        }
+        return area;
+    }
+
+    /** Two {@code area} lists of one change merged per dimension: chunks while they stay few, else their box. */
+    static JsonArray mergeAreas(JsonArray have, JsonArray more) {
+        Map<String, JsonObject> by = new LinkedHashMap<>();
+        for (JsonArray list : List.of(have, more)) {
+            for (var el : list) {
+                JsonObject a = el.getAsJsonObject();
+                String dim = a.get("dim").getAsString();
+                JsonObject m = by.get(dim);
+                if (m == null) {
+                    by.put(dim, a.deepCopy());
+                    continue;
+                }
+                if (m.has("chunks") && a.has("chunks")) {
+                    java.util.TreeSet<Long> cs = new java.util.TreeSet<>(), claimed = new java.util.TreeSet<>();
+                    for (JsonObject x : List.of(m, a)) {
+                        x.getAsJsonArray("chunks").forEach(k -> cs.add(k.getAsLong()));
+                        if (x.has("claimed")) x.getAsJsonArray("claimed").forEach(k -> claimed.add(k.getAsLong()));
+                    }
+                    if (cs.size() <= AREA_CHUNKS) {
+                        JsonArray ca = new JsonArray(), cl = new JsonArray();
+                        cs.forEach(ca::add);
+                        claimed.forEach(cl::add);
+                        m.add("chunks", ca);
+                        if (!cl.isEmpty()) m.add("claimed", cl);
+                        continue;
+                    }
+                }
+                int[] b1 = box(m), b2 = box(a);
+                JsonArray box = new JsonArray();
+                box.add(Math.min(b1[0], b2[0]));
+                box.add(Math.min(b1[1], b2[1]));
+                box.add(Math.max(b1[2], b2[2]));
+                box.add(Math.max(b1[3], b2[3]));
+                JsonObject n = new JsonObject();
+                n.addProperty("dim", dim);
+                n.add("box", box);
+                by.put(dim, n);
+            }
+        }
+        JsonArray out = new JsonArray();
+        by.values().forEach(out::add);
+        return out;
+    }
+
+    /** An area entry's chunk box {min x, min z, max x, max z}. */
+    private static int[] box(JsonObject a) {
+        if (a.has("box")) {
+            JsonArray b = a.getAsJsonArray("box");
+            return new int[] {b.get(0).getAsInt(), b.get(1).getAsInt(), b.get(2).getAsInt(), b.get(3).getAsInt()};
+        }
+        int[] b = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
+        for (var k : a.getAsJsonArray("chunks")) {
+            // Vanilla's packing (Mc.chunkKey): x in the low 32 bits, z in the high.
+            int x = (int) k.getAsLong(), z = (int) (k.getAsLong() >>> 32);
+            b[0] = Math.min(b[0], x);
+            b[1] = Math.min(b[1], z);
+            b[2] = Math.max(b[2], x);
+            b[3] = Math.max(b[3], z);
+        }
+        return b;
+    }
+
+    private static void union(JsonObject e, String key, java.util.Collection<UUID> more) {
+        if (more.isEmpty()) return;
+        java.util.LinkedHashSet<String> all = new java.util.LinkedHashSet<>();
+        if (e.has(key)) e.getAsJsonArray(key).forEach(u -> all.add(u.getAsString()));
+        more.forEach(u -> all.add(u.toString()));
+        JsonArray a = new JsonArray();
+        all.forEach(a::add);
+        e.add(key, a);
     }
 
     /** Open afterwards-changes by change id (F8). */

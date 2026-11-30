@@ -587,6 +587,7 @@ public final class GmServer {
         usedThisTick += System.nanoTime() - jobsStart;
         areas.tick(server.getTickCount());
         closeRuleChanges(false);
+        ua.zentix.almighty.audit.Afterwards.unwind();
         journal.flush();
         inbox.tick(server.getTickCount());
         status.tick(server.getTickCount(), jobs.active());
@@ -1098,6 +1099,8 @@ public final class GmServer {
             for (var e : effects.read(source, commands, caller.requester())) {
                 if (!e.kinds().contains("world.explosive")) continue;
                 out.add(e.command());
+                // Kept even if the call itself writes nothing: a delayed strike records into it later (F8 review).
+                change.keep();
                 String dim = e.dim() != null ? e.dim() : ua.zentix.almighty.platform.Mc.id(source.getLevel().dimension()).toString();
                 if (e.places().isEmpty()) {
                     journal.strike(change.id, dim, (int) Math.floor(source.getPosition().x), (int) Math.floor(source.getPosition().z));
@@ -1604,10 +1607,23 @@ public final class GmServer {
         if (only == null) {
             try {
                 if (server.isSameThread()) journal.reverting(id, true);
-                else onMain(() -> {
-                    journal.reverting(id, true);
-                    return null;
-                }).get(10, TimeUnit.SECONDS);
+                else {
+                    // A late run after the timeout below must not mark the change reverting for good (F8 review).
+                    java.util.concurrent.atomic.AtomicBoolean gaveUp = new java.util.concurrent.atomic.AtomicBoolean();
+                    try {
+                        onMain(() -> {
+                            synchronized (gaveUp) {
+                                if (!gaveUp.get()) journal.reverting(id, true);
+                            }
+                            return null;
+                        }).get(10, TimeUnit.SECONDS);
+                    } catch (Exception e) {
+                        synchronized (gaveUp) {
+                            gaveUp.set(true);
+                        }
+                        throw e;
+                    }
+                }
             } catch (Exception e) {
                 reverting.remove(id);
                 journal.reverting(id, false);

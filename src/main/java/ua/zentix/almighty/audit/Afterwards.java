@@ -86,6 +86,16 @@ public final class Afterwards {
         FRAMES.get().push(ext == null ? new Frame(null, false) : new Frame(Journal.enter(ext), true));
     }
 
+    /**
+     * Tick end: a blast or fire tick that threw past its RETURN hook left its frame; unwind them all, so the change
+     * recording before it records again and drops are no longer suppressed (F8 review). A blast or fire tick never
+     * spans ticks, so nothing open is cut short.
+     */
+    public static void unwind() {
+        ArrayDeque<Frame> frames = FRAMES.get();
+        while (!frames.isEmpty()) end();
+    }
+
     /** The blast (or fire tick) ended: the change recording before it records again. */
     public static void end() {
         Frame f = FRAMES.get().poll();

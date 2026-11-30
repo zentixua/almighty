@@ -27,28 +27,29 @@ abstract class ExplosionMixin {
     //?}
 
     //? if >=26.1 {
-    /*@Inject(method = "explode", at = @At("HEAD"))
-    private void almighty$begin(org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable<Integer> ci) {
-    *///?} else {
-    @Inject(method = "finalizeExplosion", at = @At("HEAD"))
-    private void almighty$begin(boolean particles, org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
-    //?}
-        //? if >=26.1 {
-        /*var self = (net.minecraft.world.level.ServerExplosion) (Object) this;
+    /*// 26.x hurts entities inside explode() before the blocks: only the block destruction and the fire are
+    // bracketed, so a player the blast kills drops their items as usual (F8 review).
+    @Inject(method = {"interactWithBlocks", "createFire"}, at = @At("HEAD"))
+    private void almighty$begin(java.util.List<net.minecraft.core.BlockPos> blocks, org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
+        var self = (net.minecraft.world.level.ServerExplosion) (Object) this;
         Afterwards.blast(self.getDirectSourceEntity(), self.level(), self.center());
-        *///?} else {
-        var self = (net.minecraft.world.level.Explosion) (Object) this;
-        Afterwards.blast(self.getDirectSourceEntity(), level, self.center());
-        //?}
     }
 
-    //? if >=26.1 {
-    /*@Inject(method = "explode", at = @At("RETURN"))
-    private void almighty$end(org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable<Integer> ci) {
-    *///?} else {
-    @Inject(method = "finalizeExplosion", at = @At("RETURN"))
-    private void almighty$end(boolean particles, org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
-    //?}
+    @Inject(method = {"interactWithBlocks", "createFire"}, at = @At("RETURN"))
+    private void almighty$end(java.util.List<net.minecraft.core.BlockPos> blocks, org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
         Afterwards.end();
     }
+    *///?} else {
+    // 1.21.1 hurts entities in explode(); finalizeExplosion destroys the blocks and lights the fire.
+    @Inject(method = "finalizeExplosion", at = @At("HEAD"))
+    private void almighty$begin(boolean particles, org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
+        var self = (net.minecraft.world.level.Explosion) (Object) this;
+        Afterwards.blast(self.getDirectSourceEntity(), level, self.center());
+    }
+
+    @Inject(method = "finalizeExplosion", at = @At("RETURN"))
+    private void almighty$end(boolean particles, org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
+        Afterwards.end();
+    }
+    //?}
 }

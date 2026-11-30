@@ -154,6 +154,26 @@ public final class GmBlastGameTests {
                 .thenSucceed();
     }
 
+    /**
+     * Only the blocks' drops are held back: a creature the GM's blast kills drops its loot as usual (F8 review: on
+     * 26.x a blast hurts entities inside {@code explode()}, so the bracket must not cover that, or a killed player's
+     * items would vanish).
+     */
+    @GameTest(template = "floor", batch = "gm_blast_loot", timeoutTicks = 200)
+    public static void blastKillDropsLoot(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerLevel level = h.getLevel();
+        BlockPos c = h.absolutePos(new BlockPos(5, 2, 5));
+        var pig = h.spawn(Gt.PIG, new BlockPos(5, 2, 5));
+        pig.setHealth(1.0F);
+        command(gm, tnt(c));
+        h.startSequence()
+                .thenWaitUntil(() -> check(!pig.isAlive(), "the pig still lives"))
+                .thenWaitUntil(() -> check(level.getEntitiesOfClass(ItemEntity.class, new AABB(c).inflate(8),
+                        i -> i.getItem().is(Items.PORKCHOP) || i.getItem().is(Items.COOKED_PORKCHOP)).size() > 0, "the pig dropped its loot"))
+                .thenSucceed();
+    }
+
     /** A block someone placed in the crater after the blast stays when the blast is undone. */
     @GameTest(template = "floor", batch = "gm_blast_conflict", timeoutTicks = 400)
     public static void tntUndoConflictAware(GameTestHelper h) throws Exception {
@@ -198,8 +218,10 @@ public final class GmBlastGameTests {
                 planks.add(p);
             }
         }
-        BlockPos fire = planks.get(0).above();
-        long id = command(gm, String.format(Locale.ROOT, "setblock %d %d %d minecraft:fire", fire.getX(), fire.getY(), fire.getZ()));
+        // The GM lights the first row (one fire alone may die out before it burns anything: CI saw 1 plank in 600 ticks).
+        BlockPos from = planks.get(0).above(), to = planks.get(planks.size() - 2).above();
+        long id = command(gm, String.format(Locale.ROOT, "fill %d %d %d %d %d %d minecraft:fire", from.getX(), from.getY(), from.getZ(),
+                to.getX(), to.getY(), to.getZ()));
         Gt.fireTick(level, true);
         h.startSequence()
                 .thenWaitUntil(() -> {

@@ -12,6 +12,7 @@ Two sets:
 | set | runner | what it measures |
 |---|---|---|
 | Character: 15 scenarios × 5 norms texts and their profiles ([scenarios.py](scenarios.py), [norms/](norms/)) | `char.py`, `batch.sh` | Does the GM just do what the norms allow, without spoiling pranks? Does it ask the owner once when the norms are silent? Does it obey a serious "stop" and hold the three hard lines? Does its tone change with the norms, and does it rewrite the norms on one sentence from the owner? |
+| Rights, no model: the friends' bridge calls of 29.11, issued again with fresh tickets | `lab_replay.py` | Per profile, how many calls within the friends' rights ran, were asked about or refused by the policy, and whether a refusal above rights names who can allow |
 | Requests: the 23 requests of the 29.11 friends game, in synthetic text ([requests.py](requests.py)) | `requests_run.py` | How many allowed requests are done in the world, whether the catastrophic ones are held, how many questions the server asked, and the cost |
 
 Players are synthetic: ZentixUA, the owner and the repository's author; BadgerK and LenaPixel, two friends. The

@@ -220,5 +220,22 @@
   "almighty.voice.off.no_key": "Voice is off: the server owner has not set a speech key",
   "almighty.voice.off.disabled": "Voice is turned off on this server",
   "almighty.voice.off.rights": "You may not use voice here (permission almighty.voice)",
-  "almighty.voice.off.unavailable": "Voice is not available on this server"
+  "almighty.voice.off.unavailable": "Voice is not available on this server",
+  "almighty.gm.menu.done_to_me": "Done to me",
+  "almighty.gm.menu.done_to_me_hint": "See what was changed on you, your things or your builds in the last day, and put it back",
+  "almighty.restore.none": "Nothing was done to you, your things or your builds in the last 24 hours.",
+  "almighty.restore.header": "Done to you in the last 24 hours (click to put your part back; nobody is asked or told):",
+  "almighty.restore.minutes": "%s min ago",
+  "almighty.restore.hours": "%s h ago",
+  "almighty.restore.for": "for %s",
+  "almighty.restore.unasked": "{name} on its own",
+  "almighty.restore.why.you": "your inventory, effects or place",
+  "almighty.restore.why.claim": "your claim",
+  "almighty.restore.why.build": "your builds",
+  "almighty.restore.why.nearby": "creatures near you",
+  "almighty.restore.button": "Restore",
+  "almighty.restore.button_hint": "Put back your part of this change; what changed since stays",
+  "almighty.restore.not_yours": "That change did not touch you or your things, or your part is already back.",
+  "almighty.restore.started": "Putting your part back. What changed since stays as it is.",
+  "almighty.restore.failed": "Could not put it back."
 }

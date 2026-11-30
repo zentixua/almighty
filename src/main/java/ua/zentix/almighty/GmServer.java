@@ -1102,6 +1102,19 @@ public final class GmServer {
      */
     public CompletableFuture<JsonElement> revert(long id, ua.zentix.almighty.bridge.Caller caller, JsonObject params, int waitSeconds)
             throws RpcException {
+        return revert(id, caller, params, waitSeconds, null);
+    }
+
+    /**
+     * Revert change {@code id}, or with {@code part} only that player's part of it (a victim's restore, F7: their
+     * player delta, block writes in their chunks, entities summoned near them), never marking the change undone and
+     * telling nobody else. A part is given by the caller after {@link ua.zentix.almighty.audit.Affected} found it, so
+     * no rights are checked for it here. An agent's undo with a victim's ticket of a change made for someone else
+     * falls back to that player's part when they lack {@code undo.any} (design §4.6, {@code undo.self_affected}).
+     */
+    public CompletableFuture<JsonElement> revert(long id, ua.zentix.almighty.bridge.Caller caller, JsonObject params, int waitSeconds,
+            Journal.Part given) throws RpcException {
+        Journal.Part victim = given;
         JsonObject meta = journal.describe(id);
         if (meta == null) throw RpcException.notFound("No change " + id + " (old changes are dropped beyond 4 million positions)");
         // Undone by an owner's /almighty undo, outside any call, the change id is 0 (lead's N8): no "by change 0".
@@ -1114,17 +1127,28 @@ public final class GmServer {
                     ? "Change " + id + " still collects its rule's writes (up to a minute after it opened); retry then"
                     : "Change " + id + " is still running (a job of it has not finished): cancel it first");
         }
-        if (caller != null && caller.agent() != null) {
+        if (victim == null && caller != null && caller.agent() != null) {
             String agent = meta.get("agent").getAsString();
             String requester = meta.has("requester") ? meta.get("requester").getAsString() : null;
             String mine = caller.requester() == null ? null : caller.requester().toString();
             if (!agent.equals(caller.name()) || !java.util.Objects.equals(requester, mine)) {
-                gate.require(caller, params, ua.zentix.almighty.policy.Node.UNDO_ANY, "change " + id + " was made for someone else");
+                try {
+                    gate.require(caller, params, ua.zentix.almighty.policy.Node.UNDO_ANY, "change " + id + " was made for someone else");
+                } catch (RpcException refused) {
+                    // The ticket's player was touched by it: their own part, as /gm restore would put back.
+                    victim = caller.requester() == null ? null : victimPart(caller.requester(), id);
+                    if (victim == null) throw refused;
+                }
             }
-            if (meta.get("method").getAsString().equals("undo") && gate.rights(caller, params).effective() != ua.zentix.almighty.policy.Role.OWNER) {
+            if (victim == null && meta.get("method").getAsString().equals("undo")
+                    && gate.rights(caller, params).effective() != ua.zentix.almighty.policy.Role.OWNER) {
                 throw new RpcException(403, "policy", "Reverting an undo (a redo) needs the owner");
             }
         }
+        if (victim != null && journal.restored(id, victim.player())) {
+            throw RpcException.conflict("Change " + id + ": that player's part was already put back");
+        }
+        final Journal.Part only = victim;
         // Claimed before the file is read (final audit: parallel undos of one large change each read it whole).
         if (!reverting.add(id)) throw RpcException.conflict("Change " + id + " is being undone already");
         final Journal.Records rec;
@@ -1147,7 +1171,11 @@ public final class GmServer {
             List<List<Integer>> groups = new ArrayList<>();
             List<Integer> piece = null;
             int minX = 0, maxX = 0, minZ = 0, maxZ = 0, pieceDim = -1;
+            List<Integer> kept = new ArrayList<>();
             for (int i = 0; i < rec.size(); i++) {
+                if (only == null || only.block(rec.dims().get(rec.dim()[i]), rec.pos()[i])) kept.add(i);
+            }
+            for (int i : kept) {
                 long pp = rec.pos()[i];
                 int x = net.minecraft.core.BlockPos.getX(pp), z = net.minecraft.core.BlockPos.getZ(pp);
                 boolean fits = piece != null && rec.dim()[i] == pieceDim && Math.max(maxX, x) - Math.min(minX, x) < 128
@@ -1169,7 +1197,7 @@ public final class GmServer {
                 // Writes alternating between far places (thousands of runs): bound the pieces by area instead, one per
                 // dimension and 128×128-block region, newest last write first. Exact order then holds within a region.
                 Map<String, List<Integer>> byRegion = new LinkedHashMap<>();
-                for (int i = 0; i < rec.size(); i++) {
+                for (int i : kept) {
                     long pp = rec.pos()[i];
                     String k = rec.dim()[i] + "/" + (net.minecraft.core.BlockPos.getX(pp) >> 7) + "/" + (net.minecraft.core.BlockPos.getZ(pp) >> 7);
                     byRegion.computeIfAbsent(k, x -> new ArrayList<>()).add(i);
@@ -1227,8 +1255,8 @@ public final class GmServer {
                 throw e;
             }
             // Entities and players at once, once the block pieces are queued (newest record first).
-            JsonObject others = revertOthers(rec, id);
-            boolean whole = !others.has("incomplete");
+            JsonObject others = only == null ? revertOthers(rec, id) : restoreFor(rec, id, only);
+            boolean whole = only == null && !others.has("incomplete");
             Journal.Change now = Journal.current();
             long by = now == null ? 0 : now.id;
             // Marked undone only when every piece has finished; a failed piece leaves the change revertible again.
@@ -1241,7 +1269,8 @@ public final class GmServer {
             JsonObject out = new JsonObject();
             out.addProperty("change", id);
             out.add("jobs", jobs);
-            out.addProperty("positions", rec.size());
+            out.addProperty("positions", pieces.stream().mapToInt(p -> (int) p[5]).sum());
+            if (only != null) out.addProperty("part_of", only.player().toString());
             for (String k : others.keySet()) out.add(k, others.get(k));
             out.addProperty("note", "what changed since is left: positions as conflicts in each job, player slots and effects as conflicts per player; "
                     + "summoned entities in unloaded chunks (entities.missing) or holding what a player gave them (entities.kept) stay"
@@ -1309,7 +1338,7 @@ public final class GmServer {
         if (!deltas.isEmpty()) {
             JsonArray players = new JsonArray();
             JsonArray offline = new JsonArray();
-            for (var r : ua.zentix.almighty.audit.PlayerSnapshot.restore(server, deltas, null, true)) {
+            for (var r : ua.zentix.almighty.audit.PlayerSnapshot.restore(server, deltas, null, true, journal.takenSlots(id)).players()) {
                 players.add(r.json());
                 if (r.online()) journal.markRestored(id, r.player());
                 else offline.add(r.name());
@@ -1318,6 +1347,66 @@ public final class GmServer {
             if (!offline.isEmpty()) out.add("incomplete", offline);
         }
         return out;
+    }
+
+    /**
+     * A victim's part of change {@code id} (server thread): the summoned entities near them or in their chunks, their
+     * own player delta, and (when the change took items from them) the items it gave others, taken back as one plan.
+     * Their part is marked put back at once, so a second restore is refused while the block pieces still run.
+     */
+    JsonObject restoreFor(Journal.Records rec, long id, Journal.Part part) {
+        JsonObject out = new JsonObject();
+        if (!rec.entities().isEmpty()) {
+            int removed = 0;
+            String tag = Journal.summonTag(id);
+            for (int i = rec.entities().size() - 1; i >= 0; i--) {
+                Journal.Summoned s = rec.entities().get(i);
+                net.minecraft.server.level.ServerLevel level = ua.zentix.almighty.audit.PlayerSnapshot.level(server, s.dim());
+                net.minecraft.world.entity.Entity e = level == null ? null : level.getEntity(s.id());
+                if (e != null && !e.isRemoved() && Mc.tags(e).contains(tag) && Journal.held(e) == s.held()
+                        && part.entity(s.dim(), e.getX(), e.getY(), e.getZ())) {
+                    e.discard();
+                    removed++;
+                }
+            }
+            JsonObject en = new JsonObject();
+            en.addProperty("removed", removed);
+            out.add("entities", en);
+        }
+        List<ua.zentix.almighty.audit.PlayerSnapshot.Delta> deltas = new ArrayList<>();
+        for (net.minecraft.nbt.CompoundTag t : rec.players()) {
+            try {
+                var d = ua.zentix.almighty.audit.PlayerSnapshot.read(server, t);
+                // Another player's part already put back whole stays as it is.
+                if (d.player().equals(part.player()) || !journal.restored(id, d.player())) deltas.add(d);
+            } catch (RuntimeException e) {
+                LOG.warn("Almighty journal: change {} has a player record that cannot be read: {}", id, e.toString());
+            }
+        }
+        if (!deltas.isEmpty()) {
+            var outcome = ua.zentix.almighty.audit.PlayerSnapshot.restore(server, deltas, part.player(), true, journal.takenSlots(id));
+            for (var r : outcome.players()) if (r.player().equals(part.player())) out.add("player", r.json());
+            journal.markTaken(id, outcome.taken());
+        }
+        journal.markRestored(id, part.player());
+        return out;
+    }
+
+    /**
+     * The part of change {@code id} that touched {@code player} (online), from the server thread; null if it did not
+     * touch them or they are offline.
+     */
+    private Journal.Part victimPart(java.util.UUID player, long id) {
+        try {
+            return onMain(() -> {
+                net.minecraft.server.level.ServerPlayer p = server.getPlayerList().getPlayer(player);
+                if (p == null) return null;
+                ua.zentix.almighty.audit.Affected.Entry e = ua.zentix.almighty.audit.Affected.one(this, p, id);
+                return e == null ? null : e.part();
+            }).get(10, TimeUnit.SECONDS);
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     /** Whether an undo of this change is running now (its pieces are queued or working). */

@@ -273,14 +273,17 @@ public final class PlayerSnapshot {
      * a chest keeps the diamonds away too). An offline or dead player is left as is and reported; their items count as
      * not taken back. The place is restored when {@code move}.
      */
-    public static List<Restored> restore(MinecraftServer server, List<Delta> deltas, UUID victim, boolean move) {
+    /** What a restore did: per player, and the slots ({@code "<player>:<slot>"}) it took back from others than the victim. */
+    public record Outcome(List<Restored> players, List<String> taken) {}
+
+    public static Outcome restore(MinecraftServer server, List<Delta> deltas, UUID victim, boolean move, Set<String> skip) {
         Map<UUID, List<Delta>> by = new java.util.LinkedHashMap<>();
         for (Delta d : deltas) by.computeIfAbsent(d.player(), k -> new ArrayList<>()).add(d);
         boolean victimGets = false;
         if (victim != null && by.containsKey(victim)) {
             for (Slot sl : merge(by.get(victim)).slots()) victimGets |= gives(sl);
         }
-        record Plan(ServerPlayer player, Slot slot, ItemStack back) {}
+        record Plan(ServerPlayer player, Slot slot, ItemStack back, boolean full) {}
         List<Plan> plans = new ArrayList<>();
         Map<UUID, Delta> whole = new java.util.LinkedHashMap<>();
         Map<UUID, int[]> counts = new java.util.LinkedHashMap<>();
@@ -300,14 +303,17 @@ public final class PlayerSnapshot {
             for (Slot sl : d.slots()) {
                 if (!full && !takes(sl)) continue;
                 if (sl.slot() < 0 || sl.slot() >= inv.getContainerSize()) continue;
+                // Already taken back by a victim's restore.
+                if (skip.contains(d.player() + ":" + sl.slot())) continue;
                 ItemStack back = slotBack(inv.getItem(sl.slot()), sl.before(), sl.after());
                 if (back == null && takes(sl)) takesOk = false;
-                plans.add(new Plan(p, sl, back));
+                plans.add(new Plan(p, sl, back, full));
             }
             if (full) whole.put(d.player(), d);
             counts.put(d.player(), new int[2]);
         }
         java.util.Set<Inventory> touched = new java.util.HashSet<>();
+        List<String> taken = new ArrayList<>();
         for (Plan pl : plans) {
             int[] c = counts.get(pl.player().getUUID());
             // A gift that cannot be taken back keeps everything this change took (from anyone) where it went.
@@ -317,6 +323,7 @@ public final class PlayerSnapshot {
             }
             pl.player().getInventory().setItem(pl.slot().slot(), pl.back());
             touched.add(pl.player().getInventory());
+            if (!pl.full()) taken.add(pl.player().getUUID() + ":" + pl.slot().slot());
             c[0]++;
         }
         touched.forEach(Inventory::setChanged);
@@ -328,7 +335,7 @@ public final class PlayerSnapshot {
             if (d != null) restoreRest(server, p, d, move, c);
             out.add(new Restored(en.getKey(), Mc.name(p.getGameProfile()), true, c[0], c[1]));
         }
-        return out;
+        return new Outcome(out, taken);
     }
 
     /** Effects, experience, game mode and place of one player ({@code c}: restored, conflicts). */

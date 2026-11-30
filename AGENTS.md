@@ -470,6 +470,15 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   what the change left (more of the same item keeps the later count, `slotBack`), and what the change took comes
   back only if everything it gave can be taken back (half a trade never duplicates). An offline player's part stays
   pending (`incomplete`; the change is not marked undone); a player who died in the call is not recorded (drops).
+  The victim's restore (F7, `audit/Affected`, `feed/Restore`): the index keeps each change's `area` (chunks per
+  dimension, a box beyond 64; left out of `changes`); `/gm restore` (menu `[Done to me]`) lists the last 24 h of
+  changes not made for that player that touched them: their delta, blocks in a claim they belong to
+  (`Claims.claimedFor`: strangers kept out, they may build), blocks in chunks their own requests built in, entities
+  tagged near them (32 blocks). `/almighty restore <change>` (their own typing or click) reverts only their part
+  (`GmServer.revert` with a `Journal.Part`: their delta, blocks in those chunks, entities near them or in them),
+  asking and telling nobody, never marking the change undone; items it took from them come back only with what it
+  gave others (`PlayerSnapshot.restore` with a victim; those slots are `taken` and skipped by a later undo). An
+  agent's `undo {change, for}` with the victim's ticket and no `undo.any` falls back to that part (`part_of`).
   Block-entity-only edits (container contents), killed or moved entities and the ender chest are not recorded. Writes are recorded at the start of `setBlockState` (true order; a block that
   rewrites itself while placed, such as redstone wire, reverts exactly). The index is saved at most every 5 s
   (tick end) and keeps at most 1000 changes; a change still running cannot be reverted; a revert is split into

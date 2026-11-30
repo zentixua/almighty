@@ -94,6 +94,9 @@ public final class Journal {
         /** Block writes alone (the index's {@code positions}); {@link #count} also counts player deltas and entities. */
         private long blocks;
         private int entities;
+        /** Chunks written, per dimension index (the index's {@code area}: who a change touched, F7); bounded. */
+        private final Map<Integer, java.util.Set<Long>> chunks = new java.util.HashMap<>();
+        private final Map<Integer, int[]> boxes = new java.util.HashMap<>();
         /** Players whose state this change altered (the index's {@code players}, newest first in {@code changes}). */
         private final java.util.LinkedHashSet<UUID> players = new java.util.LinkedHashSet<>();
         private int refs = 1;
@@ -206,12 +209,27 @@ public final class Journal {
                 out.writeInt(b);
                 out.writeInt(a);
                 if (tagBefore != null) NbtIo.write(tagBefore, out);
+                touched(d, pos.getX() >> 4, pos.getZ() >> 4);
                 count++;
                 blocks++;
                 total++;
             } catch (IOException e) {
                 failed(e);
             }
+        }
+
+        /** A chunk this change wrote in: kept as a set up to {@link #AREA_CHUNKS} chunks per dimension, then as a box. */
+        private void touched(int d, int cx, int cz) {
+            int[] box = boxes.get(d);
+            if (box == null) boxes.put(d, new int[] {cx, cz, cx, cz});
+            else {
+                box[0] = Math.min(box[0], cx);
+                box[1] = Math.min(box[1], cz);
+                box[2] = Math.max(box[2], cx);
+                box[3] = Math.max(box[3], cz);
+            }
+            java.util.Set<Long> set = chunks.computeIfAbsent(d, k -> new java.util.HashSet<>());
+            if (set.size() <= AREA_CHUNKS) set.add(Mc.chunkKey(cx, cz));
         }
 
         /** What this change's call did to one player ({@link PlayerSnapshot}), encoded. Server thread. */
@@ -270,6 +288,82 @@ public final class Journal {
             } catch (IOException e) {
                 LOG.warn("Almighty journal: flushing change {}: {}", id, e.toString());
             }
+        }
+    }
+
+    /** Chunks per dimension a change's index entry lists one by one; more are listed as their box. */
+    static final int AREA_CHUNKS = 64;
+
+    /**
+     * Where a change wrote blocks, from its index entry: per dimension, either its chunks or (more than
+     * {@link #AREA_CHUNKS}) their bounding box in chunk coordinates.
+     */
+    public record Area(String dim, long[] chunks, int[] box) {
+        /** Whether chunk ({@code cx}, {@code cz}) of {@code dim} is in it. */
+        public boolean contains(String d, int cx, int cz) {
+            if (!dim.equals(d)) return false;
+            if (chunks != null) {
+                long k = Mc.chunkKey(cx, cz);
+                for (long c : chunks) if (c == k) return true;
+                return false;
+            }
+            return cx >= box[0] && cz >= box[1] && cx <= box[2] && cz <= box[3];
+        }
+
+        /** Each chunk of it (a box visits every chunk inside: callers bound it). */
+        public void forEach(java.util.function.BiConsumer<Integer, Integer> chunk) {
+            if (chunks != null) {
+                for (long c : chunks) {
+                    var p = Mc.chunkPos(c);
+                    chunk.accept(Mc.chunkX(p), Mc.chunkZ(p));
+                }
+                return;
+            }
+            for (int x = box[0]; x <= box[2]; x++) for (int z = box[1]; z <= box[3]; z++) chunk.accept(x, z);
+        }
+
+        /** Chunks in it. */
+        public long size() {
+            return chunks != null ? chunks.length : ((long) box[2] - box[0] + 1) * ((long) box[3] - box[1] + 1);
+        }
+
+        /** The areas an index entry lists. */
+        public static List<Area> of(JsonObject meta) {
+            List<Area> out = new ArrayList<>();
+            if (meta == null || !meta.has("area")) return out;
+            for (var el : meta.getAsJsonArray("area")) {
+                JsonObject a = el.getAsJsonObject();
+                if (a.has("chunks")) {
+                    JsonArray cs = a.getAsJsonArray("chunks");
+                    long[] ks = new long[cs.size()];
+                    for (int i = 0; i < ks.length; i++) ks[i] = cs.get(i).getAsLong();
+                    out.add(new Area(a.get("dim").getAsString(), ks, null));
+                } else {
+                    JsonArray b = a.getAsJsonArray("box");
+                    out.add(new Area(a.get("dim").getAsString(), null, new int[] {b.get(0).getAsInt(), b.get(1).getAsInt(), b.get(2).getAsInt(), b.get(3).getAsInt()}));
+                }
+            }
+            return out;
+        }
+    }
+
+    /**
+     * One player's part of a change (a victim's restore, F7): their player delta, block writes in {@code chunks}
+     * (dimension → chunk keys: their claim, their own builds) and summoned entities in those chunks or within
+     * {@link #NEAR} blocks of where they stand ({@code dim}, {@code x}, {@code y}, {@code z}).
+     */
+    public record Part(UUID player, Map<String, java.util.Set<Long>> chunks, String dim, double x, double y, double z) {
+        public static final double NEAR = 32;
+
+        public boolean block(String d, long pos) {
+            java.util.Set<Long> in = chunks.get(d);
+            return in != null && in.contains(Mc.chunkKey(BlockPos.getX(pos) >> 4, BlockPos.getZ(pos) >> 4));
+        }
+
+        public boolean entity(String d, double ex, double ey, double ez) {
+            if (block(d, BlockPos.asLong((int) Math.floor(ex), (int) Math.floor(ey), (int) Math.floor(ez)))) return true;
+            double dx = ex - x, dy = ey - y, dz = ez - z;
+            return d.equals(dim) && dx * dx + dy * dy + dz * dz <= NEAR * NEAR;
         }
     }
 
@@ -362,6 +456,25 @@ public final class Journal {
         e.remove("open");
         e.addProperty("positions", c.blocks);
         if (c.entities > 0) e.addProperty("entities", c.entities);
+        if (!c.boxes.isEmpty()) {
+            JsonArray area = new JsonArray();
+            for (var b : c.boxes.entrySet()) {
+                JsonObject a = new JsonObject();
+                a.addProperty("dim", c.dims.get(b.getKey()));
+                java.util.Set<Long> set = c.chunks.get(b.getKey());
+                if (set != null && set.size() <= AREA_CHUNKS) {
+                    JsonArray cs = new JsonArray();
+                    set.stream().sorted().forEach(cs::add);
+                    a.add("chunks", cs);
+                } else {
+                    JsonArray box = new JsonArray();
+                    for (int v : b.getValue()) box.add(v);
+                    a.add("box", box);
+                }
+                area.add(a);
+            }
+            e.add("area", area);
+        }
         if (!c.players.isEmpty()) {
             JsonArray ps = new JsonArray();
             for (UUID u : c.players) ps.add(u.toString());
@@ -410,7 +523,20 @@ public final class Journal {
     public synchronized JsonArray list(int limit, java.util.function.Predicate<JsonObject> which) {
         List<JsonObject> all = new ArrayList<>(index.values());
         JsonArray out = new JsonArray();
-        for (int i = all.size() - 1; i >= 0 && out.size() < limit; i--) if (which.test(all.get(i))) out.add(all.get(i).deepCopy());
+        for (int i = all.size() - 1; i >= 0 && out.size() < limit; i--) {
+            if (!which.test(all.get(i))) continue;
+            JsonObject e = all.get(i).deepCopy();
+            // Where it wrote is for the server's own lookups (F7), not for agents' listings.
+            e.remove("area");
+            out.add(e);
+        }
+        return out;
+    }
+
+    /** Every change's index entry, newest first, with its area (server lookups; copies). */
+    public synchronized List<JsonObject> entries() {
+        List<JsonObject> out = new ArrayList<>(index.size());
+        for (JsonObject e : index.values()) out.addFirst(e.deepCopy());
         return out;
     }
 
@@ -455,6 +581,25 @@ public final class Journal {
         if (!e.has("restored")) return false;
         for (var u : e.getAsJsonArray("restored")) if (u.getAsString().equals(player.toString())) return true;
         return false;
+    }
+
+    /**
+     * Slots ({@code "<player>:<slot>"}) a victim's restore of change {@code id} already took back from other players
+     * (the items the change gave them): a later undo leaves them, or it would take the items twice.
+     */
+    public synchronized java.util.Set<String> takenSlots(long id) {
+        JsonObject e = index.get(id);
+        java.util.Set<String> out = new java.util.HashSet<>();
+        if (e != null && e.has("taken")) for (var t : e.getAsJsonArray("taken")) out.add(t.getAsString());
+        return out;
+    }
+
+    public synchronized void markTaken(long id, java.util.Collection<String> slots) {
+        JsonObject e = index.get(id);
+        if (e == null || slots.isEmpty()) return;
+        if (!e.has("taken")) e.add("taken", new JsonArray());
+        for (String t : slots) e.getAsJsonArray("taken").add(t);
+        dirty = true;
     }
 
     /** Mark change {@code id}'s summoned entities discarded ({@code player} null) or one player's part put back. */

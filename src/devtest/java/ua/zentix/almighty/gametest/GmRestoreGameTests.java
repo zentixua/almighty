@@ -1,0 +1,313 @@
+package ua.zentix.almighty.gametest;
+
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.mojang.authlib.GameProfile;
+import io.netty.channel.embedded.EmbeddedChannel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestAssertException;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.Connection;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import ua.zentix.almighty.Almighty;
+import ua.zentix.almighty.GmServer;
+import ua.zentix.almighty.audit.Affected;
+import ua.zentix.almighty.audit.Journal;
+import ua.zentix.almighty.bridge.Agents;
+import ua.zentix.almighty.bridge.Caller;
+import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.policy.Policy;
+import ua.zentix.almighty.world.Claims;
+
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+import static ua.zentix.almighty.gametest.GmGameTests.gm;
+import static ua.zentix.almighty.gametest.GmGameTests.params;
+
+/**
+ * "What was done to me" (feedback F7): the victim lists the changes that touched them, their things, their builds or
+ * their claim, and puts back their own part with one click, asking nobody and telling nobody; the server sends the
+ * victim nothing by itself.
+ */
+@GameTestHolder(Almighty.ID)
+@PrefixGameTestTemplate(false)
+public final class GmRestoreGameTests {
+    private GmRestoreGameTests() {}
+
+    private static final Caller GM = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
+
+    private static void check(boolean ok, String what) {
+        if (!ok) throw new GameTestAssertException(what);
+    }
+
+    /** A mock player that keeps every chat and actionbar line the server sends them. */
+    record Heard(ServerPlayer player, List<Component> lines) {
+        String name() {
+            return Mc.name(player.getGameProfile());
+        }
+
+        UUID id() {
+            return player.getUUID();
+        }
+    }
+
+    static Heard heard(GameTestHelper h, String name) {
+        UUID id = UUID.randomUUID();
+        List<Component> lines = new CopyOnWriteArrayList<>();
+        GameProfile profile = new GameProfile(id, name);
+        CommonListenerCookie cookie = CommonListenerCookie.createInitial(profile, false);
+        ServerPlayer player = new ServerPlayer(h.getLevel().getServer(), h.getLevel(), profile, cookie.clientInformation()) {
+            @Override
+            public void sendSystemMessage(Component message, boolean overlay) {
+                lines.add(message);
+                super.sendSystemMessage(message, overlay);
+            }
+        };
+        Connection connection = new Connection(PacketFlow.SERVERBOUND);
+        new EmbeddedChannel(connection);
+        ua.zentix.almighty.platform.Platform.get().configureMockConnection(connection);
+        h.getLevel().getServer().getPlayerList().placeNewPlayer(connection, player, cookie);
+        //? if >=26.1
+        /*player.connection.handleAcceptPlayerLoad(new net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket());*/
+        BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
+        Mc.teleport(player, h.getLevel(), at.getX() + 0.5, at.getY(), at.getZ() + 0.5, 0, 0);
+        // The join notice is the server's, before anything this test does.
+        lines.clear();
+        return new Heard(player, lines);
+    }
+
+    private static void leave(GameTestHelper h, Heard... ps) {
+        for (Heard p : ps) h.getLevel().getServer().getPlayerList().remove(p.player());
+    }
+
+    private static long newest(GmServer gm) {
+        return gm.journal().list(1).get(0).getAsJsonObject().get("id").getAsLong();
+    }
+
+    private static long command(GmServer gm, String ticket, String... commands) throws Exception {
+        com.google.gson.JsonArray a = new com.google.gson.JsonArray();
+        for (String c : commands) a.add(c);
+        JsonObject p = new JsonObject();
+        p.add("commands", a);
+        if (ticket != null) p.addProperty("for", ticket);
+        JsonElement r = gm.dispatch().invoke(GM, "command", p).join();
+        for (JsonElement e : r.getAsJsonArray()) check(e.getAsJsonObject().get("ok").getAsBoolean(), "the command ran: " + r);
+        return newest(gm);
+    }
+
+    private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p, String text) throws InterruptedException {
+        long after = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+        h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
+        for (JsonElement e : gm.feed().read(after, 100, 0).getAsJsonArray("events")) {
+            JsonObject o = e.getAsJsonObject();
+            if (o.get("type").getAsString().equals("gm") && o.get("player").getAsString().equals(Mc.name(p.getGameProfile()))) {
+                return o.get("ticket").getAsString();
+            }
+        }
+        throw new GameTestAssertException("no /gm event");
+    }
+
+    private static void type(GameTestHelper h, ServerPlayer p, String command) {
+        h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), command);
+    }
+
+    private static Policy policy(String preset, UUID owner) {
+        try {
+            return Policy.parse("preset = \"" + preset + "\"\nidentity = \"proxy\"\nowners = [\"" + owner + "\"]");
+        } catch (Policy.Invalid e) {
+            throw new GameTestAssertException("policy: " + e.getMessage());
+        }
+    }
+
+    private static int count(ServerPlayer p, net.minecraft.world.item.Item item) {
+        int n = 0;
+        for (int i = 0; i < p.getInventory().getContainerSize(); i++) {
+            if (p.getInventory().getItem(i).is(item)) n += p.getInventory().getItem(i).getCount();
+        }
+        return n;
+    }
+
+    private static String xyz(BlockPos p) {
+        return String.format(Locale.ROOT, "%d %d %d", p.getX(), p.getY(), p.getZ());
+    }
+
+    /**
+     * Bob's list names the change that touched him (his effects, a block where he built, a pig beside him), with who
+     * it was for and [Restore]; his own request's change is not in it; the list comes only when he asks.
+     */
+    @GameTest(template = "floor", batch = "gm_restore_list", timeoutTicks = 100)
+    public static void victimListsChangesToThem(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Heard bob = heard(h, "f7bob");
+        try {
+            ServerLevel level = h.getLevel();
+            BlockPos built = h.absolutePos(new BlockPos(5, 2, 5)), pranked = built.above();
+            // Bob's own request built here (a change with him as requester).
+            Journal.Change own = gm.journal().begin("gm", "command", bob.id());
+            Journal.with(own, () -> level.setBlockAndUpdate(built, Blocks.OAK_PLANKS.defaultBlockState()));
+            own.release();
+            long ownId = newest(gm);
+            long prank = command(gm, null, "setblock " + xyz(pranked) + " minecraft:pink_wool", "effect give f7bob minecraft:glowing 60",
+                    "summon minecraft:pig " + xyz(bob.player().blockPosition()));
+            List<Affected.Entry> list = Affected.of(gm, bob.player(), Affected.MAX);
+            check(list.size() == 1 && list.get(0).id() == prank, "only the prank is listed: " + list.stream().map(Affected.Entry::id).toList()
+                    + " (own " + ownId + ")");
+            check(list.get(0).why().containsAll(java.util.EnumSet.of(Affected.Why.YOU, Affected.Why.BUILD, Affected.Why.NEARBY)),
+                    "his effects, his build, a pig beside him: " + list.get(0).why());
+            check(bob.lines().isEmpty(), "nothing told to Bob by itself: " + bob.lines());
+            type(h, bob.player(), "gm restore");
+            check(bob.lines().size() == 1, "one answer when he asks: " + bob.lines());
+            String shown = bob.lines().get(0).toString();
+            check(shown.contains("almighty restore " + prank), "with [Restore] for the prank: " + shown);
+            check(!shown.contains("almighty restore " + ownId), "not his own request");
+        } finally {
+            leave(h, bob);
+        }
+        h.succeed();
+    }
+
+    /**
+     * One change gave Bob and Carol diamonds and wrote in Bob's claim and outside it: Bob's restore takes back only his
+     * diamonds and his claim's block; Carol keeps hers, the outside block stays, the change is not marked undone.
+     */
+    @GameTest(template = "floor", batch = "gm_restore_part", timeoutTicks = 400)
+    public static void victimRestoresOnlyTheirPart(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Heard bob = heard(h, "f7part"), carol = heard(h, "f7carol");
+        BlockPos in = h.absolutePos(new BlockPos(2, 2, 2)), out = in.offset(48, 0, 0);
+        for (BlockPos p : new BlockPos[] {in, out}) {
+            for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) h.getLevel().getChunk((p.getX() >> 4) + i, (p.getZ() >> 4) + j);
+        }
+        int cx = in.getX() >> 4, cz = in.getZ() >> 4;
+        Claims.testSource(new Claims.Source() {
+            @Override
+            public String name() {
+                return "test";
+            }
+
+            @Override
+            public boolean mayBuild(UUID player, ServerLevel level, int x, int z) {
+                return x != cx || z != cz || bob.id().equals(player);
+            }
+        });
+        long[] id = new long[1];
+        try {
+            id[0] = command(gm, null, "give f7part minecraft:diamond 3", "give f7carol minecraft:diamond 3",
+                    "setblock " + xyz(in) + " minecraft:gold_block", "setblock " + xyz(out) + " minecraft:gold_block");
+            Affected.Entry e = Affected.one(gm, bob.player(), id[0]);
+            check(e != null && e.why().contains(Affected.Why.CLAIM) && e.why().contains(Affected.Why.YOU), "listed for Bob: " + (e == null ? null : e.why()));
+            check(Affected.one(gm, carol.player(), id[0]) != null, "and for Carol (her diamonds)");
+            type(h, bob.player(), "almighty restore " + id[0]);
+        } catch (Exception | Error ex) {
+            Claims.testSource(null);
+            leave(h, bob, carol);
+            throw ex;
+        }
+        h.succeedWhen(() -> {
+            check(h.getLevel().getBlockState(in).isAir(), "the block in Bob's claim is back: " + h.getLevel().getBlockState(in));
+            check(count(bob.player(), Items.DIAMOND) == 0, "Bob's diamonds taken back");
+            check(count(carol.player(), Items.DIAMOND) == 3, "Carol keeps hers");
+            check(h.getLevel().getBlockState(out).is(Blocks.GOLD_BLOCK), "the block outside his claim stays");
+            check(!gm.journal().describe(id[0]).has("undone_by"), "the change is not marked undone");
+            check(Affected.one(gm, bob.player(), id[0]) == null, "Bob's part is not offered again");
+            check(!gm.reverting(id[0]), "done");
+            Claims.testSource(null);
+            leave(h, bob, carol);
+        });
+    }
+
+    /**
+     * Alex (an owner) asks for a prank on Bob: Alex gets the receipt; Bob is sent nothing by the server, neither
+     * while it runs nor after.
+     */
+    @GameTest(template = "floor", batch = "gm_restore_prank", timeoutTicks = 400)
+    public static void prankSendsNothingToVictim(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        Heard alex = heard(h, "f7alex"), bob = heard(h, "f7victim");
+        gm.policies().set(policy("private", alex.id()));
+        ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+        int sent = gm.receiptsSent();
+        try {
+            String t = ticket(h, gm, alex.player(), "make Bob glow");
+            command(gm, t, "effect give f7victim minecraft:glowing 30", "summon minecraft:pig " + xyz(bob.player().blockPosition()));
+            gm.dispatch().invoke(GM, "say", params("{\"text\":\"done\",\"to\":\"f7alex\",\"for\":\"%s\"}", t));
+            check(bob.player().hasEffect(MobEffects.GLOWING), "the prank ran");
+        } catch (Exception | Error ex) {
+            gm.policies().set(before);
+            leave(h, alex, bob);
+            throw ex;
+        }
+        h.succeedWhen(() -> {
+            check(gm.receiptsSent() > sent, "Alex's receipt not sent yet");
+            check(bob.lines().isEmpty(), "the server told Bob nothing: " + bob.lines());
+            check(!alex.lines().isEmpty(), "Alex heard the receipt and the reply");
+            gm.policies().set(before);
+            leave(h, alex, bob);
+        });
+    }
+
+    /**
+     * Bob, a member on friends, restores his part of a change made for an owner: no question to anyone, nothing to
+     * the requester; and the agent can do the same with Bob's own ticket (his part only), though he lacks undo.any.
+     */
+    @GameTest(template = "floor", batch = "gm_restore_nobody", timeoutTicks = 400)
+    public static void restoreNeedsNoOneElse(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        Heard alex = heard(h, "f7owner"), bob = heard(h, "f7member"), carol = heard(h, "f7third");
+        gm.policies().set(policy("friends", alex.id()));
+        ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+        long[] ids = new long[2];
+        try {
+            String t = ticket(h, gm, alex.player(), "prank them");
+            ids[0] = command(gm, t, "effect give f7member minecraft:glowing 60");
+            ids[1] = command(gm, t, "give f7member minecraft:diamond 2", "give f7third minecraft:diamond 2");
+            alex.lines().clear();
+            bob.lines().clear();
+            // By his click: nobody asked.
+            type(h, bob.player(), "almighty restore " + ids[0]);
+        } catch (Exception | Error ex) {
+            gm.policies().set(before);
+            leave(h, alex, bob, carol);
+            throw ex;
+        }
+        h.startSequence()
+                .thenWaitUntil(() -> check(!bob.player().hasEffect(MobEffects.GLOWING), "his effect is not gone yet"))
+                .thenExecute(() -> {
+                    check(bob.lines().size() == 1, "Bob hears only that it is being put back, no question: " + bob.lines());
+                    // By the agent, with Bob's own ticket: his part of the other change only.
+                    try {
+                        String bt = ticket(h, gm, bob.player(), "please give my stuff back, it was a prank");
+                        JsonObject r = gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"for\":\"%s\",\"wait\":0}", ids[1], bt))
+                                .join().getAsJsonObject();
+                        check(r.get("part_of").getAsString().equals(bob.id().toString()), "his part: " + r);
+                        check(count(bob.player(), Items.DIAMOND) == 0 && count(carol.player(), Items.DIAMOND) == 2, "only Bob's diamonds back: " + r);
+                    } catch (Exception e) {
+                        throw new GameTestAssertException(e.toString());
+                    }
+                })
+                .thenExecuteAfter(20, () -> {
+                    check(!gm.journal().describe(ids[1]).has("undone_by"), "the change itself stays");
+                    check(alex.lines().isEmpty(), "the requester was told nothing: " + alex.lines());
+                    gm.policies().set(before);
+                    leave(h, alex, bob, carol);
+                })
+                .thenSucceed();
+    }
+}

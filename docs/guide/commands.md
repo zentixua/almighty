@@ -15,6 +15,8 @@ player's game language.
 | `/almighty confirm <id>`, `/almighty deny <id>` | Answer a confirmation the server asked you for. Clicking `[Allow]` or `[Deny]` in chat types these for you; only the player asked can answer. The id is 8 hex characters; five unknown ids (with `confirm`, `deny` or `show`) in 10 minutes block your lookups until 10 minutes after the first. |
 | `/almighty show <id>` | The exact call behind a question you were asked (the same as `[Details]`). Admins who may decide it and the console can use it too. |
 | `/almighty undo <change>` | Undo a change the game master made at your request. Clicking `[Undo]` in the receipt runs it. |
+| `/gm restore` | What was done to you in the last 24 hours, at anyone's request: your inventory, effects or place, blocks in a claim you belong to or where your own requests built, creatures summoned next to you. Each line has `[Restore]`. The `/gm` menu's `[Done to me]` runs it. |
+| `/almighty restore <change>` | Put back your part of that change (your slots and effects, where you stood, your blocks, the creatures near you). What changed since stays. Nobody is asked, and the player who asked for the change is not told. `[Restore]` runs it. |
 
 Players can also address the game master in public chat by its name (`feed.names`); see
 [Game master mode](game-master.md).

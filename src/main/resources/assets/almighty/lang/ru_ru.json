@@ -221,5 +221,22 @@
   "almighty.voice.off.no_key": "Голос выключен: владелец сервера не задал ключ распознавания речи",
   "almighty.voice.off.disabled": "Голос на этом сервере выключен",
   "almighty.voice.off.rights": "Вам здесь нельзя пользоваться голосом (разрешение almighty.voice)",
-  "almighty.voice.off.unavailable": "Голос на этом сервере недоступен"
+  "almighty.voice.off.unavailable": "Голос на этом сервере недоступен",
+  "almighty.gm.menu.done_to_me": "Что со мной сделали",
+  "almighty.gm.menu.done_to_me_hint": "Посмотреть, что за последние сутки меняли у вас, ваших вещей или построек, и вернуть как было",
+  "almighty.restore.none": "За последние 24 часа ничего не меняли ни у вас, ни у ваших вещей, ни у ваших построек.",
+  "almighty.restore.header": "Что с вами сделали за последние 24 часа (нажмите, чтобы вернуть свою часть; никого не спросят и не известят):",
+  "almighty.restore.minutes": "%s мин назад",
+  "almighty.restore.hours": "%s ч назад",
+  "almighty.restore.for": "по просьбе %s",
+  "almighty.restore.unasked": "{name} сам",
+  "almighty.restore.why.you": "ваш инвентарь, эффекты или место",
+  "almighty.restore.why.claim": "ваш приват",
+  "almighty.restore.why.build": "ваши постройки",
+  "almighty.restore.why.nearby": "существа рядом с вами",
+  "almighty.restore.button": "Вернуть",
+  "almighty.restore.button_hint": "Вернуть вашу часть этого изменения; что поменялось после, останется",
+  "almighty.restore.not_yours": "Это изменение не касалось ни вас, ни ваших вещей, или ваша часть уже возвращена.",
+  "almighty.restore.started": "Возвращаю вашу часть. Что поменялось после, останется как есть.",
+  "almighty.restore.failed": "Не удалось вернуть."
 }

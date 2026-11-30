@@ -67,6 +67,19 @@ class CallRateTest {
         assertDoesNotThrow(() -> rate.charge("gm", "fresh-new", 5, 100), "the ceiling frees with the window");
     }
 
+    /** A refused call with a made-up worker name keeps nothing. */
+    @Test
+    void refusedCallsKeepNoWindow() throws Exception {
+        AtomicLong now = new AtomicLong(1_000_000);
+        CallRate rate = new CallRate(now::get);
+        for (int i = 0; i < 3; i++) rate.charge("gm", "w" + i, 5, 3);
+        for (int i = 0; i < 100; i++) {
+            int n = i;
+            assertThrows(RpcException.class, () -> rate.charge("gm", "fresh-" + n, 5, 3));
+        }
+        assertEquals(3, rate.workers("gm"));
+    }
+
     /** Idle workers are forgotten, so worker names cannot grow memory without bound. */
     @Test
     void idleWorkersAreSwept() throws Exception {

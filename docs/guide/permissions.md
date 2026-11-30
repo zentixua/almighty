@@ -237,7 +237,7 @@ More keys in `[quotas]` limit each agent: `calls_per_minute` (1200; 0 for no lim
 of its workers apart, so one token can serve many conversations at once (a client names its worker with the header
 `X-Almighty-Worker`, or `?worker=<name>` on the MCP address; calls without a name share one count);
 `agent_calls_per_minute` (unset: 20 times `calls_per_minute`, 24000; 0 for no limit) caps all its workers together;
-waiting reads (`events`, `job` and `pending` with `wait`) are not counted. `bot_minutes` (240): how many minutes per
+a standing feed poll (`events` with `wait` and the newest `after`, so it waits) is not counted. `bot_minutes` (240): how many minutes per
 hour the bots it spawned below the owner may be online; then a running bot is removed and new ones are refused.
 
 ## Claims

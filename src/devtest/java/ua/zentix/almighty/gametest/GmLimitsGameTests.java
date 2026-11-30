@@ -185,15 +185,17 @@ public final class GmLimitsGameTests {
             check(over.status() == 429, "calls a minute: " + over.getMessage());
             // Another agent is not limited by the first one's calls.
             gm.dispatch().invoke(new Caller(Agents.of(Map.of("ratetest2", "s".repeat(32))).get("ratetest2"), "test"), "jobs", new JsonObject()).join();
-            // VISION V21: the limit is per worker; another worker on the same token goes on, and a long poll is not counted.
+            // VISION V21: the limit is per worker; another worker on the same token goes on.
             gm.dispatch().invoke(rate.withWorker("w2"), "jobs", new JsonObject()).join();
-            JsonObject poll = new JsonObject();
-            poll.addProperty("id", "00000000");
-            poll.addProperty("wait", 1);
-            try {
-                gm.dispatch().invoke(rate, "pending", poll).exceptionally(e -> null);
-            } catch (RpcException e) {
-                check(e.status() != 429, "a long poll was counted against the call rate: " + e.getMessage());
+            // Only a feed poll that would park is free: one without a cursor returns at once and is counted, and so is
+            // a job wait (a loop on a finished job), so neither escapes the limit.
+            for (String[] call : new String[][]{{"events", "{\"wait\": 5}"}, {"job", "{\"id\": 1, \"wait\": 5}"}}) {
+                try {
+                    gm.dispatch().invoke(rate, call[0], com.google.gson.JsonParser.parseString(call[1]).getAsJsonObject());
+                    throw new GameTestAssertException(call[0] + " with wait escaped the call rate");
+                } catch (RpcException e) {
+                    check(e.status() == 429, call[0] + ": " + e.getMessage());
+                }
             }
 
             // At most 16 prepared areas per agent (stability audit M5): a loop of area.prepare is refused, not piled up.

@@ -177,7 +177,7 @@ public final class Bridge {
 
     /**
      * How full the bridge is, per pool: threads busy and their limit, requests queued and the queue's size, and since
-     * start the requests answered 503 (pool full, stopping), 504 (the server thread did not answer) and 429 (rate,
+     * start the requests answered 503 (pool full, or the server stopping inside a call), 504 (the server thread did not answer) and 429 (rate,
      * quotas). Safe from any thread.
      */
     public JsonObject saturation() {

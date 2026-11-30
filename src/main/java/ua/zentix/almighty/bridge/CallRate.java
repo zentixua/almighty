@@ -56,10 +56,11 @@ public final class CallRate {
         String over;
         synchronized (a) {
             long now = clockMillis.getAsLong();
-            ArrayDeque<Long> mine = a.workers.computeIfAbsent(key, k -> new ArrayDeque<>());
-            trim(mine, now, perWorker);
+            // A refused call adds no window: made-up worker names cost memory only for calls that pass.
+            ArrayDeque<Long> mine = a.workers.get(key);
+            if (mine != null) trim(mine, now, perWorker);
             trim(a.all, now, perAgent);
-            if (perWorker > 0 && mine.size() >= perWorker) {
+            if (mine != null && perWorker > 0 && mine.size() >= perWorker) {
                 wait = waitSeconds(mine, now);
                 over = "Over " + perWorker + " calls a minute for " + (worker == null ? "agent " + agent
                         : "worker " + worker + " of agent " + agent) + " ([quotas] calls_per_minute, per " + Bridge.WORKER_HEADER + ")";
@@ -67,7 +68,7 @@ public final class CallRate {
                 wait = waitSeconds(a.all, now);
                 over = "Over " + perAgent + " calls a minute for agent " + agent + " across all its workers ([quotas] agent_calls_per_minute)";
             } else {
-                if (perWorker > 0) mine.addLast(now);
+                if (perWorker > 0) a.workers.computeIfAbsent(key, k -> new ArrayDeque<>()).addLast(now);
                 if (perAgent > 0) a.all.addLast(now);
                 if (a.workers.size() > a.sweepAt || now - a.sweptAt >= WINDOW_MS) sweep(a, now);
                 return;

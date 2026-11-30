@@ -8,6 +8,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class FeedTest {
@@ -32,6 +33,19 @@ class FeedTest {
         JsonObject limited = feed.read(0, 2, 0);
         assertEquals(2, limited.getAsJsonArray("events").size());
         assertEquals(2, limited.get("next").getAsLong(), "next page starts after the second event");
+    }
+
+    /** The call rate leaves out only polls that would park: the reader holds the newest event's number. */
+    @Test
+    void caughtUpOnlyAtTheNewestEvent() throws Exception {
+        Feed feed = new Feed();
+        assertTrue(feed.caughtUp(0), "an empty feed: nothing to read");
+        for (int i = 0; i < 5; i++) feed.add("t", data(i));
+        long next = feed.read(0, 100, 0).get("next").getAsLong();
+        assertTrue(feed.caughtUp(next));
+        assertFalse(feed.caughtUp(0), "no cursor: the read returns at once");
+        assertFalse(feed.caughtUp(next - 1), "an old cursor returns at once");
+        assertFalse(feed.caughtUp(next + 7), "a stale cursor starts over and returns at once");
     }
 
     @Test

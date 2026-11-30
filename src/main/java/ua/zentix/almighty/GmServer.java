@@ -171,8 +171,8 @@ public final class GmServer {
         Confirmations.players(name -> Nodes.online(name));
         this.dispatch = new Dispatch(Api.methods(this), List.of(
                 (caller, method, params) -> {
-                    // Per worker, under the agent's ceiling; a long poll (a read that waits) is not a call to count.
-                    if (caller.agent() != null && !Api.longPoll(method, params)) {
+                    // Per worker, under the agent's ceiling; a standing feed poll (it parks) is not a call to count.
+                    if (caller.agent() != null && !Api.standingPoll(feed, method, params)) {
                         var limits = policies.current().limits();
                         callRate.charge(caller.name(), caller.worker(), limits.callsPerMinute(), limits.agentCallsPerMinute());
                     }

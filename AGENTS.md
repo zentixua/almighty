@@ -352,11 +352,15 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   run). The owner's own tables `config/almighty/effects/*.json` load after the data ones and win (read again when a
   file changes). On a world on `legacy` the effect is shadow only (`Effects.shadow`: logged at INFO, `Almighty
   effect: …`, today's answer beside the one by effect in `survival-friends`, kept for `/almighty check recent`).
-  On any other profile (F5) the decision switches: the gate asks no requester anything (`Gate.byEffect`:
-  `Confirmations.SAFE`/`SELF_ONLY`, the teleport partner and the requester's question retire there), and a `command`
-  call is decided by `GmServer.decide` in the server task that then runs it (selectors resolved once), as the
-  requester's own source at `Decision.level`; a `function` below the owner runs line by line, each line decided at
-  its turn (a refused line stops the rest, 403 with `ran_lines`); a map reset asks an owner once. Refusals are 403
+  On any other profile (F5) the decision switches: the gate reads the profile once and marks the call
+  (`Gate.BY_EFFECT`, dropped from incoming parameters; the method follows the mark), and asks no requester anything
+  but what the owner listed in `[safety] confirm_first` (`Confirmations.SAFE`/`SELF_ONLY`, the teleport partner and
+  the level pre-check retire there); a `command` call is decided by `GmServer.decide` in the server task that then
+  runs it (selectors resolved once), as the requester's own source at `Decision.level` (a chat button's own tp keeps
+  its click level); a `function` below the owner runs line by line (at most `CommandRunner.MAX_LINES`), each line
+  decided at its turn: a refused first line refuses the call, a later one stops the rest and the call answers with
+  what ran (`ok: false`, `stopped` with `ran_lines`); a map reset asks an owner once (only the owner's yes to that
+  call passes), never after other lines of a function (409). Refusals are 403
   `policy` with `layer`, `kinds` and F10's `missing` (the kinds in plain words, `Effect.WORDS`), `who_can_allow` and
   `plain`. Methods other than command and function keep their nodes. `/almighty check <player> <command>` shows the
   effect, today's answer and every layer. Tests: `EffectTableTest`, `CheckCommandTest`, `DecideTest`,

@@ -196,12 +196,23 @@ public final class Gate implements Dispatch.Check {
         if ((method.equals("command") || method.equals("function")) && r.effective() != Role.OWNER) contentCheck.check(caller, method, params, r);
     }
 
+    /**
+     * By effect (F5), the requester is still asked where the owner listed the kind in {@code [safety] confirm_first}:
+     * the owner's own word, not a default question.
+     */
+    private boolean ownersAsk(String method, JsonObject params) {
+        java.util.Set<String> first = policies.current().safety().confirmFirst();
+        if (first.isEmpty()) return false;
+        for (String k : Confirmations.kinds(method, params)) if (first.contains(k)) return true;
+        return false;
+    }
+
     private void requesterConfirms(Caller caller, String method, JsonObject params, Rights r, Node node, boolean decided) throws RpcException {
         if (!decided && confirmations != null && r.ticket != null && Nodes.role(r.ticket.player()) != Role.OWNER
                 && Confirmations.needsRequester(method, params, r.ticket.name(), r.ticket.player(), policies.current().safety().confirmFirst())) {
             contentFirst(caller, method, params, r);
             // Lead's F1: a command the requester could not run anyway is not put to them (it would fail after Allow).
-            if (method.equals("command")) {
+            if (method.equals("command") && !params.has(BY_EFFECT)) {
                 int needs = levelCheck.needed(caller, method, params, r);
                 // Above the requester's level but listed in ask_admin: not theirs to allow (Allow would fail), an
                 // admin's, who reads the facts and the exact call and decides with their own rights (the command
@@ -324,12 +335,16 @@ public final class Gate implements Dispatch.Check {
         params.remove(ZONE_ONLY);
         params.remove(ZONE_GRANT);
         params.remove(ADMIN_ONLY);
+        params.remove(BY_EFFECT);
         Node node = node(method, params, isBot);
         if (node == null) throw new RpcException(403, "policy", "No permission node for " + method + ": refused by default");
         Rights r = rights(caller, params);
         if (method.equals("say") && replyToRequester(params, r.ticket)) node = Node.SPEAK_REPLY;
         node = selfScoped(method, params, r.ticket, node);
         boolean decided = Confirmations.running() != null;
+        // F5: decided once here and carried to the method, so the gate and the run never disagree about the profile.
+        boolean effect = byEffect.getAsBoolean();
+        if (effect && (method.equals("command") || method.equals("function"))) params.addProperty(BY_EFFECT, true);
         // Below owner, commands may not plant buttons that run commands as whoever clicks, nor fake the server's prefix
         // (tellraw, title, signs, books, data): a forged "[Almighty] … [Allow]" would run as the admin who clicks it.
         if ((method.equals("command") || method.equals("function")) && r.effective() != Role.OWNER) {
@@ -358,7 +373,7 @@ public final class Gate implements Dispatch.Check {
             }
         }
         if (r.holds(node, holder)) {
-            if (!byEffect.getAsBoolean()) requesterConfirms(caller, method, params, r, node, decided);
+            if (!effect || ownersAsk(method, params)) requesterConfirms(caller, method, params, r, node, decided);
             return;
         }
         // A request beyond the player's rights, where a permission plugin grants the node in some zone (the dynamic
@@ -367,7 +382,7 @@ public final class Gate implements Dispatch.Check {
             for (Policy.Zone z : policies.current().zones().values()) {
                 if (Nodes.holdsIn(r.ticket.player(), node, z.name())) {
                     // The same confirmations as a grant everywhere (confirm_first; review of #98).
-                    if (!byEffect.getAsBoolean()) requesterConfirms(caller, method, params, r, node, decided);
+                    if (!effect || ownersAsk(method, params)) requesterConfirms(caller, method, params, r, node, decided);
                     params.addProperty(ZONE_GRANT, true);
                     return;
                 }
@@ -462,6 +477,11 @@ public final class Gate implements Dispatch.Check {
     public static final String ZONE_ONLY = "\u0000zone_only";
     /** Set by the gate when only a zone-scoped grant of the requester's allows the call (dropped from incoming parameters). */
     public static final String ZONE_GRANT = "\u0000zone_grant";
+    /**
+     * Set by the gate on a command or function call it let through to be decided by effect (F5; dropped from incoming
+     * parameters): the method follows the gate's reading of the profile, never its own later one.
+     */
+    public static final String BY_EFFECT = "\u0000by_effect";
     /** Set by the gate when it skipped the requester's question because an admin must decide (dropped from incoming parameters). */
     public static final String ADMIN_ONLY = "\u0000admin_only";
     /** Methods whose box is known to the method (and checked there): the only ones an agent_may zone can allow. */

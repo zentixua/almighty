@@ -164,7 +164,8 @@ checks it against the kinds the player's role holds in the profile:
 - deleting or regenerating the map asks an owner once, the owner too;
 - content limits and quotas hold on every path, as below.
 
-A function runs line by line below the owner, each line decided at its turn. Other methods (`build`, `give`,
+A function runs line by line below the owner, each line decided at its turn; a refused line stops the rest.
+`[safety] confirm_first` still asks the requester for the kinds you list there. Other methods (`build`, `give`,
 `script` …) keep their capabilities. `/almighty check <player> <command>` shows the effect and every step of the
 decision. The owner can name a mod's commands in `config/almighty/effects/*.json` (the format of
 `data/minecraft/almighty/effects/vanilla.json`; these files win over datapacks).

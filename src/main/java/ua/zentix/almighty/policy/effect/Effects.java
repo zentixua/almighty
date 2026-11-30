@@ -73,8 +73,27 @@ public final class Effects {
         return ownerDir;
     }
 
-    /** The owner's files as names, sizes and times: a change is read on the next call (a few stat calls). */
+    private long ownerCheckedAt;
+    private String ownerSignature = "";
+
+    /**
+     * The owner's files as names, sizes and times, listed at most every 2 seconds (the server thread decides with the
+     * table per call and per function line): an edit is read within 2 seconds.
+     */
     private String ownerSignature() {
+        long now = System.currentTimeMillis();
+        if (now - ownerCheckedAt < 2000 && ownerCheckedAt != 0) return ownerSignature;
+        ownerCheckedAt = now;
+        ownerSignature = listOwnerFiles();
+        return ownerSignature;
+    }
+
+    /** Read the owner's files again on the next call (after writing one). */
+    public void reread() {
+        ownerCheckedAt = 0;
+    }
+
+    private String listOwnerFiles() {
         StringBuilder b = new StringBuilder();
         for (java.nio.file.Path f : EffectTable.ownerFiles(ownerDir)) {
             try {

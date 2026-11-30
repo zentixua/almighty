@@ -314,13 +314,53 @@ public final class GmDecideGameTests {
             lines.add("give @s minecraft:diamond 1");
             p.add("lines", lines);
             p.addProperty("for", t);
-            RpcException e = refused(gm, "function", p);
-            check(e.status() == 403 && e.getMessage().contains("others.harm"), "line 2 refused: " + e.getMessage());
+            // Line 1 ran, line 2 is refused and stops the rest: the call answers with what ran (its receipt and [Undo]
+            // cover line 1; a retry under the same key does not run it again).
+            JsonObject out = run(gm, "function", p).getAsJsonObject();
+            check(!out.get("ok").getAsBoolean() && out.getAsJsonObject("stopped").get("status").getAsInt() == 403
+                    && out.getAsJsonObject("stopped").get("error").getAsString().contains("others.harm")
+                    && out.getAsJsonObject("stopped").get("ran_lines").getAsInt() == 1, "line 2 refused: " + out);
             check(alex.blockPosition().equals(to), "line 1 ran: " + alex.blockPosition());
             check(bob.isAlive() && alex.getInventory().countItem(Items.DIAMOND) == 0, "lines 2 and 3 did not");
+            // A refused first line is the call's refusal.
+            JsonObject first = new JsonObject();
+            JsonArray one = new JsonArray();
+            one.add("kill dc-bob9");
+            first.add("lines", one);
+            first.addProperty("for", t);
+            check(refused(gm, "function", first).status() == 403, "a refused first line refuses the call");
         } finally {
             legacy(h, gm, before);
             remove(h, alex, bob);
+        }
+        h.succeed();
+    }
+
+    /**
+     * The owner's own {@code [safety] confirm_first} still asks the requester by effect (review of F5): only the default
+     * questions retire; and the gate's reading of the profile is the one the call runs with.
+     */
+    @GameTest(template = "floor", batch = "gm_decide_confirm_first")
+    public static void ownersConfirmFirstStillAsks(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        UUID owner = UUID.randomUUID();
+        ServerPlayer alex = player(h, "dc-alex11", UUID.randomUUID());
+        try {
+            byEffect(h, gm, "survival-friends", owner);
+            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + owner + "\"]\n[safety]\nconfirm_first = [\"time\"]"));
+            String t = ticket(h, gm, alex, "make it day");
+            RpcException asked = refused(gm, "command", commands(t, "time set day"));
+            check(asked.status() == 202, "confirm_first asks the requester: " + asked.getMessage());
+            // Not listed: runs at once.
+            check(allOk(run(gm, commands(t, "weather clear"))), "weather runs at once");
+            // A marker sent by the agent is dropped; the gate sets its own.
+            JsonObject forged = commands(t, "weather clear");
+            forged.addProperty(ua.zentix.almighty.policy.Gate.BY_EFFECT, false);
+            check(allOk(run(gm, forged)), "the agent's marker is ignored");
+        } finally {
+            legacy(h, gm, before);
+            remove(h, alex);
         }
         h.succeed();
     }
@@ -340,6 +380,7 @@ public final class GmDecideGameTests {
         try {
             Files.createDirectories(file.getParent());
             Files.writeString(file, "{\"commands\": {\"zzdecidetestmaps.reset\": \"world.reset\"}}");
+            gm.effects().reread();
             byEffect(h, gm, "creative-friends", owner);
             String t = ticket(h, gm, artem, "reset the map");
             RpcException asked = refused(gm, "command", commands(t, "zzdecidetestmaps reset"));
@@ -351,6 +392,7 @@ public final class GmDecideGameTests {
             check(friend.status() == 403, "a friend lacks world.reset: " + friend.getMessage());
         } finally {
             Files.deleteIfExists(file);
+            gm.effects().reread();
             legacy(h, gm, before);
             remove(h, artem, alex);
         }

@@ -998,14 +998,6 @@ public final class GmServer {
         return effects;
     }
 
-    /**
-     * Feedback F5: whether this call's commands are decided by effect: an agent's call while the world's profile is not
-     * {@code legacy} (a world on legacy keeps {@code policy.toml} version 1's gate and questions: rule 1 of the plan).
-     */
-    public boolean byEffect(ua.zentix.almighty.bridge.Caller caller) {
-        return caller.agent() != null && !profile().name().equals(ua.zentix.almighty.policy.Profiles.LEGACY);
-    }
-
     /** Whether the world's profile (the last one read) decides by effect: any thread. */
     private boolean worldByEffect() {
         return !profiles.active().name().equals(ua.zentix.almighty.policy.Profiles.LEGACY);
@@ -1032,7 +1024,7 @@ public final class GmServer {
      * Refused: 403 {@code policy} with the deciding layer and the missing kinds.
      */
     public ByEffect decide(ua.zentix.almighty.bridge.Caller caller, Gate.Rights r, String method, JsonObject params,
-                           java.util.List<String> commands) throws RpcException {
+                           java.util.List<String> commands, boolean mayAsk) throws RpcException {
         ua.zentix.almighty.policy.Role role = r.effective();
         java.util.UUID requester = r.ticket() == null ? null : r.ticket().player();
         net.minecraft.server.level.ServerPlayer player = requester == null ? null : server.getPlayerList().getPlayer(requester);
@@ -1067,18 +1059,43 @@ public final class GmServer {
                     }
                     gate.notYours(e, r, String.join(", ", words), needed);
                 }
-                if (d.layer().equals(ua.zentix.almighty.policy.effect.Decide.LEVEL)) e.detail("needs_level", new com.google.gson.JsonPrimitive(allowance.levelNeeded()));
+                if (d.layer().equals(ua.zentix.almighty.policy.effect.Decide.LEVEL)) {
+                    e.detail("needs_level", new com.google.gson.JsonPrimitive(allowance.levelNeeded()));
+                    // Who could allow it: the lowest role whose level reaches it here.
+                    gate.notYours(e, r, "commands at permission level " + allowance.levelNeeded(), lowestLevel(profile, allowance.levelNeeded()));
+                }
                 throw e;
             }
             case ASK_RESET -> {
+                // Only an owner's yes to this very call passes (a requester's or an admin's answer to another question does not).
                 Confirmations.Pending running = Confirmations.running();
-                if (running == null || running.method == null || !running.method.equals(method)) askReset(caller, r, method, params);
+                boolean ownersYes = running != null && method.equals(running.method) && running.kind == Confirmations.Kind.REQUESTER
+                        && running.confirmer != null && Nodes.role(running.confirmer) == ua.zentix.almighty.policy.Role.OWNER;
+                if (!ownersYes) {
+                    if (!mayAsk) throw RpcException.conflict("Not run: a map reset after other lines of a function; send it as a call of its own");
+                    askReset(caller, r, method, params);
+                }
             }
             case RUN -> {}
         }
         ua.zentix.almighty.policy.ContentLimits.Amounts takes = ua.zentix.almighty.policy.ContentLimits.Amounts.NONE;
         if (role != ua.zentix.almighty.policy.Role.OWNER) for (var e : list) takes = takes.plus(e.amounts());
         return new ByEffect(new ua.zentix.almighty.act.CommandRunner.As(d.level(), player), takes, list, d);
+    }
+
+    /** The lowest role whose {@code max_level} in {@code profile} reaches {@code level}; the owner when none does. */
+    private static ua.zentix.almighty.policy.Role lowestLevel(ua.zentix.almighty.policy.Profiles.Profile profile, int level) {
+        for (ua.zentix.almighty.policy.Role r : ua.zentix.almighty.policy.Role.values()) {
+            if (r == ua.zentix.almighty.policy.Role.OWNER) break;
+            var k = profile.roles().get(r.id());
+            if (k != null && k.maxLevel() >= level) return r;
+        }
+        return ua.zentix.almighty.policy.Role.OWNER;
+    }
+
+    /** Whether {@code commands} are the server's own button command bound to this ticket's click (a tp button). */
+    public boolean clickCommand(Gate.Rights r, java.util.List<String> commands) {
+        return r.ticket() != null && tickets.isClickCommand(r.ticket().id(), commands);
     }
 
     /** The lowest role that holds {@code kind} in {@code profile}; the owner when none does. */

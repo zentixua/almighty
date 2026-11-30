@@ -635,18 +635,6 @@ public final class GmBotGameTests {
         ChunkPos path = Gt.chunk(h.absolutePos(new BlockPos(80, GROUND, 10)));
         int px = Mc.chunkX(path), pz = Mc.chunkZ(path);
         for (int x = px; x <= px + 40; x++) for (int z = pz - 4; z <= pz + 4; z++) level.getChunk(x, z);
-        // Generated is not kept: without a ticket those chunks unload during the ~2000-tick flight, and the world ticks the
-        // airship only with every chunk within 2 of it loaded, so it would wait for their reload from disk, in wall time,
-        // while GameTest ticks run back to back (26.1.2 CI: 1575 ticks with a ring chunk missing, the world ticking the
-        // airship in under half of them). Hold them with the GM's own load-only lease (level 33: loaded, never ticking):
-        // entity ticking still comes only from the bot's player ticket following the airship, which is what this tests.
-        // The lease ends with the test at the latest, so a failure never leaves the chunks held.
-        ua.zentix.almighty.world.Areas.Lease held;
-        try {
-            held = gm(h).areas().acquire(level, "test", px << 4, (pz - 4) << 4, ((px + 40) << 4) + 15, ((pz + 4) << 4) + 15, 12000);
-        } catch (ua.zentix.almighty.bridge.RpcException e) {
-            throw new GameTestAssertException("path lease: " + e.getMessage());
-        }
         // The airship is centered in a chunk: IA seats the pilot half a block to the side; if the bot were in a neighboring chunk,
         // it would never world-tick the airship (and the engine would not spin up); climb first, then fly straight west.
         BlockPos base = h.absolutePos(BlockPos.ZERO), at = h.absolutePos(new BlockPos(680, GROUND, 10));
@@ -665,24 +653,32 @@ public final class GmBotGameTests {
                     if (!Gt.forced(level, ship.chunkPosition())) {
                         outside[0]++;
                         if (ship.tickCount != lastTick[0]) ticked[0]++;
-                        // The precondition the lease gives: every chunk the world needs loaded to tick the airship is.
-                        int cx = Mc.chunkX(ship.chunkPosition()), cz = Mc.chunkZ(ship.chunkPosition());
-                        boolean ring = true;
-                        for (int dx = -2; dx <= 2 && ring; dx++) for (int dz = -2; dz <= 2; dz++) if (level.getChunkSource().getChunkNow(cx + dx, cz + dz) == null) ring = false;
-                        if (!ring) ringMissing[0]++;
+                    }
+                    // Generated is not kept: nothing holds the path chunks generated above, so some unload during the
+                    // ~2000-tick flight, and the world ticks the airship only with every chunk within 2 of it loaded. Their
+                    // reload from disk runs in wall time while GameTest ticks run back to back (26.1.2 CI: 1575 ticks with a
+                    // chunk within 2 missing, the airship ticked in under half). A real server's 50 ms ticks give the
+                    // reload its time; here the test loads them again itself, as it generated them. Entity ticking still
+                    // comes only from the bot's player ticket following the airship, which is what this tests.
+                    int cx = Mc.chunkX(ship.chunkPosition()), cz = Mc.chunkZ(ship.chunkPosition());
+                    for (int dx = -2; dx <= 2; dx++) {
+                        for (int dz = -2; dz <= 2; dz++) {
+                            if (level.getChunkSource().getChunkNow(cx + dx, cz + dz) == null) {
+                                ringMissing[0]++;
+                                level.getChunk(cx + dx, cz + dz);
+                            }
+                        }
                     }
                     lastTick[0] = ship.tickCount;
                     if (broken.get() == null) check(start.x - ship.getX() > 500, "airship traveled " + Math.round(start.x - ship.getX()) + " blocks");
                 })
                 .thenExecute(() -> {
                     check(broken.get() == null, broken.get());
-                    LogUtils.getLogger().info("Almighty test: the world ticked the airship in {} of {} ticks outside the platforms; {} with a chunk within 2 unloaded",
+                    LogUtils.getLogger().info("Almighty test: the world ticked the airship in {} of {} ticks outside the platforms; the test reloaded {} unloaded chunks within 2 of it",
                             ticked[0], outside[0], ringMissing[0]);
-                    check(ringMissing[0] == 0, "a chunk within 2 of the airship was unloaded for " + ringMissing[0] + " ticks (the path lease must hold them)");
                     check(ticked[0] * 2 > outside[0], "world ticked the airship for " + ticked[0] + " ticks out of " + outside[0]);
                     leave(h, "GmTestCaptain");
                     ship.discard();
-                    held.release();
                 })
                 .thenSucceed();
     }

@@ -259,6 +259,19 @@ public final class GmLimitsGameTests {
         return p;
     }
 
+    private static String typeId(net.minecraft.world.entity.Entity e) {
+        return e.getType().builtInRegistryHolder().unwrapKey().map(k -> ua.zentix.almighty.platform.Mc.id(k).toString()).orElse("");
+    }
+
+    /** An enchantments component with one enchantment: 1.21.1 writes {levels:{…}}, 26.x the levels alone. */
+    private static String enchantments(String levels) {
+        //? if >=26.1 {
+        /*return "enchantments={" + levels + "}";
+        *///?} else {
+        return "enchantments={levels:{" + levels + "}}";
+        //?}
+    }
+
     private static String xyz(BlockPos p) {
         return p.getX() + " " + p.getY() + " " + p.getZ();
     }
@@ -328,8 +341,8 @@ public final class GmLimitsGameTests {
             check(refused(gm, "command", commands(t, "summon falling_block " + xyz(at) + " {BlockState:{Name:\"minecraft:spawner\"}}")).status() == 403,
                     "a falling spawner");
             check(refused(gm, "command", commands(t, "summon minecraft:command_block_minecart " + xyz(at))).status() == 403, "command minecart");
-            check(h.getLevel().getEntities(net.minecraft.world.entity.EntityType.WITHER, new net.minecraft.world.phys.AABB(at).inflate(8), x -> true).isEmpty(),
-                    "no wither");
+            check(h.getLevel().getEntities((net.minecraft.world.entity.Entity) null, new net.minecraft.world.phys.AABB(at).inflate(8),
+                    x -> typeId(x).equals("minecraft:wither")).isEmpty(), "no wither");
         } finally {
             gm.policies().set(before);
             h.getLevel().getServer().getPlayerList().remove(alex);
@@ -348,7 +361,7 @@ public final class GmLimitsGameTests {
             // A builder: vanilla's /give parses at their level, so only the content limit stands in the way.
             gm.roles().set(id, "f2-sword", ua.zentix.almighty.policy.Role.BUILDER, null, ua.zentix.almighty.policy.Role.OWNER, "test");
             String t = ticket(h, gm, alex, "a sharp sword please");
-            RpcException e = refused(gm, "command", commands(t, "give @s minecraft:diamond_sword[enchantments={levels:{sharpness:255}}]"));
+            RpcException e = refused(gm, "command", commands(t, "give @s minecraft:diamond_sword[" + enchantments("sharpness:255") + "]"));
             check(e.status() == 403 && e.getMessage().contains("maximum level"), "sharpness 255: " + e.getMessage());
             check(refused(gm, "command", commands(t, "give f2-sword command_block")).status() == 403, "never_give by name");
             check(refused(gm, "command", commands(t, "give @s wither_spawn_egg")).status() == 403, "spawn egg");
@@ -361,7 +374,7 @@ public final class GmLimitsGameTests {
             // A plain item still runs at the builder's own level, and so does a fully enchanted one (R48 of 29.11).
             run(GM, gm, "command", commands(t, "give @s minecraft:diamond_sword"));
             check(alex.getInventory().countItem(Items.DIAMOND_SWORD) == 1, "a plain sword given");
-            run(GM, gm, "command", commands(t, "give @s minecraft:netherite_pickaxe[minecraft:enchantments={levels:{\"minecraft:efficiency\":5,\"minecraft:fortune\":3,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}}]"));
+            run(GM, gm, "command", commands(t, "give @s minecraft:netherite_pickaxe[minecraft:" + enchantments("\"minecraft:efficiency\":5,\"minecraft:fortune\":3,\"minecraft:unbreaking\":3,\"minecraft:mending\":1") + "]"));
             check(alex.getInventory().countItem(Items.NETHERITE_PICKAXE) == 1, "a fully enchanted pickaxe given");
         } finally {
             gm.roles().set(id, "f2-sword", null, null, ua.zentix.almighty.policy.Role.OWNER, "test");
@@ -487,15 +500,17 @@ public final class GmLimitsGameTests {
                     h.getLevel().getServer(), h.getLevel().getServer().createCommandSourceStack(), "summon minecraft:item " + xyz(at)
                             + " {Item:{id:\"minecraft:diamond\",count:99}}");
             check(diamonds.items() == 99 && diamonds.summons() == 1, "99 diamonds on the ground are 99 items: " + diamonds);
-            RpcException over = refused(agent, gm, "command", commands(null,
-                    "execute as @e[type=minecraft:armor_stand,x=" + at.getX() + ",y=" + at.getY() + ",z=" + at.getZ() + ",distance=..2] run summon minecraft:armor_stand "
-                            + xyz(at)));
-            check(over.status() == 429 && over.getMessage().contains("summons"), "fan-out counted: " + over.getMessage());
+            // Through the call (Fabric's claim guard refuses execute as/at for the agent's own calls): a stand with two
+            // passengers is 3 summons, 2 + 3 > 3.
+            RpcException over = refused(agent, gm, "command", commands(null, "summon minecraft:armor_stand " + xyz(at)
+                    + " {Passengers:[{id:\"minecraft:armor_stand\"},{id:\"minecraft:armor_stand\"}]}"));
+            check(over.status() == 429 && over.getMessage().contains("summons"), "passengers charged: " + over.getMessage());
             run(agent, gm, "command", commands(null, "summon minecraft:armor_stand " + xyz(at)));
             check(refused(agent, gm, "command", commands(null, "summon minecraft:armor_stand " + xyz(at))).status() == 429, "the fourth");
         } finally {
             gm.policies().set(before);
-            for (var e : h.getLevel().getEntities(net.minecraft.world.entity.EntityType.ARMOR_STAND, new net.minecraft.world.phys.AABB(at).inflate(4), x -> true)) e.discard();
+            for (var e : h.getLevel().getEntities((net.minecraft.world.entity.Entity) null, new net.minecraft.world.phys.AABB(at).inflate(4),
+                    x -> typeId(x).equals("minecraft:armor_stand"))) e.discard();
         }
         h.succeed();
     }

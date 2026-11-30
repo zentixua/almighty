@@ -98,7 +98,11 @@ public final class AlmightyNeoForge {
             }
         });
         // A player's own breaking and use are never a strike's to take back (F8b); listening changes nothing.
+        //? if >=26.1 {
+        /*bus.addListener(EventPriority.LOWEST, (net.neoforged.neoforge.event.level.block.BreakBlockEvent e) -> {
+        *///?} else {
         bus.addListener(EventPriority.LOWEST, (net.neoforged.neoforge.event.level.BlockEvent.BreakEvent e) -> {
+        //?}
             if (!e.isCanceled() && e.getLevel() instanceof net.minecraft.world.level.Level level) Almighty.playerBroke(level, e.getPos());
         });
         bus.addListener(EventPriority.LOWEST, (net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.RightClickBlock e) -> {

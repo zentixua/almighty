@@ -196,6 +196,10 @@ public final class Inbox {
         long seq = feed.add(type, d);
         if (!bot) tickets.mint(id, player.getUUID(), Mc.name(player.getGameProfile()), agentName, seq, verified, named);
         if (!bot) friction.asked(player.getUUID(), Mc.name(player.getGameProfile()), id);
+        // Scaling X1: the message joins its player's request (a follow-up joins the open one) and their transcript.
+        if (!bot && ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm) {
+            gm.heard(player, d, id, agentName, via.name().toLowerCase(java.util.Locale.ROOT), named, verified);
+        }
         Agents known = agents.get();
         // Away replies only for messages the player clearly meant for the GM (/gm or its name).
         if (via != Addressing.Via.GM && via != Addressing.Via.NAME) {

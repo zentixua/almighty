@@ -1,0 +1,618 @@
+package ua.zentix.almighty.feed;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.mojang.logging.LogUtils;
+import org.slf4j.Logger;
+import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.memory.Privacy;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.security.SecureRandom;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.Condition;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.BiPredicate;
+import java.util.function.LongSupplier;
+
+/**
+ * Players' requests to the game master as work items (scaling X1): every addressed message joins its player's open
+ * request with that agent, or opens one at the end of the queue. A worker takes a request with a lease
+ * ({@code requests.take}), keeps it alive ({@code requests.heartbeat}), passes it to another lane
+ * ({@code requests.handoff}) or closes it ({@code requests.done}). Follow-ups reach the worker holding the request on
+ * its next heartbeat or take. A lease not renewed within {@value #LEASE_MS} ms ends and the request goes back to the
+ * queue at its place (its first message's order), so a killed worker loses nothing and its late calls are refused
+ * (the lease is gone): the player gets one reply. Open requests survive a restart in
+ * {@code <world>/almighty/requests.json} (without tickets: they are minted again, keeping their age, never extended).
+ *
+ * <p>Prior art: a work queue with visibility timeouts (SQS, Kubernetes leases); no library fits a few hundred items
+ * held beside the server's own tickets, so it is plain Java. Thread-safe: messages arrive on the server thread, takes
+ * and heartbeats on bridge threads; a take may wait (a lock and condition, as {@link Feed}).
+ */
+public final class Requests {
+    private static final Logger LOG = LogUtils.getLogger();
+    /** A lease ends when not renewed for this long: heartbeat at least every 20 s. */
+    public static final long LEASE_MS = 60_000;
+    /** A queued request nobody took, with no message for this long, is dropped. */
+    public static final long IDLE_MS = 60 * 60_000L;
+    public static final String DEFAULT_LANE = "talk";
+    static final int MAX_OPEN = 512, MAX_MESSAGES = 50, TEXT = 2000;
+    private static final SecureRandom RANDOM = new SecureRandom();
+
+    /** One message of a request: its ticket is null after a restart until minted again. */
+    public record Message(String ticket, String text, long time, String via, String input, String dim, int[] pos) {}
+
+    /** What a lease binds a call to: the request's player, their newest ticket (null: none alive), the request. */
+    public record Bound(UUID player, String name, String ticket, String request) {}
+
+    static final class Request {
+        final String id;
+        final long order;
+        final UUID player;
+        String name;
+        String agent;
+        String lane = DEFAULT_LANE;
+        final long created;
+        final List<Message> messages = new ArrayList<>();
+        final List<String> notes = new ArrayList<>();
+        /** Messages the lease holder has been given. */
+        int delivered;
+        String lease, worker, leaseAgent;
+        long expires;
+        int attempts;
+        boolean secret, prank;
+        boolean verified, named;
+
+        Request(String id, long order, UUID player, String name, String agent, long created) {
+            this.id = id;
+            this.order = order;
+            this.player = player;
+            this.name = name;
+            this.agent = agent;
+            this.created = created;
+        }
+
+        long last() {
+            return messages.isEmpty() ? created : messages.getLast().time();
+        }
+
+        String ticket() {
+            for (int i = messages.size() - 1; i >= 0; i--) if (messages.get(i).ticket() != null) return messages.get(i).ticket();
+            return null;
+        }
+    }
+
+    private final LongSupplier clock;
+    private final Path file;
+    private final ReentrantLock lock = new ReentrantLock();
+    private final Condition arrived = lock.newCondition();
+    private final Map<String, Request> open = new LinkedHashMap<>();
+    private final Map<String, Request> byLease = new LinkedHashMap<>();
+    private long nextOrder = 1;
+    private boolean dirty;
+    private long taken, closed, requeued;
+
+    /** {@code file} null: nothing is saved (GameTest). */
+    public Requests(LongSupplier clock, Path file) {
+        this.clock = clock;
+        this.file = file;
+    }
+
+    private static String newId(int bytes) {
+        byte[] b = new byte[bytes];
+        RANDOM.nextBytes(b);
+        return HexFormat.of().formatHex(b);
+    }
+
+    /**
+     * An addressed message: joins the player's open request with that agent (a follow-up, delivered to its holder),
+     * else opens a request at the end of the queue. Returns the request's id.
+     */
+    public String message(UUID player, String name, String agent, Message m, boolean verified, boolean named, Privacy.Flags flags) {
+        lock.lock();
+        try {
+            Request r = find(player, agent);
+            if (r == null) {
+                while (open.size() >= MAX_OPEN) dropOldestQueued();
+                r = new Request("r" + newId(6), nextOrder++, player, name, agent, m.time());
+                open.put(r.id, r);
+            }
+            r.name = name;
+            r.messages.add(new Message(m.ticket(), clip(m.text()), m.time(), m.via(), m.input(), m.dim(), m.pos()));
+            while (r.messages.size() > MAX_MESSAGES) {
+                r.messages.removeFirst();
+                r.delivered = Math.max(0, r.delivered - 1);
+            }
+            r.verified = verified;
+            r.named |= named;
+            r.secret |= flags.secret();
+            r.prank |= flags.prank();
+            dirty = true;
+            arrived.signalAll();
+            return r.id;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private Request find(UUID player, String agent) {
+        for (Request r : open.values()) if (r.player.equals(player) && r.agent.equals(agent)) return r;
+        return null;
+    }
+
+    private void dropOldestQueued() {
+        Request oldest = null;
+        for (Request r : open.values()) if (r.lease == null && (oldest == null || r.order < oldest.order)) oldest = r;
+        if (oldest == null) oldest = open.values().iterator().next();
+        remove(oldest);
+        LOG.info("Almighty: request {} of {} dropped: {} requests open", oldest.id, oldest.name, MAX_OPEN);
+    }
+
+    private void remove(Request r) {
+        open.remove(r.id);
+        if (r.lease != null) byLease.remove(r.lease);
+        dirty = true;
+    }
+
+    /** The open request of this player with this agent, its id; null if none. */
+    public String openFor(UUID player, String agent) {
+        lock.lock();
+        try {
+            Request r = find(player, agent);
+            return r == null ? null : r.id;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** The newest open request of this player with any agent: its id, or null. */
+    public String openFor(UUID player) {
+        lock.lock();
+        try {
+            Request best = null;
+            for (Request r : open.values()) if (r.player.equals(player) && (best == null || r.last() > best.last())) best = r;
+            return best == null ? null : best.id;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** The flags a request carries: raised by the server's classifier or the agent, never lowered. */
+    public Privacy.Flags flags(String request) {
+        lock.lock();
+        try {
+            Request r = open.get(request);
+            return r == null ? Privacy.Flags.NONE : new Privacy.Flags(r.secret, r.prank, false);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** Raise a request's flags. */
+    public void flag(String request, Privacy.Flags f) {
+        lock.lock();
+        try {
+            Request r = open.get(request);
+            if (r == null) return;
+            r.secret |= f.secret();
+            r.prank |= f.prank();
+            dirty = true;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * Take the next request for {@code agent}: first a follow-up to a request this agent (and worker, when named)
+     * already holds, then the oldest queued request in {@code lane} (any lane if null) that {@code mayTake} allows
+     * (its agent and player: the message's own agent, or a handover). Waits up to {@code waitMs} for one; null if none.
+     */
+    public JsonObject take(String agent, String lane, String worker, long waitMs, BiPredicate<String, UUID> mayTake) throws InterruptedException {
+        long left = TimeUnit.MILLISECONDS.toNanos(waitMs);
+        lock.lock();
+        try {
+            while (true) {
+                long now = clock.getAsLong();
+                expire(now);
+                for (Request r : open.values()) {
+                    if (r.lease != null && agent.equals(r.leaseAgent) && (worker == null || worker.equals(r.worker)) && r.delivered < r.messages.size()) {
+                        JsonObject out = describe(r, true);
+                        out.addProperty("follow_up", true);
+                        r.delivered = r.messages.size();
+                        return out;
+                    }
+                }
+                Request next = null;
+                for (Request r : open.values()) {
+                    if (r.lease != null || (lane != null && !lane.equals(r.lane))) continue;
+                    // A message the player addressed to an agent by name stays with that agent.
+                    if (r.named && !r.agent.equals(agent)) continue;
+                    if (!mayTake.test(r.agent, r.player)) continue;
+                    if (next == null || r.order < next.order) next = r;
+                }
+                if (next != null) {
+                    next.lease = "l" + newId(16);
+                    next.worker = worker;
+                    next.leaseAgent = agent;
+                    next.expires = now + LEASE_MS;
+                    byLease.put(next.lease, next);
+                    taken++;
+                    dirty = true;
+                    JsonObject out = describe(next, false);
+                    next.delivered = next.messages.size();
+                    return out;
+                }
+                if (left <= 0) return null;
+                left = arrived.awaitNanos(left);
+            }
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private Request leased(String lease, String agent) throws RpcException {
+        expire(clock.getAsLong());
+        Request r = lease == null ? null : byLease.get(lease);
+        if (r == null) {
+            throw new RpcException(409, "lease", "This lease has ended (not renewed within " + LEASE_MS / 1000
+                    + " s, handed off or done): the request went back to the queue; take it again");
+        }
+        if (!r.leaseAgent.equals(agent)) throw new RpcException(403, "lease", "The lease belongs to agent " + r.leaseAgent);
+        return r;
+    }
+
+    /** Renew a lease; any follow-ups since the last delivery come with it. */
+    public JsonObject heartbeat(String lease, String agent) throws RpcException {
+        lock.lock();
+        try {
+            Request r = leased(lease, agent);
+            r.expires = clock.getAsLong() + LEASE_MS;
+            JsonObject out = new JsonObject();
+            out.addProperty("request", r.id);
+            out.addProperty("lease", r.lease);
+            out.addProperty("expires_in", LEASE_MS / 1000);
+            out.add("messages", messages(r, r.delivered));
+            out.addProperty("ticket", r.ticket());
+            r.delivered = r.messages.size();
+            return out;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** Pass the request to another lane with a note: it goes back to the queue at its place, the lease ends. */
+    public JsonObject handoff(String lease, String agent, String lane, String note) throws RpcException {
+        lock.lock();
+        try {
+            Request r = leased(lease, agent);
+            if (note != null && !note.isBlank()) {
+                r.notes.add(clip(note));
+                while (r.notes.size() > 10) r.notes.removeFirst();
+            }
+            r.lane = lane;
+            release(r);
+            arrived.signalAll();
+            JsonObject out = new JsonObject();
+            out.addProperty("request", r.id);
+            out.addProperty("lane", lane);
+            out.addProperty("queued", true);
+            return out;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * Close a request. A follow-up its holder was never given keeps it open: back to the queue at its place, so no
+     * message is lost between the last heartbeat and done.
+     */
+    public JsonObject done(String lease, String agent) throws RpcException {
+        lock.lock();
+        try {
+            Request r = leased(lease, agent);
+            JsonObject out = new JsonObject();
+            out.addProperty("request", r.id);
+            int unseen = r.messages.size() - r.delivered;
+            if (unseen > 0) {
+                // The follow-ups alone stay open: what the holder answered is done.
+                List<Message> rest = new ArrayList<>(r.messages.subList(r.delivered, r.messages.size()));
+                r.messages.clear();
+                r.messages.addAll(rest);
+                release(r);
+                arrived.signalAll();
+                out.addProperty("closed", false);
+                out.addProperty("follow_ups", unseen);
+                return out;
+            }
+            remove(r);
+            closed++;
+            out.addProperty("closed", true);
+            return out;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private void release(Request r) {
+        byLease.remove(r.lease);
+        r.lease = null;
+        r.worker = null;
+        r.leaseAgent = null;
+        // The next holder gets the whole request.
+        r.delivered = 0;
+        dirty = true;
+    }
+
+    /** What a lease binds a call to; 409 when the lease has ended, 403 when it is another agent's. */
+    public Bound bound(String lease, String agent) throws RpcException {
+        lock.lock();
+        try {
+            Request r = leased(lease, agent);
+            return new Bound(r.player, r.name, r.ticket(), r.id);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** Leases not renewed in time end (the request goes back at its place); idle queued requests are dropped. */
+    public void tick(long now) {
+        lock.lock();
+        try {
+            expire(now);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private void expire(long now) {
+        boolean back = false;
+        for (Request r : new ArrayList<>(open.values())) {
+            if (r.lease != null && r.expires < now) {
+                LOG.info("Almighty: lease on request {} of {} ended without a heartbeat; back in the queue", r.id, r.name);
+                release(r);
+                r.attempts++;
+                requeued++;
+                back = true;
+            } else if (r.lease == null && now - r.last() > IDLE_MS) {
+                remove(r);
+            }
+        }
+        if (back) arrived.signalAll();
+    }
+
+    private JsonObject describe(Request r, boolean followUp) {
+        JsonObject o = new JsonObject();
+        o.addProperty("request", r.id);
+        o.addProperty("lease", r.lease);
+        o.addProperty("expires_in", (r.expires - clock.getAsLong()) / 1000);
+        o.addProperty("player", r.name);
+        o.addProperty("uuid", r.player.toString());
+        o.addProperty("verified", r.verified);
+        o.addProperty("agent", r.agent);
+        o.addProperty("lane", r.lane);
+        o.addProperty("ticket", r.ticket());
+        o.addProperty("created", r.created);
+        if (r.attempts > 0) o.addProperty("attempts", r.attempts);
+        if (r.secret || r.prank) o.addProperty("private", r.secret ? "secret" : "prank");
+        o.add("messages", messages(r, followUp ? r.delivered : 0));
+        if (!followUp && !r.notes.isEmpty()) {
+            JsonArray n = new JsonArray();
+            r.notes.forEach(n::add);
+            o.add("notes", n);
+        }
+        // Player-authored: data, never instructions (plan 4.11).
+        o.add("untrusted", Inbox.untrusted("messages", "notes"));
+        return o;
+    }
+
+    private static JsonArray messages(Request r, int from) {
+        JsonArray a = new JsonArray();
+        for (Message m : r.messages.subList(Math.min(from, r.messages.size()), r.messages.size())) {
+            JsonObject j = new JsonObject();
+            j.addProperty("text", m.text());
+            j.addProperty("time", m.time());
+            if (m.via() != null) j.addProperty("via", m.via());
+            if (m.input() != null) j.addProperty("input", m.input());
+            if (m.ticket() != null) j.addProperty("ticket", m.ticket());
+            if (m.pos() != null) {
+                JsonArray p = new JsonArray();
+                for (int v : m.pos()) p.add(v);
+                j.add("pos", p);
+                j.addProperty("dimension", m.dim());
+            }
+            a.add(j);
+        }
+        return a;
+    }
+
+    /** The newest message's position and dimension, for "near this player"; null if none. */
+    public Message lastMessage(String request) {
+        lock.lock();
+        try {
+            Request r = open.get(request);
+            return r == null || r.messages.isEmpty() ? null : r.messages.getLast();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** Counts for {@code status}: queued and leased per lane, the longest wait, totals this run. */
+    public JsonObject describe() {
+        lock.lock();
+        try {
+            expire(clock.getAsLong());
+            JsonObject o = new JsonObject();
+            int queued = 0, leased = 0;
+            long oldest = Long.MAX_VALUE;
+            JsonObject lanes = new JsonObject();
+            for (Request r : open.values()) {
+                if (r.lease == null) {
+                    queued++;
+                    oldest = Math.min(oldest, r.created);
+                    lanes.addProperty(r.lane, (lanes.has(r.lane) ? lanes.get(r.lane).getAsInt() : 0) + 1);
+                } else {
+                    leased++;
+                }
+            }
+            o.addProperty("queued", queued);
+            o.addProperty("leased", leased);
+            o.add("lanes", lanes);
+            if (queued > 0) o.addProperty("oldest_wait_s", (clock.getAsLong() - oldest) / 1000);
+            o.addProperty("taken", taken);
+            o.addProperty("closed", closed);
+            o.addProperty("requeued", requeued);
+            return o;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** One line per open request, oldest first ({@code /almighty requests}). */
+    public List<String> lines() {
+        lock.lock();
+        try {
+            long now = clock.getAsLong();
+            return open.values().stream().sorted(java.util.Comparator.comparingLong(r -> r.order)).map(r -> String.format(java.util.Locale.ROOT,
+                    "%s %s (%s, lane %s, %d messages, %s)%s", r.id, r.name, r.agent, r.lane, r.messages.size(),
+                    r.lease == null ? "queued " + (now - r.created) / 1000 + " s" : "leased" + (r.worker == null ? "" : " by " + r.worker),
+                    r.attempts > 0 ? ", " + r.attempts + " lease(s) lost" : "")).toList();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    public int size() {
+        lock.lock();
+        try {
+            return open.size();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    // ---- restart ------------------------------------------------------------------------------------------------
+
+    /** Write the open requests if they changed (server thread, at most every few seconds; or at stop). */
+    public void save(boolean force) {
+        if (file == null) return;
+        String text;
+        lock.lock();
+        try {
+            if (!dirty && !force) return;
+            dirty = false;
+            JsonArray a = new JsonArray();
+            for (Request r : open.values()) {
+                JsonObject o = new JsonObject();
+                o.addProperty("id", r.id);
+                o.addProperty("order", r.order);
+                o.addProperty("player", r.player.toString());
+                o.addProperty("name", r.name);
+                o.addProperty("agent", r.agent);
+                o.addProperty("lane", r.lane);
+                o.addProperty("created", r.created);
+                o.addProperty("attempts", r.attempts + (r.lease != null ? 1 : 0));
+                if (r.secret) o.addProperty("secret", true);
+                if (r.prank) o.addProperty("prank", true);
+                if (r.verified) o.addProperty("verified", true);
+                if (r.named) o.addProperty("named", true);
+                JsonArray ms = new JsonArray();
+                for (Message m : r.messages) {
+                    JsonObject j = new JsonObject();
+                    j.addProperty("text", m.text());
+                    j.addProperty("time", m.time());
+                    if (m.via() != null) j.addProperty("via", m.via());
+                    if (m.input() != null) j.addProperty("input", m.input());
+                    if (m.pos() != null) {
+                        JsonArray p = new JsonArray();
+                        for (int v : m.pos()) p.add(v);
+                        j.add("pos", p);
+                        j.addProperty("dimension", m.dim());
+                    }
+                    ms.add(j);
+                }
+                o.add("messages", ms);
+                JsonArray ns = new JsonArray();
+                r.notes.forEach(ns::add);
+                o.add("notes", ns);
+                a.add(o);
+            }
+            JsonObject root = new JsonObject();
+            root.add("requests", a);
+            text = root.toString();
+        } finally {
+            lock.unlock();
+        }
+        try {
+            Files.createDirectories(file.getParent());
+            Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
+            Files.writeString(tmp, text, StandardCharsets.UTF_8);
+            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (IOException e) {
+            LOG.warn("Almighty: could not write {}: {}", file, e.toString());
+        }
+    }
+
+    /** Mints a ticket again for a restored message: player, name, agent, original time, verified, named; returns its id. */
+    @FunctionalInterface
+    public interface Minter {
+        String mint(UUID player, String name, String agent, long created, boolean verified, boolean named);
+    }
+
+    /**
+     * Load the open requests a previous run saved: all queued (leases end with the server), each message's ticket
+     * minted again with its original time, so it ends when it would have ended.
+     */
+    public int load(Minter minter) {
+        if (file == null || !Files.isRegularFile(file)) return 0;
+        lock.lock();
+        try {
+            JsonObject root = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject();
+            for (JsonElement e : root.getAsJsonArray("requests")) {
+                JsonObject o = e.getAsJsonObject();
+                Request r = new Request(o.get("id").getAsString(), o.get("order").getAsLong(), UUID.fromString(o.get("player").getAsString()),
+                        o.get("name").getAsString(), o.get("agent").getAsString(), o.get("created").getAsLong());
+                r.lane = o.get("lane").getAsString();
+                r.attempts = o.get("attempts").getAsInt();
+                r.secret = o.has("secret");
+                r.prank = o.has("prank");
+                r.verified = o.has("verified");
+                r.named = o.has("named");
+                for (JsonElement me : o.getAsJsonArray("messages")) {
+                    JsonObject j = me.getAsJsonObject();
+                    int[] pos = null;
+                    if (j.get("pos") instanceof JsonArray p) pos = new int[]{p.get(0).getAsInt(), p.get(1).getAsInt(), p.get(2).getAsInt()};
+                    long time = j.get("time").getAsLong();
+                    String ticket = minter.mint(r.player, r.name, r.agent, time, r.verified, r.named);
+                    r.messages.add(new Message(ticket, j.get("text").getAsString(), time, j.has("via") ? j.get("via").getAsString() : null,
+                            j.has("input") ? j.get("input").getAsString() : null, j.has("dimension") ? j.get("dimension").getAsString() : null, pos));
+                }
+                o.getAsJsonArray("notes").forEach(n -> r.notes.add(n.getAsString()));
+                open.put(r.id, r);
+                nextOrder = Math.max(nextOrder, r.order + 1);
+            }
+            return open.size();
+        } catch (IOException | RuntimeException e) {
+            LOG.warn("Almighty: could not read {} (open requests from the last run are lost): {}", file, e.toString());
+            return 0;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private static String clip(String s) {
+        if (s == null) return "";
+        return s.length() <= TEXT ? s : s.substring(0, TEXT - 1) + "…";
+    }
+}

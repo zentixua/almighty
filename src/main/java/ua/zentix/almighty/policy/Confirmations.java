@@ -262,6 +262,27 @@ public final class Confirmations {
         return false;
     }
 
+    /**
+     * Whether a command call acts only on its requester: every command is {@link #SELF_ONLY} and aimed only at them
+     * (an item, an effect, their own teleport). Such an act is personal: the memory shows it to that player alone.
+     */
+    public static boolean personal(String method, JsonObject p, String requesterName, UUID requester) {
+        if (!method.equals("command") && !method.equals("function")) return false;
+        List<String> commands = commands(method, p);
+        if (commands.isEmpty()) return false;
+        for (String c : commands) {
+            boolean acts = false;
+            for (String seg : segments(c)) {
+                String root = root(seg);
+                if (root.equals("execute") || root.equals("return")) continue;
+                if (!SELF_ONLY.contains(root)) return false;
+                acts = true;
+            }
+            if (!acts || !onlySelf(c, requesterName, requester)) return false;
+        }
+        return true;
+    }
+
     /** What a question may truthfully say of undoing a call afterwards. */
     public enum Undo {
         /** Only block writes the change journal records and the requester's [Undo] reverts: "You can undo it." */

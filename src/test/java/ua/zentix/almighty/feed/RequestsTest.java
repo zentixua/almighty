@@ -1,0 +1,212 @@
+package ua.zentix.almighty.feed;
+
+import com.google.gson.JsonObject;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.memory.Privacy;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Requests as leased work (scaling X1): follow-ups join the open request and reach its holder, the oldest request is
+ * taken first, a lapsed lease puts the request back at its place and refuses the old holder, handoffs change lane,
+ * done never loses an unseen follow-up, and open requests survive a restart with tickets minted again, never extended.
+ */
+class RequestsTest {
+    private final AtomicLong clock = new AtomicLong(1_000_000);
+    private final Requests rq = new Requests(clock::get, null);
+
+    static UUID id(String name) {
+        return UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8));
+    }
+
+    String say(Requests r, String player, String text) {
+        return say(r, player, text, "gm", false);
+    }
+
+    String say(Requests r, String player, String text, String agent, boolean named) {
+        clock.addAndGet(1000);
+        return r.message(id(player), player, agent, new Requests.Message("t-" + text, text, clock.get(), "gm", null, "minecraft:overworld",
+                new int[] {1, 64, 2}), true, named, Privacy.Flags.NONE);
+    }
+
+    JsonObject take(String lane) throws InterruptedException {
+        return rq.take("gm", lane, null, 0, (a, p) -> true);
+    }
+
+    static List<String> texts(JsonObject r) {
+        List<String> out = new ArrayList<>();
+        r.getAsJsonArray("messages").forEach(m -> out.add(m.getAsJsonObject().get("text").getAsString()));
+        return out;
+    }
+
+    @Test
+    void aFollowUpJoinsTheOpenRequestAndReachesItsHolder() throws Exception {
+        String first = say(rq, "Ann", "build me a tower");
+        assertEquals(first, say(rq, "Ann", "make it stone"), "the same player's second message joins");
+        assertNotEquals(first, say(rq, "Bob", "hi"), "another player opens their own");
+        JsonObject r = take(null);
+        assertEquals(List.of("build me a tower", "make it stone"), texts(r));
+        assertEquals("t-make it stone", r.get("ticket").getAsString(), "the newest ticket");
+        String lease = r.get("lease").getAsString();
+        assertEquals(first, say(rq, "Ann", "and a flag on top"), "a follow-up while leased joins too");
+        JsonObject beat = rq.heartbeat(lease, "gm");
+        assertEquals(List.of("and a flag on top"), texts(beat), "the holder gets only what is new");
+        assertEquals(List.of(), texts(rq.heartbeat(lease, "gm")), "once");
+        say(rq, "Ann", "red flag");
+        JsonObject again = take(null);
+        assertTrue(again.has("follow_up"), "a take by the holder brings the follow-up first: " + again);
+        assertEquals(lease, again.get("lease").getAsString());
+        assertEquals(List.of("red flag"), texts(again));
+    }
+
+    @Test
+    void oldestFirstAndALapsedLeaseRequeuesAtItsPlace() throws Exception {
+        say(rq, "Ann", "one");
+        say(rq, "Bob", "two");
+        JsonObject a = take(null);
+        assertEquals("Ann", a.get("player").getAsString(), "oldest first");
+        String dead = a.get("lease").getAsString();
+        say(rq, "Cid", "three");
+        clock.addAndGet(Requests.LEASE_MS + 1);
+        // The worker died: its request is back ahead of Bob's and Cid's.
+        JsonObject b = take(null);
+        assertEquals("Ann", b.get("player").getAsString(), "back at its place: " + b);
+        assertEquals(1, b.get("attempts").getAsInt());
+        assertEquals(List.of("one"), texts(b), "the whole request again");
+        RpcException e = assertThrows(RpcException.class, () -> rq.bound(dead, "gm"));
+        assertEquals(409, e.status(), "the dead worker's late calls are refused");
+        assertThrows(RpcException.class, () -> rq.heartbeat(dead, "gm"));
+        assertThrows(RpcException.class, () -> rq.done(dead, "gm"));
+        assertEquals("Bob", take(null).get("player").getAsString());
+        assertEquals("Cid", take(null).get("player").getAsString());
+        assertNull(take(null));
+    }
+
+    @Test
+    void heartbeatsKeepTheLease() throws Exception {
+        say(rq, "Ann", "one");
+        String lease = take(null).get("lease").getAsString();
+        for (int i = 0; i < 5; i++) {
+            clock.addAndGet(Requests.LEASE_MS - 1000);
+            rq.heartbeat(lease, "gm");
+        }
+        rq.tick(clock.get());
+        assertEquals("Ann", rq.bound(lease, "gm").name());
+        assertEquals("t-one", rq.bound(lease, "gm").ticket());
+    }
+
+    @Test
+    void aLeaseIsItsAgentsAlone() throws Exception {
+        say(rq, "Ann", "one");
+        String lease = take(null).get("lease").getAsString();
+        assertEquals(403, assertThrows(RpcException.class, () -> rq.bound(lease, "other")).status());
+    }
+
+    @Test
+    void handoffMovesTheRequestToAnotherLaneWithItsNote() throws Exception {
+        say(rq, "Ann", "a castle");
+        String lease = take("talk").get("lease").getAsString();
+        rq.handoff(lease, "gm", "master", "castle, 40x40, stone, by the river");
+        assertNull(take("talk"), "not in talk any more");
+        JsonObject m = take("master");
+        assertEquals("castle, 40x40, stone, by the river", m.getAsJsonArray("notes").get(0).getAsString());
+        assertEquals(List.of("a castle"), texts(m));
+        assertThrows(RpcException.class, () -> rq.bound(lease, "gm"), "the old lease ended");
+    }
+
+    @Test
+    void doneNeverLosesAnUnseenFollowUp() throws Exception {
+        say(rq, "Ann", "a tower");
+        String lease = take(null).get("lease").getAsString();
+        say(rq, "Ann", "also a wall");
+        JsonObject d = rq.done(lease, "gm");
+        assertFalse(d.get("closed").getAsBoolean());
+        JsonObject next = take(null);
+        assertEquals(List.of("also a wall"), texts(next), "only the unseen follow-up stays open");
+        assertTrue(rq.done(next.get("lease").getAsString(), "gm").get("closed").getAsBoolean());
+        assertEquals(0, rq.size());
+        assertNotEquals(next.get("request").getAsString(), say(rq, "Ann", "new"), "a closed request is not joined");
+    }
+
+    @Test
+    void aNamedRequestStaysWithItsAgent() throws Exception {
+        say(rq, "Ann", "for the builder", "builder", true);
+        assertNull(rq.take("gm", null, null, 0, (a, p) -> true));
+        assertEquals("Ann", rq.take("builder", null, null, 0, (a, p) -> true).get("player").getAsString());
+    }
+
+    @Test
+    void mayTakeFiltersPlayers() throws Exception {
+        say(rq, "Ann", "one");
+        assertNull(rq.take("gm", null, null, 0, (a, p) -> !p.equals(id("Ann"))), "a player the agent may not hear");
+    }
+
+    @Test
+    void aWaitingTakeWakesOnAMessage() throws Exception {
+        CompletableFuture<JsonObject> waiting = CompletableFuture.supplyAsync(() -> {
+            try {
+                return rq.take("gm", null, null, 5000, (a, p) -> true);
+            } catch (InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        Thread.sleep(100);
+        say(rq, "Ann", "hello");
+        assertEquals("Ann", waiting.get(5, TimeUnit.SECONDS).get("player").getAsString());
+    }
+
+    @Test
+    void anIdleQueuedRequestIsDropped() {
+        say(rq, "Ann", "one");
+        clock.addAndGet(Requests.IDLE_MS + 1);
+        rq.tick(clock.get());
+        assertEquals(0, rq.size());
+    }
+
+    @Test
+    void flagsOnlyRise() {
+        String r = say(rq, "Ann", "one");
+        rq.flag(r, new Privacy.Flags(true, false, false));
+        rq.flag(r, Privacy.Flags.NONE);
+        assertTrue(rq.flags(r).secret());
+    }
+
+    @Test
+    void openRequestsSurviveARestart(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("requests.json");
+        Requests one = new Requests(clock::get, file);
+        say(one, "Ann", "a tower");
+        say(one, "Bob", "a bridge");
+        one.take("gm", null, null, 0, (a, p) -> true);
+        one.save(true);
+        List<Long> minted = new ArrayList<>();
+        Requests two = new Requests(clock::get, file);
+        assertEquals(2, two.load((player, name, agent, created, verified, named) -> {
+            minted.add(created);
+            return "new-" + name;
+        }));
+        assertEquals(List.of(1_001_000L, 1_002_000L), minted, "tickets minted again with their original time");
+        JsonObject a = two.take("gm", null, null, 0, (x, p) -> true);
+        assertEquals("Ann", a.get("player").getAsString(), "the leased one is queued again, at its place");
+        assertEquals(1, a.get("attempts").getAsInt(), "its lost lease counted");
+        assertEquals("new-Ann", a.get("ticket").getAsString());
+        assertEquals("Bob", two.take("gm", null, null, 0, (x, p) -> true).get("player").getAsString());
+        assertNotEquals(a.get("request").getAsString(), say(two, "Cid", "x"), "new ids after a restart do not collide");
+    }
+}

@@ -70,6 +70,21 @@ public final class Tickets {
     }
 
     public Ticket mint(String id, UUID player, String name, String agent, long seq, boolean verified, boolean named) {
+        return mint(id, player, name, agent, seq, verified, named, clockMillis.getAsLong());
+    }
+
+    /**
+     * A ticket minted again after a restart for a request that was open ({@code feed/Requests}): a fresh id, its
+     * original time, so it ends when the first one would have (never extended); null when that time has passed.
+     */
+    public String restore(UUID player, String name, String agent, long created, boolean verified, boolean named) {
+        if (created + TTL_MS < clockMillis.getAsLong()) return null;
+        String id = newId();
+        mint(id, player, name, agent, 0, verified, named, created);
+        return id;
+    }
+
+    private Ticket mint(String id, UUID player, String name, String agent, long seq, boolean verified, boolean named, long created) {
         long now = clockMillis.getAsLong();
         if (byId.size() >= MAX) {
             byId.values().removeIf(t -> t.expires() < now);
@@ -79,7 +94,7 @@ public final class Tickets {
                         .ifPresent(t -> byId.remove(t.id()));
             }
         }
-        Ticket t = new Ticket(id, player, name, agent, seq, now, verified, named);
+        Ticket t = new Ticket(id, player, name, agent, seq, created, verified, named);
         byId.put(id, t);
         return t;
     }

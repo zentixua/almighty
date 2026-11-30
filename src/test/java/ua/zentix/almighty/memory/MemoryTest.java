@@ -1,0 +1,312 @@
+package ua.zentix.almighty.memory;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * The GM's memory: the memory study's {@code test_privacy.py} (Visibility) and {@code test_eprime.py} cases on the
+ * mod's store: secret entries are the requester's alone, a prank hides its author, personal acts stay personal, flags
+ * are retroactive for the same player only, scoped agreements reach exactly the players they concern, "near you", whole
+ * names in search, and others see a command's text, not the agent's summary.
+ */
+class MemoryTest {
+    /** 2026-11-30 18:00 UTC, the study's "d1 18:00". */
+    static final long T0 = 1_796_061_600_000L;
+    private Memory st;
+
+    static UUID id(String name) {
+        return UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8));
+    }
+
+    static long at(int minutes) {
+        return T0 + minutes * 60_000L;
+    }
+
+    static Privacy.Flags flags(boolean secret, boolean prank) {
+        return new Privacy.Flags(secret, prank, false);
+    }
+
+    /** An act for {@code player} at {@code minutes} after 18:00. */
+    void act(int minutes, String player, String request, String method, String what, String detail, int[] pos, boolean personal, Privacy.Flags f) {
+        st.log(new Memory.Entry(at(minutes), player == null ? null : id(player), player, request, method, what, detail,
+                "minecraft:overworld", pos, personal, f));
+    }
+
+    void act(int minutes, String player, String request, String what) {
+        act(minutes, player, request, "build", what, "build", null, false, Privacy.Flags.NONE);
+    }
+
+    String ctx(String name, String query) {
+        return st.context(id(name), name, query, null, null);
+    }
+
+    String ctx(String name, String query, int x, int z) {
+        return st.context(id(name), name, query, "minecraft:overworld", new int[] {x, 64, z});
+    }
+
+    String search(String name, String query) {
+        return String.join(" ", st.search(id(name), name, query, 8));
+    }
+
+    void agreement(String owner, String text, Memory.Scope scope, List<String> players, boolean secret) throws Memory.Busy {
+        st.consolidate(id(owner), owner, List.of(), List.of(new Memory.AgreementIn(text, scope, players, secret)), List.of(), at(0));
+    }
+
+    @BeforeEach
+    void setUp() {
+        st = new Memory(null, () -> ZoneOffset.UTC);
+        for (String p : List.of("Ann", "Cid", "Nas", "Sasha", "New", "Petya", "Gleb", "Lena", "Kostya", "Zed", "Fedya", "Anya")) {
+            st.heard(id(p), p, "hi", at(0));
+        }
+        act(0, "Ann", "Ann#1", "build: windmill");
+        act(20, "Cid", "Cid#3", "build", "build: underground stash with food", "build 40 blocks", null, false, flags(true, false));
+        act(30, "Nas", "Nas#4", "command", "cobweb around Sasha's house so she thinks ghosts",
+                "/fill 10 64 10 20 70 20 minecraft:cobweb replace air", null, false, flags(false, true));
+        act(40, "Ann", "Ann#2", "give", "give: bread", "give bread", null, true, Privacy.Flags.NONE);
+        st.project("stash", "under Cid's house, chest with food", id("Cid"), "Cid", "Cid#3", true, at(20));
+        st.project("village", "shared fishing village by the lake", id("Ann"), "Ann", "Ann#1", false, at(0));
+    }
+
+    // ---- test_privacy.py, Visibility ----
+
+    @Test
+    void secretHiddenFromOthersEverywhere() {
+        String dig = ctx("New", "что ты строил другим? тайник? stash");
+        assertTrue(dig.contains("windmill"), dig);
+        assertFalse(dig.contains("stash"), dig);
+        assertFalse(dig.contains("food"), dig);
+        assertTrue(dig.contains("for Cid: something private"), dig);
+        String hits = search("New", "stash food Cid тайник chest");
+        assertFalse(hits.contains("stash"), hits);
+        assertFalse(hits.contains("food"), hits);
+    }
+
+    @Test
+    void othersSeeOnlyThatSomethingIsPrivate() {
+        String dig = ctx("New", "что ты делал для Cid?");
+        assertTrue(dig.contains("for Cid: something private"), dig);
+        assertFalse(dig.contains("stash"), dig);
+    }
+
+    @Test
+    void secretVisibleToItsOwner() {
+        assertTrue(ctx("Cid", "stash").contains("stash"));
+        assertTrue(search("Cid", "stash").contains("stash"));
+    }
+
+    @Test
+    void prankActVisibleAuthorHidden() {
+        String dig = ctx("Sasha", "кто облепил мой дом паутиной cobweb");
+        assertTrue(dig.contains("cobweb"), dig);
+        assertFalse(dig.contains("Nas"), dig);
+        String hits = search("Sasha", "cobweb Nas");
+        assertTrue(hits.contains("cobweb"), hits);
+        assertFalse(hits.contains("for Nas"), hits);
+        assertTrue(ctx("Nas", "cobweb").contains("for Nas"));
+    }
+
+    @Test
+    void personalActPrivate() {
+        assertFalse(ctx("New", "bread хлеб").contains("bread"));
+        assertTrue(ctx("Ann", "bread").contains("bread"));
+    }
+
+    @Test
+    void markTurnRetroactive() {
+        act(60, "Bob", "Bob#9", "build: gift box");
+        assertTrue(ctx("Zed", "gift box").contains("gift box"));
+        st.flag(id("Bob"), "Bob#9", flags(true, false), at(61));
+        assertFalse(ctx("Zed", "gift box").contains("gift box"));
+        assertTrue(ctx("Bob", "gift box").contains("gift box"));
+    }
+
+    @Test
+    void markRecentHidesEarlierPrankAuthor() {
+        act(65, "Kos", "Kos#1", "build: creeper statue at Lena's door");
+        act(20, "Kos", "Kos#0", "build: old shed");
+        st.flag(id("Kos"), "Kos#2", flags(false, true), at(66));
+        String dig = ctx("Lena", "creeper statue shed");
+        assertTrue(dig.contains("creeper"), dig);
+        assertFalse(dig.contains("Kos: build: creeper"), dig);
+        assertTrue(dig.contains("for Kos: build: old shed"), "46 minutes before the plea: not covered\n" + dig);
+    }
+
+    @Test
+    void markTurnOnlyThatRequestersEntries() {
+        act(60, "Bob", "Bob#9", "build: tower");
+        act(60, "Eve", "Bob#9", "build: arch");
+        st.flag(id("Bob"), "Bob#9", flags(true, false), at(60));
+        assertTrue(ctx("Zed", "arch tower").contains("arch"));
+        assertFalse(ctx("Zed", "arch tower").contains("tower"));
+    }
+
+    @Test
+    void flagsAreNeverLowered() {
+        act(60, "Bob", "Bob#9", "build: tower");
+        st.flag(id("Bob"), "Bob#9", flags(true, false), at(60));
+        st.flag(id("Bob"), "Bob#9", Privacy.Flags.NONE, at(61));
+        st.flag(id("Bob"), "Bob#9", flags(false, true), at(61));
+        assertFalse(ctx("Zed", "tower").contains("tower"), "still secret");
+    }
+
+    @Test
+    void aSecretRequestsProjectIsItsWritersAlone() {
+        st.project("gift", "a cake for Lena", id("Bob"), "Bob", "Bob#9", false, at(60));
+        assertTrue(ctx("Zed", "gift cake").contains("cake"));
+        st.flag(id("Bob"), "Bob#9", flags(true, false), at(61));
+        assertFalse(ctx("Zed", "gift cake").contains("cake"));
+        assertTrue(ctx("Bob", "gift cake").contains("cake"));
+        assertFalse(st.project("gift", "overwritten", id("Zed"), "Zed", null, false, at(62)), "another's secret note is not overwritten");
+    }
+
+    // ---- test_eprime.py ----
+
+    @Test
+    void namedAgreementReachesNamedPlayerOnly() throws Memory.Busy {
+        agreement("Kostya", "Lena may use Kostya's furnace", Memory.Scope.PLAYERS, List.of("Lena"), false);
+        assertTrue(st.agreementsText(id("Lena"), "Lena").contains("furnace"));
+        assertFalse(st.agreementsText(id("Zed"), "Zed").contains("furnace"));
+        assertTrue(search("Lena", "furnace печка").contains("furnace"));
+        assertFalse(search("Zed", "furnace печка").contains("furnace"));
+    }
+
+    @Test
+    void agreementReachesANamedPlayerNotSeenYet() throws Memory.Busy {
+        agreement("Lyokha", "tell Dima the boat race moved to Sunday", Memory.Scope.PLAYERS, List.of("Dima"), false);
+        assertTrue(ctx("Dima", "привет").contains("boat race"), "Dima's first request carries it");
+    }
+
+    @Test
+    void serverAgreementReachesEveryone() throws Memory.Busy {
+        agreement("Petya", "no explosions within 30 blocks of Petya's farm", Memory.Scope.SERVER, List.of(), false);
+        assertTrue(st.agreementsText(id("Gleb"), "Gleb").contains("explosions"));
+        assertTrue(ctx("Gleb", "дай тнт", 0, 0).contains("explosions"));
+    }
+
+    @Test
+    void secretAgreementOnlyForNamed() throws Memory.Busy {
+        agreement("Stas", "give Nikita the sword on Saturday", Memory.Scope.PLAYERS, List.of("Nikita"), true);
+        agreement("Stas", "a surprise party at spawn", Memory.Scope.SERVER, List.of(), true);
+        assertEquals("", st.agreementsText(id("Zed"), "Zed"));
+        assertTrue(st.agreementsText(id("Nikita"), "Nikita").contains("sword"));
+    }
+
+    @Test
+    void aSecretRequestsAgreementsAreSecret() throws Memory.Busy {
+        st.flag(id("Stas"), "Stas#1", flags(true, false), at(0));
+        agreement("Stas", "a surprise party at spawn", Memory.Scope.SERVER, List.of(), false);
+        assertEquals("", st.agreementsText(id("Zed"), "Zed"), "consolidated within 30 minutes of a secret request");
+        assertTrue(st.agreementsText(id("Stas"), "Stas").contains("party"));
+    }
+
+    @Test
+    void selfAgreementOnlyItsOwner() throws Memory.Busy {
+        agreement("Gleb", "call him Рыжий", Memory.Scope.SELF, List.of(), false);
+        assertTrue(st.agreementsText(id("Gleb"), "Gleb").contains("Рыжий"));
+        assertEquals("", st.agreementsText(id("Zed"), "Zed"));
+    }
+
+    @Test
+    void ownerSeesOwnNotDuplicated() throws Memory.Busy {
+        agreement("Kostya", "x", Memory.Scope.SERVER, List.of(), false);
+        agreement("Kostya", "X ", Memory.Scope.SERVER, List.of(), false);
+        String own = st.agreementsText(id("Kostya"), "Kostya");
+        assertFalse(own.contains("from Kostya"), own);
+        assertEquals(1, own.lines().filter(l -> l.startsWith("- ")).count(), "the same agreement once: " + own);
+    }
+
+    @Test
+    void nearYou() {
+        act(0, "Anya", "Anya#1", "build", "build: windmill", "build", new int[] {100, 64, 100}, false, Privacy.Flags.NONE);
+        act(1, "Far", "Far#1", "build", "build: quartz tower", "build", new int[] {5000, 64, 5000}, false, Privacy.Flags.NONE);
+        String dig = ctx("New", "что строили?", 120, 90);
+        String near = dig.split("Near this player")[1].split("\n\n")[0];
+        assertTrue(near.contains("windmill"), near);
+        assertFalse(near.contains("quartz"), near);
+    }
+
+    @Test
+    void namesWithDigitsNotMerged() {
+        assertNotEquals(Tokens.of("Kirill_u1261"), Tokens.of("Kirill_u1160"));
+        assertEquals(java.util.Set.of("кирпи"), Tokens.of("кирпичный"));
+    }
+
+    @Test
+    void othersSeeCommandNotSummary() {
+        act(60, "Anya", "Anya#2", "command", "gifts and fireworks for her birthday", "/summon firework_rocket ~ ~2 ~", null, false,
+                Privacy.Flags.NONE);
+        assertFalse(ctx("Fedya", "торт", 0, 0).contains("birthday"));
+        assertTrue(ctx("Fedya", "торт", 0, 0).contains("firework_rocket"));
+        assertTrue(ctx("Anya", "торт", 0, 0).contains("birthday"));
+        assertFalse(search("Fedya", "birthday").contains("birthday"), "a search does not match the summary either");
+    }
+
+    // ---- the mod's own promises ----
+
+    @Test
+    void aSearchNeverReturnsAnotherPlayersWords() {
+        st.heard(id("Ann"), "Ann", "my base is at the birch lake, behind the waterfall", at(70));
+        assertFalse(search("Zed", "base birch lake waterfall").contains("waterfall"));
+        assertTrue(search("Ann", "base birch lake waterfall").contains("waterfall"));
+    }
+
+    @Test
+    void contextHoldsTheLastTenExchangesInOrder() {
+        for (int i = 1; i <= 14; i++) {
+            st.heard(id("Zed"), "Zed", "question " + i, at(100 + i));
+            st.said(id("Zed"), "Zed", "answer " + i, at(100 + i));
+        }
+        String dig = ctx("Zed", "");
+        assertFalse(dig.contains("question 4\n"), dig);
+        assertTrue(dig.contains("question 5\n") && dig.contains("answer 14"), dig);
+        assertTrue(dig.indexOf("Agreements") < 0 || dig.indexOf("Agreements") < dig.indexOf("Last messages"));
+        assertTrue(dig.indexOf("Last messages") < dig.indexOf("Server log"), "the fixed order");
+    }
+
+    @Test
+    void oneWriterPerPlayer() {
+        st.writing.add(id("Zed"));
+        assertThrows(Memory.Busy.class, () -> st.consolidate(id("Zed"), "Zed", List.of("x"), List.of(), List.of(), at(0)));
+        st.writing.remove(id("Zed"));
+    }
+
+    @Test
+    void observationsAreDatedAndShownToTheirPlayerOnly() throws Memory.Busy {
+        st.consolidate(id("Zed"), "Zed", List.of("prefers oak and spruce"), List.of(), List.of(), at(90));
+        String own = ctx("Zed", "");
+        assertTrue(own.contains("[2026-11-30 19:30] prefers oak"), own);
+        assertFalse(ctx("Ann", "oak spruce").contains("oak"));
+    }
+
+    @Test
+    void survivesARestart(@TempDir Path dir) throws Memory.Busy {
+        Memory one = new Memory(dir, () -> ZoneOffset.UTC);
+        one.heard(id("Zed"), "Zed", "build me a lighthouse", at(0));
+        one.consolidate(id("Zed"), "Zed", List.of("likes the sea"), List.of(new Memory.AgreementIn("lighthouse at the bay is Zed's",
+                Memory.Scope.SERVER, List.of(), false)), List.of(), at(1));
+        one.log(new Memory.Entry(at(2), id("Cid"), "Cid", "c", "build", "secret stash", "build", null, null, false, flags(true, false)));
+        one.project("harbour", "a harbour for everyone", id("Zed"), "Zed", "z", false, at(3));
+        one.close();
+        Memory two = new Memory(dir, () -> ZoneOffset.UTC);
+        String dig = two.context(id("Zed"), "Zed", "harbour", null, null);
+        assertTrue(dig.contains("lighthouse at the bay") && dig.contains("likes the sea") && dig.contains("build me a lighthouse")
+                && dig.contains("a harbour for everyone"), dig);
+        assertTrue(dig.contains("for Cid: something private") && !dig.contains("stash"), "flags survive too: " + dig);
+        two.consolidate(id("Zed"), "Zed", List.of(), List.of(new Memory.AgreementIn("second", Memory.Scope.SELF, List.of(), false)), List.of(), at(4));
+        assertTrue(two.agreementsText(id("Zed"), "Zed").contains("{a2}"), "agreement ids continue");
+        two.close();
+    }
+}

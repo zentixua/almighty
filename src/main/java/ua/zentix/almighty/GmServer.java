@@ -72,6 +72,10 @@ public final class GmServer {
     private final ua.zentix.almighty.policy.effect.Effects effects;
     private final Dispatch dispatch;
     private final Tickets tickets = new Tickets(System::currentTimeMillis);
+    /** Players' requests as leased work items (scaling X1). */
+    private final ua.zentix.almighty.feed.Requests requests;
+    /** The GM's memory of players, agreements, acts and projects (scaling X1, the study's E′). */
+    private final ua.zentix.almighty.memory.Memory memory;
     private final Inbox inbox;
     private final ua.zentix.almighty.feed.Status status;
     private final ua.zentix.almighty.feed.Receipts receipts = new ua.zentix.almighty.feed.Receipts(System::currentTimeMillis);
@@ -339,6 +343,116 @@ public final class GmServer {
             long recorded = change;
             server.execute(() -> receipts.call(ticket, player, method, kept, res, recorded));
         });
+        // Requests and memory (scaling X1): GameTest keeps them in memory, as the audit.
+        boolean test = server instanceof net.minecraft.gametest.framework.GameTestServer;
+        this.requests = new ua.zentix.almighty.feed.Requests(System::currentTimeMillis, test ? null : worldAlmighty.resolve("requests.json"));
+        int restored = requests.load(tickets::restore);
+        if (restored > 0) LOG.info("Almighty: {} open requests from the last run are back in the queue", restored);
+        this.memory = new ua.zentix.almighty.memory.Memory(test ? null : worldAlmighty.resolve("memory"),
+                () -> policies.current().timezone());
+        dispatch.leases((caller, lease) -> {
+            var b = requests.bound(lease, caller.name());
+            return new Dispatch.Binding(b.player(), b.name(), b.ticket() != null && tickets.peek(b.ticket()) != null ? b.ticket() : null);
+        });
+        dispatch.listen(this::remember);
+    }
+
+    /** Methods whose success is not an act of the GM in the world (the action log leaves them out). */
+    private static final java.util.Set<String> NOT_ACTS = java.util.Set.of("file", "role", "give.self");
+
+    /**
+     * The memory's side of every call (scaling X1): a line the GM said to a player joins that player's transcript (the
+     * requester's, or each player named in {@code to}); an act with effects joins the action log with who it was for,
+     * where, the server's own description and the request's secrecy flags.
+     */
+    private void remember(ua.zentix.almighty.bridge.Caller caller, String method, JsonObject params, String text, JsonElement result,
+                          Throwable error, long nanos, long change) {
+        // The agents' calls: in-process ones (the console's confirmations run as the asking agent) are not the GM's.
+        if (error != null || caller.agent() == null) return;
+        long now = System.currentTimeMillis();
+        java.util.UUID player = caller.requester();
+        Tickets.Ticket t = player == null ? null : tickets.peek(ticket(params) == null ? "" : ticket(params));
+        String name = t != null ? t.name() : null;
+        if (method.equals("say")) {
+            String line = params.get("text") instanceof com.google.gson.JsonPrimitive tx ? tx.getAsString()
+                    : params.has("component") ? params.get("component").toString() : "";
+            if (player != null) {
+                memory.said(player, name, line, now);
+                return;
+            }
+            java.util.List<String> to = new ArrayList<>();
+            if (params.get("to") instanceof com.google.gson.JsonArray a) a.forEach(e -> { if (e.isJsonPrimitive()) to.add(e.getAsString()); });
+            else if (params.get("to") instanceof com.google.gson.JsonPrimitive one) to.add(one.getAsString());
+            if (to.isEmpty() || to.size() > 8) return;
+            for (String n : to) {
+                java.util.UUID id = memory.uuidOf(n);
+                var online = id == null ? server.getPlayerList().getPlayerByName(n) : null;
+                if (online != null) id = online.getUUID();
+                if (id != null) memory.said(id, n, line, now);
+            }
+            return;
+        }
+        if (Api.readOnly(method, params) || ua.zentix.almighty.feed.Receipts.bookkeeping(method) || NOT_ACTS.contains(method)
+                || method.startsWith("requests.") || method.startsWith("memory.")) return;
+        if (ua.zentix.almighty.policy.Decisions.failed(result)) return;
+        String request = player == null ? null : requests.openFor(player);
+        ua.zentix.almighty.memory.Privacy.Flags flags = request == null ? ua.zentix.almighty.memory.Privacy.Flags.NONE : requests.flags(request);
+        String detail;
+        if (method.equals("command") || method.equals("function")) {
+            detail = Confirmations.render(method, params);
+        } else {
+            String facts = ua.zentix.almighty.policy.Facts.english(ua.zentix.almighty.policy.Facts.of(method, params, name == null ? "" : name));
+            detail = facts.isBlank() ? Confirmations.render(method, params) : facts;
+        }
+        int[] pos = position(params);
+        String dim = params.get("dimension") instanceof com.google.gson.JsonPrimitive d ? (d.getAsString().contains(":") ? d.getAsString() : "minecraft:" + d.getAsString()) : "minecraft:overworld";
+        if (pos == null && request != null && requests.lastMessage(request) instanceof ua.zentix.almighty.feed.Requests.Message m && m.pos() != null) {
+            pos = m.pos();
+            dim = m.dim();
+        }
+        boolean personal = player != null && (method.equals("give")
+                || Confirmations.personal(method, params, name == null ? "" : name, player));
+        memory.log(new ua.zentix.almighty.memory.Memory.Entry(now, player, name, request, method,
+                ua.zentix.almighty.policy.Summary.of(params), detail, dim, pos, personal, flags));
+    }
+
+    /** Where a call acts: its {@code pos}, or the first point of its first build op; null if neither. */
+    static int[] position(JsonObject params) {
+        if (params.get("pos") instanceof com.google.gson.JsonArray a && a.size() == 3) return ints(a);
+        if (params.get("ops") instanceof com.google.gson.JsonArray ops && !ops.isEmpty() && ops.get(0) instanceof JsonObject op) {
+            for (var e : op.entrySet()) if (e.getValue() instanceof com.google.gson.JsonArray a && a.size() == 3) return ints(a);
+        }
+        return null;
+    }
+
+    private static int[] ints(com.google.gson.JsonArray a) {
+        int[] out = new int[3];
+        for (int i = 0; i < 3; i++) {
+            if (!(a.get(i) instanceof com.google.gson.JsonPrimitive n) || !n.isNumber()) return null;
+            out[i] = (int) Math.floor(n.getAsDouble());
+        }
+        return out;
+    }
+
+    /**
+     * A message addressed to the GM (server thread): its secrecy flags from the player's own words, its request (a
+     * follow-up joins the open one), and the player's transcript. Not for a GM bot's messages.
+     */
+    public void heard(net.minecraft.server.level.ServerPlayer player, JsonObject d, String ticket, String agent, String via, boolean named, boolean verified) {
+        String text = d.get("text") instanceof com.google.gson.JsonPrimitive t ? t.getAsString() : "";
+        String name = Mc.name(player.getGameProfile());
+        long now = System.currentTimeMillis();
+        java.util.Set<String> others = new java.util.LinkedHashSet<>(memory.names());
+        for (var p : server.getPlayerList().getPlayers()) others.add(Mc.name(p.getGameProfile()));
+        others.remove(name);
+        var flags = ua.zentix.almighty.memory.Privacy.classify(text, others);
+        int[] pos = {player.getBlockX(), player.getBlockY(), player.getBlockZ()};
+        String input = d.get("input") instanceof com.google.gson.JsonPrimitive i ? i.getAsString() : null;
+        String request = requests.message(player.getUUID(), name, agent,
+                new ua.zentix.almighty.feed.Requests.Message(ticket, text, now, via, input, Mc.id(player.level().dimension()).toString(), pos),
+                verified, named, flags);
+        memory.heard(player.getUUID(), name, text, now);
+        if (flags.any()) memory.flag(player.getUUID(), request, flags, now);
     }
 
     /** A call's ticket ({@code for}), or null. */
@@ -567,6 +681,8 @@ public final class GmServer {
         closeRuleChanges(false);
         journal.flush();
         inbox.tick(server.getTickCount());
+        if (server.getTickCount() % 20 == 0) requests.tick(System.currentTimeMillis());
+        if (server.getTickCount() % 100 == 0) requests.save(false);
         status.tick(server.getTickCount(), jobs.active());
         sendReceipts();
         decisions.tick(server.getTickCount());
@@ -624,6 +740,8 @@ public final class GmServer {
         closeRuleChanges(true);
         journal.stop();
         audit.stop();
+        requests.save(true);
+        memory.close();
         areas.releaseAll();
     }
 
@@ -638,6 +756,14 @@ public final class GmServer {
 
     public Feed feed() {
         return feed;
+    }
+
+    public ua.zentix.almighty.feed.Requests requests() {
+        return requests;
+    }
+
+    public ua.zentix.almighty.memory.Memory memory() {
+        return memory;
     }
 
     public Jobs jobs() {

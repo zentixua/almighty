@@ -151,6 +151,7 @@ public final class GmServer {
         gate.byEffect(this::worldByEffect);
         // F15: a kind node's default (what a permission plugin falls back to) is the world's profile at the player's role.
         Nodes.kindDefault(this::profileHolds);
+        Nodes.byEffect(this::worldByEffect);
         // Feedback F2: a request's command beyond the content limits is refused before anyone is asked to allow it.
         gate.contentCheck((caller, method, params, rights) -> {
             CompletableFuture<Object> checked = onMain(() -> {

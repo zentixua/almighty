@@ -38,11 +38,13 @@ class NodesTest {
         Nodes.start(null, () -> friends);
         Nodes.snapshot(Map.of(PLAYER, "Player", OWNER, "Owner"), Map.of(), true);
         Nodes.handler(h);
+        Nodes.byEffect(() -> true);
     }
 
     @AfterEach
     void tearDown() {
         Nodes.handler(null);
+        Nodes.byEffect(() -> false);
         Identity.mode(Identity.Mode.AUTO);
     }
 
@@ -64,6 +66,9 @@ class NodesTest {
             }
         });
         assertEquals(Role.BUILDER, Nodes.role(PLAYER), "the plugin's role over the preset's member");
+        Nodes.byEffect(() -> false);
+        assertEquals(Role.MEMBER, Nodes.role(PLAYER), "on legacy (policy.toml v1) the meta changes nothing");
+        Nodes.byEffect(() -> true);
         assertEquals(Role.OWNER, Nodes.role(OWNER), "policy owners stay owners whatever the plugin says");
         assertEquals(Role.GUEST, Nodes.role(UNVERIFIED), "an unverified player is a guest whatever the plugin says");
         role[0] = "owner";
@@ -78,12 +83,12 @@ class NodesTest {
         assertNull(Nodes.maxLevel(OWNER), "the owner runs at 4 anyway");
         // The decision uses it: a member whose group says max_level 3, under an admin ceiling.
         level[0] = 3;
-        Decide.Allowance a = Effects.allowance(survivalFriends(), Role.MEMBER, 0, Role.ADMIN, 3, PLAYER);
+        Decide.Allowance a = Effects.allowance(survivalFriends(), Role.MEMBER, 0, Role.ADMIN, 3, java.util.Set.of(), PLAYER);
         assertEquals(3, a.power());
         // Under a builder ceiling the level is capped at the ceiling's.
-        assertEquals(2, Effects.allowance(survivalFriends(), Role.MEMBER, 0, Role.BUILDER, 3, PLAYER).power());
+        assertEquals(2, Effects.allowance(survivalFriends(), Role.MEMBER, 0, Role.BUILDER, 3, java.util.Set.of(), PLAYER).power());
         level[0] = null;
-        assertEquals(2, Effects.allowance(survivalFriends(), Role.MEMBER, 0, Role.ADMIN, 3, PLAYER).power(), "unset: the profile's");
+        assertEquals(2, Effects.allowance(survivalFriends(), Role.MEMBER, 0, Role.ADMIN, 3, java.util.Set.of(), PLAYER).power(), "unset: the profile's");
     }
 
     @Test
@@ -103,15 +108,15 @@ class NodesTest {
         });
         Profiles.Profile p = survivalFriends();
         assertTrue(p.kinds("member").contains("others.give"), "the profile gives members gifts to others");
-        Decide.Allowance a = Effects.allowance(p, Role.MEMBER, 0, Role.ADMIN, 0, PLAYER);
+        Decide.Allowance a = Effects.allowance(p, Role.MEMBER, 0, Role.ADMIN, 0, java.util.Set.of(), PLAYER);
         assertFalse(a.kinds().contains("others.give"), "the plugin's explicit false wins over the profile");
         assertTrue(a.kinds().contains("others.harm"), "an explicit true adds a kind the role lacks");
         assertTrue(a.kinds().contains("self.move"), "unset kinds keep the profile's default");
         // Never past the agent's ceiling: under a builder ceiling, an admin kind stays out.
-        assertFalse(Effects.allowance(p, Role.MEMBER, 0, Role.BUILDER, 0, PLAYER).kinds().contains("others.harm"));
+        assertFalse(Effects.allowance(p, Role.MEMBER, 0, Role.BUILDER, 0, java.util.Set.of(), PLAYER).kinds().contains("others.harm"));
         // An unverified player and the agent unasked (no player) get the profile as it is.
-        assertTrue(Effects.allowance(p, Role.MEMBER, 0, Role.ADMIN, 0, UNVERIFIED).kinds().contains("others.give"));
-        assertTrue(Effects.allowance(p, Role.MEMBER, 0, Role.ADMIN, 0, null).kinds().contains("others.give"));
+        assertTrue(Effects.allowance(p, Role.MEMBER, 0, Role.ADMIN, 0, java.util.Set.of(), UNVERIFIED).kinds().contains("others.give"));
+        assertTrue(Effects.allowance(p, Role.MEMBER, 0, Role.ADMIN, 0, java.util.Set.of(), null).kinds().contains("others.give"));
         assertTrue(Nodes.KIND_NODES.contains("others.give") && !Nodes.KIND_NODES.contains("mods"), "mods is never a node");
     }
 }

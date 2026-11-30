@@ -196,6 +196,13 @@ public final class Nodes {
         kindDefault = d;
     }
 
+    /** Whether the world decides by effect (F5); only then does a plugin's {@code almighty.role} count (legacy: v1 as before). */
+    private static volatile java.util.function.BooleanSupplier byEffect = () -> false;
+
+    public static void byEffect(java.util.function.BooleanSupplier b) {
+        byEffect = b;
+    }
+
     /** The profile's default for {@code kind} at the player's role (a permission node's default answer). */
     public static boolean kindByDefault(UUID id, String kind) {
         return kindDefault.test(id, kind);
@@ -215,6 +222,8 @@ public final class Nodes {
         if (server == s) {
             server = null;
             host = null;
+            kindDefault = (id, k) -> false;
+            byEffect = () -> false;
         }
     }
 
@@ -243,7 +252,7 @@ public final class Nodes {
         boolean verified = Identity.verified(id);
         if (verified && p.owners().contains(id)) return Role.OWNER;
         // F15: a permission plugin's option almighty.role (LuckPerms meta) is the role, below owner, for a verified player.
-        Role explicit = verified ? explicitRole(id) : null;
+        Role explicit = verified && byEffect.getAsBoolean() ? explicitRole(id) : null;
         if (explicit != null) return Role.min(explicit, Role.ADMIN);
         Role best = verified ? p.preset().playerRole() : Role.GUEST;
         Role extra = granted.apply(id);

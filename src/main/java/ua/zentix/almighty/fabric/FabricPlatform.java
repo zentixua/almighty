@@ -114,7 +114,7 @@ final class FabricPlatform implements Platform {
         if (!FabricLoader.getInstance().isModLoaded(PERMISSIONS_MOD)) return null;
         try {
             return me.lucko.fabric.api.permissions.v0.Options.get(online, "almighty." + key, (String) null, s -> s);
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | LinkageError e) {
             return null;
         }
     }

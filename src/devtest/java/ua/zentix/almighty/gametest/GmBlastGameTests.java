@@ -168,7 +168,7 @@ public final class GmBlastGameTests {
                     for (int i = 0; i < 20; i++) {
                         for (BlockPos p : BlockPos.betweenClosed(planks.get(0).offset(-1, 0, -1), planks.get(planks.size() - 1).offset(1, 3, 1))) {
                             var st = level.getBlockState(p);
-                            if (st.getBlock() instanceof BaseFireBlock) st.tick(level, p.immutable(), level.random);
+                            if (st.getBlock() instanceof BaseFireBlock) st.tick(level, p.immutable(), level.getRandom());
                         }
                     }
                     long burnt = planks.stream().filter(p -> !level.getBlockState(p).is(Blocks.OAK_PLANKS)).count();

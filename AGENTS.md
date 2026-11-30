@@ -454,6 +454,21 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   all or nothing, and the change is marked undone only when every piece finished. A block whose mod is gone refuses the revert instead of
   writing air. Caveat: work the server thread runs inside a GM call (a script that loads a chunk drains queued
   tasks, player packets included) is recorded into that call's change; scripts must not load chunks (deny list).
+- Character, house norms, profiles (feedback F11): the character is `data/almighty/almighty/gm/character.md`,
+  byte-stable (no dates, people or template fields; the runner's cached prefix) and carried verbatim by the
+  `game_master` note (`NotesTest.characterByteStable` pins its hash: change it only after a character replay,
+  `tools/replay`). House norms (`knowledge/Norms`): `<world>/almighty/norms.md`, at most 1,000 characters, served as
+  note `server:norms`, in `status.norms` and as `norms` beside every `events` page holding an addressed message (the
+  per-request digest, plan M4); written only by an owner origin (`notes {id: "server:norms", text}` with the owner's
+  ticket, `file` path `norms.md`, the console), with history in `norms.history/` and `file {action: "undo", path:
+  "norms.md"}`; a norms write changes no right. Profiles (`policy/Profiles`): templates
+  `data/<ns>/almighty/profiles/<name>.toml` (creative-friends, survival-friends, rp, minigames, public, skyblock,
+  singleplayer, legacy; a datapack overrides, the owner's copy in `config/almighty/profiles/` wins; no UUIDs), each
+  with roles' effect kinds (cumulative up the ladder, read by F5, not enforced before it), limits, `[style] replies`
+  and a norms example. A world picks one in `<world>/almighty/world.toml` (`profile = "<name>"`, owner origin, `file`
+  path `world.toml`); none is `legacy`: policy.toml v1 decides and replies stay public. `status` gives `profile` and
+  `style`; a `say` with a ticket and no `to` goes to the requester alone where the style says (`private`, or `auto`
+  above `public_fallback_at` online).
 - Policy edits by asking (`policy/ConfigFiles`, `PolicyEdits`): `file` reads and writes only `policy.toml`,
   `scripts/<name>.groovy` and the owner's notes `notes/<name>.md` (written only by the owner origin; read by any agent).
   `policy.toml` has a schema `version` (absent = 1, `Policy.VERSION`): a newer one is refused with the reason and the

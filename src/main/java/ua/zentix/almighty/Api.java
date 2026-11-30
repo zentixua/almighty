@@ -92,9 +92,24 @@ public final class Api {
         m.put("status", a -> {
             // The caller's rights (with for: what that player's request allows); computed here, not on the server thread.
             JsonObject rights = a.caller().agent() == null ? null : gm.gate().describe(a.caller(), a.raw());
+            // The house norms (a small file, read here, off the server thread) and the world's profile (F11).
+            JsonObject norms = gm.norms().digest();
             return gm.onMain(() -> {
                 JsonObject s = Observe.status(gm).getAsJsonObject();
                 if (rights != null) s.add("rights", rights);
+                s.add("norms", norms);
+                var profile = gm.profile();
+                JsonObject p = new JsonObject();
+                p.addProperty("name", profile.name());
+                p.addProperty("description", profile.description());
+                p.addProperty("source", profile.source());
+                if (!gm.profiles().errors().isEmpty()) {
+                    com.google.gson.JsonArray errors = new com.google.gson.JsonArray();
+                    gm.profiles().errors().forEach(errors::add);
+                    p.add("errors", errors);
+                }
+                s.add("profile", p);
+                s.add("style", ua.zentix.almighty.policy.Profiles.styleJson(profile.style()));
                 var voice = ua.zentix.almighty.voice.Voice.of(server);
                 if (voice != null) s.add("voice", voice.status());
                 return s;
@@ -413,6 +428,8 @@ public final class Api {
                     events.set(i, copy);
                 }
                 if (a.caller().agent() != null) a.caller().agent().read(page.get("next").getAsLong());
+                // The per-request digest (plan M4): the house norms beside every message addressed to an agent.
+                if (ua.zentix.almighty.knowledge.Norms.addressed(events)) page.add("norms", gm.norms().digest());
                 return CompletableFuture.completedFuture(page);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();

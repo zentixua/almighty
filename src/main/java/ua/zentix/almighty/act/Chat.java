@@ -36,11 +36,26 @@ public final class Chat {
 
     private Chat() {}
 
+    /** Whether the world's style sends this reply to its requester alone (never public instead). Server thread. */
+    private static boolean privateReply(MinecraftServer server, Args args, String style) {
+        if (args.has("to") || !style.equals("chat") || args.caller().requester() == null) return false;
+        return GmServer.of(server) instanceof GmServer gm && gm.profile().style().replyPrivately(server.getPlayerList().getPlayerCount());
+    }
+
     public static JsonElement say(MinecraftServer server, Args args) throws RpcException {
         Component text = text(server, args);
         String style = args.string("style", "chat").toLowerCase(Locale.ROOT);
         List<ServerPlayer> to = new ArrayList<>();
-        if (args.has("to")) {
+        // The world's [style] (F11): a reply to a request without recipients goes to its requester alone where the
+        // profile says so (private, or auto above public_fallback_at players online); legacy keeps public chat.
+        boolean styled = privateReply(server, args, style);
+        boolean addressed = args.has("to") || styled;
+        if (styled) {
+            ServerPlayer only = server.getPlayerList().getPlayer(args.caller().requester());
+            // A private reply whose requester has left goes to nobody: never to public chat instead.
+            if (only == null) throw RpcException.notFound("The player who asked is not online: the reply was not sent");
+            to.add(only);
+        } else if (args.has("to")) {
             List<String> missing = new ArrayList<>();
             for (String name : args.strings("to")) {
                 ServerPlayer p = server.getPlayerList().getPlayerByName(name);
@@ -53,7 +68,7 @@ public final class Chat {
         }
         switch (style) {
             case "chat" -> {
-                if (args.has("to")) to.forEach(p -> p.sendSystemMessage(Markup.forPlayer(whisper(text, ua.zentix.almighty.feed.GmMessages.language(p)), p)));
+                if (addressed) to.forEach(p -> p.sendSystemMessage(Markup.forPlayer(whisper(text, ua.zentix.almighty.feed.GmMessages.language(p)), p)));
                 else {
                     Component line = speech(text);
                     ua.zentix.almighty.feed.Mutes.broadcast(server, line, p -> Markup.forPlayer(line, p));
@@ -75,9 +90,9 @@ public final class Chat {
             case "actionbar" -> to.forEach(p -> p.sendSystemMessage(text, true));
             default -> throw RpcException.badRequest("style: chat, title, subtitle or actionbar");
         }
-        if (!style.equals("chat") || args.has("to")) LOG.info("GM ({}): {}", style, text.getString());
+        if (!style.equals("chat") || addressed) LOG.info("GM ({}): {}", style, text.getString());
         // A reply opens a conversation: the players' next lines reach the GM without its name.
-        if (GmServer.of(server) instanceof GmServer gm) gm.inbox().replied(args.has("to") ? to : null);
+        if (GmServer.of(server) instanceof GmServer gm) gm.inbox().replied(addressed ? to : null);
         JsonObject out = new JsonObject();
         out.addProperty("players", to.size());
         return out;

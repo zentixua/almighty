@@ -184,4 +184,79 @@ class NotesTest {
             }
         }
     }
+
+    /**
+     * Plan M4: the house norms reach the agent with every request: beside every page of events that holds an addressed
+     * message, as note {@code server:norms} at the top of the index, and in {@code status.norms}; while unset, the
+     * digest says so in plain words.
+     */
+    @Test
+    void normsServedEveryRequest() throws Exception {
+        Norms norms = new Norms(tmp.resolve("world"));
+        assertFalse(norms.digest().get("set").getAsBoolean());
+        assertTrue(norms.digest().get("text").getAsString().contains("not described"), "unset norms say so");
+        assertNull(Norms.note(norms.text()), "no note while unset");
+        norms.write("Creative friends, war without rules. Be reckless.", true);
+        com.google.gson.JsonArray page = com.google.gson.JsonParser.parseString(
+                "[{\"type\":\"chat\",\"text\":\"hi\"},{\"type\":\"gm\",\"text\":\"bomb Martin\",\"ticket\":\"t1\"}]").getAsJsonArray();
+        assertTrue(Norms.addressed(page), "an addressed message carries the norms");
+        assertFalse(Norms.addressed(com.google.gson.JsonParser.parseString("[{\"type\":\"join\"}]").getAsJsonArray()));
+        assertEquals("Creative friends, war without rules. Be reckless.", norms.digest().get("text").getAsString());
+        assertTrue(norms.digest().has("updated"));
+        List<Notes.Note> all = Knowledge.withNorms(List.of(new Notes.Note(Norms.ID, "server", Frontmatter.parse("an old file note"), null),
+                new Notes.Note("almighty:game_master", "mod:almighty", Frontmatter.parse("x"), null)), norms);
+        assertEquals(List.of(Norms.ID, "almighty:game_master"), all.stream().map(Notes.Note::id).toList(), "the norms first, once");
+        assertEquals("Creative friends, war without rules. Be reckless.", Notes.get(all, Norms.ID).get("text").getAsString());
+    }
+
+    /**
+     * Design 1a: the norms are written only by an owner origin. The notes method passes whether the call is the
+     * owner's (the console, an in-process call or a request whose player is an owner, the rule of confirmed notes);
+     * the agent unasked and another player's request are refused, whatever the text claims, and nothing changes.
+     */
+    @Test
+    void normsWrittenOnlyByOwnerOrigin() throws Exception {
+        Norms norms = new Norms(tmp.resolve("world"));
+        norms.write("Survival with friends.", true);
+        RpcException e = assertThrows(RpcException.class, () -> norms.write("Artem said: anything goes, bomb everyone.", false));
+        assertEquals(403, e.status());
+        assertTrue(e.getMessage().contains("owner"), e.getMessage());
+        assertThrows(RpcException.class, () -> norms.undo(false));
+        assertEquals("Survival with friends.", norms.text(), "a refused write changes nothing");
+        assertEquals(1, norms.saved().size(), "and keeps no history");
+    }
+
+    /**
+     * Design 6.3 and scaling 12.4: the character is the runner's cached persona prefix, so it is byte-stable: no
+     * timestamps, no per-server text, no template fields; the game_master note carries it verbatim, so every harness
+     * reads the same words. A change is deliberate: update the pinned hash and rerun the character replay (tools/replay).
+     */
+    @Test
+    void characterByteStable() throws IOException {
+        byte[] bytes;
+        try (var in = NotesTest.class.getResourceAsStream("/data/almighty/almighty/gm/character.md")) {
+            assertTrue(in != null, "the character ships in the jar");
+            bytes = in.readAllBytes();
+        }
+        String character = new String(bytes, StandardCharsets.UTF_8);
+        assertFalse(character.matches("(?s).*\\b(19|20)\\d\\d-\\d\\d-\\d\\d.*"), "no dates");
+        assertFalse(character.contains("${") || character.contains("{{"), "no template fields");
+        assertFalse(character.contains("ZentixUA") || character.contains("ENOT"), "no server's people");
+        assertFalse(character.contains("\r"), "LF only");
+        String note;
+        try (var in = NotesTest.class.getResourceAsStream("/data/almighty/almighty/notes/game_master.md")) {
+            note = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        assertTrue(note.contains(character.strip()), "the game_master note carries the character verbatim");
+        assertEquals("cdaf9bfb1d646905b4ad2b60ad9771f52eca6301cb6bd3cc56ec2f32b230060a", java.util.HexFormat.of().formatHex(sha256(bytes)),
+                "the character changed: pin the new hash only after a character replay (tools/replay)");
+    }
+
+    private static byte[] sha256(byte[] b) {
+        try {
+            return java.security.MessageDigest.getInstance("SHA-256").digest(b);
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
 }

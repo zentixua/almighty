@@ -63,9 +63,13 @@ public final class GmGrantGameTests {
 
     private static RpcException refused(GmServer gm, String method, JsonObject p) {
         try {
-            gm.dispatch().invoke(GM, method, p);
+            // A refusal by effect (F5) comes through the call's future, decided on the server thread.
+            gm.dispatch().invoke(GM, method, p).join();
         } catch (RpcException e) {
             return e;
+        } catch (java.util.concurrent.CompletionException e) {
+            if (e.getCause() instanceof RpcException r) return r;
+            throw e;
         }
         throw new GameTestAssertException(method + " was allowed: " + p);
     }
@@ -230,6 +234,90 @@ public final class GmGrantGameTests {
             check(!code.details().has("asked"), "code is not asked: " + code.details());
         } finally {
             tearDown(h, gm, toml, policy, owner, friend);
+        }
+        h.succeed();
+    }
+
+    private static JsonObject commands(String ticket, String... commands) {
+        JsonObject p = new JsonObject();
+        com.google.gson.JsonArray list = new com.google.gson.JsonArray();
+        for (String c : commands) list.add(c);
+        p.add("commands", list);
+        p.addProperty("for", ticket);
+        return p;
+    }
+
+    private static boolean allOk(JsonElement result) {
+        for (JsonElement r : result.getAsJsonArray()) if (!r.getAsJsonObject().get("ok").getAsBoolean()) return false;
+        return true;
+    }
+
+    /**
+     * F10 on F5's kinds: a friend's command taking from another player ({@code others.take}, a builder's on
+     * survival-friends) asks the owner; [Members, always] runs it once as the friend (their {@code @s}, as [Allow] does)
+     * and gives the kind to members, so the next such request runs at once and is never asked again.
+     */
+    @GameTest(template = "floor", batch = "gm_grant_effect", timeoutTicks = 200)
+    public static void effectKindAskedOnceThenGrantApplies(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy policy = gm.policies().current();
+        UUID ownerId = UUID.randomUUID();
+        ServerPlayer owner = player(h, "ek-owner", ownerId), friend = player(h, "ek-friend", UUID.randomUUID()),
+                bob = player(h, "ek-bob", UUID.randomUUID());
+        String toml = setUp(h, gm, "survival-friends", ownerId, "friends");
+        try {
+            bob.getInventory().add(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.DIRT, 5));
+            String t = ticket(h, gm, friend, "take Bob's dirt and give me a diamond");
+            RpcException e = refused(gm, "command", commands(t, "clear ek-bob minecraft:dirt 2", "give @s minecraft:diamond 1"));
+            check(e.status() == 403 && e.details().get("asked").getAsBoolean() && e.details().get("asking").getAsString().equals("ek-owner"),
+                    "refused by kind and the owner asked: " + e.details());
+            check(bob.getInventory().countItem(net.minecraft.world.item.Items.DIRT) == 5, "nothing ran before the answer");
+            Confirmations.Pending p = gm.decisions().confirmations().get(e.details().get("id").getAsString());
+            check(p.grantRole == Role.MEMBER && p.grantKinds != null && p.grantKinds.equals(java.util.List.of("others.take")),
+                    "members may be given others.take: " + p.grantRole + " " + p.grantKinds);
+            String line = Prompts.adminQuestion(p, "en_us", false, true).getString();
+            check(line.contains("[Members, always]"), "the owner's line: " + line);
+            check(!gm.decisions().grant(p.nonce(), friend, true).decided(), "the asker cannot grant");
+            check(gm.decisions().grant(p.nonce(), owner, true).decided(), "[Members, always]");
+            check(gm.roles().effectHeld("others.take", Role.MEMBER) && !gm.roles().effectHeld("others.take", Role.GUEST), "members hold others.take");
+            // The asked call ran once, as the friend: their @s, not the owner's.
+            check(bob.getInventory().countItem(net.minecraft.world.item.Items.DIRT) == 3, "ran once: " + bob.getInventory().countItem(net.minecraft.world.item.Items.DIRT));
+            check(friend.getInventory().countItem(net.minecraft.world.item.Items.DIAMOND) == 1
+                    && owner.getInventory().countItem(net.minecraft.world.item.Items.DIAMOND) == 0, "as the friend: @s is the asker, not the owner");
+            String t3 = ticket(h, gm, friend, "and once more");
+            check(allOk(gm.dispatch().invoke(GM, "command", commands(t3, "clear ek-bob minecraft:dirt 1")).join()), "now at once, nobody asked");
+            check(bob.getInventory().countItem(net.minecraft.world.item.Items.DIRT) == 2, "ran at once");
+        } finally {
+            gm.roles().clearKey(ua.zentix.almighty.policy.Roles.EFFECT + "others.take");
+            tearDown(h, gm, toml, policy, owner, friend, bob);
+        }
+        h.succeed();
+    }
+
+    /** Harm to others (an admin's kind) may be allowed once, never given to a role; a typed grant gives nothing. */
+    @GameTest(template = "floor", batch = "gm_grant_effect_harm", timeoutTicks = 200)
+    public static void harmNeverGrantedToARole(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy policy = gm.policies().current();
+        UUID ownerId = UUID.randomUUID();
+        ServerPlayer owner = player(h, "eh-owner", ownerId), friend = player(h, "eh-friend", UUID.randomUUID()),
+                bob = player(h, "eh-bob", UUID.randomUUID());
+        String toml = setUp(h, gm, "survival-friends", ownerId, "friends");
+        try {
+            String t = ticket(h, gm, friend, "kill Bob");
+            RpcException e = refused(gm, "command", commands(t, "kill eh-bob"));
+            check(e.details().get("asked").getAsBoolean(), "the owner is asked: " + e.details());
+            Confirmations.Pending p = gm.decisions().confirmations().get(e.details().get("id").getAsString());
+            check(p.grantRole == null && p.grantKinds == null, "no grant offered for others.harm");
+            check(!Prompts.adminQuestion(p, "en_us", false, true).getString().contains("always"), "only [Allow] [Deny]");
+            check(!gm.decisions().grant(p.nonce(), owner, true).decided(), "a typed grant is refused");
+            check(!gm.roles().effectHeld("others.harm", Role.MEMBER) && bob.isAlive(), "nothing given, nothing run");
+            check(gm.decisions().decide(p.nonce(), owner, false).decided(), "[Deny]");
+            RpcException later = refused(gm, "command", commands(ticket(h, gm, friend, "please"), "kill eh-bob"));
+            check(!later.details().get("asked").getAsBoolean() && later.details().get("plain").getAsString().endsWith("said no to this tonight."),
+                    "quiet tonight: " + later.details());
+        } finally {
+            tearDown(h, gm, toml, policy, owner, friend, bob);
         }
         h.succeed();
     }

@@ -63,6 +63,11 @@ public final class Nodes {
      * the owners online, and the admins online who hold that node and {@code approve}. Never {@code except}.
      */
     public static java.util.List<String> onlineDeciders(Node node, UUID except) {
+        return onlineDeciders(node, Role.ADMIN, except);
+    }
+
+    /** The same, admins only from role {@code needed} up (a right by effect whose lowest holder is higher). */
+    public static java.util.List<String> onlineDeciders(Node node, Role needed, UUID except) {
         java.util.List<Map.Entry<UUID, String>> all = new java.util.ArrayList<>(names.entrySet());
         all.sort(Map.Entry.comparingByValue(String.CASE_INSENSITIVE_ORDER));
         java.util.List<String> owners = new java.util.ArrayList<>(), admins = new java.util.ArrayList<>();
@@ -71,7 +76,7 @@ public final class Nodes {
             if (id.equals(except) || !Identity.verified(id)) continue;
             Role r = role(id);
             if (r == Role.OWNER) owners.add(e.getValue());
-            else if (r.atLeast(Role.ADMIN) && holds(id, node) && holds(id, Node.APPROVE)) admins.add(e.getValue());
+            else if (r.atLeast(Role.ADMIN) && r.atLeast(needed) && holds(id, node) && holds(id, Node.APPROVE)) admins.add(e.getValue());
         }
         owners.addAll(admins);
         return owners;

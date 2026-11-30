@@ -170,6 +170,23 @@ A function runs line by line below the owner, each line decided at its turn; a r
 decision. The owner can name a mod's commands in `config/almighty/effects/*.json` (the format of
 `data/minecraft/almighty/effects/vanilla.json`; these files win over datapacks).
 
+### Asking the owner
+
+On a profile with `above_rights = "ask_owner_now"` (the friends, rp, minigames and skyblock templates), a verified
+player's request beyond their rights is also put at once to the owners online, as one private line. Admins online who
+hold the right are asked too. The player hears who was asked. The line offers:
+
+- **[Allow]** runs this one request with the decider's rights, as the player's own command. Nothing is remembered.
+- **[Members, tonight]** / **[Members, always]** (owners only) do the same and also give that right to the player's
+  role, until 06:00 in the policy's time zone or until you take it back. Only rights up to a builder's are offered,
+  never to guests. Harm to others, the world's rules, server administration, code, mod commands without an effect
+  table and a map reset are never given to a role this way.
+- **[Deny]** refuses it, and that player is not asked about that right again until 06:00.
+
+`/almighty grants` lists the rights given to roles; `/almighty grants clear <right>` takes one back. They are kept in
+`config/almighty/kind-grants.json`. An owner gets at most 6 such lines an hour; the rest wait in `/almighty inbox`.
+Public servers, single-player worlds and worlds without a profile never ask this way.
+
 A world without a profile (`legacy`, every world that ran Almighty before profiles) keeps the confirmations below.
 
 ## Confirmations

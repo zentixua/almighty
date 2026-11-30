@@ -1072,21 +1072,32 @@ public final class GmServer {
                            java.util.List<String> commands, boolean mayAsk) throws RpcException {
         ua.zentix.almighty.policy.Role role = r.effective();
         java.util.UUID requester = r.ticket() == null ? null : r.ticket().player();
+        // F10: the one call an owner or admin allowed ([Allow] on an ask) is decided with the decider's role and level,
+        // but it is the asker's request: their effects, their own source (as commandAs on legacy worlds).
+        Confirmations.Pending approved = Confirmations.running();
+        int deciderOp = -1;
+        if (approved != null && approved.kind == Confirmations.Kind.ADMIN && approved.decider != null && approved.requester != null
+                && r.ticket() != null && approved.decider.equals(r.ticket().player())) {
+            requester = approved.requester;
+            var admin = server.getPlayerList().getPlayer(approved.decider);
+            deciderOp = admin == null ? 0 : Mc.opLevel(server, admin.getGameProfile());
+        }
         net.minecraft.server.level.ServerPlayer player = requester == null ? null : server.getPlayerList().getPlayer(requester);
         if (requester != null && player == null) {
-            throw RpcException.conflict(r.ticket().name() + " is offline: a request runs as its player, who must be online");
+            throw RpcException.conflict((deciderOp >= 0 ? approved.requesterName : r.ticket().name()) + " is offline: a request runs as its player, who must be online");
         }
         ua.zentix.almighty.act.CommandRunner.As probe = new ua.zentix.almighty.act.CommandRunner.As(0, player);
         net.minecraft.commands.CommandSourceStack source = ua.zentix.almighty.act.CommandRunner.sourceFor(server,
                 new ua.zentix.almighty.bridge.Args(params, caller), probe);
         var list = effects.read(source, commands, requester);
-        int op = player == null ? 0 : Mc.opLevel(server, player.getGameProfile());
+        int op = deciderOp >= 0 ? deciderOp : player == null ? 0 : Mc.opLevel(server, player.getGameProfile());
         var profile = profile();
         if (profile.name().equals(ua.zentix.almighty.policy.Profiles.LEGACY)) {
             // The gate let it through by effect, and the world went back to legacy since: legacy's questions apply.
             throw RpcException.conflict("Not run: this world's rights changed (back to policy.toml) while the call was on its way; send it again");
         }
-        var allowance = ua.zentix.almighty.policy.effect.Effects.allowance(profile, role, op, r.ceiling(), effects.levelNeeded(source, commands));
+        var allowance = ua.zentix.almighty.policy.effect.Effects.allowance(profile, role, op, r.ceiling(), effects.levelNeeded(source, commands),
+                roles.effectKinds(role));
         var d = ua.zentix.almighty.policy.effect.Decide.decide(list, allowance);
         decidedAt = server.getTickCount();
         String who = r.ticket() == null ? "agent " + r.agent() + " (unasked)" : r.ticket().name() + " via " + r.agent();
@@ -1107,6 +1118,14 @@ public final class GmServer {
                         needed = ua.zentix.almighty.policy.Role.values()[Math.max(needed.ordinal(), lowestHolding(profile, k).ordinal())];
                     }
                     gate.notYours(e, r, String.join(", ", words), needed);
+                    // F10: the owner's one line for these kinds; [Members, tonight/always] give them to the asker's role
+                    // only where a role up to a builder holds every one of them here, and never the kinds no click gives.
+                    if (mayAsk && deciderOp < 0 && d.layer().equals(ua.zentix.almighty.policy.effect.Decide.ALLOWANCE)) {
+                        boolean grantable = needed.compareTo(ua.zentix.almighty.policy.Role.BUILDER) <= 0;
+                        for (String k : d.missing()) if (ua.zentix.almighty.policy.Roles.NEVER_GRANTED.contains(k)) grantable = false;
+                        gate.ownerAsk(caller, method, params, r, needed, "effect:" + String.join(",", d.missing()),
+                                String.join(", ", words), grantable ? java.util.List.copyOf(d.missing()) : null, e);
+                    }
                 }
                 if (d.layer().equals(ua.zentix.almighty.policy.effect.Decide.LEVEL)) {
                     e.detail("needs_level", new com.google.gson.JsonPrimitive(allowance.levelNeeded()));
@@ -1199,7 +1218,8 @@ public final class GmServer {
             var player = requester == null ? null : server.getPlayerList().getPlayer(requester);
             profile();
             var allowance = ua.zentix.almighty.policy.effect.Effects.allowance(ua.zentix.almighty.policy.effect.Effects.shadowProfile(profiles),
-                    r.effective(), ua.zentix.almighty.policy.effect.Effects.opLevel(server, player), r.ceiling(), effects.levelNeeded(source, commands));
+                    r.effective(), ua.zentix.almighty.policy.effect.Effects.opLevel(server, player), r.ceiling(), effects.levelNeeded(source, commands),
+                    roles.effectKinds(r.effective()));
             effects.shadow(r.ticket() == null ? "agent " + r.agent() + " (unasked)" : r.ticket().name() + " via " + r.agent(), list,
                     ua.zentix.almighty.policy.effect.Decide.decide(list, allowance), today);
         } catch (RpcException | RuntimeException e) {

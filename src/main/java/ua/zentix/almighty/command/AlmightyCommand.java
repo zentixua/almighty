@@ -52,8 +52,8 @@ public final class AlmightyCommand {
                 .then(Commands.literal("tonight").executes(c -> grant(c.getSource(), StringArgumentType.getString(c, "nonce"), false)))
                 .then(Commands.literal("always").executes(c -> grant(c.getSource(), StringArgumentType.getString(c, "nonce"), true)))));
         root.then(trueOwner("grants").executes(c -> grants(c.getSource()))
-                .then(Commands.literal("clear").then(Commands.argument("right", StringArgumentType.word())
-                        .executes(c -> clearGrant(c.getSource(), StringArgumentType.getString(c, "right"))))));
+                .then(Commands.literal("clear").then(Commands.argument("right", StringArgumentType.greedyString())
+                        .executes(c -> clearGrant(c.getSource(), StringArgumentType.getString(c, "right").trim())))));
         // The exact call of a waiting question, written out (Bedrock players see no hover; the console).
         root.then(Commands.literal("show").then(Commands.argument("nonce", StringArgumentType.word())
                 .executes(c -> show(c.getSource(), StringArgumentType.getString(c, "nonce")))));
@@ -156,7 +156,7 @@ public final class AlmightyCommand {
         gm.profile();
         var profile = ua.zentix.almighty.policy.effect.Effects.shadowProfile(gm.profiles());
         var decision = ua.zentix.almighty.policy.effect.Decide.decide(list,
-                ua.zentix.almighty.policy.effect.Effects.allowance(profile, role, op, ceiling, needed));
+                ua.zentix.almighty.policy.effect.Effects.allowance(profile, role, op, ceiling, needed, gm.roles().effectKinds(role)));
         String name = Mc.name(player.getGameProfile());
         String today = ua.zentix.almighty.policy.effect.Effects.today(role, name, player.getUUID(), commands,
                 policy.safety().confirmFirst(), needed, runLevel);
@@ -400,6 +400,11 @@ public final class AlmightyCommand {
         GmServer gm = GmServer.of(source.getServer());
         if (gm == null) return 0;
         String id = right.startsWith("almighty.") ? right.substring("almighty.".length()) : right;
+        if (id.startsWith(ua.zentix.almighty.policy.Roles.EFFECT) && gm.roles().clearKey(id)) {
+            gm.audit().owner(source.getTextName(), "grants clear", id);
+            source.sendSuccess(() -> Component.literal("Taken back: " + id), true);
+            return 1;
+        }
         for (ua.zentix.almighty.policy.Node n : ua.zentix.almighty.policy.Node.values()) {
             if (n.id().equals(id) && gm.roles().clearKind(n)) {
                 gm.audit().owner(source.getTextName(), "grants clear", n.key());

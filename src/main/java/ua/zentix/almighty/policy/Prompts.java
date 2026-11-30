@@ -211,9 +211,9 @@ public final class Prompts {
             String role = ua.zentix.almighty.feed.GmMessages.raw("almighty.grant.role." + p.grantRole.id(), lang);
             String tonight = "/almighty grant " + p.nonce() + " tonight", always = "/almighty grant " + p.nonce() + " always";
             c.append(" ").append(button(t("almighty.prompt.grant_tonight", lang, role), tonight, ChatFormatting.GOLD,
-                            t("almighty.prompt.grant_hover", lang, role, p.node.description())))
+                            t("almighty.prompt.grant_hover", lang, role, p.what != null ? p.what : p.node.description())))
                     .append(" ").append(button(t("almighty.prompt.grant_always", lang, role), always, ChatFormatting.GOLD,
-                            t("almighty.prompt.grant_hover", lang, role, p.node.description())));
+                            t("almighty.prompt.grant_hover", lang, role, p.what != null ? p.what : p.node.description())));
             if (noClicks) c.append(" ").append(Component.literal(tonight + " | " + always).withStyle(ChatFormatting.DARK_GRAY));
         }
         c.append(t("almighty.prompt.expires", lang, minutes(p)).withStyle(ChatFormatting.GRAY));

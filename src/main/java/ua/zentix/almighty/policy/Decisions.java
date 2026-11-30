@@ -118,7 +118,8 @@ public final class Decisions {
     }
 
     private static boolean mayDecide(UUID id, Confirmations.Pending p) {
-        return Identity.verified(id) && Nodes.holds(id, p.node) && (p.node == Node.ENGINE || Nodes.holds(id, Node.APPROVE));
+        return Identity.verified(id) && Nodes.holds(id, p.node) && (p.node == Node.ENGINE || Nodes.holds(id, Node.APPROVE))
+                && (p.needed == null || Nodes.role(id).atLeast(p.needed));
     }
 
     /**
@@ -162,7 +163,7 @@ public final class Decisions {
         boolean self = id != null && id.equals(p.requester);
         String log = (allow ? "allowed: " : "denied: ") + Facts.english(p.facts) + " (" + p.text + ")";
         // F10: [No] to an owner's ask: that right is not asked again for this player tonight.
-        if (!allow && p.ownerAsk && p.requester != null) confirmations.quiet(p.requester, p.node, tonightEnd(System.currentTimeMillis(), zone.get()));
+        if (!allow && p.ownerAsk && p.requester != null) confirmations.quiet(p.requester, p.quietKey != null ? p.quietKey : p.node.id(), tonightEnd(System.currentTimeMillis(), zone.get()));
         if (!allow) {
             if (!self && p.kind == Confirmations.Kind.REQUESTER) tell(p.requester, "almighty.outcome.declined_by", name, p);
             else if (!self) tell(p.requester, "almighty.outcome.not_allowed", p);
@@ -219,11 +220,13 @@ public final class Decisions {
         Answer run = decide(nonce, by, true);
         if (!run.decided()) return run;
         long until = always ? 0 : tonightEnd(System.currentTimeMillis(), zone.get());
-        String why = roles.grantKind(p.node, p.grantRole, until, name);
+        String why = null;
+        if (p.grantKinds == null) why = roles.grantKind(p.node, p.grantRole, until, name);
+        else for (String k : p.grantKinds) if (why == null) why = roles.grantEffect(k, p.grantRole, until, name);
         if (why != null) return new Answer(run.line(), run.log() + "; not granted: " + why, true);
-        String log = "granted " + p.node.key() + " to " + p.grantRole.id() + (always ? " always" : " until 06:00") + "; " + run.log();
+        String log = "granted " + (p.grantKinds == null ? p.node.key() : String.join(", ", p.grantKinds)) + " to " + p.grantRole.id() + (always ? " always" : " until 06:00") + "; " + run.log();
         return new Answer(Prompts.line(always ? "almighty.grant.always" : "almighty.grant.tonight", lang,
-                ua.zentix.almighty.feed.GmMessages.raw("almighty.grant.role." + p.grantRole.id(), lang), p.node.description()), log, true);
+                ua.zentix.almighty.feed.GmMessages.raw("almighty.grant.role." + p.grantRole.id(), lang), p.what != null ? p.what : p.node.description()), log, true);
     }
 
     private static Answer refused(String key, String lang, String log) {

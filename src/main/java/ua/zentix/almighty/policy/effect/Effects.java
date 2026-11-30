@@ -146,8 +146,22 @@ public final class Effects {
      * {@code profile}, with the requester's own op level and the agent ceiling's level.
      */
     public static Decide.Allowance allowance(Profiles.Profile profile, Role role, int opLevel, Role ceiling, int levelNeeded) {
+        return allowance(profile, role, opLevel, ceiling, levelNeeded, Set.of());
+    }
+
+    /**
+     * {@code granted}: effect kinds the owner gave to this role by answering an ask (F10, {@code Roles.effectKinds}),
+     * added to the profile's.
+     */
+    public static Decide.Allowance allowance(Profiles.Profile profile, Role role, int opLevel, Role ceiling, int levelNeeded,
+                                             Set<String> granted) {
         boolean owner = role == Role.OWNER;
         Set<String> kinds = owner ? Set.copyOf(EffectTable.KINDS) : Set.copyOf(profile.kinds(role.id()));
+        if (!owner && !granted.isEmpty()) {
+            Set<String> more = new java.util.HashSet<>(kinds);
+            more.addAll(granted);
+            kinds = Set.copyOf(more);
+        }
         if (kinds.contains("*")) {
             // Every kind (singleplayer's player): as the owner.
             kinds = Set.copyOf(EffectTable.KINDS);

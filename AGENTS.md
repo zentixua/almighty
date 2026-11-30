@@ -365,6 +365,21 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `plain`. Methods other than command and function keep their nodes. `/almighty check <player> <command>` shows the
   effect, today's answer and every layer. Tests: `EffectTableTest`, `CheckCommandTest`, `DecideTest`,
   `PolicyTest.v1MeansTheSame`, GameTest `GmEffectsGameTests`, `GmDecideGameTests`.
+- The owner's one-line answer (feedback F10, `Gate.ownerAsk`): on a profile whose `above_rights` is `ask_owner_now`
+  (never legacy, public profiles or a public preset, single-player), a verified player's request beyond their rights
+  (a node refusal in `Gate.check`, or the allowance layer in `GmServer.decide`) goes at once to the owners online and
+  the admins online who hold the right, its role and `approve` (`Nodes.onlineDeciders`), as one line
+  (`Prompts.adminQuestion`): [Allow] runs it once with the decider's role and level as the asker's own source
+  (`Pending.decider`; by effect, `GmServer.decide` swaps the asker back in); [Members, tonight|always] (owners only,
+  `/almighty grant <nonce> tonight|always`) also give the right to the requester's role (`Roles.grantKind` for a node
+  up to a builder's, `Roles.grantEffect` for effect kinds a role up to a builder holds in the profile, never
+  `Roles.NEVER_GRANTED`; never to guests; until 06:00 in the policy's time zone or until `/almighty grants clear`;
+  `config/almighty/kind-grants.json`, keys node ids or `effect:<kind>`, a hand edit cannot add more), and the grant is
+  written only when the ask's own decision counted; [Deny] quiets that right from that player until 06:00
+  (`Confirmations.quiet`). The ladder reads node grants in `Nodes.roleHolds` (a permission plugin's value wins,
+  unverified names never get them); `Effects.allowance` adds effect grants. Limits: the admin asks' (1 per player per
+  10 minutes, 20 an hour, merged) and 6 lines per decider an hour (`Decisions.OWNER_ASKS_PER_HOUR`). The agent gets
+  the 403 with `asked`, `asking`, `id`. Tests: `RolesTest`, GameTest `GmGrantGameTests`.
 - `policy/DenyList`: built-in deny list (from `crash_guard.py`), refused for every agent and harness: `stop`, `reload`,
   `save-off`, `save-all flush`, `forceload add`, `tick rate` > 100, `almighty …` (agents and policy are the owner's),
   far commands, builds, areas and bot spawns at Sable plot coordinates (|x| or |z| ≥ 20 000 000), bot chat commands;

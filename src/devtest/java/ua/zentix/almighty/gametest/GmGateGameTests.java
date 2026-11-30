@@ -350,6 +350,10 @@ public final class GmGateGameTests {
         try {
             // Public: a verified player is a guest, the lowest role that is heard at all.
             gm.policies().set(Policy.parse("preset = \"public\"\nidentity = \"proxy\""));
+            // Both inside the test's loaded area, facing each other a few blocks apart (26.x places mock players at 0 0 0).
+            BlockPos at = h.absolutePos(new BlockPos(1, 2, 1));
+            me.teleportTo(at.getX() + 0.5, at.getY(), at.getZ() + 0.5);
+            near.teleportTo(at.getX() + 0.5, at.getY(), at.getZ() + 4.5);
             String t = ticket(h, gm, me, "where am I and what do I hold?");
             JsonObject own = gm.dispatch().invoke(GM, "player", params("{\"name\":\"SELF-me\",\"for\":\"%s\"}", t)).join().getAsJsonObject();
             check(own.has("inventory") && own.has("pos"), "the requester's own details: " + own);

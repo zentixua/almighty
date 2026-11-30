@@ -57,6 +57,8 @@ public final class GmJournalGameTests {
     /** Two players' requests each set a block (owners, so they apply at once); returns {ticket a, ticket b}. */
     private static String[] twoRequests(GameTestHelper h, GmServer gm, net.minecraft.server.level.ServerPlayer a,
             net.minecraft.server.level.ServerPlayer b, BlockPos pa, BlockPos pb) throws Exception {
+        // One the agent makes unasked (GameTest's policy is private: the agent acts as the owner).
+        gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"setblock %d %d %d minecraft:stone\"]}", pb.getX(), pb.getY() + 1, pb.getZ())).join();
         gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\""
                 + a.getUUID() + "\", \"" + b.getUUID() + "\"]"));
         String ta = ticket(h, gm, a, "gold here"), tb = ticket(h, gm, b, "diamond there");
@@ -64,8 +66,6 @@ public final class GmJournalGameTests {
                 pa.getX(), pa.getY(), pa.getZ(), ta)).join();
         gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"setblock %d %d %d minecraft:diamond_block\"],\"for\":\"%s\"}",
                 pb.getX(), pb.getY(), pb.getZ(), tb)).join();
-        // And one the agent made unasked.
-        gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"setblock %d %d %d minecraft:stone\"]}", pb.getX(), pb.getY() + 1, pb.getZ())).join();
         return new String[] {ta, tb};
     }
 

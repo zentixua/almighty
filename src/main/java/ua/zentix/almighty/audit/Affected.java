@@ -3,8 +3,6 @@ package ua.zentix.almighty.audit;
 import com.google.gson.JsonObject;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.entity.Entity;
-import net.minecraft.world.phys.AABB;
 import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.platform.Mc;
 
@@ -18,11 +16,19 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * "What was done to me" (feedback F7, technical design §4.6): the changes of the last 24 hours that touched a player,
- * other than their own requests: their inventory, effects or place (the change's player deltas), blocks inside a claim
- * they belong to, blocks in chunks their own requests built in, and entities a change summoned near them. Each comes
- * with that player's {@link Journal.Part}, which a restore reverts without anyone else's word and without telling the
- * requester. Server thread (claims and entities are read there).
+ * "What was done to me" (feedback F7, technical design §4.6): the changes of the last 24 hours, made for others, that
+ * touched a player. Each reason is checked so that nobody can claim someone else's work:
+ * <ul>
+ *   <li>{@link Why#YOU}: the change's own record of what it did to them (inventory, effects, place);</li>
+ *   <li>{@link Why#NEARBY}: entities it summoned with them the nearest player at that moment (never by where they
+ *       stand now, which anyone could walk to);</li>
+ *   <li>{@link Why#CLAIM}: blocks in chunks that were claimed when written, that they belong to now and where the
+ *       change's requester may not build (a claim made afterwards, or the claim owner's own requests, never count);</li>
+ *   <li>{@link Why#BUILD}: chunks where their own earlier requests built; the restore then puts back only the
+ *       positions where the change overwrote exactly what their own change left ({@code GmServer.revert}).</li>
+ * </ul>
+ * Server thread (claims are read there). The work is bounded: at most {@link #MAX_CHECKS} chunk checks per lookup;
+ * each change lists at most 64 chunks per dimension (a larger one only by its box, which never counts here).
  */
 public final class Affected {
     private Affected() {}
@@ -31,8 +37,8 @@ public final class Affected {
     public static final long WINDOW_MS = 24L * 60 * 60 * 1000;
     /** Most changes a listing shows. */
     public static final int MAX = 10;
-    /** Larger areas are not checked chunk by chunk against claims and builds (as {@code Claims} bounds a box). */
-    static final long MAX_CHUNKS = 4096;
+    /** Most chunk checks one lookup does (claims and own builds); the rest is not looked at. */
+    static final int MAX_CHECKS = 16_384;
 
     /** What about the player a change touched. */
     public enum Why {
@@ -42,7 +48,7 @@ public final class Affected {
         CLAIM,
         /** Blocks where their own requests built. */
         BUILD,
-        /** Entities it summoned near them. */
+        /** Entities it summoned at them. */
         NEARBY
     }
 
@@ -65,25 +71,20 @@ public final class Affected {
         String mine = me.toString();
         long since = System.currentTimeMillis() - WINDOW_MS;
         List<JsonObject> all = gm.journal().entries();
-        // Where the player's own requests built (any age): a prank over their house is in those chunks.
-        List<Journal.Area> own = new ArrayList<>();
+        // Chunks the player's own requests built in (chunk lists only), with those changes (newest 16 per chunk).
+        Map<String, List<Long>> ownChunks = new HashMap<>();
         for (JsonObject e : all) {
-            if (requester(e).equals(mine) && !e.has("undone_by") && !method(e).equals("undo")) own.addAll(Journal.Area.of(e));
-        }
-        // Changes whose summoned entities stand near the player now.
-        Set<Long> near = new HashSet<>();
-        ServerLevel here = Mc.level(player);
-        for (Entity e : here.getEntities((Entity) null, new AABB(player.blockPosition()).inflate(Journal.Part.NEAR), x -> true)) {
-            for (String t : Mc.tags(e)) {
-                if (!t.startsWith("almighty.c")) continue;
-                try {
-                    near.add(Long.parseLong(t.substring("almighty.c".length())));
-                } catch (NumberFormatException ignored) {
-                    // Someone else's tag that only looks like ours.
+            if (!requester(e).equals(mine) || e.has("undone_by") || method(e).equals("undo")) continue;
+            long id = e.get("id").getAsLong();
+            for (Journal.Area a : Journal.Area.of(e)) {
+                if (a.chunks() == null) continue;
+                for (long k : a.chunks()) {
+                    List<Long> ids = ownChunks.computeIfAbsent(a.dim() + "/" + k, x -> new ArrayList<>());
+                    if (ids.size() < 16) ids.add(id);
                 }
             }
         }
-        boolean claims = gm.claims().active();
+        int[] checks = {0};
         List<Entry> out = new ArrayList<>();
         for (JsonObject e : all) {
             if (out.size() >= limit) break;
@@ -94,32 +95,49 @@ public final class Affected {
             if (requester(e).equals(mine) || method(e).equals("undo") || e.has("open") || e.has("undone_by")) continue;
             if (gm.journal().restored(id, me)) continue;
             Set<Why> why = EnumSet.noneOf(Why.class);
-            if (e.has("players")) {
-                for (var u : e.getAsJsonArray("players")) if (u.getAsString().equals(mine)) why.add(Why.YOU);
-            }
-            Map<String, Set<Long>> chunks = new HashMap<>();
+            if (listed(e, "players", mine)) why.add(Why.YOU);
+            if (listed(e, "near", mine)) why.add(Why.NEARBY);
+            UUID requester = e.has("requester") ? uuid(e.get("requester").getAsString()) : null;
+            Map<String, Set<Long>> claim = new HashMap<>();
+            List<Long> own = new ArrayList<>();
             for (Journal.Area a : Journal.Area.of(e)) {
-                if (a.size() > MAX_CHUNKS) continue;
+                if (a.chunks() == null) continue;
                 ServerLevel level = PlayerSnapshot.level(gm.server(), a.dim());
-                a.forEach((cx, cz) -> {
-                    boolean claim = claims && level != null && gm.claims().claimedFor(me, level, cx, cz);
-                    boolean build = false;
-                    for (Journal.Area o : own) {
-                        if (o.contains(a.dim(), cx, cz)) {
-                            build = true;
-                            break;
-                        }
+                for (long k : a.chunks()) {
+                    if (checks[0]++ >= MAX_CHECKS) break;
+                    for (long o : ownChunks.getOrDefault(a.dim() + "/" + k, List.of())) {
+                        if (o >= id) continue;
+                        why.add(Why.BUILD);
+                        if (!own.contains(o) && own.size() < 64) own.add(o);
                     }
-                    if (claim) why.add(Why.CLAIM);
-                    if (build) why.add(Why.BUILD);
-                    if (claim || build) chunks.computeIfAbsent(a.dim(), k -> new HashSet<>()).add(Mc.chunkKey(cx, cz));
-                });
+                    if (level == null || !a.claimed().contains(k)) continue;
+                    var cp = Mc.chunkPos(k);
+                    int cx = Mc.chunkX(cp), cz = Mc.chunkZ(cp);
+                    if (gm.claims().claimedFor(me, level, cx, cz) && (requester == null || !gm.claims().mayBuild(requester, level, cx, cz))) {
+                        why.add(Why.CLAIM);
+                        claim.computeIfAbsent(a.dim(), x -> new HashSet<>()).add(k);
+                    }
+                }
             }
-            if (near.contains(id)) why.add(Why.NEARBY);
             if (why.isEmpty()) continue;
-            out.add(new Entry(id, e, why, new Journal.Part(me, chunks, Mc.id(here.dimension()).toString(), player.getX(), player.getY(), player.getZ())));
+            java.util.Collections.sort(own);
+            out.add(new Entry(id, e, why, new Journal.Part(me, claim, own)));
         }
         return out;
+    }
+
+    private static boolean listed(JsonObject e, String field, String mine) {
+        if (!e.has(field)) return false;
+        for (var u : e.getAsJsonArray(field)) if (u.getAsString().equals(mine)) return true;
+        return false;
+    }
+
+    private static UUID uuid(String s) {
+        try {
+            return UUID.fromString(s);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
     }
 
     private static String requester(JsonObject e) {

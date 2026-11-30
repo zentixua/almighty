@@ -111,6 +111,13 @@ public final class GmServer {
                 server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("rules.json"));
         this.bots = new Bots(this);
         this.journal = new Journal(server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("changes"));
+        // Which chunks a change wrote in were claimed then (F7: only those can be a victim's claim later).
+        journal.claims((dim, key) -> {
+            if (!claims.active()) return false;
+            var level = ua.zentix.almighty.audit.PlayerSnapshot.level(server, dim);
+            var cp = Mc.chunkPos(key);
+            return level != null && claims.claimed(level, Mc.chunkX(cp), Mc.chunkZ(cp));
+        });
         // GameTest keeps the audit in memory: no files in the test run directory.
         this.audit = new Audit(server instanceof net.minecraft.gametest.framework.GameTestServer ? null
                 : server.getServerDirectory().resolve("logs").resolve("almighty"),
@@ -1171,6 +1178,7 @@ public final class GmServer {
             List<List<Integer>> groups = new ArrayList<>();
             List<Integer> piece = null;
             int minX = 0, maxX = 0, minZ = 0, maxZ = 0, pieceDim = -1;
+            if (only != null && !only.own().isEmpty()) built(rec, only);
             List<Integer> kept = new ArrayList<>();
             for (int i = 0; i < rec.size(); i++) {
                 if (only == null || only.block(rec.dims().get(rec.dim()[i]), rec.pos()[i])) kept.add(i);
@@ -1350,6 +1358,58 @@ public final class GmServer {
     }
 
     /**
+     * Whether change {@code id} overwrote any position exactly as the victim's own earlier changes left it (their
+     * {@code part.own}); fills {@code part.built}. Off the server thread: reads change files.
+     */
+    public boolean overwroteOwn(long id, Journal.Part part) {
+        try {
+            var blocks = server.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.BLOCK);
+            built(journal.read(id, tag -> net.minecraft.nbt.NbtUtils.readBlockState(blocks, tag)), part);
+        } catch (java.io.IOException | RuntimeException e) {
+            return false;
+        }
+        return !part.built().isEmpty();
+    }
+
+    /** Own changes' positions read at most for one victim's restore (off the server thread). */
+    static final long BUILT_READ_MAX = 2_000_000;
+
+    /**
+     * The positions of change {@code rec} that are a victim's own builds ({@code part.built}): where its first write
+     * found exactly what the victim's own earlier changes ({@code part.own}, oldest first) left there. Off the server
+     * thread (reads change files); at most {@link #BUILT_READ_MAX} positions of own changes are read.
+     */
+    private void built(Journal.Records rec, Journal.Part part) {
+        Map<String, Map<Long, net.minecraft.world.level.block.state.BlockState>> first = new java.util.HashMap<>();
+        for (int i = 0; i < rec.size(); i++) {
+            first.computeIfAbsent(rec.dims().get(rec.dim()[i]), d -> new java.util.HashMap<>()).putIfAbsent(rec.pos()[i], rec.before()[i]);
+        }
+        Map<String, Map<Long, net.minecraft.world.level.block.state.BlockState>> left = new java.util.HashMap<>();
+        var blocks = server.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.BLOCK);
+        long read = 0;
+        for (long own : part.own()) {
+            Journal.Records o;
+            try {
+                o = journal.read(own, tag -> net.minecraft.nbt.NbtUtils.readBlockState(blocks, tag));
+            } catch (java.io.IOException e) {
+                continue;
+            }
+            if ((read += o.size()) > BUILT_READ_MAX) break;
+            for (int j = 0; j < o.size(); j++) {
+                String d = o.dims().get(o.dim()[j]);
+                Map<Long, net.minecraft.world.level.block.state.BlockState> f = first.get(d);
+                if (f != null && f.containsKey(o.pos()[j])) left.computeIfAbsent(d, x -> new java.util.HashMap<>()).put(o.pos()[j], o.after()[j]);
+            }
+        }
+        for (var byDim : left.entrySet()) {
+            Map<Long, net.minecraft.world.level.block.state.BlockState> f = first.get(byDim.getKey());
+            for (var e : byDim.getValue().entrySet()) {
+                if (f.get(e.getKey()) == e.getValue()) part.built().computeIfAbsent(byDim.getKey(), x -> new java.util.HashSet<>()).add(e.getKey());
+            }
+        }
+    }
+
+    /**
      * A victim's part of change {@code id} (server thread): the summoned entities near them or in their chunks, their
      * own player delta, and (when the change took items from them) the items it gave others, taken back as one plan.
      * Their part is marked put back at once, so a second restore is refused while the block pieces still run.
@@ -1363,8 +1423,7 @@ public final class GmServer {
                 Journal.Summoned s = rec.entities().get(i);
                 net.minecraft.server.level.ServerLevel level = ua.zentix.almighty.audit.PlayerSnapshot.level(server, s.dim());
                 net.minecraft.world.entity.Entity e = level == null ? null : level.getEntity(s.id());
-                if (e != null && !e.isRemoved() && Mc.tags(e).contains(tag) && Journal.held(e) == s.held()
-                        && part.entity(s.dim(), e.getX(), e.getY(), e.getZ())) {
+                if (part.player().equals(s.at()) && e != null && !e.isRemoved() && Mc.tags(e).contains(tag) && Journal.held(e) == s.held()) {
                     e.discard();
                     removed++;
                 }
@@ -1385,8 +1444,18 @@ public final class GmServer {
         }
         if (!deltas.isEmpty()) {
             var outcome = ua.zentix.almighty.audit.PlayerSnapshot.restore(server, deltas, part.player(), true, journal.takenSlots(id));
-            for (var r : outcome.players()) if (r.player().equals(part.player())) out.add("player", r.json());
+            boolean whole = true;
+            for (var r : outcome.players()) {
+                if (!r.player().equals(part.player())) continue;
+                out.add("player", r.json());
+                // Offline, or items held back because what the change gave cannot be taken back: their part waits.
+                whole = r.online() && r.held() == 0;
+            }
             journal.markTaken(id, outcome.taken());
+            if (!whole) {
+                out.addProperty("incomplete", true);
+                return out;
+            }
         }
         journal.markRestored(id, part.player());
         return out;

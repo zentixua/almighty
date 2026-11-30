@@ -23,21 +23,45 @@ import java.util.Locale;
 public final class Restore {
     private Restore() {}
 
-    /** {@code /gm restore}: the list, in the player's language. */
+    /** When each player last asked for the list: one lookup per {@link #EVERY_MS}. Server thread. */
+    private static final java.util.Map<java.util.UUID, Long> asked = new java.util.HashMap<>();
+    static final long EVERY_MS = 3_000;
+
+    /**
+     * {@code /gm restore}: the list, in the player's language. Candidates are found on the server thread (bounded,
+     * {@link Affected}); a change listed only for the player's builds is confirmed off it (its file read: did it
+     * overwrite exactly what their own change left?), then the list is sent.
+     */
     static int list(GmServer gm, ServerPlayer player) {
         String lang = GmMessages.language(player);
-        List<Affected.Entry> entries = Affected.of(gm, player, Affected.MAX);
-        if (entries.isEmpty()) {
-            player.sendSystemMessage(GmMessages.get("almighty.restore.none", lang).copy().withStyle(ChatFormatting.GRAY));
+        long now = System.currentTimeMillis();
+        Long last = asked.get(player.getUUID());
+        if (last != null && now - last < EVERY_MS) {
+            player.sendSystemMessage(GmMessages.get("almighty.restore.wait", lang).copy().withStyle(ChatFormatting.GRAY));
             return 0;
         }
-        MutableComponent out = GmMessages.get("almighty.restore.header", lang).copy().withStyle(ChatFormatting.GRAY);
-        long now = System.currentTimeMillis();
-        for (Affected.Entry e : entries) {
-            out.append("\n").append(line(gm, e, now, lang));
-        }
-        player.sendSystemMessage(out);
-        return entries.size();
+        if (asked.size() > 4096) asked.clear();
+        asked.put(player.getUUID(), now);
+        List<Affected.Entry> candidates = Affected.of(gm, player, Affected.MAX);
+        var server = gm.server();
+        java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+            List<Affected.Entry> out = new java.util.ArrayList<>();
+            for (Affected.Entry e : candidates) {
+                boolean onlyBuild = e.why().equals(java.util.EnumSet.of(Affected.Why.BUILD));
+                if (!onlyBuild || gm.overwroteOwn(e.id(), e.part())) out.add(e);
+            }
+            return out;
+        }).whenComplete((entries, error) -> server.execute(() -> {
+            if (error != null || entries.isEmpty()) {
+                player.sendSystemMessage(GmMessages.get("almighty.restore.none", lang).copy().withStyle(ChatFormatting.GRAY));
+                return;
+            }
+            MutableComponent out = GmMessages.get("almighty.restore.header", lang).copy().withStyle(ChatFormatting.GRAY);
+            long at = System.currentTimeMillis();
+            for (Affected.Entry e : entries) out.append("\n").append(line(gm, e, at, lang));
+            player.sendSystemMessage(out);
+        }));
+        return 1;
     }
 
     private static Component line(GmServer gm, Affected.Entry e, long now, String lang) {

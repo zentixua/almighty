@@ -61,6 +61,11 @@ public final class GmRestoreGameTests {
             return Mc.name(player.getGameProfile());
         }
 
+        /** Lines the mod sent (its keys or its name), leaving out vanilla broadcasts such as advancements. */
+        List<Component> ours() {
+            return lines.stream().filter(c -> c.toString().toLowerCase(Locale.ROOT).contains("almighty")).toList();
+        }
+
         UUID id() {
             return player.getUUID();
         }
@@ -147,38 +152,155 @@ public final class GmRestoreGameTests {
     }
 
     /**
-     * Bob's list names the change that touched him (his effects, a block where he built, a pig beside him), with who
-     * it was for and [Restore]; his own request's change is not in it; the list comes only when he asks.
+     * Bob's list names the change that touched him (his effects, his own build overwritten, a pig summoned at him),
+     * with who it was for and [Restore]; his own request's change is not in it; the list comes only when he asks.
      */
-    @GameTest(template = "floor", batch = "gm_restore_list", timeoutTicks = 100)
+    @GameTest(template = "floor", batch = "gm_restore_list", timeoutTicks = 200)
     public static void victimListsChangesToThem(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Heard bob = heard(h, "f7bob");
+        ServerLevel level = h.getLevel();
+        BlockPos built = h.absolutePos(new BlockPos(5, 2, 5));
+        long[] ids = new long[2];
         try {
-            ServerLevel level = h.getLevel();
-            BlockPos built = h.absolutePos(new BlockPos(5, 2, 5)), pranked = built.above();
             // Bob's own request built here (a change with him as requester).
             Journal.Change own = gm.journal().begin("gm", "command", bob.id());
             Journal.with(own, () -> level.setBlockAndUpdate(built, Blocks.OAK_PLANKS.defaultBlockState()));
             own.release();
-            long ownId = newest(gm);
-            long prank = command(gm, null, "setblock " + xyz(pranked) + " minecraft:pink_wool", "effect give f7bob minecraft:glowing 60",
+            ids[0] = newest(gm);
+            ids[1] = command(gm, null, "setblock " + xyz(built) + " minecraft:pink_wool", "effect give f7bob minecraft:glowing 60",
                     "summon minecraft:pig " + xyz(bob.player().blockPosition()));
             List<Affected.Entry> list = Affected.of(gm, bob.player(), Affected.MAX);
-            check(list.size() == 1 && list.get(0).id() == prank, "only the prank is listed: " + list.stream().map(Affected.Entry::id).toList()
-                    + " (own " + ownId + ")");
+            check(list.size() == 1 && list.get(0).id() == ids[1], "only the prank is listed: " + list.stream().map(Affected.Entry::id).toList()
+                    + " (own " + ids[0] + ")");
             check(list.get(0).why().containsAll(java.util.EnumSet.of(Affected.Why.YOU, Affected.Why.BUILD, Affected.Why.NEARBY)),
-                    "his effects, his build, a pig beside him: " + list.get(0).why());
-            check(bob.lines().isEmpty(), "nothing told to Bob by itself: " + bob.lines());
+                    "his effects, his build, a pig summoned at him: " + list.get(0).why());
+            check(bob.ours().isEmpty(), "nothing told to Bob by itself: " + bob.ours());
             type(h, bob.player(), "gm restore");
-            check(bob.lines().size() == 1, "one answer when he asks: " + bob.lines());
-            String shown = bob.lines().get(0).toString();
-            check(shown.contains("almighty restore " + prank), "with [Restore] for the prank: " + shown);
-            check(!shown.contains("almighty restore " + ownId), "not his own request");
-        } finally {
+        } catch (Exception | Error ex) {
             leave(h, bob);
+            throw ex;
         }
-        h.succeed();
+        h.startSequence()
+                .thenWaitUntil(() -> check(!bob.ours().isEmpty(), "no answer yet"))
+                .thenExecute(() -> {
+                    check(bob.ours().size() == 1, "one answer when he asks: " + bob.ours());
+                    String shown = bob.ours().get(0).toString();
+                    check(shown.contains("almighty restore " + ids[1]), "with [Restore] for the prank: " + shown);
+                    check(!shown.contains("almighty restore " + ids[0] + "\""), "not his own request");
+                    type(h, bob.player(), "almighty restore " + ids[1]);
+                })
+                .thenWaitUntil(() -> check(level.getBlockState(built).is(Blocks.OAK_PLANKS), "his planks are not back yet"))
+                .thenExecute(() -> {
+                    check(!bob.player().hasEffect(MobEffects.GLOWING), "his glow is gone");
+                    check(level.getEntities((net.minecraft.world.entity.Entity) null, new net.minecraft.world.phys.AABB(built).inflate(16),
+                            x -> Mc.tags(x).contains(Journal.summonTag(ids[1])) && !x.isRemoved()).isEmpty(), "the pig summoned at him is gone");
+                    leave(h, bob);
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * Carol's own request (a block beside Bob's build, a pig at her) and a claim Bob makes afterwards: none of it is
+     * Bob's to restore, even standing next to it; his restore puts back nothing of hers.
+     */
+    @GameTest(template = "floor", batch = "gm_restore_others", timeoutTicks = 200)
+    public static void othersWorkStaysOthers(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Heard bob = heard(h, "f7near"), carol = heard(h, "f7owns");
+        ServerLevel level = h.getLevel();
+        BlockPos bobs = h.absolutePos(new BlockPos(5, 2, 5)), hers = bobs.east(2);
+        Mc.teleport(carol.player(), level, hers.getX() + 0.5, hers.getY(), hers.getZ() + 0.5, 0, 0);
+        Mc.teleport(bob.player(), level, hers.getX() + 3.5, hers.getY(), hers.getZ() + 0.5, 0, 0);
+        long[] id = new long[1];
+        try {
+            Journal.Change own = gm.journal().begin("gm", "command", bob.id());
+            Journal.with(own, () -> level.setBlockAndUpdate(bobs, Blocks.OAK_PLANKS.defaultBlockState()));
+            own.release();
+            Journal.Change c = gm.journal().begin("gm", "command", carol.id());
+            Journal.with(c, () -> {
+                level.setBlockAndUpdate(hers, Blocks.GOLD_BLOCK.defaultBlockState());
+                level.getServer().getCommands().performPrefixedCommand(level.getServer().createCommandSourceStack().withSuppressedOutput(),
+                        "summon minecraft:pig " + xyz(hers.above()));
+                return true;
+            });
+            c.release();
+            id[0] = newest(gm);
+            // Bob claims that chunk only now.
+            int cx = hers.getX() >> 4, cz = hers.getZ() >> 4;
+            Claims.testSource(new Claims.Source() {
+                @Override
+                public String name() {
+                    return "test";
+                }
+
+                @Override
+                public boolean mayBuild(UUID player, ServerLevel l, int x, int z) {
+                    return x != cx || z != cz || bob.id().equals(player);
+                }
+            });
+            Affected.Entry e = Affected.one(gm, bob.player(), id[0]);
+            check(e == null || e.why().equals(java.util.EnumSet.of(Affected.Why.BUILD)), "neither his claim nor near him: " + (e == null ? null : e.why()));
+            type(h, bob.player(), "gm restore");
+            type(h, bob.player(), "almighty restore " + id[0]);
+        } catch (Exception | Error ex) {
+            Claims.testSource(null);
+            leave(h, bob, carol);
+            throw ex;
+        }
+        h.startSequence()
+                .thenWaitUntil(() -> check(!bob.ours().isEmpty(), "no answer yet"))
+                .thenExecuteAfter(20, () -> {
+                    String all = bob.ours().toString();
+                    check(!all.contains("almighty restore " + id[0] + "\""), "Carol's change is not offered to Bob: " + all);
+                    check(level.getBlockState(hers).is(Blocks.GOLD_BLOCK), "her block stays");
+                    check(!level.getEntities((net.minecraft.world.entity.Entity) null, new net.minecraft.world.phys.AABB(hers).inflate(8),
+                            x -> Mc.tags(x).contains(Journal.summonTag(id[0])) && !x.isRemoved()).isEmpty(), "her pig stays");
+                    Claims.testSource(null);
+                    leave(h, bob, carol);
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * Alex's request took Bob's emeralds and gave them to Alex: Bob's restore gets them back from Alex; had Alex
+     * stashed them, Bob would get nothing yet (no duplicate) and could restore again later.
+     */
+    @GameTest(template = "floor", batch = "gm_restore_stolen", timeoutTicks = 300)
+    public static void stolenItemsComeBackOnlyFromTheThief(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        Heard alex = heard(h, "f7thief"), bob = heard(h, "f7robbed");
+        gm.policies().set(policy("private", alex.id()));
+        ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+        long[] id = new long[2];
+        try {
+            bob.player().getInventory().setItem(4, new ItemStack(Items.EMERALD, 5));
+            bob.player().getInventory().setItem(5, new ItemStack(Items.GOLD_INGOT, 2));
+            String t = ticket(h, gm, alex.player(), "steal Bob's emeralds and gold");
+            id[0] = command(gm, t, "clear f7robbed minecraft:emerald 5", "give f7thief minecraft:emerald 5");
+            id[1] = command(gm, t, "clear f7robbed minecraft:gold_ingot 2", "give f7thief minecraft:gold_ingot 2");
+            // Alex stashes the gold in a chest: it cannot be taken back from him.
+            for (int i = 0; i < alex.player().getInventory().getContainerSize(); i++) {
+                if (alex.player().getInventory().getItem(i).is(Items.GOLD_INGOT)) alex.player().getInventory().setItem(i, ItemStack.EMPTY);
+            }
+            check(count(alex.player(), Items.GOLD_INGOT) == 0 && count(alex.player(), Items.EMERALD) == 5, "set up");
+            type(h, bob.player(), "almighty restore " + id[0]);
+            type(h, bob.player(), "almighty restore " + id[1]);
+        } catch (Exception | Error ex) {
+            leave(h, alex, bob);
+            throw ex;
+        } finally {
+            gm.policies().set(before);
+        }
+        h.succeedWhen(() -> {
+            check(count(bob.player(), Items.EMERALD) == 5 && count(alex.player(), Items.EMERALD) == 0, "the emeralds went back from Alex to Bob");
+            check(!gm.reverting(id[1]), "the second restore has not run yet");
+            check(count(bob.player(), Items.GOLD_INGOT) == 0, "no gold out of nothing while Alex's cannot be taken back");
+            check(Affected.one(gm, bob.player(), id[1]) != null, "the gold stays Bob's to restore later");
+            check(Affected.one(gm, bob.player(), id[0]) == null, "the emeralds are done");
+            leave(h, alex, bob);
+        });
     }
 
     /**
@@ -249,15 +371,15 @@ public final class GmRestoreGameTests {
             gm.dispatch().invoke(GM, "say", params("{\"text\":\"done\",\"to\":\"f7alex\",\"for\":\"%s\"}", t));
             check(bob.player().hasEffect(MobEffects.GLOWING), "the prank ran");
         } catch (Exception | Error ex) {
-            gm.policies().set(before);
             leave(h, alex, bob);
             throw ex;
+        } finally {
+            gm.policies().set(before);
         }
         h.succeedWhen(() -> {
             check(gm.receiptsSent() > sent, "Alex's receipt not sent yet");
-            check(bob.lines().isEmpty(), "the server told Bob nothing: " + bob.lines());
-            check(!alex.lines().isEmpty(), "Alex heard the receipt and the reply");
-            gm.policies().set(before);
+            check(bob.ours().isEmpty(), "the server told Bob nothing: " + bob.ours());
+            check(!alex.ours().isEmpty(), "Alex heard the receipt and the reply");
             leave(h, alex, bob);
         });
     }
@@ -282,30 +404,25 @@ public final class GmRestoreGameTests {
             bob.lines().clear();
             // By his click: nobody asked.
             type(h, bob.player(), "almighty restore " + ids[0]);
+            // By the agent, with Bob's own ticket: his part of the other change only (he has no undo.any on friends).
+            String bt = ticket(h, gm, bob.player(), "please give my stuff back, it was a prank");
+            JsonObject r = gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"for\":\"%s\",\"wait\":0}", ids[1], bt))
+                    .join().getAsJsonObject();
+            check(r.get("part_of").getAsString().equals(bob.id().toString()), "his part: " + r);
+            check(count(bob.player(), Items.DIAMOND) == 0 && count(carol.player(), Items.DIAMOND) == 2, "only Bob's diamonds back: " + r);
         } catch (Exception | Error ex) {
-            gm.policies().set(before);
             leave(h, alex, bob, carol);
             throw ex;
+        } finally {
+            gm.policies().set(before);
         }
         h.startSequence()
                 .thenWaitUntil(() -> check(!bob.player().hasEffect(MobEffects.GLOWING), "his effect is not gone yet"))
-                .thenExecute(() -> {
-                    check(bob.lines().size() == 1, "Bob hears only that it is being put back, no question: " + bob.lines());
-                    // By the agent, with Bob's own ticket: his part of the other change only.
-                    try {
-                        String bt = ticket(h, gm, bob.player(), "please give my stuff back, it was a prank");
-                        JsonObject r = gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"for\":\"%s\",\"wait\":0}", ids[1], bt))
-                                .join().getAsJsonObject();
-                        check(r.get("part_of").getAsString().equals(bob.id().toString()), "his part: " + r);
-                        check(count(bob.player(), Items.DIAMOND) == 0 && count(carol.player(), Items.DIAMOND) == 2, "only Bob's diamonds back: " + r);
-                    } catch (Exception e) {
-                        throw new GameTestAssertException(e.toString());
-                    }
-                })
                 .thenExecuteAfter(20, () -> {
-                    check(!gm.journal().describe(ids[1]).has("undone_by"), "the change itself stays");
-                    check(alex.lines().isEmpty(), "the requester was told nothing: " + alex.lines());
-                    gm.policies().set(before);
+                    check(!gm.journal().describe(ids[1]).has("undone_by") && !gm.journal().describe(ids[0]).has("undone_by"),
+                            "the changes themselves stay");
+                    check(alex.ours().isEmpty(), "the requester was told nothing: " + alex.ours());
+                    check(bob.ours().stream().noneMatch(c -> c.toString().contains("almighty.confirm")), "no question to Bob: " + bob.ours());
                     leave(h, alex, bob, carol);
                 })
                 .thenSucceed();

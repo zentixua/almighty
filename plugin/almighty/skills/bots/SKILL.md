@@ -31,5 +31,5 @@ client has: keys, mouse, hotbar, menus, chat. Servers and mods see an ordinary p
   sources or its note.
 - See what a bot sees: `view {kind: "eye", who: "<bot>"}` - where it looks, the block or entity under the
   crosshair, entities around with angles and visibility, sounds heard, and a small picture.
-- A bot costs the server as much as a player: remove bots you no longer need. Bots cannot use a real player's name
-  or skin unless the owner allowed it.
+- A bot costs the server as much as a player: remove bots you no longer need. Whether a bot may take a real player's
+  name or skin is the server's call: a refusal says so.

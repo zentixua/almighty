@@ -139,11 +139,7 @@ class McpEndpointTest {
     }
 
     @Test
-    void instructionsKeepTheCoreRuleFirst() {
-        assertTrue(McpEndpoint.CORE.length() <= 512, "core rule: " + McpEndpoint.CORE.length() + " chars");
-        // Codex lists a deferred server by the first 250 characters of its instructions: they say what it is and when to use it.
-        String head = McpEndpoint.CORE.substring(0, 250);
-        assertTrue(head.contains("Minecraft server") && head.contains("Use these tools"), head);
+    void instructionsKeepTheNotesBriefWithinItsRoom() {
         String note = "{\"id\":\"m:n\",\"description\":\"" + "d".repeat(300) + "\"},";
         String many = McpEndpoint.notesBrief(JsonParser.parseString("{\"notes\":[" + note.repeat(200)
                 + "{\"id\":\"last\",\"description\":\"x\"}]}"), McpEndpoint.MAX_INSTRUCTIONS - 900);

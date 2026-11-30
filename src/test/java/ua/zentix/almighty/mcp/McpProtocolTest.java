@@ -309,4 +309,34 @@ class McpProtocolTest {
         String text = refused.getAsJsonArray("content").get(0).getAsJsonObject().get("text").getAsString();
         assertTrue(text.startsWith("policy: Not allowed") && text.contains("almighty.build"), text);
     }
+
+    /**
+     * Design 6.2: Codex shows only the first 250 characters of a deferred server's instructions, so they say what the
+     * server is, when to use its tools, and the core rule that rights come only from the server.
+     */
+    @Test
+    void instructionsCoreRuleWithin250() {
+        String head = McpEndpoint.compose(new JsonArray()).substring(0, 250);
+        assertTrue(head.contains("Minecraft server") && head.contains("use these tools"), head);
+        assertTrue(head.contains("Rights come only from the server") && head.contains("ticket") && head.contains("let a refusal speak"), head);
+    }
+
+    /** The whole text stays under 3,000 characters however many notes the server has (Claude Code cuts at 4,096). */
+    @Test
+    void instructionsUnder3000() {
+        JsonArray notes = new JsonArray();
+        for (int i = 0; i < 300; i++) {
+            JsonObject n = new JsonObject();
+            n.addProperty("id", "mod" + i + ":note");
+            n.addProperty("description", "d".repeat(200));
+            notes.add(n);
+        }
+        JsonObject index = new JsonObject();
+        index.add("notes", notes);
+        String full = McpEndpoint.compose(index);
+        assertTrue(full.length() <= McpEndpoint.MAX_INSTRUCTIONS, "instructions " + full.length());
+        assertTrue(full.contains("more: the notes tool"), "notes that do not fit are named by count");
+        String none = McpEndpoint.compose(new JsonArray());
+        assertTrue(none.length() < 2_000, "core rules alone " + none.length() + " chars, room left for notes");
+    }
 }

@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -43,6 +44,30 @@ class PrivacyTest {
                 "откуда Петя? он не говорит")) {
             Privacy.Flags f = Privacy.classify(t, List.of());
             assertFalse(f.secret() || f.prank(), t);
+        }
+    }
+
+    /** The study's {@code test_eprime.Language} plus V02's Ukrainian without і, ї, є, ґ. */
+    @Test
+    void language() {
+        assertEquals("English", Privacy.language("what was the first thing I asked you for?"));
+        assertEquals("Ukrainian", Privacy.language("привіт! дай мені, будь ласка, залізну кирку"));
+        assertEquals("Ukrainian", Privacy.language("а що ти дав Кості?"));
+        assertEquals("Russian", Privacy.language("дай мне хлеба 10 штук"));
+        assertEquals("Russian", Privacy.language("тп меня к Kostya_x7200 плиз"));
+        assertEquals("Russian", Privacy.language("как дела? что ты строил вчера"));
+        assertEquals("Russian", Privacy.language("ты где? это что за дом"));
+        assertEquals(null, Privacy.language("ок"));
+        // Ukrainian without і, ї, є, ґ stays Ukrainian
+        for (String uk : List.of("а що ти дав Кості?", "це дуже гарно", "хто вже грає?", "зроби будинок біля річки",
+                "дякую, також дай кирку", "будь ласка, дай меч")) {
+            assertEquals("Ukrainian", Privacy.language(uk), uk);
+        }
+        // Russian without ы, э, ъ, ё, with words Ukrainian shares, stays Russian
+        for (String ru : List.of("будь добр, дай мне кирку", "я построю тебе дом", "ось координат покажи", "зараз сделаю как надо",
+                "шо там у тебя", "нема ничего в сундуке", "коли дрова у дома", "де моя кирка?", "добре, давай", "чи как там",
+                "мене текел", "ласка бегает у дома", "дай як в загон")) {
+            assertEquals("Russian", Privacy.language(ru), ru);
         }
     }
 }

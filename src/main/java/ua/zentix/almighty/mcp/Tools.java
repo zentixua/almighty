@@ -241,9 +241,14 @@ public final class Tools {
             }
             case "bot" -> bot(a);
             case "notes" -> {
-                a.allow("id", "query", "kind", "text", "offset", "limit", "memory", "keep_private", "project");
-                int memory = (a.has("memory") ? 1 : 0) + (a.has("keep_private") ? 1 : 0) + (a.has("project") ? 1 : 0);
-                if (memory > 1) throw new ToolError("notes: one of memory, keep_private or project at a time");
+                a.allow("id", "query", "kind", "text", "offset", "limit", "memory", "keep_private", "project", "share", "players", "everyone");
+                int memory = (a.has("memory") ? 1 : 0) + (a.has("keep_private") ? 1 : 0) + (a.has("project") ? 1 : 0) + (a.has("share") ? 1 : 0);
+                if (memory > 1) throw new ToolError("notes: one of memory, keep_private, project or share at a time");
+                if (a.has("share")) {
+                    a.only("notes share", "id", "query", "kind", "text", "offset", "limit");
+                    yield call("memory.share", "text", a.get("share"), "players", a.get("players"), "everyone", a.get("everyone"));
+                }
+                a.only("notes", "players", "everyone");
                 if (a.has("memory")) {
                     a.only("notes memory", "id", "query", "kind", "text", "offset");
                     yield call("memory.search", "query", a.get("memory"), "limit", a.get("limit"));

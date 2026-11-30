@@ -1,0 +1,26 @@
+# Example systemd unit for the GM runner (README.md). Copy to /etc/systemd/system/, adjust paths, user and cores,
+# then: systemctl daemon-reload && systemctl enable --now almighty-gm-runner
+[Unit]
+Description=Almighty GM runner
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=minecraft
+WorkingDirectory=/srv/almighty
+# The key (auth = "api_key"); or set api_key_file in runner.toml.
+EnvironmentFile=-/etc/almighty/runner.env
+ExecStart=/usr/local/bin/uv run /srv/almighty/mcp/gm/runner/runner.py --config /srv/almighty/runner.toml
+# SIGTERM: no new requests, running turns end (up to a minute), sessions are suspended; unfinished requests go back
+# to the server's queue, nothing is lost.
+KillSignal=SIGTERM
+TimeoutStopSec=90
+Restart=always
+RestartSec=5
+# Keep the GM off the Minecraft server's cores (here the server has 0-1) and first in line for the OOM killer.
+CPUAffinity=2-5
+OOMScoreAdjust=1000
+MemoryHigh=12G
+
+[Install]
+WantedBy=multi-user.target

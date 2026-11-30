@@ -10,6 +10,7 @@ session settings) lives in that session's working directory.
 |---|---|---|
 | Chat channel | `almighty-chat/`, a Claude Code plugin in the `almighty` marketplace (repository root) | Optional, Claude Code only: wakes the session the moment a player writes (`--channels plugin:almighty-chat@almighty`). Other apps poll `events {wait}` ([Game master mode](../../docs/guide/game-master.md)). |
 | Crash guard hook | `crash_guard.py` | Retired for new setups: the server refuses the same calls for every app (`policy/DenyList`). Kept, and kept in step with the server's list, so existing sessions whose settings point at it keep working; its owner prompt for `op`, `ban` and `kick` stays until the server's own confirmations replace it. |
+| GM runner | `runner/` ([README](runner/README.md)) | For many players at once: one session per conversation, a master lane for long work, memory kept by the server, the owner's budget. |
 | Recipes | `recipes.py`: format and runner | Retired for new setups: write what worked into a world note (`notes {id: "world:<name>", text}`) or a skill. Kept for existing recipe directories. |
 
 `GM_OWNERS` (below) is a setting of the chat channel only: whom its permission requests go to. Nothing else needs

@@ -35,6 +35,8 @@ jobs:
 
       - name: GM toolkit (mcp/gm)
         run: python3 -m unittest discover -s mcp/gm/tests
+      - name: GM runner (mcp/gm/runner)
+        run: python3 -m unittest discover -s mcp/gm/runner/tests
 
       - name: Plugin skills match the notes in the jar
         run: python3 scripts/export_skills.py --check

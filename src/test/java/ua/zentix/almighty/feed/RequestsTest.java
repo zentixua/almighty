@@ -134,6 +134,17 @@ class RequestsTest {
     }
 
     @Test
+    void aFollowUpDeliveredButNotAnsweredStaysOpen() throws Exception {
+        say(rq, "Ann", "a tower");
+        String lease = take(null).get("lease").getAsString();
+        say(rq, "Ann", "also a wall");
+        assertEquals(1, rq.heartbeat(lease, "gm").getAsJsonArray("messages").size(), "delivered while the reply was in flight");
+        JsonObject d = rq.done(lease, "gm", 1);
+        assertFalse(d.get("closed").getAsBoolean(), "the holder answered one message of two");
+        assertEquals(List.of("also a wall"), texts(take(null)));
+    }
+
+    @Test
     void doneNeverLosesAnUnseenFollowUp() throws Exception {
         say(rq, "Ann", "a tower");
         String lease = take(null).get("lease").getAsString();

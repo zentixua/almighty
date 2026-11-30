@@ -694,8 +694,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   one; only players its trust floor hears) with a lease (128 random bits) and gets the player, newest ticket, `rights`
   (the gate's answer for that ticket), `norms`, flags (`private`) and `context` (below). `requests.heartbeat {lease}`
   renews it for 60 s (`Requests.LEASE_MS`) and brings follow-ups; `requests.handoff {lease, lane, note}` puts it back in
-  another lane with the note; `requests.done {lease}` closes it, except that a follow-up its holder never got stays
-  open. A lease not renewed in time ends (`tick` every second): the request goes back at its place (its order), the
+  another lane with the note; `requests.done {lease, seen?}` closes it, except that a follow-up its holder never
+  got (or, with `seen`, the count of messages from the first it answered: one never answered) stays open. A lease not renewed in time ends (`tick` every second): the request goes back at its place (its order), the
   whole request goes to the next holder, `attempts` counts lost leases, and calls with the old lease are refused, so
   a killed worker's late reply never reaches the player twice. Queued requests idle for an hour are dropped; at most
   512 open. Open requests are saved to `<world>/almighty/requests.json` (every 5 s when changed, and at stop; no ticket
@@ -716,21 +716,31 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   requester's last message's place; personal when `give` or `Confirmations.personal`: only self-only commands aimed
   at the requester), and `memory.consolidate {player, observations ≤20, agreements ≤10 [{text, scope:
   self|players|server, players (names as written, also unseen), secret?}], drop?}`: the harness's background
-  consolidator, unasked (never with `for` or `lease`), one writer per player (409 `busy`); node `notes.write`. A
-  request's `context`, in a fixed order: agreements that concern the player (own; `players` naming them; `server`;
-  secret ones only for the named), observations, the last 10 exchanges verbatim, what the GM did within 150 blocks,
+  consolidator, unasked (never with `for` or `lease`), one writer per player (409 `busy`); node `notes.write`; it
+  reads what to write with `memory.backlog {player?}` (unasked, node `notes.write`, players the agent's floor hears:
+  without `player` who has lines no consolidation covered; with it those lines, `upto` to pass back to
+  `memory.consolidate`, the log, own agreements with ids, the GM's acts, other known names). During a turn
+  `memory.share {text, players | everyone}` (with `lease` or `for`, node `notes.write`; the study's `remember_for`)
+  records the requester's agreement for others at once: a permission, relay or promise to named players, or a rule
+  about their own place, an announcement or a nickname for everyone; a secret request's goes only to the players it
+  names, never to everyone. A request's `context`, in a fixed order: the reply language ("This player writes in X:
+  reply in X", `Privacy.language` from the player's own words, Ukrainian also by words only it has, kept once seen;
+  also `language` beside take, follow-ups and heartbeats), agreements that concern the player (own; `players` naming
+  them; of others' `server` ones the 6 most relevant: naming the player, made by a player whose last act was near
+  them, sharing words with the message, near-duplicates dropped; secret ones only for the named), observations, the last 10 exchanges verbatim, what the GM did within 150 blocks,
   the last 8 log entries, 5 related memories (search on the message), the 3 most related projects. `memory.search
   {query, limit?}` (with `lease` or `for`): the player's own transcript, the log as they may see it, agreements that
   concern them, projects; tokens of 3+ letters cut to 5, names with a digit or `_` whole (`Tokens`). Secrecy in code
   (V7, V23; `Privacy.classify`, the study's `privacy.py`, a natural-language exception to parse-not-match): from the
   player's own words, `secret` (the entry is theirs alone, others see one "something private" line per request) or
   `prank` (also a message naming another known player, not "как у X"/"like X": the act is seen, its author hidden);
-  `memory.keep_private {kind}` adds a flag, nothing lowers one; a flag covers the request's acts and the player's own
-  of the last 30 minutes, makes their projects of that time secret and their agreements consolidated within 30
-  minutes secret. Others see a command's own text, never the agent's summary of it. `memory.project {name, text}`
+  `memory.keep_private {kind}` adds a flag, nothing lowers one; a flag covers the request's acts and projects, a
+  prank also hides the author of the player's own acts of the last 30 minutes (a secret looks back no further than its
+  request: the study's E3, a public greenhouse hidden by a later secret), and a secret makes their agreements written
+  within 30 minutes secret. Others see a command's own text, never the agent's summary of it. `memory.project {name, text}`
   (node `notes.write`): shared multi-day notes; a secret request's is its writer's alone and not overwritten by
   others. MCP: `events {request: take|heartbeat|handoff|done, lane?, note?, worker?}`, `notes {memory | keep_private |
-  project+text}`, `lease` on every tool beside `for`; consolidation through `call`. Tests: `RequestsTest`,
+  project+text | share+players|everyone}`, `lease` on every tool beside `for`; consolidation through `call`. Tests: `RequestsTest`,
   `MemoryTest`, `PrivacyTest`, `DispatchTest.aLeaseBindsTheRequester`, `ToolsTest.requestsAndMemoryFoldIntoExistingTools`;
   GameTest `GmRequestsGameTests`.
 
@@ -752,10 +762,11 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
 one note, or `{entries, total, next_offset?, notes}`; `audit {limit?, agent?, method?}`, `pending {id, wait?}`,
 `give {item, count?, for}`, `changes {limit?}`, `undo {change}`, `file {action: list|read|write|undo, path?, text?}`,
 `role {player, role (guest|member|builder|admin|clear), duration? | until? ("HH:MM", the policy's timezone)}`,
-`requests.take {lane?, worker?, wait?}`, `requests.heartbeat|done {lease}`, `requests.handoff {lease, lane, note?}`,
+`requests.take {lane?, worker?, wait?}`, `requests.heartbeat {lease}`, `requests.done {lease, seen?}`, `requests.handoff {lease, lane, note?}`,
 `requests.limit {reached?, reason (workers|budget), lane?}`,
 `memory.search {query, limit?}`, `memory.keep_private {kind}`, `memory.project {name, text}`,
-`memory.consolidate {player, observations?, agreements?, drop?}`. Any call may carry `for` (the ticket of the
+`memory.share {text, players? | everyone?}`, `memory.consolidate {player, observations?, agreements?, drop?, upto?}`,
+`memory.backlog {player?}`. Any call may carry `for` (the ticket of the
 player's message it answers) or `lease` (the request a worker holds) and, on `/rpc`, a top-level idempotency `key`.
 
 All accept `dimension` (Overworld by default); long operations accept `wait` (default 30 s, up to 50): if the job
@@ -772,6 +783,17 @@ GM skills in Claude and Agent Plugins formats, generated from the jar's notes `d
 plugin), `crash_guard.py` crash-prevention hook (PreToolUse; the bridge now enforces the same list for every harness,
 `policy/DenyList`; keep both in step until the hook retires), and `recipes.py` recipe runner. Tests:
 `python3 -m unittest discover -s mcp/gm/tests` and `node --test` in `mcp/gm/almighty-chat/`.
+`mcp/gm/runner/` (README, scaling X6): the shipped runner for many players, the memory study's E″ on the mod's own
+methods (Python, Claude Agent SDK, uv-runnable): one dispatcher holds the only `requests.take` loop and renews every
+lease; one kept SDK session per active conversation (front lane, Sonnet 5.5 low; suspended after 90 s idle, resumed by
+id; new from the request's `context` after 10 minutes, a kill or the context cap; `max_live` 24 with LRU suspension;
+4 process starts at once; any exception a failed attempt retried on a fresh process, a request that keeps failing
+requeued twice then told; text without `say` is sent); `handoff` → `requests.handoff` lane `master` (Opus 5.5 medium,
+a fresh session that tells the player); the consolidator (Haiku 5.5 low, 3 at once plus 2 urgent) through
+`memory.backlog`/`memory.consolidate`; budget per hour and max workers → `requests.limit`, no model turn; only
+Almighty's MCP tools (`tools=[]`, `ENABLE_TOOL_SEARCH=false`), the `game_master` note as the byte-stable prefix;
+`oom_score_adj` 1000; settings `runner.toml`; systemd example. Tests (no model, no server):
+`python3 -m unittest discover -s mcp/gm/runner/tests`.
 
 Scripts and rules run Groovy on the server thread. Variables: `server`, `gm` (`command`, `commandAs(entity, …)`
 as an entity, `emit(data)` as an `emit` feed event, `fields(event)`, `player(name)`, `level(dim)`, `bot(name)` with

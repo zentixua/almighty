@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -44,5 +45,18 @@ class PrivacyTest {
             Privacy.Flags f = Privacy.classify(t, List.of());
             assertFalse(f.secret() || f.prank(), t);
         }
+    }
+
+    /** The study's {@code test_eprime.Language} plus V02's Ukrainian without і, ї, є, ґ. */
+    @Test
+    void language() {
+        assertEquals("English", Privacy.language("what was the first thing I asked you for?"));
+        assertEquals("Ukrainian", Privacy.language("привіт! дай мені, будь ласка, залізну кирку"));
+        assertEquals("Ukrainian", Privacy.language("а що ти дав Кості?"));
+        assertEquals("Russian", Privacy.language("дай мне хлеба 10 штук"));
+        assertEquals("Russian", Privacy.language("тп меня к Kostya_x7200 плиз"));
+        assertEquals("Russian", Privacy.language("как дела? что ты строил вчера"));
+        assertEquals("Russian", Privacy.language("ты где? это что за дом"));
+        assertEquals(null, Privacy.language("ок"));
     }
 }

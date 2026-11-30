@@ -86,7 +86,7 @@ public final class Api {
             "status", "players", "player", "entities", "blocks", "map", "look", "see", "jobs", "job", "areas",
             "bots", "bot", "ships", "rules", "event.types", "events", "audit", "pending", "changes", "web.read",
             // Requests change the queue, not the world: no journal change, no audit line per heartbeat, allowed while paused.
-            "requests.take", "requests.heartbeat", "requests.handoff", "requests.done", "requests.limit", "memory.search");
+            "requests.take", "requests.heartbeat", "requests.handoff", "requests.done", "requests.limit", "memory.search", "memory.backlog");
 
     private Api() {}
 
@@ -542,8 +542,9 @@ public final class Api {
                 none.add("requests", gm.requests().describe());
                 return CompletableFuture.completedFuture(none);
             }
-            if (taken.has("follow_up")) return CompletableFuture.completedFuture(taken);
             java.util.UUID player = java.util.UUID.fromString(taken.get("uuid").getAsString());
+            language(gm, taken, player);
+            if (taken.has("follow_up")) return CompletableFuture.completedFuture(taken);
             // A request back from the queue (a lost lease) shows its player "thinking" again (brief X5).
             gm.server().execute(() -> gm.status().taken(player));
             String name = taken.get("player").getAsString();
@@ -574,7 +575,11 @@ public final class Api {
             taken.add("norms", gm.norms().digest());
             return CompletableFuture.completedFuture(taken);
         });
-        m.put("requests.heartbeat", a -> CompletableFuture.completedFuture(gm.requests().heartbeat(a.string("lease"), a.caller().name())));
+        m.put("requests.heartbeat", a -> {
+            JsonObject out = gm.requests().heartbeat(a.string("lease"), a.caller().name());
+            if (!out.getAsJsonArray("messages").isEmpty()) language(gm, out, gm.requests().bound(a.string("lease"), a.caller().name()).player());
+            return CompletableFuture.completedFuture(out);
+        });
         m.put("requests.handoff", a -> {
             String lane = lane(a, null);
             if (lane == null) throw RpcException.badRequest("lane: the lane that takes it over (talk, master …)");
@@ -641,7 +646,69 @@ public final class Api {
             if (secret) out.addProperty("private", "secret");
             return CompletableFuture.completedFuture(out);
         });
+        m.put("memory.share", a -> {
+            java.util.UUID player = a.caller().requester();
+            if (player == null) throw RpcException.badRequest("memory.share: for the request's player, with lease (or for)");
+            String text = a.string("text");
+            if (text.isBlank() || text.length() > ua.zentix.almighty.memory.Memory.TEXT) {
+                throw RpcException.badRequest("text: 1 to " + ua.zentix.almighty.memory.Memory.TEXT + " characters");
+            }
+            List<String> names = new ArrayList<>();
+            if (a.has("players")) {
+                JsonArray ps = a.array("players");
+                if (ps.size() > 16) throw RpcException.badRequest("players: at most 16");
+                for (JsonElement n : ps) {
+                    if (!n.isJsonPrimitive() || !NAME.matcher(n.getAsString()).matches()) throw RpcException.badRequest("players: player names as written");
+                    names.add(n.getAsString());
+                }
+            }
+            boolean everyone = a.bool("everyone", false);
+            if (names.isEmpty() && !everyone) throw RpcException.badRequest("memory.share: name the players it is for, or everyone: true");
+            String request = gm.requests().currentFor(player);
+            boolean secret = request != null && gm.requests().flags(request).secret();
+            var made = gm.memory().share(player, requesterName(gm, a), text, names, everyone, secret, System.currentTimeMillis());
+            if (made == null) throw RpcException.badRequest("This request is a secret: it never goes to everyone; name the players it is for");
+            JsonObject out = new JsonObject();
+            out.addProperty("agreement", made.id());
+            out.addProperty("scope", made.scope().id());
+            if (!made.players().isEmpty()) {
+                JsonArray ps = new JsonArray();
+                made.players().forEach(ps::add);
+                out.add("players", ps);
+            }
+            if (made.secret()) out.addProperty("private", "secret");
+            return CompletableFuture.completedFuture(out);
+        });
         m.put("memory.consolidate", a -> consolidate(gm, a));
+        m.put("memory.backlog", a -> {
+            if (a.caller().requester() != null || a.has("for") || a.has("lease")) {
+                throw RpcException.badRequest("memory.backlog is the consolidator's read: unasked (no for, no lease)");
+            }
+            java.util.function.Predicate<java.util.UUID> heard = heardBy(gm, a.caller());
+            if (!a.has("player")) {
+                JsonArray all = gm.memory().backlog();
+                JsonArray mayRead = new JsonArray();
+                for (JsonElement e : all) {
+                    java.util.UUID id = gm.memory().uuidOf(e.getAsJsonObject().get("player").getAsString());
+                    if (id != null && heard.test(id)) mayRead.add(e);
+                }
+                JsonObject out = new JsonObject();
+                out.add("players", mayRead);
+                return CompletableFuture.completedFuture(out);
+            }
+            String who = a.string("player");
+            java.util.UUID player = gm.memory().uuidOf(who);
+            JsonObject out = player == null || !heard.test(player) ? null : gm.memory().backlog(player);
+            if (out == null) throw RpcException.notFound("No player " + who + " in the memory this agent may read");
+            out.add("untrusted", ua.zentix.almighty.feed.Inbox.untrusted("lines", "observations", "agreements", "acts"));
+            return CompletableFuture.completedFuture(out);
+        });
+    }
+
+    /** The reply language from the player's own words (the study's M3a), beside a request's messages. */
+    private static void language(GmServer gm, JsonObject out, java.util.UUID player) {
+        String lang = gm.memory().language(player);
+        if (lang != null) out.addProperty("language", lang);
     }
 
     /** The requester's name from the call's ticket ({@code for}); null if none. */
@@ -717,7 +784,8 @@ public final class Api {
         if (a.has("drop")) for (JsonElement e : a.array("drop")) if (e.isJsonPrimitive()) drop.add(e.getAsString());
         try {
             // The memory keeps the player's name as they last wrote to the GM.
-            return CompletableFuture.completedFuture(gm.memory().consolidate(player, null, observations, agreements, drop, System.currentTimeMillis()));
+            long upto = a.longValue("upto", 0, 0, Long.MAX_VALUE);
+            return CompletableFuture.completedFuture(gm.memory().consolidate(player, null, observations, agreements, drop, upto, System.currentTimeMillis()));
         } catch (ua.zentix.almighty.memory.Memory.Busy e) {
             throw new RpcException(409, "busy", e.getMessage());
         }

@@ -88,6 +88,10 @@ public final class Memory {
         String name;
         final Deque<Line> transcript = new ArrayDeque<>();
         final List<Observation> observations = new ArrayList<>();
+        /** The language of the player's last message long enough to tell (kept once seen); null: not yet known. */
+        String language;
+        /** The time of the last transcript line a consolidation covered (0: none yet). */
+        long consolidated;
 
         Person(UUID id, String name) {
             this.id = id;
@@ -155,6 +159,20 @@ public final class Memory {
     /** A player's message to the GM (their own words, clipped). */
     public void heard(UUID player, String name, String text, long time) {
         line(player, name, new Line(time, true, clip(text, LINE)));
+        String lang = Privacy.language(text);
+        if (lang != null) {
+            synchronized (lock) {
+                person(player, name).language = lang;
+            }
+        }
+    }
+
+    /** The language this player writes in, from their own words (kept once seen); null when not known yet. */
+    public String language(UUID player) {
+        synchronized (lock) {
+            Person p = people.get(player);
+            return p == null ? null : p.language;
+        }
     }
 
     /** A line the GM said to this player. */
@@ -183,8 +201,10 @@ public final class Memory {
     }
 
     /**
-     * Raise the flags of a player's request: every entry of that request and the player's own acts of the last
-     * {@link #FLAG_BACK_MS}, and their projects of that request. Flags are only ever added.
+     * Raise the flags of a player's request: every entry and project of that request; a prank also hides the author of
+     * the player's own acts of the last {@link #FLAG_BACK_MS} (the request and the plea "не пали меня" come in two
+     * messages). A secret looks back no further than its request: the study's E3 found a 30-minute look-back hiding a
+     * public greenhouse built before an unrelated secret (cmp3 P01). Flags are only ever added.
      */
     public void flag(UUID player, String request, Privacy.Flags f, long now) {
         if (!f.any()) return;
@@ -196,9 +216,12 @@ public final class Memory {
             }
             for (Entry e : log) {
                 if (!player.equals(e.player)) continue;
-                if ((request != null && request.equals(e.request)) || (now - e.time >= 0 && now - e.time <= FLAG_BACK_MS)) {
+                if (request != null && request.equals(e.request)) {
                     e.secret |= f.secret();
                     e.prank |= f.prank();
+                    dirtyLog = true;
+                } else if (f.prank() && now - e.time >= 0 && now - e.time <= FLAG_BACK_MS) {
+                    e.prank = true;
                     dirtyLog = true;
                 }
             }
@@ -206,7 +229,7 @@ public final class Memory {
                 for (var it = projects.entrySet().iterator(); it.hasNext(); ) {
                     var en = it.next();
                     Project p = en.getValue();
-                    if (player.equals(p.owner) && !p.secret && ((request != null && request.equals(p.request)) || now - p.time <= FLAG_BACK_MS)) {
+                    if (player.equals(p.owner) && !p.secret && request != null && request.equals(p.request)) {
                         en.setValue(new Project(p.name, p.text, p.owner, p.ownerName, true, p.request, p.time));
                         dirtyShared = true;
                     }
@@ -233,6 +256,15 @@ public final class Memory {
      */
     public JsonObject consolidate(UUID player, String name, List<String> observations, List<AgreementIn> in, List<String> drop, long now)
             throws Busy {
+        return consolidate(player, name, observations, in, drop, 0, now);
+    }
+
+    /**
+     * As above; {@code upto} (the {@code upto} of {@link #backlog(UUID)}, 0: none) marks the transcript as covered up
+     * to that line, so the next backlog starts after it.
+     */
+    public JsonObject consolidate(UUID player, String name, List<String> observations, List<AgreementIn> in, List<String> drop, long upto,
+                                  long now) throws Busy {
         if (!writing.add(player)) throw new Busy();
         try {
             boolean secretTurn = now - secretAt.getOrDefault(player, Long.MIN_VALUE / 2) <= FLAG_BACK_MS;
@@ -240,6 +272,7 @@ public final class Memory {
             int dropped = 0, kept = 0;
             synchronized (lock) {
                 Person p = person(player, name);
+                p.consolidated = Math.max(p.consolidated, upto);
                 for (String o : observations) {
                     p.observations.add(new Observation(now, clip(o, TEXT)));
                     kept++;
@@ -419,12 +452,160 @@ public final class Memory {
         return hits.stream().limit(k).map(Hit::text).toList();
     }
 
-    /** The agreements that concern a player, as lines ({@code ""} when none). */
+    /** The agreements that concern a player, as lines ({@code ""} when none), without a message to rank by. */
     public String agreementsText(UUID viewer, String name) {
+        return agreementsText(viewer, name, "", null, null);
+    }
+
+    /**
+     * The agreements that concern a player, as lines ({@code ""} when none): their own and every one addressed to them
+     * always; of the server-wide ones from others only the {@value #SERVER_AGREEMENTS} that matter here (naming this
+     * player, made by a player whose last act was near them, sharing words with the message), near-duplicates dropped.
+     * The study's E3: listing every server rule of the whole server in each turn buried the one that mattered.
+     */
+    public String agreementsText(UUID viewer, String name, String query, String dim, int[] pos) {
         synchronized (lock) {
+            List<Agreement> mine = new ArrayList<>(), server = new ArrayList<>();
+            String n = name == null ? "" : name.toLowerCase(Locale.ROOT);
+            for (Agreement a : agreements) {
+                if (!concerns(a, viewer, name)) continue;
+                boolean addressed = (viewer != null && viewer.equals(a.owner)) || a.scope != Scope.SERVER || a.players.contains(n);
+                (addressed ? mine : server).add(a);
+            }
+            Set<String> q = Tokens.of(query);
+            Map<Agreement, Integer> score = new java.util.IdentityHashMap<>();
+            for (Agreement a : server) {
+                int s = Tokens.overlap(q, a.text);
+                if (!n.isEmpty() && a.text.toLowerCase(Locale.ROOT).contains(n)) s += 3;
+                int[] at = lastPlace(a.owner, dim);
+                if (pos != null && at != null && Math.max(Math.abs(at[0] - pos[0]), Math.abs(at[2] - pos[2])) <= NEAR) s += 2;
+                score.put(a, s);
+            }
+            server.sort(Comparator.comparingInt((Agreement a) -> -score.get(a)).thenComparingLong(a -> -a.time));
+            List<Set<String>> seen = new ArrayList<>();
+            List<Agreement> picked = new ArrayList<>();
+            for (Agreement a : server) {
+                if (picked.size() >= SERVER_AGREEMENTS) break;
+                Set<String> key = Tokens.of(a.text);
+                if (seen.stream().anyMatch(s -> nearDuplicate(key, s))) continue;
+                seen.add(key);
+                picked.add(a);
+            }
             List<String> lines = new ArrayList<>();
-            for (Agreement a : agreements) if (concerns(a, viewer, name)) lines.add(agreementLine(a, viewer));
+            for (Agreement a : agreements) if (mine.contains(a) || picked.contains(a)) lines.add(agreementLine(a, viewer));
             return lines.isEmpty() ? "" : "Agreements that concern this player (kept by the server; never break one):\n" + String.join("\n", lines);
+        }
+    }
+
+    /** Server-wide agreements of other players shown with one request. */
+    public static final int SERVER_AGREEMENTS = 6;
+
+    private static boolean nearDuplicate(Set<String> a, Set<String> b) {
+        int common = 0;
+        for (String t : a) if (b.contains(t)) common++;
+        return common >= 0.7 * Math.max(1, Math.min(a.size(), b.size()));
+    }
+
+    /** Where a player's newest logged act was, in {@code dim}; null if none. */
+    private int[] lastPlace(UUID player, String dim) {
+        if (player == null) return null;
+        for (int i = log.size() - 1; i >= 0; i--) {
+            Entry e = log.get(i);
+            if (player.equals(e.player) && e.pos != null && java.util.Objects.equals(e.dim, dim)) return e.pos;
+        }
+        return null;
+    }
+
+    /**
+     * An agreement the GM records during a turn ({@code memory.share}, the study's {@code remember_for}): this player's
+     * permission, relay or promise to named players, or their rule about their own place, an announcement or a
+     * nickname they go by for everyone. A secret request's goes only to the players it names, never to everyone (null
+     * when a secret names nobody). Duplicates of the owner's own text are not added again.
+     */
+    public Agreement share(UUID owner, String ownerName, String text, List<String> players, boolean everyone, boolean secretRequest, long now) {
+        boolean secret = secretRequest || now - secretAt.getOrDefault(owner, Long.MIN_VALUE / 2) <= FLAG_BACK_MS;
+        if (secret && players.isEmpty()) return null;
+        Agreement made;
+        synchronized (lock) {
+            Person p = person(owner, ownerName);
+            String t = clip(text, TEXT);
+            String key = t.toLowerCase(Locale.ROOT);
+            for (Agreement x : agreements) if (owner.equals(x.owner) && x.text.strip().toLowerCase(Locale.ROOT).equals(key)) return x;
+            List<String> names = players.stream().map(x -> x.toLowerCase(Locale.ROOT)).filter(x -> !x.equalsIgnoreCase(p.name)).distinct().sorted().toList();
+            // A secret announcement stays with the players it names: scope players, never server.
+            Scope scope = everyone && !secret ? Scope.SERVER : Scope.PLAYERS;
+            if (scope == Scope.PLAYERS && names.isEmpty()) return null;
+            made = new Agreement("a" + nextAgreement++, owner, p.name, t, scope, scope == Scope.SERVER ? List.of() : names, now, secret);
+            agreements.add(made);
+            List<Agreement> own = agreements.stream().filter(x -> owner.equals(x.owner)).toList();
+            for (int i = 0; i < own.size() - OWN_AGREEMENTS; i++) agreements.remove(own.get(i));
+            while (agreements.size() > AGREEMENTS) agreements.removeFirst();
+            dirtyShared = true;
+        }
+        changed();
+        return made;
+    }
+
+    /** Players whose transcript has lines no consolidation covered yet: name, count, newest line's time; oldest first. */
+    public JsonArray backlog() {
+        JsonArray out = new JsonArray();
+        synchronized (lock) {
+            List<Person> waiting = new ArrayList<>();
+            for (Person p : people.values()) if (!p.transcript.isEmpty() && p.transcript.getLast().time > p.consolidated) waiting.add(p);
+            waiting.sort(Comparator.comparingLong(p -> p.transcript.getLast().time));
+            for (Person p : waiting) {
+                JsonObject o = new JsonObject();
+                o.addProperty("player", p.name);
+                o.addProperty("lines", p.transcript.stream().filter(l -> l.time > p.consolidated).count());
+                o.addProperty("last", p.transcript.getLast().time);
+                out.add(o);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * What the consolidator needs for one player: transcript lines after the last consolidation ({@code upto}: the
+     * newest line's time, to pass back), the observation log, their own agreements with ids, the GM's acts for them
+     * (as they see them) and the other players the memory knows. Null when the player is unknown.
+     */
+    public JsonObject backlog(UUID player) {
+        synchronized (lock) {
+            Person p = people.get(player);
+            if (p == null) return null;
+            JsonObject o = new JsonObject();
+            o.addProperty("player", p.name);
+            JsonArray lines = new JsonArray();
+            long upto = p.consolidated;
+            for (Line l : p.transcript) {
+                if (l.time <= p.consolidated) continue;
+                lines.add("[" + time(l.time) + "] " + (l.in ? "player" : "GM") + ": " + l.text);
+                upto = Math.max(upto, l.time);
+            }
+            o.add("lines", lines);
+            o.addProperty("upto", upto);
+            JsonArray obs = new JsonArray();
+            for (Observation x : p.observations) obs.add("[" + time(x.time) + "] " + x.text);
+            o.add("observations", obs);
+            JsonArray own = new JsonArray();
+            for (Agreement a : agreements) {
+                if (!player.equals(a.owner)) continue;
+                JsonObject j = new JsonObject();
+                j.addProperty("id", a.id);
+                j.addProperty("text", a.text);
+                j.addProperty("scope", a.scope.id());
+                own.add(j);
+            }
+            o.add("agreements", own);
+            JsonArray acts = new JsonArray();
+            List<Entry> mine = log.stream().filter(e -> player.equals(e.player)).toList();
+            for (Entry e : mine.subList(Math.max(0, mine.size() - 10), mine.size())) acts.add(line(new Seen(e, false), player));
+            o.add("acts", acts);
+            JsonArray others = new JsonArray();
+            people.values().stream().filter(x -> !x.id.equals(player)).limit(60).forEach(x -> others.add(x.name));
+            o.add("others", others);
+            if (p.language != null) o.addProperty("language", p.language);
+            return o;
         }
     }
 
@@ -435,7 +616,10 @@ public final class Memory {
      */
     public String context(UUID viewer, String name, String query, String dim, int[] pos) {
         List<String> parts = new ArrayList<>();
-        String ag = agreementsText(viewer, name);
+        String lang = language(viewer);
+        // The reply language from the player's own words (the study's E″: W10 answered an English question in Russian).
+        if (lang != null) parts.add("This player writes in " + lang + ": reply in " + lang + ".");
+        String ag = agreementsText(viewer, name, query, dim, pos);
         if (!ag.isEmpty()) parts.add(ag);
         List<Line> last;
         synchronized (lock) {
@@ -600,6 +784,8 @@ public final class Memory {
             obs.add(j);
         }
         o.add("observations", obs);
+        if (p.language != null) o.addProperty("language", p.language);
+        if (p.consolidated > 0) o.addProperty("consolidated", p.consolidated);
         return o;
     }
 
@@ -685,6 +871,8 @@ public final class Memory {
                             JsonObject j = e.getAsJsonObject();
                             p.observations.add(new Observation(j.get("time").getAsLong(), j.get("text").getAsString()));
                         }
+                        if (o.has("language")) p.language = o.get("language").getAsString();
+                        if (o.has("consolidated")) p.consolidated = o.get("consolidated").getAsLong();
                         people.put(p.id, p);
                     }
                 }

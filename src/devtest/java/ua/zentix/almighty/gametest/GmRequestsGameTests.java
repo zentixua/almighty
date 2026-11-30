@@ -228,4 +228,50 @@ public final class GmRequestsGameTests {
             check(others.contains("for x1-cid: something private"), "only that something private happened:\n" + others);
         });
     }
+
+    /**
+     * Scaling X6: what the GM records during a turn ({@code memory.share} with the request's lease) reaches the named
+     * player's next request at once, nobody else's; the consolidator reads the backlog unasked, and a call answering a
+     * player cannot; the reply language comes beside the request.
+     */
+    @GameTest(template = "floor", batch = "gm_requests_share", timeoutTicks = 100)
+    public static void aSharedAgreementReachesTheNamedPlayerAtOnce(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = friends(h, gm);
+        ServerPlayer kostya = player(h, "x6_kostya", UUID.randomUUID()), lena = player(h, "x6_lena", UUID.randomUUID()),
+                zed = player(h, "x6_zed", UUID.randomUUID());
+        try {
+            drain(gm);
+            gmCommand(h, kostya, "Lena can use my furnace any time");
+            JsonObject taken = call(gm, "requests.take", new JsonObject());
+            check("English".equals(taken.has("language") ? taken.get("language").getAsString() : null), "the reply language: " + taken);
+            String lease = taken.get("lease").getAsString();
+            JsonObject made = call(gm, "memory.share", params("{\"text\":\"x6_lena may use x6_kostya's furnace\",\"players\":[\"x6_lena\"],"
+                    + "\"lease\":\"%s\"}", lease));
+            check("players".equals(made.get("scope").getAsString()), "scoped to the named: " + made);
+            boolean refused = false;
+            try {
+                call(gm, "memory.backlog", params("{\"lease\":\"%s\"}", lease));
+            } catch (java.util.concurrent.CompletionException | RpcException e) {
+                refused = true;
+            }
+            check(refused, "the consolidator's read is never a call answering a player");
+            call(gm, "requests.done", params("{\"lease\":\"%s\"}", lease));
+            JsonObject backlog = call(gm, "memory.backlog", params("{\"player\":\"x6_kostya\"}"));
+            check(backlog.getAsJsonArray("lines").toString().contains("furnace"), "the backlog holds his words: " + backlog);
+            gmCommand(h, lena, "привет, можно мне печку?");
+            gmCommand(h, zed, "hi, can I use a furnace?");
+            for (int i = 0; i < 2; i++) {
+                JsonObject t = call(gm, "requests.take", new JsonObject());
+                String ctx = t.get("context").getAsString();
+                if (t.get("player").getAsString().equals("x6_lena")) check(ctx.contains("may use x6_kostya's furnace"), "Lena's request carries it:\n" + ctx);
+                else check(!ctx.contains("x6_kostya's furnace"), "nobody else's:\n" + ctx);
+                call(gm, "requests.done", params("{\"lease\":\"%s\"}", t.get("lease").getAsString()));
+            }
+        } finally {
+            drain(gm);
+            restore(h, gm, before, kostya, lena, zed);
+        }
+        h.succeed();
+    }
 }

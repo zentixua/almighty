@@ -56,8 +56,48 @@ public final class GmServer {
     private static final Logger LOG = LogUtils.getLogger();
     private static volatile GmServer current;
 
-    /** GameTest jobs measure time with their own clock: ticks run without pauses, so wall-clock time is unsuitable. */
-    public static LongSupplier clock = System::nanoTime;
+    /**
+     * The jobs' clock: real time plus an offset that only grows, so it never runs backwards. While a GameTest holds
+     * the test clock ({@link #testClock}), each reading also adds 1 ms to the offset: GameTest ticks run without
+     * pauses, so a job slices by readings, a few portions per tick, whatever the machine's speed. A hold ends when its
+     * test releases it or at its end tick, so a failed test (whose cleanup never runs) cannot leave every later
+     * test's jobs crawling, and concurrent tests never restore each other's clock (26.x runs batches side by side).
+     */
+    public static long jobNanos() {
+        long now = System.nanoTime();
+        if (TEST_HOLDS.isEmpty()) return now + TEST_OFFSET.get();
+        int tick = testTick;
+        TEST_HOLDS.values().removeIf(until -> until < tick);
+        return now + (TEST_HOLDS.isEmpty() ? TEST_OFFSET.get() : TEST_OFFSET.addAndGet(1_000_000L));
+    }
+
+    private static final java.util.concurrent.atomic.AtomicLong TEST_OFFSET = new java.util.concurrent.atomic.AtomicLong();
+    private static final java.util.Map<Object, Integer> TEST_HOLDS = new java.util.concurrent.ConcurrentHashMap<>();
+    private static volatile int testTick;
+
+    /** GameTest: hold the 1 ms-per-reading job clock for at most {@code ticks} ticks; release it with the token. */
+    public static Object testClock(int ticks) {
+        Object token = new Object();
+        TEST_HOLDS.put(token, testTick + ticks);
+        return token;
+    }
+
+    public static void releaseTestClock(Object token) {
+        TEST_HOLDS.remove(token);
+    }
+
+    /** Whether any test holds the clock now (expired holds dropped). */
+    public static boolean testClockHeld() {
+        int tick = testTick;
+        TEST_HOLDS.values().removeIf(until -> until < tick);
+        return !TEST_HOLDS.isEmpty();
+    }
+
+    /** Whether this hold is still live. */
+    public static boolean testClockHeldBy(Object token) {
+        testClockHeld();
+        return TEST_HOLDS.containsKey(token);
+    }
     /** {@code config/almighty} of the running server (policy, agents). */
     private static Path configDir;
 
@@ -110,7 +150,7 @@ public final class GmServer {
 
     private GmServer(MinecraftServer server) {
         this.server = server;
-        this.jobs = new Jobs(feed, () -> clock.getAsLong());
+        this.jobs = new Jobs(feed, GmServer::jobNanos);
         this.areas = new Areas(GmConfig.MAX_CHUNKS.get());
         this.rules = new Rules(server, ua.zentix.almighty.platform.Platform.get().events(), feed, state,
                 server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("rules.json"));
@@ -655,6 +695,7 @@ public final class GmServer {
     /** Tick start: a pause longer than {@code lag_ms} since the previous tick emits a {@code lag} event. */
     void tickStart() {
         usedThisTick = 0;
+        testTick = server.getTickCount();
         long now = System.nanoTime();
         if (lastTick != 0) {
             long ms = (now - lastTick) / 1_000_000L;
@@ -2360,7 +2401,18 @@ public final class GmServer {
         CompletableFuture<JsonElement> out = new CompletableFuture<>();
         // Copy: the job future's description is shared by all waiters, while a snapshot appends an image to the response.
         job.done().thenAccept(d -> out.complete(d.deepCopy()));
-        if (!job.done().isDone()) {
+        if (!job.done().isDone() && waitSeconds <= 0) {
+            // wait 0: the job's state now, on the server thread at once (no timer hop through a shared pool, whose
+            // thread may be busy for many ticks; a GameTest tick is not 50 ms).
+            if (server.isSameThread()) {
+                out.complete(job.describe());
+            } else {
+                onMain(job::describe).whenComplete((d, e) -> {
+                    if (e != null) out.completeExceptionally(e instanceof CompletionException c ? c.getCause() : e);
+                    else out.complete(d);
+                });
+            }
+        } else if (!job.done().isDone()) {
             CompletableFuture.delayedExecutor(waitSeconds, TimeUnit.SECONDS).execute(() -> {
                 if (out.isDone()) return;
                 onMain(job::describe).whenComplete((d, e) -> {

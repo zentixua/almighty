@@ -186,7 +186,10 @@ public final class GmBotGameTests {
                     check(hasEvent(h, after, "bot", "bot", "GmTestWalker"), "bot event on leave");
                     for (JsonElement e : events(h, after).getAsJsonArray("events")) {
                         JsonObject o = e.getAsJsonObject();
-                        if (o.get("type").getAsString().equals("join")) check(o.has("bot"), "join without bot flag: " + o);
+                        // This bot's own join: the feed is server-wide, and other tests' players join while this runs (26.x).
+                        if (o.get("type").getAsString().equals("join") && o.has("player") && o.get("player").getAsString().equals("GmTestWalker")) {
+                            check(o.has("bot"), "join without bot flag: " + o);
+                        }
                     }
                 })
                 // Lease release removes tickets at tick end.
@@ -343,7 +346,9 @@ public final class GmBotGameTests {
                     // An agent's bot mints no ticket with its /gm (rights audit m9): no requester made by spawning bots.
                     for (JsonElement e : events(h, after).getAsJsonArray("events")) {
                         JsonObject o = e.getAsJsonObject();
-                        check(!(o.get("type").getAsString().equals("gm") && o.has("ticket")), "a bot's /gm carries a ticket: " + o);
+                        // This bot's own /gm: other tests' players' /gm lines carry tickets, rightly, while this runs (26.x).
+                        boolean mine = o.has("player") && o.get("player").getAsString().equals("GmTestTalker");
+                        check(!(mine && o.get("type").getAsString().equals("gm") && o.has("ticket")), "a bot's /gm carries a ticket: " + o);
                     }
                     check(hasEvent(h, after, "bot_chat", "text", "тайное слово"), "whisper to bot in the feed: " + events(h, after));
                     boolean whisper = false;

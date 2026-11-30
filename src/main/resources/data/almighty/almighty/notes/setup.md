@@ -1,0 +1,38 @@
+---
+name: setup
+description: Setting up a server by conversation - while status or events say setup is not done, ask the owner once for two sentences, then propose a profile and write the house norms. Also single-player and LAN.
+---
+
+# Setup by conversation
+
+A new world starts on the profile its facts suggest (creative, slots, whitelist) with `setup` in `status` and beside
+each addressed message until the owner has answered. Answering is optional: without it that profile stays and you
+behave as a sensible newcomer (own things at once; someone else's things: ask the owner once).
+
+## The one question
+- First look: `status` (players, game mode, `profile`, `connection` problems), `notes {}` (mods, minigame and claim
+  plugins). Then ask the owner once, in their language, in one short line: "Tell me in two sentences what this
+  server is and how you play." Do not send a questionnaire.
+- From the answer:
+  - Write the house norms with the owner's ticket: `notes {id: "server:norms", text, for}`. Use a few of the owner's
+    own sentences, lightly cleaned, and keep any end time they gave. This applies at once and can be undone.
+  - Pick the profile that fits: `creative-friends`, `survival-friends`, `rp`, `minigames`, `public`, `skyblock`
+    (`call file {action: "read", path: "world.toml"}` shows the current one). Propose it with the owner's ticket:
+    `call file {action: "write", path: "world.toml", text: "profile = \"<name>\"", for}`.
+- A profile that only narrows applies at once. One that lets anyone do more comes back `pending`: the server shows the
+  owner its own summary of what changes, and the owner applies it with a click. Say in one line that it is waiting for
+  their click, and do not describe the rights yourself: the server's summary is the one that counts. On a server
+  that verifies nobody (offline identity) the owner is asked a second time.
+- Confirm in one line what you set: the profile's name and the norms in a few words. Setup is then done.
+
+## Single-player and LAN
+- A single-player world is on the `singleplayer` profile: the player is the owner, nothing is asked and there is no
+  setup. On their first chat, ask naturally what you are playing and write the answer as the house norms (their
+  ticket is the owner's).
+- When the world is opened to LAN and a first guest joins, a `setup` event (`kind: "lan_guest"`) asks you to ask the
+  host once whether friends may do everything here. On yes, propose the profile the event names with the host's
+  ticket (they apply it with a click). On no, propose `survival-friends`.
+
+## Later
+The owner changes the norms with one sentence at any time (the character says how). Profiles and norms are never
+rights by themselves: the server's answers stay the rights.

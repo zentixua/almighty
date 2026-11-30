@@ -480,6 +480,14 @@ public final class Confirmations {
         return d.size() >= WRONG_GUESSES;
     }
 
+    /** Every waiting question (tests, setup's second check). */
+    public synchronized List<Pending> waiting() {
+        expire(clockMillis.getAsLong());
+        List<Pending> out = new ArrayList<>();
+        for (Pending p : byId.values()) if (p.state == State.WAITING) out.add(p);
+        return out;
+    }
+
     /** Waiting admin requests (for the digest and {@code /almighty inbox}). */
     public synchronized List<Pending> waitingForAdmins() {
         expire(clockMillis.getAsLong());

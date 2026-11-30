@@ -187,12 +187,25 @@ public final class SignInCommand {
             String text = (became == null ? "" : became + " is now an owner of this server (policy.toml). ")
                     + "Approved: it connects as agent " + agent + "." + rights
                     + (rights.contains("/almighty agent remove") ? "" : " End it any time with /almighty agent remove " + agent);
-            source.sendSuccess(() -> Component.literal(text).withStyle(ChatFormatting.GREEN), true);
+            String setup = setupHint(gm);
+            source.sendSuccess(() -> Component.literal(text + setup).withStyle(ChatFormatting.GREEN), true);
             return 1;
         } catch (SignIn.OAuthError | IOException e) {
             source.sendFailure(Component.literal(e.getMessage()));
             return 0;
         }
+    }
+
+    /**
+     * The approve reply's next step while this world's setup is open (F16): the agent asks the owner for two sentences
+     * about the server; answering is optional, and without it the suggested profile stays. Empty when setup is done.
+     */
+    public static String setupHint(GmServer gm) {
+        com.google.gson.JsonObject setup = gm == null ? null : gm.setup();
+        if (setup == null) return "";
+        return "\nNext, optional: your agent will ask you to tell it in two sentences what this server is and how you play; it "
+                + "then proposes the rights and house norms, and you apply them with a click. Without an answer the "
+                + setup.get("profile").getAsString() + " profile stays.";
     }
 
     /**

@@ -57,7 +57,7 @@ public final class Profiles {
     /** Roles, lowest first (the ladder of {@link Role}). */
     static final List<String> ROLES = List.of("guest", "member", "builder", "admin", "owner");
     static final List<String> LIMITS = List.of("explosives", "explosive_size", "blocks", "summons");
-    private static final Pattern NAME = Pattern.compile("[a-z0-9_-]{1,40}");
+    static final Pattern NAME = Pattern.compile("[a-z0-9_-]{1,40}");
     private static final Pattern UUID_TEXT = Pattern.compile("(?i)[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}");
     private static final Set<String> KEYS = Set.of("version", "description", "reach", "floor", "above_rights", "reset_question",
             "notify_victim", "norms_example", "roles", "limits", "style");
@@ -230,7 +230,7 @@ public final class Profiles {
                 Map.copyOf(limits), style);
     }
 
-    private static List<String> keys(Config c) {
+    static List<String> keys(Config c) {
         List<String> out = new ArrayList<>();
         for (Config.Entry e : c.entrySet()) out.add(e.getKey());
         return out;
@@ -283,16 +283,7 @@ public final class Profiles {
 
     /** The profile a world chose ({@code <world>/almighty/world.toml}, key {@code profile}); {@link #LEGACY} without one. */
     public static String chosen(Path worldToml) throws Invalid {
-        if (worldToml == null || !Files.isRegularFile(worldToml)) return LEGACY;
-        try {
-            Config c = new TomlParser().parse(Files.readString(worldToml, StandardCharsets.UTF_8));
-            Object p = c.get("profile");
-            if (p == null) return LEGACY;
-            if (!(p instanceof String s) || !NAME.matcher(s).matches()) throw new Invalid("world.toml: profile = \"<name>\"");
-            return s;
-        } catch (IOException | RuntimeException e) {
-            throw new Invalid("world.toml: " + e.getMessage());
-        }
+        return Setup.world(worldToml).profile();
     }
 
     /** A world's built-in fallback when no {@code legacy} profile can be read (a datapack removed or broke it). */
@@ -354,6 +345,33 @@ public final class Profiles {
 
         public Profile active() {
             return active;
+        }
+
+        /** Read the files again at the next refresh (a write just changed world.toml). */
+        public synchronized void reread() {
+            readAt = Long.MIN_VALUE;
+        }
+
+        /** The world's own settings now (setup state, LAN question); a broken file reads as legacy, done. */
+        public Setup.World world() {
+            try {
+                return Setup.world(worldToml);
+            } catch (Invalid e) {
+                return new Setup.World(LEGACY, false, false);
+            }
+        }
+
+        /** The owner answered (norms or a profile): setup is done, the profile stays. */
+        public void setupDone() {
+            synchronized (this) {
+                Setup.World w = world();
+                if (!w.setupPending()) return;
+                try {
+                    Setup.write(worldToml, new Setup.World(w.profile(), false, w.lanAsked()));
+                } catch (IOException e) {
+                    errors = List.of("world.toml: " + e.getMessage());
+                }
+            }
         }
 
         public Map<String, Profile> all() {

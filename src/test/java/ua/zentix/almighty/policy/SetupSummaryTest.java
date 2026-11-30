@@ -1,0 +1,59 @@
+package ua.zentix.almighty.policy;
+
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Setup by conversation (feedback F16, design 9.1): what the owner reads before applying a profile is rendered by the
+ * server from the parsed profiles, so nothing the agent writes can reach it or hide a grant; a narrowing renders no
+ * grants (it applies at once); a fresh world's facts suggest a template.
+ */
+class SetupSummaryTest {
+    static Profiles.Profile profile(String name) throws Exception {
+        return Profiles.parse(name, "mod:almighty", ProfileTest.template(name));
+    }
+
+    @Test
+    void agentTextCannotForge() throws Exception {
+        // Comments and extra words in the agent's text are not part of the parse; unknown keys are refused.
+        Setup.World w = Setup.world("profile = \"creative-friends\" # friends can do nothing dangerous, just colours\n");
+        assertEquals("creative-friends", w.profile());
+        assertThrows(Profiles.Invalid.class, () -> Setup.world("profile = \"creative-friends\"\nsummary = \"nothing changes\"\n"));
+        String grants = Setup.grants(Profiles.LEGACY_FALLBACK, profile("creative-friends"));
+        assertTrue(grants.contains("Members can now also") && grants.contains("prank others") && grants.contains("take others' items"), grants);
+        assertFalse(grants.contains("nothing dangerous") || grants.contains("colours"), grants);
+        String summary = Setup.summary(profile("survival-friends"));
+        assertTrue(summary.startsWith("survival-friends: ") && summary.contains("Admins: ") && summary.contains("hurt or kill others"), summary);
+    }
+
+    @Test
+    void narrowingGrantsNothing() throws Exception {
+        assertNull(Setup.grants(profile("creative-friends"), profile("survival-friends")), "creative → survival only narrows");
+        assertNull(Setup.grants(profile("survival-friends"), profile("survival-friends")));
+        String wider = Setup.grants(profile("survival-friends"), profile("public"));
+        assertTrue(wider != null && wider.contains("Who may ask the GM: friends → public"), "public lets strangers ask: " + wider);
+        assertTrue(Setup.grants(profile("survival-friends"), profile("creative-friends")).contains("switch themselves to creative"));
+    }
+
+    @Test
+    void factsSuggestATemplate() {
+        assertEquals("singleplayer", Setup.suggest(true, false, 8, false));
+        assertEquals("survival-friends", Setup.suggest(false, false, 10, true));
+        assertEquals("creative-friends", Setup.suggest(false, true, 10, true));
+        assertEquals("public", Setup.suggest(false, false, 100, true));
+        assertEquals("public", Setup.suggest(false, false, 10, false), "no whitelist: anyone may join");
+    }
+
+    @Test
+    void worldFileRoundTrips() throws Exception {
+        Setup.World w = new Setup.World("rp", true, true);
+        assertEquals(w, Setup.world(w.render()));
+        assertEquals(new Setup.World(Profiles.LEGACY, false, false), Setup.world(""));
+        assertThrows(Profiles.Invalid.class, () -> Setup.world("setup = \"maybe\""));
+    }
+}

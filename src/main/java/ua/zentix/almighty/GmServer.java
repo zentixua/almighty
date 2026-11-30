@@ -370,11 +370,14 @@ public final class GmServer {
         // GameTest sets its own policies per test and starts from today's behaviour.
         boolean existing = java.nio.file.Files.exists(configDir.resolve("token")) || server instanceof net.minecraft.gametest.framework.GameTestServer;
         GmServer.configDir = configDir;
+        // A world that never ran Almighty (setup by conversation, F16): read before anything writes there.
+        boolean freshWorld = !java.nio.file.Files.exists(server.getWorldPath(LevelResource.ROOT).resolve("almighty"));
         GmServer gm = new GmServer(server);
         current = gm;
         // Decision D1: a fresh install starts as a friends' server; an existing one keeps today's behaviour (private).
         gm.policies.load(existing ? Policy.Preset.PRIVATE : Policy.Preset.FRIENDS);
         Nodes.start(server, gm.policies::current);
+        gm.setupFresh(freshWorld, !existing);
         Nodes.refresh(server);
         ua.zentix.almighty.policy.Identity.onlineMode(server.usesAuthentication());
         gm.rules.load();
@@ -588,6 +591,77 @@ public final class GmServer {
 
     public ua.zentix.almighty.policy.Profiles.Loaded profiles() {
         return profiles;
+    }
+
+    /**
+     * A fresh world (no {@code <world>/almighty} before this start, on a fresh install or a single-player game) starts
+     * on the template its facts suggest with setup open (F16): the agent asks the owner for two sentences, and without
+     * an answer the template stays. A single-player world gets the singleplayer profile, setup done, and its host is
+     * the owner. Existing worlds and installs are left as they are (legacy until the owner chooses).
+     */
+    void setupFresh(boolean freshWorld, boolean freshInstall) {
+        boolean integrated = !server.isDedicatedServer();
+        if (!freshWorld || (!freshInstall && !integrated) || server instanceof net.minecraft.gametest.framework.GameTestServer) {
+            hostOwner();
+            return;
+        }
+        String profile = ua.zentix.almighty.policy.Setup.suggest(integrated, server.getDefaultGameType() == net.minecraft.world.level.GameType.CREATIVE,
+                server.getMaxPlayers(), server.getPlayerList().isUsingWhitelist());
+        try {
+            ua.zentix.almighty.policy.Setup.write(profiles.worldToml(), new ua.zentix.almighty.policy.Setup.World(profile, !integrated, false));
+        } catch (java.io.IOException e) {
+            LOG.warn("Almighty: could not write world.toml: {}", e.getMessage());
+        }
+        profiles.reread();
+        hostOwner();
+    }
+
+    /** On a single-player (integrated) world with the singleplayer profile, its host is the owner (F16). */
+    void hostOwner() {
+        if (server.isDedicatedServer()) return;
+        profiles.refresh(server.getResourceManager(), System.currentTimeMillis());
+        com.mojang.authlib.GameProfile host = server.getSingleplayerProfile();
+        if (host != null && profiles.active().name().equals("singleplayer")) Nodes.host(ua.zentix.almighty.platform.Mc.id(host));
+    }
+
+    /** Whether setup by conversation is still open for this world (F16): {@code {pending, profile, hint}} or null when done. */
+    public JsonObject setup() {
+        ua.zentix.almighty.policy.Setup.World w = profiles.world();
+        if (!w.setupPending()) return null;
+        JsonObject out = new JsonObject();
+        out.addProperty("pending", true);
+        out.addProperty("profile", w.profile());
+        out.addProperty("hint", "Setup not done: read notes {id: \"almighty:setup\"}, then ask the owner once to tell you in two sentences "
+                + "what this server is and how they play. Until they answer, the " + w.profile() + " profile stays.");
+        return out;
+    }
+
+    /**
+     * A LAN guest (F16): on a single-player world opened to LAN, the first other player who joins makes the server
+     * tell the agent, once per world, to ask the host whether friends may do everything here (a {@code setup} feed
+     * event; the host's answer comes as their own /gm, and the profile is applied with their click).
+     */
+    public void lanGuest(net.minecraft.server.level.ServerPlayer guest, java.util.UUID host, boolean published) {
+        if (!published || host == null || host.equals(guest.getUUID()) || bots.of(guest) != null) return;
+        synchronized (profiles) {
+            ua.zentix.almighty.policy.Setup.World w = profiles.world();
+            if (w.lanAsked()) return;
+            try {
+                ua.zentix.almighty.policy.Setup.write(profiles.worldToml(), new ua.zentix.almighty.policy.Setup.World(w.profile(), w.setupPending(), true));
+            } catch (java.io.IOException e) {
+                LOG.warn("Almighty: could not write world.toml: {}", e.getMessage());
+                return;
+            }
+        }
+        net.minecraft.server.level.ServerPlayer hostPlayer = server.getPlayerList().getPlayer(host);
+        JsonObject e = new JsonObject();
+        e.addProperty("kind", "lan_guest");
+        e.addProperty("host", hostPlayer == null ? host.toString() : ua.zentix.almighty.platform.Mc.name(hostPlayer.getGameProfile()));
+        e.addProperty("guest", ua.zentix.almighty.platform.Mc.name(guest.getGameProfile()));
+        e.addProperty("ask", "Ask the host once, in one short line, whether friends may do everything here; on yes, propose the "
+                + (server.getDefaultGameType() == net.minecraft.world.level.GameType.CREATIVE ? "creative-friends" : "survival-friends")
+                + " profile with their ticket (they apply it with a click); on no, survival-friends.");
+        feed.add("setup", e);
     }
 
     public Decisions decisions() {

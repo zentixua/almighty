@@ -578,6 +578,25 @@ class Consolidation(Base):
         await self.cons.once("Ann")
         self.assertEqual([], self.factory.one_shots)
 
+    async def test_routine_consolidation_yields_to_waiting_replies(self):
+        """X7: while a player's turn waits for a slot, routine consolidation waits; an urgent one runs at once."""
+        self.make()
+        asyncio.sleep = self._sleep
+        self.bridge.answers["memory.backlog"] = {"player": "Ann", "lines": ["x"], "upto": 3}
+        self.runner.cap_waiting = 1
+        self.assertTrue(self.runner.pressure())
+        self.cons.soon("Ann")
+        self.cons.soon("Bob", hurry=True)
+        await self._sleep(0.05)
+        self.assertEqual(["cons-Bob"], [k for _, k, _ in self.factory.one_shots], "the urgent one ran, the routine waits")
+        self.runner.cap_waiting = 0
+        for _ in range(50):
+            await self._sleep(0.1)
+            if len(self.factory.one_shots) == 2:
+                break
+        self.assertEqual({"cons-Ann", "cons-Bob"}, {k for _, k, _ in self.factory.one_shots})
+        self.assertGreaterEqual(self.cons.yielded, 1)
+
     async def test_busy_writer_retried(self):
         self.make()
         asyncio.sleep = self._sleep

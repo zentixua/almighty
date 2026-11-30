@@ -69,9 +69,14 @@ class Starts:
     def __init__(self, n):
         self.sem = asyncio.Semaphore(n)
         self.now = self.peak = 0
+        self.waiting = 0   # starts queued for a slot (the consolidator yields while any wait)
 
     async def __aenter__(self):
-        await self.sem.acquire()
+        self.waiting += 1
+        try:
+            await self.sem.acquire()
+        finally:
+            self.waiting -= 1
         self.now += 1
         self.peak = max(self.peak, self.now)
 

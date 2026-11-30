@@ -30,6 +30,8 @@ class Consolidator:
         self.fast = asyncio.Semaphore(settings.urgent_consolidators)
         self.tasks, self.dirty, self.lines = {}, set(), {}
         self.running = self.peak = 0
+        self.pressure = lambda: False   # the runner sets its own (Runner.pressure)
+        self.yielded = 0
 
     def counted(self, player, n, text="", others=()):
         """After a turn: `n` transcript lines more; consolidates every EVERY lines, at once when urgent."""
@@ -45,6 +47,8 @@ class Consolidator:
             self.tasks[player] = asyncio.create_task(self._run(player, hurry))
 
     async def _run(self, player, hurry):
+        if not hurry:
+            await self.yield_to_replies()
         async with (self.fast if hurry else self.normal):
             self.running += 1
             self.peak = max(self.peak, self.running)
@@ -54,12 +58,21 @@ class Consolidator:
                     self.lines[player] = 0
                     if self.budget.reached():
                         return   # a consolidation is a model call too; the backlog stays in the mod for later
+                    if not hurry:
+                        await self.yield_to_replies()
                     try:
                         await self.once(player)
                     except Exception as e:   # never fatal: the lines stay in the mod's backlog for the next pass
                         self.log(f"consolidation of {player} failed: {type(e).__name__}: {e}")
             finally:
                 self.running -= 1
+
+    async def yield_to_replies(self):
+        """Routine consolidation waits while players' turns wait for a slot (the runner's `pressure`); one that may bind
+        someone else (the urgent lane) never waits. Its lines stay in the mod's backlog meanwhile: nothing is lost."""
+        while self.pressure():
+            self.yielded += 1
+            await asyncio.sleep(2)
 
     async def once(self, player):
         backlog = await self.bridge.call("memory.backlog", {"player": player})

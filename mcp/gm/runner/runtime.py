@@ -103,6 +103,8 @@ class Runner:
         self.stats = {"turns": 0, "failed_attempts": 0, "rescued": 0, "handoffs": 0, "master": 0, "suspended": 0,
                       "resumed": 0, "new_sessions": 0, "lost_leases": 0, "budget_holds": 0, "cap_waits": 0}
         self.freed = asyncio.Event()
+        self.cap_waiting = 0
+        consolidator.pressure = self.pressure
 
     # ---- intake ----------------------------------------------------------------------------------------------
 
@@ -334,6 +336,12 @@ class Runner:
         c.started = "new"
         return True
 
+    def pressure(self):
+        """A player's turn is waiting for a live slot or a start slot: routine consolidation waits (X7, 50 players:
+        92 of 114 consolidations ran during the burst, each a process start and a model turn on the same cores and
+        memory as the replies)."""
+        return self.cap_waiting > 0 or getattr(self.factory.starts, "waiting", 0) > 0
+
     async def start(self, c):
         """Start the conversation's process; while it starts it counts against max_live (cap)."""
         c.starting = True
@@ -360,10 +368,13 @@ class Runner:
                 continue
             self.stats["cap_waits"] += 1
             self.freed.clear()
+            self.cap_waiting += 1
             try:
                 await asyncio.wait_for(self.freed.wait(), 1.0)
             except asyncio.TimeoutError:
                 pass
+            finally:
+                self.cap_waiting -= 1
 
     async def suspend(self, c):
         s = c.session

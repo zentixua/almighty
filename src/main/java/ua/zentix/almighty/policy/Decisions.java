@@ -193,6 +193,11 @@ public final class Decisions {
         });
     }
 
+    /** A server line to one player (any thread; sent on the server thread). */
+    public void tellPlayer(UUID player, String text) {
+        server.execute(() -> tell(player, text));
+    }
+
     private void tell(UUID player, String text) {
         if (player == null) return;
         ServerPlayer p = server.getPlayerList().getPlayer(player);

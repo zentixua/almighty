@@ -95,11 +95,22 @@ public final class Nodes {
     }
 
     public static void stop(MinecraftServer s) {
-        if (server == s) server = null;
+        if (server == s) {
+            server = null;
+            host = null;
+        }
+    }
+
+    /** The host of a single-player world on the singleplayer profile (F16): the owner of their own game. */
+    private static volatile UUID host;
+
+    public static void host(UUID id) {
+        host = id;
     }
 
     /** A player's role on the ladder (the default answer when no permission plugin decides). */
     public static Role role(UUID id) {
+        if (id.equals(host)) return Role.OWNER;
         Policy p = policy.get();
         boolean verified = Identity.verified(id);
         if (verified && p.owners().contains(id)) return Role.OWNER;

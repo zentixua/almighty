@@ -494,6 +494,17 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   path `world.toml`); none is `legacy`: policy.toml v1 decides and replies stay public. `status` gives `profile` and
   `style`; a `say` with a ticket and no `to` goes to the requester alone where the style says (`private`, or `auto`
   above `public_fallback_at` online).
+- Setup by conversation (feedback F16, `policy/Setup`, note `almighty:setup`): a world that never ran Almighty, on a
+  fresh install or a single-player game, gets the template its facts suggest (`Setup.suggest`: creative, slots,
+  whitelist) in `world.toml` with `setup = "pending"`; existing worlds stay legacy. While pending, `status.setup`,
+  `setup` beside every addressed `events` page, the MCP summary line and the `/almighty approve` reply carry the hint
+  (ask the owner once for two sentences; without an answer the template stays). Owner-origin norms or a profile choice
+  end it. A profile choice that only narrows applies at once; one that grants (`Setup.grants`: kinds per role, reach,
+  limits) waits for the owner's own click on a requester confirmation, with the server's own rendered summary sent
+  to them as a line (no agent summary in it); with identity offline a second click. Single-player worlds get
+  `singleplayer`, setup done, and the host is the owner (`Nodes.host`). LAN: the first guest emits one `setup` event
+  (`kind: "lan_guest"`, `lan = "asked"` in world.toml) telling the agent to ask the host once (`GmSetupGameTests`,
+  `SetupSummaryTest`).
 - Policy edits by asking (`policy/ConfigFiles`, `PolicyEdits`): `file` reads and writes only `policy.toml`,
   `scripts/<name>.groovy` and the owner's notes `notes/<name>.md` (written only by the owner origin; read by any agent).
   `policy.toml` has a schema `version` (absent = 1, `Policy.VERSION`): a newer one is refused with the reason and the

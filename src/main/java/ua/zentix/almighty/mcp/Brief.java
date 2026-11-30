@@ -57,6 +57,7 @@ final class Brief {
             out.append("; ").append(problems.size()).append(problems.size() == 1 ? " setup problem" : " setup problems")
                     .append(" in connection.problems (tell the owner)");
         }
+        if (s.has("setup")) out.append("; SETUP NOT DONE: ").append(str(obj(s, "setup"), "hint"));
         return out.append('.').toString();
     }
 
@@ -91,6 +92,9 @@ final class Brief {
         }
         out.append("; next after = ").append(num(page, "next"));
         if (page.has("dropped") && page.get("dropped").getAsLong() > 0) out.append("; ").append(num(page, "dropped")).append(" older events were dropped");
+        JsonObject norms = obj(page, "norms");
+        if (norms != null) out.append(norms.has("set") && norms.get("set").getAsBoolean() ? "; house norms beside them (norms)" : "; no house norms yet");
+        if (page.has("setup")) out.append("; SETUP NOT DONE: ").append(str(obj(page, "setup"), "hint"));
         return out.append('.').toString();
     }
 

@@ -60,7 +60,12 @@ public final class Knowledge {
             }
             String text = a.string("text");
             // The house norms: the owner's words, written only by an owner origin (the same rule as confirmed notes).
-            if (Norms.ID.equals(id)) return CompletableFuture.completedFuture(gm.norms().write(text, author.confirmed()));
+            if (Norms.ID.equals(id)) {
+                JsonObject done = gm.norms().write(text, author.confirmed());
+                // The owner described the server: setup by conversation is done (F16).
+                gm.profiles().setupDone();
+                return CompletableFuture.completedFuture(done);
+            }
             Path dir = worldNotes(server);
             // A small file write, done on the bridge thread: the server thread never waits for the disk here.
             synchronized (Knowledge.class) {

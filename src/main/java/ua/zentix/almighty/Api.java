@@ -97,6 +97,7 @@ public final class Api {
             JsonObject norms = gm.norms().digest();
             // F12: friction per player over the last hour; it names players and what they met, so as the audit (admin).
             JsonObject friction = mayAudit(gm, a) ? gm.inbox().friction().snapshot(3_600_000L) : null;
+            JsonObject setup = gm.setup();
             return gm.onMain(() -> {
                 JsonObject s = Observe.status(gm).getAsJsonObject();
                 if (rights != null) s.add("rights", rights);
@@ -114,6 +115,7 @@ public final class Api {
                 }
                 s.add("profile", p);
                 s.add("style", ua.zentix.almighty.policy.Profiles.styleJson(profile.style()));
+                if (setup != null) s.add("setup", setup);
                 var voice = ua.zentix.almighty.voice.Voice.of(server);
                 if (voice != null) s.add("voice", voice.status());
                 return s;
@@ -450,7 +452,12 @@ public final class Api {
                 }
                 if (a.caller().agent() != null) a.caller().agent().read(page.get("next").getAsLong());
                 // The per-request digest (plan M4): the house norms beside every message addressed to an agent.
-                if (ua.zentix.almighty.knowledge.Norms.addressed(events)) page.add("norms", gm.norms().digest());
+                if (ua.zentix.almighty.knowledge.Norms.addressed(events)) {
+                    page.add("norms", gm.norms().digest());
+                    // Setup by conversation still open (F16): the hint goes with every request until the owner answers.
+                    JsonObject setup = gm.setup();
+                    if (setup != null) page.add("setup", setup);
+                }
                 return CompletableFuture.completedFuture(page);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();

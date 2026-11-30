@@ -146,6 +146,7 @@ public final class Api {
                 gm.commandZone(a, as, false);
                 gm.askAdmin(a.caller(), r, "command", a.raw(), as);
                 if (r != null) gm.gate().charge(a.caller().name(), a.caller().requester(), takes);
+                gm.shadow(a.caller(), r, "command", a.raw(), "ran");
                 return CommandRunner.commands(server, a, as);
             });
         });
@@ -161,6 +162,7 @@ public final class Api {
                 gm.commandZone(a, as, true);
                 gm.askAdmin(a.caller(), r, "function", a.raw(), as);
                 if (r != null) gm.gate().charge(a.caller().name(), a.caller().requester(), takes);
+                gm.shadow(a.caller(), r, "function", a.raw(), "ran");
                 return CommandRunner.function(server, a, as);
             });
         });

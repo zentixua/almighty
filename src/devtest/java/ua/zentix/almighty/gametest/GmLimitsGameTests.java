@@ -260,7 +260,7 @@ public final class GmLimitsGameTests {
     }
 
     private static String typeId(net.minecraft.world.entity.Entity e) {
-        return e.getType().builtInRegistryHolder().unwrapKey().map(k -> ua.zentix.almighty.platform.Mc.id(k).toString()).orElse("");
+        return String.valueOf(net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()));
     }
 
     /** An enchantments component with one enchantment: 1.21.1 writes {levels:{…}}, 26.x the levels alone. */

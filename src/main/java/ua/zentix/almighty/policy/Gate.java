@@ -291,6 +291,20 @@ public final class Gate implements Dispatch.Check {
         return new Rights(agent, policy.ceiling(agent), policy.floor(agent), ticket);
     }
 
+    /**
+     * The rights a call ran with, read after it ended without touching its ticket (no handover, no agent check): the
+     * shadow's view of a refused call. Null when the ticket is gone.
+     */
+    public Rights peekRights(Caller caller, JsonObject params) {
+        Policy policy = policies.current();
+        Tickets.Ticket ticket = null;
+        if (params.get("for") instanceof com.google.gson.JsonPrimitive id) {
+            ticket = tickets.peek(id.getAsString());
+            if (ticket == null) return null;
+        }
+        return new Rights(caller.name(), policy.ceiling(caller.name()), policy.floor(caller.name()), ticket);
+    }
+
     @Override
     public void check(Caller caller, String method, JsonObject params) throws RpcException {
         if (caller.agent() == null) return;

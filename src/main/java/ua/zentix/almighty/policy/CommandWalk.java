@@ -54,20 +54,19 @@ public final class CommandWalk {
     }
 
     /** The walk's outcome: the parse, every literal, the final command's arguments and its sources. */
-    public record Walked(String text, ParseResults<CommandSourceStack> parsed, List<String> literals,
+    public record Walked(String text, ParseResults<CommandSourceStack> parsed, List<String> literals, int start,
                          CommandContextBuilder<CommandSourceStack> last, List<CommandSourceStack> sources) {
-        /** The root literal of the command that finally runs (after the last {@code run}); null for a bare execute. */
+        /**
+         * The root literal of the command that finally runs: after the last literal that redirects to the dispatcher's
+         * root ({@code execute … run}, {@code return run}); for a bare execute, {@code execute} itself.
+         */
         public String root() {
-            int run = literals.lastIndexOf("run");
-            if (literals.contains("execute")) return run < 0 || run + 1 >= literals.size() ? null : literals.get(run + 1);
-            return literals.isEmpty() ? null : literals.get(0);
+            return start < literals.size() ? literals.get(start) : null;
         }
 
         /** The literals of the command that finally runs. */
         public List<String> path() {
-            int run = literals.lastIndexOf("run");
-            if (literals.contains("execute") && run < 0) return List.of("execute");
-            return literals.subList(literals.contains("execute") ? run + 1 : 0, literals.size());
+            return literals.subList(start, literals.size());
         }
     }
 
@@ -91,6 +90,7 @@ public final class CommandWalk {
         List<String> literals = new ArrayList<>();
         List<CommandSourceStack> sources = List.of(source);
         boolean inExecute = false;
+        int start = 0;
         CommandContextBuilder<CommandSourceStack> last = null;
         for (CommandContextBuilder<CommandSourceStack> c = parsed.getContext(); c != null; c = c.getChild()) {
             last = c;
@@ -99,9 +99,12 @@ public final class CommandWalk {
                     String lit = l.getLiteral();
                     // An alias (tp → teleport, xp → experience, tell → msg) names the command it redirects to.
                     if (l.getRedirect() instanceof LiteralCommandNode<CommandSourceStack> to && !inExecute) lit = to.getLiteral();
-                    if (lit.equals("execute")) inExecute = true;
-                    else if (lit.equals("run")) inExecute = false;
+                    boolean restart = l.getRedirect() == dispatcher.getRoot();
+                    if (lit.equals("execute") && literals.size() == start) inExecute = true;
+                    else if (restart) inExecute = false;
                     literals.add(lit);
+                    // A literal that redirects to the root (execute … run, return run) starts the command that runs.
+                    if (restart) start = literals.size();
                     v.literal(lit, new Step(inExecute, List.copyOf(literals), sources));
                     continue;
                 }
@@ -112,7 +115,7 @@ public final class CommandWalk {
                 if (inExecute) sources = fork(sources, step, a.getResult());
             }
         }
-        return new Walked(text, parsed, List.copyOf(literals), last, sources);
+        return new Walked(text, parsed, List.copyOf(literals), start, last, sources);
     }
 
     /** The sources after one execute argument: a fork per matched entity, or each source moved. */

@@ -338,6 +338,21 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   Quotas (`build_blocks`, `give_items`, `summons` = 300) are charged by `Gate.charge` whatever the path (methods,
   `setblock`/`fill`/`clone`, `give`/`item replace`, `summon`), times the entities an `execute as|at` runs it for,
   all or nothing (`Quotas.chargeAll`), and only for a command its own source can run.
+- Effects (feedback F4, `policy/effect/`, in shadow until F5): every command call is read into `Effect`s from
+  vanilla's parse (`EffectReader` over `CommandWalk`, with the source it runs with): the literal path of the command
+  that runs (aliases resolved: tp → teleport), its kind from the data tables `data/<ns>/almighty/effects/*.json`
+  (`EffectTable`: longest prefix, kinds by target self|others|entities|none, later files and datapacks override;
+  vanilla's in `data/minecraft/almighty/effects/vanilla.json`; none → `mods`), whom it targets (selectors and game
+  profiles resolved per fork: the requester and their pets or vehicle, another player and theirs, a named mob counts
+  as someone's, else entities; bots are entities), places, quota amounts, explosives (`#almighty:explosive`), a
+  harmful effect on another player as `others.prank` (≤ 30 s, not instant damage, wither or poison above I) or
+  `others.harm`, and the content limit that refuses it. `Decide` is the pure decision by layers (content limits →
+  allowance by kind in the profile → command level: the role's `max_level`, never below the player's own op level,
+  under the ceiling; `mods` only at the player's own level → owner limits → map reset asks an owner, the owner too →
+  run). In shadow (`Effects.shadow`) each command call is logged at INFO (`Almighty effect: …`, today's answer beside
+  the one by effect in the world's profile, `survival-friends` while on legacy) and kept for `/almighty check recent`;
+  `/almighty check <player> <command>` shows the effect, today's answer and every layer by effect. Nothing is decided
+  by effect yet. Tests: `EffectTableTest`, `CheckCommandTest`, GameTest `GmEffectsGameTests`.
 - `policy/DenyList`: built-in deny list (from `crash_guard.py`), refused for every agent and harness: `stop`, `reload`,
   `save-off`, `save-all flush`, `forceload add`, `tick rate` > 100, `almighty …` (agents and policy are the owner's),
   far commands, builds, areas and bot spawns at Sable plot coordinates (|x| or |z| ≥ 20 000 000), bot chat commands;

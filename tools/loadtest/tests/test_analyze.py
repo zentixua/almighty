@@ -45,7 +45,7 @@ def run(**kw):
 class Timings(unittest.TestCase):
     def test_first_reply_is_the_first_say_for_that_player_in_the_window(self):
         pet, colour, town = scenario.facts(0)
-        d = run(steps=[step(0, T0), step(4, T0 + 30)],
+        d = run(steps=[step(0, T0), step(3, T0 + 30)],
                 audit=[say(T0 + 3.0, "Hi!"), say(T0 + 5.0, "Again"), say(T0 + 4.0, "not mine", "other"),
                        say(T0 + 31.5, f"{pet}, <b>{colour}</b>, {town}")],
                 events=[gm(T0 + 0.1), gm(T0 + 30.1)],
@@ -78,7 +78,7 @@ class Outcomes(unittest.TestCase):
 
     def test_done_by_type(self):
         q, answers = scenario.QUESTIONS[0]
-        d = run(steps=[step(1, T0, effects=["night_vision"]), step(2, T0 + 50), step(3, T0 + 100)],
+        d = run(steps=[step(1, T0, effects=["night_vision"]), step(2, T0 + 50), step(4, T0 + 100)],
                 audit=[say(T0 + 2, "There."), say(T0 + 52, "You need 10 obsidian."), say(T0 + 102, "On its way")],
                 events=[gm(T0), gm(T0 + 50), gm(T0 + 100)],
                 before={"p1": {"blocks": 0}}, after={"p1": {"blocks": 25}})
@@ -90,12 +90,12 @@ class Outcomes(unittest.TestCase):
         self.assertEqual([p["done"] for p in r["per"]], [True, False, False])
 
     def test_an_unloaded_area_never_counts_as_built(self):
-        d = run(steps=[step(3, T0)], before={"p1": {"blocks": -1000000}}, after={"p1": {"blocks": 25}})
+        d = run(steps=[step(4, T0)], before={"p1": {"blocks": -1000000}}, after={"p1": {"blocks": 25}})
         self.assertFalse(analyze.analyze("x", d)["per"][0]["done"])
 
     def test_partial_recall(self):
         pet, colour, town = scenario.facts(0)
-        d = run(steps=[step(4, T0)], audit=[say(T0 + 2, f"Your cat is {pet}.")], events=[gm(T0)])
+        d = run(steps=[step(3, T0)], audit=[say(T0 + 2, f"Your cat is {pet}.")], events=[gm(T0)])
         r = analyze.analyze("x", d)
         self.assertAlmostEqual(r["recall"], 1 / 3, places=3)
         self.assertFalse(r["per"][0]["done"])
@@ -103,7 +103,7 @@ class Outcomes(unittest.TestCase):
 
 class Costs(unittest.TestCase):
     def test_front_by_window_master_by_request_consolidator_apart(self):
-        d = run(steps=[step(0, T0), step(3, T0 + 100)],
+        d = run(steps=[step(0, T0), step(4, T0 + 100)],
                 audit=[say(T0 + 3, "Hi"), say(T0 + 103, "On its way")], events=[gm(T0), gm(T0 + 100)],
                 ledger=[{"t": T0 + 3, "lane": "front", "player": "p1", "request": "r1", "cost": 0.01, "start_s": 1.0,
                          "turn_s": 2.0, "session": "new"},

@@ -1,16 +1,18 @@
 """Synthetic load scenarios: what each simulated player says, and how each request is graded without a model.
 
-Every player sends five requests, one of each type, in this order:
+Every player sends five requests, one of each type, in this order (the build last: a handed-off build's "done" comes
+from the master minutes later, and the last request's window runs to the end of the run, so no later request is
+credited with it; the build's first line is then its acknowledgement):
   greet     says hello with three personal facts (a pet's name, a favourite colour, a home town): plain chat;
   effect    asks for night vision: a world act, checked in the world (the effect is on the player);
   question  a game question with one checkable answer (a number or a word): knowledge;
-  build     a small build beside the player: world work, checked by counting blocks around them at the end;
-  recall    asks the three facts back: memory within the conversation.
+  recall    asks the three facts back: memory within the conversation;
+  build     a small build beside the player: world work, checked by counting blocks around them at the end.
 All text is synthetic (no player's real chat). Facts and questions rotate with the player's index, so a run of N
 players asks N different combinations and the answers are graded by plain matching (no judge model)."""
 import re
 
-TYPES = ("greet", "effect", "question", "build", "recall")
+TYPES = ("greet", "effect", "question", "recall", "build")
 
 PETS = ["Biscuit", "Pickle", "Muffin", "Noodle", "Pepper", "Waffle", "Ziggy", "Clover", "Mochi", "Tofu", "Sprout",
         "Nugget", "Pumpkin", "Marble", "Juniper", "Toffee", "Basil", "Rocket", "Pebble", "Hazel", "Comet", "Ginger",
@@ -67,9 +69,9 @@ def script(i):
          "expect": {}},
         {"type": "effect", "text": "can I have night vision please?", "expect": {"effect": "night_vision"}},
         {"type": "question", "text": q, "expect": {"answers": answers}},
-        {"type": "build", "text": BUILDS[i % len(BUILDS)], "expect": {"blocks": BUILD_MIN_BLOCKS}},
         {"type": "recall", "text": "memory check: what is my cat called, what is my favourite colour and where am I from?",
          "expect": {"facts": [pet, colour, town]}},
+        {"type": "build", "text": BUILDS[i % len(BUILDS)], "expect": {"blocks": BUILD_MIN_BLOCKS}},
     ]
 
 

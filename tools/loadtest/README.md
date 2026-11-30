@@ -36,7 +36,7 @@ floor: reads the feed, which an agent hears only from players at or above its fl
    `--model stub` is the same runner with stub sessions (`stub.py`) that answer right after known delays and record
    each reply's time (`truth.jsonl`), so the rig checks its own timings;
 4. plays the scenario: every player starts within a second (a burst: the worst case) and sends its five requests
-   (`scenario.py`: greet with three facts, night vision, a game question, a small build, the facts back), each after
+   (`scenario.py`: greet with three facts, night vision, a game question, the facts back, a small build), each after
    the GM's reply to the last one went quiet for 8 s plus 3–8 s of "thinking";
 5. waits until the server holds no open request, stops the runner, the bots and the server, and writes the report.
 
@@ -51,8 +51,8 @@ and the request queue every 5 s), `host.jsonl`, `runner.log`, `server.out`, `rep
 
 `analyze.py` (its docstring has the exact rules; `tests/test_analyze.py` checks them):
 - **first reply**: from the bot's sending to the first `say` the audit records for that player (server side), and to
-  when the player's client showed it (`seen`); by message (the first message starts a new session) and by session
-  kind (new process, resumed, live);
+  when the player's client showed it (`seen`); by message (the first message starts a new session; the build's first
+  line is its acknowledgement when the master does the work) and by session kind (new process, resumed, live);
 - **done**: greet answered; night vision on the player; the answer in the GM's lines; at least 9 blocks more around the
   player's spot at the end; recall: all three facts named (recall is the share named);
 - **no reply / told / silent / lost**: a request that reached the server (its `gm` event) and got no `say`; of those,

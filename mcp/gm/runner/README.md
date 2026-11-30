@@ -26,8 +26,9 @@ TPS 20; about 1 GM core-second per request).
 - **Front lane: one kept session per active conversation** (default Sonnet 5.5, effort low). Follow-ups go to the same
   session. A session idle for 90 s is suspended (its process ends) and resumed by id at the player's next message; a
   gap of 10 minutes, a kill, a restart or a full context starts a new session from the server's memory of that player.
-  At most `max_live` processes live at once (the least recently used idle one is suspended past it) and at most
-  `max_starts` start at once. Any failure in a turn is retried on a fresh process (three attempts; a request that still
+  At most `max_live` processes live at once (the least recently used idle one is suspended past it; when all are busy,
+  as in a burst, a new conversation waits for the first turn to end) and at most `max_starts` start at once, each
+  given up to 180 s on a loaded host before it counts as failed. Any failure in a turn is retried on a fresh process (three attempts; a request that still
   fails goes back to the queue, and after two such rounds the player is told plainly). A turn that ends with text but
   no `say` sends that text.
 - **Master lane** (default Opus 5.5, effort medium): the front's `handoff {task}` passes a big build or multi-step
@@ -50,7 +51,7 @@ All optional; `runner.example.toml` lists them with their defaults. An unknown k
 |---|---|---|
 | `url`, `token_file` | `http://127.0.0.1:25650`, none | The bridge and the agent token (or `ALMIGHTY_URL`, `ALMIGHTY_TOKEN`, `ALMIGHTY_TOKEN_FILE`) |
 | `[front]`, `[master]`, `[consolidator]` | Sonnet 5.5 low, Opus 5.5 medium, Haiku 5.5 low | `model` and `effort` per lane |
-| `max_live` | 24 | Live front processes (about 250 MB each) |
+| `max_live` | 24 | Live front processes (about 200–250 MB each): the GM's memory bound, also in a burst |
 | `max_workers` | 32 | Requests held at once; past it new ones wait and players see "busy, you are #2" |
 | `max_starts` | 4 | Process starts at once |
 | `consolidators`, `urgent_consolidators` | 3, 2 | Consolidations at once |

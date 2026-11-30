@@ -155,16 +155,19 @@ class Bots:
             return json.load(r)
 
 
-# What a snapshot reads for each player: effects and the non-air blocks of a box around their home (their builds).
+# What a snapshot reads for each player: effects, and the blocks of a box around their home that differ from the flat
+# world as generated (grass at the surface, y = home - 1; air above): their builds, whether on the ground or in it.
 SNAP = r'''
 def out = [:]
 def lvl = server.overworld()
 def mp = new BlockPos.MutableBlockPos()
+def grass = Blocks.GRASS_BLOCK.defaultBlockState()
 args.players.each { n, home ->
   def p = gm.player(n)
   int c = 0
   for (int x = home[0] - 10; x <= home[0] + 10; x++) for (int z = home[2] - 10; z <= home[2] + 10; z++) {
     if (lvl.getChunkSource().getChunkNow(x >> 4, z >> 4) == null) { c = -1000000; continue }
+    if (lvl.getBlockState(mp.set(x, home[1] - 1, z)) != grass) c++
     for (int y = home[1]; y <= home[1] + 12; y++) { if (!lvl.getBlockState(mp.set(x, y, z)).isAir()) c++ } }
   out[n] = [blocks: c, online: p != null,
     effects: p == null ? [] : p.getActiveEffects().collect { BuiltInRegistries.MOB_EFFECT.getKey(it.getEffect().value()).getPath() }]
@@ -277,7 +280,17 @@ class Run:
     def pinned(self, cpus, argv):
         return (["taskset", "-c", cpus] if cpus else []) + argv
 
+    def fresh_world(self):
+        """Every run on a new world, as a new server: no memory, requests or builds of an earlier run (a real runner
+        consolidates every player the world still holds unconsolidated lines for, at start)."""
+        w = os.path.join(self.server_dir, "world")
+        shutil.rmtree(w, ignore_errors=True)
+        os.makedirs(os.path.join(w, "almighty"))
+        open(os.path.join(w, "almighty", "world.toml"), "w").write(WORLD)
+
     def start_server(self):
+        if not self.a.keep_world:
+            self.fresh_world()
         argv = self.pinned(self.a.server_cpus, ["./run.sh", "nogui"])
         self.start("server", argv, self.server_dir, stdin=True)
         tokens = os.path.join(self.server_dir, "config", "almighty", "agents")
@@ -557,6 +570,7 @@ def main():
     r.add_argument("--prefix", help="player name prefix (default: from the tag); names are <prefix>_NN")
     r.add_argument("--x0", type=int, default=0)
     r.add_argument("--z0", type=int, default=2000)
+    r.add_argument("--keep-world", action="store_true", help="play on the world the last run left (default: a new one)")
     r.add_argument("--seed", type=int, default=7)
     r.add_argument("--start-spread", type=float, default=1.0, help="players start within this many seconds")
     r.add_argument("--think", type=float, nargs=2, default=(3.0, 8.0), help="seconds between a reply and the next request")

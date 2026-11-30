@@ -86,12 +86,54 @@ class Cap(Base):
         self.assertIsNotNone(r.convs["p0"].session)
         self.assertIsNone(r.convs["p1"].session)
 
-    async def test_all_busy_goes_over_cap(self):
+    async def test_all_busy_waits_for_a_slot(self):
+        """X7: in a burst every conversation is busy; a new one waits for a turn to end instead of going over the cap."""
+        asyncio.sleep = self._sleep
         r = self.conversations(2, 2)
         for c in r.convs.values():
             c.busy = True
-        await r.cap(None)
+        new = r.convs["p9"] = runtime.Conversation("p9")
+        waiting = asyncio.create_task(r.cap(new))
+        await self._sleep(0.05)
+        self.assertFalse(waiting.done(), "no third process while both are busy")
         self.assertEqual(2, sum(1 for c in r.convs.values() if c.session))
+        r.convs["p1"].busy = False
+        r.freed.set()
+        await asyncio.wait_for(waiting, 1)
+        self.assertIsNone(r.convs["p1"].session, "the one whose turn ended is suspended for it")
+        self.assertIsNotNone(r.convs["p0"].session)
+        self.assertGreaterEqual(r.stats["cap_waits"], 1)
+
+    async def test_burst_never_exceeds_live_cap(self):
+        """Six players at once with max_live 2: never more than two front processes alive, every request answered."""
+        asyncio.sleep = self._sleep
+        r = self.make(max_live=2)
+        self.factory.turn_delay = 0.01
+        peak = [0]
+        orig = self.factory.session
+
+        def counting(*a, **kw):
+            s = orig(*a, **kw)
+            start = s.start
+
+            async def tracked():
+                await start()
+                peak[0] = max(peak[0], sum(1 for x in self.factory.made if x.lane == "front" and x.alive))
+            s.start = tracked
+            return s
+        self.factory.session = counting
+        for i in range(6):
+            r.accept(fakes.take(f"P{i}", f"l{i}"))
+        for _ in range(400):
+            await self._sleep(0.01)
+            if len(self.bridge.of("requests.done")) == 6:
+                break
+        self.assertEqual(6, len(self.bridge.of("requests.done")))
+        self.assertLessEqual(peak[0], 2)
+
+    def test_start_timeout_for_the_sdk(self):
+        self.assertEqual(str(sessions.START_TIMEOUT * 1000), os.environ.get("CLAUDE_CODE_STREAM_CLOSE_TIMEOUT"))
+        self.assertGreaterEqual(sessions.START_TIMEOUT, 120)
 
     async def test_under_cap_nothing(self):
         r = self.conversations(2, 24)

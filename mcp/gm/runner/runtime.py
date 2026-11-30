@@ -74,6 +74,7 @@ class Conversation:
         self.current = None            # the item whose turn runs now (the handoff tool acts on it)
         self.closing = None            # a suspend's close still running
         self.started = None            # how the last turn's session came: live, resumed or new (for the ledger)
+        self.starting = False          # its process is starting (counts as live for the cap)
 
 
 def sections(context):
@@ -99,7 +100,8 @@ class Runner:
         self.limit_said = None         # the limit last reported to the server
         self.failures = {}             # request -> times its attempts all failed
         self.stats = {"turns": 0, "failed_attempts": 0, "rescued": 0, "handoffs": 0, "master": 0, "suspended": 0,
-                      "resumed": 0, "new_sessions": 0, "lost_leases": 0, "budget_holds": 0}
+                      "resumed": 0, "new_sessions": 0, "lost_leases": 0, "budget_holds": 0, "cap_waits": 0}
+        self.freed = asyncio.Event()
 
     # ---- intake ----------------------------------------------------------------------------------------------
 
@@ -167,6 +169,7 @@ class Runner:
                     await self.release(item)
             finally:
                 c.busy = False
+                self.freed.set()   # a conversation waiting for a live slot may take this one's
 
     async def answer(self, c, item):
         h = None if item.master_holds else self.held.get(item.lease)
@@ -307,7 +310,7 @@ class Runner:
                                              resume=c.suspended[0], handoff=self.handoff_for(c))
             c.session.context_tokens = c.suspended[1]
             c.suspended = None
-            await c.session.start()
+            await self.start(c)
             self.stats["resumed"] += 1
             c.started = "resumed"
             return False
@@ -318,21 +321,38 @@ class Runner:
         c.session = self.factory.session("front", self.front_system, "front-" + key(c.player), player=c.player,
                                          handoff=self.handoff_for(c))
         c.sent, c.rights_sent = {}, None
-        await c.session.start()
+        await self.start(c)
         self.stats["new_sessions"] += 1
         c.started = "new"
         return True
 
+    async def start(self, c):
+        """Start the conversation's process; while it starts it counts against max_live (cap)."""
+        c.starting = True
+        try:
+            await c.session.start()
+        finally:
+            c.starting = False
+
     async def cap(self, keep):
-        """At most max_live live processes: the least recently used idle conversation is suspended; a busy one never
-        (all busy: over the cap for a moment rather than a player cut off mid-turn)."""
-        live = [c for c in self.convs.values() if c is not keep and c.session and c.session.alive]
-        while len(live) >= self.s.max_live:
+        """At most max_live live processes: the least recently used idle conversation is suspended; a busy one never.
+        All busy: this conversation waits for the first turn to end (its lease is renewed meanwhile) instead of starting
+        one more process: in a burst every conversation is busy, and going over the cap there let 26 processes run with
+        max_live 16 (X7, 30 players), the memory growth the cap exists to bound (the study's D-50 lost the server)."""
+        while True:
+            live = [c for c in self.convs.values() if c is not keep and c.session and (c.session.alive or c.starting)]
+            if len(live) < self.s.max_live:
+                return
             idle = sorted((c for c in live if not c.busy), key=lambda c: c.last_used)
-            if not idle:
-                break
-            await self.suspend(idle[0])
-            live.remove(idle[0])
+            if idle:
+                await self.suspend(idle[0])
+                continue
+            self.stats["cap_waits"] += 1
+            self.freed.clear()
+            try:
+                await asyncio.wait_for(self.freed.wait(), 1.0)
+            except asyncio.TimeoutError:
+                pass
 
     async def suspend(self, c):
         s = c.session

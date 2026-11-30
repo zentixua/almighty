@@ -51,6 +51,14 @@ def options(settings, lane, system, token, worker, env, cfg_dir, resume=None, ru
     }
 
 
+# How long a process may take to start (the SDK's initialize handshake, which it reads from this variable in the runner's
+# own environment; never passed to the model processes). The SDK's 60 s default killed starts that were only slow on a
+# loaded host, and each retry started another process (X7, 30 players: 8 starts killed, the retries killed again, the
+# third passing in 2 s once the load fell). Waiting longer for the same process is cheaper than starting another.
+START_TIMEOUT = 180
+os.environ.setdefault("CLAUDE_CODE_STREAM_CLOSE_TIMEOUT", str(START_TIMEOUT * 1000))
+
+
 class Starts:
     """At most `n` process starts at once (the study's E-50: 50 CLI starts on two cores timed out "initialize")."""
 
@@ -116,7 +124,7 @@ class Session:
         from claude_agent_sdk import ClaudeSDKClient
         self.client = ClaudeSDKClient(self._sdk_options())
         async with self.starts:
-            await asyncio.wait_for(self.client.connect(), 90)
+            await asyncio.wait_for(self.client.connect(), START_TIMEOUT + 15)
         self.alive = True
 
     async def turn(self, text, timeout):

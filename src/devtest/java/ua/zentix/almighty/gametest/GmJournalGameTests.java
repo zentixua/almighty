@@ -352,8 +352,7 @@ public final class GmJournalGameTests {
     @GameTest(template = "floor", batch = "gm_journal_crash", timeoutTicks = 300)
     public static void crashMidBuildLeavesAnUndoableJournal(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
-        java.util.function.LongSupplier clock = GmServer.clock;
-        java.util.concurrent.atomic.AtomicLong t = new java.util.concurrent.atomic.AtomicLong();
+        Object[] held = new Object[1];
         // 16×4×16 positions: at most a few 32-position portions per tick (clock below), so the build runs for well over
         // ten ticks and the checks see it mid-way whatever the order of the server's and the test's tick work.
         BlockPos a = h.absolutePos(new BlockPos(0, 2, 0)), b = h.absolutePos(new BlockPos(15, 5, 15));
@@ -367,15 +366,14 @@ public final class GmJournalGameTests {
         java.util.concurrent.atomic.AtomicReference<Journal.Records> seen = new java.util.concurrent.atomic.AtomicReference<>();
         java.util.concurrent.atomic.AtomicLong id = new java.util.concurrent.atomic.AtomicLong();
         java.util.Set<String> reasons = java.util.Collections.synchronizedSet(new java.util.LinkedHashSet<>());
-        // The clock goes back even if the test times out (other batches share it).
-        h.runAfterDelay(290, () -> GmServer.clock = clock);
         h.startSequence()
                 // The job queue is server-wide: the build must be the only job, or a job an earlier test left running
                 // takes the tick's budget first and this build would not progress until the real clock is back.
                 .thenWaitUntil(() -> check(gm.jobs().running() == 0, "other jobs still in the queue: " + gm.jobs().describe()))
                 .thenExecute(() -> {
                     // 1 ms per call (as other job tests): a few portions per tick, not the whole build at once.
-                    GmServer.clock = () -> t.addAndGet(1_000_000L);
+                    // The hold ends with the test at the latest, even if it fails (other batches share the clock).
+                    held[0] = GmServer.testClock(300);
                     try {
                         gm.dispatch().invoke(GM, "build", params("{\"ops\":[{\"op\":\"fill\",\"from\":[%d,%d,%d],\"to\":[%d,%d,%d],\"block\":\"minecraft:stone\"}],\"wait\":0}",
                                 a.getX(), a.getY(), a.getZ(), b.getX(), b.getY(), b.getZ()));
@@ -409,7 +407,7 @@ public final class GmJournalGameTests {
                     }
                 })
                 .thenExecute(() -> {
-                    GmServer.clock = clock;
+                    GmServer.releaseTestClock(held[0]);
                     check(seen.get().size() < total, "what was written so far is on disk, and only that: " + seen.get().size());
                 })
                 .thenSucceed();

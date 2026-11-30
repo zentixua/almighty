@@ -304,7 +304,13 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   wholly inside a zone whose `agent_may` lists the node. A bot spawned below owner that stands in a zone
   denying `bots` or `build` has its programs stopped (`Bots.zoneDenies`, checked every second while it is busy). `[quotas] build_blocks, give_items` per player per hour
   below owner (`policy/Quotas`; 429; a permission plugin's integer node `almighty.quota.build_blocks|give_items`, LuckPerms
-  meta, sets one verified online player's own limit, `Nodes.quota`); a grant scoped by the dynamic context
+  meta, sets one verified online player's own limit, `Nodes.quota`); F15 on profile worlds: the option
+  `almighty.role` (meta; never owner, never for an unverified player, `Nodes.role`), `almighty.max_level` (0–3,
+  `Nodes.maxLevel`) and a node per effect kind `almighty.kind.<kind>` (`Nodes.KIND_NODES`; default resolver = the
+  world's profile at the player's role, so an unset node is the profile's answer; Fabric: an explicit TriState only)
+  feed `Effects.allowance(…, player)`: precedence deny list > content limits > explicit handler value > `roles.json`
+  grant > profile default, all under the agent's ceiling; `status.connection.permission_setup` gives placeholder
+  `lp group <group> …` lines and `problems` names FTB Ranks (`NodesTest`, `GmLadderGameTests.handlerDecidesKind`); a grant scoped by the dynamic context
   `almighty:zone=<zone>` (NeoForge's permission API; Fabric's has no contexts) lets a request beyond the player's rights
   run wholly inside that zone (`Gate.ZONE_GRANT`, set by the gate only, checked in `Gate.zone`); per agent `calls_per_minute` (1200, any agent, `bridge/CallRate`; 429) and
   `bot_minutes` (240 an hour for bots spawned below owner: spawn refused, a running bot removed). Below owner a

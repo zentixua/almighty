@@ -149,6 +149,9 @@ public final class GmServer {
         gate.quotas(quotas);
         // F5: a world whose profile is not legacy decides by effect (no requester questions in the gate).
         gate.byEffect(this::worldByEffect);
+        // F15: a kind node's default (what a permission plugin falls back to) is the world's profile at the player's role.
+        Nodes.kindDefault(this::profileHolds);
+        Nodes.byEffect(this::worldByEffect);
         // Feedback F2: a request's command beyond the content limits is refused before anyone is asked to allow it.
         gate.contentCheck((caller, method, params, rights) -> {
             CompletableFuture<Object> checked = onMain(() -> {
@@ -1099,7 +1102,7 @@ public final class GmServer {
             throw RpcException.conflict("Not run: this world's rights changed (back to policy.toml) while the call was on its way; send it again");
         }
         var allowance = ua.zentix.almighty.policy.effect.Effects.allowance(profile, role, op, r.ceiling(), effects.levelNeeded(source, commands),
-                roles.effectKinds(role));
+                roles.effectKinds(role), requester);
         var d = ua.zentix.almighty.policy.effect.Decide.decide(list, allowance);
         decidedAt = server.getTickCount();
         String who = r.ticket() == null ? "agent " + r.agent() + " (unasked)" : r.ticket().name() + " via " + r.agent();
@@ -1151,6 +1154,14 @@ public final class GmServer {
         ua.zentix.almighty.policy.ContentLimits.Amounts takes = ua.zentix.almighty.policy.ContentLimits.Amounts.NONE;
         if (role != ua.zentix.almighty.policy.Role.OWNER) for (var e : list) takes = takes.plus(e.amounts());
         return new ByEffect(new ua.zentix.almighty.act.CommandRunner.As(d.level(), player), takes, list, d);
+    }
+
+    /** Whether the world's profile gives {@code kind} to the player's role (any thread: the last profile read). */
+    private boolean profileHolds(java.util.UUID id, String kind) {
+        ua.zentix.almighty.policy.Role role = Nodes.role(id);
+        if (role == ua.zentix.almighty.policy.Role.OWNER) return true;
+        var held = profiles.active().kinds(role.id());
+        return held.contains(kind) || held.contains("*");
     }
 
     /** The lowest role whose {@code max_level} in {@code profile} reaches {@code level}; the owner when none does. */

@@ -169,6 +169,43 @@ public final class Nodes {
         default Integer quota(UUID player, String counter) {
             return null;
         }
+
+        /** The option {@code almighty.role} (LuckPerms meta); null: unset. */
+        default String role(UUID player) {
+            return null;
+        }
+
+        /** The integer option {@code almighty.max_level}; null: unset. */
+        default Integer maxLevel(UUID player) {
+            return null;
+        }
+
+        /** The explicit value of the effect kind's node {@code almighty.kind.<kind>}; null: unset. */
+        default Boolean kind(UUID player, String kind) {
+            return null;
+        }
+    }
+
+    /** Effect kinds that are permission nodes {@code almighty.kind.<kind>} (F15): every profile kind but {@code mods}. */
+    public static final java.util.List<String> KIND_NODES = Profiles.KINDS.stream().filter(k -> !k.equals("mods")).toList();
+
+    /** The profile's default for a player and kind (the node's default resolver); set by the server. */
+    private static volatile java.util.function.BiPredicate<UUID, String> kindDefault = (id, k) -> false;
+
+    public static void kindDefault(java.util.function.BiPredicate<UUID, String> d) {
+        kindDefault = d;
+    }
+
+    /** Whether the world decides by effect (F5); only then does a plugin's {@code almighty.role} count (legacy: v1 as before). */
+    private static volatile java.util.function.BooleanSupplier byEffect = () -> false;
+
+    public static void byEffect(java.util.function.BooleanSupplier b) {
+        byEffect = b;
+    }
+
+    /** The profile's default for {@code kind} at the player's role (a permission node's default answer). */
+    public static boolean kindByDefault(UUID id, String kind) {
+        return kindDefault.test(id, kind);
     }
 
     private static volatile Handler handler;
@@ -185,6 +222,8 @@ public final class Nodes {
         if (server == s) {
             server = null;
             host = null;
+            kindDefault = (id, k) -> false;
+            byEffect = () -> false;
         }
     }
 
@@ -212,6 +251,9 @@ public final class Nodes {
         Policy p = policy.get();
         boolean verified = Identity.verified(id);
         if (verified && p.owners().contains(id)) return Role.OWNER;
+        // F15: a permission plugin's option almighty.role (LuckPerms meta) is the role, below owner, for a verified player.
+        Role explicit = verified && byEffect.getAsBoolean() ? explicitRole(id) : null;
+        if (explicit != null) return Role.min(explicit, Role.ADMIN);
         Role best = verified ? p.preset().playerRole() : Role.GUEST;
         Role extra = granted.apply(id);
         if (extra != null && verified && extra.compareTo(best) > 0) best = Role.min(extra, Role.ADMIN);
@@ -221,6 +263,62 @@ public final class Nodes {
             if (byOp.compareTo(best) > 0) best = byOp;
         }
         return best;
+    }
+
+    /** The handler's {@code almighty.role} for an online player; null when unset, unknown or offline. */
+    private static Role explicitRole(UUID id) {
+        Handler h = handler;
+        String v = h == null ? null : h.role(id);
+        if (v == null) {
+            ServerPlayer player = server == null ? null : online.get(id);
+            v = Platform.present() && player != null ? Platform.get().option(player, "role") : null;
+        }
+        return v == null || v.isBlank() ? null : Role.parse(v);
+    }
+
+    /**
+     * F15: the handler's integer option {@code almighty.max_level} for a verified online player below owner, at most 3
+     * (level 4 is the owner's); null when unset: the profile's role decides.
+     */
+    public static Integer maxLevel(UUID id) {
+        if (id == null || !Identity.verified(id) || role(id) == Role.OWNER) return null;
+        Handler h = handler;
+        Integer v = h == null ? null : h.maxLevel(id);
+        if (v == null) {
+            ServerPlayer player = server == null ? null : online.get(id);
+            String s = Platform.present() && player != null ? Platform.get().option(player, "max_level") : null;
+            if (s != null && !s.isBlank()) {
+                try {
+                    v = Integer.parseInt(s.strip());
+                } catch (NumberFormatException e) {
+                    v = null;
+                }
+            }
+        }
+        return v == null || v < 0 ? null : Math.min(v, 3);
+    }
+
+    /**
+     * F15: the effect kinds a player holds, by precedence: an explicit value of the node {@code almighty.kind.<kind>}
+     * (a permission plugin; false wins over the profile) over {@code fallback} (the profile's kinds at the player's
+     * role, which a {@code roles.json} grant already raised). The deny list and content limits come before this and
+     * no node lifts them. An owner, an unverified or an offline player: {@code fallback} as it is.
+     */
+    public static java.util.Set<String> kinds(UUID id, java.util.Set<String> fallback) {
+        if (id == null || !Identity.verified(id) || role(id) == Role.OWNER) return fallback;
+        Handler h = handler;
+        ServerPlayer player = server == null ? null : online.get(id);
+        boolean platform = Platform.present() && player != null;
+        if (h == null && !platform) return fallback;
+        java.util.Set<String> out = new java.util.LinkedHashSet<>(fallback);
+        for (String k : KIND_NODES) {
+            Boolean v = h == null ? null : h.kind(id, k);
+            if (v == null && platform) v = Platform.get().kind(player, k);
+            if (v == null) continue;
+            if (v) out.add(k);
+            else out.remove(k);
+        }
+        return out;
     }
 
     /**

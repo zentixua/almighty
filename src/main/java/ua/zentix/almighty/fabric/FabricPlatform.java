@@ -108,6 +108,29 @@ final class FabricPlatform implements Platform {
     }
 
 
+    /** LuckPerms meta {@code almighty.<key>} (F15: role, max_level). */
+    @Override
+    public String option(ServerPlayer online, String key) {
+        if (!FabricLoader.getInstance().isModLoaded(PERMISSIONS_MOD)) return null;
+        try {
+            return me.lucko.fabric.api.permissions.v0.Options.get(online, "almighty." + key, (String) null, s -> s);
+        } catch (RuntimeException | LinkageError e) {
+            return null;
+        }
+    }
+
+    /** {@code almighty.kind.<kind>}: an explicit value only (the API's DEFAULT is unset: the profile decides). */
+    @Override
+    public Boolean kind(ServerPlayer online, String kind) {
+        if (!FabricLoader.getInstance().isModLoaded(PERMISSIONS_MOD)) return null;
+        try {
+            net.fabricmc.fabric.api.util.TriState v = me.lucko.fabric.api.permissions.v0.Permissions.getPermissionValue(online, "almighty.kind." + kind);
+            return v == net.fabricmc.fabric.api.util.TriState.DEFAULT ? null : v.get();
+        } catch (RuntimeException | LinkageError e) {
+            return null;
+        }
+    }
+
     /** Fabric negotiates mod channels per connection; a bot's in-memory connection takes only vanilla packets. */
     @Override
     public void configureMockConnection(Connection connection) {}

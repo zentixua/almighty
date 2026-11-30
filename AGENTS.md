@@ -540,6 +540,22 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   asking and telling nobody, never marking the change undone; items it took from them come back only with what it
   gave others (`PlayerSnapshot.restore` with a victim; those slots are `taken` and skipped by a later undo). An
   agent's `undo {change, for}` with the victim's ticket and no `undo.any` falls back to that part (`part_of`).
+  Afterwards (F8, `audit/Afterwards`): an explosion whose direct source carries `almighty.c<change>`
+  (`mixin/ExplosionMixin`: 1.21.1 `Explosion.finalizeExplosion`, 26.x `ServerExplosion.interactWithBlocks` and
+  `createFire`, never the entity damage, so what a blast kills drops its loot) and the ticks of
+  fire a change lit (`mixin/FireBlockMixin`; lit positions kept in `Journal.fireAt`, 65 536 at most) record into
+  that change through `Journal.extend` (`<id>.<k>.bin` beside `<id>.bin`, read after it, closed after 100 idle
+  ticks; the index's `positions` grows, `afterwards` counts the files, and its `area`, `near` and `players` take
+  what they touched, so the victim's restore finds a blast); a still-running change takes them itself. Frames a
+  throwing blast left are unwound at tick end (`Afterwards.unwind`).
+  While such a blast or fire tick records, no item or experience entity spawns (`ServerLevelMixin`), as builds drop
+  nothing. An undo first closes the change's afterwards-file on the server thread (`Journal.reverting`) and from
+  then on its TNT and fire record nothing more. Strike windows: a `command`/`function` call whose commands the
+  effect reader classifies `world.explosive` opens, for its change, a window of 48 blocks (x/z) around each place it
+  acts at for 2 minutes (`GmServer.strikes`, `Journal.strike`, 256 at most; the change is kept even if the call
+  wrote nothing, `Change.keep`); an untagged explosion centred in one
+  records into that change (a mod's delayed strike), and the result carries `explosions {undo, within, seconds}`,
+  which the summary line states (F8a, `BriefTest`; `GmBlastGameTests.delayedStrikeInWindowUndone`).
   Block-entity-only edits (container contents), killed or moved entities and the ender chest are not recorded. Writes are recorded at the start of `setBlockState` (true order; a block that
   rewrites itself while placed, such as redstone wire, reverts exactly). The index is saved at most every 5 s
   (tick end) and keeps at most 1000 changes; a change still running cannot be reverted; a revert is split into

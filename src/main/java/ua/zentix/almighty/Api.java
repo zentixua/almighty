@@ -157,7 +157,17 @@ public final class Api {
                 gm.askAdmin(a.caller(), r, "command", a.raw(), as);
                 if (r != null) gm.gate().charge(a.caller().name(), a.caller().requester(), takes);
                 gm.shadow(a.caller(), r, "command", a.raw(), "ran");
-                return CommandRunner.commands(server, a, as);
+                java.util.List<String> explosive = gm.strikes(a.caller(), "command", a.raw(), as);
+                JsonElement out = CommandRunner.commands(server, a, as);
+                if (!explosive.isEmpty() && out instanceof com.google.gson.JsonArray list) {
+                    // F8a: say what undo covers beside each explosive command (it is journaled, within the window).
+                    for (JsonElement e : list) {
+                        if (e instanceof JsonObject o && o.has("command") && explosive.contains(o.get("command").getAsString().strip())) {
+                            o.add("explosions", GmServer.explosions());
+                        }
+                    }
+                }
+                return out;
             });
         });
         m.put("function", a -> {
@@ -174,7 +184,10 @@ public final class Api {
                 gm.askAdmin(a.caller(), r, "function", a.raw(), as);
                 if (r != null) gm.gate().charge(a.caller().name(), a.caller().requester(), takes);
                 gm.shadow(a.caller(), r, "function", a.raw(), "ran");
-                return CommandRunner.function(server, a, as);
+                boolean explosive = !gm.strikes(a.caller(), "function", a.raw(), as).isEmpty();
+                JsonElement out = CommandRunner.function(server, a, as);
+                if (explosive && out instanceof JsonObject o) o.add("explosions", GmServer.explosions());
+                return out;
             });
         });
         m.put("give", a -> {

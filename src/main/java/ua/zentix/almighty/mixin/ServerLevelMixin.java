@@ -22,15 +22,23 @@ import ua.zentix.almighty.platform.Mc;
  * {@code ServerEntityEvents.ENTITY_LOAD}): those also fire for entities loaded from disk and for entities moved to
  * another dimension (re-added as new objects), which a call did not create and an undo must never delete; only
  * {@code addFreshEntity} means "new in the world". Players, dropped items and experience orbs are left out: a
- * {@code /kill} of a player drops their own items, which an undo must not destroy. One volatile read otherwise.
+ * {@code /kill} of a player drops their own items, which an undo must not destroy. Inside a journaled explosion or
+ * fire tick ({@code audit/Afterwards}) items and experience are not spawned at all (F8). One volatile read otherwise.
  */
 @Mixin(ServerLevel.class)
 abstract class ServerLevelMixin {
-    @Inject(method = "addFreshEntity", at = @At("HEAD"))
+    @Inject(method = "addFreshEntity", at = @At("HEAD"), cancellable = true)
     private void almighty$summoned(Entity entity, CallbackInfoReturnable<Boolean> cir) {
         if (!Journal.recording()) return;
         Journal.Change c = Journal.current();
-        if (c == null || entity instanceof Player || entity instanceof ItemEntity || entity instanceof ExperienceOrb) return;
+        if (c == null) return;
+        // A journaled explosion or fire drops nothing (F8): undo puts the chest back full, so its contents must not
+        // also lie on the ground.
+        if ((entity instanceof ItemEntity || entity instanceof ExperienceOrb) && ua.zentix.almighty.audit.Afterwards.active()) {
+            cir.setReturnValue(false);
+            return;
+        }
+        if (entity instanceof Player || entity instanceof ItemEntity || entity instanceof ExperienceOrb) return;
         try {
             c.summoned(Mc.id(((ServerLevel) (Object) this).dimension()).toString(), entity);
         } catch (RuntimeException e) {

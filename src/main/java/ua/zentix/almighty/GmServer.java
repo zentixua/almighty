@@ -587,6 +587,7 @@ public final class GmServer {
         usedThisTick += System.nanoTime() - jobsStart;
         areas.tick(server.getTickCount());
         closeRuleChanges(false);
+        ua.zentix.almighty.audit.Afterwards.unwind();
         journal.flush();
         inbox.tick(server.getTickCount());
         status.tick(server.getTickCount(), jobs.active());
@@ -1078,6 +1079,50 @@ public final class GmServer {
         return new ua.zentix.almighty.act.CommandRunner.As(Math.max(as.level(), Math.min(TELEPORT_LEVEL, r.ceiling().commandLevel())), as.player());
     }
 
+    /**
+     * Feedback F8 (and F8a's answer): before a {@code command} or {@code function} call runs, its commands are read by
+     * effect; each one the reader classifies {@code world.explosive} opens a strike window of the call's change around
+     * every place it acts at (its source's position if it names none), so a delayed strike's untagged blasts there
+     * are journaled too ({@link Journal#strike}). Returns the explosive commands (empty: none, or no change records
+     * this call), for the result's {@code explosions} line. Server thread; never fails the call.
+     */
+    public java.util.List<String> strikes(ua.zentix.almighty.bridge.Caller caller, String method, JsonObject params,
+                                          ua.zentix.almighty.act.CommandRunner.As as) {
+        Journal.Change change = Journal.current();
+        if (change == null) return java.util.List.of();
+        try {
+            java.util.List<String> commands = Confirmations.commands(method, params);
+            if (commands.size() > ua.zentix.almighty.policy.effect.Effects.SHADOW_MAX_COMMANDS) return java.util.List.of();
+            net.minecraft.commands.CommandSourceStack source = ua.zentix.almighty.act.CommandRunner.sourceFor(server,
+                    new ua.zentix.almighty.bridge.Args(params, caller), as);
+            java.util.List<String> out = new ArrayList<>();
+            for (var e : effects.read(source, commands, caller.requester())) {
+                if (!e.kinds().contains("world.explosive")) continue;
+                out.add(e.command());
+                // Kept even if the call itself writes nothing: a delayed strike records into it later (F8 review).
+                change.keep();
+                String dim = e.dim() != null ? e.dim() : ua.zentix.almighty.platform.Mc.id(source.getLevel().dimension()).toString();
+                if (e.places().isEmpty()) {
+                    journal.strike(change.id, dim, (int) Math.floor(source.getPosition().x), (int) Math.floor(source.getPosition().z));
+                }
+                for (int[] p : e.places().subList(0, Math.min(16, e.places().size()))) journal.strike(change.id, dim, p[0], p[2]);
+            }
+            return out;
+        } catch (RpcException | RuntimeException e) {
+            LOG.debug("Almighty: strike windows skipped: {}", e.toString());
+            return java.util.List.of();
+        }
+    }
+
+    /** The {@code explosions} line of an explosive command's result: what its undo covers. */
+    public static JsonObject explosions() {
+        JsonObject o = new JsonObject();
+        o.addProperty("undo", true);
+        o.addProperty("within", Journal.STRIKE_REACH);
+        o.addProperty("seconds", Journal.STRIKE_TICKS / 20);
+        return o;
+    }
+
     public ua.zentix.almighty.policy.effect.Effects effects() {
         return effects;
     }
@@ -1558,6 +1603,33 @@ public final class GmServer {
         final Journal.Part only = victim;
         // Claimed before the file is read (final audit: parallel undos of one large change each read it whole).
         if (!reverting.add(id)) throw RpcException.conflict("Change " + id + " is being undone already");
+        // What its TNT and fire do from now on is no longer its own (F8); what they did is closed into its file first.
+        if (only == null) {
+            try {
+                if (server.isSameThread()) journal.reverting(id, true);
+                else {
+                    // A late run after the timeout below must not mark the change reverting for good (F8 review).
+                    java.util.concurrent.atomic.AtomicBoolean gaveUp = new java.util.concurrent.atomic.AtomicBoolean();
+                    try {
+                        onMain(() -> {
+                            synchronized (gaveUp) {
+                                if (!gaveUp.get()) journal.reverting(id, true);
+                            }
+                            return null;
+                        }).get(10, TimeUnit.SECONDS);
+                    } catch (Exception e) {
+                        synchronized (gaveUp) {
+                            gaveUp.set(true);
+                        }
+                        throw e;
+                    }
+                }
+            } catch (Exception e) {
+                reverting.remove(id);
+                journal.reverting(id, false);
+                throw RpcException.unavailable("Change " + id + " cannot be undone right now: the server thread did not answer");
+            }
+        }
         final Journal.Records rec;
         final List<Object[]> pieces;
         try {
@@ -1634,12 +1706,14 @@ public final class GmServer {
             }
         } catch (RpcException | RuntimeException | Error e) {
             reverting.remove(id);
+            journal.reverting(id, false);
             throw e;
         }
         // Checked again now that this revert holds the id: another may have finished while the file was read.
         JsonObject again = journal.describe(id);
         if (again == null || again.has("undone_by")) {
             reverting.remove(id);
+            journal.reverting(id, false);
             throw RpcException.conflict("Change " + id + " was already undone");
         }
         CompletableFuture<JsonObject> result = onMain(() -> {
@@ -1671,6 +1745,7 @@ public final class GmServer {
             CompletableFuture.allOf(started.stream().map(Job::done).toArray(CompletableFuture[]::new)).thenRun(() -> server.execute(() -> {
                 if (whole && started.stream().allMatch(j -> j.state() == Job.State.DONE)) journal.undone(id, by);
                 reverting.remove(id);
+                journal.reverting(id, false);
             }));
             JsonArray jobs = new JsonArray();
             for (Job j : started) jobs.add(j.id());
@@ -1687,7 +1762,10 @@ public final class GmServer {
         });
         // A revert that never started its pieces (refused) is no longer running.
         result.whenComplete((o, e) -> {
-            if (e != null) reverting.remove(id);
+            if (e != null) {
+                reverting.remove(id);
+                journal.reverting(id, false);
+            }
         });
         return result.thenCompose(o -> {
             JsonArray jobs = o.getAsJsonArray("jobs");

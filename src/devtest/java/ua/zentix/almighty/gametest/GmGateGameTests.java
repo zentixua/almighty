@@ -346,16 +346,22 @@ public final class GmGateGameTests {
     public static void ticketReadsOwnStatus(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
-        ServerPlayer me = player(h, "self-me", UUID.randomUUID());
+        ServerPlayer me = player(h, "self-me", UUID.randomUUID()), near = player(h, "self-near", UUID.randomUUID());
         try {
             // Public: a verified player is a guest, the lowest role that is heard at all.
             gm.policies().set(Policy.parse("preset = \"public\"\nidentity = \"proxy\""));
             String t = ticket(h, gm, me, "where am I and what do I hold?");
             JsonObject own = gm.dispatch().invoke(GM, "player", params("{\"name\":\"SELF-me\",\"for\":\"%s\"}", t)).join().getAsJsonObject();
             check(own.has("inventory") && own.has("pos"), "the requester's own details: " + own);
-            // The gate lets the requester's own eyes through (by name and by UUID); the picture itself is not awaited here.
-            gm.dispatch().invoke(GM, "see", params("{\"name\":\"self-me\",\"image\":false,\"for\":\"%s\"}", t));
-            gm.dispatch().invoke(GM, "see", params("{\"uuid\":\"%s\",\"image\":false,\"for\":\"%s\"}", me.getUUID(), t));
+            // The requester's own eyes (by name and by UUID), but another player beside them stays hidden: seeing
+            // through someone's eyes reaches behind them and through walls, which is observe.players.
+            for (JsonObject p : new JsonObject[] {params("{\"name\":\"self-me\",\"image\":false,\"for\":\"%s\"}", t),
+                    params("{\"uuid\":\"%s\",\"image\":false,\"for\":\"%s\"}", me.getUUID(), t)}) {
+                JsonObject seen = gm.dispatch().invoke(GM, "see", p).join().getAsJsonObject();
+                check(seen.has("entities") && !seen.toString().contains("self-near"), "no other player in the requester's view: " + seen);
+            }
+            JsonObject all = gm.dispatch().invoke(Caller.INTERNAL, "see", params("{\"name\":\"self-me\",\"image\":false}")).join().getAsJsonObject();
+            check(all.toString().contains("self-near"), "the test player stands within sight: " + all);
             JsonObject status = gm.dispatch().invoke(GM, "status", params("{\"for\":\"%s\"}", t)).join().getAsJsonObject();
             JsonArray allowed = status.getAsJsonObject("rights").getAsJsonArray("allowed");
             check(allowed.toString().contains("almighty.observe.self") && !allowed.toString().contains("almighty.observe.players"),
@@ -363,6 +369,7 @@ public final class GmGateGameTests {
         } finally {
             gm.policies().set(before);
             h.getLevel().getServer().getPlayerList().remove(me);
+            h.getLevel().getServer().getPlayerList().remove(near);
         }
         h.succeed();
     }

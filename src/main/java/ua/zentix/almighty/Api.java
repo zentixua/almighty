@@ -581,7 +581,10 @@ public final class Api {
         float yaw = (float) a.number("yaw", 0, -360, 360), pitch = (float) a.number("pitch", 0, -90, 90);
         if ((name != null ? 1 : 0) + (uuid != null ? 1 : 0) + (at != null ? 1 : 0) != 1) throw RpcException.badRequest("see: exactly one of name, uuid or at");
         // A free camera (at) is no one's eyes: without observe.players it lists no players but bots (rights audit M4).
-        boolean hide = at != null && !seesPlayers(gm, a, "players seen from a free camera");
+        // A player's own eyes (observe.self, F3) see around corners and behind them (the 48-block box): other players
+        // there are observe.players too. A bot's eyes are the agent's own, as before.
+        boolean ownEyes = name != null ? !gm.bots().isBotName(name) : uuid != null;
+        boolean hide = (at != null || ownEyes) && !seesPlayers(gm, a, at != null ? "players seen from a free camera" : "players seen through a player's eyes");
         GmServer.MainCall<Object[]> look = () -> {
             Entity viewer = null;
             ServerLevel level;

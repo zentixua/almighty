@@ -196,7 +196,7 @@ public final class PlayerSnapshot {
         return Delta.CODEC.parse(server.registryAccess().createSerializationContext(NbtOps.INSTANCE), tag).getOrThrow();
     }
 
-    /** What one restore did: parts put back and parts left because they changed since. */
+    /** What one restore did for one player: parts put back and parts left because they changed since. */
     public record Restored(UUID player, String name, boolean online, int restored, int conflicts) {
         public JsonObject json() {
             JsonObject o = new JsonObject();
@@ -209,27 +209,130 @@ public final class PlayerSnapshot {
     }
 
     /**
-     * Put back what {@code d} changed on its player (server thread), each part only where it still holds what the
-     * change left. {@code move}: whether the player's place is restored too (an explicit undo; a victim's restore of a
-     * teleport). An offline player is left as is (reported).
+     * One player's deltas of one change merged into one (oldest first in, earliest before and latest after per part),
+     * so a slot written twice in a change is restored once.
      */
-    public static Restored restore(MinecraftServer server, Delta d, boolean move) {
-        ServerPlayer p = server.getPlayerList().getPlayer(d.player());
-        if (p == null || p.isDeadOrDying()) return new Restored(d.player(), d.name(), false, 0, 0);
-        int restored = 0, conflicts = 0;
-        Inventory inv = p.getInventory();
-        for (Slot s : d.slots()) {
-            if (s.slot() < 0 || s.slot() >= inv.getContainerSize()) continue;
-            ItemStack now = inv.getItem(s.slot());
-            ItemStack back = slotBack(now, s.before(), s.after());
-            if (back == null) {
-                conflicts++;
+    static Delta merge(List<Delta> ds) {
+        Delta first = ds.get(0);
+        if (ds.size() == 1) return first;
+        Map<Integer, Slot> slots = new java.util.TreeMap<>();
+        Map<Holder<MobEffect>, Effect> effects = new java.util.LinkedHashMap<>();
+        Optional<Xp> xb = Optional.empty(), xa = Optional.empty();
+        Optional<String> mb = Optional.empty(), ma = Optional.empty();
+        Optional<Place> pb = Optional.empty(), pa = Optional.empty();
+        for (Delta d : ds) {
+            for (Slot sl : d.slots()) {
+                Slot old = slots.get(sl.slot());
+                slots.put(sl.slot(), old == null ? sl : new Slot(sl.slot(), old.before(), sl.after()));
+            }
+            for (Effect e : d.effects()) {
+                Effect old = effects.get(e.type());
+                effects.put(e.type(), old == null ? e : new Effect(old.before(), e.after()));
+            }
+            if (d.xpBefore().isPresent()) {
+                if (xb.isEmpty()) xb = d.xpBefore();
+                xa = d.xpAfter();
+            }
+            if (d.modeBefore().isPresent()) {
+                if (mb.isEmpty()) mb = d.modeBefore();
+                ma = d.modeAfter();
+            }
+            if (d.placeBefore().isPresent()) {
+                if (pb.isEmpty()) pb = d.placeBefore();
+                pa = d.placeAfter();
+            }
+        }
+        List<Slot> ss = new ArrayList<>();
+        for (Slot sl : slots.values()) if (!ItemStack.matches(sl.before(), sl.after())) ss.add(sl);
+        List<Effect> es = new ArrayList<>();
+        for (Effect e : effects.values()) if (!e.before().equals(e.after())) es.add(e);
+        Delta last = ds.get(ds.size() - 1);
+        return new Delta(first.player(), last.name(), ss, es, xb, xa, mb, ma, pb, pa);
+    }
+
+    /** Whether undoing this slot takes items away from the player (the change gave them something). */
+    static boolean takes(Slot s) {
+        return !s.after().isEmpty() && (s.before().isEmpty() || !ItemStack.isSameItemSameComponents(s.before(), s.after())
+                || s.after().getCount() > s.before().getCount());
+    }
+
+    /** Whether undoing this slot gives the player items back (the change took something from them). */
+    static boolean gives(Slot s) {
+        return !s.before().isEmpty() && (s.after().isEmpty() || !ItemStack.isSameItemSameComponents(s.before(), s.after())
+                || s.before().getCount() > s.after().getCount());
+    }
+
+    /**
+     * Put back what one change did to players (server thread), each part only where it still holds what the change
+     * left. {@code deltas}: the change's deltas in record order. {@code victim} null: every player wholly (an undo);
+     * otherwise that player wholly (their restore, F7) and, from the others, only the items the change gave them, so
+     * what was taken from the victim comes back only if it is taken back where it went.
+     *
+     * <p>Items are one plan for the whole change: an item the change took from someone comes back only if every item
+     * it gave (to anyone involved) can be taken back, so undoing half a trade never duplicates (the elytra stashed in
+     * a chest keeps the diamonds away too). An offline or dead player is left as is and reported; their items count as
+     * not taken back. The place is restored when {@code move}.
+     */
+    public static List<Restored> restore(MinecraftServer server, List<Delta> deltas, UUID victim, boolean move) {
+        Map<UUID, List<Delta>> by = new java.util.LinkedHashMap<>();
+        for (Delta d : deltas) by.computeIfAbsent(d.player(), k -> new ArrayList<>()).add(d);
+        boolean victimGets = false;
+        if (victim != null && by.containsKey(victim)) {
+            for (Slot sl : merge(by.get(victim)).slots()) victimGets |= gives(sl);
+        }
+        record Plan(ServerPlayer player, Slot slot, ItemStack back) {}
+        List<Plan> plans = new ArrayList<>();
+        Map<UUID, Delta> whole = new java.util.LinkedHashMap<>();
+        Map<UUID, int[]> counts = new java.util.LinkedHashMap<>();
+        List<Restored> offline = new ArrayList<>();
+        boolean takesOk = true;
+        for (var en : by.entrySet()) {
+            Delta d = merge(en.getValue());
+            boolean full = victim == null || victim.equals(en.getKey());
+            if (!full && !victimGets) continue;
+            ServerPlayer p = server.getPlayerList().getPlayer(d.player());
+            if (p == null || p.isDeadOrDying()) {
+                for (Slot sl : d.slots()) if (takes(sl)) takesOk = false;
+                if (full) offline.add(new Restored(d.player(), d.name(), false, 0, 0));
                 continue;
             }
-            inv.setItem(s.slot(), back);
-            restored++;
+            Inventory inv = p.getInventory();
+            for (Slot sl : d.slots()) {
+                if (!full && !takes(sl)) continue;
+                if (sl.slot() < 0 || sl.slot() >= inv.getContainerSize()) continue;
+                ItemStack back = slotBack(inv.getItem(sl.slot()), sl.before(), sl.after());
+                if (back == null && takes(sl)) takesOk = false;
+                plans.add(new Plan(p, sl, back));
+            }
+            if (full) whole.put(d.player(), d);
+            counts.put(d.player(), new int[2]);
         }
-        if (!d.slots().isEmpty()) inv.setChanged();
+        java.util.Set<Inventory> touched = new java.util.HashSet<>();
+        for (Plan pl : plans) {
+            int[] c = counts.get(pl.player().getUUID());
+            // A gift that cannot be taken back keeps everything this change took (from anyone) where it went.
+            if (pl.back() == null || gives(pl.slot()) && !takesOk) {
+                c[1]++;
+                continue;
+            }
+            pl.player().getInventory().setItem(pl.slot().slot(), pl.back());
+            touched.add(pl.player().getInventory());
+            c[0]++;
+        }
+        touched.forEach(Inventory::setChanged);
+        List<Restored> out = new ArrayList<>(offline);
+        for (var en : counts.entrySet()) {
+            ServerPlayer p = server.getPlayerList().getPlayer(en.getKey());
+            Delta d = whole.get(en.getKey());
+            int[] c = en.getValue();
+            if (d != null) restoreRest(server, p, d, move, c);
+            out.add(new Restored(en.getKey(), Mc.name(p.getGameProfile()), true, c[0], c[1]));
+        }
+        return out;
+    }
+
+    /** Effects, experience, game mode and place of one player ({@code c}: restored, conflicts). */
+    private static void restoreRest(MinecraftServer server, ServerPlayer p, Delta d, boolean move, int[] c) {
         for (Effect e : d.effects()) {
             Holder<MobEffect> type = e.type();
             MobEffectInstance now = p.getEffect(type);
@@ -238,12 +341,12 @@ public final class PlayerSnapshot {
             // itself (it ran out, milk): either way the player's own effect from before comes back.
             boolean ours = after == null ? now == null : now == null || now.getAmplifier() == after.getAmplifier();
             if (!ours) {
-                conflicts++;
+                c[1]++;
                 continue;
             }
             if (now != null) p.removeEffect(type);
             e.before().ifPresent(b -> p.addEffect(new MobEffectInstance(b)));
-            restored++;
+            c[0]++;
         }
         if (d.xpAfter().isPresent() && d.xpBefore().isPresent()) {
             Xp after = d.xpAfter().get(), before = d.xpBefore().get();
@@ -251,17 +354,17 @@ public final class PlayerSnapshot {
                 p.experienceProgress = before.progress();
                 p.totalExperience = before.total();
                 p.setExperienceLevels(before.level());
-                restored++;
+                c[0]++;
             } else {
-                conflicts++;
+                c[1]++;
             }
         }
         if (d.modeAfter().isPresent() && d.modeBefore().isPresent()) {
             if (p.gameMode.getGameModeForPlayer().getName().equals(d.modeAfter().get())) {
                 p.setGameMode(GameType.byName(d.modeBefore().get(), GameType.SURVIVAL));
-                restored++;
+                c[0]++;
             } else {
-                conflicts++;
+                c[1]++;
             }
         }
         if (move && d.placeBefore().isPresent() && d.placeAfter().isPresent()) {
@@ -270,12 +373,11 @@ public final class PlayerSnapshot {
             // Walking about after a teleport is expected; another dimension since means another trip: left there.
             if (level != null && place(p).dim().equals(d.placeAfter().get().dim())) {
                 Mc.teleport(p, level, before.x(), before.y(), before.z(), before.yaw(), before.pitch());
-                restored++;
+                c[0]++;
             } else {
-                conflicts++;
+                c[1]++;
             }
         }
-        return new Restored(d.player(), d.name(), true, restored, conflicts);
     }
 
     /**
@@ -294,7 +396,7 @@ public final class PlayerSnapshot {
         return count == 0 ? ItemStack.EMPTY : now.copyWithCount(count);
     }
 
-    static ServerLevel level(MinecraftServer server, String dim) {
+    public static ServerLevel level(MinecraftServer server, String dim) {
         try {
             return server.getLevel(net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION,
                     net.minecraft.resources.ResourceLocation.parse(dim)));

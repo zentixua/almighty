@@ -244,6 +244,7 @@ public final class Journal {
                 UUID u = entity.getUUID();
                 out.writeLong(u.getMostSignificantBits());
                 out.writeLong(u.getLeastSignificantBits());
+                out.writeInt(held(entity));
                 count++;
                 entities++;
                 total++;
@@ -277,8 +278,38 @@ public final class Journal {
         return "almighty.c" + id;
     }
 
-    /** An entity a change summoned: its dimension and UUID. */
-    public record Summoned(String dim, UUID id) {}
+    /** An entity a change summoned: its dimension, UUID and what it held then ({@link #held}). */
+    public record Summoned(String dim, UUID id, int held) {}
+
+    /** Every slot {@code /item} can reach on an entity (vanilla's own slot names), but a player's ender chest and cursor. */
+    private static volatile int[] entitySlots;
+
+    private static int[] entitySlots() {
+        int[] s = entitySlots;
+        if (s != null) return s;
+        java.util.TreeSet<Integer> all = new java.util.TreeSet<>();
+        net.minecraft.world.inventory.SlotRanges.singleSlotNames().filter(n -> !n.startsWith("enderchest.") && !n.startsWith("player."))
+                .forEach(n -> all.addAll(net.minecraft.world.inventory.SlotRanges.nameToIds(n).slots()));
+        s = all.stream().mapToInt(Integer::intValue).toArray();
+        entitySlots = s;
+        return s;
+    }
+
+    /**
+     * A fingerprint of the items an entity holds (equipment, a frame's item, a horse's saddle and chest, a villager's
+     * inventory, a minecart's contents), through vanilla's slot access ({@code Entity.getSlot}, as {@code /item}).
+     * An undo leaves a summoned entity whose fingerprint changed since: a player dressed the armour stand or loaded
+     * the donkey, and discarding it would destroy their items.
+     */
+    public static int held(net.minecraft.world.entity.Entity e) {
+        int h = 1;
+        for (int slot : entitySlots()) {
+            net.minecraft.world.entity.SlotAccess a = e.getSlot(slot);
+            net.minecraft.world.item.ItemStack st = a == null ? net.minecraft.world.item.ItemStack.EMPTY : a.get();
+            h = 31 * h + (st.isEmpty() ? 0 : net.minecraft.world.item.ItemStack.hashItemAndComponents(st) * 31 + st.getCount());
+        }
+        return h;
+    }
 
     /**
      * A change read back for undo: positions with their states, in write order ({@code size} of them); the player
@@ -388,23 +419,23 @@ public final class Journal {
     }
 
     /**
-     * Whether change {@code id}'s player and entity part was already put back: all of it ({@code player} null), or
-     * that player's part ({@link #markRestored}).
+     * Whether change {@code id}'s summoned entities were already discarded ({@code player} null), or that player's
+     * part was already put back ({@link #markRestored}): a revert that runs again never takes a count back twice.
      */
     public synchronized boolean restored(long id, UUID player) {
         JsonObject e = index.get(id);
         if (e == null) return false;
-        if (e.has("others_undone")) return true;
-        if (player == null || !e.has("restored")) return false;
+        if (player == null) return e.has("entities_undone");
+        if (!e.has("restored")) return false;
         for (var u : e.getAsJsonArray("restored")) if (u.getAsString().equals(player.toString())) return true;
         return false;
     }
 
-    /** Mark change {@code id}'s player and entity part put back: all of it ({@code player} null) or one player's. */
+    /** Mark change {@code id}'s summoned entities discarded ({@code player} null) or one player's part put back. */
     public synchronized void markRestored(long id, UUID player) {
         JsonObject e = index.get(id);
         if (e == null) return;
-        if (player == null) e.addProperty("others_undone", true);
+        if (player == null) e.addProperty("entities_undone", true);
         else {
             if (!e.has("restored")) e.add("restored", new JsonArray());
             e.getAsJsonArray("restored").add(player.toString());
@@ -450,8 +481,9 @@ public final class Journal {
                         case 6 -> {
                             int d = in.readUnsignedByte();
                             long most = in.readLong(), least = in.readLong();
+                            int held = in.readInt();
                             if (d >= dims.size()) throw new IOException("change " + id + " is corrupt");
-                            entities.add(new Summoned(dims.get(d), new UUID(most, least)));
+                            entities.add(new Summoned(dims.get(d), new UUID(most, least), held));
                         }
                         case 2, 3 -> {
                             if (n == cap) {

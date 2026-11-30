@@ -448,10 +448,14 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   server thread (`GmServer.onMain`) every online non-bot player is copied before and after (`audit/PlayerSnapshot`,
   about 8 µs per player); what changed (slots, effects, experience, game mode, place) is one delta record per
   player, and the index lists `players`. Fresh entities (`mixin/ServerLevelMixin` on `addFreshEntity`: not loaded or
-  re-dimensioned ones; not players, item drops, experience) get the tag `almighty.c<change>` and a record. Undo
-  (`GmServer.revertOthers`, once per change: `others_undone`) discards loaded tagged entities (`missing` for the
-  rest) and restores each player part only where it still holds what the change left (a slot with more of the same
-  item keeps the later count, `PlayerSnapshot.slotBack`); a player who died in the call is not recorded (drops).
+  re-dimensioned ones; not players, item drops, experience) get the tag `almighty.c<change>` and a record with a
+  fingerprint of what they hold (`Journal.held`: every `/item` slot through `Entity.getSlot`). Undo
+  (`GmServer.revertOthers`; entities once, `entities_undone`; each player once, `restored`) discards loaded tagged
+  entities that still hold what they held (`missing`, `kept` for the rest: a dressed armour stand stays) and
+  restores players as one plan per change (`PlayerSnapshot.restore`): a slot goes back only where it still holds
+  what the change left (more of the same item keeps the later count, `slotBack`), and what the change took comes
+  back only if everything it gave can be taken back (half a trade never duplicates). An offline player's part stays
+  pending (`incomplete`; the change is not marked undone); a player who died in the call is not recorded (drops).
   Block-entity-only edits (container contents), killed or moved entities and the ender chest are not recorded. Writes are recorded at the start of `setBlockState` (true order; a block that
   rewrites itself while placed, such as redstone wire, reverts exactly). The index is saved at most every 5 s
   (tick end) and keeps at most 1000 changes; a change still running cannot be reverted; a revert is split into

@@ -1088,12 +1088,13 @@ public final class GmServer {
                 throw e;
             }
             // Entities and players at once, once the block pieces are queued (newest record first).
-            JsonObject others = revertOthers(rec, id, null);
+            JsonObject others = revertOthers(rec, id);
+            boolean whole = !others.has("incomplete");
             Journal.Change now = Journal.current();
             long by = now == null ? 0 : now.id;
             // Marked undone only when every piece has finished; a failed piece leaves the change revertible again.
             CompletableFuture.allOf(started.stream().map(Job::done).toArray(CompletableFuture[]::new)).thenRun(() -> server.execute(() -> {
-                if (started.stream().allMatch(j -> j.state() == Job.State.DONE)) journal.undone(id, by);
+                if (whole && started.stream().allMatch(j -> j.state() == Job.State.DONE)) journal.undone(id, by);
                 reverting.remove(id);
             }));
             JsonArray jobs = new JsonArray();
@@ -1104,7 +1105,8 @@ public final class GmServer {
             out.addProperty("positions", rec.size());
             for (String k : others.keySet()) out.add(k, others.get(k));
             out.addProperty("note", "what changed since is left: positions as conflicts in each job, player slots and effects as conflicts per player; "
-                    + "summoned entities in unloaded chunks stay (entities.missing)");
+                    + "summoned entities in unloaded chunks (entities.missing) or holding what a player gave them (entities.kept) stay"
+                    + (whole ? "" : "; players offline (incomplete) are put back by undoing it again once they are online"));
             return out;
         });
         // A revert that never started its pieces (refused) is no longer running.
@@ -1122,54 +1124,60 @@ public final class GmServer {
     }
 
     /**
-     * Undo what change {@code id} did to entities and players (server thread): its summoned entities that are loaded
-     * and still carry its tag are discarded; each player delta is restored conflict-aware, newest first. {@code only}:
-     * restrict to that player's part (a victim's restore), or null for all. Returns {@code entities} and
-     * {@code players} result fields (absent when the change had none).
+     * Undo what change {@code id} did to entities and players (server thread): its summoned entities that are loaded,
+     * still carry its tag and hold what they held when summoned are discarded (an armour stand a player dressed since
+     * stays: {@code entities.kept}); the player deltas are restored as one plan ({@link
+     * ua.zentix.almighty.audit.PlayerSnapshot#restore}), each player once. Returns the {@code entities} and
+     * {@code players} result fields, and {@code incomplete} when a player was offline (the change then stays revertible
+     * for them).
      */
-    JsonObject revertOthers(Journal.Records rec, long id, java.util.UUID only) {
+    JsonObject revertOthers(Journal.Records rec, long id) {
         JsonObject out = new JsonObject();
-        // Once only: a revert whose block pieces failed may run again, and a slot's count must not be taken back twice.
-        if (journal.restored(id, null)) return out;
-        if (only == null && !rec.entities().isEmpty()) {
-            int removed = 0, missing = 0;
+        if (!rec.entities().isEmpty() && !journal.restored(id, null)) {
+            int removed = 0, missing = 0, kept = 0;
             String tag = Journal.summonTag(id);
             for (int i = rec.entities().size() - 1; i >= 0; i--) {
                 Journal.Summoned s = rec.entities().get(i);
-                net.minecraft.server.level.ServerLevel level = server.getLevel(net.minecraft.resources.ResourceKey.create(
-                        net.minecraft.core.registries.Registries.DIMENSION, net.minecraft.resources.ResourceLocation.parse(s.dim())));
+                net.minecraft.server.level.ServerLevel level = ua.zentix.almighty.audit.PlayerSnapshot.level(server, s.dim());
                 net.minecraft.world.entity.Entity e = level == null ? null : level.getEntity(s.id());
-                if (e != null && !e.isRemoved() && Mc.tags(e).contains(tag)) {
+                if (e == null || e.isRemoved() || !Mc.tags(e).contains(tag)) {
+                    missing++;
+                } else if (Journal.held(e) != s.held()) {
+                    kept++;
+                } else {
                     e.discard();
                     removed++;
-                } else {
-                    missing++;
                 }
             }
             JsonObject en = new JsonObject();
             en.addProperty("removed", removed);
-            // Killed since, or in a chunk that is not loaded now (it keeps its tag: /kill @e[tag=…] finds it later).
-            if (missing > 0) {
-                en.addProperty("missing", missing);
-                en.addProperty("tag", tag);
-            }
+            // Killed since, or in a chunk that is not loaded now; or holding what a player gave it. Each keeps its tag.
+            if (missing > 0) en.addProperty("missing", missing);
+            if (kept > 0) en.addProperty("kept", kept);
+            if (missing + kept > 0) en.addProperty("tag", tag);
             out.add("entities", en);
+            journal.markRestored(id, null);
         }
-        JsonArray players = new JsonArray();
-        for (int i = rec.players().size() - 1; i >= 0; i--) {
-            ua.zentix.almighty.audit.PlayerSnapshot.Delta d;
+        List<ua.zentix.almighty.audit.PlayerSnapshot.Delta> deltas = new ArrayList<>();
+        for (net.minecraft.nbt.CompoundTag t : rec.players()) {
             try {
-                d = ua.zentix.almighty.audit.PlayerSnapshot.read(server, rec.players().get(i));
+                var d = ua.zentix.almighty.audit.PlayerSnapshot.read(server, t);
+                if (!journal.restored(id, d.player())) deltas.add(d);
             } catch (RuntimeException e) {
                 LOG.warn("Almighty journal: change {} has a player record that cannot be read: {}", id, e.toString());
-                continue;
             }
-            if (only != null && !only.equals(d.player()) || journal.restored(id, d.player())) continue;
-            players.add(ua.zentix.almighty.audit.PlayerSnapshot.restore(server, d, true).json());
         }
-        if (!players.isEmpty()) out.add("players", players);
-        if (only != null) journal.markRestored(id, only);
-        else if (!rec.players().isEmpty() || !rec.entities().isEmpty()) journal.markRestored(id, null);
+        if (!deltas.isEmpty()) {
+            JsonArray players = new JsonArray();
+            JsonArray offline = new JsonArray();
+            for (var r : ua.zentix.almighty.audit.PlayerSnapshot.restore(server, deltas, null, true)) {
+                players.add(r.json());
+                if (r.online()) journal.markRestored(id, r.player());
+                else offline.add(r.name());
+            }
+            out.add("players", players);
+            if (!offline.isEmpty()) out.add("incomplete", offline);
+        }
         return out;
     }
 

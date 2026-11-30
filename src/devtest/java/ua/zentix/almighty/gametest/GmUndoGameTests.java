@@ -217,6 +217,74 @@ public final class GmUndoGameTests {
         h.succeed();
     }
 
+    /** Half a trade is never undone: the diamonds the change took stay taken while its elytra cannot be taken back. */
+    @GameTest(template = "floor", batch = "gm_undo_trade", timeoutTicks = 100)
+    public static void halfATradeNeverDuplicates(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer steve = player(h, "f6trade", UUID.randomUUID());
+        try {
+            steve.getInventory().setItem(0, new ItemStack(Items.DIAMOND, 10));
+            long id = command(gm, "clear f6trade minecraft:diamond 10", "give f6trade minecraft:elytra");
+            int elytra = steve.getInventory().findSlotMatchingItem(new ItemStack(Items.ELYTRA));
+            // Stashed in a chest: gone from the inventory.
+            steve.getInventory().setItem(elytra, ItemStack.EMPTY);
+            JsonObject r = undo(gm, id);
+            check(count(steve, Items.DIAMOND) == 0, "no diamonds come back while the elytra stays out: " + count(steve, Items.DIAMOND) + " " + r);
+            check(r.getAsJsonArray("players").get(0).getAsJsonObject().get("conflicts").getAsInt() >= 1, "reported as a conflict: " + r);
+        } finally {
+            leave(h, steve);
+        }
+        h.succeed();
+    }
+
+    /** A summoned armour stand a player dressed since stays (its armour would be destroyed); an untouched one goes. */
+    @GameTest(template = "floor", batch = "gm_undo_dressed", timeoutTicks = 100)
+    public static void dressedSummonStays(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        BlockPos at = h.absolutePos(new BlockPos(4, 2, 4));
+        String summon = String.format(Locale.ROOT, "summon minecraft:armor_stand %d %d %d", at.getX(), at.getY(), at.getZ());
+        long id = command(gm, summon, summon);
+        String tag = Journal.summonTag(id);
+        List<Entity> stands = h.getLevel().getEntities((Entity) null, new AABB(at).inflate(2), e -> Mc.tags(e).contains(tag));
+        check(stands.size() == 2, "two stands: " + stands.size());
+        ((net.minecraft.world.entity.LivingEntity) stands.get(0)).setItemSlot(net.minecraft.world.entity.EquipmentSlot.HEAD,
+                new ItemStack(Items.DIAMOND_HELMET));
+        JsonObject r = undo(gm, id);
+        JsonObject en = r.getAsJsonObject("entities");
+        check(en.get("removed").getAsInt() == 1 && en.get("kept").getAsInt() == 1, "one removed, the dressed one kept: " + r);
+        check(!stands.get(0).isRemoved() && stands.get(1).isRemoved(), "the dressed stand stays");
+        stands.get(0).discard();
+        h.succeed();
+    }
+
+    /** A player offline at the undo is put back by undoing again once they are online. */
+    @GameTest(template = "floor", batch = "gm_undo_offline", timeoutTicks = 100)
+    public static void offlinePlayerUndoneLater(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        UUID id0 = UUID.randomUUID();
+        ServerPlayer bob = player(h, "f6offline", id0);
+        long id;
+        try {
+            id = command(gm, "give f6offline minecraft:diamond 3");
+        } finally {
+            leave(h, bob);
+        }
+        JsonObject r = undo(gm, id);
+        check(r.has("incomplete") && r.getAsJsonArray("incomplete").get(0).getAsString().equals("f6offline"), "reported incomplete: " + r);
+        check(!gm.journal().describe(id).has("undone_by"), "not marked undone while Bob's part waits");
+        ServerPlayer again = player(h, "f6offline", id0);
+        try {
+            // As the change left him (mock players keep no saved data on every node).
+            again.getInventory().setItem(0, new ItemStack(Items.DIAMOND, 3));
+            JsonObject r2 = undo(gm, id);
+            check(count(again, Items.DIAMOND) == 0, "taken back once he is online: " + r2);
+            check(gm.journal().describe(id).has("undone_by"), "now undone");
+        } finally {
+            leave(h, again);
+        }
+        h.succeed();
+    }
+
     /**
      * Cost of watching players: 20 players with 36 full stacks each, watched around one call that changes nothing.
      * Logged for the PR; bounded loosely here (CI machines vary).

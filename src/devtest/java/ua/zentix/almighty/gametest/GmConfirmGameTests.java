@@ -603,6 +603,8 @@ public final class GmConfirmGameTests {
         try {
             gm.policies().set(Policy.parse("preset = \"public\"\nidentity = \"proxy\"\n[safety]\nask_admin = [\"time\"]"));
             op(h, admin, 3);
+            // The digest flag is server-wide: an earlier test's spill-over must not count as this test's.
+            gm.decisions().digestSeen();
             java.util.List<String> ids = new java.util.ArrayList<>();
             for (int i = 0; i < 4; i++) {
                 ServerPlayer g = player(h, "direct-guest" + i, UUID.randomUUID());

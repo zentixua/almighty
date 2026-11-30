@@ -474,6 +474,11 @@ class Limits(Base):
         self.assertEqual({"r-l0", "r-l1", "r-l2"}, {x["request"] for x in front})
         self.assertEqual(["new"] * 3, [x["session"] for x in front])
         self.assertEqual([0.01] * 3, [x["cost"] for x in front])
+        for k in ("cap_s", "slot_s", "spawn_s", "queue_s", "tool_s", "say_s"):
+            self.assertIn(k, front[0], "X7's split of a first reply")
+        self.assertIsNone(runtime.queued(runtime.Item("l", "r", "p", messages=[{"time": 1}]), 5.0), "no server time")
+        self.assertEqual(2.5, runtime.queued(runtime.Item("l", "r", "p", messages=[{"time": 1_800_000_000_000}]),
+                                             1_800_000_002.5))
         trip = [x for x in lines if x.get("event") == "budget_reached"]
         self.assertEqual(1, len(trip))
         self.assertGreaterEqual(trip[0]["spent_last_hour"], 0.025)

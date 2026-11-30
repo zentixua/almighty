@@ -75,6 +75,7 @@ class Conversation:
         self.closing = None            # a suspend's close still running
         self.started = None            # how the last turn's session came: live, resumed or new (for the ledger)
         self.starting = False          # its process is starting (counts as live for the cap)
+        self.cap_s = 0.0               # this turn's wait for a live slot (for the ledger)
 
 
 def sections(context):
@@ -246,11 +247,12 @@ class Runner:
     async def turn(self, c, item):
         res = TurnResult(err="no attempt")
         for attempt in range(ATTEMPTS):
-            t0, started, fresh = self.clock(), None, None
+            t0, started, fresh, spawned = self.clock(), None, None, None
             try:
-                c.started = "live"
+                c.started, c.cap_s = "live", 0.0
                 fresh = await self.session_for(c, item, retry=attempt > 0)
                 started = c.started
+                spawned = c.session if started != "live" else None
                 t1 = self.clock()
                 text = self.message(c, item, fresh)
                 c.session.player = item.player
@@ -261,7 +263,10 @@ class Runner:
             self.budget.add(res.cost, lane="front", player=item.player, request=item.request, attempt=attempt,
                             session=started, start_s=round(t1 - t0, 3), turn_s=round(self.clock() - t1, 3),
                             api_ms=res.api_ms, tools=res.tools, said=res.said, err=res.err, usage=res.usage,
-                            messages=len(item.messages), cost_basis="turn")
+                            messages=len(item.messages), cost_basis="turn", queue_s=queued(item, t0),
+                            cap_s=round(c.cap_s, 3), slot_s=getattr(spawned, "slot_s", 0.0),
+                            spawn_s=getattr(spawned, "spawn_s", 0.0), tool_s=round(res.tool_s, 3), say_s=res.say_s,
+                            tool_say_s=res.tool_say_s)
             if res.handed_off:
                 item.handed_off = True
             if not res.err or item.handed_off:
@@ -342,9 +347,12 @@ class Runner:
         All busy: this conversation waits for the first turn to end (its lease is renewed meanwhile) instead of starting
         one more process: in a burst every conversation is busy, and going over the cap there let 26 processes run with
         max_live 16 (X7, 30 players), the memory growth the cap exists to bound (the study's D-50 lost the server)."""
+        t0 = self.clock()
         while True:
             live = [c for c in self.convs.values() if c is not keep and c.session and (c.session.alive or c.starting)]
             if len(live) < self.s.max_live:
+                if keep is not None:
+                    keep.cap_s = getattr(keep, "cap_s", 0.0) + self.clock() - t0
                 return
             idle = sorted((c for c in live if not c.busy), key=lambda c: c.last_used)
             if idle:
@@ -596,6 +604,12 @@ class Runner:
         live = sum(1 for c in self.convs.values() if c.session and c.session.alive)
         return dict(self.stats, live=live, conversations=len(self.convs), held=len(self.held),
                     spent_last_hour=round(self.budget.last_hour(), 4), spent=round(self.budget.total, 4))
+
+
+def queued(item, t0):
+    """Seconds from the request's oldest message reaching the server (its time, ms) to this turn's start; None without."""
+    times = [m.get("time") for m in item.messages if isinstance(m.get("time"), (int, float)) and m.get("time") > 1e12]
+    return round(t0 - min(times) / 1000, 3) if times else None
 
 
 def key(player):

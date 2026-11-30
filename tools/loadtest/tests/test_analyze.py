@@ -138,6 +138,24 @@ class ResumeCosts(unittest.TestCase):
         self.assertEqual([0.048, 0.0645], [e["cost"] for e in analyze.resume_costs_fixed(new)])
 
 
+class Split(unittest.TestCase):
+    def test_parts_of_a_first_reply(self):
+        d = run(steps=[step(0, T0)], audit=[say(T0 + 9.0, "Hi")], events=[gm(T0)],
+                ledger=[{"t": T0 + 10.0, "lane": "front", "player": "p1", "request": "r1", "cost": 0.01, "attempt": 0,
+                         "session": "resumed", "start_s": 6.0, "turn_s": 3.5, "cap_s": 2.0, "slot_s": 1.5,
+                         "spawn_s": 2.0, "say_s": 3.0, "tool_say_s": 0.4, "cost_basis": "turn"}])
+        sp = analyze.analyze("x", d)["split"]
+        self.assertEqual(sp["dispatch"]["p50"], 0.5)       # turn began at T0 + 0.5
+        self.assertEqual(sp["start_other"]["p50"], 0.5)    # 6.0 - 2.0 - 1.5 - 2.0
+        self.assertEqual(sp["model"]["p50"], 2.6)
+        self.assertEqual(sp["bridge"]["p50"], 0.4)
+        self.assertEqual(sp["first"]["p50"], 9.0)          # 0.5 + 6.0 + 3.0 minus the say's own landing: close to it
+
+    def test_old_ledgers_have_no_split(self):
+        d = run(steps=[step(0, T0)], ledger=[{"t": T0 + 3, "lane": "front", "player": "p1", "cost": 0.01, "say_s": 1}])
+        self.assertEqual({}, analyze.analyze("x", d)["split"])
+
+
 class Host(unittest.TestCase):
     def test_per_session_rss_counts_model_processes_only(self):
         hs = [{"t": T0 + 2 * k, "mem_avail_mb": 5000 - k, "server": {"rss_mb": 3000},

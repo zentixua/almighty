@@ -29,7 +29,10 @@ class TurnResult:
     handed_off: bool = False
     late_error: str | None = None   # failed after the reply reached the player: not retried
     usage: dict = dataclasses.field(default_factory=dict)   # tokens the turn reported (input, output, cache read/write)
-    api_ms: int = 0                 # time the model API took in this turn
+    api_ms: int = 0                 # time the model API took (the CLI's own count: cumulative across a resume)
+    tool_s: float = 0.0             # time between each tool call and its result (the bridge, through MCP)
+    say_s: float | None = None      # from the turn's start to the first say reaching the player
+    tool_say_s: float | None = None # of it, tool calls (the say's own included); the rest is the model
 
 
 def options(settings, lane, system, token, worker, env, cfg_dir, resume=None, runner_tools=False):
@@ -111,6 +114,7 @@ class Session:
         self.cost_seen = 0.0
         self.last_used = time.time()
         self.handed_off = False
+        self.slot_s = self.spawn_s = 0.0
 
     def _sdk_options(self):
         from claude_agent_sdk import ClaudeAgentOptions, create_sdk_mcp_server, tool
@@ -132,16 +136,20 @@ class Session:
     async def start(self):
         from claude_agent_sdk import ClaudeSDKClient
         self.client = ClaudeSDKClient(self._sdk_options())
+        t0 = time.time()
         async with self.starts:
+            t1 = time.time()
             await asyncio.wait_for(self.client.connect(), START_TIMEOUT + 15)
+        # For the ledger: waiting for a start slot, and the process start itself (X7's split of a first reply).
+        self.slot_s, self.spawn_s = round(t1 - t0, 3), round(time.time() - t1, 3)
         self.alive = True
 
     async def turn(self, text, timeout):
         from claude_agent_sdk import AssistantMessage, ResultMessage, TextBlock, ToolResultBlock, ToolUseBlock, UserMessage
         res = TurnResult()
-        self.last_used = time.time()
+        self.last_used = t_query = time.time()
         self.handed_off = False
-        pending = {}
+        pending, used_at = {}, {}
         try:
             await self.client.query(text)
 
@@ -151,6 +159,7 @@ class Session:
                         for c in m.content:
                             if isinstance(c, ToolUseBlock):
                                 pending[c.id] = (c.name, c.input or {})
+                                used_at[c.id] = time.time()
                             elif isinstance(c, TextBlock):
                                 res.final = c.text
                     elif isinstance(m, UserMessage):
@@ -158,8 +167,13 @@ class Session:
                             if isinstance(c, ToolResultBlock):
                                 name, inp = pending.pop(c.tool_use_id, ("", {}))
                                 res.tools += 1
+                                now = time.time()
+                                res.tool_s += now - used_at.pop(c.tool_use_id, now)
                                 if not c.is_error and _said(name, inp, self.player):
                                     res.said = True
+                                    if res.say_s is None:
+                                        res.say_s = round(now - t_query, 3)
+                                        res.tool_say_s = round(res.tool_s, 3)
                     elif isinstance(m, ResultMessage):
                         self.session_id = m.session_id
                         cost, self.cost_seen = turn_cost(m.total_cost_usd, self.cost_seen)

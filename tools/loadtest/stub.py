@@ -59,12 +59,22 @@ class StubSession:
         self.alive, self.context_tokens = False, 0
 
     async def start(self):
+        t0 = time.time()
         async with self.f.starts:
+            t1 = time.time()
             await asyncio.sleep(RESUME_S if self.resumed else START_S)
+        self.slot_s, self.spawn_s = round(t1 - t0, 3), round(time.time() - t1, 3)
         self.alive = True
 
     async def turn(self, text, timeout):
+        t_query = time.time()
         await asyncio.sleep(TURN_S if self.lane == "front" else MASTER_S)
+        res = await self._turn(text)
+        if res.said:
+            res.say_s, res.tool_say_s = round(time.time() - t_query, 3), 0.0
+        return res
+
+    async def _turn(self, text):
         if self.lane == "master":
             lease = text.split("(lease ", 1)[1].split(";", 1)[0]
             player = text.split("Task for player ", 1)[1].split(" ", 1)[0]

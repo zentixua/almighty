@@ -7,7 +7,8 @@ driver writes it as it starts each part), and every process is charged by ancest
 the runner itself and every model process it starts), the bots, and everything else on the host ("other": another
 executor's runs or builds share this box, so they are named apart instead of mixed in). One JSON line per sample:
 {t, load1, cpus, busy_pct (all cores; 100 = one core), mem_total_mb, mem_avail_mb,
- groups: {g: {n, cpu_pct, rss_mb}}, gm_procs: [[pid, cpu_pct, rss_mb, kind]], server: {cpu_pct, rss_mb, threads}}.
+ groups: {g: {n, cpu_pct, rss_mb}}, gm_procs: [[pid, cpu_pct, rss_mb, kind]], server: {cpu_pct, rss_mb, threads},
+ runq: {part: threads waiting for a core on average}, affinity: {server, gm: allowed CPUs of the JVM and a model process}}.
 kind is "model" for a Claude Code process (one live session or one-shot call) and "runner" for the runner itself."""
 import json
 import os
@@ -60,9 +61,36 @@ def is_model(cmd):
     return "claude_agent_sdk/_bundled/claude" in cmd or os.path.basename(cmd.split(" ", 1)[0]) == "claude"
 
 
+def runq_ns(pid):
+    """Nanoseconds the process's threads have waited on a run queue (ready but not running), summed over threads."""
+    tot = 0
+    try:
+        for t in os.listdir(f"/proc/{pid}/task"):
+            try:
+                with open(f"/proc/{pid}/task/{t}/schedstat") as f:
+                    tot += int(f.read().split()[1])
+            except (OSError, IndexError, ValueError):
+                pass
+    except OSError:
+        pass
+    return tot
+
+
+def affinity(pid):
+    try:
+        for line in open(f"/proc/{pid}/status"):
+            if line.startswith("Cpus_allowed_list"):
+                return line.split(":", 1)[1].strip()
+    except OSError:
+        return None
+
+
 def cpu_line():
     v = [int(x) for x in open("/proc/stat").readline().split()[1:]]
     return sum(v), v[3] + (v[4] if len(v) > 4 else 0)
+
+
+RUNQ = {}   # pid -> last run-queue ns
 
 
 def sample(prev, t_prev, c_prev, pids_path, ncpu):
@@ -77,9 +105,17 @@ def sample(prev, t_prev, c_prev, pids_path, ncpu):
     roots = {int(v): k.replace("runner", "gm") for k, v in pids.items() if v}
     dt = max(1e-3, t - t_prev)
     cache, groups, gm, server = {}, {}, [], None
+    runq, aff = {}, {}
     for pid, (ppid, cpu, rss, cmd, thr) in ps.items():
         pc = 100.0 * (cpu - prev[pid][1]) / HZ / dt if pid in prev else 0.0
         g = charge(pid, ps, roots, cache)
+        if g in ("gm", "server", "bots", "other"):
+            w = runq_ns(pid)
+            if pid in RUNQ:
+                runq[g] = runq.get(g, 0.0) + max(0, w - RUNQ[pid]) / 1e9 / dt
+            RUNQ[pid] = w
+            if g in ("gm", "server") and g not in aff and (g == "server" or is_model(cmd)):
+                aff[g] = affinity(pid)
         a = groups.setdefault(g, {"n": 0, "cpu_pct": 0.0, "rss_mb": 0.0})
         a["n"] += 1
         a["cpu_pct"] += pc
@@ -96,7 +132,12 @@ def sample(prev, t_prev, c_prev, pids_path, ncpu):
     rec = {"t": round(t, 2), "load1": float(open("/proc/loadavg").read().split()[0]), "cpus": ncpu, "busy_pct": busy,
            "mem_total_mb": mem["MemTotal"], "mem_avail_mb": mem["MemAvailable"],
            "groups": {k: {"n": v["n"], "cpu_pct": round(v["cpu_pct"], 1), "rss_mb": round(v["rss_mb"])} for k, v in groups.items()},
-           "gm_procs": gm, "server": server}
+           "gm_procs": gm, "server": server,
+           # threads ready to run but waiting for a core, on average over the interval (CPU contention), per part
+           "runq": {k: round(v, 2) for k, v in runq.items()}, "affinity": aff}
+    for pid in list(RUNQ):
+        if pid not in ps:
+            del RUNQ[pid]
     return rec, ps, t, c_now
 
 

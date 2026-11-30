@@ -237,6 +237,43 @@ def charge_costs(per, ledger):
     return out
 
 
+SPLIT = ("dispatch", "cap", "slot", "spawn", "start_other", "model", "bridge", "first")
+
+
+def split(per, ledger):
+    """Each answered request's first reply as the sum of its parts, from the front call that answered it (its first
+    attempt): dispatch (sending to the turn's start: the take, max_workers, the conversation's own queue), cap (waiting
+    for a live slot), slot (waiting for a start slot), spawn (the process start or resume), start_other (the rest of
+    finding the session), then in the turn up to the first say: bridge (tool calls through MCP, the say included) and
+    model (the rest). Ledgers from before these fields have none: the split is then empty."""
+    by_player = defaultdict(list)
+    for r in per:
+        by_player[r["player"]].append(r)
+    rows = []
+    for e in ledger:
+        if e.get("lane") != "front" or e.get("attempt") or e.get("say_s") is None or "cap_s" not in e:
+            continue
+        t0 = e["t"] - (e.get("turn_s") or 0) - (e.get("start_s") or 0)
+        rs = [r for r in by_player.get(e.get("player"), []) if r["t_send"] - 0.5 <= t0]
+        if not rs:
+            continue
+        r = max(rs, key=lambda r: r["t_send"])
+        parts = {"dispatch": max(0.0, t0 - r["t_send"]), "cap": e["cap_s"], "slot": e.get("slot_s") or 0.0,
+                 "spawn": e.get("spawn_s") or 0.0, "bridge": e.get("tool_say_s") or 0.0,
+                 "model": e["say_s"] - (e.get("tool_say_s") or 0.0)}
+        parts["start_other"] = max(0.0, (e.get("start_s") or 0) - parts["cap"] - parts["slot"] - parts["spawn"])
+        parts["first"] = r["first"]
+        parts["session"] = e.get("session")
+        rows.append(parts)
+    if not rows:
+        return {}
+    out = {"n": len(rows)}
+    for k in SPLIT:
+        xs = [x[k] for x in rows]
+        out[k] = {"p50": pct(xs, .5), "p90": pct(xs, .9), "mean": round(statistics.mean(x for x in xs if x is not None), 2)}
+    return out
+
+
 def host_summary(host, t0, t1):
     hs = [h for h in host if t0 <= h["t"] <= t1]
     if not hs:
@@ -260,6 +297,10 @@ def host_summary(host, t0, t1):
         "server_rss_max_mb": max((h.get("server") or {}).get("rss_mb", 0) for h in hs),
         "other_cores_avg": round(statistics.mean(g(h, "other", "cpu_pct") / 100 for h in hs), 2),
         "mem_avail_min_mb": min(h["mem_avail_mb"] for h in hs),
+        "runq": {g: {"avg": round(statistics.mean((h.get("runq") or {}).get(g, 0) for h in hs), 2),
+                     "max": round(max((h.get("runq") or {}).get(g, 0) for h in hs), 2)}
+                 for g in ("gm", "server", "bots", "other") if any(g in (h.get("runq") or {}) for h in hs)},
+        "affinity": next((h["affinity"] for h in reversed(hs) if len(h.get("affinity") or {}) == 2), None),
     }
 
 
@@ -326,6 +367,7 @@ def analyze(d, data=None):
         "tps_min": min(tps) if tps else None, "mspt_max": max(mspt) if mspt else None,
         "mspt_p50": pct(mspt, .5),
         "host": host_summary(data["host"], t_play, t_end),
+        "split": split(per, ledger),
         "wall_s": round(t_end - t_play, 1) if meta.get("t_end") else None,
         "per": per,
     }
@@ -394,6 +436,16 @@ def markdown(reps):
         for typ, c in r["cost_by_type"].items():
             out.append(f"| {typ} | {fmt(c.get('requests'))} | {fmt(c['cost'], 4)} | {fmt(c.get('per_request'), 4)} | "
                        f"{fmt(c.get('master_cost'), 4)} |")
+        if r.get("split"):
+            sp = r["split"]
+            out += ["", f"First reply split (n {sp['n']}; p50 / p90 / mean s):", "",
+                    "| " + " | ".join(SPLIT) + " |", "|" + "---|" * len(SPLIT),
+                    "| " + " | ".join(f"{fmt(sp[k]['p50'])} / {fmt(sp[k]['p90'])} / {fmt(sp[k]['mean'])}" for k in SPLIT) + " |"]
+        h = r.get("host") or {}
+        if h.get("runq"):
+            out += ["", "Run queue (threads waiting for a core, avg / max): "
+                    + ", ".join(f"{g} {v['avg']} / {v['max']}" for g, v in h["runq"].items())
+                    + f"; affinity {h.get('affinity')}"]
         if r.get("budget"):
             out.append("")
             out.append("Budget: " + "; ".join(f"{b['event']} at {b['t_run_s']} s, ${b['spent_last_hour']} of ${b['per_hour']}/h"

@@ -77,7 +77,7 @@ async def main(argv=None):
                               "consolidator": vars(s.consolidator), "max_live": s.max_live, "max_workers": s.max_workers,
                               "budget_per_hour": s.budget_per_hour, "auth": s.auth}, indent=1))
             return 0
-        budget = Budget(s.budget_per_hour)
+        budget = Budget(s.budget_per_hour, ledger=s.ledger or None)
         factory = Factory(s, token, env, Starts(s.max_starts))
         cons = Consolidator(s, bridge, factory, budget, log=log)
         runner = Runner(s, bridge, factory, budget, cons, text, log=log)

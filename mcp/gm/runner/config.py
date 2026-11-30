@@ -51,6 +51,8 @@ class Settings:
     oom_score_adj: int = 1000
     # The worker name the runner gives the bridge (X4's per-worker rate limit counts it apart).
     worker: str = "runner"
+    # A JSON-lines file of every model call's cost, tokens and time (lane, player, request); empty: none.
+    ledger: str = ""
 
     @property
     def rpc(self):

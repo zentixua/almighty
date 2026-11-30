@@ -1,0 +1,400 @@
+"""The load test's numbers from one run directory (loadtest.py writes it; tests/test_analyze.py checks this file).
+
+  python3 tools/loadtest/analyze.py <run dir> [<run dir> ...] [--md out.md]
+
+Per request (one /gm line a player sent), within its window (from its sending to the same player's next one; the
+last runs to the end of the run):
+- reached: the mod's feed has the player's `gm` event in the window (else lost before the GM);
+- first reply: the first successful `say` the mod's audit records for that player (requester) in the window, minus
+  the sending time (server side); seen: the first GM line the player's client showed that matches one of those says
+  (player side, from the bots' log);
+- done: by type (scenario.py): greet answered; effect on the player 2 s after the GM went quiet; the question's
+  answer in the GM's lines; the build's blocks around the player's home at the end; recall: every fact named;
+- no reply: reached, and no say for the player in the window; told: the player's action bar showed the GM's
+  budget or failure notice in the window (the server told them it is held back); silent = no reply and not told;
+- lost: never reached the GM, or reached it and was never answered nor told (silent) by the end of the run; requests
+  still open on the server at the end are counted apart (open_at_end: held back by the budget, and told, or late).
+Cost: the runner's ledger; each front or master call is charged to the request whose window holds the call's start
+(front) or whose request id it shares (master); consolidations are their own row. $ per active player-hour = $ per
+request × 22.3 requests per active player-hour (the replay set's rate, the memory study's convention).
+Host: host.jsonl (hostmon.py) and samples.jsonl (the mod's TPS and MSPT)."""
+import json
+import os
+import re
+import statistics
+import sys
+from collections import defaultdict
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import scenario  # noqa: E402
+
+REQ_PER_PLAYER_HOUR = 22.3
+GM_NAME = "Almighty"
+TOLD = ("used its budget", "is busy", "could not answer", "lost track of your request", "has not taken up your request")
+
+
+def pct(xs, q):
+    xs = sorted(x for x in xs if x is not None)
+    if not xs:
+        return None
+    k = (len(xs) - 1) * q
+    f = int(k)
+    return round(xs[f] + (xs[min(f + 1, len(xs) - 1)] - xs[f]) * (k - f), 2)
+
+
+def read_jsonl(path):
+    out = []
+    if not os.path.exists(path):
+        return out
+    for line in open(path, errors="replace"):
+        line = line.strip()
+        if line:
+            try:
+                out.append(json.loads(line))
+            except ValueError:
+                pass   # a line cut by a crash; the rest stands
+    return out
+
+
+def read_json(path, default=None):
+    try:
+        return json.load(open(path))
+    except (OSError, ValueError):
+        return default
+
+
+def load(d):
+    return {"steps": read_jsonl(f"{d}/steps.jsonl"), "audit": read_jsonl(f"{d}/audit.jsonl"),
+            "events": read_jsonl(f"{d}/events.jsonl"), "botlog": read_jsonl(f"{d}/botlog.jsonl"),
+            "ledger": read_jsonl(f"{d}/ledger.jsonl"), "samples": read_jsonl(f"{d}/samples.jsonl"),
+            "host": read_jsonl(f"{d}/host.jsonl"), "truth": read_jsonl(f"{d}/truth.jsonl"),
+            "before": read_json(f"{d}/snap_before.json", {}), "after": read_json(f"{d}/snap_after.json", {}),
+            "meta": read_json(f"{d}/meta.json", {}), "status_end": read_json(f"{d}/status_end.json", {}),
+            "dir": d}
+
+
+def say_text(e):
+    try:
+        return json.loads(e.get("params") or "{}").get("text") or ""
+    except ValueError:
+        return ""
+
+
+def windows(steps, t_end):
+    """Each step's [start, end): from its sending to the same player's next sending (the last: the run's end)."""
+    by = defaultdict(list)
+    for s in steps:
+        by[s["player"]].append(s)
+    for p, ss in by.items():
+        ss.sort(key=lambda s: s["t_send"])
+        for k, s in enumerate(ss):
+            s["_t0"] = s["t_send"] - 0.2
+            s["_t1"] = ss[k + 1]["t_send"] - 0.2 if k + 1 < len(ss) else t_end
+    return by
+
+
+def seen_line(text):
+    """A GM chat line as the client shows it: the body after "Almighty → you: " or "Almighty: ", else None."""
+    for pre in (f"{GM_NAME} → you: ", f"{GM_NAME}: "):
+        if text.startswith(pre):
+            return text[len(pre):]
+    return None
+
+
+def compute(data):
+    steps = [dict(s) for s in data["steps"]]
+    meta = data.get("meta") or {}
+    t_end = meta.get("t_end") or max([s["t_send"] for s in steps] or [0]) + 3600
+    windows(steps, t_end)
+    says = defaultdict(list)          # uuid -> [(t, text)]
+    for e in data["audit"]:
+        if e.get("method") == "say" and e.get("outcome") == "ok" and e.get("requester"):
+            says[e["requester"]].append((e["t"], say_text(e)))
+    gm_events = defaultdict(list)     # uuid or name -> [t]
+    for e in data["events"]:
+        if e.get("type") == "gm":
+            t = e.get("time", 0) / 1000
+            for k in (e.get("uuid"), e.get("player")):
+                if k:
+                    gm_events[k].append(t)
+    shown, bars = defaultdict(list), defaultdict(list)
+    for e in data["botlog"]:
+        if "text" not in e or e.get("kind") == "sent":
+            continue
+        if e.get("position") == "game_info":
+            bars[e["player"]].append((e["t"] / 1000, e["text"]))
+        else:
+            body = seen_line(e["text"])
+            if body is not None:
+                shown[e["player"]].append((e["t"] / 1000, scenario.plain(body)))
+    before, after = data.get("before") or {}, data.get("after") or {}
+    per = []
+    for s in steps:
+        p, uid, t0, t1 = s["player"], s["uuid"], s["_t0"], s["_t1"]
+        mine = sorted((t, x) for t, x in says.get(uid, []) if t0 <= t < t1)
+        reached = any(t0 <= t < t1 for t in gm_events.get(uid, []) + gm_events.get(p, []))
+        first = round(mine[0][0] - s["t_send"], 3) if mine else None
+        texts = {scenario.plain(x)[:60] for _, x in mine}
+        seen = [t for t, body in shown.get(p, []) if t0 <= t < t1 and body[:60] in texts]
+        first_seen = round(min(seen) - s["t_send"], 3) if seen else None
+        told = [t for t, x in bars.get(p, []) if t0 <= t < t1 and any(w in x for w in TOLD)]
+        reply = " ".join(x for _, x in mine)
+        exp, typ = s.get("expect") or {}, s["type"]
+        score = None
+        if typ == "greet":
+            done = bool(mine)
+        elif typ == "effect":
+            done = exp.get("effect") in (s.get("effects") or [])
+        elif typ == "question":
+            done = scenario.answered(reply, exp.get("answers", []))
+        elif typ == "build":
+            b0, b1 = (before.get(p) or {}).get("blocks"), (after.get(p) or {}).get("blocks")
+            done = b0 is not None and b1 is not None and b0 >= 0 and b1 - b0 >= exp.get("blocks", 9)
+            s["blocks_added"] = None if b0 is None or b1 is None else b1 - b0
+        elif typ == "recall":
+            score = scenario.recalled(reply, exp.get("facts", []))
+            done = score == 1.0
+        else:
+            done = bool(mine)
+        per.append({"player": p, "step": s["step"], "type": typ, "sent": s.get("sent", True), "reached": reached,
+                    "first": first, "first_seen": first_seen, "replied": bool(mine), "told": bool(told),
+                    "done": bool(done), "recall": score, "blocks_added": s.get("blocks_added"),
+                    "t_send": s["t_send"], "says": len(mine)})
+    return per
+
+
+def charge_costs(per, ledger):
+    """Ledger lines to request types: a front call to the step whose window holds its start, a master call to the
+    request its front call handed off (same request id), consolidations apart."""
+    by_player = defaultdict(list)
+    for r in per:
+        by_player[r["player"]].append(r)
+    for rs in by_player.values():
+        rs.sort(key=lambda r: r["t_send"])
+    req_type = {}
+    rows = defaultdict(lambda: {"cost": 0.0, "calls": 0})
+    unmatched = 0.0
+    front = [e for e in ledger if e.get("lane") == "front"]
+    for e in sorted(front, key=lambda e: e["t"]):
+        start = e["t"] - (e.get("turn_s") or 0) - (e.get("start_s") or 0)
+        rs = by_player.get(e.get("player"), [])
+        hit = None
+        for r in rs:
+            if r["t_send"] - 0.5 <= start:
+                hit = r
+        if hit is None:
+            unmatched += e.get("cost", 0)
+            continue
+        req_type.setdefault(e.get("request"), hit["type"])
+        row = rows[hit["type"]]
+        row["cost"] += e.get("cost", 0)
+        row["calls"] += 1
+        hit["cost"] = hit.get("cost", 0) + e.get("cost", 0)
+        hit.setdefault("sessions", []).append(e.get("session"))
+        hit.setdefault("start_s", []).append(e.get("start_s"))
+    for e in ledger:
+        if e.get("lane") == "master":
+            typ = req_type.get(e.get("request"), "master (unmatched)")
+            rows[typ]["cost"] += e.get("cost", 0)
+            rows[typ]["calls"] += 1
+            rows[typ]["master"] = rows[typ].get("master", 0) + e.get("cost", 0)
+        elif e.get("lane") == "consolidator":
+            rows["memory (consolidator)"]["cost"] += e.get("cost", 0)
+            rows["memory (consolidator)"]["calls"] += 1
+    counts = defaultdict(int)
+    for r in per:
+        counts[r["type"]] += 1
+    out = {}
+    for typ, row in rows.items():
+        n = counts.get(typ)
+        out[typ] = {"cost": round(row["cost"], 4), "calls": row["calls"], "requests": n,
+                    "per_request": round(row["cost"] / n, 4) if n else None}
+        if row.get("master"):
+            out[typ]["master_cost"] = round(row["master"], 4)
+    if unmatched:
+        out["unmatched"] = {"cost": round(unmatched, 4)}
+    return out
+
+
+def host_summary(host, t0, t1):
+    hs = [h for h in host if t0 <= h["t"] <= t1]
+    if not hs:
+        return {}
+    g = lambda h, k, f: (h["groups"].get(k) or {}).get(f, 0)
+    gm_cpu = [g(h, "gm", "cpu_pct") / 100 for h in hs]
+    sv_cpu = [g(h, "server", "cpu_pct") / 100 for h in hs]
+    gm_rss = [g(h, "gm", "rss_mb") for h in hs]
+    models = [[x for x in h.get("gm_procs", []) if len(x) > 3 and x[3] == "model"] for h in hs]
+    per_session = [sum(x[2] for x in m) / len(m) for m in models if m]
+    runner_rss = [sum(x[2] for x in h.get("gm_procs", []) if len(x) > 3 and x[3] != "model") for h in hs]
+    return {
+        "samples": len(hs),
+        "gm_cores_avg": round(statistics.mean(gm_cpu), 2), "gm_cores_max": round(max(gm_cpu), 2),
+        "server_cores_avg": round(statistics.mean(sv_cpu), 2), "server_cores_max": round(max(sv_cpu), 2),
+        "gm_core_s": round(sum(gm_cpu[k] * (hs[k]["t"] - hs[k - 1]["t"]) for k in range(1, len(hs))), 1),
+        "gm_rss_max_mb": max(gm_rss), "gm_procs_max": max(len(m) for m in models),
+        "rss_per_session_mb_median": round(statistics.median(per_session)) if per_session else None,
+        "rss_per_session_mb_max": round(max(per_session)) if per_session else None,
+        "runner_rss_max_mb": max(runner_rss) if runner_rss else None,
+        "server_rss_max_mb": max((h.get("server") or {}).get("rss_mb", 0) for h in hs),
+        "other_cores_avg": round(statistics.mean(g(h, "other", "cpu_pct") / 100 for h in hs), 2),
+        "mem_avail_min_mb": min(h["mem_avail_mb"] for h in hs),
+    }
+
+
+def analyze(d, data=None):
+    data = data or load(d)
+    per = compute(data)
+    ledger = [e for e in data["ledger"] if "lane" in e]
+    costs = charge_costs(per, ledger)
+    meta = data.get("meta") or {}
+    reached = [r for r in per if r["reached"]]
+    first = [r["first"] for r in per]
+    total = sum(e.get("cost", 0) for e in ledger)
+    n = len(per)
+    st = (data.get("status_end") or {}).get("requests") or {}
+    open_end = st.get("queued", 0) + st.get("leased", 0)
+    by_step = {}
+    for k in range(len(scenario.TYPES)):
+        xs = [r["first"] for r in per if r["step"] == k]
+        if xs:
+            by_step[scenario.TYPES[k]] = {"p50": pct(xs, .5), "p90": pct(xs, .9), "max": pct(xs, 1.0),
+                                          "no_reply": sum(1 for x in xs if x is None)}
+    sess = defaultdict(list)
+    for r in per:
+        for kind in (r.get("sessions") or [])[:1]:
+            sess[kind or "?"].append(r["first"])
+    budget = [e for e in data["ledger"] if e.get("event") in ("budget_reached", "budget_free")]
+    samples = data["samples"]
+    tps = [x["tps"] for x in samples if x.get("tps")]
+    mspt = [x["mspt"] for x in samples if x.get("mspt") is not None]
+    recall = [r["recall"] for r in per if r["recall"] is not None]
+    t_play, t_end = meta.get("t_play", 0), meta.get("t_end", 1e18)
+    rep = {
+        "tag": meta.get("tag", os.path.basename(d.rstrip("/"))), "players": meta.get("players"), "model": meta.get("model"),
+        "requests": n, "sent": sum(1 for r in per if r["sent"]), "reached": len(reached),
+        "lost_before_gm": sum(1 for r in per if r["sent"] and not r["reached"]),
+        "not_sent": sum(1 for r in per if not r["sent"]),
+        "first_p50": pct(first, .5), "first_p90": pct(first, .9), "first_max": pct(first, 1.0),
+        "seen_p50": pct([r["first_seen"] for r in per], .5), "seen_p90": pct([r["first_seen"] for r in per], .9),
+        "replied_not_seen": sum(1 for r in per if r["replied"] and r["first_seen"] is None),
+        "no_reply": sum(1 for r in reached if not r["replied"]),
+        "told": sum(1 for r in reached if not r["replied"] and r["told"]),
+        "silent": sum(1 for r in reached if not r["replied"] and not r["told"]),
+        "open_at_end": open_end,
+        # lost: never reached the GM, or reached it and the player neither got an answer nor was told it is held
+        "lost": sum(1 for r in per if r["sent"] and not r["reached"]) + sum(1 for r in reached if not r["replied"] and not r["told"]),
+        "done": sum(1 for r in per if r["done"]), "done_share": round(sum(1 for r in per if r["done"]) / n, 3) if n else None,
+        "done_by_type": {t: f"{sum(1 for r in per if r['type'] == t and r['done'])}/{sum(1 for r in per if r['type'] == t)}"
+                         for t in scenario.TYPES if any(r["type"] == t for r in per)},
+        "recall": round(statistics.mean(recall), 3) if recall else None,
+        "by_step": by_step,
+        "by_session": {k: {"n": len(v), "p50": pct(v, .5), "p90": pct(v, .9)} for k, v in sorted(sess.items())},
+        "cost": round(total, 4), "cost_per_request": round(total / n, 4) if n else None,
+        "cost_per_player_hour": round(total / n * REQ_PER_PLAYER_HOUR, 3) if n else None,
+        "cost_by_type": costs,
+        "cost_by_lane": {lane: round(sum(e.get("cost", 0) for e in ledger if e.get("lane") == lane), 4)
+                         for lane in ("front", "master", "consolidator")},
+        "turns": {"front": sum(1 for e in ledger if e.get("lane") == "front"),
+                  "failed_attempts": sum(1 for e in ledger if e.get("err")),
+                  "sessions": dict(sorted(((k, sum(1 for e in ledger if e.get("lane") == "front" and e.get("session") == k))
+                                           for k in ("new", "resumed", "live")))),
+                  "start_s_p90": pct([e.get("start_s") for e in ledger if e.get("lane") == "front"], .9)},
+        "budget": [{"event": e["event"], "t_run_s": round(e["t"] - t_play, 1), "spent_last_hour": e.get("spent_last_hour"),
+                    "per_hour": e.get("per_hour")} for e in budget],
+        "tps_min": min(tps) if tps else None, "mspt_max": max(mspt) if mspt else None,
+        "mspt_p50": pct(mspt, .5),
+        "host": host_summary(data["host"], t_play, t_end),
+        "wall_s": round(t_end - t_play, 1) if meta.get("t_end") else None,
+        "per": per,
+    }
+    if data.get("truth"):
+        rep["truth"] = check_truth(per, data["truth"], data["steps"])
+    return rep
+
+
+def check_truth(per, truth, steps):
+    """Stub runs: the stub's own record of each say against what the analysis found (the rig's self-check)."""
+    by = defaultdict(list)
+    for x in truth:
+        if x.get("kind") == "say":
+            by[x["player"]].append(x["t"])
+    diffs, missing = [], 0
+    for r in per:
+        p = r["player"]
+        nxt = min([q["t_send"] for q in per if q["player"] == p and q["t_send"] > r["t_send"]] or [1e18])
+        ts = [t for t in by.get(p, []) if r["t_send"] - 0.2 <= t < nxt - 0.2]
+        if not ts:
+            missing += r["first"] is not None
+            continue
+        if r["first"] is None:
+            missing += 1
+            continue
+        diffs.append(abs((min(ts) - r["t_send"]) - r["first"]))
+    return {"compared": len(diffs), "max_abs_diff_s": round(max(diffs), 3) if diffs else None,
+            "p50_abs_diff_s": pct(diffs, .5), "mismatched": missing}
+
+
+def headline(r):
+    return {k: r.get(k) for k in ("tag", "players", "requests", "first_p50", "first_p90", "first_max", "done_share",
+                                  "no_reply", "silent", "lost", "recall", "cost_per_request", "tps_min", "mspt_max")}
+
+
+def fmt(x, nd=1):
+    return "—" if x is None else (f"{x:.{nd}f}" if isinstance(x, float) else str(x))
+
+
+def markdown(reps):
+    """One table in the memory study's Load format, then cost by type and the host per run."""
+    out = ["| run | players | requests | first p50 / p90 / max (s) | seen p50 / p90 | no reply | silent | lost | done "
+           "| recall | $/request | $/player-hour | GM core-s/request | GM cores avg / max | server cores avg / max "
+           "| GM procs max | GM RSS max | RSS/session | RAM free min | MSPT max | TPS min |",
+           "|" + "---|" * 21]
+    for r in reps:
+        h = r.get("host") or {}
+        cs = h.get("gm_core_s")
+        out.append("| " + " | ".join([
+            r["tag"], fmt(r["players"]), fmt(r["requests"]),
+            f"{fmt(r['first_p50'])} / {fmt(r['first_p90'])} / {fmt(r['first_max'])}",
+            f"{fmt(r['seen_p50'])} / {fmt(r['seen_p90'])}", fmt(r["no_reply"]), fmt(r["silent"]), fmt(r["lost"]),
+            f"{r['done']}/{r['requests']} ({fmt(r['done_share'], 2)})", fmt(r["recall"], 2),
+            fmt(r["cost_per_request"], 4), fmt(r["cost_per_player_hour"], 2),
+            fmt(round(cs / r["requests"], 2) if cs is not None and r["requests"] else None, 2),
+            f"{fmt(h.get('gm_cores_avg'), 2)} / {fmt(h.get('gm_cores_max'), 2)}",
+            f"{fmt(h.get('server_cores_avg'), 2)} / {fmt(h.get('server_cores_max'), 2)}",
+            fmt(h.get("gm_procs_max")), f"{fmt(h.get('gm_rss_max_mb'))} MB",
+            f"{fmt(h.get('rss_per_session_mb_median'))} MB", f"{fmt(h.get('mem_avail_min_mb'))} MB",
+            fmt(r["mspt_max"]), fmt(r["tps_min"])]) + " |")
+    for r in reps:
+        out += ["", f"**{r['tag']}**: done by type {r['done_by_type']}; first reply by message "
+                + ", ".join(f"{k} {v['p50']}/{v['p90']}" for k, v in r["by_step"].items())
+                + "; by session " + ", ".join(f"{k} n{v['n']} {v['p50']}/{v['p90']}" for k, v in r["by_session"].items()),
+                "", "| request type | requests | $ total | $ per request | of it master |", "|---|---|---|---|---|"]
+        for typ, c in r["cost_by_type"].items():
+            out.append(f"| {typ} | {fmt(c.get('requests'))} | {fmt(c['cost'], 4)} | {fmt(c.get('per_request'), 4)} | "
+                       f"{fmt(c.get('master_cost'), 4)} |")
+        if r.get("budget"):
+            out.append("")
+            out.append("Budget: " + "; ".join(f"{b['event']} at {b['t_run_s']} s, ${b['spent_last_hour']} of ${b['per_hour']}/h"
+                                              for b in r["budget"]))
+        if r.get("truth"):
+            out.append("")
+            out.append(f"Stub truth check: {r['truth']}")
+    return "\n".join(out) + "\n"
+
+
+def main():
+    dirs = [a for a in sys.argv[1:] if not a.startswith("--") and not a.endswith(".md")]
+    reps = [analyze(d) for d in dirs]
+    for r in reps:
+        print(json.dumps(headline(r), ensure_ascii=False))
+    md = markdown(reps)
+    if "--md" in sys.argv:
+        open(sys.argv[sys.argv.index("--md") + 1], "w").write(md)
+    else:
+        print(md)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,575 @@
+#!/usr/bin/env python3
+"""Load test of the GM runner on a real dedicated server with real (mineflayer) players. README.md beside this file.
+
+  python3 tools/loadtest/loadtest.py prepare --server ~/x7srv --jar <almighty jar> --install-from <neoforge server dir>
+  python3 tools/loadtest/loadtest.py run --server ~/x7srv --players 10 --tag stub-10 --model stub
+  python3 tools/loadtest/loadtest.py run --server ~/x7srv --players 10 --tag real-10 --model real
+
+`run` starts the server (pinned with taskset), the bots, the host monitor and the runner (pinned apart), plays the
+synthetic scenario (scenario.py: five requests per player, every player starting at once), then stops everything and
+writes <out>/<tag>/: steps.jsonl (what each player sent, when, and the world checks), audit.jsonl (the mod's audit
+since the start), events.jsonl (the mod's feed), botlog.jsonl (what the players saw), ledger.jsonl (the runner's
+model calls), samples.jsonl (TPS, MSPT and the request queue every 5 s), host.jsonl (CPU and RAM per part every
+2 s), runner.log, server.out, meta.json, and report.json / report.md (analyze.py)."""
+import argparse
+import asyncio
+import datetime
+import glob
+import hashlib
+import json
+import os
+import random
+import secrets
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+import uuid
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, HERE)
+import analyze  # noqa: E402
+import scenario  # noqa: E402
+
+GM_NAME = "Almighty"
+
+
+def log(msg):
+    print(time.strftime("%H:%M:%S ") + msg, flush=True)
+
+
+def offline_uuid(name):
+    h = bytearray(hashlib.md5(("OfflinePlayer:" + name).encode()).digest())
+    h[6] = h[6] & 0x0F | 0x30
+    h[8] = h[8] & 0x3F | 0x80
+    return str(uuid.UUID(bytes=bytes(h)))
+
+
+# ---- prepare ---------------------------------------------------------------------------------------------------
+
+POLICY = """# Load test policy (tools/loadtest): friends, offline identity (the bots are offline-mode players), no owner.
+version = 2
+preset = "friends"
+identity = "offline"
+owners = []
+
+# The load test's driver: setup commands and world snapshots. Never a player's request.
+[agents.driver]
+ceiling = "owner"
+floor = "owner"
+
+# Reads the feed: an agent hears only players at or above its floor, so the observer's is guest (it hears everyone).
+[agents.observer]
+ceiling = "guest"
+floor = "guest"
+"""
+
+WORLD = """# The shipped default for a friends' survival server, setup already done (no setup questions in the measurement).
+profile = "survival-friends"
+setup = "done"
+"""
+
+
+def prepare(a):
+    d = os.path.expanduser(a.server)
+    os.makedirs(d, exist_ok=True)
+    if a.install_from:
+        src = os.path.expanduser(a.install_from)
+        for f in ("libraries", "run.sh", "user_jvm_args.txt"):
+            p = os.path.join(src, f)
+            if os.path.isdir(p):
+                if not os.path.exists(os.path.join(d, f)):
+                    shutil.copytree(p, os.path.join(d, f))
+            else:
+                shutil.copy(p, d)
+    elif a.installer:
+        subprocess.run(["java", "-jar", os.path.abspath(a.installer), "--installServer"], cwd=d, check=True)
+    if not os.path.exists(os.path.join(d, "run.sh")):
+        sys.exit("no NeoForge install: pass --install-from <server dir> or --installer <neoforge installer jar>")
+    with open(os.path.join(d, "user_jvm_args.txt"), "w") as f:
+        f.write(f"-Xmx{a.xmx}\n")
+    open(os.path.join(d, "eula.txt"), "w").write("eula=true\n")
+    props = {"server-ip": "127.0.0.1", "server-port": a.mc_port, "online-mode": "false", "level-type": "minecraft\\:flat",
+             "max-players": 200, "view-distance": 6, "simulation-distance": 6, "spawn-monsters": "false",
+             "spawn-protection": 0, "motd": "Almighty load test", "enable-command-block": "false",
+             "generate-structures": "false"}
+    open(os.path.join(d, "server.properties"), "w").write("".join(f"{k}={v}\n" for k, v in props.items()))
+    os.makedirs(os.path.join(d, "mods"), exist_ok=True)
+    for old in glob.glob(os.path.join(d, "mods", "almighty-*.jar")):
+        os.remove(old)
+    shutil.copy(os.path.expanduser(a.jar), os.path.join(d, "mods"))
+    cfg = os.path.join(d, "config")
+    os.makedirs(os.path.join(cfg, "almighty", "agents"), exist_ok=True)
+    open(os.path.join(cfg, "almighty-common.toml"), "w").write(f"[bridge]\n\tport = {a.bridge_port}\n")
+    open(os.path.join(cfg, "almighty", "policy.toml"), "w").write(POLICY)
+    for agent in ("driver", "observer"):
+        tok = os.path.join(cfg, "almighty", "agents", f"{agent}.token")
+        if not os.path.exists(tok):
+            fd = os.open(tok, os.O_WRONLY | os.O_CREAT, 0o600)
+            os.write(fd, secrets.token_hex(32).encode())
+            os.close(fd)
+    os.makedirs(os.path.join(d, "world", "almighty"), exist_ok=True)
+    open(os.path.join(d, "world", "almighty", "world.toml"), "w").write(WORLD)
+    json.dump({"mc_port": a.mc_port, "bridge_port": a.bridge_port}, open(os.path.join(d, "loadtest.json"), "w"))
+    log(f"prepared {d}: mod {os.path.basename(a.jar)}, game port {a.mc_port}, bridge {a.bridge_port}")
+
+
+# ---- bridge, bots ----------------------------------------------------------------------------------------------
+
+class Rpc:
+    def __init__(self, port, token):
+        self.url, self.token = f"http://127.0.0.1:{port}/rpc", token
+
+    def call(self, method, params=None, timeout=70):
+        req = urllib.request.Request(self.url, data=json.dumps({"method": method, "params": params or {}}).encode(),
+                                     headers={"Authorization": "Bearer " + self.token, "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return json.load(r)
+        except urllib.error.HTTPError as e:
+            try:
+                return json.loads(e.read() or b"{}")
+            except ValueError:
+                return {"ok": False, "error": {"code": str(e.code)}}
+
+    def ok(self, method, params=None, timeout=70):
+        r = self.call(method, params, timeout)
+        if not r.get("ok"):
+            raise RuntimeError(f"{method}: {r.get('error')}")
+        return r.get("result")
+
+
+class Bots:
+    def __init__(self, port):
+        self.base = f"http://127.0.0.1:{port}"
+
+    def req(self, path, body=None, timeout=45):
+        data = json.dumps(body).encode() if body is not None else None
+        req = urllib.request.Request(self.base + path, data=data, method="POST" if data is not None else "GET")
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.load(r)
+
+
+# What a snapshot reads for each player: effects and the non-air blocks of a box around their home (their builds).
+SNAP = r'''
+def out = [:]
+def lvl = server.overworld()
+def mp = new BlockPos.MutableBlockPos()
+args.players.each { n, home ->
+  def p = gm.player(n)
+  int c = 0
+  for (int x = home[0] - 10; x <= home[0] + 10; x++) for (int z = home[2] - 10; z <= home[2] + 10; z++) {
+    if (lvl.getChunkSource().getChunkNow(x >> 4, z >> 4) == null) { c = -1000000; continue }
+    for (int y = home[1]; y <= home[1] + 12; y++) { if (!lvl.getBlockState(mp.set(x, y, z)).isAir()) c++ } }
+  out[n] = [blocks: c, online: p != null,
+    effects: p == null ? [] : p.getActiveEffects().collect { BuiltInRegistries.MOB_EFFECT.getKey(it.getEffect().value()).getPath() }]
+}
+out
+'''
+
+
+# ---- the audit, tailed ------------------------------------------------------------------------------------------
+
+def audit_time(s):
+    """The audit's ISO instant (nanoseconds, Z) as epoch seconds."""
+    s = s.rstrip("Z")
+    if "." in s:
+        head, frac = s.split(".", 1)
+        s = head + "." + frac[:6]
+    return datetime.datetime.fromisoformat(s).replace(tzinfo=datetime.timezone.utc).timestamp()
+
+
+class AuditTail:
+    """Reads the mod's audit files as they grow (logs/almighty/audit-<date>.jsonl), from the run's start on."""
+
+    def __init__(self, server_dir, since, out_path):
+        self.dir, self.since, self.out = os.path.join(server_dir, "logs", "almighty"), since, open(out_path, "a")
+        self.offsets = {}
+        self.says = {}          # requester uuid -> [time of an ok say]
+        self.lock = threading.Lock()
+        for f in glob.glob(os.path.join(self.dir, "audit-*.jsonl")):
+            self.offsets[f] = os.path.getsize(f)   # what was there before the run is not this run's
+
+    def poll(self):
+        for f in sorted(glob.glob(os.path.join(self.dir, "audit-*.jsonl"))):
+            off = self.offsets.get(f, 0)
+            try:
+                with open(f, "rb") as fh:
+                    fh.seek(off)
+                    data = fh.read()
+            except OSError:
+                continue
+            end = data.rfind(b"\n") + 1
+            self.offsets[f] = off + end
+            for line in data[:end].decode(errors="replace").splitlines():
+                try:
+                    e = json.loads(line)
+                    e["t"] = audit_time(e["time"])
+                except (ValueError, KeyError):
+                    continue
+                if e["t"] < self.since:
+                    continue
+                self.out.write(json.dumps(e, ensure_ascii=False) + "\n")
+                if e.get("method") == "say" and e.get("outcome") == "ok" and e.get("requester"):
+                    with self.lock:
+                        self.says.setdefault(e["requester"], []).append(e["t"])
+        self.out.flush()
+
+    def says_after(self, requester, t):
+        with self.lock:
+            return [x for x in self.says.get(requester, []) if x >= t]
+
+
+# ---- the run ----------------------------------------------------------------------------------------------------
+
+class Run:
+    def __init__(self, a):
+        self.a = a
+        self.server_dir = os.path.expanduser(a.server)
+        ports = json.load(open(os.path.join(self.server_dir, "loadtest.json")))
+        self.mc_port, self.bridge_port = ports["mc_port"], ports["bridge_port"]
+        self.dir = os.path.join(os.path.expanduser(a.out), a.tag)
+        if os.path.exists(self.dir):
+            sys.exit(f"{self.dir} exists: pick another --tag")
+        os.makedirs(self.dir)
+        self.procs = {}
+        self.pids = {}
+        self.rng = random.Random(a.seed)
+        prefix = a.prefix or "".join(ch for ch in a.tag if ch.isalnum())[-7:]
+        self.players = [f"{prefix}_{i + 1:02d}" for i in range(a.players)]
+        self.uuids = {p: offline_uuid(p) for p in self.players}
+        self.homes = {p: [a.x0 + 40 * i, -60, a.z0] for i, p in enumerate(self.players)}
+        self.steps_out = open(os.path.join(self.dir, "steps.jsonl"), "a")
+        self.bot_t = 0
+        self.stopping = False
+
+    # processes
+    def write_pids(self):
+        json.dump(self.pids, open(os.path.join(self.dir, "pids.json"), "w"))
+
+    def start(self, name, argv, cwd, env=None, stdin=False):
+        out = open(os.path.join(self.dir, f"{name}.out" if name != "runner" else "runner.log"), "ab")
+        p = subprocess.Popen(argv, cwd=cwd, env=env, stdout=out, stderr=subprocess.STDOUT, start_new_session=True,
+                             stdin=subprocess.PIPE if stdin else subprocess.DEVNULL)
+        self.procs[name], self.pids[name] = p, p.pid
+        self.write_pids()
+        return p
+
+    def stop(self, name, sig=signal.SIGTERM, wait=60):
+        p = self.procs.get(name)
+        if not p or p.poll() is not None:
+            return
+        try:
+            os.killpg(p.pid, sig)
+        except ProcessLookupError:
+            return
+        try:
+            p.wait(wait)
+        except subprocess.TimeoutExpired:
+            os.killpg(p.pid, signal.SIGKILL)
+            p.wait(10)
+
+    def pinned(self, cpus, argv):
+        return (["taskset", "-c", cpus] if cpus else []) + argv
+
+    def start_server(self):
+        argv = self.pinned(self.a.server_cpus, ["./run.sh", "nogui"])
+        self.start("server", argv, self.server_dir, stdin=True)
+        tokens = os.path.join(self.server_dir, "config", "almighty", "agents")
+        self.rpc = Rpc(self.bridge_port, open(os.path.join(tokens, "driver.token")).read().strip())
+        self.observer = Rpc(self.bridge_port, open(os.path.join(tokens, "observer.token")).read().strip())
+        t = time.time()
+        while time.time() - t < 300:
+            if self.procs["server"].poll() is not None:
+                raise RuntimeError("the server exited while starting (server.out)")
+            try:
+                r = self.rpc.call("status", timeout=5)
+                if r.get("ok"):
+                    log(f"server up in {time.time() - t:.0f} s")
+                    return
+            except (OSError, ValueError):
+                pass
+            time.sleep(2)
+        raise RuntimeError("the bridge did not answer in 300 s")
+
+    def console(self, line):
+        p = self.procs["server"]
+        p.stdin.write((line + "\n").encode())
+        p.stdin.flush()
+
+    def start_bots(self):
+        env = dict(os.environ, MC_PORT=str(self.mc_port), BOTS_PORT=str(self.a.bots_port), GM_NAME=GM_NAME,
+                   BOT_LOCALE="en_us")
+        if self.a.node_modules:
+            env["NODE_PATH"] = os.path.expanduser(self.a.node_modules)
+        self.start("bots", ["node", os.path.join(HERE, "bots.js")], HERE, env=env)
+        self.bots = Bots(self.a.bots_port)
+        for _ in range(30):
+            try:
+                self.bots.req("/online")
+                break
+            except OSError:
+                time.sleep(1)
+        self.bots.req("/spawn", {"names": self.players})
+        t = time.time()
+        while time.time() - t < 60 + self.a.players * 2:
+            on = self.bots.req("/online")
+            if all(on.get(n) for n in self.players):
+                log(f"{len(self.players)} players online in {time.time() - t:.0f} s")
+                return
+            time.sleep(2)
+        missing = [n for n in self.players if not self.bots.req("/online").get(n)]
+        raise RuntimeError(f"players not online: {missing[:10]}")
+
+    def setup_world(self):
+        self.rpc.ok("command", {"commands": ["gamerule doDaylightCycle false", "time set day", "weather clear",
+                                             "gamerule doWeatherCycle false", "gamerule doMobSpawning false"]})
+        cmds = []
+        for p, (x, y, z) in self.homes.items():
+            cmds += [f"tp {p} {x} {y} {z}", f"clear {p}", f"effect clear {p}", f"gamemode survival {p}"]
+        for k in range(0, len(cmds), 40):
+            self.rpc.ok("command", {"commands": cmds[k:k + 40]})
+        time.sleep(5)
+        fills = [f"fill {x - 10} {y} {z - 10} {x + 10} {y + 12} {z + 10} air" for (x, y, z) in self.homes.values()]
+        for attempt in range(8):
+            todo = []
+            for k in range(0, len(fills), 4):
+                r = self.rpc.call("command", {"commands": fills[k:k + 4]})
+                todo += [x["command"] for x in (r.get("result") or []) if isinstance(x, dict) and not x.get("ok")
+                         and "No blocks" not in json.dumps(x)]
+            if not todo:
+                break
+            fills = todo
+            time.sleep(3)
+        else:
+            log(f"setup: {len(todo)} clears failed")
+
+    def snapshot(self):
+        try:
+            r = self.rpc.ok("script", {"code": SNAP, "args": {"players": self.homes}, "timeout_ms": 5000})
+            return r.get("value") or {}
+        except Exception as e:
+            return {"error": str(e)[:200]}
+
+    def runner_config(self):
+        state = os.path.join(self.dir, "state")
+        os.makedirs(state, exist_ok=True)
+        lines = [f'url = "http://127.0.0.1:{self.bridge_port}"',
+                 f'token_file = "{os.path.join(self.server_dir, "config", "almighty", "token")}"',
+                 f'state_dir = "{state}"', f'ledger = "{os.path.join(self.dir, "ledger.jsonl")}"',
+                 f'budget_per_hour = {float(self.a.budget_per_hour)}', f'auth = "{self.a.auth}"']
+        lines += self.a.runner_set or []
+        path = os.path.join(self.dir, "runner.toml")
+        open(path, "w").write("\n".join(lines) + "\n")
+        return path
+
+    def start_runner(self):
+        cfg = self.runner_config()
+        if self.a.model == "stub":
+            argv = ["uv", "run", "--quiet", os.path.join(HERE, "stub.py"), "--config", cfg,
+                    "--truth", os.path.join(self.dir, "truth.jsonl")]
+        else:
+            argv = ["uv", "run", "--quiet", os.path.join(REPO, "mcp", "gm", "runner", "runner.py"), "--config", cfg]
+        self.start("runner", self.pinned(self.a.gm_cpus, argv), REPO)
+        t = time.time()
+        while time.time() - t < 180:
+            txt = open(os.path.join(self.dir, "runner.log"), errors="replace").read()
+            if "runner on " in txt:
+                log("runner up")
+                return
+            if self.procs["runner"].poll() is not None:
+                raise RuntimeError("the runner exited: " + txt[-500:])
+            time.sleep(1)
+        raise RuntimeError("the runner did not start in 180 s")
+
+    def start_hostmon(self):
+        self.write_pids()
+        subprocess.Popen([sys.executable, os.path.join(HERE, "hostmon.py"), os.path.join(self.dir, "host.jsonl"),
+                          os.path.join(self.dir, "pids.json"), str(os.getpid()), "2"], start_new_session=True)
+
+    # background collection
+    async def collector(self):
+        """Every second: the bots' log and the audit; every 5 s: TPS, MSPT and the request queue; the feed."""
+        botlog = open(os.path.join(self.dir, "botlog.jsonl"), "a")
+        samples = open(os.path.join(self.dir, "samples.jsonl"), "a")
+        events = open(os.path.join(self.dir, "events.jsonl"), "a")
+        cur = (await asyncio.to_thread(self.observer.ok, "events", {"limit": 1}))
+        cursor = cur.get("next", 0)
+        k = 0
+        while not self.stopping:
+            try:
+                log_ = await asyncio.to_thread(self.bots.req, f"/log?since={self.bot_t}")
+                for e in log_:
+                    if e["t"] >= self.bot_t:
+                        botlog.write(json.dumps(e, ensure_ascii=False) + "\n")
+                if log_:
+                    self.bot_t = max(e["t"] for e in log_) + 1
+                botlog.flush()
+            except Exception as e:
+                log(f"botlog: {e}")
+            await asyncio.to_thread(self.audit.poll)
+            if k % 5 == 0:
+                try:
+                    st = await asyncio.to_thread(self.rpc.call, "status", {}, 10)
+                    r = st.get("result") or {}
+                    samples.write(json.dumps({"t": time.time(), "tps": r.get("tps"), "mspt": r.get("mspt"),
+                                              "requests": r.get("requests"), "players": r.get("players_online", r.get("online"))}) + "\n")
+                    samples.flush()
+                    ev = await asyncio.to_thread(self.observer.call, "events", {"after": cursor, "limit": 500}, 20)
+                    res = ev.get("result") or {}
+                    for e in res.get("events") or []:
+                        events.write(json.dumps(e, ensure_ascii=False) + "\n")
+                    cursor = res.get("next", cursor)
+                    events.flush()
+                except Exception as e:
+                    log(f"sample: {e}")
+            k += 1
+            await asyncio.sleep(1)
+
+    # players
+    async def play(self, i, p):
+        steps = scenario.script(i)
+        uid = self.uuids[p]
+        await asyncio.sleep(self.rng.uniform(0, self.a.start_spread))
+        for k, st in enumerate(steps):
+            rec = {"player": p, "uuid": uid, "index": i, "step": k, "type": st["type"], "text": st["text"],
+                   "expect": st["expect"]}
+            t_send = time.time()
+            try:
+                r = await asyncio.to_thread(self.bots.req, "/chat", {"player": p, "text": "/gm " + st["text"]})
+                rec["sent"] = bool(r.get("ok"))
+                rec["t_send"] = r.get("t", t_send * 1000) / 1000 if r.get("ok") else t_send
+            except Exception as e:
+                rec["sent"], rec["t_send"], rec["send_error"] = False, t_send, str(e)[:200]
+            t0 = rec["t_send"]
+            # wait for the GM's first line to this player (the audit's say for them), then for quiet
+            first, deadline = None, t0 + self.a.step_timeout
+            while time.time() < deadline:
+                await asyncio.sleep(0.5)
+                says = self.audit.says_after(uid, t0 - 0.2)
+                if says:
+                    first = first or min(says)
+                    if time.time() - max(says) >= self.a.quiet:
+                        break
+            rec["first_audit_wait"] = round(first - t0, 3) if first else None
+            rec["t_quiet"] = time.time()
+            if st["type"] == "effect":
+                await asyncio.sleep(2)
+                snap = await asyncio.to_thread(self.snapshot)
+                rec["effects"] = (snap.get(p) or {}).get("effects")
+            self.steps_out.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            self.steps_out.flush()
+            await asyncio.sleep(self.rng.uniform(*self.a.think))
+        self.done_players += 1
+
+    async def main(self):
+        a = self.a
+        t_start = time.time()
+        meta = {"tag": a.tag, "players": a.players, "model": a.model, "started": t_start, "args": vars(a),
+                "git": subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO, capture_output=True, text=True).stdout.strip()}
+        json.dump(meta, open(os.path.join(self.dir, "meta.json"), "w"), indent=1)
+        self.start_hostmon()
+        log(f"run {a.tag}: {a.players} players, model {a.model}, server cpus {a.server_cpus}, gm cpus {a.gm_cpus}")
+        await asyncio.to_thread(self.start_server)
+        try:
+            await asyncio.to_thread(self.start_bots)
+            await asyncio.to_thread(self.setup_world)
+            self.audit = AuditTail(self.server_dir, time.time(), os.path.join(self.dir, "audit.jsonl"))
+            await asyncio.to_thread(self.start_runner)
+            before = await asyncio.to_thread(self.snapshot)
+            json.dump(before, open(os.path.join(self.dir, "snap_before.json"), "w"))
+            collector = asyncio.create_task(self.collector())
+            self.done_players = 0
+            t_play = time.time()
+            meta["t_play"] = t_play
+            await asyncio.gather(*(self.play(i, p) for i, p in enumerate(self.players)))
+            meta["t_played"] = time.time()
+            log(f"all players done in {time.time() - t_play:.0f} s; waiting for the queue to empty")
+            t = time.time()
+            while time.time() - t < a.end_wait:
+                st = await asyncio.to_thread(self.rpc.call, "status", {}, 10)
+                rq = (st.get("result") or {}).get("requests") or {}
+                if rq.get("queued", 0) == 0 and rq.get("leased", 0) == 0:
+                    break
+                await asyncio.sleep(5)
+            await asyncio.sleep(a.settle)
+            after = await asyncio.to_thread(self.snapshot)
+            json.dump(after, open(os.path.join(self.dir, "snap_after.json"), "w"))
+            final = await asyncio.to_thread(self.rpc.call, "status", {}, 10)
+            json.dump(final.get("result"), open(os.path.join(self.dir, "status_end.json"), "w"), indent=1)
+            meta["t_end"] = time.time()
+            log("stopping the runner")
+            await asyncio.to_thread(self.stop, "runner", signal.SIGTERM, 180)
+            self.stopping = True
+            await collector
+            await asyncio.to_thread(self.audit.poll)
+        finally:
+            self.stopping = True
+            json.dump(meta, open(os.path.join(self.dir, "meta.json"), "w"), indent=1)
+            self.stop("runner", signal.SIGTERM, 60)
+            try:
+                self.bots.req("/quit", {"names": self.players})
+                time.sleep(2)
+            except Exception:
+                pass
+            self.stop("bots")
+            if "server" in self.procs and self.procs["server"].poll() is None:
+                try:
+                    self.console("stop")
+                    self.procs["server"].wait(120)
+                except Exception:
+                    self.stop("server", signal.SIGTERM, 60)
+        rep = analyze.analyze(self.dir)
+        json.dump(rep, open(os.path.join(self.dir, "report.json"), "w"), indent=1, ensure_ascii=False)
+        open(os.path.join(self.dir, "report.md"), "w").write(analyze.markdown([rep]))
+        log("report: " + json.dumps(analyze.headline(rep), ensure_ascii=False))
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("prepare", help="a dedicated server directory for load tests")
+    p.add_argument("--server", required=True)
+    p.add_argument("--jar", required=True, help="the Almighty jar (versions/1.21.1-neoforge/build/libs)")
+    p.add_argument("--install-from", help="copy NeoForge's libraries and run.sh from this server directory")
+    p.add_argument("--installer", help="or run this NeoForge installer jar")
+    p.add_argument("--mc-port", type=int, default=25665)
+    p.add_argument("--bridge-port", type=int, default=25690)
+    p.add_argument("--xmx", default="4G")
+    r = sub.add_parser("run", help="one load run")
+    r.add_argument("--server", required=True)
+    r.add_argument("--players", type=int, required=True)
+    r.add_argument("--tag", required=True)
+    r.add_argument("--out", default="~/loadtest-runs")
+    r.add_argument("--model", choices=("stub", "real"), default="stub")
+    r.add_argument("--auth", choices=("api_key", "subscription"), default="api_key")
+    r.add_argument("--budget-per-hour", type=float, default=0.0)
+    r.add_argument("--runner-set", action="append", help="one more runner.toml line, e.g. max_live = 24")
+    r.add_argument("--server-cpus", default="0-1")
+    r.add_argument("--gm-cpus", default="2-3")
+    r.add_argument("--bots-port", type=int, default=25710)
+    r.add_argument("--node-modules", help="where mineflayer is installed (default: tools/loadtest/node_modules)")
+    r.add_argument("--prefix", help="player name prefix (default: from the tag); names are <prefix>_NN")
+    r.add_argument("--x0", type=int, default=0)
+    r.add_argument("--z0", type=int, default=2000)
+    r.add_argument("--seed", type=int, default=7)
+    r.add_argument("--start-spread", type=float, default=1.0, help="players start within this many seconds")
+    r.add_argument("--think", type=float, nargs=2, default=(3.0, 8.0), help="seconds between a reply and the next request")
+    r.add_argument("--quiet", type=float, default=8.0, help="seconds without a GM line before the next request")
+    r.add_argument("--step-timeout", type=float, default=300.0)
+    r.add_argument("--end-wait", type=float, default=600.0)
+    r.add_argument("--settle", type=float, default=20.0)
+    a = ap.parse_args()
+    if a.cmd == "prepare":
+        prepare(a)
+    else:
+        asyncio.run(Run(a).main())
+
+
+if __name__ == "__main__":
+    main()

@@ -73,6 +73,7 @@ class Conversation:
         self.rights_sent = None
         self.current = None            # the item whose turn runs now (the handoff tool acts on it)
         self.closing = None            # a suspend's close still running
+        self.started = None            # how the last turn's session came: live, resumed or new (for the ledger)
 
 
 def sections(context):
@@ -242,14 +243,22 @@ class Runner:
     async def turn(self, c, item):
         res = TurnResult(err="no attempt")
         for attempt in range(ATTEMPTS):
+            t0, started, fresh = self.clock(), None, None
             try:
+                c.started = "live"
                 fresh = await self.session_for(c, item, retry=attempt > 0)
+                started = c.started
+                t1 = self.clock()
                 text = self.message(c, item, fresh)
                 c.session.player = item.player
                 res = await c.session.turn(text, self.s.front_timeout)
             except Exception as e:   # a start that throws ("initialize" timeout) is a failed attempt too
                 res = TurnResult(err=f"{type(e).__name__}: {e}"[:300])
-            self.budget.add(res.cost)
+                t1 = self.clock()
+            self.budget.add(res.cost, lane="front", player=item.player, request=item.request, attempt=attempt,
+                            session=started, start_s=round(t1 - t0, 3), turn_s=round(self.clock() - t1, 3),
+                            api_ms=res.api_ms, tools=res.tools, said=res.said, err=res.err, usage=res.usage,
+                            messages=len(item.messages))
             if res.handed_off:
                 item.handed_off = True
             if not res.err or item.handed_off:
@@ -300,6 +309,7 @@ class Runner:
             c.suspended = None
             await c.session.start()
             self.stats["resumed"] += 1
+            c.started = "resumed"
             return False
         if c.suspended:
             self.cons.soon(c.player)
@@ -310,6 +320,7 @@ class Runner:
         c.sent, c.rights_sent = {}, None
         await c.session.start()
         self.stats["new_sessions"] += 1
+        c.started = "new"
         return True
 
     async def cap(self, keep):
@@ -443,12 +454,16 @@ class Runner:
             for attempt in range(ATTEMPTS):
                 s = self.factory.session("master", self.master_system, f"master-{key(item.player)}-{attempt}",
                                          player=item.player)
+                t0 = t1 = self.clock()
                 try:
                     await s.start()
+                    t1 = self.clock()
                     res = await s.turn(msg, self.s.master_timeout)
                 except Exception as e:
                     res = TurnResult(err=f"{type(e).__name__}: {e}"[:300])
-                self.budget.add(res.cost)
+                self.budget.add(res.cost, lane="master", player=item.player, request=item.request, attempt=attempt,
+                                session="new", start_s=round(t1 - t0, 3), turn_s=round(self.clock() - t1, 3),
+                                api_ms=res.api_ms, tools=res.tools, said=res.said, err=res.err, usage=res.usage)
                 if not res.err:
                     await s.close()
                     break

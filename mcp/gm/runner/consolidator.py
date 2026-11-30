@@ -5,6 +5,7 @@ an agreement for someone else (the study's P08: a permission waited 87 s behind 
 time, and a player marked again while one runs gets another pass after it."""
 import asyncio
 import re
+import time
 
 import prompts
 from bridge import BridgeError
@@ -64,9 +65,11 @@ class Consolidator:
         backlog = await self.bridge.call("memory.backlog", {"player": player})
         if not backlog.get("lines"):
             return
+        t0 = time.time()
         out, cost = await self.factory.one_shot("consolidator", prompts.CONSOLIDATOR_SYSTEM,
                                                 prompts.consolidator_prompt(backlog), "cons-" + re.sub(r"[^A-Za-z0-9_]", "_", player))
-        self.budget.add(cost)
+        self.budget.add(cost, lane="consolidator", player=player, turn_s=round(time.time() - t0, 3),
+                        lines=len(backlog.get("lines") or []))
         got = prompts.parse_consolidation(out)
         if got is None:
             raise ValueError("the model wrote no JSON object")

@@ -392,6 +392,48 @@ class Limits(Base):
         self.assertEqual([{"reached": False}], self.bridge.of("requests.limit")[1:], "cleared once the hour passed")
         self.assertEqual(1, len(self.bridge.of("requests.take")))
 
+    async def test_ledger_records_each_call_and_the_trip(self):
+        """X7: one ledger line per model call (lane, player, request, session, cost) and each crossing of the cap, with
+        the spend at that moment (V15: the spend at the trip is recorded)."""
+        import json
+        import tempfile
+        path = os.path.join(tempfile.mkdtemp(), "spend.jsonl")
+        r = self.make(budget_per_hour=0.025)
+        self.budget.ledger = path
+        self.factory.cost = 0.01
+        for i in range(3):
+            r.accept(fakes.take(f"P{i}", f"l{i}"))
+            await self.settle()
+        self.cons.counted("P0", 8)
+        await self.settle()
+        for _ in range(20):
+            await asyncio.sleep(0)
+        r.accept(fakes.take("P9", "l9"))
+        await self.settle()
+        with open(path) as f:
+            lines = [json.loads(x) for x in f]
+        front = [x for x in lines if x.get("lane") == "front"]
+        self.assertEqual(["P0", "P1", "P2"], [x["player"] for x in front], "no turn once the cap is reached")
+        self.assertEqual({"r-l0", "r-l1", "r-l2"}, {x["request"] for x in front})
+        self.assertEqual(["new"] * 3, [x["session"] for x in front])
+        self.assertEqual([0.01] * 3, [x["cost"] for x in front])
+        trip = [x for x in lines if x.get("event") == "budget_reached"]
+        self.assertEqual(1, len(trip))
+        self.assertGreaterEqual(trip[0]["spent_last_hour"], 0.025)
+        self.assertEqual(trip[0]["spent_last_hour"], round(self.budget.tripped_at[1], 4))
+        self.clock.t += 3601
+        self.assertFalse(self.budget.reached())
+        with open(path) as f:
+            self.assertEqual("budget_free", json.loads(f.read().splitlines()[-1])["event"])
+
+    async def test_no_ledger_no_file(self):
+        r = self.make()
+        self.factory.cost = 0.01
+        r.accept(fakes.take("Ann", "l1"))
+        await self.settle()
+        self.assertIsNone(self.budget.ledger)
+        self.assertAlmostEqual(0.01, self.budget.total)
+
     async def test_max_workers_holds_take(self):
         r = self.make(max_workers=2)
         r.held = {"a": None, "b": None}

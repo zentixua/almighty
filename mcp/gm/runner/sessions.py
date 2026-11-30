@@ -16,6 +16,9 @@ REFUSED = ["Bash", "BashOutput", "KillShell", "Read", "Write", "Edit", "MultiEdi
            "WebFetch", "WebSearch", "Task", "Agent", "TodoWrite", "Skill", "SlashCommand"]
 
 
+USAGE_KEYS = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
+
+
 @dataclasses.dataclass
 class TurnResult:
     final: str = ""
@@ -25,6 +28,8 @@ class TurnResult:
     cost: float = 0.0
     handed_off: bool = False
     late_error: str | None = None   # failed after the reply reached the player: not retried
+    usage: dict = dataclasses.field(default_factory=dict)   # tokens the turn reported (input, output, cache read/write)
+    api_ms: int = 0                 # time the model API took in this turn
 
 
 def options(settings, lane, system, token, worker, env, cfg_dir, resume=None, runner_tools=False):
@@ -144,6 +149,9 @@ class Session:
                         res.cost += total - self.cost_seen if total >= self.cost_seen else total
                         self.cost_seen = total
                         usage = m.usage or {}
+                        for k in USAGE_KEYS:
+                            res.usage[k] = res.usage.get(k, 0) + int(usage.get(k) or 0)
+                        res.api_ms += int(m.duration_api_ms or 0)
                         last = (usage.get("iterations") or [usage])[-1]
                         self.context_tokens = (last.get("input_tokens", 0) + last.get("cache_read_input_tokens", 0)
                                                + last.get("cache_creation_input_tokens", 0))

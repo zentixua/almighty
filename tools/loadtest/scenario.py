@@ -1,0 +1,93 @@
+"""Synthetic load scenarios: what each simulated player says, and how each request is graded without a model.
+
+Every player sends five requests, one of each type, in this order:
+  greet     says hello with three personal facts (a pet's name, a favourite colour, a home town): plain chat;
+  effect    asks for night vision: a world act, checked in the world (the effect is on the player);
+  question  a game question with one checkable answer (a number or a word): knowledge;
+  build     a small build beside the player: world work, checked by counting blocks around them at the end;
+  recall    asks the three facts back: memory within the conversation.
+All text is synthetic (no player's real chat). Facts and questions rotate with the player's index, so a run of N
+players asks N different combinations and the answers are graded by plain matching (no judge model)."""
+import re
+
+TYPES = ("greet", "effect", "question", "build", "recall")
+
+PETS = ["Biscuit", "Pickle", "Muffin", "Noodle", "Pepper", "Waffle", "Ziggy", "Clover", "Mochi", "Tofu", "Sprout",
+        "Nugget", "Pumpkin", "Marble", "Juniper", "Toffee", "Basil", "Rocket", "Pebble", "Hazel", "Comet", "Ginger",
+        "Olive", "Bramble", "Socks"]
+COLOURS = ["purple", "orange", "teal", "crimson", "yellow", "turquoise", "magenta", "lime", "navy", "amber", "violet",
+           "coral", "indigo", "scarlet", "olive green", "silver", "maroon", "lavender", "gold", "cyan", "beige",
+           "emerald", "pink"]
+TOWNS = ["Leeds", "Bergen", "Porto", "Gdansk", "Tartu", "Lyon", "Graz", "Malmo", "Bilbao", "Utrecht", "Kaunas", "Turku",
+         "Brno", "Ghent", "Cork", "Aarhus", "Basel", "Split", "Varna", "Trieste", "Lund", "Riga", "Galway", "Kosice",
+         "Zadar", "Ostrava", "Plovdiv", "Tampere", "Linz"]
+
+# (question, accepted answers as regular expressions over the reply, lower-cased). One well-known number or word each.
+QUESTIONS = [
+    ("how many obsidian blocks do I need for the smallest nether portal frame if I skip the corners?", [r"\b10\b", r"\bten\b"]),
+    ("how many iron ingots does a full set of iron armor take?", [r"\b24\b", r"twenty[- ]four"]),
+    ("how many eyes of ender fill a whole end portal frame?", [r"\b12\b", r"\btwelve\b"]),
+    ("how many planks do I get from one log?", [r"\b4\b", r"\bfour\b"]),
+    ("how many gold ingots go into a golden apple?", [r"\b8\b", r"\beight\b"]),
+    ("how many string make one block of white wool?", [r"\b4\b", r"\bfour\b"]),
+    ("how many bookshelves give the highest enchanting table level?", [r"\b15\b", r"\bfifteen\b"]),
+    ("how many slices does a cake have?", [r"\b7\b", r"\bseven\b"]),
+    ("what item do I feed cows to breed them?", [r"\bwheat\b"]),
+    ("what do I give a wolf to tame it?", [r"\bbones?\b"]),
+    ("how many obsidian blocks are in an enchanting table recipe?", [r"\b4\b", r"\bfour\b"]),
+    ("what do I light a nether portal with?", [r"\bflint\b", r"\bfire charge\b"]),
+    ("how many ice blocks make one packed ice?", [r"\b9\b", r"\bnine\b"]),
+    ("how many sticks are in the ladder recipe?", [r"\b7\b", r"\bseven\b"]),
+    ("which mob drops gunpowder in the overworld?", [r"\bcreepers?\b", r"\bwitch(es)?\b"]),
+    ("what pickaxe do I need at least to mine obsidian?", [r"\bdiamond\b", r"\bnetherite\b"]),
+    ("how many wool blocks does a bed need?", [r"\b3\b", r"\bthree\b"]),
+    ("how many iron ingots make an iron block?", [r"\b9\b", r"\bnine\b"]),
+    ("what do I feed chickens to breed them?", [r"\bseeds?\b"]),
+    ("how many diamonds does a diamond pickaxe take?", [r"\b3\b", r"\bthree\b"]),
+]
+
+BUILDS = ["build me a small 5x5 cobblestone platform right next to me",
+          "put a little 3x3 oak plank hut with a roof right beside me",
+          "make a 5x5 stone floor next to me please",
+          "build a small glass box, 3 blocks wide, right next to me"]
+BUILD_MIN_BLOCKS = 9          # a 3x3 at least, within BUILD_RADIUS of where the player stands
+
+
+def facts(i):
+    """The three facts of player i (0-based): pet, colour, town. Distinct combinations for any i below 25*23*29."""
+    return PETS[i % len(PETS)], COLOURS[(i * 7) % len(COLOURS)], TOWNS[(i * 11) % len(TOWNS)]
+
+
+def script(i):
+    """Player i's five requests: [{type, text, expect}]."""
+    pet, colour, town = facts(i)
+    q, answers = QUESTIONS[i % len(QUESTIONS)]
+    return [
+        {"type": "greet", "text": f"hi! I'm from {town}, my cat is called {pet} and my favourite colour is {colour}. nice to meet you",
+         "expect": {}},
+        {"type": "effect", "text": "can I have night vision please?", "expect": {"effect": "night_vision"}},
+        {"type": "question", "text": q, "expect": {"answers": answers}},
+        {"type": "build", "text": BUILDS[i % len(BUILDS)], "expect": {"blocks": BUILD_MIN_BLOCKS}},
+        {"type": "recall", "text": "memory check: what is my cat called, what is my favourite colour and where am I from?",
+         "expect": {"facts": [pet, colour, town]}},
+    ]
+
+
+def plain(text):
+    """A GM line as the player reads it: MiniMessage tags gone, <br> a space, whitespace collapsed, lower case."""
+    t = re.sub(r"<br\s*/?>", " ", text or "")
+    t = re.sub(r"</?[a-z_#:][^<>]{0,60}>", "", t, flags=re.I)
+    return " ".join(t.split()).lower()
+
+
+def answered(reply, answers):
+    r = plain(reply)
+    return any(re.search(a, r) for a in answers)
+
+
+def recalled(reply, wanted):
+    """Share of the facts the reply names (each fact as written, case-insensitive)."""
+    r = plain(reply)
+    if not wanted:
+        return 1.0
+    return sum(1 for f in wanted if f.lower() in r) / len(wanted)

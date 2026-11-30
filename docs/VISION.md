@@ -4,6 +4,10 @@ Fixed by Artem on 30.11.2026 as the binding goal. Every feature, architecture ch
 this list. A design that cannot meet an item is wrong, however good it looks otherwise. Measurable gates for the GM
 live with each study or PR; each gate names the item it proves.
 
+This is the target, not a description of today's mod. Where the mod still falls short (for example, confirmations
+within rights, undo of entities and explosions, a spend cap in the shipped runner), that gap is planned work, never a
+reason to weaken an item.
+
 Concept in one sentence: the mod gives an AI agent absolute power over the game from the ground up, and the owner
 decides, through one flexible system of rights, how much of that power the agent uses, for whom and where. The power
 is unlimited; its use is governed.
@@ -33,15 +37,16 @@ is unlimited; its use is governed.
 16. It works with the AI app the owner already uses (any harness speaking MCP: Claude Code, Codex, others).
 
 ## Power
-17. The agent can do everything a player, an admin and more can, with any mods and without per-mod integrations.
+17. The agent can do everything a player, an admin and more can, with any mod, as a player would; a per-mod module
+    exists only where the common paths cannot reach.
 18. It sees and hears the world itself: vision, events, notes from mods.
 19. Few levers, each reaching all the way down.
 
 ## Scale and reliability
 20. Equally good from singleplayer to a 100-player server, in any genre.
-21. It never breaks the server or drops TPS, and never loses a request.
+21. It never breaks the server or drops TPS, and never loses a request: when it cannot serve one, the player is told.
 22. The world stays consistent: players do not break each other's work through the GM.
-23. It never reveals anyone's private requests.
+23. It never reveals a player's private requests to other players.
 24. It needs no other mod; anything beyond the model the owner chose (voice) is optional.
 
 ## Honesty

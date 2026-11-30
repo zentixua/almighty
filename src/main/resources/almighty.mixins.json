@@ -5,9 +5,10 @@
   "compatibilityLevel": "JAVA_21",
   "mixins": [
     "ClearableMixin",
-    "LevelMixin",
     "LevelChunkMixin",
-    "PlayerListMixin"
+    "LevelMixin",
+    "PlayerListMixin",
+    "ServerLevelMixin"
   ],
   "injectors": {
     "defaultRequire": 1

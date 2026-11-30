@@ -52,6 +52,7 @@ class FakeSession:
         self.resumed_from = resume
         self.alive = False
         self.context_tokens = 0
+        self.cost_seen = 0.0
         self.closed = self.killed = False
         self.texts = []
         self.last_used = 0

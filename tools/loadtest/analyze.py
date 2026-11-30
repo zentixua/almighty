@@ -164,6 +164,26 @@ def compute(data):
     return per
 
 
+def resume_costs_fixed(ledger):
+    """Runners before X7's fix charged a resumed session's whole history again on each resume (the CLI reports the
+    session's running total; the runner counted it from 0 in each new process). Their front lines have no
+    `cost_basis`: each resumed line is the chain's running total, so its own cost is that minus what the chain (from
+    the player's last new session) already counted. Lines with cost_basis are this turn's own cost already."""
+    out, chain = [], {}
+    for e in sorted(ledger, key=lambda e: e.get("t", 0)):
+        if e.get("lane") != "front" or e.get("cost_basis"):
+            out.append(e)
+            continue
+        p = e.get("player")
+        if e.get("session") == "new" or p not in chain:
+            chain[p] = 0.0
+        if e.get("session") == "resumed":
+            e = dict(e, cost=max(0.0, e.get("cost", 0) - chain[p]), cost_reported=e.get("cost", 0))
+        chain[p] += e.get("cost", 0)
+        out.append(e)
+    return out
+
+
 def charge_costs(per, ledger):
     """Ledger lines to request types: a front call to the step whose window holds its start, a master call to the
     request its front call handed off (same request id), consolidations apart."""
@@ -246,7 +266,7 @@ def host_summary(host, t0, t1):
 def analyze(d, data=None):
     data = data or load(d)
     per = compute(data)
-    ledger = [e for e in data["ledger"] if "lane" in e]
+    ledger = resume_costs_fixed([e for e in data["ledger"] if "lane" in e])
     costs = charge_costs(per, ledger)
     meta = data.get("meta") or {}
     reached = [r for r in per if r["reached"]]

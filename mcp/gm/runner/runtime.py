@@ -62,7 +62,7 @@ class Conversation:
     def __init__(self, player):
         self.player = player
         self.session = None            # a live session (a process)
-        self.suspended = None          # (session id, context tokens) of the last suspended session
+        self.suspended = None          # (session id, context tokens, cost seen) of the last suspended session
         self.queue = []
         self.task = None
         self.busy = False
@@ -261,7 +261,7 @@ class Runner:
             self.budget.add(res.cost, lane="front", player=item.player, request=item.request, attempt=attempt,
                             session=started, start_s=round(t1 - t0, 3), turn_s=round(self.clock() - t1, 3),
                             api_ms=res.api_ms, tools=res.tools, said=res.said, err=res.err, usage=res.usage,
-                            messages=len(item.messages))
+                            messages=len(item.messages), cost_basis="turn")
             if res.handed_off:
                 item.handed_off = True
             if not res.err or item.handed_off:
@@ -309,6 +309,9 @@ class Runner:
             c.session = self.factory.session("front", self.front_system, "front-" + key(c.player), player=c.player,
                                              resume=c.suspended[0], handoff=self.handoff_for(c))
             c.session.context_tokens = c.suspended[1]
+            # The CLI reports a resumed session's cost from its start, not this process's: what was already counted
+            # stays counted (X7: without it every resume charged the whole conversation again, 2-5x at 30 players).
+            c.session.cost_seen = c.suspended[2]
             c.suspended = None
             await self.start(c)
             self.stats["resumed"] += 1
@@ -359,7 +362,7 @@ class Runner:
         if s:
             # The id is kept before the session is let go, and a message arriving meanwhile waits for the process to
             # end (session_for awaits `closing`) before resuming it: never a new session, never two processes on one id.
-            c.suspended = (s.session_id, s.context_tokens) if s.session_id else None
+            c.suspended = (s.session_id, s.context_tokens, getattr(s, "cost_seen", 0.0)) if s.session_id else None
             c.session = None
             c.closing = asyncio.ensure_future(s.close())
             try:

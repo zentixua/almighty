@@ -225,6 +225,21 @@ class SuspendResume(Base):
         self.assertNotIn("Last messages with this player", again.texts[0], "a resumed session gets only what changed")
         self.assertEqual(1, r.stats["resumed"])
 
+    async def test_resume_keeps_the_cost_already_counted(self):
+        """X7: the CLI reports a resumed session's total from the session's start; the runner counts only the new part."""
+        r = self.make(idle_suspend=90)
+        r.accept(fakes.take("Ann", "l1"))
+        await self.settle()
+        r.convs["Ann"].session.cost_seen = 0.048
+        self.clock.t += 91
+        await r.reap_once()
+        r.accept(fakes.take("Ann", "l2", text="and a pier"))
+        await self.settle()
+        self.assertEqual(0.048, r.convs["Ann"].session.cost_seen)
+        self.assertEqual((0.016, 0.064), tuple(round(x, 6) for x in sessions.turn_cost(0.064, 0.048)))
+        self.assertEqual((0.02, 0.02), sessions.turn_cost(0.02, 0.048), "a per-process total counts as is")
+        self.assertEqual((0.0, 0.0), sessions.turn_cost(None, 0.0))
+
     async def test_new_session_after_ten_minutes(self):
         r = self.make()
         r.accept(fakes.take("Ann", "l1"))

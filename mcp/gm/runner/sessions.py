@@ -76,6 +76,14 @@ class Starts:
         self.sem.release()
 
 
+def turn_cost(total, seen):
+    """A turn's dollars from the CLI's running total for the session (from the session's start, also across a resume:
+    `seen` is what was already counted, carried over by the runner) -> (this turn's cost, new seen). A total below what
+    was seen (a CLI that counts per process) is this process's own spend."""
+    total = total or 0.0
+    return (total - seen if total >= seen else total), total
+
+
 def _said(name, inp, player):
     short = name.split("__")[-1]
     method = inp.get("method") if short == "call" else short
@@ -153,9 +161,8 @@ class Session:
                                     res.said = True
                     elif isinstance(m, ResultMessage):
                         self.session_id = m.session_id
-                        total = m.total_cost_usd or 0.0
-                        res.cost += total - self.cost_seen if total >= self.cost_seen else total
-                        self.cost_seen = total
+                        cost, self.cost_seen = turn_cost(m.total_cost_usd, self.cost_seen)
+                        res.cost += cost
                         usage = m.usage or {}
                         for k in USAGE_KEYS:
                             res.usage[k] = res.usage.get(k, 0) + int(usage.get(k) or 0)

@@ -125,6 +125,19 @@ class Costs(unittest.TestCase):
         self.assertEqual(r["by_session"]["new"]["n"], 1)
 
 
+class ResumeCosts(unittest.TestCase):
+    def test_old_ledgers_corrected_by_chain_new_ones_kept(self):
+        old = [{"t": 1, "lane": "front", "player": "a", "session": "new", "cost": 0.048},
+               {"t": 2, "lane": "front", "player": "a", "session": "resumed", "cost": 0.0645},
+               {"t": 3, "lane": "front", "player": "a", "session": "live", "cost": 0.015},
+               {"t": 4, "lane": "front", "player": "a", "session": "resumed", "cost": 0.0945},
+               {"t": 5, "lane": "consolidator", "player": "a", "cost": 0.001}]
+        fixed = analyze.resume_costs_fixed(old)
+        self.assertEqual([0.048, 0.0165, 0.015, 0.015, 0.001], [round(e["cost"], 4) for e in fixed])
+        new = [dict(e, cost_basis="turn") for e in old[:2]]
+        self.assertEqual([0.048, 0.0645], [e["cost"] for e in analyze.resume_costs_fixed(new)])
+
+
 class Host(unittest.TestCase):
     def test_per_session_rss_counts_model_processes_only(self):
         hs = [{"t": T0 + 2 * k, "mem_avail_mb": 5000 - k, "server": {"rss_mb": 3000},

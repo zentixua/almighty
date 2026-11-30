@@ -454,6 +454,27 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   all or nothing, and the change is marked undone only when every piece finished. A block whose mod is gone refuses the revert instead of
   writing air. Caveat: work the server thread runs inside a GM call (a script that loads a chunk drains queued
   tasks, player packets included) is recorded into that call's change; scripts must not load chunks (deny list).
+- Consistency under parallel workers (VISION V22, brief X3; `world/Consistency`, `Holds`, `GlobalLane`): block work for
+  one request holds its box while its journal change is open and `consistency.hold_seconds` (60) after it ends;
+  `build` (plan bounds) and a `command`'s or `function`'s fill/setblock/clone/place (`CommandZones.shape`, the same
+  Brigadier walk as the zone check; boxes known only without a moving `execute`) meeting another owner's hold are
+  refused 409 `busy` with `holder` (player, agent, what, where, change, `running`/`free_in_seconds`; never the agent's
+  summary, V23) and write nothing. Owner = the requester, else the agent unasked: the same owner never blocks itself;
+  in-process calls neither wait nor hold; `override: true` passes for the owner's work only (else 403). Undeclared
+  writes (scripts, moving `execute`, macro lines) are held from the change's written bounds once it ends
+  (`Journal.onEnd`) unless 128 blocks wide or more (writes far apart); a change that wrote nothing holds nothing; on the
+  GameTest server holds are off unless a test sets `Consistency.holdSeconds` (its tests share one agent and nearby places). Global settings (time set/add, weather, gamerule with a
+  value, difficulty with a value, worldborder but get; parsed, the command `execute … run` runs) run one at a time on
+  the server thread and are numbered in the lane; each result gets `global {kind, lane, state}` and answers after
+  `consistency.global_settle_ms` (1000) with the state then and `then` (a later change of the same kind by another
+  owner within `consistency.global_window_seconds`, 60); a feed event `global` names what it `overrides`; the earlier
+  requester's receipt is followed by "After your request, Bob's request ran /time set midnight 0.1 s later: that is
+  what holds now" (`almighty.global.overridden`), at once if the receipt has gone. The same value again or the same
+  owner's newer change is no override. Rules and `policy.toml` are not in the lane: rules are per name and bound to
+  their creator, and policy edits already compare-and-swap (409). `changes {limit?, mine?, seconds?}` (MCP: `build
+  {changes: true}`) is the recent changes view: journal entries with `where`, `player`, `seconds_ago`, `mine`, and
+  lane entries (`global`, no `id`), newest first; the agent's `summary` shows only to the same requester (or the same
+  agent unasked). Tests: `HoldsTest`, `GlobalLaneTest`, GameTest `GmConsistencyGameTests`.
 - Policy edits by asking (`policy/ConfigFiles`, `PolicyEdits`): `file` reads and writes only `policy.toml`,
   `scripts/<name>.groovy` and the owner's notes `notes/<name>.md` (written only by the owner origin; read by any agent).
   `policy.toml` has a schema `version` (absent = 1, `Policy.VERSION`): a newer one is refused with the reason and the
@@ -492,7 +513,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
 `status`, `players`, `player {name}`, `entities {center+radius | from/to, type, limit}`,
 `command {commands, pos?, dimension?}`, `function {lines, args?, pos?}`, `say {text | component, to?, style}`,
 `map {center+size | from/to [x,z], below?, marks?, image?}`, `look {from, to, look, image?}`, `blocks {from, to, properties?}`,
-`build {ops}`, `undo {job}`, `jobs`, `job {id, wait?}`, `cancel {id}`, `area.prepare {from, to [x,z], ttl_seconds?, wait?}`,
+`build {ops, override?}`, `undo {job}`, `jobs`, `job {id, wait?}`, `cancel {id}`, `area.prepare {from, to [x,z], ttl_seconds?, wait?}`,
 `area.release {id}`, `areas`, `events {after?, wait? ≤25, limit?}`,
 `script {code | name, args?, timeout_ms? ≤10000}` → `{ok, value | error+line, output, ms}`,
 `rule.add {event, script? | when?+then?, name?, every?, limit?, priority?, canceled?, budget_ms?, persist?, ttl_hours?}`, `rule.remove {id | name}`,
@@ -503,7 +524,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
 `ships {name?, center+radius?}` (Sable ships; 503 without Sable),
 `notes {id? | query?+kind?+offset?+limit? | id: "world:<name>"+text}` → index `{notes: [{id, source, description}], catalog}`,
 one note, or `{entries, total, next_offset?, notes}`; `audit {limit?, agent?, method?}`, `pending {id, wait?}`,
-`give {item, count?, for}`, `changes {limit?}`, `undo {change}`, `file {action: list|read|write|undo, path?, text?}`,
+`give {item, count?, for}`, `changes {limit?, mine?, seconds?}`, `undo {change}`, `file {action: list|read|write|undo, path?, text?}`,
 `role {player, role (guest|member|builder|admin|clear), duration? | until? ("HH:MM", the policy's timezone)}`. Any call may carry `for` (the ticket of the player's message it answers) and, on `/rpc`,
 a top-level idempotency `key`.
 

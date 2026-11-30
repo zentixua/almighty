@@ -1,0 +1,83 @@
+package ua.zentix.almighty.world;
+
+import com.google.gson.JsonObject;
+import org.junit.jupiter.api.Test;
+
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** Box holds (VISION V22): another request's running or recent work refuses a box; the same owner never blocks itself. */
+class HoldsTest {
+    private final AtomicLong now = new AtomicLong(1_000_000);
+    private final Holds holds = new Holds(now::get, () -> 60_000);
+    private final UUID alex = UUID.randomUUID(), bob = UUID.randomUUID();
+    private final String a = Holds.owner(alex, "gm"), b = Holds.owner(bob, "gm");
+    private static final String OW = "minecraft:overworld";
+
+    private static int[] p(int x, int y, int z) {
+        return new int[]{x, y, z};
+    }
+
+    @Test
+    void anotherRequestsRunningAndRecentWorkHoldsItsBox() {
+        holds.take(7, a, alex, "Alex", "gm", "build", OW, p(0, 0, 0), p(9, 5, 9));
+        assertNull(holds.conflict(a, OW, p(5, 0, 5), p(14, 5, 14)), "the same requester never blocks itself");
+        Holds.Hold h = holds.conflict(b, OW, p(9, 5, 9), p(20, 9, 20));
+        assertNotNull(h, "a corner shared is a meeting");
+        assertEquals("Alex", h.player);
+        JsonObject d = h.describe(now.get(), 60_000);
+        assertTrue(d.get("running").getAsBoolean());
+        assertEquals("build", d.get("what").getAsString());
+        assertNull(holds.conflict(b, OW, p(10, 0, 0), p(20, 5, 9)), "beside the box is free");
+        assertNull(holds.conflict(b, "minecraft:the_nether", p(0, 0, 0), p(9, 5, 9)), "another dimension is free");
+        holds.ended(7, a, alex, "Alex", "gm", "build", Map.of(OW, new int[][]{p(0, 0, 0), p(9, 5, 9)}));
+        now.addAndGet(59_000);
+        h = holds.conflict(b, OW, p(0, 0, 0), p(1, 1, 1));
+        assertNotNull(h, "held a minute after it ended");
+        assertFalse(h.describe(now.get(), 60_000).get("running").getAsBoolean());
+        assertEquals(1, h.describe(now.get(), 60_000).get("free_in_seconds").getAsLong());
+        now.addAndGet(1_000);
+        assertNull(holds.conflict(b, OW, p(0, 0, 0), p(1, 1, 1)), "free after the hold");
+    }
+
+    @Test
+    void unaskedWorkIsTheAgentsOwn() {
+        holds.take(3, Holds.owner(null, "gm"), null, null, "gm", "build", OW, p(0, 0, 0), p(3, 3, 3));
+        assertNull(holds.conflict(Holds.owner(null, "gm"), OW, p(0, 0, 0), p(3, 3, 3)), "the agent's own unasked work");
+        assertNotNull(holds.conflict(Holds.owner(null, "other"), OW, p(0, 0, 0), p(3, 3, 3)), "another agent's");
+        assertNotNull(holds.conflict(a, OW, p(0, 0, 0), p(3, 3, 3)), "a player's request against unasked work");
+    }
+
+    @Test
+    void undeclaredWorkIsHeldWhereItWroteAndEmptyWorkNotAtAll() {
+        holds.ended(11, a, alex, "Alex", "gm", "script", Map.of(OW, new int[][]{p(100, 60, 100), p(104, 62, 101)}));
+        assertNotNull(holds.conflict(b, OW, p(104, 62, 101), p(110, 70, 110)), "a script's writes hold their box once it ends");
+        holds.ended(13, a, alex, "Alex", "gm", "command", Map.of(OW, new int[][]{p(0, 60, 0), p(400, 60, 0)}));
+        assertNull(holds.conflict(b, OW, p(200, 60, 0), p(200, 60, 0)), "writes far apart do not lock the land between");
+        holds.take(12, a, alex, "Alex", "gm", "build", OW, p(0, 0, 0), p(9, 9, 9));
+        holds.ended(12, a, alex, "Alex", "gm", "build", Map.of());
+        assertNull(holds.conflict(b, OW, p(0, 0, 0), p(9, 9, 9)), "a build that wrote nothing (refused, empty) holds nothing");
+    }
+
+    @Test
+    void severalBoxesOfOneCallGrowOneHold() {
+        holds.take(5, a, alex, "Alex", "gm", "command fill", OW, p(0, 0, 0), p(1, 1, 1));
+        holds.take(5, a, alex, "Alex", "gm", "command fill", OW, p(10, 0, 10), p(11, 1, 11));
+        assertEquals(1, holds.describe().size());
+        assertNotNull(holds.conflict(b, OW, p(5, 0, 5), p(5, 0, 5)), "the grown box");
+    }
+
+    @Test
+    void offHoldsNothing() {
+        Holds off = new Holds(now::get, () -> 0);
+        assertNull(off.take(1, a, alex, "Alex", "gm", "build", OW, p(0, 0, 0), p(1, 1, 1)));
+        assertNull(off.conflict(b, OW, p(0, 0, 0), p(1, 1, 1)));
+    }
+}

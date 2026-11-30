@@ -168,14 +168,16 @@ public final class Tools {
                         "to", a.get("end"), "type", a.get("type"), "limit", a.get("limit"), "dimension", a.get("dimension"));
             }
             case "command" -> {
-                a.allow("commands", "lines", "args", "pos", "dimension");
+                a.allow("commands", "lines", "args", "pos", "dimension", "override");
                 if (a.has("commands") == a.has("lines")) throw new ToolError("command: exactly one of commands (commands) or lines (function lines)");
                 a.points(3, "pos");
                 if (a.has("commands")) {
                     if (a.has("args")) throw new ToolError("command: args only goes with lines (function macros)");
-                    yield call("command", "commands", a.get("commands"), "pos", a.get("pos"), "dimension", a.get("dimension"));
+                    yield call("command", "commands", a.get("commands"), "pos", a.get("pos"), "dimension", a.get("dimension"),
+                            "override", a.get("override"));
                 }
-                yield call("function", "lines", a.get("lines"), "args", a.get("args"), "pos", a.get("pos"), "dimension", a.get("dimension"));
+                yield call("function", "lines", a.get("lines"), "args", a.get("args"), "pos", a.get("pos"), "dimension", a.get("dimension"),
+                        "override", a.get("override"));
             }
             case "say" -> {
                 a.allow("text", "component", "to", "style");
@@ -193,18 +195,27 @@ public final class Tools {
             }
             case "view" -> view(a);
             case "build" -> {
-                a.allow("ops", "undo", "undo_change", "dimension", "wait");
-                int given = (a.has("ops") ? 1 : 0) + (a.has("undo") ? 1 : 0) + (a.has("undo_change") ? 1 : 0);
-                if (given != 1) throw new ToolError("build: exactly one of ops (build), undo (job number to undo) or undo_change (change id to revert)");
+                a.allow("ops", "undo", "undo_change", "changes", "mine", "seconds", "limit", "override", "dimension", "wait");
+                boolean list = a.bool("changes");
+                int given = (a.has("ops") ? 1 : 0) + (a.has("undo") ? 1 : 0) + (a.has("undo_change") ? 1 : 0) + (list ? 1 : 0);
+                if (given != 1) {
+                    throw new ToolError("build: exactly one of ops (build), undo (job number to undo), undo_change (change id to revert)"
+                            + " or changes: true (recent changes)");
+                }
+                if (list) {
+                    a.only("build changes", "dimension", "wait", "override");
+                    yield call("changes", "mine", a.get("mine"), "seconds", a.get("seconds"), "limit", a.get("limit"));
+                }
+                a.only("build", "mine", "seconds", "limit");
                 if (a.has("undo")) {
-                    a.only("build undo", "dimension");
+                    a.only("build undo", "dimension", "override");
                     yield call("undo", "job", a.get("undo"), "wait", a.get("wait"));
                 }
                 if (a.has("undo_change")) {
-                    a.only("build undo_change", "dimension");
+                    a.only("build undo_change", "dimension", "override");
                     yield call("undo", "change", a.get("undo_change"), "wait", a.get("wait"));
                 }
-                yield call("build", "ops", a.get("ops"), "dimension", a.get("dimension"), "wait", a.get("wait"));
+                yield call("build", "ops", a.get("ops"), "dimension", a.get("dimension"), "wait", a.get("wait"), "override", a.get("override"));
             }
             case "area" -> area(a);
             case "job" -> {

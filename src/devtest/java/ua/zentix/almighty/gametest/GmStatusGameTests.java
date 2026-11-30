@@ -74,8 +74,15 @@ public final class GmStatusGameTests {
     /** A large fill (8192 positions) made for the ticket's player, or unasked with {@code ticket} null. */
     private static void build(GameTestHelper h, GmServer gm, String ticket, int x, int z) throws Exception {
         String forPart = ticket == null ? "" : ",\"for\":\"" + ticket + "\"";
-        gm.dispatch().invoke(GM, "build", params("{\"ops\":[{\"op\":\"fill\",\"from\":%s,\"to\":%s,\"block\":\"minecraft:stone\"}],\"wait\":0%s}",
+        var f = gm.dispatch().invoke(GM, "build", params("{\"ops\":[{\"op\":\"fill\",\"from\":%s,\"to\":%s,\"block\":\"minecraft:stone\"}],\"wait\":0%s}",
                 at(h, x, 2, z), at(h, x + 31, 9, z + 31), forPart));
+        if (f.isCompletedExceptionally()) {
+            try {
+                f.join();
+            } catch (java.util.concurrent.CompletionException e) {
+                throw new GameTestAssertException("build at " + x + "," + z + ": " + e.getCause());
+            }
+        }
     }
 
     private static List<Job> jobsFor(GmServer gm, UUID player) {
@@ -180,10 +187,11 @@ public final class GmStatusGameTests {
             gm.policies().set(owners(alex.getUUID(), bob.getUUID()));
             ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
             String ta = ticket(h, gm, alex, "build a"), tb = ticket(h, gm, bob, "build b");
-            loadNow(h, 0, 0, 31, 31);
+            // Apart: another owner's running build holds its box (GmConsistencyGameTests), and this test is about stop.
+            loadNow(h, 0, 0, 71, 71);
             build(h, gm, ta, 0, 0);
-            build(h, gm, tb, 0, 0);
-            build(h, gm, null, 0, 0);
+            build(h, gm, tb, 40, 0);
+            build(h, gm, null, 0, 40);
             Job a = jobsFor(gm, alex.getUUID()).getFirst(), b = jobsFor(gm, bob.getUUID()).getFirst();
             Job own = gm.jobs().active().stream().filter(j -> j.requester() == null && j.kind().equals("build")).reduce((x, y) -> y).orElseThrow();
             long after = gm.feed().read(0, 4096, 0).get("next").getAsLong();

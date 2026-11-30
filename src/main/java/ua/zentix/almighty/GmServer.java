@@ -81,6 +81,8 @@ public final class GmServer {
     private final ua.zentix.almighty.policy.Roles roles;
     private final ua.zentix.almighty.world.Claims claims = ua.zentix.almighty.compat.Compat.claims();
     private final Journal journal;
+    /** Box holds and the global lane (VISION V22): requests never silently overwrite each other. */
+    private final ua.zentix.almighty.world.Consistency consistency;
     private final Policies policies;
     private final Gate gate;
     private final Decisions decisions;
@@ -107,6 +109,7 @@ public final class GmServer {
                 server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("rules.json"));
         this.bots = new Bots(this);
         this.journal = new Journal(server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("changes"));
+        this.consistency = new ua.zentix.almighty.world.Consistency(this);
         // GameTest keeps the audit in memory: no files in the test run directory.
         this.audit = new Audit(server instanceof net.minecraft.gametest.framework.GameTestServer ? null
                 : server.getServerDirectory().resolve("logs").resolve("almighty"),
@@ -200,7 +203,9 @@ public final class GmServer {
         dispatch.around(new Dispatch.Around() {
             @Override
             public Object begin(ua.zentix.almighty.bridge.Caller caller, String method, JsonObject params) {
-                return journal.begin(caller.name(), method, caller.requester());
+                // Who and what, for the recent changes view: the requester's name and the agent's summary.
+                return journal.begin(caller.name(), method, caller.requester(), consistency.player(caller, params),
+                        ua.zentix.almighty.policy.Summary.of(params));
             }
 
             @Override
@@ -315,6 +320,10 @@ public final class GmServer {
                 ua.zentix.almighty.feed.GmMessages.language(p)));
         ua.zentix.almighty.feed.Status.chime(p, false);
         receiptsSent++;
+        // A global setting another request changed after this one: the player hears what holds now, beside the receipt.
+        List<Long> lanes = new ArrayList<>();
+        for (var c : done.calls()) lanes.addAll(c.lanes());
+        consistency.receipted(lanes);
     }
 
     /** Each change of a receipt's request → all of that request's undoable changes, newest first (bounded). */
@@ -1100,6 +1109,10 @@ public final class GmServer {
 
     public Journal journal() {
         return journal;
+    }
+
+    public ua.zentix.almighty.world.Consistency consistency() {
+        return consistency;
     }
 
     public Audit audit() {

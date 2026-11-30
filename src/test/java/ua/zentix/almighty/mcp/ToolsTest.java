@@ -46,6 +46,10 @@ class ToolsTest {
         call("build", "{\"undo\":5}", "undo", "{\"job\":5}");
         // The paths below owner (plan 4.12) and the journal's undo reach the bridge through the tools.
         call("build", "{\"undo_change\":7}", "undo", "{\"change\":7}");
+        // The recent changes view and the owner's override of a held box (VISION V22).
+        call("build", "{\"changes\":true,\"mine\":true,\"seconds\":120}", "changes", "{\"mine\":true,\"seconds\":120}");
+        call("build", "{\"ops\":[],\"override\":true}", "build", "{\"ops\":[],\"override\":true}");
+        call("command", "{\"commands\":[\"fill 0 0 0 1 1 1 stone\"],\"override\":true}", "command", "{\"commands\":[\"fill 0 0 0 1 1 1 stone\"],\"override\":true}");
         call("script", "{\"name\":\"welcome\",\"args\":{\"a\":1}}", "script", "{\"name\":\"welcome\",\"args\":{\"a\":1}}");
         call("events", "{\"after\":3,\"mine\":true}", "events", "{\"after\":3,\"mine\":true}");
         call("rule", "{\"action\":\"add\",\"event\":\"PlayerBlockBreakEvents.BEFORE\",\"when\":{\"block\":\"minecraft:diamond_ore\"},\"then\":[\"cancel\"],\"ttl_hours\":2}",
@@ -68,6 +72,7 @@ class ToolsTest {
                 {"rule", "{\"action\":\"list\",\"event\":\"tick\"}"}, {"view", "{\"kind\":\"map\"}"}, {"view", "{\"kind\":\"map\",\"center\":[0,0,0]}"},
                 {"view", "{\"kind\":\"eye\",\"who\":\"A\",\"yaw\":1}"}, {"view", "{\"kind\":\"blocks\",\"start\":[0,0,0],\"end\":[1,1,1],\"who\":\"A\"}"},
                 {"build", "{}"}, {"build", "{\"undo\":1,\"dimension\":\"x\"}"}, {"build", "{\"undo\":1,\"undo_change\":2}"},
+                {"build", "{\"changes\":true,\"ops\":[]}"}, {"build", "{\"ops\":[],\"mine\":true}"}, {"build", "{\"changes\":true,\"override\":true}"},
                 {"script", "{}"}, {"script", "{\"code\":\"1\",\"name\":\"x\"}"}, {"rule", "{\"action\":\"remove\",\"id\":1,\"when\":{}}"}, {"area", "{\"action\":\"release\"}"}, {"job", "{\"cancel\":true}"},
                 {"job", "{\"id\":1,\"cancel\":true,\"wait\":3}"}, {"bot", "{\"action\":\"act\",\"name\":\"B\"}"}, {"bot", "{\"action\":\"list\",\"name\":\"B\"}"},
                 {"bot", "{\"action\":\"fly\"}"}, {"notes", "{\"text\":\"t\"}"}, {"call", "{}"}}) {

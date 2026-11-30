@@ -117,12 +117,22 @@ public final class Api {
         m.put("command", a -> {
             ua.zentix.almighty.policy.Gate.Rights r = a.caller().agent() == null ? null : gm.gate().rights(a.caller(), a.raw());
             if (r != null) CommandVolume.check(ua.zentix.almighty.policy.Confirmations.commands("command", a.raw()), r.effective() == ua.zentix.almighty.policy.Role.OWNER);
+            // The settle waits on the server thread's queue: only a call from another thread (the bridge) may wait for it;
+            // one on the server thread (GameTest, in-process) answers at once, or a join there would deadlock.
+            boolean settles = !server.isSameThread();
             return gm.onMain(() -> {
                 CommandRunner.As as = gm.commandAs(r, ua.zentix.almighty.policy.Confirmations.commands("command", a.raw()));
                 gm.commandZone(a, as, false);
                 gm.askAdmin(a.caller(), r, "command", a.raw(), as);
-                return CommandRunner.commands(server, a, as);
-            });
+                // Box holds and the global lane (VISION V22): refuse block edits where another request's work is held,
+                // record global settings in the order they ran.
+                List<String> lines = a.strings("commands");
+                var shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, as), lines,
+                        r == null || r.effective() == ua.zentix.almighty.policy.Role.OWNER);
+                JsonElement out = CommandRunner.commands(server, a, as);
+                gm.consistency().globals(a.caller(), a.raw(), shapes, lines, out);
+                return out;
+            }).thenCompose(out -> settles ? gm.consistency().settle(out) : CompletableFuture.completedFuture(out));
         });
         m.put("function", a -> {
             if (a.caller().agent() != null && a.has("args") && !a.raw().get("args").isJsonObject()) {
@@ -134,6 +144,9 @@ public final class Api {
                 CommandRunner.As as = gm.commandAs(r);
                 gm.commandZone(a, as, true);
                 gm.askAdmin(a.caller(), r, "function", a.raw(), as);
+                // Box holds (VISION V22): lines whose edit box is known before they run (no macro, no moving execute).
+                gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, as), a.strings("lines"),
+                        r == null || r.effective() == ua.zentix.almighty.policy.Role.OWNER);
                 return CommandRunner.function(server, a, as);
             });
         });
@@ -190,7 +203,7 @@ public final class Api {
             com.mojang.authlib.GameProfile looked = ua.zentix.almighty.platform.Mc.cachedProfile(server, a.string("player"));
             return gm.onMain(() -> gm.role(a, looked));
         });
-        m.put("changes", a -> CompletableFuture.completedFuture(gm.journal().list(a.integer("limit", 20, 1, 200))));
+        m.put("changes", a -> CompletableFuture.completedFuture(changes(gm, a)));
         m.put("undo", a -> {
             // A journal change (any GM call or job: builds, commands, functions, scripts), conflict-aware.
             if (a.has("change")) return gm.revert(a.longValue("change", 0, 1, Long.MAX_VALUE), a.caller(), a.raw(), waitSeconds(a));
@@ -641,6 +654,50 @@ public final class Api {
         });
     }
 
+    /**
+     * The recent changes view (VISION V22, V23): what the GM changed, where ({@code where}), for whom ({@code player}),
+     * how long ago; global settings from the lane beside block changes (no {@code id}: not undoable by change).
+     * {@code mine: true} keeps the ticket's player's own; {@code seconds} the last so many. The agent's summary of a
+     * change shows only to the same requester (or the same agent unasked): another player's request stays private.
+     */
+    private static JsonElement changes(GmServer gm, Args a) throws RpcException {
+        int limit = a.integer("limit", 20, 1, 200);
+        boolean mine = a.bool("mine", false);
+        int seconds = a.integer("seconds", 0, 0, 7 * 86_400);
+        java.util.UUID requester = a.caller().requester();
+        if (mine && requester == null && a.caller().agent() != null) {
+            throw RpcException.badRequest("mine: needs for, the ticket of the player whose changes you want");
+        }
+        long now = System.currentTimeMillis(), since = seconds == 0 ? Long.MIN_VALUE : now - seconds * 1000L;
+        String who = requester == null ? null : requester.toString();
+        String agent = a.caller().name();
+        boolean internal = a.caller().agent() == null;
+        com.google.gson.JsonArray journal = gm.journal().list(limit, e -> e.get("time").getAsLong() >= since
+                && (!mine || who == null || who.equals(e.has("requester") ? e.get("requester").getAsString() : null)));
+        List<JsonObject> all = new ArrayList<>();
+        for (JsonElement el : journal) all.add(el.getAsJsonObject());
+        if (!mine || who != null) {
+            for (JsonElement el : gm.consistency().lane().describe(limit)) {
+                JsonObject g = el.getAsJsonObject();
+                if (g.get("time").getAsLong() < since) continue;
+                if (mine && !who.equals(g.has("requester") ? g.get("requester").getAsString() : null)) continue;
+                all.add(g);
+            }
+        }
+        all.sort((x, y) -> Long.compare(y.get("time").getAsLong(), x.get("time").getAsLong()));
+        com.google.gson.JsonArray out = new com.google.gson.JsonArray();
+        for (JsonObject e : all) {
+            if (out.size() >= limit) break;
+            String of = e.has("requester") ? e.get("requester").getAsString() : null;
+            boolean own = internal || (who != null ? who.equals(of) : of == null && agent.equals(e.get("agent").getAsString()));
+            if (!own) e.remove("summary");
+            if (own && !internal) e.addProperty("mine", true);
+            e.addProperty("seconds_ago", Math.max(0, (now - e.get("time").getAsLong()) / 1000));
+            out.add(e);
+        }
+        return out;
+    }
+
     /** {@code center} [x, z] and {@code size} (default 128), or {@code from}/{@code to} [x, z]. */
     private static MapView map(MinecraftServer server, Args a) throws RpcException {
         ServerLevel level = Dims.level(server, a);
@@ -708,6 +765,9 @@ public final class Api {
                 String claimed = gm.claims().refusal(requester, level, b[0], b[2], b[3], b[5]);
                 if (claimed != null) throw new RpcException(403, "policy", "Not built: " + claimed);
             }
+            // Box hold (VISION V22): another request's running or recent work in this box refuses it as busy.
+            gm.consistency().claim(a.caller(), a.raw(), !limited, List.of(new ua.zentix.almighty.world.Consistency.Box("build",
+                    Dims.id(level), new int[]{b[0], b[1], b[2]}, new int[]{b[3], b[4], b[5]})));
             return BuildJob.build(level, gm.areas(), plan, CHUNK_WAIT_TICKS);
         }, waitSeconds(a));
     }

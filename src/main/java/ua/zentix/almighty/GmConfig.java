@@ -40,6 +40,9 @@ public final class GmConfig {
     public static final Setting<Integer> BOTS_MAX;
     public static final Setting<String> BOTS_MARKER;
     public static final Setting<Boolean> BOTS_ALLOW_DISGUISE;
+    public static final Setting<Integer> HOLD_SECONDS;
+    public static final Setting<Integer> GLOBAL_WINDOW_SECONDS;
+    public static final Setting<Integer> GLOBAL_SETTLE_MS;
 
     static {
         Setting.Declarer b = new Setting.Declarer();
@@ -78,6 +81,14 @@ public final class GmConfig {
         FEED_DEFAULT_AGENT = b.string("default_agent", "gm", "Agent that receives messages addressed to the game master while it has made a call in the last minute. Otherwise they go to the most recently active agent with an owner ceiling, if it called within the last minute; if none is, they wait for this agent. /gm @<agent> <text> picks another.");
         FEED_AWAY_SECONDS = b.integer("away_seconds", 30, 5, 3600, "If the agent has not read a message this many seconds after it arrived, the server tells the player",
                         "the game master is away (the message is kept).");
+        b.section("consistency");
+        HOLD_SECONDS = b.integer("hold_seconds", 60, 0, 3600, "Block work for one request (a build, or a command's fill, setblock or clone) holds its box while it runs and",
+                        "this many seconds after: other requests' block work there is refused as busy, naming the holder, so two players'",
+                        "requests never silently overwrite each other. The same player's requests never block each other. 0: off.");
+        GLOBAL_WINDOW_SECONDS = b.integer("global_window_seconds", 60, 0, 3600, "When another request changes the same global setting (time, weather, a game rule, difficulty, the world",
+                        "border) within this many seconds of a player's request, that player is told what holds now. 0: never told.");
+        GLOBAL_SETTLE_MS = b.integer("global_settle_ms", 1000, 0, 5000, "A call that changes a global setting answers after this many ms, with the state then and any later change of",
+                        "the same setting by another request, so the agent tells its player the true end state.");
         b.section("audit");
         AUDIT_DAYS = b.integer("days", 30, 1, 3650, "Days of audit log kept in logs/almighty/audit-<date>.jsonl (every GM call with effects and every refusal).");
         b.section("scripts");

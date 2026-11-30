@@ -36,6 +36,8 @@
   "almighty.receipt.done": "Сделано по вашей просьбе: %s ",
   "almighty.receipt.undo": "Отменить",
   "almighty.receipt.undo_hover": "Нажмите, чтобы отменить",
+  "almighty.global.overridden": "После вашей просьбы просьба игрока %1$s выполнила /%2$s через %3$s с: сейчас действует это.",
+  "almighty.global.overridden_agent": "После вашей просьбы %1$s сам выполнил /%2$s через %3$s с: сейчас действует это.",
   "almighty.outcome.allowed": "Разрешено: %s",
   "almighty.outcome.denied": "Отклонено: %s",
   "almighty.outcome.not_allowed": "Админ отказал: %s",

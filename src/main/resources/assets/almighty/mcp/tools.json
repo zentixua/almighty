@@ -88,7 +88,7 @@
     "destructiveHint": true,
     "openWorldHint": false
    },
-   "description": "Run Minecraft commands, as typed in chat without the slash, or the lines of a function. Use it for small, exact changes (time, weather, a teleport, an effect, a few blocks); large block changes go through build, which is undoable and does not freeze the server. With for, a command runs as that player at their own level (capped by your ceiling); without for, at your trust floor's level (status shows your rights). A command that does something irreversible to others waits for a player to confirm in game: the result says pending with an id - tell the player and poll call {method: \"pending\", params: {id}} instead of repeating the command. Each command returns ok, result, output and errors; one refused only for its level says needs_level. Examples: {\"commands\": [\"time set day\", \"weather clear\"]}; {\"lines\": [\"$summon firework_rocket $(x) $(y) $(z)\"], \"args\": {\"x\": 0, \"y\": 80, \"z\": 0}}.",
+   "description": "Run Minecraft commands, as typed in chat without the slash, or the lines of a function. Use it for small, exact changes (time, weather, a teleport, an effect, a few blocks); large block changes go through build, which is undoable and does not freeze the server. With for, a command runs as that player at their own level (capped by your ceiling); without for, at your trust floor's level (status shows your rights). A command that does something irreversible to others waits for a player to confirm in game: the result says pending with an id - tell the player and poll call {method: \"pending\", params: {id}} instead of repeating the command. A fill, setblock or clone where another player's request's work is held is refused as busy (409), as in build. A change of time, weather, a game rule, difficulty or the world border answers a moment later with global: the state now and, under then, a later change of the same setting by another request - tell your player what holds now, not what they asked for. Each command returns ok, result, output and errors; one refused only for its level says needs_level. Examples: {\"commands\": [\"time set day\", \"weather clear\"]}; {\"lines\": [\"$summon firework_rocket $(x) $(y) $(z)\"], \"args\": {\"x\": 0, \"y\": 80, \"z\": 0}}.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -118,6 +118,10 @@
       },
       "minItems": 3,
       "maxItems": 3
+     },
+     "override": {
+      "type": "boolean",
+      "description": "Only for the owner's own work: edit blocks in a box another request holds"
      },
      "dimension": {
       "type": "string",
@@ -478,7 +482,7 @@
     "destructiveHint": true,
     "openWorldHint": false
    },
-   "description": "Change blocks in portions between ticks, so the server keeps running, with undo. Use it for anything beyond a few blocks; it waits for its chunks by itself and answers with a job number. ops run in order: fill a box, set one block, or layers - a small blueprint, the same format view blocks returns. Blocks are written as in /setblock. undo takes a job number and restores its blocks and block entity contents where nobody changed them since; undo_change reverts a change id from a receipt, a job or call {method: \"changes\"} (what commands and scripts wrote). Plan a large structure as several builds so one part can be undone alone. Example: {\"ops\": [{\"op\": \"fill\", \"from\": [0, 64, 0], \"to\": [6, 68, 6], \"block\": \"oak_planks\", \"mode\": \"hollow\"}, {\"op\": \"set\", \"pos\": [3, 65, 0], \"block\": \"oak_door[facing=north,half=lower]\"}]}.",
+   "description": "Change blocks in portions between ticks, so the server keeps running, with undo. Use it for anything beyond a few blocks; it waits for its chunks by itself and answers with a job number. ops run in order: fill a box, set one block, or layers - a small blueprint, the same format view blocks returns. Blocks are written as in /setblock. undo takes a job number and restores its blocks and block entity contents where nobody changed them since; undo_change reverts a change id from a receipt, a job or call {method: \"changes\"} (what commands and scripts wrote). Another player's request's work holds its box while it runs and a minute after: a build meeting it is refused as busy (409) naming whose work, what and where, with nothing written - tell your player and pick another place or wait; the same player's requests never block each other. changes: true lists recent changes (what, where, for whom; mine: true with for, your player's own; seconds: the last so many), global settings included. Plan a large structure as several builds so one part can be undone alone. Example: {\"ops\": [{\"op\": \"fill\", \"from\": [0, 64, 0], \"to\": [6, 68, 6], \"block\": \"oak_planks\", \"mode\": \"hollow\"}, {\"op\": \"set\", \"pos\": [3, 65, 0], \"block\": \"oak_door[facing=north,half=lower]\"}]}.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -498,6 +502,29 @@
       "type": "integer",
       "minimum": 1,
       "description": "A change id to revert, except where something changed the block since (conflicts)"
+     },
+     "changes": {
+      "type": "boolean",
+      "description": "true: list recent changes instead of building (with mine, seconds, limit)"
+     },
+     "mine": {
+      "type": "boolean",
+      "description": "With changes and for: only the changes made for your player"
+     },
+     "seconds": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "With changes: only the last so many seconds"
+     },
+     "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 200,
+      "description": "With changes: at most this many (20 by default)"
+     },
+     "override": {
+      "type": "boolean",
+      "description": "Only for the owner's own work: write over a box another request holds"
      },
      "dimension": {
       "type": "string",

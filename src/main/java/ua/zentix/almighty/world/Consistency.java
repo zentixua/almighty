@@ -1,0 +1,307 @@
+package ua.zentix.almighty.world;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.phys.Vec3;
+import ua.zentix.almighty.GmConfig;
+import ua.zentix.almighty.GmServer;
+import ua.zentix.almighty.act.CommandRunner;
+import ua.zentix.almighty.audit.Journal;
+import ua.zentix.almighty.bridge.Caller;
+import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.policy.CommandZones;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * The world stays consistent when many workers act at once (VISION V22): {@link Holds} for block work in a box and
+ * the {@link GlobalLane} for settings the whole server shares, wired to the calls that make them ({@code build},
+ * {@code command}, {@code function}) and to the change journal. Server thread unless a method says otherwise.
+ */
+public final class Consistency {
+    private final GmServer gm;
+    private final Holds holds;
+    private final GlobalLane lane;
+    /** Hold time in seconds in place of {@code consistency.hold_seconds}; -1: the setting. */
+    private volatile int holdSeconds;
+
+    public Consistency(GmServer gm) {
+        this.gm = gm;
+        // GameTest: off unless a test turns it on (holdSeconds); its tests share one agent and nearby places.
+        this.holdSeconds = gm.server() instanceof net.minecraft.gametest.framework.GameTestServer ? 0 : -1;
+        this.holds = new Holds(System::currentTimeMillis, () -> (holdSeconds >= 0 ? holdSeconds : GmConfig.HOLD_SECONDS.get()) * 1000L);
+        this.lane = new GlobalLane(System::currentTimeMillis, () -> GmConfig.GLOBAL_WINDOW_SECONDS.get() * 1000L);
+        gm.journal().onEnd(this::ended);
+    }
+
+    /** Hold time in place of the setting (GameTest); -1: the setting again. */
+    public void holdSeconds(int seconds) {
+        this.holdSeconds = seconds;
+    }
+
+    public Holds holds() {
+        return holds;
+    }
+
+    public GlobalLane lane() {
+        return lane;
+    }
+
+    /** The requester's name from the call's ticket, or null (bridge or server thread). */
+    public String player(Caller caller, JsonObject params) {
+        if (caller.requester() == null) return null;
+        var t = params.get("for") instanceof com.google.gson.JsonPrimitive p ? gm.tickets().peek(p.getAsString()) : null;
+        return t == null ? null : t.name();
+    }
+
+    /** A box block work is about to write in. */
+    public record Box(String what, String dim, int[] lo, int[] hi) {}
+
+    /**
+     * Before block work for {@code caller}: refuse with 409 {@code busy} if another owner's work holds any of the
+     * boxes, else hold them all for this call's journal change. In-process calls (GameTest, the server) neither wait
+     * nor hold. {@code override: true} lets the owner's work through (anyone else's: 403). Returns the hold (null:
+     * none taken), so a job may be named on it.
+     */
+    public Holds.Hold claim(Caller caller, JsonObject params, boolean owner, List<Box> boxes) throws RpcException {
+        if (caller.agent() == null || boxes.isEmpty()) return null;
+        boolean override = params.get("override") instanceof com.google.gson.JsonPrimitive o && o.isBoolean() && o.getAsBoolean();
+        if (override && !owner) {
+            throw new RpcException(403, "policy", "override: only the owner's work may write over a box another request holds");
+        }
+        String key = Holds.owner(caller.requester(), caller.name());
+        if (!override) {
+            for (Box b : boxes) {
+                Holds.Hold h = holds.conflict(key, b.dim(), b.lo(), b.hi());
+                if (h != null) throw busy(h, b);
+            }
+        }
+        Journal.Change change = Journal.current();
+        String player = player(caller, params);
+        Holds.Hold last = null;
+        for (Box b : boxes) {
+            last = holds.take(change == null ? 0 : change.id, key, caller.requester(), player, caller.name(), b.what(), b.dim(), b.lo(), b.hi());
+            if (last != null && change != null) gm.journal().where(change.id, last.dim, last.lo, last.hi);
+        }
+        if (change == null) holds.endNow(last);
+        return last;
+    }
+
+    private RpcException busy(Holds.Hold h, Box b) {
+        long now = System.currentTimeMillis();
+        String who = h.player != null ? h.player + "'s request" : "agent " + h.agent + " (unasked)";
+        String when = h.ended == 0 ? "it is still running" : "it ended " + (now - h.ended) / 1000 + " s ago and the place is held "
+                + Math.max(1, (h.ended + holds.holdMs() - now + 999) / 1000) + " s more";
+        RpcException e = new RpcException(409, "busy", String.format(Locale.ROOT,
+                "Busy: %s (%s) holds %s %d %d %d .. %d %d %d, which this %s meets; %s. Nothing was written. Tell your player whose"
+                        + " work is there and choose: another place, or ask again after it is free.",
+                who, h.what, h.dim, h.lo[0], h.lo[1], h.lo[2], h.hi[0], h.hi[1], h.hi[2], b.what(), when));
+        return e.detail("holder", h.describe(now, holds.holdMs()));
+    }
+
+    /**
+     * The commands of a {@code command} or {@code function} call, parsed with the source they will run with:
+     * their shapes (null for a line that does not parse or a macro line), boxes claimed for those whose edit box is
+     * known before they run (no {@code execute} that moves them).
+     */
+    public List<CommandZones.Shape> commands(Caller caller, JsonObject params, CommandSourceStack source, List<String> lines,
+                                             boolean owner) throws RpcException {
+        var dispatcher = gm.server().getCommands().getDispatcher();
+        List<CommandZones.Shape> shapes = new ArrayList<>();
+        List<Box> boxes = new ArrayList<>();
+        for (String line : lines) {
+            String t = line.strip();
+            if (t.isEmpty() || t.startsWith("#") || CommandZones.unchecked(t) != null) {
+                shapes.add(null);
+                continue;
+            }
+            CommandZones.Shape s;
+            try {
+                s = CommandZones.shape(dispatcher, source, t);
+            } catch (RuntimeException e) {
+                s = null;
+            }
+            shapes.add(s);
+            if (s != null && s.boxKnown()) boxes.add(new Box("command " + root(s), s.dim(), s.lo(), s.hi()));
+        }
+        claim(caller, params, owner, boxes);
+        return shapes;
+    }
+
+    private static String root(CommandZones.Shape s) {
+        int run = s.literals().lastIndexOf("run");
+        return run >= 0 && run + 1 < s.literals().size() ? s.literals().get(run + 1) : s.literals().isEmpty() ? "?" : s.literals().get(0);
+    }
+
+    /**
+     * After a {@code command} call ran (server thread): each command that changed a global setting goes into the
+     * lane, and its result gets {@code global}: the setting, its lane number and the state after. Earlier requests it
+     * overrides whose players already heard their receipt are told now.
+     */
+    public void globals(Caller caller, JsonObject params, List<CommandZones.Shape> shapes, List<String> lines, JsonElement results) {
+        if (!(results instanceof JsonArray out)) return;
+        String key = Holds.owner(caller.requester(), caller.name());
+        String player = player(caller, params);
+        for (int i = 0; i < shapes.size() && i < out.size(); i++) {
+            CommandZones.Shape s = shapes.get(i);
+            if (s == null || s.global() == null || !(out.get(i) instanceof JsonObject r)) continue;
+            if (!(r.get("ok") instanceof com.google.gson.JsonPrimitive ok && ok.getAsBoolean())) continue;
+            String command = lines.get(i).strip();
+            if (command.startsWith("/")) command = command.substring(1);
+            List<GlobalLane.Entry> tell = new ArrayList<>();
+            GlobalLane.Entry e = lane.changed(s.global(), command, key, caller.requester(), player, caller.name(), tell);
+            JsonObject g = new JsonObject();
+            g.addProperty("kind", e.kind);
+            g.addProperty("lane", e.seq);
+            g.add("state", state(e.kind));
+            r.add("global", g);
+            JsonObject event = new JsonObject();
+            event.addProperty("kind", e.kind);
+            event.addProperty("command", command);
+            event.addProperty("lane", e.seq);
+            if (player != null) event.addProperty("player", player);
+            event.addProperty("agent", caller.name());
+            JsonArray over = new JsonArray();
+            for (GlobalLane.Entry before : earlierOverridden(e)) {
+                JsonObject o = new JsonObject();
+                o.addProperty("lane", before.seq);
+                if (before.player != null) o.addProperty("player", before.player);
+                o.addProperty("agent", before.agent);
+                o.addProperty("command", before.command);
+                over.add(o);
+            }
+            if (!over.isEmpty()) event.add("overrides", over);
+            gm.feed().add("global", event);
+            for (GlobalLane.Entry before : tell) notice(before);
+        }
+    }
+
+    private List<GlobalLane.Entry> earlierOverridden(GlobalLane.Entry by) {
+        List<GlobalLane.Entry> out = new ArrayList<>();
+        for (long seq = by.seq - 1; seq > 0 && seq > by.seq - GlobalLane.KEPT; seq--) {
+            GlobalLane.Entry e = lane.get(seq);
+            if (e == null) break;
+            if (e.overriddenBy == by) out.add(e);
+        }
+        return out;
+    }
+
+    /**
+     * The settle (bridge thread): a result with a global change answers {@code global_settle_ms} later, with the state
+     * then and, under {@code then}, a later change of the same setting by another request: the agent tells its player
+     * what holds, not what it asked for.
+     */
+    public CompletableFuture<JsonElement> settle(JsonElement results) {
+        if (!(results instanceof JsonArray out) || !hasGlobal(out)) return CompletableFuture.completedFuture(results);
+        int ms = GmConfig.GLOBAL_SETTLE_MS.get();
+        CompletableFuture<JsonElement> later = new CompletableFuture<>();
+        Runnable read = () -> gm.onMain(() -> {
+            for (JsonElement el : out) {
+                if (!(el instanceof JsonObject r) || !(r.get("global") instanceof JsonObject g)) continue;
+                GlobalLane.Entry e = lane.get(g.get("lane").getAsLong());
+                if (e == null) continue;
+                g.add("state", state(e.kind));
+                if (e.overriddenBy != null) {
+                    g.add("then", e.describeLater());
+                    g.addProperty("note", "Another request changed this setting after yours: tell your player what holds now (state), not what they asked for.");
+                }
+            }
+            return (JsonElement) out;
+        }).whenComplete((v, x) -> {
+            if (x != null) later.completeExceptionally(x);
+            else later.complete(v);
+        });
+        if (ms <= 0) read.run();
+        else CompletableFuture.delayedExecutor(ms, TimeUnit.MILLISECONDS).execute(read);
+        return later;
+    }
+
+    private static boolean hasGlobal(JsonArray out) {
+        for (JsonElement el : out) if (el instanceof JsonObject r && r.has("global")) return true;
+        return false;
+    }
+
+    /**
+     * A receipt went to its player: its global changes are told from now on; one another request has already
+     * overridden is told at once, beside the receipt.
+     */
+    public void receipted(List<Long> seqs) {
+        for (long seq : seqs) {
+            GlobalLane.Entry e = lane.get(seq);
+            if (e == null || e.told) continue;
+            e.told = true;
+            if (e.overriddenBy != null) notice(e);
+        }
+    }
+
+    /** Tell the earlier requester what holds now: whose request ran what, how long after theirs. */
+    private void notice(GlobalLane.Entry e) {
+        GlobalLane.Entry by = e.overriddenBy;
+        if (by == null || e.requester == null) return;
+        ServerPlayer p = gm.server().getPlayerList().getPlayer(e.requester);
+        if (p == null) return;
+        String lang = ua.zentix.almighty.feed.GmMessages.language(p);
+        String after = String.format(Locale.ROOT, "%.1f", Math.max(0, by.time - e.time) / 1000.0);
+        p.sendSystemMessage(by.player != null
+                ? ua.zentix.almighty.policy.Prompts.line("almighty.global.overridden", lang, by.player, by.command, after)
+                : ua.zentix.almighty.policy.Prompts.line("almighty.global.overridden_agent", lang, by.agent, by.command, after));
+    }
+
+    /** The state of a global setting now, read on the server thread. */
+    JsonElement state(String kind) {
+        MinecraftServer server = gm.server();
+        ServerLevel level = server.overworld();
+        JsonObject s = new JsonObject();
+        switch (kind) {
+            case "time" -> {
+                long t = ua.zentix.almighty.platform.Mc.dayTime(level);
+                s.addProperty("day_time", t % 24000);
+                long d = t % 24000;
+                s.addProperty("phase", d < 12000 ? "day" : d < 13000 ? "sunset" : d < 23000 ? "night" : "sunrise");
+            }
+            case "weather" -> s.addProperty("weather", level.isThundering() ? "thunder" : level.isRaining() ? "rain" : "clear");
+            case "difficulty" -> s.addProperty("difficulty", server.getWorldData().getDifficulty().getKey());
+            case "worldborder" -> {
+                s.addProperty("size", level.getWorldBorder().getSize());
+                s.addProperty("center_x", level.getWorldBorder().getCenterX());
+                s.addProperty("center_z", level.getWorldBorder().getCenterZ());
+            }
+            default -> {
+                // A game rule: vanilla's own query answers, whatever the version's rule API looks like.
+                JsonArray r = CommandRunner.runAs(server, level, Vec3.ZERO, List.of(kind), CommandRunner.As.GM);
+                if (r.size() > 0 && r.get(0) instanceof JsonObject o && o.get("output") instanceof JsonArray lines && !lines.isEmpty()) {
+                    s.addProperty("text", lines.get(0).getAsString());
+                }
+            }
+        }
+        return s;
+    }
+
+    /**
+     * A journal change has ended (server thread or not): its declared hold starts to run out, or, if it declared
+     * none, the box it wrote is held from now. Rules' and in-process changes hold nothing.
+     */
+    private void ended(Journal.Change c, Map<String, int[][]> bounds) {
+        Runnable r = () -> {
+            if (c.agent.equals(Caller.INTERNAL.name()) || c.method.startsWith("rule ")) {
+                return;
+            }
+            JsonObject meta = gm.journal().describe(c.id);
+            String player = meta != null && meta.get("player") instanceof com.google.gson.JsonPrimitive p ? p.getAsString() : null;
+            holds.ended(c.id, Holds.owner(c.requester, c.agent), c.requester, player, c.agent, c.method, bounds);
+        };
+        if (gm.server().isSameThread()) r.run();
+        else gm.server().execute(r);
+    }
+
+}

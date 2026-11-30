@@ -41,42 +41,37 @@ public final class CommandZones {
     /** How far {@code place} may reach from its position (jigsaw structures spread up to 128 blocks). */
     static final int PLACE_REACH = 128;
 
-    /** Check one command (with or without {@code /}). Unparseable commands pass: vanilla refuses them when they run. */
-    public static void check(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command, Check check)
-            throws RpcException {
+    /**
+     * One command as vanilla's dispatcher parses it with its source: the literal path (execute's included), whether an
+     * execute modifier moves where it runs, the box it edits blocks in ({@code lo}/{@code hi}, null if it edits none),
+     * every coordinate it names, and the global setting it changes ({@link #global}: null if none). Null as a whole if
+     * the command does not parse (vanilla refuses it when it runs).
+     */
+    public record Shape(List<String> literals, boolean moved, String dim, int[] here, List<int[]> points, int[] lo, int[] hi, String global) {
+        /** Whether the edit box is where the command will write: no execute modifier moves it first. */
+        public boolean boxKnown() {
+            return lo != null && !moved;
+        }
+    }
+
+    public static Shape shape(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command) {
         String text = command.startsWith("/") ? command.substring(1) : command;
-        String dim = Dims.id(source.getLevel());
         Vec3 at = source.getPosition();
         int[] here = {(int) Math.floor(at.x), (int) Math.floor(at.y), (int) Math.floor(at.z)};
-        check.zone(Node.COMMAND, dim, here, here);
         ParseResults<CommandSourceStack> parsed = dispatcher.parse(text, source);
-        if (!parsed.getExceptions().isEmpty() || parsed.getReader().canRead()) return;
+        if (!parsed.getExceptions().isEmpty() || parsed.getReader().canRead()) return null;
         List<String> literals = new ArrayList<>();
         List<int[]> points = new ArrayList<>();
-        boolean inExecute = false, cloning = false;
+        boolean inExecute = false, moved = false;
+        CommandContextBuilder<CommandSourceStack> last = parsed.getContext();
         for (CommandContextBuilder<CommandSourceStack> c = parsed.getContext(); c != null; c = c.getChild()) {
+            last = c;
             for (ParsedCommandNode<CommandSourceStack> n : c.getNodes()) {
                 if (!(n.getNode() instanceof LiteralCommandNode<CommandSourceStack> l)) continue;
                 String lit = l.getLiteral();
                 if (lit.equals("execute")) inExecute = true;
                 else if (lit.equals("run")) inExecute = false;
-                else if (inExecute && MOVES.contains(lit)) {
-                    throw new RpcException(403, "policy", "Not run: execute " + lit + " moves where the command runs, and zones "
-                            + "or claims protect places on this server; run it without execute " + lit);
-                }
-                if (literals.isEmpty() && UNSEEN.contains(lit)) {
-                    throw new RpcException(403, "policy", "Not run: " + lit + " runs commands that cannot be checked first, and zones or"
-                            + " claims protect places on this server");
-                }
-                // clone from/to another dimension writes where this check does not look.
-                if (lit.equals("clone")) cloning = true;
-                else if (cloning && (lit.equals("from") || lit.equals("to"))) {
-                    throw new RpcException(403, "policy", "Not run: clone across dimensions, while zones or claims protect places on this server");
-                }
-                if (!literals.isEmpty() && UNSEEN.contains(lit) && literals.get(literals.size() - 1).equals("run")) {
-                    throw new RpcException(403, "policy", "Not run: " + lit + " runs commands that cannot be checked first, and zones or"
-                            + " claims protect places on this server");
-                }
+                else if (inExecute && MOVES.contains(lit)) moved = true;
                 literals.add(lit);
             }
             for (ParsedArgument<CommandSourceStack, ?> a : c.getArguments().values()) {
@@ -86,24 +81,87 @@ public final class CommandZones {
                 }
             }
         }
-        for (int[] p : points) check.zone(Node.COMMAND, dim, p, p);
+        int[] lo = null, hi = null;
         boolean edits = literals.stream().anyMatch(EDITS::contains)
                 || literals.contains("block") && literals.stream().anyMatch(WRITES::contains);
-        if (!edits) return;
-        if (points.isEmpty()) points.add(here);
-        int[] lo = points.get(0).clone(), hi = points.get(0).clone();
-        for (int[] p : points) grow(lo, hi, p);
-        if (literals.contains("clone") && points.size() >= 3) {
-            int[] a = points.get(0), b = points.get(1), d = points.get(2);
-            grow(lo, hi, new int[]{d[0] + Math.abs(b[0] - a[0]), d[1] + Math.abs(b[1] - a[1]), d[2] + Math.abs(b[2] - a[2])});
-        }
-        if (literals.contains("place")) {
-            for (int i = 0; i < 3; i++) {
-                lo[i] -= PLACE_REACH;
-                hi[i] += PLACE_REACH;
+        if (edits) {
+            List<int[]> box = points.isEmpty() ? List.of(here) : points;
+            lo = box.get(0).clone();
+            hi = box.get(0).clone();
+            for (int[] p : box) grow(lo, hi, p);
+            if (literals.contains("clone") && points.size() >= 3) {
+                int[] a = points.get(0), b = points.get(1), d = points.get(2);
+                grow(lo, hi, new int[]{d[0] + Math.abs(b[0] - a[0]), d[1] + Math.abs(b[1] - a[1]), d[2] + Math.abs(b[2] - a[2])});
+            }
+            if (literals.contains("place")) {
+                for (int i = 0; i < 3; i++) {
+                    lo[i] -= PLACE_REACH;
+                    hi[i] += PLACE_REACH;
+                }
             }
         }
-        check.zone(Node.BUILD, dim, lo, hi);
+        return new Shape(List.copyOf(literals), moved, Dims.id(source.getLevel()), here, points, lo, hi, global(last, text));
+    }
+
+    /** Settings the whole server shares, by the command that sets them (the global lane, VISION V22). */
+    static final Set<String> GLOBAL = Set.of("time", "weather", "gamerule", "difficulty", "worldborder");
+
+    /**
+     * The global setting the command (its last context: what {@code execute … run} runs) changes, or null: {@code time}
+     * (set, add), {@code weather}, {@code gamerule <rule>} (with a value), {@code difficulty} (with a value),
+     * {@code worldborder} (anything but get). Queries change nothing.
+     */
+    static String global(CommandContextBuilder<CommandSourceStack> c, String text) {
+        List<ParsedCommandNode<CommandSourceStack>> nodes = c.getNodes();
+        if (nodes.isEmpty() || !(nodes.get(0).getNode() instanceof LiteralCommandNode<CommandSourceStack> root)) return null;
+        String name = root.getLiteral();
+        if (!GLOBAL.contains(name)) return null;
+        String second = nodes.size() > 1 ? nodes.get(1).getRange().get(text) : null;
+        return switch (name) {
+            case "time" -> "set".equals(second) || "add".equals(second) ? "time" : null;
+            case "weather" -> "weather";
+            case "gamerule" -> nodes.size() > 2 ? "gamerule " + second : null;
+            case "difficulty" -> nodes.size() > 1 ? "difficulty" : null;
+            case "worldborder" -> second == null || second.equals("get") ? null : "worldborder";
+            default -> null;
+        };
+    }
+
+    /** Check one command (with or without {@code /}). Unparseable commands pass: vanilla refuses them when they run. */
+    public static void check(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command, Check check)
+            throws RpcException {
+        Shape shape = shape(dispatcher, source, command);
+        String dim = Dims.id(source.getLevel());
+        Vec3 at = source.getPosition();
+        int[] here = {(int) Math.floor(at.x), (int) Math.floor(at.y), (int) Math.floor(at.z)};
+        check.zone(Node.COMMAND, dim, here, here);
+        if (shape == null) return;
+        List<String> literals = new ArrayList<>();
+        boolean inExecute = false, cloning = false;
+        for (String lit : shape.literals()) {
+            if (lit.equals("execute")) inExecute = true;
+            else if (lit.equals("run")) inExecute = false;
+            else if (inExecute && MOVES.contains(lit)) {
+                throw new RpcException(403, "policy", "Not run: execute " + lit + " moves where the command runs, and zones "
+                        + "or claims protect places on this server; run it without execute " + lit);
+            }
+            if (literals.isEmpty() && UNSEEN.contains(lit)) {
+                throw new RpcException(403, "policy", "Not run: " + lit + " runs commands that cannot be checked first, and zones or"
+                        + " claims protect places on this server");
+            }
+            // clone from/to another dimension writes where this check does not look.
+            if (lit.equals("clone")) cloning = true;
+            else if (cloning && (lit.equals("from") || lit.equals("to"))) {
+                throw new RpcException(403, "policy", "Not run: clone across dimensions, while zones or claims protect places on this server");
+            }
+            if (!literals.isEmpty() && UNSEEN.contains(lit) && literals.get(literals.size() - 1).equals("run")) {
+                throw new RpcException(403, "policy", "Not run: " + lit + " runs commands that cannot be checked first, and zones or"
+                        + " claims protect places on this server");
+            }
+            literals.add(lit);
+        }
+        for (int[] p : shape.points()) check.zone(Node.COMMAND, dim, p, p);
+        if (shape.lo() != null) check.zone(Node.BUILD, dim, shape.lo(), shape.hi());
     }
 
     private static void grow(int[] lo, int[] hi, int[] p) {

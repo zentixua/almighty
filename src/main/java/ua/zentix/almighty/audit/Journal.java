@@ -98,6 +98,8 @@ public final class Journal {
          */
         private final Map<Long, CompoundTag> clearedTags = new java.util.HashMap<>();
         private final Map<Long, String> clearedDims = new java.util.HashMap<>();
+        /** Where it wrote: dimension → {lo, hi} of every position it recorded (box holds, the recent changes view). */
+        private final Map<String, int[][]> bounds = new LinkedHashMap<>();
         Change(long id, String agent, String method, UUID requester) {
             this.id = id;
             this.agent = agent;
@@ -109,6 +111,27 @@ public final class Journal {
 
         public long count() {
             return count;
+        }
+
+        /** Dimension → {lo, hi} of the positions written so far (a copy). */
+        public Map<String, int[][]> bounds() {
+            Map<String, int[][]> out = new LinkedHashMap<>();
+            for (var e : bounds.entrySet()) out.put(e.getKey(), new int[][]{e.getValue()[0].clone(), e.getValue()[1].clone()});
+            return out;
+        }
+
+        private void grow(String dim, BlockPos pos) {
+            int[][] b = bounds.get(dim);
+            if (b == null) {
+                bounds.put(dim, new int[][]{{pos.getX(), pos.getY(), pos.getZ()}, {pos.getX(), pos.getY(), pos.getZ()}});
+                return;
+            }
+            b[0][0] = Math.min(b[0][0], pos.getX());
+            b[0][1] = Math.min(b[0][1], pos.getY());
+            b[0][2] = Math.min(b[0][2], pos.getZ());
+            b[1][0] = Math.max(b[1][0], pos.getX());
+            b[1][1] = Math.max(b[1][1], pos.getY());
+            b[1][2] = Math.max(b[1][2], pos.getZ());
         }
 
         /** A job continues this change: it ends when the call and every job of it have ended. */
@@ -187,6 +210,7 @@ public final class Journal {
                 if (tagBefore != null) NbtIo.write(tagBefore, out);
                 count++;
                 total++;
+                grow(dim, pos);
             } catch (IOException e) {
                 LOG.error("Almighty journal: change {} cannot be written ({}); it will not be fully undoable", id, e.toString());
                 failed = true;
@@ -229,12 +253,23 @@ public final class Journal {
 
     /** Open a change for a call with effects (server or bridge thread). */
     public synchronized Change begin(String agent, String method, UUID requester) {
+        return begin(agent, method, requester, null, null);
+    }
+
+    /**
+     * As {@link #begin(String, String, UUID)}, with the requester's name and the agent's {@code summary} of the call
+     * (null: none) kept in the index for the recent changes view ({@code changes}; the summary only for the same
+     * requester, VISION V23).
+     */
+    public synchronized Change begin(String agent, String method, UUID requester, String player, String summary) {
         Change c = new Change(next++, agent, method, requester);
         JsonObject e = new JsonObject();
         e.addProperty("id", c.id);
         e.addProperty("agent", agent);
         e.addProperty("method", method);
         if (requester != null) e.addProperty("requester", requester.toString());
+        if (player != null) e.addProperty("player", player);
+        if (summary != null) e.addProperty("summary", summary);
         e.addProperty("time", c.time);
         e.addProperty("open", true);
         index.put(c.id, e);
@@ -243,10 +278,55 @@ public final class Journal {
         return c;
     }
 
-    synchronized void ended(Change c) {
+    /** Told on the server thread when a change ends (its call and every job of it), before it leaves the index if empty. */
+    public interface Ended {
+        void ended(Change c, Map<String, int[][]> bounds);
+    }
+
+    private volatile Ended onEnd;
+
+    public void onEnd(Ended listener) {
+        this.onEnd = listener;
+    }
+
+    /** The box a change's work declared before it wrote (a build's plan), shown as its place while it is open. */
+    public synchronized void where(long id, String dim, int[] lo, int[] hi) {
+        JsonObject e = index.get(id);
+        if (e != null) e.add("where", where(Map.of(dim, new int[][]{lo, hi})));
+    }
+
+    private static JsonArray where(Map<String, int[][]> bounds) {
+        JsonArray out = new JsonArray();
+        for (var b : bounds.entrySet()) {
+            JsonObject w = new JsonObject();
+            w.addProperty("dimension", b.getKey());
+            JsonArray from = new JsonArray(), to = new JsonArray();
+            for (int v : b.getValue()[0]) from.add(v);
+            for (int v : b.getValue()[1]) to.add(v);
+            w.add("from", from);
+            w.add("to", to);
+            out.add(w);
+        }
+        return out;
+    }
+
+    void ended(Change c) {
+        Ended listener = onEnd;
+        if (listener != null) {
+            try {
+                listener.ended(c, c.bounds());
+            } catch (RuntimeException ex) {
+                LOG.warn("Almighty journal: end listener for change {}: {}", c.id, ex.toString());
+            }
+        }
+        endedInIndex(c);
+    }
+
+    private synchronized void endedInIndex(Change c) {
         active.remove(c);
         JsonObject e = index.get(c.id);
         if (e == null) return;
+        if (!c.bounds.isEmpty()) e.add("where", where(c.bounds));
         if (c.count == 0) {
             // Nothing written: nothing on disk either (the index never saved it as open with records).
             index.remove(c.id);
@@ -290,9 +370,16 @@ public final class Journal {
 
     /** The newest changes, newest first. */
     public synchronized JsonArray list(int limit) {
+        return list(limit, e -> true);
+    }
+
+    /** The newest changes {@code keep} accepts, newest first (copies). */
+    public synchronized JsonArray list(int limit, java.util.function.Predicate<JsonObject> keep) {
         List<JsonObject> all = new ArrayList<>(index.values());
         JsonArray out = new JsonArray();
-        for (int i = all.size() - 1; i >= 0 && out.size() < limit; i--) out.add(all.get(i).deepCopy());
+        for (int i = all.size() - 1; i >= 0 && out.size() < limit; i--) {
+            if (keep.test(all.get(i))) out.add(all.get(i).deepCopy());
+        }
         return out;
     }
 

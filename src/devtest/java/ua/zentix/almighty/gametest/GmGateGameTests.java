@@ -338,6 +338,65 @@ public final class GmGateGameTests {
         h.succeed();
     }
 
+    /**
+     * F3: a player's request may have the GM look at the player themself (observe.self, guest): their details and their
+     * own view, by name in any case or by UUID; the status of that request lists the node.
+     */
+    @GameTest(template = "floor", batch = "gm_gate_self")
+    public static void ticketReadsOwnStatus(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer me = player(h, "self-me", UUID.randomUUID());
+        try {
+            // Public: a verified player is a guest, the lowest role that is heard at all.
+            gm.policies().set(Policy.parse("preset = \"public\"\nidentity = \"proxy\""));
+            String t = ticket(h, gm, me, "where am I and what do I hold?");
+            JsonObject own = gm.dispatch().invoke(GM, "player", params("{\"name\":\"SELF-me\",\"for\":\"%s\"}", t)).join().getAsJsonObject();
+            check(own.has("inventory") && own.has("pos"), "the requester's own details: " + own);
+            // The gate lets the requester's own eyes through (by name and by UUID); the picture itself is not awaited here.
+            gm.dispatch().invoke(GM, "see", params("{\"name\":\"self-me\",\"image\":false,\"for\":\"%s\"}", t));
+            gm.dispatch().invoke(GM, "see", params("{\"uuid\":\"%s\",\"image\":false,\"for\":\"%s\"}", me.getUUID(), t));
+            JsonObject status = gm.dispatch().invoke(GM, "status", params("{\"for\":\"%s\"}", t)).join().getAsJsonObject();
+            JsonArray allowed = status.getAsJsonObject("rights").getAsJsonArray("allowed");
+            check(allowed.toString().contains("almighty.observe.self") && !allowed.toString().contains("almighty.observe.players"),
+                    "a guest's request: observe.self, not observe.players: " + allowed);
+        } finally {
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(me);
+        }
+        h.succeed();
+    }
+
+    /** F3: observe.self is the ticket's own player only: another player, or no ticket at all, still needs observe.players. */
+    @GameTest(template = "floor", batch = "gm_gate_self")
+    public static void ticketCannotReadOthers(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer me = player(h, "self-a", UUID.randomUUID()), other = player(h, "self-b", UUID.randomUUID());
+        try {
+            gm.policies().set(Policy.parse("preset = \"public\"\nidentity = \"proxy\""));
+            String t = ticket(h, gm, me, "where is self-b?");
+            for (JsonObject p : new JsonObject[] {
+                    params("{\"name\":\"self-b\",\"for\":\"%s\"}", t),
+                    params("{\"name\":\"self-a\"}")}) {
+                RpcException e = refused(gm, "player", p);
+                check(e.status() == 403 && e.details().get("node").getAsString().equals("almighty.observe.players"), "player " + p + ": " + e.getMessage());
+            }
+            for (JsonObject p : new JsonObject[] {
+                    params("{\"name\":\"self-b\",\"image\":false,\"for\":\"%s\"}", t),
+                    params("{\"uuid\":\"%s\",\"image\":false,\"for\":\"%s\"}", other.getUUID(), t)}) {
+                RpcException e = refused(gm, "see", p);
+                check(e.status() == 403 && e.details().get("node").getAsString().equals("almighty.observe.players"), "see " + p + ": " + e.getMessage());
+            }
+            check(refused(gm, "players", params("{\"for\":\"%s\"}", t)).status() == 403, "the player list stays observe.players");
+        } finally {
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(me);
+            h.getLevel().getServer().getPlayerList().remove(other);
+        }
+        h.succeed();
+    }
+
     private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p, String text) throws InterruptedException {
         long after = gm.feed().read(0, 4096, 0).get("next").getAsLong();
         h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);

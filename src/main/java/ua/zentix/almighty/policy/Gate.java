@@ -182,6 +182,22 @@ public final class Gate implements Dispatch.Check {
     }
 
 
+    /**
+     * F3: a look at the ticket's own player ({@code player {name}}, {@code see {name | uuid}} naming them) needs only
+     * {@link Node#OBSERVE_SELF}: a player may always have the GM look at themself (where they stand, what they hold,
+     * what they see). Anything naming someone else, or no ticket, keeps {@code node}.
+     */
+    static Node selfScoped(String method, JsonObject p, Tickets.Ticket t, Node node) throws RpcException {
+        if (t == null || node != Node.OBSERVE_PLAYERS) return node;
+        boolean self = switch (method) {
+            case "player" -> t.name() != null && t.name().equalsIgnoreCase(str(p, "name"));
+            case "see" -> has(p, "uuid") ? t.player().toString().equalsIgnoreCase(str(p, "uuid"))
+                    : t.name() != null && t.name().equalsIgnoreCase(str(p, "name")) && !has(p, "at");
+            default -> false;
+        };
+        return self ? Node.OBSERVE_SELF : node;
+    }
+
     /** A private reply to the requester alone (chat or actionbar): the only {@code say} below {@code speak.all}. */
     static boolean replyToRequester(JsonObject p, Tickets.Ticket t) throws RpcException {
         if (t == null || !has(p, "to")) return false;
@@ -245,6 +261,7 @@ public final class Gate implements Dispatch.Check {
         if (node == null) throw new RpcException(403, "policy", "No permission node for " + method + ": refused by default");
         Rights r = rights(caller, params);
         if (method.equals("say") && replyToRequester(params, r.ticket)) node = Node.SPEAK_REPLY;
+        node = selfScoped(method, params, r.ticket, node);
         boolean decided = Confirmations.running() != null;
         // Below owner, commands may not plant buttons that run commands as whoever clicks, nor fake the server's prefix
         // (tellraw, title, signs, books, data): a forged "[Almighty] … [Allow]" would run as the admin who clicks it.

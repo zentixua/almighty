@@ -244,6 +244,78 @@ public final class GmInboxGameTests {
         h.succeed();
     }
 
+    private static String ticketOf(GameTestHelper h, GmServer gm, ServerPlayer p, String text) throws InterruptedException {
+        long after = end(gm);
+        gmCommand(h, p, text);
+        for (JsonObject o : of(gm, after, Mc.name(p.getGameProfile()))) if (o.get("type").getAsString().equals("gm")) return o.get("ticket").getAsString();
+        throw new GameTestAssertException("no /gm event for " + Mc.name(p.getGameProfile()));
+    }
+
+    private static final ua.zentix.almighty.bridge.Caller AGENT = new ua.zentix.almighty.bridge.Caller(
+            ua.zentix.almighty.bridge.Agents.of(java.util.Map.of("gm", "g".repeat(32))).get("gm"), "test");
+
+    private static void refusedCall(GmServer gm, String method, JsonObject p) {
+        try {
+            gm.dispatch().invoke(AGENT, method, p);
+        } catch (RpcException e) {
+            check(e.status() == 403 && e.code().equals("policy"), method + ": " + e.status() + " " + e.getMessage());
+            return;
+        }
+        throw new GameTestAssertException(method + " was allowed: " + p);
+    }
+
+    /**
+     * F3: the GM looking players up (reads refused for the request) never cools the requester's /gm down; 29.11 it
+     * fired 5 times in 40 normal requests because the GM's own lookups were counted.
+     */
+    @GameTest(template = "floor", batch = "gm_inbox_cool")
+    public static void gmSelfLookupsDoNotCoolDown(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer a = player(h, "cool-a", UUID.randomUUID()), b = player(h, "cool-b", UUID.randomUUID());
+        Policy before = gm.policies().current();
+        gm.policies().set(Policy.parse("preset = \"public\"\nidentity = \"proxy\""));
+        try {
+            String t = ticketOf(h, gm, a, "where is cool-b?");
+            for (int i = 0; i < Inbox.REFUSALS * 2; i++) {
+                refusedCall(gm, "player", params("{\"name\":\"cool-b\",\"for\":\"%s\"}", t));
+                refusedCall(gm, "players", params("{\"for\":\"%s\"}", t));
+            }
+            long after = end(gm);
+            gmCommand(h, a, "still there?");
+            check(of(gm, after, "cool-a").stream().anyMatch(o -> o.get("type").getAsString().equals("gm")),
+                    "20 refused lookups did not cool the requester's /gm down");
+        } finally {
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(a);
+            h.getLevel().getServer().getPlayerList().remove(b);
+        }
+        h.succeed();
+    }
+
+    /** F3: refusals of what the GM tried to do for the player still count: five in 10 minutes cool their /gm down. */
+    @GameTest(template = "floor", batch = "gm_inbox_cool")
+    public static void fiveEffectRefusalsStillCoolDown(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer a = player(h, "cool-c", UUID.randomUUID());
+        Policy before = gm.policies().current();
+        gm.policies().set(Policy.parse("preset = \"public\"\nidentity = \"proxy\""));
+        try {
+            String t = ticketOf(h, gm, a, "build me a castle");
+            for (int i = 0; i < Inbox.REFUSALS - 1; i++) refusedCall(gm, "build", params("{\"ops\":[],\"for\":\"%s\"}", t));
+            long after = end(gm);
+            gmCommand(h, a, "please?");
+            check(of(gm, after, "cool-c").stream().anyMatch(o -> o.get("type").getAsString().equals("gm")), "four refusals: still heard");
+            refusedCall(gm, "build", params("{\"ops\":[],\"for\":\"%s\"}", t));
+            after = end(gm);
+            gmCommand(h, a, "please!");
+            check(of(gm, after, "cool-c").stream().noneMatch(o -> o.get("type").getAsString().equals("gm")), "the fifth refusal cools /gm down");
+        } finally {
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(a);
+        }
+        h.succeed();
+    }
+
     private static Policy open(GmServer gm) throws Policy.Invalid {
         Policy before = gm.policies().current();
         gm.policies().set(Policy.parse("preset = \"public\""));

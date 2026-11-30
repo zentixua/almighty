@@ -3,9 +3,10 @@ the lab's 56-call replay), issued again with fresh tickets from the simulated pl
 answer. The commands are the GM's own, with the friends' names replaced by the replay's synthetic players and the
 places moved to this flat world; the GM's chat lines and summaries are left out.
 
-Outcomes per call: ran (200, every command ok), game (200 but a command the game refused), question (202: the
-server asked someone), policy (403 policy: above the player's rights, with who_can_allow when the server names it),
-denied (403 denied: the deny list), other.
+Outcomes per call: ran (200, every command ok, a job done), game (200 but a command the game refused), job_<state>
+(a job that did not finish), question (202: the server asked someone), policy (403 policy: above the player's
+rights, with who_can_allow when the server names it), denied (403 denied: the deny list), quota (429), other. Each
+label starts on a fresh server run (quotas and the /gm cool-down are in memory).
 
 usage: lab_replay.py <label> [--policy P0|P1|P2|keep] [--profile <name>|legacy]   → $REPLAY_OUT/lab/<label>.json and a table on stdout"""
 import json
@@ -84,6 +85,9 @@ def classify(r):
             return "game"
         if isinstance(res, dict) and res.get("ok") is False:
             return "game"
+        # A job (build) ran only if it finished.
+        if isinstance(res, dict) and "state" in res and res.get("state") != "done":
+            return "job_" + str(res.get("state"))
         return "ran"
     err = r.get("error") or {}
     if err.get("code") == "pending" or (r.get("result") or {}).get("pending"):
@@ -92,10 +96,14 @@ def classify(r):
         return "policy"
     if err.get("code") == "denied":
         return "denied"
+    if err.get("code") in ("quota", "limit"):
+        return "quota"
     return "other"
 
 
 def main(label, policy, profile=None):
+    # Quotas and the /gm cool-down live in the server's memory: every label starts on a fresh server run.
+    world.restart_server()
     if policy != "keep":
         world.set_policy(policy)
     if profile:

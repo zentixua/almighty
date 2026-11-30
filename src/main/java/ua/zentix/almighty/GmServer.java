@@ -139,6 +139,8 @@ public final class GmServer {
         this.roles = new ua.zentix.almighty.policy.Roles(GmServer.configDir == null ? null : GmServer.configDir.resolve("roles.json"),
                 System::currentTimeMillis);
         Nodes.granted(roles::of);
+        // F10: rights the owner gave to whole roles by answering an ask ([Tonight], [Always]).
+        Nodes.kindGrants(roles::kindHeld);
         this.policies = new Policies(GmServer.configDir == null ? null : GmServer.configDir.resolve("policy.toml"));
         audit.zone(() -> policies.current().timezone());
         // Bot names from a thread-safe set the bots keep (the gate runs on bridge threads).
@@ -162,6 +164,7 @@ public final class GmServer {
             }
         });
         this.decisions = new Decisions(server, new Confirmations(System::currentTimeMillis), tickets, feed);
+        decisions.grants(roles, () -> policies.current().timezone() != null ? policies.current().timezone() : java.time.ZoneId.systemDefault());
         gate.confirmations(decisions.confirmations(), p -> {
             decisions.prompt(p);
             // A question that waits for this player's answer: a soft chime so it is not lost in busy chat (P25).
@@ -226,6 +229,8 @@ public final class GmServer {
                 .world(norms, profiles);
         // Read the profiles once now (server thread), so a profile can be chosen before anything asks for one.
         profiles.refresh(server.getResourceManager(), System.currentTimeMillis());
+        // F10: what a request beyond the player's rights does on this world's profile (the active one is volatile).
+        gate.aboveRights(() -> profiles.active().aboveRights());
         dispatch.requester((caller, params) -> {
             try {
                 return params.get("for").isJsonPrimitive() ? tickets.check(params.get("for").getAsString(), caller.name()).player() : null;
@@ -300,7 +305,9 @@ public final class GmServer {
             if (error instanceof RpcException r && r.status() == 403 && r.code().equals("policy")) {
                 // F3: only refusals of what the GM tried to do for the player count toward their /gm cool-down; the
                 // GM's own lookups (reads) never shut a player out (29.11: 5 cool-downs in 40 normal requests).
-                if (!Api.readOnly(method, params)) {
+                // A request the owner was asked about (F10, asked: true) is not the player misbehaving either.
+                boolean asked = r.details().get("asked") instanceof com.google.gson.JsonPrimitive a && a.isBoolean() && a.getAsBoolean();
+                if (!Api.readOnly(method, params) && !asked) {
                     inbox.friction().refused(caller.requester());
                     server.execute(() -> inbox.refused(caller.requester()));
                 }

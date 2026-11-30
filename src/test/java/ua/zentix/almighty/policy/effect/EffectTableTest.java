@@ -81,4 +81,16 @@ class EffectTableTest {
         assertEquals("self.creative", t.lookup(List.of("gamemode", "creative")).entry().kind(EffectTable.Target.SELF));
         assertEquals("server.admin", t.lookup(List.of("op")).entry().kind(EffectTable.Target.OTHERS));
     }
+
+    /** A strike's reach (F8b) is read from the table, bounded, and absent by default. */
+    @org.junit.jupiter.api.Test
+    void reachReadAndBounded() {
+        java.util.List<String> errors = new java.util.ArrayList<>();
+        EffectTable t = EffectTable.parse(java.util.Map.of("a.json", "{\"commands\": {\"m.nuke\": {\"kind\": \"world.explosive\", \"reach\": 256},"
+                + " \"m.salvo\": \"world.explosive\", \"m.bad\": {\"kind\": \"world.explosive\", \"reach\": 100000}}}"), errors);
+        org.junit.jupiter.api.Assertions.assertEquals(256, t.lookup(java.util.List.of("m", "nuke", "now")).entry().reach());
+        org.junit.jupiter.api.Assertions.assertEquals(0, t.lookup(java.util.List.of("m", "salvo")).entry().reach());
+        org.junit.jupiter.api.Assertions.assertNull(t.lookup(java.util.List.of("m", "bad")));
+        org.junit.jupiter.api.Assertions.assertTrue(errors.stream().anyMatch(e -> e.contains("reach")), errors.toString());
+    }
 }

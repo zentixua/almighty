@@ -153,7 +153,7 @@ public final class Api {
                     var decided = gm.decide(a.caller(), r, "command", a.raw(), cmds, true);
                     gm.commandZone(a, decided.as(), false);
                     gm.gate().charge(a.caller().name(), a.caller().requester(), decided.takes(), decided.explosions(), decided.size());
-                    return CommandRunner.commands(server, a, decided.as());
+                    return explosions(gm.strikes(a.caller(), "command", a.raw(), decided.as()), CommandRunner.commands(server, a, decided.as()));
                 }
                 CommandRunner.As as = gm.commandAs(r, ua.zentix.almighty.policy.Confirmations.commands("command", a.raw()));
                 var takes = gm.commandContent(a.caller(), r, "command", a.raw(), as);
@@ -161,17 +161,7 @@ public final class Api {
                 gm.askAdmin(a.caller(), r, "command", a.raw(), as);
                 if (r != null) gm.gate().charge(a.caller().name(), a.caller().requester(), takes);
                 gm.shadow(a.caller(), r, "command", a.raw(), "ran");
-                java.util.List<String> explosive = gm.strikes(a.caller(), "command", a.raw(), as);
-                JsonElement out = CommandRunner.commands(server, a, as);
-                if (!explosive.isEmpty() && out instanceof com.google.gson.JsonArray list) {
-                    // F8a: say what undo covers beside each explosive command (it is journaled, within the window).
-                    for (JsonElement e : list) {
-                        if (e instanceof JsonObject o && o.has("command") && explosive.contains(o.get("command").getAsString().strip())) {
-                            o.add("explosions", GmServer.explosions());
-                        }
-                    }
-                }
-                return out;
+                return explosions(gm.strikes(a.caller(), "command", a.raw(), as), CommandRunner.commands(server, a, as));
             });
         });
         m.put("function", a -> {
@@ -181,17 +171,18 @@ public final class Api {
             ua.zentix.almighty.policy.Gate.Rights r = a.caller().agent() == null ? null : gm.gate().rights(a.caller(), a.raw());
             if (r != null) CommandVolume.check(ua.zentix.almighty.policy.Confirmations.commands("function", a.raw()), r.effective() == ua.zentix.almighty.policy.Role.OWNER);
             return gm.onMain(() -> {
-                if (r != null && a.raw().has(ua.zentix.almighty.policy.Gate.BY_EFFECT)) return functionByEffect(gm, a, r);
+                if (r != null && a.raw().has(ua.zentix.almighty.policy.Gate.BY_EFFECT)) {
+                    // F8: the window opens before the lines run (a line may strike at once); a refused function keeps
+                    // an empty change with a window, which records only blasts there.
+                    return explosions(gm.strikes(a.caller(), "function", a.raw(), gm.commandAs(r)), functionByEffect(gm, a, r));
+                }
                 CommandRunner.As as = gm.commandAs(r);
                 var takes = gm.commandContent(a.caller(), r, "function", a.raw(), as);
                 gm.commandZone(a, as, true);
                 gm.askAdmin(a.caller(), r, "function", a.raw(), as);
                 if (r != null) gm.gate().charge(a.caller().name(), a.caller().requester(), takes);
                 gm.shadow(a.caller(), r, "function", a.raw(), "ran");
-                boolean explosive = !gm.strikes(a.caller(), "function", a.raw(), as).isEmpty();
-                JsonElement out = CommandRunner.function(server, a, as);
-                if (explosive && out instanceof JsonObject o) o.add("explosions", GmServer.explosions());
-                return out;
+                return explosions(gm.strikes(a.caller(), "function", a.raw(), as), CommandRunner.function(server, a, as));
             });
         });
         m.put("give", a -> {
@@ -969,6 +960,23 @@ public final class Api {
      * one after earlier lines is refused (a yes would run them twice). Lost below the owner: {@code return run} across
      * lines.
      */
+    /**
+     * F8a: beside each explosive command of a {@code command} result (or on a {@code function} result), what undo
+     * covers: its strike is journaled within the window.
+     */
+    private static JsonElement explosions(java.util.List<String> explosive, JsonElement out) {
+        if (explosive.isEmpty()) return out;
+        if (out instanceof JsonObject o) o.add("explosions", GmServer.explosions());
+        else if (out instanceof com.google.gson.JsonArray list) {
+            for (JsonElement e : list) {
+                if (e instanceof JsonObject o && o.has("command") && explosive.contains(o.get("command").getAsString().strip())) {
+                    o.add("explosions", GmServer.explosions());
+                }
+            }
+        }
+        return out;
+    }
+
     private static JsonElement functionByEffect(GmServer gm, Args a, ua.zentix.almighty.policy.Gate.Rights r) throws RpcException {
         MinecraftServer server = gm.server();
         java.util.List<String> lines = new ArrayList<>();

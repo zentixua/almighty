@@ -174,6 +174,60 @@ public final class GmBlastGameTests {
                 .thenSucceed();
     }
 
+    /**
+     * A strike that breaks blocks without any {@code Explosion} (feedback F8b: Incoming's nuclear ruins write chunk
+     * sections directly and swap in new section objects): the GM's explosive command copies its box, so one undo puts the
+     * base and the full chest back from the copy, while a block a player set on air meanwhile stays.
+     */
+    @GameTest(template = "floor", batch = "gm_blast_sections", timeoutTicks = 400)
+    public static void strikeWithoutExplosionUndone(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerLevel level = h.getLevel();
+        BlockPos c = h.absolutePos(new BlockPos(24, 3, 24));
+        List<BlockPos> stone = base(level, c);
+        BlockPos far = h.absolutePos(new BlockPos(4, 3, 4));
+        JsonObject p = new JsonObject();
+        com.google.gson.JsonArray cmds = new com.google.gson.JsonArray();
+        cmds.add(String.format(Locale.ROOT, "summon minecraft:tnt %d %d %d {fuse:32000}", far.getX(), far.getY(), far.getZ()));
+        p.add("commands", cmds);
+        var r = gm.dispatch().invoke(GM, "command", p).join().getAsJsonArray().get(0).getAsJsonObject();
+        check(r.has("explosions"), "the explosive command opened a window: " + r);
+        long id = newest(gm);
+        level.getEntitiesOfClass(net.minecraft.world.entity.item.PrimedTnt.class, new AABB(far).inflate(4)).forEach(net.minecraft.world.entity.Entity::discard);
+        // A player mines one stone block in the window (review): their drop is theirs, so the undo leaves it mined.
+        var miner = GmGameTests.player(h, "f8bminer", java.util.UUID.randomUUID());
+        BlockPos mined = stone.get(stone.size() - 1);
+        miner.gameMode.destroyBlock(mined);
+        level.getServer().getPlayerList().remove(miner);
+        check(level.getBlockState(mined).isAir(), "the player mined " + mined);
+        // The "mod": every stone block and the chest set to air straight in the sections, the chest's section swapped first.
+        var chunk = level.getChunkAt(c);
+        int ci = chunk.getSectionIndex(c.getY());
+        var old = chunk.getSections()[ci];
+        chunk.getSections()[ci] = new net.minecraft.world.level.chunk.LevelChunkSection(old.getStates().copy(), old.getBiomes());
+        level.removeBlockEntity(c);
+        List<BlockPos> gone = new ArrayList<>(stone);
+        gone.add(c);
+        for (BlockPos q : gone) {
+            var ch = level.getChunkAt(q);
+            ch.getSections()[ch.getSectionIndex(q.getY())].setBlockState(q.getX() & 15, q.getY() & 15, q.getZ() & 15, Blocks.AIR.defaultBlockState(), false);
+        }
+        check(level.getBlockState(c).isAir() && level.getBlockState(stone.get(0)).isAir(), "the base is gone");
+        // A player sets a block on air in the box meanwhile: never the strike's.
+        BlockPos glass = c.above(4);
+        level.setBlockAndUpdate(glass, Blocks.GLASS.defaultBlockState());
+        JsonObject u = gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"wait\":0}", id)).join().getAsJsonObject();
+        check(u.get("positions").getAsInt() >= gone.size() - 1, "the copy's differences are in the change: " + u);
+        h.startSequence()
+                .thenWaitUntil(() -> {
+                    check(level.getBlockState(c).is(Blocks.CHEST) && diamonds(level, c) == 5, "the chest is back with 5 diamonds: " + diamonds(level, c));
+                    for (BlockPos q : stone) if (!q.equals(mined)) check(level.getBlockState(q).is(Blocks.STONE), "stone back at " + q);
+                    check(level.getBlockState(mined).isAir(), "the block the player mined stays mined");
+                    check(level.getBlockState(glass).is(Blocks.GLASS), "the block set on air stays");
+                })
+                .thenSucceed();
+    }
+
     /** A block someone placed in the crater after the blast stays when the blast is undone. */
     @GameTest(template = "floor", batch = "gm_blast_conflict", timeoutTicks = 400)
     public static void tntUndoConflictAware(GameTestHelper h) throws Exception {

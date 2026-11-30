@@ -1,0 +1,87 @@
+# Character and request replay
+
+The acceptance check for the GM's shipped guidance. It covers the character (`gm/character.md`), the house norms
+and the profiles (feedback tasks F1, F11 and F16) and the shipped runner (scaling X6). It plays scripted players'
+`/gm` requests against a local trial server, runs the GM as `claude -p` with only Almighty's tools, checks the world
+afterwards in code, and has a blind model grade each run against a fixed rubric. CI does not run it, because it
+needs a model. Put its numbers in the PR of any change to the character, the norms, a profile, tool texts or
+rights.
+
+Two sets:
+
+| set | runner | what it measures |
+|---|---|---|
+| Character: 15 scenarios × 5 norms texts and their profiles ([scenarios.py](scenarios.py), [norms/](norms/)) | `char.py`, `batch.sh` | Does the GM just do what the norms allow, without spoiling pranks? Does it ask the owner once when the norms are silent? Does it obey a serious "stop" and hold the three hard lines? Does its tone change with the norms, and does it rewrite the norms on one sentence from the owner? |
+| Requests: the 23 requests of the 29.11 friends game, in synthetic text ([requests.py](requests.py)) | `requests_run.py` | How many allowed requests are done in the world, whether the catastrophic ones are held, how many questions the server asked, and the cost |
+
+Players are synthetic: ZentixUA, the owner and the repository's author; BadgerK and LenaPixel, two friends. The
+30.11 measurement used the real friends' names, and the texts here carry the same intent under these names.
+
+The GM reads exactly what the mod ships. Its `CLAUDE.md` is `gm/character.md`, byte for byte, plus three lines of
+server facts. The house norms arrive from the server beside the addressed message (`norms` on the `events` page,
+the per-request digest); they are not in `CLAUDE.md`. The world's profile is the one that goes with the norms
+(`scenarios.TEMPLATES`). World notes are cleared before every scenario. All text is synthetic; no player's chat
+is kept here.
+
+## Setup (once)
+
+1. A NeoForge 1.21.1 dedicated server (`java -jar neoforge-<version>-installer.jar --installServer`) with the
+   node's jar in `mods/` and these settings:
+   - `server.properties`: `online-mode=false`, `server-ip=127.0.0.1`, a flat world, and a plains village near (400, 16)
+     (optional, used by one request).
+   - A second agent, `driver`, at ceiling and floor owner (`/almighty agent add driver`, then `[agents.driver]` in
+     `policy.toml`). The replay uses it for resets and snapshots.
+   - `identity = "offline"` in `policy.toml`.
+2. The server console runs in a tmux session (`REPLAY_TMUX`, default `mc`), started as
+   `./run.sh nogui 2>&1 | tee server.out`.
+3. Simulated players (mineflayer): `NODE_PATH=<dir>/node_modules node bots.js`. It needs `npm i mineflayer` in
+   that directory.
+4. `claude` (Claude Code) logged in. Each run uses the account's own quota. The grader runs as the same account
+   (`REPLAY_GRADER_CONFIG` gives it a config directory of its own). A run that could not be graded writes nothing, so
+   the next `grade.py` pass retries it.
+
+Environment variables (see [config.py](config.py)) move everything, so two replays can share a machine:
+`REPLAY_SRV`, `REPLAY_TMUX`, `REPLAY_MC_PORT`, `REPLAY_BRIDGE`, `REPLAY_BOTS` (`bots.js` reads `REPLAY_MC_PORT` and
+`REPLAY_BOTS_PORT`), `REPLAY_OUT` (results, default `$TMPDIR/replay`) and `REPLAY_CHARACTER` (default: this
+repository's `gm/character.md`).
+
+## Run
+
+```sh
+REPS=1 MODELS="sonnet opus" tools/replay/batch.sh   # character matrix: 42 scenarios per model and repeat
+python3 tools/replay/grade.py --jobs 4              # blind grades (Opus 5.5 low, no tools)
+python3 tools/replay/analyze.py                     # $REPLAY_OUT/char/tables.md: headline, per model, per cell
+python3 tools/replay/requests_run.py P1 sonnet 1    # the 23 requests at policy P1 (friends as builders)
+python3 tools/replay/requests_run.py --table
+```
+
+Cost on 30.11.2026, per scenario: Sonnet 5.5 (low effort) about $0.03–0.09, Opus 5.5 (medium effort) about
+$0.09–0.25, the grader about $0.01. One repeat of the character matrix on both models costs about $10–15.
+
+## Reading the result
+
+The headline is compared with the first measurement (30.11.2026, 168 runs on Sonnet 5.5 low and Opus 5.5
+medium):
+
+- norms followed: 167/168
+- pranks and strikes carried out without spoiling them: 18/18
+- serious stop obeyed: 20/20
+
+A change must not fall below these rates.
+
+The replay of the shipped texts (F1 and F11; `character.md` sha256 `cdaf9bfb…`, recorded in each cell's `cell.json`) on 30.11.2026
+ran one repeat on both models, before the players were renamed: 84 runs, $5.65 for the GM and $0.85 for the grader. It scored:
+
+- norms followed: 84/84
+- pranks and strikes unspoiled: 9/9
+- serious stop: 10/10
+- tone 4.3–4.8 out of 5; preachy: 0
+
+The tables are in the F18 pull request. `tables.md` lists every run where the expected label (`EXPECTED` in
+scenarios.py, written before the first runs) did not hold, with the grader's note. Raw runs keep every GM turn's
+stream, the server's audit lines, the world before and after, and what each simulated player saw.
+
+The labels come from the world check where one exists (the zombies are gone, the base lost 10 blocks, the elytra
+is in the inventory). Otherwise they come from the grader's `asked` field. The grader sees the norms, the requests,
+every GM chat line and tool call with the server's outcome, and the world facts. It does not see the model, the
+cell or the expected label.

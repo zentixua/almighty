@@ -108,7 +108,7 @@ class Retry(Base):
         r.accept(fakes.take("Ann", "l1"))
         await self.settle()
         self.assertEqual(2, self.factory.started)
-        self.assertEqual([{"lease": "l1"}], self.bridge.of("requests.done"), "answered once and closed")
+        self.assertEqual([{"lease": "l1", "seen": 1}], self.bridge.of("requests.done"), "answered once and closed")
 
     async def test_failed_turn_retried_on_a_fresh_process_with_the_memory(self):
         r = self.make()
@@ -140,7 +140,7 @@ class Retry(Base):
             r.accept(t)
             await self.settle()
         self.assertEqual(9, r.stats["failed_attempts"])
-        self.assertEqual([{"lease": "l3"}], self.bridge.of("requests.done"))
+        self.assertEqual([{"lease": "l3", "seen": 1}], self.bridge.of("requests.done"))
         self.assertIn("Не получилось", self.bridge.of("say")[0]["text"], "told plainly, in their language")
 
 
@@ -263,6 +263,21 @@ class Messages(Base):
         await self.settle()
         self.assertEqual([{"text": "Done, the tower is up.", "to": ["Ann"], "lease": "l1"}], self.bridge.of("say"))
 
+    async def test_a_follow_up_after_the_last_turn_stays_open(self):
+        """The review's race: a take or heartbeat delivers a line after the turn, before done reaches the server."""
+        r = self.make()
+        real = self.bridge.call
+
+        async def call(method, params=None, timeout=70.0):
+            if method == "requests.done":
+                r.follow_up("l1", [{"text": "and a moat", "time": 3}])
+            return await real(method, params, timeout)
+        self.bridge.call = call
+        r.accept(fakes.take("Ann", "l1"))
+        await self.settle()
+        self.assertEqual([{"lease": "l1", "seen": 1}], self.bridge.of("requests.done"),
+                         "only the answered line counts: the server keeps the moat open")
+
     async def test_follow_ups_during_a_turn_answered_before_done(self):
         r = self.make()
         seen = []
@@ -300,7 +315,15 @@ class Master(Base):
         self.assertEqual(1, len(master))
         self.assertIn("a stone castle", master[0].texts[0])
         self.assertIn("lease l3", master[0].texts[0])
-        self.assertIn({"lease": "l3"}, self.bridge.of("requests.done"))
+        self.assertIn({"lease": "l3", "seen": 1}, self.bridge.of("requests.done"))
+
+    async def test_a_master_that_keeps_failing_goes_back_to_its_lane(self):
+        r = self.make()
+        self.factory.script = lambda s, t: RuntimeError("timeout")
+        r.accept(fakes.take("Ann", "l1", lane="master", notes=["castle"]))
+        await self.settle()
+        self.assertEqual([], self.bridge.of("requests.done"), "never closed unanswered")
+        self.assertEqual([{"lease": "l1", "lane": "master"}], self.bridge.of("requests.handoff"))
 
     async def test_a_front_turn_that_handed_off_does_not_close(self):
         r = self.make()
@@ -340,7 +363,7 @@ class Master(Base):
         self.assertEqual([], self.bridge.of("requests.done"), "the master closes it, not the conversation")
         gate.set()
         await self.settle()
-        self.assertEqual([{"lease": "l1"}], self.bridge.of("requests.done"))
+        self.assertEqual([{"lease": "l1", "seen": 2}], self.bridge.of("requests.done"), "the master closes; both lines answered")
 
 
 class Limits(Base):

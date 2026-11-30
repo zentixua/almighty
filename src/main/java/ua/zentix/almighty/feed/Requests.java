@@ -333,6 +333,7 @@ public final class Requests {
             JsonObject out = new JsonObject();
             out.addProperty("request", r.id);
             out.addProperty("lease", r.lease);
+            out.addProperty("uuid", r.player.toString());
             out.addProperty("expires_in", LEASE_MS / 1000);
             out.add("messages", messages(r, r.delivered));
             out.addProperty("ticket", r.ticket());
@@ -365,20 +366,28 @@ public final class Requests {
         }
     }
 
+    /** Close a request; every message its holder was given counts as answered. */
+    public JsonObject done(String lease, String agent) throws RpcException {
+        return done(lease, agent, -1);
+    }
+
     /**
      * Close a request. A follow-up its holder was never given keeps it open: back to the queue at its place, so no
-     * message is lost between the last heartbeat and done.
+     * message is lost between the last heartbeat and done. {@code seen} (≥ 0) is how many of the request's messages,
+     * from the first, the holder answered: a follow-up given to it (a take or heartbeat racing this call) but not
+     * answered stays open too (scaling X6's review: a reply in flight while a follow-up arrives).
      */
-    public JsonObject done(String lease, String agent) throws RpcException {
+    public JsonObject done(String lease, String agent, int seen) throws RpcException {
         lock.lock();
         try {
             Request r = leased(lease, agent);
             JsonObject out = new JsonObject();
             out.addProperty("request", r.id);
-            int unseen = r.messages.size() - r.delivered;
+            int answered = seen < 0 ? r.delivered : Math.min(r.delivered, seen);
+            int unseen = r.messages.size() - answered;
             if (unseen > 0) {
                 // The follow-ups alone stay open: what the holder answered is done.
-                List<Message> rest = new ArrayList<>(r.messages.subList(r.delivered, r.messages.size()));
+                List<Message> rest = new ArrayList<>(r.messages.subList(answered, r.messages.size()));
                 r.messages.clear();
                 r.messages.addAll(rest);
                 release(r);

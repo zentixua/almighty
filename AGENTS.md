@@ -694,8 +694,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   one; only players its trust floor hears) with a lease (128 random bits) and gets the player, newest ticket, `rights`
   (the gate's answer for that ticket), `norms`, flags (`private`) and `context` (below). `requests.heartbeat {lease}`
   renews it for 60 s (`Requests.LEASE_MS`) and brings follow-ups; `requests.handoff {lease, lane, note}` puts it back in
-  another lane with the note; `requests.done {lease}` closes it, except that a follow-up its holder never got stays
-  open. A lease not renewed in time ends (`tick` every second): the request goes back at its place (its order), the
+  another lane with the note; `requests.done {lease, seen?}` closes it, except that a follow-up its holder never
+  got (or, with `seen`, the count of messages from the first it answered: one never answered) stays open. A lease not renewed in time ends (`tick` every second): the request goes back at its place (its order), the
   whole request goes to the next holder, `attempts` counts lost leases, and calls with the old lease are refused, so
   a killed worker's late reply never reaches the player twice. Queued requests idle for an hour are dropped; at most
   512 open. Open requests are saved to `<world>/almighty/requests.json` (every 5 s when changed, and at stop; no ticket
@@ -762,7 +762,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
 one note, or `{entries, total, next_offset?, notes}`; `audit {limit?, agent?, method?}`, `pending {id, wait?}`,
 `give {item, count?, for}`, `changes {limit?}`, `undo {change}`, `file {action: list|read|write|undo, path?, text?}`,
 `role {player, role (guest|member|builder|admin|clear), duration? | until? ("HH:MM", the policy's timezone)}`,
-`requests.take {lane?, worker?, wait?}`, `requests.heartbeat|done {lease}`, `requests.handoff {lease, lane, note?}`,
+`requests.take {lane?, worker?, wait?}`, `requests.heartbeat {lease}`, `requests.done {lease, seen?}`, `requests.handoff {lease, lane, note?}`,
 `requests.limit {reached?, reason (workers|budget), lane?}`,
 `memory.search {query, limit?}`, `memory.keep_private {kind}`, `memory.project {name, text}`,
 `memory.share {text, players? | everyone?}`, `memory.consolidate {player, observations?, agreements?, drop?, upto?}`,

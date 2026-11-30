@@ -577,7 +577,8 @@ public final class Api {
         });
         m.put("requests.heartbeat", a -> {
             JsonObject out = gm.requests().heartbeat(a.string("lease"), a.caller().name());
-            if (!out.getAsJsonArray("messages").isEmpty()) language(gm, out, gm.requests().bound(a.string("lease"), a.caller().name()).player());
+            // The player from the heartbeat's own answer: a done racing it must not lose the messages it delivered.
+            if (!out.getAsJsonArray("messages").isEmpty()) language(gm, out, java.util.UUID.fromString(out.get("uuid").getAsString()));
             return CompletableFuture.completedFuture(out);
         });
         m.put("requests.handoff", a -> {
@@ -593,7 +594,7 @@ public final class Api {
         });
         m.put("requests.done", a -> {
             java.util.UUID player = gm.requests().bound(a.string("lease"), a.caller().name()).player();
-            JsonObject out = gm.requests().done(a.string("lease"), a.caller().name());
+            JsonObject out = gm.requests().done(a.string("lease"), a.caller().name(), a.integer("seen", -1, -1, Integer.MAX_VALUE));
             // Closed: the player's line ends (a follow-up the holder never got keeps it open, and the line with it).
             if (out.get("closed").getAsBoolean()) gm.server().execute(() -> gm.status().end(player, true));
             return CompletableFuture.completedFuture(out);

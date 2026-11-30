@@ -57,6 +57,7 @@ final class Brief {
             out.append("; ").append(problems.size()).append(problems.size() == 1 ? " setup problem" : " setup problems")
                     .append(" in connection.problems (tell the owner)");
         }
+        if (s.has("setup")) out.append("; SETUP NOT DONE: ").append(str(obj(s, "setup"), "hint"));
         return out.append('.').toString();
     }
 
@@ -91,6 +92,9 @@ final class Brief {
         }
         out.append("; next after = ").append(num(page, "next"));
         if (page.has("dropped") && page.get("dropped").getAsLong() > 0) out.append("; ").append(num(page, "dropped")).append(" older events were dropped");
+        JsonObject norms = obj(page, "norms");
+        if (norms != null) out.append(norms.has("set") && norms.get("set").getAsBoolean() ? "; house norms beside them (norms)" : "; no house norms yet");
+        if (page.has("setup")) out.append("; SETUP NOT DONE: ").append(str(obj(page, "setup"), "hint"));
         return out.append('.').toString();
     }
 
@@ -104,14 +108,33 @@ final class Brief {
                 if (first == null) first = str(r, "command");
             }
         }
-        if (failed == 0) return results.size() == 1 ? "The command ran." : "All " + results.size() + " commands ran.";
+        String blast = has(results, "explosions") ? explosions(first(results, "explosions")) : "";
+        if (failed == 0) return (results.size() == 1 ? "The command ran." : "All " + results.size() + " commands ran.") + blast;
         return failed + " of " + results.size() + (results.size() == 1 ? " command" : " commands") + " failed (first: " + clip(first, 60)
-                + "); see errors" + (has(results, "needs_level") ? " and needs_level" : "") + ".";
+                + "); see errors" + (has(results, "needs_level") ? " and needs_level" : "") + "." + blast;
+    }
+
+    /**
+     * Feedback F8a, answered by F8: an explosive command's damage is journaled with its change, so the requester can
+     * be told once that it can be undone, and how far that reaches.
+     */
+    static String explosions(JsonObject e) {
+        if (e == null || !e.has("undo") || !e.get("undo").getAsBoolean()) return " Explosion damage from it cannot be undone.";
+        return " Its explosion damage within " + e.get("within").getAsInt() + " blocks over the next " + e.get("seconds").getAsInt() / 60
+                + " minutes is part of this change: undo reverts it.";
+    }
+
+    private static JsonObject first(JsonArray results, String key) {
+        for (JsonElement e : results) {
+            if (e.isJsonObject() && e.getAsJsonObject().has(key)) return obj(e.getAsJsonObject(), key);
+        }
+        return null;
     }
 
     private static String function(JsonObject f) {
         boolean ok = !f.has("ok") || f.get("ok").getAsBoolean();
-        return ok ? "The function ran (" + str(f, "function") + ")." : "The function failed (" + str(f, "function") + "); see errors.";
+        String blast = f.has("explosions") ? explosions(obj(f, "explosions")) : "";
+        return (ok ? "The function ran (" + str(f, "function") + ")." : "The function failed (" + str(f, "function") + "); see errors.") + blast;
     }
 
     private static String entities(JsonObject r) {

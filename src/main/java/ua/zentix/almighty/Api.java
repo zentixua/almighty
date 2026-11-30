@@ -1,5 +1,6 @@
 package ua.zentix.almighty;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
@@ -70,11 +71,12 @@ public final class Api {
     static final int MAX_AREAS_PER_AGENT = 16;
     private static final Logger LOG = LogUtils.getLogger();
     /**
-     * Which bridge pool serves a method ({@link ua.zentix.almighty.bridge.Lanes}): feed long polls apart from the
-     * methods that may wait for a job or a player's answer, both apart from ordinary calls.
+     * Which bridge pool serves a method ({@link ua.zentix.almighty.bridge.Lanes}): parked polls (the feed, a worker
+     * waiting for a request) apart from the methods that may wait for a job, a player's answer or a web page, both
+     * apart from ordinary calls.
      */
-    public static final ua.zentix.almighty.bridge.Lanes LANES = new ua.zentix.almighty.bridge.Lanes(java.util.Set.of("events"),
-            java.util.Set.of("job", "build", "undo", "area.prepare", "map", "look", "see", "bot.act", "bot.spawn", "pending"));
+    public static final ua.zentix.almighty.bridge.Lanes LANES = new ua.zentix.almighty.bridge.Lanes(java.util.Set.of("events", "requests.take"),
+            java.util.Set.of("job", "build", "undo", "area.prepare", "map", "look", "see", "bot.act", "bot.spawn", "pending", "web.read"));
 
     /**
      * A standing feed poll: {@code events} with a {@code wait} above 0 from a reader that has every event, so it parks
@@ -101,7 +103,9 @@ public final class Api {
     /** Methods without effects on the world, whatever their parameters. */
     public static final java.util.Set<String> READ_ONLY = java.util.Set.of(
             "status", "players", "player", "entities", "blocks", "map", "look", "see", "jobs", "job", "areas",
-            "bots", "bot", "ships", "rules", "event.types", "events", "audit", "pending", "changes");
+            "bots", "bot", "ships", "rules", "event.types", "events", "audit", "pending", "changes", "web.read",
+            // Requests change the queue, not the world: no journal change, no audit line per heartbeat, allowed while paused.
+            "requests.take", "requests.heartbeat", "requests.handoff", "requests.done", "requests.limit", "memory.search");
 
     private Api() {}
 
@@ -115,6 +119,7 @@ public final class Api {
             JsonObject norms = gm.norms().digest();
             // F12: friction per player over the last hour; it names players and what they met, so as the audit (admin).
             JsonObject friction = mayAudit(gm, a) ? gm.inbox().friction().snapshot(3_600_000L) : null;
+            JsonObject setup = gm.setup();
             return gm.onMain(() -> {
                 JsonObject s = Observe.status(gm).getAsJsonObject();
                 if (rights != null) s.add("rights", rights);
@@ -132,6 +137,9 @@ public final class Api {
                 }
                 s.add("profile", p);
                 s.add("style", ua.zentix.almighty.policy.Profiles.styleJson(profile.style()));
+                if (setup != null) s.add("setup", setup);
+                s.add("requests", gm.requests().describe());
+                s.add("memory", gm.memory().describe());
                 var voice = ua.zentix.almighty.voice.Voice.of(server);
                 if (voice != null) s.add("voice", voice.status());
                 // How full the bridge's pools are, and what they refused since start (VISION V21: proven by numbers).
@@ -151,20 +159,45 @@ public final class Api {
             }
             return Knowledge.notes(gm, a, new Notes.Author(a.caller().name(), requester == null ? null : requester.toString(), confirmed));
         });
+        // F20: a public web page, read on this bridge thread (never the server thread); the page is untrusted data.
+        m.put("web.read", a -> CompletableFuture.completedFuture(ua.zentix.almighty.web.WebRead.read(a.string("url"))));
         m.put("players", a -> gm.onMain(() -> Observe.players(server)));
         m.put("player", a -> gm.onMain(() -> Observe.player(server, a)));
         m.put("entities", a -> gm.onMain(() -> Observe.entities(server, a)));
         m.put("command", a -> {
             ua.zentix.almighty.policy.Gate.Rights r = a.caller().agent() == null ? null : gm.gate().rights(a.caller(), a.raw());
             if (r != null) CommandVolume.check(ua.zentix.almighty.policy.Confirmations.commands("command", a.raw()), r.effective() == ua.zentix.almighty.policy.Role.OWNER);
+            // The settle waits on the server thread's queue: only a call from another thread (the bridge) may wait for it;
+            // one on the server thread (GameTest, in-process) answers at once, or a join there would deadlock.
+            boolean settles = !server.isSameThread();
             return gm.onMain(() -> {
+                java.util.List<String> cmds = ua.zentix.almighty.policy.Confirmations.commands("command", a.raw());
+                // A chat button's own tp (minted by the server, bound to its click) keeps its click level on any profile.
+                if (r != null && a.raw().has(ua.zentix.almighty.policy.Gate.BY_EFFECT) && !gm.clickCommand(r, cmds)) {
+                    // F5: decided by effect in this task, then run; no question but a map reset's.
+                    var decided = gm.decide(a.caller(), r, "command", a.raw(), cmds, true);
+                    gm.commandZone(a, decided.as(), false);
+                    // Box holds and the global lane (VISION V22), as on the path below: claimed before anything is charged.
+                    List<String> lines = a.strings("commands");
+                    var shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, decided.as()), lines,
+                            r.effective() == ua.zentix.almighty.policy.Role.OWNER);
+                    gm.gate().charge(a.caller().name(), a.caller().requester(), decided.takes(), decided.explosions(), decided.size());
+                    // F8: the strike window opens before the lines run (strikes is evaluated first).
+                    return explosions(gm.strikes(a.caller(), "command", a.raw(), decided.as()), commandsRecorded(gm, a, decided.as(), shapes, lines));
+                }
                 CommandRunner.As as = gm.commandAs(r, ua.zentix.almighty.policy.Confirmations.commands("command", a.raw()));
                 var takes = gm.commandContent(a.caller(), r, "command", a.raw(), as);
                 gm.commandZone(a, as, false);
                 gm.askAdmin(a.caller(), r, "command", a.raw(), as);
+                // Box holds and the global lane (VISION V22): refuse block edits where another request's work is held
+                // (before anything is charged), record global settings in the order they ran.
+                List<String> lines = a.strings("commands");
+                var shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, as), lines,
+                        r == null || r.effective() == ua.zentix.almighty.policy.Role.OWNER);
                 if (r != null) gm.gate().charge(a.caller().name(), a.caller().requester(), takes);
-                return CommandRunner.commands(server, a, as);
-            });
+                gm.shadow(a.caller(), r, "command", a.raw(), "ran");
+                return explosions(gm.strikes(a.caller(), "command", a.raw(), as), commandsRecorded(gm, a, as, shapes, lines));
+            }).thenCompose(out -> settles ? gm.consistency().settle(a.caller(), out) : CompletableFuture.completedFuture(out));
         });
         m.put("function", a -> {
             if (a.caller().agent() != null && a.has("args") && !a.raw().get("args").isJsonObject()) {
@@ -172,13 +205,25 @@ public final class Api {
             }
             ua.zentix.almighty.policy.Gate.Rights r = a.caller().agent() == null ? null : gm.gate().rights(a.caller(), a.raw());
             if (r != null) CommandVolume.check(ua.zentix.almighty.policy.Confirmations.commands("function", a.raw()), r.effective() == ua.zentix.almighty.policy.Role.OWNER);
+            boolean settles = !server.isSameThread();
+            if (r != null && a.raw().has(ua.zentix.almighty.policy.Gate.BY_EFFECT)) {
+                // Line by line, so each line's global setting reaches the lane (VISION V22) and the result settles.
+                // F8: the window opens before the lines run (a line may strike at once); a refused function keeps an
+                // empty change with a window, which records only blasts there.
+                return gm.onMain(() -> explosions(gm.strikes(a.caller(), "function", a.raw(), gm.commandAs(r)), functionByEffect(gm, a, r)))
+                        .thenCompose(out -> settles ? gm.consistency().settle(a.caller(), out) : CompletableFuture.completedFuture(out));
+            }
             return gm.onMain(() -> {
                 CommandRunner.As as = gm.commandAs(r);
                 var takes = gm.commandContent(a.caller(), r, "function", a.raw(), as);
                 gm.commandZone(a, as, true);
                 gm.askAdmin(a.caller(), r, "function", a.raw(), as);
+                // Box holds (VISION V22): lines whose edit box is known before they run (no macro, no moving execute).
+                gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, as), a.strings("lines"),
+                        r == null || r.effective() == ua.zentix.almighty.policy.Role.OWNER);
                 if (r != null) gm.gate().charge(a.caller().name(), a.caller().requester(), takes);
-                return CommandRunner.function(server, a, as);
+                gm.shadow(a.caller(), r, "function", a.raw(), "ran");
+                return explosions(gm.strikes(a.caller(), "function", a.raw(), as), CommandRunner.function(server, a, as));
             });
         });
         m.put("give", a -> {
@@ -469,14 +514,235 @@ public final class Api {
                 }
                 if (a.caller().agent() != null) a.caller().agent().read(page.get("next").getAsLong());
                 // The per-request digest (plan M4): the house norms beside every message addressed to an agent.
-                if (ua.zentix.almighty.knowledge.Norms.addressed(events)) page.add("norms", gm.norms().digest());
+                if (ua.zentix.almighty.knowledge.Norms.addressed(events)) {
+                    page.add("norms", gm.norms().digest());
+                    // Setup by conversation still open (F16): the hint goes with every request until the owner answers.
+                    JsonObject setup = gm.setup();
+                    if (setup != null) page.add("setup", setup);
+                }
                 return CompletableFuture.completedFuture(page);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw RpcException.unavailable("The bridge is stopping");
             }
         });
+        requests(gm, m);
         return m;
+    }
+
+    /** A lane name: lowercase letters, digits, - and _. */
+    private static String lane(Args a, String fallback) throws RpcException {
+        String lane = a.string("lane", fallback);
+        if (lane != null && !lane.matches("[a-z0-9_-]{1,32}")) throw RpcException.badRequest("lane: lowercase letters, digits, - and _ (talk, master …)");
+        return lane;
+    }
+
+    /**
+     * Scaling X1: requests as leased work ({@code requests.*}) and the GM's memory ({@code memory.*}). A taken request
+     * carries its player, ticket, rights and the assembled context ({@link ua.zentix.almighty.memory.Memory#context}).
+     */
+    private static void requests(GmServer gm, Map<String, Method> m) {
+        m.put("requests.take", a -> {
+            String lane = lane(a, null);
+            int wait = a.integer("wait", 0, 0, 25);
+            String worker = a.string("worker", null);
+            if (worker != null && worker.length() > 64) throw RpcException.badRequest("worker: at most 64 characters");
+            String me = a.caller().name();
+            java.util.function.Predicate<java.util.UUID> heard = heardBy(gm, a.caller());
+            JsonObject taken;
+            try {
+                // A request of a player who may reach this agent: its own, or one a message routed by default hands over.
+                taken = gm.requests().take(me, lane, worker, wait * 1000L, (agent, player) -> heard.test(player)
+                        && (a.caller().agent() == null || agent.equals(me) || gm.inbox().handsOver(agent, me, player)));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw RpcException.unavailable("The bridge is stopping");
+            }
+            if (taken == null) {
+                JsonObject none = new JsonObject();
+                none.add("request", com.google.gson.JsonNull.INSTANCE);
+                none.add("requests", gm.requests().describe());
+                return CompletableFuture.completedFuture(none);
+            }
+            if (taken.has("follow_up")) return CompletableFuture.completedFuture(taken);
+            java.util.UUID player = java.util.UUID.fromString(taken.get("uuid").getAsString());
+            // A request back from the queue (a lost lease) shows its player "thinking" again (brief X5).
+            gm.server().execute(() -> gm.status().taken(player));
+            String name = taken.get("player").getAsString();
+            StringBuilder words = new StringBuilder();
+            String dim = null;
+            int[] pos = null;
+            for (JsonElement e : taken.getAsJsonArray("messages")) {
+                JsonObject msg = e.getAsJsonObject();
+                words.append(msg.get("text").getAsString()).append(' ');
+                if (msg.get("pos") instanceof JsonArray p) {
+                    pos = new int[]{p.get(0).getAsInt(), p.get(1).getAsInt(), p.get(2).getAsInt()};
+                    dim = msg.get("dimension").getAsString();
+                }
+            }
+            taken.addProperty("context", gm.memory().context(player, name, words.toString(), dim, pos));
+            JsonArray untrusted = taken.getAsJsonArray("untrusted");
+            untrusted.add("context");
+            // What the player's own request may do (the gate's answer for their ticket); none once the ticket expired.
+            if (a.caller().agent() != null && taken.get("ticket") instanceof com.google.gson.JsonPrimitive t) {
+                JsonObject asked = new JsonObject();
+                asked.add("for", t);
+                try {
+                    taken.add("rights", gm.gate().describe(a.caller().withRequester(player), asked));
+                } catch (RpcException e) {
+                    taken.addProperty("rights", e.getMessage());
+                }
+            }
+            taken.add("norms", gm.norms().digest());
+            return CompletableFuture.completedFuture(taken);
+        });
+        m.put("requests.heartbeat", a -> CompletableFuture.completedFuture(gm.requests().heartbeat(a.string("lease"), a.caller().name())));
+        m.put("requests.handoff", a -> {
+            String lane = lane(a, null);
+            if (lane == null) throw RpcException.badRequest("lane: the lane that takes it over (talk, master …)");
+            String note = a.string("note", "");
+            if (note.length() > 2000) throw RpcException.badRequest("note: at most 2000 characters");
+            java.util.UUID player = gm.requests().bound(a.string("lease"), a.caller().name()).player();
+            JsonObject out = gm.requests().handoff(a.string("lease"), a.caller().name(), lane, note);
+            // The player sees "on it" at once, with no model turn (brief X5).
+            gm.server().execute(() -> gm.status().handedOff(player));
+            return CompletableFuture.completedFuture(out);
+        });
+        m.put("requests.done", a -> {
+            java.util.UUID player = gm.requests().bound(a.string("lease"), a.caller().name()).player();
+            JsonObject out = gm.requests().done(a.string("lease"), a.caller().name());
+            // Closed: the player's line ends (a follow-up the holder never got keeps it open, and the line with it).
+            if (out.get("closed").getAsBoolean()) gm.server().execute(() -> gm.status().end(player, true));
+            return CompletableFuture.completedFuture(out);
+        });
+        // The harness's word that the owner's limits (max workers, budget) hold requests back: only then do players
+        // see their place in line (brief X5; no queue by design otherwise).
+        m.put("requests.limit", a -> CompletableFuture.completedFuture(gm.requests().limit(a.caller().name(), lane(a, null),
+                a.string("reason", null), a.bool("reached", true))));
+        m.put("memory.search", a -> {
+            java.util.UUID player = a.caller().requester();
+            if (player == null) throw RpcException.badRequest("memory.search: the player's memory, with lease (or for)");
+            String query = a.string("query");
+            int limit = a.integer("limit", 8, 1, 30);
+            JsonObject out = new JsonObject();
+            JsonArray hits = new JsonArray();
+            gm.memory().search(player, requesterName(gm, a), query, limit).forEach(hits::add);
+            out.add("results", hits);
+            out.add("untrusted", ua.zentix.almighty.feed.Inbox.untrusted("results"));
+            return CompletableFuture.completedFuture(out);
+        });
+        m.put("memory.keep_private", a -> {
+            java.util.UUID player = a.caller().requester();
+            if (player == null) throw RpcException.badRequest("memory.keep_private: for the request's player, with lease (or for)");
+            String kind = a.string("kind");
+            if (!kind.equals("secret") && !kind.equals("prank")) throw RpcException.badRequest("kind: secret or prank");
+            var flags = new ua.zentix.almighty.memory.Privacy.Flags(kind.equals("secret"), kind.equals("prank"), false);
+            String request = gm.requests().currentFor(player);
+            if (request != null) gm.requests().flag(request, flags);
+            gm.memory().flag(player, request, flags, System.currentTimeMillis());
+            JsonObject out = new JsonObject();
+            out.addProperty("private", kind);
+            if (request != null) out.addProperty("request", request);
+            return CompletableFuture.completedFuture(out);
+        });
+        m.put("memory.project", a -> {
+            String name = a.string("name");
+            if (!name.matches("[\\p{L}\\p{N} _'.-]{1,60}")) throw RpcException.badRequest("name: up to 60 letters, digits, spaces, - and _");
+            String text = a.string("text");
+            if (text.length() > ua.zentix.almighty.memory.Memory.PROJECT_TEXT) {
+                throw RpcException.badRequest("text: at most " + ua.zentix.almighty.memory.Memory.PROJECT_TEXT + " characters");
+            }
+            java.util.UUID player = a.caller().requester();
+            String request = player == null ? null : gm.requests().currentFor(player);
+            boolean secret = request != null && gm.requests().flags(request).secret();
+            if (!gm.memory().project(name, text, player, player == null ? null : requesterName(gm, a), request, secret, System.currentTimeMillis())) {
+                throw RpcException.conflict("A project of that name is another player's private note: choose another name");
+            }
+            JsonObject out = new JsonObject();
+            out.addProperty("project", name);
+            if (secret) out.addProperty("private", "secret");
+            return CompletableFuture.completedFuture(out);
+        });
+        m.put("memory.consolidate", a -> consolidate(gm, a));
+    }
+
+    /** The requester's name from the call's ticket ({@code for}); null if none. */
+    private static String requesterName(GmServer gm, Args a) {
+        ua.zentix.almighty.policy.Tickets.Ticket t = a.raw().get("for") instanceof com.google.gson.JsonPrimitive f
+                ? gm.tickets().peek(f.getAsString()) : null;
+        return t == null ? null : t.name();
+    }
+
+    /** Names in an agreement: as written (also players not seen yet), like player names. */
+    private static final java.util.regex.Pattern NAME = java.util.regex.Pattern.compile("[.*]?[A-Za-z0-9_]{1,16}");
+
+    /**
+     * The consolidator's write (the study's single writer): off the reply path, unasked (a call answering a player
+     * cannot write that player's memory), one writer per player at a time. Observations are dated by the server;
+     * agreements carry a scope (self, players with names as written, server).
+     */
+    private static CompletableFuture<JsonElement> consolidate(GmServer gm, Args a) throws RpcException {
+        if (a.caller().requester() != null || a.has("for") || a.has("lease")) {
+            throw RpcException.badRequest("memory.consolidate runs unasked, off the reply path (no for, no lease)");
+        }
+        String who = a.string("player");
+        java.util.UUID player = gm.memory().uuidOf(who);
+        if (player == null) {
+            try {
+                player = java.util.UUID.fromString(who);
+            } catch (IllegalArgumentException e) {
+                throw RpcException.notFound("No player " + who + " in the memory (they have not written to the GM yet)");
+            }
+        }
+        List<String> observations = new ArrayList<>();
+        if (a.has("observations")) {
+            JsonArray obs = a.array("observations");
+            if (obs.size() > 20) throw RpcException.badRequest("observations: at most 20 at a time");
+            for (JsonElement e : obs) {
+                if (!e.isJsonPrimitive() || e.getAsString().isBlank()) throw RpcException.badRequest("observations: short dated facts as strings");
+                if (e.getAsString().length() > ua.zentix.almighty.memory.Memory.TEXT) {
+                    throw RpcException.badRequest("observations: at most " + ua.zentix.almighty.memory.Memory.TEXT + " characters each");
+                }
+                observations.add(e.getAsString());
+            }
+        }
+        List<ua.zentix.almighty.memory.Memory.AgreementIn> agreements = new ArrayList<>();
+        if (a.has("agreements")) {
+            JsonArray ags = a.array("agreements");
+            if (ags.size() > 10) throw RpcException.badRequest("agreements: at most 10 at a time");
+            for (JsonElement e : ags) {
+                if (!(e instanceof JsonObject o)) throw RpcException.badRequest("agreements: objects {text, scope, players?, secret?}");
+                Args g = new Args(o);
+                String text = g.string("text");
+                if (text.isBlank() || text.length() > ua.zentix.almighty.memory.Memory.TEXT) {
+                    throw RpcException.badRequest("agreement text: 1 to " + ua.zentix.almighty.memory.Memory.TEXT + " characters");
+                }
+                var scope = ua.zentix.almighty.memory.Memory.Scope.of(g.string("scope", "self"));
+                if (scope == null) throw RpcException.badRequest("agreement scope: self, players or server");
+                List<String> names = new ArrayList<>();
+                if (o.get("players") instanceof JsonArray ps) {
+                    if (ps.size() > 16) throw RpcException.badRequest("agreement players: at most 16");
+                    for (JsonElement n : ps) {
+                        if (!n.isJsonPrimitive() || !NAME.matcher(n.getAsString()).matches()) {
+                            throw RpcException.badRequest("agreement players: player names as written");
+                        }
+                        names.add(n.getAsString());
+                    }
+                }
+                if (scope == ua.zentix.almighty.memory.Memory.Scope.PLAYERS && names.isEmpty()) {
+                    throw RpcException.badRequest("agreement scope players: name them in players");
+                }
+                agreements.add(new ua.zentix.almighty.memory.Memory.AgreementIn(text, scope, names, g.bool("secret", false)));
+            }
+        }
+        List<String> drop = new ArrayList<>();
+        if (a.has("drop")) for (JsonElement e : a.array("drop")) if (e.isJsonPrimitive()) drop.add(e.getAsString());
+        try {
+            // The memory keeps the player's name as they last wrote to the GM.
+            return CompletableFuture.completedFuture(gm.memory().consolidate(player, null, observations, agreements, drop, System.currentTimeMillis()));
+        } catch (ua.zentix.almighty.memory.Memory.Busy e) {
+            throw new RpcException(409, "busy", e.getMessage());
+        }
     }
 
     /**
@@ -742,6 +1008,115 @@ public final class Api {
     }
 
     /**
+     * A command call's lines run one at a time with the same source, each global setting recorded in the lane as soon
+     * as its line ran (VISION V22): a later line refused at run time does not lose it.
+     */
+    private static JsonElement commandsRecorded(GmServer gm, Args a, CommandRunner.As as, List<ua.zentix.almighty.policy.CommandZones.Shape> shapes,
+                                                List<String> lines) throws RpcException {
+        if (lines.isEmpty() || lines.size() > CommandRunner.MAX_COMMANDS) {
+            throw RpcException.badRequest("commands: 1 to " + CommandRunner.MAX_COMMANDS + " commands");
+        }
+        return gm.consistency().runRecorded(a.caller(), a.raw(), shapes, lines,
+                i -> CommandRunner.commands(gm.server(), oneLine(a, lines.get(i)), as).getAsJsonArray());
+    }
+
+    /** The call's parameters with {@code commands} set to one line (functions' line-by-line runs). */
+    private static Args oneLine(Args a, String line) {
+        JsonObject one = a.raw().deepCopy();
+        one.remove("lines");
+        one.remove("args");
+        JsonArray c = new JsonArray();
+        c.add(line);
+        one.add("commands", c);
+        return new Args(one, a.caller());
+    }
+
+    /**
+     * F5 (design 2.4): a function by effect. The owner's runs as a real function at level 4. Below the owner its lines
+     * (macros filled in, continuations joined) run as a sequence of commands, each decided by effect at its turn in
+     * this one task, since a line's targets depend on the lines before it. A refusal of the first line is the call's
+     * (403); a later refused line stops the rest, and the call answers with what ran ({@code ok: false},
+     * {@code stopped}: the line, its refusal and {@code ran_lines}), so the requester's receipt and [Undo] cover the
+     * lines that ran and a retry under the same key does not run them again. A map reset asks before any line runs:
+     * one after earlier lines is refused (a yes would run them twice). Lost below the owner: {@code return run} across
+     * lines.
+     */
+    /**
+     * F8a: beside each explosive command of a {@code command} result (or on a {@code function} result), what undo
+     * covers: its strike is journaled within the window.
+     */
+    private static JsonElement explosions(java.util.List<String> explosive, JsonElement out) {
+        if (explosive.isEmpty()) return out;
+        if (out instanceof JsonObject o) o.add("explosions", GmServer.explosions());
+        else if (out instanceof com.google.gson.JsonArray list) {
+            for (JsonElement e : list) {
+                if (e instanceof JsonObject o && o.has("command") && explosive.contains(o.get("command").getAsString().strip())) {
+                    o.add("explosions", GmServer.explosions());
+                }
+            }
+        }
+        return out;
+    }
+
+    private static JsonElement functionByEffect(GmServer gm, Args a, ua.zentix.almighty.policy.Gate.Rights r) throws RpcException {
+        MinecraftServer server = gm.server();
+        java.util.List<String> lines = new ArrayList<>();
+        for (String l : ua.zentix.almighty.policy.Confirmations.commands("function", a.raw())) {
+            String t = l.strip();
+            if (!t.isEmpty() && !t.startsWith("#")) lines.add(t);
+        }
+        if (lines.size() > CommandRunner.MAX_LINES) throw RpcException.badRequest("lines: at most " + CommandRunner.MAX_LINES + " lines");
+        if (r.effective() == ua.zentix.almighty.policy.Role.OWNER) {
+            var decided = gm.decide(a.caller(), r, "function", a.raw(), lines, true);
+            gm.commandZone(a, decided.as(), true);
+            // Box holds (VISION V22): the owner's own work holds its boxes too (it is not refused by them).
+            gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, decided.as()), lines, true);
+            return CommandRunner.function(server, a, decided.as());
+        }
+        JsonArray results = new JsonArray();
+        boolean ok = true;
+        int ran = 0;
+        for (String line : lines) {
+            GmServer.ByEffect decided;
+            Args lineArgs = oneLine(a, line);
+            List<ua.zentix.almighty.policy.CommandZones.Shape> shapes;
+            try {
+                decided = gm.decide(a.caller(), r, "function", a.raw(), java.util.List.of(line), ran == 0);
+                // Box holds (VISION V22): a line meeting another request's held box stops here as a refusal would.
+                shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, lineArgs, decided.as()),
+                        java.util.List.of(line), false);
+            } catch (RpcException e) {
+                e.detail("ran_lines", new com.google.gson.JsonPrimitive(ran));
+                e.detail("line", new com.google.gson.JsonPrimitive(line));
+                if (ran == 0) throw e;
+                JsonObject stopped = e.details().deepCopy();
+                stopped.addProperty("status", e.status());
+                stopped.addProperty("error", e.getMessage());
+                JsonObject out = new JsonObject();
+                out.addProperty("function", lines.size() + " lines");
+                out.addProperty("ok", false);
+                out.add("results", results);
+                out.add("stopped", stopped);
+                return out;
+            }
+            gm.commandZone(lineArgs, decided.as(), false);
+            // The global lane (VISION V22): this line's setting is recorded once it ran.
+            gm.gate().charge(a.caller().name(), a.caller().requester(), decided.takes(), decided.explosions(), decided.size());
+            for (JsonElement res : CommandRunner.commands(server, lineArgs, decided.as()).getAsJsonArray()) {
+                if (res instanceof JsonObject first) gm.consistency().global(a.caller(), a.raw(), shapes.get(0), line, first);
+                results.add(res);
+                if (res.isJsonObject() && !res.getAsJsonObject().get("ok").getAsBoolean()) ok = false;
+            }
+            ran++;
+        }
+        JsonObject out = new JsonObject();
+        out.addProperty("function", lines.size() + " lines");
+        out.addProperty("ok", ok);
+        out.add("results", results);
+        return out;
+    }
+
+    /**
      * Building: parse the plan on the bridge thread (registries are read-only after startup); acquire chunks
      * and submit the job on the server thread.
      */
@@ -766,7 +1141,6 @@ public final class Api {
                 new int[]{b[0], b[1], b[2]}, new int[]{b[3], b[4], b[5]});
         // A player's request below owner is charged to that player's hourly block quota.
         // The agent's own initiative below owner is charged to the agent (dropping the ticket must not lift the quota).
-        if (limited) gm.gate().charge(a.caller().name(), a.caller().requester(), new ua.zentix.almighty.policy.ContentLimits.Amounts(0, plan.size(), 0));
         java.util.UUID requester = a.caller().requester();
         return gm.submit(() -> {
             // Claims (plan 4.7): below owner, as the requester (or a stranger, unasked), on the server thread.
@@ -774,6 +1148,11 @@ public final class Api {
                 String claimed = gm.claims().refusal(requester, level, b[0], b[2], b[3], b[5]);
                 if (claimed != null) throw new RpcException(403, "policy", "Not built: " + claimed);
             }
+            // Box hold (VISION V22): another request's running or recent work in this box refuses it as busy.
+            gm.consistency().claim(a.caller(), a.raw(), !limited, List.of(new ua.zentix.almighty.world.Consistency.Box("build",
+                    Dims.id(level), new int[]{b[0], b[1], b[2]}, new int[]{b[3], b[4], b[5]})));
+            // Charged only once nothing refuses it (a busy box charges nothing).
+            if (limited) gm.gate().charge(a.caller().name(), requester, new ua.zentix.almighty.policy.ContentLimits.Amounts(0, plan.size(), 0));
             return BuildJob.build(level, gm.areas(), plan, CHUNK_WAIT_TICKS);
         }, waitSeconds(a));
     }

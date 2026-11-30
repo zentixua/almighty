@@ -15,6 +15,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
+import com.mojang.logging.LogUtils;
 import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.Connection;
@@ -643,7 +644,7 @@ public final class GmBotGameTests {
         Vec3 start = ship.position();
         act(h, "GmTestCaptain", "[{\"hold\":\"jump\"},{\"hold\":\"forward\"},{\"wait\":300},{\"release\":\"jump\"},{\"wait\":6000}]");
         AtomicReference<String> broken = new AtomicReference<>();
-        int[] outside = {0}, ticked = {0}, lastTick = {ship.tickCount};
+        int[] outside = {0}, ticked = {0}, lastTick = {ship.tickCount}, ringMissing = {0};
         h.startSequence()
                 // The bot is seated at tick end (pilot step).
                 .thenIdle(1)
@@ -653,11 +654,28 @@ public final class GmBotGameTests {
                         outside[0]++;
                         if (ship.tickCount != lastTick[0]) ticked[0]++;
                     }
+                    // Generated is not kept: nothing holds the path chunks generated above, so some unload during the
+                    // ~2000-tick flight, and the world ticks the airship only with every chunk within 2 of it loaded. Their
+                    // reload from disk runs in wall time while GameTest ticks run back to back (26.1.2 CI: 1575 ticks with a
+                    // chunk within 2 missing, the airship ticked in under half). A real server's 50 ms ticks give the
+                    // reload its time; here the test loads them again itself, as it generated them. Entity ticking still
+                    // comes only from the bot's player ticket following the airship, which is what this tests.
+                    int cx = Mc.chunkX(ship.chunkPosition()), cz = Mc.chunkZ(ship.chunkPosition());
+                    for (int dx = -2; dx <= 2; dx++) {
+                        for (int dz = -2; dz <= 2; dz++) {
+                            if (level.getChunkSource().getChunkNow(cx + dx, cz + dz) == null) {
+                                ringMissing[0]++;
+                                level.getChunk(cx + dx, cz + dz);
+                            }
+                        }
+                    }
                     lastTick[0] = ship.tickCount;
                     if (broken.get() == null) check(start.x - ship.getX() > 500, "airship traveled " + Math.round(start.x - ship.getX()) + " blocks");
                 })
                 .thenExecute(() -> {
                     check(broken.get() == null, broken.get());
+                    LogUtils.getLogger().info("Almighty test: the world ticked the airship in {} of {} ticks outside the platforms; the test reloaded {} unloaded chunks within 2 of it",
+                            ticked[0], outside[0], ringMissing[0]);
                     check(ticked[0] * 2 > outside[0], "world ticked the airship for " + ticked[0] + " ticks out of " + outside[0]);
                     leave(h, "GmTestCaptain");
                     ship.discard();

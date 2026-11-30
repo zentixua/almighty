@@ -322,7 +322,10 @@ public final class GmGateGameTests {
             check(heard == online, "legacy: a reply without recipients is public (" + heard + " of " + online + ")");
             check(refused(gm, "file", params("{\"action\":\"write\",\"path\":\"world.toml\",\"text\":\"profile = \\\"public\\\"\",\"for\":\"%s\"}", friendTicket)).status() == 403,
                     "a friend chose the world's profile");
-            gm.dispatch().invoke(GM, "file", params("{\"action\":\"write\",\"path\":\"world.toml\",\"text\":\"profile = \\\"public\\\"\",\"for\":\"%s\"}", ownerTicket)).join();
+            // A profile that grants waits for the owner's own click (F16), then applies.
+            RpcException asked = refused(gm, "file", params("{\"action\":\"write\",\"path\":\"world.toml\",\"text\":\"profile = \\\"public\\\"\",\"for\":\"%s\"}", ownerTicket));
+            check(asked.status() == 202, "choosing public waits for the owner's click: " + asked.status());
+            gm.decisions().decide(gm.decisions().confirmations().get(asked.details().get("id").getAsString()).nonce(), owner, true);
             gm.profiles().refresh(h.getLevel().getServer().getResourceManager(), Long.MAX_VALUE / 2);
             check(gm.profile().name().equals("public"), "the world chose public: " + gm.profile().name());
             heard = gm.dispatch().invoke(GM, "say", params("{\"text\":\"done\",\"for\":\"%s\"}", ownerTicket)).join().getAsJsonObject().get("players").getAsInt();
@@ -406,6 +409,33 @@ public final class GmGateGameTests {
             gm.policies().set(before);
             h.getLevel().getServer().getPlayerList().remove(me);
             h.getLevel().getServer().getPlayerList().remove(other);
+        }
+        h.succeed();
+    }
+
+    /**
+     * F10 on the live server: a refusal above a friend's rights names what is missing and the owner online who can
+     * allow it (from the server's own player snapshot), never the asker, and carries no command that would grant it.
+     */
+    @GameTest(template = "floor", batch = "gm_gate_who")
+    public static void refusalNamesWhoCanAllowLive(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        UUID ownerId = UUID.randomUUID();
+        ServerPlayer owner = player(h, "who-owner", ownerId), friend = player(h, "who-friend", UUID.randomUUID());
+        try {
+            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + ownerId + "\"]"));
+            ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+            String t = ticket(h, gm, friend, "run my script");
+            RpcException e = refused(gm, "script", params("{\"code\":\"1 + 1\",\"for\":\"%s\"}", t));
+            check(e.status() == 403 && e.details().get("missing").getAsString().contains("scripts"), "missing: " + e.details());
+            check(e.details().getAsJsonArray("who_can_allow").toString().equals("[\"who-owner\"]"), "who_can_allow: " + e.details());
+            String plain = e.details().get("plain").getAsString();
+            check(plain.startsWith("This is beyond who-friend's rights here (") && plain.endsWith("who-owner can allow it.") && !plain.contains("/"), "plain: " + plain);
+        } finally {
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(owner);
+            h.getLevel().getServer().getPlayerList().remove(friend);
         }
         h.succeed();
     }

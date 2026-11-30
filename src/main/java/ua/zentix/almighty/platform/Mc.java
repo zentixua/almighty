@@ -112,6 +112,16 @@ public final class Mc {
         //?}
     }
 
+    /** A player's name from the profile cache by UUID; null if not there. */
+    public static String cachedName(MinecraftServer server, UUID id) {
+        //? if >=26.1 {
+        /*return server.services().nameToIdCache().get(id).map(n -> n.name()).orElse(null);
+        *///?} else {
+        var cache = server.getProfileCache();
+        return cache == null ? null : cache.get(id).map(GameProfile::getName).orElse(null);
+        //?}
+    }
+
     /** A player's full profile (with signed textures) by account name, looked up in the background. */
     public static java.util.concurrent.CompletableFuture<java.util.Optional<GameProfile>> fetchProfile(MinecraftServer server, String name) {
         //? if >=26.1 {
@@ -319,6 +329,15 @@ public final class Mc {
         //?}
     }
 
+    /** A boolean field, false when absent (as 1.21.1's {@code getBoolean}). */
+    public static boolean bool(net.minecraft.nbt.CompoundTag tag, String key) {
+        //? if >=26.1 {
+        /*return tag.getBooleanOr(key, false);
+        *///?} else {
+        return tag.getBoolean(key);
+        //?}
+    }
+
     /**
      * The block id of a block state saved by {@code NbtUtils.writeBlockState} (26.3 names its fields {@code id} and
      * {@code properties}, before {@code Name} and {@code Properties}). On 26.3 a state saved by an earlier version is
@@ -367,6 +386,28 @@ public final class Mc {
         *///?} else {
         return s.getAsString();
         //?}
+    }
+
+    /** The UUID of a tamed animal's owner; null when nobody owns it. */
+    public static UUID ownerId(net.minecraft.world.entity.OwnableEntity e) {
+        //? if >=26.1 {
+        /*var ref = e.getOwnerReference();
+        return ref == null ? null : ref.getUUID();
+        *///?} else {
+        return e.getOwnerUUID();
+        //?}
+    }
+
+    /** The players a game-profile argument names ({@code op}, {@code ban}, {@code whitelist}): UUID → name. */
+    public static java.util.Map<UUID, String> profiles(net.minecraft.commands.arguments.GameProfileArgument.Result r, CommandSourceStack source)
+            throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        java.util.Map<UUID, String> out = new java.util.LinkedHashMap<>();
+        //? if >=26.1 {
+        /*for (var n : r.getNames(source)) out.put(n.id(), n.name());
+        *///?} else {
+        for (GameProfile g : r.getNames(source)) out.put(g.getId(), g.getName());
+        //?}
+        return out;
     }
 
     /** A numeric tag's value as an int; null for any other tag. */

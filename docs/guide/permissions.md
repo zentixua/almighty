@@ -146,8 +146,81 @@ fabric-permissions-api, which LuckPerms provides. An unverified player stays a g
   zone of `policy.toml`, for example `/lp user Alex permission set almighty.build true almighty:zone=arena`: a
   request beyond Alex's rights then runs when it lies wholly inside the arena. Fabric's permission API has no
   contexts.
+- **Roles, levels and effect kinds (worlds on a profile):** the meta `almighty.role` (guest, member, builder or
+  admin; never owner) is a verified player's role in place of the preset and `/almighty role`, and `almighty.max_level`
+  (0 to 3) the command level their requests run at. Each effect kind is a node `almighty.kind.<kind>`
+  (`almighty.kind.others.harm`, `almighty.kind.world.explosive` …): a value set in the plugin wins over the profile,
+  `false` too; unset, the profile decides. For example `/lp group builders meta set almighty.role builder` and
+  `/lp group default permission set almighty.kind.others.give false`. Nothing here lifts the deny list or the
+  content limits, and nothing passes the agent's ceiling. The agent's first `status` lists such lines under
+  `connection.permission_setup`, and names FTB Ranks when it is installed (it decides which commands a player may
+  type, and a request runs as the player's own command).
 
 Without a permission plugin, roles come from the ladder above and `/almighty role`.
+
+## Rights by effect (world profiles)
+
+A world that runs on a profile (`profile = "survival-friends"` and the others in `<world>/almighty/world.toml`: a new
+world gets one from its facts, and the owner can pick another) decides commands by what they do, not by their names. The server reads each command with
+the game's own parser, names its effect (`self.move`, `others.give`, `spawn`, `world.rules`, `others.harm` …) and
+checks it against the kinds the player's role holds in the profile:
+
+- within the player's rights it runs at once, as the player's own command, at the role's `max_level` (never below
+  their own operator level, never above the agent's ceiling). Nobody is asked: no `[Allow]` for `tp` to yourself,
+  `data get`, `spreadplayers` on yourself or a gift to a friend where the profile allows gifts;
+- beyond them it is refused with what is missing in plain words and who can allow it;
+- a command of a mod no effect table names runs only at the level the player could type it themself;
+- deleting or regenerating the map asks an owner once, the owner too;
+- content limits and quotas hold on every path, as below.
+
+A function runs line by line below the owner, each line decided at its turn; a refused line stops the rest.
+`[safety] confirm_first` still asks the requester for the kinds you list there. Other methods (`build`, `give`,
+`script` …) keep their capabilities. `/almighty check <player> <command>` shows the effect and every step of the
+decision. The owner can name a mod's commands in `config/almighty/effects/*.json` (the format of
+`data/minecraft/almighty/effects/vanilla.json`; these files win over datapacks).
+
+### Asking the owner
+
+On a profile with `above_rights = "ask_owner_now"` (the friends, rp, minigames and skyblock templates), a verified
+player's request beyond their rights is also put at once to the owners online, as one private line. Admins online who
+hold the right are asked too. The player hears who was asked. The line offers:
+
+- **[Allow]** runs this one request with the decider's rights, as the player's own command. Nothing is remembered.
+- **[Members, tonight]** / **[Members, always]** (owners only) do the same and also give that right to the player's
+  role, until 06:00 in the policy's time zone or until you take it back. Only rights up to a builder's are offered,
+  never to guests. Harm to others, the world's rules, server administration, code, mod commands without an effect
+  table and a map reset are never given to a role this way.
+- **[Deny]** refuses it, and that player is not asked about that right again until 06:00.
+
+`/almighty grants` lists the rights given to roles; `/almighty grants clear <right>` takes one back. They are kept in
+`config/almighty/kind-grants.json`. An owner gets at most 6 such lines an hour; the rest wait in `/almighty inbox`.
+Public servers, single-player worlds and worlds without a profile never ask this way.
+
+A world without a profile (`legacy`, every world that ran Almighty before profiles) keeps the confirmations below.
+
+### Moving an existing server to profiles
+
+Nothing changes on an updated server by itself. `policy.toml` has a `version`:
+
+- **Version 1** (absent, or written before profiles): every world without a profile stays `legacy`, with today's rules.
+- **Version 2** (fresh installs): a world new to Almighty starts on the template that setup picks.
+
+On a version 1 server, while a world is still `legacy`, Almighty compares each refused or asked request with what the
+`survival-friends` template would have done, and writes the comparison to the audit. When an owner (operator
+level 4) joins, they get one line, once per server run, if the last day had any such requests:
+
+> In the last day ENOT was refused 2 times and asked 4 times. With the survival-friends template, 6 of those would
+> have just worked. [Switch] [Show me]
+
+- **[Show me]** (`/almighty migrate show`) lists those requests and what the template would have done.
+- **[Switch]** sets this world's profile to `survival-friends` in `<world>/almighty/world.toml`. The button
+  carries a code that only the server's own line has (30 minutes, once), so a click hidden in someone else's chat
+  line cannot switch your world. From the console: `/almighty migrate switch`.
+- `/almighty migrate undo` puts the world back on `legacy`, and `/almighty migrate` shows the line again.
+
+Another template is chosen by asking the game master (Rights by effect, above). Requests refused by a capability (a
+script, another player's position) are counted, but a template does not change capabilities, so they are not among
+those that "would have worked".
 
 ## Confirmations
 
@@ -242,6 +315,26 @@ of its workers apart, so one token can serve many conversations at once (a clien
 `agent_calls_per_minute` (unset: 20 times `calls_per_minute`, 24000; 0 for no limit) caps all its workers together;
 a standing feed poll (`events` with `wait` and the newest `after`, so it waits) is not counted. `bot_minutes` (240): how many minutes per
 hour the bots it spawned below the owner may be online; then a running bot is removed and new ones are refused.
+
+### Limits on profile worlds
+
+A world on a profile adds the profile's `[limits]`, per player over the last 10 minutes, summed over every request
+below the owner:
+
+```toml
+[limits]
+explosives = 20         # explosions: TNT, crystals, fireballs, a mod's strikes its effect table marks explosive
+explosive_size = 100    # the summed size of a mod's strikes, where its effect table names the size argument
+blocks = 100000
+summons = 100
+live_mobs = 300         # mobs with AI the game master summoned for one player, alive now
+live_mobs_area = 150    # the same, within any 4×4 chunks
+```
+
+Over a limit the request is refused with the number, the window and who can raise it ("20 explosives in 10 minutes
+is this server's limit … Artem can raise it"). Nobody is asked "are you sure?". Mobs summoned with `{NoAI:1b}`
+do not count toward the live caps; the refusal says so. While the server lags (the lag guard), rules made below the
+owner pause, and the game master is told which.
 
 ## Claims
 

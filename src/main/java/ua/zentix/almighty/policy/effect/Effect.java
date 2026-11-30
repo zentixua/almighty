@@ -1,0 +1,130 @@
+package ua.zentix.almighty.policy.effect;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import ua.zentix.almighty.policy.ContentLimits;
+
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * What one command does, read from vanilla's parse by the server (feedback F4, design 2.1-2.3), never from the agent's
+ * words: the literal {@code path} of the command that runs, its {@code kind} (the effect table's entry for that path
+ * and whom it targets), the targets ({@code target}: none, entities, the requester's own, or other players' with their
+ * names), where it acts, what it takes from the quotas, explosives, how many times an {@code execute} runs it, and the
+ * content limit that refuses it ({@code refusal}, null if none).
+ *
+ * @param parsed   false when the command does not parse even at level 4: vanilla refuses it when it runs
+ * @param matched  the table path that decided the kind; null for an unclassified (mod) command
+ */
+public record Effect(String command, boolean parsed, List<String> path, String matched, String kind, java.util.Set<String> also,
+                     EffectTable.Target target, Map<UUID, String> others, boolean unknownTargets, String dim, List<int[]> places,
+                     ContentLimits.Amounts amounts, long explosives, int forks, String refusal, double size, long liveSummons) {
+    /** Without a size or live mobs (F9's fields): what tests and simple callers build. */
+    public Effect(String command, boolean parsed, List<String> path, String matched, String kind, java.util.Set<String> also,
+                  EffectTable.Target target, Map<UUID, String> others, boolean unknownTargets, String dim, List<int[]> places,
+                  ContentLimits.Amounts amounts, long explosives, int forks, String refusal) {
+        this(command, parsed, path, matched, kind, also, target, others, unknownTargets, dim, places, amounts, explosives, forks, refusal,
+                0, amounts.summons());
+    }
+
+    /**
+     * Explosions this command makes (F9's limit {@code explosives}): summoned explosives (each fork's), or, for a
+     * command its table calls {@code world.explosive} without summoning one (a mod's strike), one per fork.
+     */
+    public long explosions() {
+        if (explosives > 0) return explosives;
+        return kinds().contains("world.explosive") ? Math.max(1, forks) : 0;
+    }
+
+    public static final String READ = "read";
+    /** A command no effect table names: never run above what the player could type themselves (design 2.5). */
+    public static final String MODS = "mods";
+    /** Deleting or regenerating a world or dimension (map tools a table classifies so): the owner is asked once. */
+    public static final String RESET = "world.reset";
+
+    /** Each kind in plain words: what a refusal says is missing. */
+    public static final Map<String, String> WORDS = Map.ofEntries(Map.entry("read", "look at the world"),
+            Map.entry("chat.reply", "reply to the requester"), Map.entry("chat.all", "speak to everyone"),
+            Map.entry("blocks", "change blocks"), Map.entry("self.move", "move themself"), Map.entry("self.state", "change their own state"),
+            Map.entry("self.creative", "creative or spectator mode for themself"), Map.entry("self.items", "items for themself"),
+            Map.entry("spawn", "summon or change mobs"), Map.entry("world.shared", "time and weather"),
+            Map.entry("world.explosive", "explosions"), Map.entry("others.give", "gifts to other players"),
+            Map.entry("others.move", "move other players"), Map.entry("others.prank", "pranks on other players"),
+            Map.entry("others.take", "take other players' things"), Map.entry("others.harm", "hurt or kill other players"),
+            Map.entry("world.rules", "game rules and world settings"), Map.entry("server.admin", "server administration"),
+            Map.entry("code", "code in the server"), Map.entry(MODS, "a mod's command"), Map.entry(RESET, "a map reset"));
+
+    public static String words(String kind) {
+        return WORDS.getOrDefault(kind, kind);
+    }
+
+    /** Every kind the command has: its own and those of what its execute does on the way ({@code execute summon}). */
+    public java.util.Set<String> kinds() {
+        java.util.Set<String> k = new java.util.LinkedHashSet<>();
+        k.add(kind);
+        k.addAll(also);
+        return k;
+    }
+
+    /** The path written dotted, as the table names it. */
+    public String dotted() {
+        return String.join(".", path);
+    }
+
+    /** One plain line: {@code /tp Bob ~ ~ ~ → others.move (Bob)}. */
+    public String plain() {
+        StringBuilder b = new StringBuilder("/").append(command.startsWith("/") ? command.substring(1) : command).append(" → ");
+        if (!parsed) return b.append("does not parse (the game refuses it)").toString();
+        b.append(String.join(" + ", kinds()));
+        if (!others.isEmpty()) b.append(" (").append(String.join(", ", others.values())).append(')');
+        else if (target != EffectTable.Target.NONE) b.append(" (").append(target.id()).append(')');
+        if (unknownTargets) b.append(", targets unknown");
+        if (forks > 1) b.append(", runs ").append(forks).append(" times");
+        if (refusal != null) b.append("; refused: ").append(refusal);
+        return b.toString();
+    }
+
+    public JsonObject json() {
+        JsonObject o = new JsonObject();
+        o.addProperty("command", command);
+        o.addProperty("parsed", parsed);
+        o.addProperty("path", dotted());
+        if (matched != null) o.addProperty("matched", matched);
+        o.addProperty("kind", kind);
+        if (!also.isEmpty()) {
+            JsonArray a = new JsonArray();
+            also.forEach(a::add);
+            o.add("also", a);
+        }
+        o.addProperty("target", target.id());
+        if (!others.isEmpty()) {
+            JsonArray a = new JsonArray();
+            others.values().forEach(a::add);
+            o.add("others", a);
+        }
+        if (unknownTargets) o.addProperty("unknown_targets", true);
+        if (dim != null) o.addProperty("dimension", dim);
+        if (!places.isEmpty()) {
+            JsonArray a = new JsonArray();
+            for (int[] p : places) {
+                JsonArray one = new JsonArray();
+                for (int c : p) one.add(c);
+                a.add(one);
+            }
+            o.add("places", a);
+        }
+        if (!amounts.none()) {
+            JsonObject q = new JsonObject();
+            q.addProperty("items", amounts.items());
+            q.addProperty("blocks", amounts.blocks());
+            q.addProperty("summons", amounts.summons());
+            o.add("takes", q);
+        }
+        if (explosives > 0) o.addProperty("explosives", explosives);
+        if (forks != 1) o.addProperty("forks", forks);
+        if (refusal != null) o.addProperty("refusal", refusal);
+        return o;
+    }
+}

@@ -89,6 +89,55 @@ public final class Dispatch {
         this.requester = r;
     }
 
+    /**
+     * What a lease ({@code requests.take}) binds a call to (scaling X2): the request's player and their newest live
+     * ticket (null when it expired). Throws 409 when the lease has ended, 403 when it is another agent's.
+     */
+    @FunctionalInterface
+    public interface Leases {
+        Binding bind(Caller caller, String lease) throws RpcException;
+    }
+
+    public record Binding(java.util.UUID player, String name, String ticket) {}
+
+    private volatile Leases leases;
+
+    public void leases(Leases l) {
+        this.leases = l;
+    }
+
+    /** Methods that act on the lease itself: the lease is their subject, not a binding. */
+    static final Set<String> LEASE_SUBJECT = Set.of("requests.take", "requests.heartbeat", "requests.handoff", "requests.done");
+
+    /**
+     * A call carrying {@code lease} acts only as that request's player (scaling X2): {@code for} is derived from the
+     * lease (the request's newest ticket); a {@code for} naming another player's message is 400
+     * {@code wrong_requester}; an ended lease is refused, so a worker whose lease ran out cannot answer twice.
+     */
+    private JsonObject bindLease(Caller caller, String method, JsonObject p) throws RpcException {
+        if (caller.agent() == null || !p.has("lease") || p.get("lease").isJsonNull() || LEASE_SUBJECT.contains(method)) return p;
+        if (!p.get("lease").isJsonPrimitive() || !p.get("lease").getAsJsonPrimitive().isString()) {
+            throw RpcException.badRequest("lease: the lease string requests.take gave");
+        }
+        Leases l = leases;
+        if (l == null) throw RpcException.unavailable("Requests are not running");
+        Binding b = l.bind(caller, p.get("lease").getAsString());
+        JsonObject bound = p.deepCopy();
+        if (p.has("for") && !p.get("for").isJsonNull()) {
+            java.util.UUID named = p.get("for").isJsonPrimitive() ? requester.of(caller, p) : null;
+            if (!b.player().equals(named)) {
+                throw new RpcException(400, "wrong_requester", "for is not a message of " + b.name()
+                        + ", whose request this lease holds: a lease acts only for its own player");
+            }
+            return bound;
+        }
+        if (b.ticket() == null) {
+            throw new RpcException(403, "ticket", "The request's newest ticket expired (10 minutes): ask " + b.name() + " to repeat");
+        }
+        bound.addProperty("for", b.ticket());
+        return bound;
+    }
+
     /** A check on every call before it runs; throws to refuse. */
     @FunctionalInterface
     public interface Check {
@@ -195,7 +244,15 @@ public final class Dispatch {
     /** As {@link #invoke(Caller, String, JsonObject)}, with an idempotency key (null: none). */
     public CompletableFuture<JsonElement> invoke(Caller agentCaller, String name, JsonObject params, String key) throws RpcException {
         long start = System.nanoTime();
-        JsonObject p = params == null ? new JsonObject() : params;
+        JsonObject given = params == null ? new JsonObject() : params;
+        JsonObject p;
+        try {
+            p = bindLease(agentCaller, name, given);
+        } catch (RpcException e) {
+            // A refused lease is a refusal like any other: audited.
+            tell(agentCaller, name, given, listeners.isEmpty() ? "" : clipped(given, MAX_PARAMS_TEXT), null, e, start, 0);
+            throw e;
+        }
         Caller caller = agentCaller.agent() != null && agentCaller.requester() == null && p.has("for")
                 ? agentCaller.withRequester(requester.of(agentCaller, p)) : agentCaller;
         // Made here (a bridge thread): the call may end on the server thread, which should not serialize a big plan.
@@ -205,7 +262,7 @@ public final class Dispatch {
         long change = token == null ? 0 : a.id(token);
         CompletableFuture<JsonElement> out;
         try {
-            out = as(caller, () -> token == null ? run(caller, name, params, key) : a.within(token, () -> run(caller, name, params, key)));
+            out = as(caller, () -> token == null ? run(caller, name, p, key) : a.within(token, () -> run(caller, name, p, key)));
         } catch (RpcException | RuntimeException e) {
             if (token != null) a.end(token);
             tell(caller, name, p, text, null, e, start, change);

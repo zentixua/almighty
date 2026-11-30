@@ -47,6 +47,34 @@ public final class Claims {
         if (s != null) extra.add(s);
     }
 
+    /**
+     * Whether chunk ({@code cx}, {@code cz}) is a claim {@code player} belongs to: some claim mod keeps strangers
+     * out of it and lets {@code player} build there (their own claim, or one they are trusted in). Server thread.
+     */
+    public boolean claimedFor(UUID player, ServerLevel level, int cx, int cz) {
+        List<Source> all = new ArrayList<>(sources);
+        all.addAll(extra);
+        boolean closed = false;
+        for (Source s : all) {
+            if (!s.mayBuild(player, level, cx, cz)) return false;
+            if (!s.mayBuild(null, level, cx, cz)) closed = true;
+        }
+        return closed;
+    }
+
+    /** Whether every claim mod lets {@code player} build in chunk ({@code cx}, {@code cz}). Server thread. */
+    public boolean mayBuild(UUID player, ServerLevel level, int cx, int cz) {
+        List<Source> all = new ArrayList<>(sources);
+        all.addAll(extra);
+        for (Source s : all) if (!s.mayBuild(player, level, cx, cz)) return false;
+        return true;
+    }
+
+    /** Whether some claim mod keeps strangers out of chunk ({@code cx}, {@code cz}). Server thread. */
+    public boolean claimed(ServerLevel level, int cx, int cz) {
+        return !mayBuild(null, level, cx, cz);
+    }
+
     /** The first source refusing, or null if every chunk of the box is open to {@code player}. */
     public String refusal(UUID player, ServerLevel level, int minX, int minZ, int maxX, int maxZ) {
         List<Source> all = new ArrayList<>(sources);

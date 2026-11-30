@@ -197,8 +197,25 @@ public final class Prompts {
      * typed commands and the exact call written out after it.
      */
     public static Component adminQuestion(Confirmations.Pending p, String lang, boolean noClicks) {
+        return adminQuestion(p, lang, noClicks, false);
+    }
+
+    /**
+     * As {@link #adminQuestion(Confirmations.Pending, String, boolean)}; {@code grants}: an owner's ask (F10) also offers
+     * to give the right to the requester's role ("[Members, tonight] [Members, always]"), typed out without clicks.
+     */
+    public static Component adminQuestion(Confirmations.Pending p, String lang, boolean noClicks, boolean grants) {
         MutableComponent c = start().append(adminText(p, lang)).append(" ");
         buttons(c, p, lang);
+        if (grants && p.grantRole != null) {
+            String role = ua.zentix.almighty.feed.GmMessages.raw("almighty.grant.role." + p.grantRole.id(), lang);
+            String tonight = "/almighty grant " + p.nonce() + " tonight", always = "/almighty grant " + p.nonce() + " always";
+            c.append(" ").append(button(t("almighty.prompt.grant_tonight", lang, role), tonight, ChatFormatting.GOLD,
+                            t("almighty.prompt.grant_hover", lang, role, p.what != null ? p.what : p.node.description())))
+                    .append(" ").append(button(t("almighty.prompt.grant_always", lang, role), always, ChatFormatting.GOLD,
+                            t("almighty.prompt.grant_hover", lang, role, p.what != null ? p.what : p.node.description())));
+            if (noClicks) c.append(" ").append(Component.literal(tonight + " | " + always).withStyle(ChatFormatting.DARK_GRAY));
+        }
         c.append(t("almighty.prompt.expires", lang, minutes(p)).withStyle(ChatFormatting.GRAY));
         if (noClicks) typed(c, p, lang);
         return c;
@@ -226,6 +243,19 @@ public final class Prompts {
                 .append(button(t("almighty.inbox.show", lang), "/almighty inbox", ChatFormatting.AQUA, Component.literal("/almighty inbox")));
     }
 
+    /**
+     * F17: the owner's one line offering the switch to rights by profile, with numbers from the audit:
+     * "In the last day ENOT was refused 5 times and asked 4 times. With the survival-friends template, 6 of those
+     * would have just worked. [Switch] [Show me]".
+     */
+    public static Component migrationOffer(Migration.Offer o, String profile, String lang, String switchCode) {
+        return line(t("almighty.migrate.offer", lang, Migration.who(o, lang), profile, String.valueOf(o.wouldRun())))
+                .copy().append(" ").append(button(t("almighty.migrate.switch", lang), "/almighty migrate switch " + switchCode, ChatFormatting.GREEN,
+                        t("almighty.migrate.switch_hover", lang, profile)))
+                .append(" ").append(button(t("almighty.migrate.show", lang), "/almighty migrate show", ChatFormatting.GRAY,
+                        t("almighty.migrate.show_hover", lang)));
+    }
+
     /** A plain server line in English (owners' and the console's lines). */
     public static Component line(String text) {
         return line(Component.literal(text));
@@ -251,6 +281,12 @@ public final class Prompts {
         Object[] args = java.util.Arrays.copyOf(names, names.length + 1);
         args[names.length] = done(p.summary, p.facts, p.text, lang);
         return line(t(key, lang, args));
+    }
+
+    /** The receipt's [Undo] alone, for the agent's own closing line (say {done}): the same command and hover. */
+    public static Component undoButton(long change, String lang) {
+        return Component.literal(" ").append(button(t("almighty.receipt.undo", lang), "/almighty undo " + change, ChatFormatting.AQUA,
+                t("almighty.receipt.undo_hover", lang)));
     }
 
     /**

@@ -24,14 +24,15 @@ public record Lanes(Set<String> polls, Set<String> waits) {
          */
         CALL(8),
         /**
-         * Waits for a job or a player's answer ({@code build}, {@code map}, {@code job {wait}}, {@code pending {wait}} …).
+         * Waits for a job, a player's answer or a web page ({@code build}, {@code map}, {@code job {wait}},
+         * {@code pending {wait}}, {@code web.read} …).
          * A worker makes one call at a time, so it holds at most one of these: 64 covers 50 workers waiting at once
          * plus the dispatcher, with room.
          */
         WAIT(64),
         /**
-         * Feed long polls ({@code events {wait}}), parked up to 25 s on the feed. 128 covers 100 workers that each
-         * keep a standing poll (the design has one dispatcher poll; this is the margin for harnesses that do not).
+         * Parked polls ({@code events {wait}} on the feed, {@code requests.take {wait}} for work), up to 25 s each.
+         * 128 covers 100 workers that each keep a standing poll (the design has one dispatcher poll; this is the margin for harnesses that do not).
          * Platform threads, not virtual (the JDK's own answer to many parked waits): the feed's wait would unmount
          * (it uses a lock and condition), but each poll also passes the gate, which may call a permission plugin's
          * code; on Java 21 a virtual thread blocking inside that code's {@code synchronized} pins one of only as many

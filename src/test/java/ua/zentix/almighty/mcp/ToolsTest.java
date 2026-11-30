@@ -48,6 +48,9 @@ class ToolsTest {
         call("build", "{\"undo\":5}", "undo", "{\"job\":5}");
         // The paths below owner (plan 4.12) and the journal's undo reach the bridge through the tools.
         call("build", "{\"undo_change\":7}", "undo", "{\"change\":7}");
+        // The owner's override of a held box (VISION V22).
+        call("build", "{\"ops\":[],\"override\":true}", "build", "{\"ops\":[],\"override\":true}");
+        call("command", "{\"commands\":[\"fill 0 0 0 1 1 1 stone\"],\"override\":true}", "command", "{\"commands\":[\"fill 0 0 0 1 1 1 stone\"],\"override\":true}");
         call("script", "{\"name\":\"welcome\",\"args\":{\"a\":1}}", "script", "{\"name\":\"welcome\",\"args\":{\"a\":1}}");
         call("events", "{\"after\":3,\"mine\":true}", "events", "{\"after\":3,\"mine\":true}");
         call("rule", "{\"action\":\"add\",\"event\":\"PlayerBlockBreakEvents.BEFORE\",\"when\":{\"block\":\"minecraft:diamond_ore\"},\"then\":[\"cancel\"],\"ttl_hours\":2}",
@@ -70,6 +73,7 @@ class ToolsTest {
                 {"rule", "{\"action\":\"list\",\"event\":\"tick\"}"}, {"view", "{\"kind\":\"map\"}"}, {"view", "{\"kind\":\"map\",\"center\":[0,0,0]}"},
                 {"view", "{\"kind\":\"eye\",\"who\":\"A\",\"yaw\":1}"}, {"view", "{\"kind\":\"blocks\",\"start\":[0,0,0],\"end\":[1,1,1],\"who\":\"A\"}"},
                 {"build", "{}"}, {"build", "{\"undo\":1,\"dimension\":\"x\"}"}, {"build", "{\"undo\":1,\"undo_change\":2}"},
+                {"build", "{\"undo\":1,\"override\":true}"},
                 {"script", "{}"}, {"script", "{\"code\":\"1\",\"name\":\"x\"}"}, {"rule", "{\"action\":\"remove\",\"id\":1,\"when\":{}}"}, {"area", "{\"action\":\"release\"}"}, {"job", "{\"cancel\":true}"},
                 {"job", "{\"id\":1,\"cancel\":true,\"wait\":3}"}, {"bot", "{\"action\":\"act\",\"name\":\"B\"}"}, {"bot", "{\"action\":\"list\",\"name\":\"B\"}"},
                 {"bot", "{\"action\":\"fly\"}"}, {"notes", "{\"text\":\"t\"}"}, {"call", "{}"}}) {
@@ -158,5 +162,30 @@ class ToolsTest {
         JsonObject say = Tools.list(Profile.FULL).asList().stream().map(e -> e.getAsJsonObject())
                 .filter(t -> t.get("name").getAsString().equals("say")).findFirst().orElseThrow();
         assertFalse(say.getAsJsonObject("annotations").get("destructiveHint").getAsBoolean(), "say is not destructive");
+    }
+    /** Scaling X1/X2: requests fold into events, the memory into notes, and every tool passes lease through. */
+    @Test
+    void requestsAndMemoryFoldIntoExistingTools() throws Tools.ToolError {
+        Tools.Call take = route("events", "{\"request\":\"take\",\"lane\":\"talk\",\"wait\":25}");
+        assertEquals("requests.take", take.method());
+        assertEquals("talk", take.params().get("lane").getAsString());
+        Tools.Call beat = route("events", "{\"request\":\"heartbeat\",\"lease\":\"l1\"}");
+        assertEquals("requests.heartbeat", beat.method());
+        assertEquals("l1", beat.params().get("lease").getAsString());
+        assertEquals("requests.handoff", route("events", "{\"request\":\"handoff\",\"lease\":\"l1\",\"lane\":\"master\",\"note\":\"n\"}").method());
+        assertEquals("requests.done", route("events", "{\"request\":\"done\",\"lease\":\"l1\"}").method());
+        assertThrows(Tools.ToolError.class, () -> route("events", "{\"request\":\"handoff\",\"lease\":\"l1\"}"), "handoff needs a lane");
+        assertThrows(Tools.ToolError.class, () -> route("events", "{\"lane\":\"talk\"}"), "lane only with request");
+        Tools.Call search = route("notes", "{\"memory\":\"furnace\",\"lease\":\"l1\"}");
+        assertEquals("memory.search", search.method());
+        assertEquals("l1", search.params().get("lease").getAsString());
+        assertEquals("memory.keep_private", route("notes", "{\"keep_private\":\"prank\"}").method());
+        assertEquals("memory.project", route("notes", "{\"project\":\"harbour\",\"text\":\"t\"}").method());
+        assertThrows(Tools.ToolError.class, () -> route("notes", "{\"memory\":\"x\",\"keep_private\":\"secret\"}"));
+        assertEquals("l1", route("command", "{\"commands\":[\"time set day\"],\"lease\":\"l1\"}").params().get("lease").getAsString());
+        for (var t : Tools.list(Profile.FULL)) {
+            assertTrue(t.getAsJsonObject().getAsJsonObject("inputSchema").getAsJsonObject("properties").has("lease"), t.toString());
+        }
+        assertTrue(ua.zentix.almighty.Api.readOnly("requests.take", new com.google.gson.JsonObject()), "events stays read-only");
     }
 }

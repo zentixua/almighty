@@ -28,7 +28,8 @@ public final class Receipts {
 
     /** Calls that only look, prepare or tidy up: the player never asked for them, so they never make a receipt. */
     static final Set<String> BOOKKEEPING = Set.of("say", "area.prepare", "area.release", "notes", "pending", "events",
-            "cancel", "job", "jobs", "areas", "audit", "changes", "rules", "event.types", "bots", "bot");
+            "cancel", "job", "jobs", "areas", "audit", "changes", "rules", "event.types", "bots", "bot",
+            "memory.keep_private", "memory.project", "memory.consolidate");
 
     public static boolean bookkeeping(String method) {
         return BOOKKEEPING.contains(method);
@@ -37,8 +38,11 @@ public final class Receipts {
     /** What a job looks like to the receipts: unknown (gone from history), still going, done, or ended otherwise. */
     public enum JobState { GONE, GOING, DONE, ENDED }
 
-    /** A call with effects: its method and parameters (facts and the exact call), its change and its jobs. */
-    public record Call(String method, JsonObject params, long change, List<Long> jobs) {}
+    /**
+     * A call with effects: its method and parameters (facts and the exact call), its change, its jobs and the global
+     * lane numbers of the settings it changed ({@code ua.zentix.almighty.world.GlobalLane}).
+     */
+    public record Call(String method, JsonObject params, long change, List<Long> jobs, List<Long> lanes) {}
 
     /** A finished request: the player, its calls that did their work, in order. */
     public record Done(UUID player, String ticket, List<Call> calls) {}
@@ -69,7 +73,7 @@ public final class Receipts {
         Request r = requests.computeIfAbsent(ticket, t -> new Request(player, now));
         // A reply stays a reply: calls after it join the same receipt if they come before its jobs are done.
         r.last = now;
-        r.calls.add(new Call(method, params, change, jobs(result)));
+        r.calls.add(new Call(method, params, change, jobs(result), lanes(result)));
     }
 
     /** The agent replied to the request's player with this ticket: its receipt goes as soon as its jobs are done. */
@@ -98,28 +102,72 @@ public final class Receipts {
                 continue;
             }
             if (!r.replied && now - r.last < QUIET_MS) continue;
-            boolean going = false;
-            List<Call> kept = new ArrayList<>();
-            for (Call c : r.calls) {
-                boolean ok = true;
-                for (long id : c.jobs) {
-                    JobState s = jobs.apply(id);
-                    if (s == JobState.GOING) going = true;
-                    else if (s == JobState.ENDED) ok = false;
-                }
-                if (c.change > 0 && open.test(c.change)) going = true;
-                if (ok) kept.add(c);
-            }
-            if (going) continue;
+            List<Call> kept = settled(r, jobs, open);
+            if (kept == null) continue;
             it.remove();
             if (!kept.isEmpty()) out.add(new Done(r.player, e.getKey(), kept));
         }
         return out;
     }
 
+    /** The calls of a request that did their work, or null while a job still runs or a change still collects writes. */
+    private static List<Call> settled(Request r, LongFunction<JobState> jobs, java.util.function.LongPredicate open) {
+        boolean going = false;
+        List<Call> kept = new ArrayList<>();
+        for (Call c : r.calls) {
+            boolean ok = true;
+            for (long id : c.jobs) {
+                JobState s = jobs.apply(id);
+                if (s == JobState.GOING) going = true;
+                else if (s == JobState.ENDED) ok = false;
+            }
+            if (c.change > 0 && open.test(c.change)) going = true;
+            if (ok) kept.add(c);
+        }
+        return going ? null : kept;
+    }
+
+    /** What the agent's closing reply ({@code say {done: true}}) found. */
+    public enum Close { CLOSED, WORKING, NONE }
+
+    /**
+     * The agent's own reply closes its request (feedback F1, design 4.3: one line per request): when every job of the
+     * request has finished, the request leaves the waiting ones and {@code closed} gets what it did (empty when
+     * nothing), so the agent's line carries the [Undo] instead of the server's "Done for you". While work still runs the
+     * server's receipt stays (it tells the player when the work ends): the agent cannot close what is not done.
+     */
+    public Close closeByReply(String ticket, LongFunction<JobState> jobs, java.util.function.LongPredicate open,
+                              java.util.function.Consumer<Done> closed) {
+        Request r = requests.get(ticket);
+        if (r == null) return Close.NONE;
+        List<Call> kept = settled(r, jobs, open);
+        if (kept == null) {
+            r.replied = true;
+            return Close.WORKING;
+        }
+        requests.remove(ticket);
+        closed.accept(new Done(r.player, ticket, kept));
+        return Close.CLOSED;
+    }
+
     /** The player left or stopped their requests: what waited for them gives no receipt. */
     public void forget(UUID player) {
         requests.values().removeIf(r -> r.player.equals(player));
+    }
+
+    /** Global lane numbers a command call's result carries: {@code global.lane} of each command's result (a by-effect function's {@code results}). */
+    static List<Long> lanes(JsonElement result) {
+        List<Long> out = new ArrayList<>();
+        com.google.gson.JsonArray a = result instanceof com.google.gson.JsonArray arr ? arr
+                : result instanceof JsonObject o && o.get("results") instanceof com.google.gson.JsonArray r ? r : null;
+        if (a == null) return out;
+        for (JsonElement el : a) {
+            if (el instanceof JsonObject r && r.get("global") instanceof JsonObject g && g.get("lane") instanceof com.google.gson.JsonPrimitive n
+                    && n.isNumber()) {
+                out.add(n.getAsLong());
+            }
+        }
+        return out;
     }
 
     /** Job ids a call's result names: a job's description ({@code id}, {@code kind}, {@code state}) or {@code jobs}. */

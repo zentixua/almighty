@@ -230,4 +230,13 @@ final class Gt {
         else server.getPlayerList().getWhiteList().remove(profile);
         //?}
     }
+
+    /** Fire ticking (GameTest turns it off): 1.21.1 {@code doFireTick}; 26.x the spread radius, -1 meaning everywhere. */
+    static void fireTick(ServerLevel level, boolean on) {
+        //? if >=26.1 {
+        /*level.getGameRules().set(net.minecraft.world.level.gamerules.GameRules.FIRE_SPREAD_RADIUS_AROUND_PLAYER, on ? -1 : 0, level.getServer());
+        *///?} else {
+        level.getGameRules().getRule(net.minecraft.world.level.GameRules.RULE_DOFIRETICK).set(on, level.getServer());
+        //?}
+    }
 }

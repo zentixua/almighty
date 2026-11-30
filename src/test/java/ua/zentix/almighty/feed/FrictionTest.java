@@ -68,4 +68,20 @@ class FrictionTest {
         f.done("unknown");
         assertFalse(f.snapshot(3_600_000L).toString().contains("first_reply"));
     }
+
+    /**
+     * Requirement "needless questions within rights ≤ 1 per 50 requests": a reply the agent marks {@code ask: true} is
+     * counted per player beside the server's own questions, so the owner reads both against the messages.
+     */
+    @Test
+    void askBacksAreCounted() {
+        f.asked(alex, "Alex", "t1");
+        f.askedBack(alex);
+        f.asked(alex, "Alex", "t2");
+        JsonObject a = of(f.snapshot(3_600_000L), alex);
+        assertEquals(2, a.get("messages").getAsInt());
+        assertEquals(1, a.get("ask_backs").getAsInt());
+        assertEquals(0, a.get("questions").getAsInt(), "the agent's question is not the server's");
+        assertTrue(String.join("\n", Friction.lines(f.snapshot(3_600_000L))).contains("1 asked back by the GM"));
+    }
 }

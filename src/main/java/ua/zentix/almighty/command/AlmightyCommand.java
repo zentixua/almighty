@@ -47,6 +47,21 @@ public final class AlmightyCommand {
         root.then(Commands.literal("deny").then(Commands.argument("nonce", StringArgumentType.word())
                 .executes(c -> decide(c.getSource(), StringArgumentType.getString(c, "nonce"), false))));
         root.then(Commands.literal("inbox").executes(c -> inbox(c.getSource())));
+        // F10: an owner's answer to an ask that also gives the right to the requester's role (the server checks it is an owner).
+        root.then(Commands.literal("grant").then(Commands.argument("nonce", StringArgumentType.word())
+                .then(Commands.literal("tonight").executes(c -> grant(c.getSource(), StringArgumentType.getString(c, "nonce"), false)))
+                .then(Commands.literal("always").executes(c -> grant(c.getSource(), StringArgumentType.getString(c, "nonce"), true)))));
+        root.then(trueOwner("grants").executes(c -> grants(c.getSource()))
+                .then(Commands.literal("clear").then(Commands.argument("right", StringArgumentType.greedyString())
+                        .executes(c -> clearGrant(c.getSource(), StringArgumentType.getString(c, "right").trim())))));
+        // F17: the switch from today's rules to rights by profile, with numbers from this server's own audit.
+        root.then(trueOwner("migrate").executes(c -> migrate(c.getSource(), "offer", null))
+                .then(Commands.literal("show").executes(c -> migrate(c.getSource(), "show", null)))
+                // A player switches only with the code of the server's own offer line; the console without one.
+                .then(Commands.literal("switch").executes(c -> migrate(c.getSource(), "switch", null))
+                        .then(Commands.argument("code", StringArgumentType.word())
+                                .executes(c -> migrate(c.getSource(), "switch", StringArgumentType.getString(c, "code")))))
+                .then(Commands.literal("undo").executes(c -> migrate(c.getSource(), "undo", null))));
         // The exact call of a waiting question, written out (Bedrock players see no hover; the console).
         root.then(Commands.literal("show").then(Commands.argument("nonce", StringArgumentType.word())
                 .executes(c -> show(c.getSource(), StringArgumentType.getString(c, "nonce")))));
@@ -65,6 +80,9 @@ public final class AlmightyCommand {
                         .executes(c -> owners(c.getSource(), StringArgumentType.getString(c, "player"), false)))));
         root.then(Commands.literal("undo").then(Commands.argument("change", IntegerArgumentType.integer(1))
                 .executes(c -> undo(c.getSource(), IntegerArgumentType.getInteger(c, "change")))));
+        // A victim's restore of their part of a change (F7): anyone may type it; the server checks it touched them.
+        root.then(Commands.literal("restore").then(Commands.argument("change", IntegerArgumentType.integer(1))
+                .executes(c -> ua.zentix.almighty.feed.Restore.run(c.getSource(), IntegerArgumentType.getInteger(c, "change")))));
         root.then(owner("agents").executes(c -> agents(c.getSource())));
         root.then(trueOwner("agent")
                 .then(Commands.literal("add").then(Commands.argument("name", StringArgumentType.word())
@@ -81,6 +99,12 @@ public final class AlmightyCommand {
         root.then(trueOwner("revoke").then(Commands.argument("name", StringArgumentType.word()).suggests(AGENTS)
                 .executes(c -> change(c, "revoke"))));
         root.then(owner("reload").executes(c -> reload(c.getSource())));
+        // Feedback F4: what a command would do and how it is decided, today and by effect.
+        root.then(owner("check").then(Commands.literal("recent").executes(c -> checkRecent(c.getSource())))
+                .then(Commands.argument("player", net.minecraft.commands.arguments.EntityArgument.player())
+                        .then(Commands.argument("command", StringArgumentType.greedyString())
+                                .executes(c -> check(c.getSource(), net.minecraft.commands.arguments.EntityArgument.getPlayer(c, "player"),
+                                        StringArgumentType.getString(c, "command"))))));
         root.then(owner("pause").executes(c -> pause(c.getSource(), null, true))
                 .then(Commands.argument("name", StringArgumentType.word()).suggests(AGENTS)
                         .executes(c -> pause(c.getSource(), StringArgumentType.getString(c, "name"), true))));
@@ -95,11 +119,29 @@ public final class AlmightyCommand {
                         .then(Commands.argument("count", IntegerArgumentType.integer(1, 100))
                                 .executes(c -> log(c.getSource(), StringArgumentType.getString(c, "who"),
                                         IntegerArgumentType.getInteger(c, "count"))))));
+        // Scaling X1: the open requests, queued and leased, and the GM's memory.
+        root.then(owner("requests").executes(c -> requests(c.getSource())));
         // F12: what the GM's players met in the last hours (questions, refusals, messages not passed on, latencies).
         root.then(owner("friction").executes(c -> friction(c.getSource(), 24))
                 .then(Commands.argument("hours", IntegerArgumentType.integer(1, 24))
                         .executes(c -> friction(c.getSource(), IntegerArgumentType.getInteger(c, "hours")))));
         dispatcher.register(root);
+    }
+
+    /** {@code /almighty requests}: counts, then one line per open request, oldest first (at most 20). */
+    private static int requests(CommandSourceStack source) {
+        GmServer gm = GmServer.of(source.getServer());
+        if (gm == null) return 0;
+        com.google.gson.JsonObject d = gm.requests().describe();
+        List<String> lines = gm.requests().lines();
+        StringBuilder out = new StringBuilder(String.format(java.util.Locale.ROOT,
+                "Almighty requests: %d queued, %d leased; this run %d taken, %d closed, %d back after a lost lease. Memory: %s",
+                d.get("queued").getAsInt(), d.get("leased").getAsInt(), d.get("taken").getAsLong(), d.get("closed").getAsLong(),
+                d.get("requeued").getAsLong(), gm.memory().describe()));
+        for (String l : lines.subList(0, Math.min(20, lines.size()))) out.append("\n").append(l);
+        if (lines.size() > 20) out.append("\n… and ").append(lines.size() - 20).append(" more");
+        source.sendSuccess(() -> Component.literal(out.toString()), false);
+        return lines.size();
     }
 
     /** {@code /almighty friction [hours]}: one line per player (since the server started, at most 24 hours). */
@@ -112,6 +154,64 @@ public final class AlmightyCommand {
         if (lines.isEmpty()) out.append(" nothing yet");
         source.sendSuccess(() -> Component.literal(out.toString()), false);
         return lines.size();
+    }
+
+    /**
+     * {@code /almighty check <player> <command>} (feedback F4): the command's effect as the server reads it (path, kind,
+     * whom, what it takes), today's answer ({@code policy.toml} v1: run, ask, refuse) and the answer by effect in the
+     * world's profile (the friends template while on legacy), every layer of the decision with the deciding one named.
+     * Nothing runs.
+     */
+    private static int check(CommandSourceStack source, net.minecraft.server.level.ServerPlayer player, String command) {
+        GmServer gm = GmServer.of(source.getServer());
+        if (gm == null) {
+            source.sendFailure(Component.literal("Almighty is not running on this server"));
+            return 0;
+        }
+        String agent = ua.zentix.almighty.GmConfig.FEED_DEFAULT_AGENT.get();
+        var policy = gm.policies().current();
+        ua.zentix.almighty.policy.Role ceiling = policy.ceiling(agent);
+        ua.zentix.almighty.policy.Role role = ua.zentix.almighty.policy.Role.min(ua.zentix.almighty.policy.Nodes.role(player.getUUID()), ceiling);
+        int op = Mc.opLevel(source.getServer(), player.getGameProfile());
+        int runLevel = role == ua.zentix.almighty.policy.Role.OWNER ? 4 : Math.min(Math.max(op, role.commandLevel()), ceiling.commandLevel());
+        CommandSourceStack as = Mc.withLevel(player.createCommandSourceStack(), runLevel);
+        var effects = gm.effects();
+        List<String> commands = List.of(command);
+        var list = effects.read(as, commands, player.getUUID());
+        int needed = effects.levelNeeded(as, commands);
+        gm.profile();
+        var profile = ua.zentix.almighty.policy.effect.Effects.shadowProfile(gm.profiles());
+        var decision = ua.zentix.almighty.policy.effect.Decide.decide(list,
+                ua.zentix.almighty.policy.effect.Effects.allowance(profile, role, op, ceiling, needed, gm.roles().effectKinds(role),
+                        // A permission plugin's kinds answer for the world's own profile: none on legacy's shadow.
+                        profile == gm.profiles().active() ? player.getUUID() : null));
+        String name = Mc.name(player.getGameProfile());
+        String today = ua.zentix.almighty.policy.effect.Effects.today(role, name, player.getUUID(), commands,
+                policy.safety().confirmFirst(), needed, runLevel);
+        for (var e : list) source.sendSuccess(() -> Component.literal("Check " + name + ": " + e.plain()), false);
+        source.sendSuccess(() -> Component.literal("Today (policy.toml, " + role.id() + ", level " + runLevel + "): " + today), false);
+        source.sendSuccess(() -> Component.literal("By effect (" + profile.name() + ", " + role.id() + "): " + decision.outcome().id()
+                + (decision.reason() == null ? " at level " + decision.level() : " — " + decision.layer() + ": " + decision.reason())), false);
+        for (String t : decision.trace()) source.sendSuccess(() -> Component.literal("  " + t), false);
+        return 1;
+    }
+
+    /** {@code /almighty check recent}: the last command calls decided in shadow where today and by effect differ. */
+    private static int checkRecent(CommandSourceStack source) {
+        GmServer gm = GmServer.of(source.getServer());
+        if (gm == null) return 0;
+        int n = 0;
+        for (var o : gm.effects().recent()) {
+            if (!o.get("differs").getAsBoolean()) continue;
+            n++;
+            String line = o.get("who").getAsString() + ": today " + o.get("today").getAsString() + ", by effect "
+                    + o.getAsJsonObject("by_effect").get("outcome").getAsString() + " — " + o.getAsJsonArray("effects");
+            source.sendSuccess(() -> Component.literal(line), false);
+        }
+        int shown = n;
+        source.sendSuccess(() -> Component.literal(shown + " of the last " + gm.effects().recent().size() + " command calls decide"
+                + " differently by effect"), false);
+        return shown;
     }
 
     /** An owner subcommand: permission level 4. */
@@ -291,6 +391,138 @@ public final class AlmightyCommand {
         if (answer.decided()) source.sendSuccess(answer::line, false);
         else source.sendFailure(answer.line());
         return answer.decided() ? 1 : 0;
+    }
+
+    /** {@code /almighty grant <nonce> tonight|always}: only the player's own typing or click, or the console. */
+    private static int grant(CommandSourceStack source, String nonce, boolean always) {
+        GmServer gm = GmServer.of(source.getServer());
+        if (gm == null) return 0;
+        net.minecraft.server.level.ServerPlayer by = Mc.typedBy(source);
+        if (by == null && (source.getEntity() != null || !Mc.has(source, 4))) {
+            source.sendFailure(Component.literal("Only a player or the console can answer"));
+            return 0;
+        }
+        var answer = gm.decisions().grant(nonce, by, always);
+        gm.audit().owner(source.getTextName(), "grant", answer.log());
+        if (answer.decided()) source.sendSuccess(answer::line, false);
+        else source.sendFailure(answer.line());
+        return answer.decided() ? 1 : 0;
+    }
+
+    /**
+     * {@code /almighty migrate [show|switch|undo]} (F17): the owner's line again, the requests behind its numbers, the
+     * switch of this world to the template the numbers came from, and the way back.
+     */
+    private static int migrate(CommandSourceStack source, String action, String code) {
+        GmServer gm = GmServer.of(source.getServer());
+        if (gm == null) return 0;
+        net.minecraft.server.level.ServerPlayer by = Mc.typedBy(source);
+        String lang = ua.zentix.almighty.feed.GmMessages.language(by);
+        String who = by == null ? "the console" : Mc.name(by.getGameProfile());
+        switch (action) {
+            case "switch" -> {
+                if (by != null && (code == null || !gm.useSwitchCode(by.getUUID(), code))) {
+                    source.sendFailure(ua.zentix.almighty.policy.Prompts.line("almighty.migrate.code", lang));
+                    return 0;
+                }
+                String why = gm.migrate(who);
+                if (why != null) {
+                    source.sendFailure(why.equals("not_open") ? ua.zentix.almighty.policy.Prompts.line("almighty.migrate.not_open", lang, gm.profile().name())
+                            : Component.literal("Could not write world.toml; see the server log"));
+                    return 0;
+                }
+                source.sendSuccess(() -> ua.zentix.almighty.policy.Prompts.line("almighty.migrate.switched", lang, gm.migrationProfile()), true);
+                return 1;
+            }
+            case "undo" -> {
+                if (!gm.unmigrate(who)) {
+                    source.sendFailure(Component.literal("This world is not on the " + gm.migrationProfile() + " template the switch applied"));
+                    return 0;
+                }
+                source.sendSuccess(() -> ua.zentix.almighty.policy.Prompts.line("almighty.migrate.undone", lang), true);
+                return 1;
+            }
+            default -> {
+                if (!gm.migrationOpen()) {
+                    source.sendFailure(gm.profile().name().equals(ua.zentix.almighty.policy.Profiles.LEGACY)
+                            ? ua.zentix.almighty.policy.Prompts.line("almighty.migrate.not_here", lang)
+                            : ua.zentix.almighty.policy.Prompts.line("almighty.migrate.not_open", lang, gm.profile().name()));
+                    return 0;
+                }
+                // Read and counted off the server thread, answered on it.
+                gm.migrationOffer().thenAcceptAsync(o -> {
+                    if (o == null) {
+                        source.sendFailure(Component.literal("The audit could not be read; see the server log"));
+                    } else if (o.empty()) {
+                        source.sendSystemMessage(ua.zentix.almighty.policy.Prompts.line("almighty.migrate.nothing", lang));
+                    } else if (action.equals("offer")) {
+                        source.sendSystemMessage(ua.zentix.almighty.policy.Prompts.migrationOffer(o, gm.migrationProfile(), lang,
+                                by == null ? "" : gm.switchCode(by.getUUID())));
+                    } else {
+                        source.sendSystemMessage(Component.literal(migrationDetails(o, gm.migrationProfile())));
+                    }
+                }, source.getServer());
+                return 1;
+            }
+        }
+    }
+
+    /** The requests behind the offer's numbers, for the owner (English, as other owner listings). */
+    static String migrationDetails(ua.zentix.almighty.policy.Migration.Offer o, String profile) {
+        StringBuilder out = new StringBuilder("Last day: refused " + o.refused() + ", asked " + o.asked() + "; with the " + profile
+                + " template " + o.wouldRun() + " would have run.");
+        for (var c : o.players()) {
+            out.append("\n").append(c.name()).append(": refused ").append(c.refused()).append(", asked ").append(c.asked())
+                    .append(", would have run ").append(c.wouldRun());
+        }
+        int shown = 0;
+        for (var e : o.examples()) {
+            if (shown++ == 10) {
+                out.append("\n… and ").append(o.examples().size() - 10).append(" more");
+                break;
+            }
+            String commands = e.has("params") ? e.get("params").getAsString().replace('\n', ';') : "";
+            if (commands.length() > 120) commands = commands.substring(0, 119) + "…";
+            out.append("\n  ").append(e.has("player") ? e.get("player").getAsString() : "?").append(": ").append(commands)
+                    .append(" (today ").append(e.has("today") ? e.get("today").getAsString() : "?").append("; ").append(profile).append(": runs)");
+        }
+        out.append("\nSwitch: [Switch] on the offer line (/almighty migrate), or /almighty migrate switch from the console; undo: /almighty migrate undo.");
+        return out.toString();
+    }
+
+    /** {@code /almighty grants}: the rights given to whole roles by answers to asks (F10), and until when. */
+    private static int grants(CommandSourceStack source) {
+        GmServer gm = GmServer.of(source.getServer());
+        if (gm == null) return 0;
+        var list = gm.roles().kindGrants();
+        StringBuilder out = new StringBuilder("Rights given to roles (" + list.size() + "):");
+        for (var g : list) {
+            out.append("\n").append(g.role().id()).append(": ").append(g.node()).append(g.until() == 0 ? ", always"
+                    : ", until " + clock(java.time.Instant.ofEpochMilli(g.until()).toString(), gm.policies().current().timezone()))
+                    .append(" (by ").append(g.by()).append(") — /almighty grants clear ").append(g.node());
+        }
+        source.sendSuccess(() -> Component.literal(out.toString()), false);
+        return list.size();
+    }
+
+    private static int clearGrant(CommandSourceStack source, String right) {
+        GmServer gm = GmServer.of(source.getServer());
+        if (gm == null) return 0;
+        String id = right.startsWith("almighty.") ? right.substring("almighty.".length()) : right;
+        if (id.startsWith(ua.zentix.almighty.policy.Roles.EFFECT) && gm.roles().clearKey(id)) {
+            gm.audit().owner(source.getTextName(), "grants clear", id);
+            source.sendSuccess(() -> Component.literal("Taken back: " + id), true);
+            return 1;
+        }
+        for (ua.zentix.almighty.policy.Node n : ua.zentix.almighty.policy.Node.values()) {
+            if (n.id().equals(id) && gm.roles().clearKind(n)) {
+                gm.audit().owner(source.getTextName(), "grants clear", n.key());
+                source.sendSuccess(() -> Component.literal("Taken back: " + n.key()), true);
+                return 1;
+            }
+        }
+        source.sendFailure(Component.literal("No right given to a role by that name: " + right));
+        return 0;
     }
 
     /**

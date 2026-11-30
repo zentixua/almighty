@@ -14,6 +14,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
@@ -37,14 +38,153 @@ public final class Roles {
         }
     }
 
+    /**
+     * F10: a right (a node: the effect kinds are nodes) given to a whole role by the owner's answer to a request
+     * ([Tonight] or [Always]): every player of {@code role} or above holds it, until {@code until} (0: until cleared).
+     */
+    public record KindGrant(String node, Role role, long until, String by) {
+        boolean live(long now) {
+            return until == 0 || now < until;
+        }
+    }
+
     private final Path file;
+    private final Path kindFile;
     private final LongSupplier clockMillis;
     private final Map<UUID, Grant> grants = new ConcurrentHashMap<>();
+    private final Map<String, KindGrant> kinds = new ConcurrentHashMap<>();
 
     public Roles(Path file, LongSupplier clockMillis) {
         this.file = file;
+        // Beside roles.json, in a file of its own: a jar from before F10 still reads roles.json as it always did.
+        this.kindFile = file == null ? null : file.resolveSibling("kind-grants.json");
         this.clockMillis = clockMillis;
         load();
+        loadKinds();
+    }
+
+    /** Whether a live kind grant gives {@code node} to {@code role} (any thread). */
+    public boolean kindHeld(Node node, Role role) {
+        KindGrant g = kinds.get(node.id());
+        return g != null && g.live(clockMillis.getAsLong()) && role.atLeast(g.role());
+    }
+
+    /** The live kind grants (owner's listing). */
+    public java.util.List<KindGrant> kindGrants() {
+        long now = clockMillis.getAsLong();
+        return kinds.values().stream().filter(g -> g.live(now)).sorted(java.util.Comparator.comparing(KindGrant::node)).toList();
+    }
+
+    /**
+     * Give {@code node} to {@code role} and above until {@code until} (0: always). Never a right above a builder's
+     * (agent-safety 2.8: no grant of harm, server administration or code through a click), never to owners (they
+     * hold everything). A wider grant of the same right replaces a narrower one. Returns null, or why not.
+     */
+    public synchronized String grantKind(Node node, Role role, long until, String by) {
+        if (node.defaultRole().compareTo(Role.BUILDER) > 0) return node.key() + " is above a builder's rights: never granted to a role by a click";
+        if (role == null || role == Role.OWNER || role == Role.GUEST) return "a right is granted to a role between member and admin";
+        if (role.atLeast(node.defaultRole())) return role.id() + " already holds " + node.key();
+        kinds.put(node.id(), new KindGrant(node.id(), role, until, by));
+        Policies.CHANGES.incrementAndGet();
+        saveKinds();
+        return null;
+    }
+
+    /** Take a kind grant back; true if there was one. */
+    public synchronized boolean clearKind(Node node) {
+        return clearKey(node.id());
+    }
+
+    /** Take a grant back by its key (a node id, or {@code effect:<kind>}); true if there was one. */
+    public synchronized boolean clearKey(String key) {
+        if (kinds.remove(key) == null) return false;
+        Policies.CHANGES.incrementAndGet();
+        saveKinds();
+        return true;
+    }
+
+    /** The key of an effect kind's grant in {@code kind-grants.json} (beside the node ids). */
+    public static final String EFFECT = "effect:";
+
+    /**
+     * Effect kinds (F5) never given to a role by a click, whatever a profile says: harm to others, the world's rules,
+     * server administration, code, unclassified mod commands and a map reset (agent-safety 2.8). The rest are given
+     * only where some role up to a builder holds them in the world's profile ({@code GmServer.decide} checks that).
+     */
+    public static final Set<String> NEVER_GRANTED = Set.of("others.harm", "world.rules", "server.admin", "code", "mods", "world.reset");
+
+    /** Whether a live grant gives effect {@code kind} to {@code role} (any thread). */
+    public boolean effectHeld(String kind, Role role) {
+        KindGrant g = kinds.get(EFFECT + kind);
+        return g != null && g.live(clockMillis.getAsLong()) && role.atLeast(g.role());
+    }
+
+    /** The effect kinds granted to {@code role} now (by grants to it or a role below). */
+    public Set<String> effectKinds(Role role) {
+        long now = clockMillis.getAsLong();
+        Set<String> out = new java.util.HashSet<>();
+        kinds.forEach((key, g) -> {
+            if (key.startsWith(EFFECT) && g.live(now) && role.atLeast(g.role())) out.add(key.substring(EFFECT.length()));
+        });
+        return out;
+    }
+
+    /** Give effect {@code kind} to {@code role} and above until {@code until} (0: always). Returns null, or why not. */
+    public synchronized String grantEffect(String kind, Role role, long until, String by) {
+        return grantEffects(java.util.List.of(kind), role, until, by);
+    }
+
+    /** Give every one of {@code kindsToGive}, or none of them (one ask's kinds). Returns null, or why not. */
+    public synchronized String grantEffects(java.util.List<String> kindsToGive, Role role, long until, String by) {
+        for (String kind : kindsToGive) {
+            if (!Profiles.KINDS.contains(kind) || NEVER_GRANTED.contains(kind)) return kind + " is never granted to a role by a click";
+        }
+        if (role == null || role == Role.OWNER || role == Role.GUEST) return "a right is granted to a role between member and admin";
+        for (String kind : kindsToGive) kinds.put(EFFECT + kind, new KindGrant(EFFECT + kind, role, until, by));
+        Policies.CHANGES.incrementAndGet();
+        saveKinds();
+        return null;
+    }
+
+    private void loadKinds() {
+        if (kindFile == null || !Files.isRegularFile(kindFile)) return;
+        try {
+            JsonObject o = JsonParser.parseString(Files.readString(kindFile, StandardCharsets.UTF_8)).getAsJsonObject();
+            for (var e : o.entrySet()) {
+                JsonObject g = e.getValue().getAsJsonObject();
+                Role r = Role.parse(g.get("role").getAsString());
+                long until = g.has("until") ? g.get("until").getAsLong() : 0;
+                String by = g.has("by") ? g.get("by").getAsString() : "";
+                if (e.getKey().startsWith(EFFECT)) {
+                    String kind = e.getKey().substring(EFFECT.length());
+                    // A hand-edited file cannot give what a click never could.
+                    if (r == null || r == Role.OWNER || r == Role.GUEST || !Profiles.KINDS.contains(kind) || NEVER_GRANTED.contains(kind)) continue;
+                    kinds.put(e.getKey(), new KindGrant(e.getKey(), r, until, by));
+                    continue;
+                }
+                Node n = null;
+                for (Node x : Node.values()) if (x.id().equals(e.getKey())) n = x;
+                if (r == null || r == Role.OWNER || r == Role.GUEST || n == null || n.defaultRole().compareTo(Role.BUILDER) > 0) continue;
+                kinds.put(n.id(), new KindGrant(n.id(), r, g.has("until") ? g.get("until").getAsLong() : 0, g.has("by") ? g.get("by").getAsString() : ""));
+            }
+        } catch (IOException | RuntimeException e) {
+            LOG.error("Almighty: cannot read {} (rights granted to roles do not apply until it is fixed): {}", kindFile, e.toString());
+        }
+    }
+
+    private void saveKinds() {
+        if (kindFile == null) return;
+        JsonObject o = new JsonObject();
+        long now = clockMillis.getAsLong();
+        kinds.forEach((id, g) -> {
+            if (!g.live(now)) return;
+            JsonObject j = new JsonObject();
+            j.addProperty("role", g.role().id());
+            if (g.until() != 0) j.addProperty("until", g.until());
+            j.addProperty("by", g.by());
+            o.add(id, j);
+        });
+        write(kindFile, o);
     }
 
     /** The live granted role of a player, or null. */
@@ -130,6 +270,10 @@ public final class Roles {
             j.addProperty("by", g.by());
             o.add(id.toString(), j);
         });
+        write(file, o);
+    }
+
+    private static void write(Path file, JsonObject o) {
         try {
             Files.createDirectories(file.getParent());
             Path tmp = file.resolveSibling(file.getFileName() + ".tmp");

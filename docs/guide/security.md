@@ -68,7 +68,17 @@ level. Scripts and rules with scripts need the owner.
   anything changed since stays. A change also records what it did to online players (inventory slots, effects,
   experience, game mode, where they stood) and the mobs and other entities it summoned, tagged `almighty.c<change>`:
   an undo takes a gift back (only the gift's own count, if more of the item came since), returns a teleported player,
-  clears given effects and removes the summoned entities that are loaded. Edits that change only a block entity's
+  clears given effects and removes the summoned entities that are loaded. What those summons do later belongs to the
+  change too: the crater of TNT (or a creeper, a mod's projectile) the game master summoned, and what fire it lit
+  burns as it spreads. After a command that sets off explosives (summoned TNT, a mod's strike that a data table marks
+  explosive), any explosion within 48 blocks of where it acts over the next 2 minutes belongs to the change as well,
+  so a mod's delayed strike comes back too; a player's own TNT there in that time counts with it. A mod's strike that
+  breaks blocks without an explosion (Incoming's nuclear ruins) comes back as well: the server copies the blocks there
+  when the command runs (and chunks that load later in those 2 minutes) and, before the undo, records what was
+  destroyed or set on fire since. Within that area and time, a block a player breaks counts with the strike too (a
+  block they place on air never does), and a chest takes back the contents it had when the command ran. A mod's
+  table can widen the area for its biggest strikes (`reach`). Chunks that unloaded and were struck while unloaded
+  come back only in part. Such a blast or fire drops no items, so the undo puts a chest back full without duplicates. Edits that change only a block entity's
   contents (a chest's items without replacing the chest), entities a call killed or moved, dropped items, the ender
   chest and players who died in the call are not recorded. A build or undo that breaks an attached block (a door half,
   a torch, a lantern hanging from a removed ceiling) drops no item; rails and redstone wire that pop off still do.

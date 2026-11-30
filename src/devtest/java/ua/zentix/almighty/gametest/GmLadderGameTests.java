@@ -199,6 +199,55 @@ public final class GmLadderGameTests {
         h.succeed();
     }
 
+    /**
+     * F15: on a world deciding by effect, a permission plugin's explicit kind node wins over the profile (false takes
+     * gifts away from a member; true lets a member hurt), and its almighty.role sets the role (the LuckPerms path through
+     * the {@code Nodes.handler} stand-in).
+     */
+    @GameTest(template = "floor", batch = "gm_ladder_kinds")
+    public static void handlerDecidesKind(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        UUID aid = UUID.randomUUID();
+        ServerPlayer alex = player(h, "lk-alex", aid);
+        ServerPlayer bob = player(h, "lk-bob", UUID.randomUUID());
+        String[] role = {null};
+        try {
+            GmDecideGameTests.byEffect(h, gm, "survival-friends", UUID.randomUUID());
+            String t = GmDecideGameTests.ticket(h, gm, alex, "gifts and worse");
+            check(GmDecideGameTests.allOk(GmDecideGameTests.run(gm, GmDecideGameTests.commands(t, "give lk-bob minecraft:bread 1"))),
+                    "the profile lets a member give a friend bread");
+            Nodes.handler(new Nodes.Handler() {
+                public Boolean get(UUID player, Node node) {
+                    return null;
+                }
+
+                public Boolean kind(UUID player, String kind) {
+                    if (!player.equals(aid)) return null;
+                    return kind.equals("others.give") ? Boolean.FALSE : kind.equals("others.harm") ? Boolean.TRUE : null;
+                }
+
+                public String role(UUID player) {
+                    return player.equals(aid) ? role[0] : null;
+                }
+            });
+            RpcException no = GmDecideGameTests.refused(gm, "command", GmDecideGameTests.commands(t, "give lk-bob minecraft:bread 1"));
+            check(no.status() == 403 && no.getMessage().contains("others.give"), "the plugin's false wins: " + no.getMessage());
+            check(GmDecideGameTests.allOk(GmDecideGameTests.run(gm, GmDecideGameTests.commands(t, "kill lk-bob"))), "the plugin's true lets a member hurt");
+            check(!bob.isAlive(), "Bob killed");
+            role[0] = "guest";
+            check(Nodes.role(aid) == Role.GUEST, "the plugin's role: " + Nodes.role(aid));
+            RpcException guest = GmDecideGameTests.refused(gm, "command", GmDecideGameTests.commands(t, "tp @s ~ ~1 ~"));
+            check(guest.status() == 403 && guest.getMessage().contains("self.move"), "a guest by the plugin may not move: " + guest.getMessage());
+        } finally {
+            Nodes.handler(null);
+            GmDecideGameTests.legacy(h, gm, before);
+            h.getLevel().getServer().getPlayerList().remove(alex);
+            h.getLevel().getServer().getPlayerList().remove(bob);
+        }
+        h.succeed();
+    }
+
     @GameTest(template = "floor", batch = "gm_ladder")
     public static void rolesHandlersQuotasClaims(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);

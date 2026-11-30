@@ -223,7 +223,7 @@ Learn what this server is: notes written by its mods, datapacks, the owner and e
 
 ## call
 
-Call any bridge method by name, as is: for the methods without a tool of their own, such as players, ships, give, pending, changes, audit, file and role. changes {mine: true} lists the changes made for the requester (with for; without for, your own made unasked). memory.consolidate {player, observations, agreements: [{text, scope: self|players|server, players?}], drop?} is the background consolidator's write, unasked. Example: {"method": "pending", "params": {"id": "3f9a0c1b2d4e"}}.
+Call any bridge method by name, as is: for the methods without a tool of their own, such as players, ships, give, pending, changes, audit, file and role. changes {mine: true} lists the changes made for the requester (with for; without for, your own made unasked). memory.consolidate {player, observations, agreements: [{text, scope: self|players|server, players?}], drop?} is the background consolidator's write, unasked. requests.limit {reached, reason: workers|budget, lane?} is a dispatcher's word that its owner's limits hold requests back: only then do players see their place in line (repeat it within 60 s while it lasts; reached: false ends it). Example: {"method": "pending", "params": {"id": "3f9a0c1b2d4e"}}.
 
 | Parameter | Type | Notes |
 |---|---|---|

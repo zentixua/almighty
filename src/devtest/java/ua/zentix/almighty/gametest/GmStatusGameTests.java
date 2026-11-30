@@ -289,4 +289,170 @@ public final class GmStatusGameTests {
         }
         h.succeed();
     }
+
+    private static JsonObject call(GmServer gm, String method, JsonObject params) throws ua.zentix.almighty.bridge.RpcException {
+        return gm.dispatch().invoke(GM, method, params).join().getAsJsonObject();
+    }
+
+    /** Take and close every request queued now (requests are server-wide: a test starts from an empty queue). */
+    private static void drain(GmServer gm) throws ua.zentix.almighty.bridge.RpcException {
+        for (int i = 0; i < 100; i++) {
+            JsonObject r = call(gm, "requests.take", new JsonObject());
+            if (r.get("request").isJsonNull()) return;
+            if (!r.has("follow_up")) call(gm, "requests.done", params("{\"lease\":\"%s\"}", r.get("lease").getAsString()));
+        }
+    }
+
+    private static void removeAll(GameTestHelper h, GmServer gm, Policy before, ServerPlayer... players) {
+        try {
+            gm.requests().limit("gm", null, null, false);
+        } catch (ua.zentix.almighty.bridge.RpcException e) {
+            throw new GameTestAssertException("limit: " + e);
+        }
+        for (ServerPlayer p : players) h.getLevel().getServer().getPlayerList().remove(p);
+        gm.policies().set(before);
+        ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+    }
+
+    /**
+     * Brief X5 (V2, V4): "thinking" holds while a worker holds the request, far past the old 10 s, and ends at the
+     * request's first say to that player; a public line for another request does not end it. A lease lost with no
+     * new holder ends the line with plain words, never silence.
+     */
+    @GameTest(template = "floor", batch = "gm_status_until_reply", timeoutTicks = 200)
+    public static void thinkingLastsUntilReply(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "until-alex", UUID.randomUUID()), bob = player(h, "until-bob", UUID.randomUUID());
+        gm.policies().set(owners(alex.getUUID(), bob.getUUID()));
+        ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+        drain(gm);
+        String ticket = ticket(h, gm, alex, "what is the best way to the nether fortress?");
+        JsonObject taken = call(gm, "requests.take", new JsonObject());
+        check(taken.get("player").getAsString().equals("until-alex"), "the worker takes Alex's request: " + taken);
+        String lease = taken.get("lease").getAsString();
+        check(gm.status().thinking(alex.getUUID()), "heard: thinking");
+        // A minute and a half pass for Alex's line: the worker still holds the request.
+        gm.status().age(alex.getUUID(), 90_000);
+        h.startSequence()
+                .thenExecuteAfter(11, () -> {
+                    check(gm.status().thinking(alex.getUUID()), "a held request keeps the line past the hold");
+                    try {
+                        // A public line answering no request of Alex's (another request's, with for) is not Alex's reply.
+                        String other = ticket(h, gm, bob, "hello there");
+                        call(gm, "say", params("{\"text\":\"hi Bob\",\"for\":\"%s\"}", other));
+                        check(gm.status().thinking(alex.getUUID()), "Bob's reply leaves Alex's line");
+                        check(gm.status().line(bob.getUUID()) == null, "Bob's own line ended with his reply");
+                        call(gm, "say", params("{\"text\":\"Follow the bridges\",\"to\":[\"until-alex\"],\"lease\":\"%s\"}", lease));
+                    } catch (Exception e) {
+                        throw new GameTestAssertException("calls: " + e);
+                    }
+                    check(gm.status().line(alex.getUUID()) == null, "the first say to Alex ends the line: " + ticket);
+                    try {
+                        call(gm, "requests.done", params("{\"lease\":\"%s\"}", lease));
+                        drain(gm);
+                        // Bob asks again; the worker taking it dies (no heartbeat), and nobody takes it over.
+                        ticket(h, gm, bob, "and a second thing");
+                        JsonObject b = call(gm, "requests.take", new JsonObject());
+                        check(b.get("player").getAsString().equals("until-bob"), "taken: " + b);
+                    } catch (Exception e) {
+                        throw new GameTestAssertException("calls: " + e);
+                    }
+                    gm.requests().tick(System.currentTimeMillis() + ua.zentix.almighty.feed.Requests.LEASE_MS + 1);
+                    gm.status().age(bob.getUUID(), ua.zentix.almighty.feed.Requests.LEASE_MS + 10_000);
+                })
+                .thenExecuteAfter(11, () -> {
+                    check(gm.status().line(bob.getUUID()) == null, "the lost lease ended Bob's line: " + gm.status().line(bob.getUUID()));
+                    check(gm.status().toldAt(bob.getUUID()) > 0, "and Bob was told plainly");
+                    try {
+                        drain(gm);
+                    } catch (Exception e) {
+                        throw new GameTestAssertException("drain: " + e);
+                    }
+                    removeAll(h, gm, before, alex, bob);
+                })
+                .thenSucceed();
+    }
+
+    /** Brief X5: a request handed to the master lane says "on it" at once, holds while the master works, ends at done. */
+    @GameTest(template = "floor", batch = "gm_status_handoff", timeoutTicks = 200)
+    public static void handoffAcknowledgedAtOnce(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "handoff-alex", UUID.randomUUID());
+        gm.policies().set(owners(alex.getUUID()));
+        ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+        drain(gm);
+        ticket(h, gm, alex, "build me a castle on the hill");
+        JsonObject talk = call(gm, "requests.take", params("{\"lane\":\"talk\"}"));
+        call(gm, "requests.handoff", params("{\"lease\":\"%s\",\"lane\":\"master\",\"note\":\"castle\"}", talk.get("lease").getAsString()));
+        check(gm.status().line(alex.getUUID()) == ua.zentix.almighty.feed.Status.Line.ON_IT, "on it at once: " + gm.status().line(alex.getUUID()));
+        JsonObject master = call(gm, "requests.take", params("{\"lane\":\"master\"}"));
+        check(master.get("player").getAsString().equals("handoff-alex"), "the master takes it: " + master);
+        gm.status().age(alex.getUUID(), 120_000);
+        h.startSequence()
+                .thenExecuteAfter(11, () -> {
+                    check(gm.status().line(alex.getUUID()) == ua.zentix.almighty.feed.Status.Line.ON_IT, "held while the master works");
+                    try {
+                        call(gm, "requests.done", params("{\"lease\":\"%s\"}", master.get("lease").getAsString()));
+                    } catch (Exception e) {
+                        throw new GameTestAssertException("done: " + e);
+                    }
+                    check(gm.status().line(alex.getUUID()) == null, "done ends the line");
+                    removeAll(h, gm, before, alex);
+                })
+                .thenSucceed();
+    }
+
+    /** Brief X5: "busy, you're N-th" only while the harness says its owner's limits hold requests back. */
+    @GameTest(template = "floor", batch = "gm_status_queued", timeoutTicks = 200)
+    public static void queuedOnlyAtLimit(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer ann = player(h, "queue-ann", UUID.randomUUID()), bob = player(h, "queue-bob", UUID.randomUUID());
+        gm.policies().set(owners(ann.getUUID(), bob.getUUID()));
+        ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+        drain(gm);
+        ticket(h, gm, ann, "a tower please");
+        ticket(h, gm, bob, "a bridge please");
+        var queued = ua.zentix.almighty.feed.Status.Line.QUEUED;
+        h.startSequence()
+                .thenExecuteAfter(11, () -> {
+                    check(gm.status().thinking(ann.getUUID()) && gm.status().position(ann.getUUID()) == 0,
+                            "waiting with no limit reached: thinking, no place in line");
+                    try {
+                        call(gm, "requests.limit", params("{\"reached\":true,\"reason\":\"workers\"}"));
+                    } catch (Exception e) {
+                        throw new GameTestAssertException("limit: " + e);
+                    }
+                })
+                .thenExecuteAfter(11, () -> {
+                    int a = gm.status().position(ann.getUUID()), b = gm.status().position(bob.getUUID());
+                    check(gm.status().line(ann.getUUID()) == queued && a >= 1, "Ann sees her place: " + a);
+                    check(gm.status().line(bob.getUUID()) == queued && b == a + 1, "Bob is next after her: " + b);
+                    try {
+                        call(gm, "requests.limit", params("{\"reached\":true,\"reason\":\"budget\"}"));
+                    } catch (Exception e) {
+                        throw new GameTestAssertException("limit: " + e);
+                    }
+                })
+                .thenExecuteAfter(11, () -> {
+                    check(gm.status().line(ann.getUUID()) == ua.zentix.almighty.feed.Status.Line.QUEUED_BUDGET, "budget: " + gm.status().line(ann.getUUID()));
+                    try {
+                        call(gm, "requests.limit", params("{\"reached\":false}"));
+                    } catch (Exception e) {
+                        throw new GameTestAssertException("limit: " + e);
+                    }
+                })
+                .thenExecuteAfter(11, () -> {
+                    check(gm.status().thinking(ann.getUUID()) && gm.status().position(bob.getUUID()) == 0, "the limit lifted: no place in line");
+                    try {
+                        drain(gm);
+                    } catch (Exception e) {
+                        throw new GameTestAssertException("drain: " + e);
+                    }
+                    removeAll(h, gm, before, ann, bob);
+                })
+                .thenSucceed();
+    }
 }

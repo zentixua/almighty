@@ -927,7 +927,9 @@ Before planning or changing bot or vision behavior (including compatibility driv
   the world ticks it), bot mod packets (IA dismount bytes, unknown packet, trailing byte), distant login (no
   immediate chunk load, bot waits), vision (wall, mob in front and behind, image), name/skin protection, "dead man's
   switch" (timed key; a rule controlling the bot disables itself → bot stops). Tests load the distant login
-  location and airship path themselves (`level.getChunk`): background loading cannot keep up with GameTest ticks.
+  location and airship path themselves (`level.getChunk`): background loading cannot keep up with GameTest ticks;
+  loaded is not kept, so the airship path is also held by a GM load-only lease for the flight (it ends with the test),
+  and the flight checks every chunk within 2 of the airship stays loaded (a reload from disk runs in wall time).
   Remove the bot at test end. Platform: GameTest structure block is below the template; `absolutePos` counts from
   it, so floor stone is at y=1 and standing height at 2.
 - Script/rule GameTest: `GmScriptGameTests`; remove rules in `finally` (the server shares the bus). GameTest does

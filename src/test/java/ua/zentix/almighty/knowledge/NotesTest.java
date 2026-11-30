@@ -145,4 +145,43 @@ class NotesTest {
         assertEquals("d", Frontmatter.parse("---\ndescription: d\n---   \nB").get("description"));
         assertTrue(Frontmatter.parse("---\n: x\n---\nB").fields().isEmpty());
     }
+
+    /**
+     * Design 6.1: rights live only in the server's answers. No shipped note, tool text or MCP instruction withholds an
+     * action by its kind ("actions on people need the owner's word", "ask before building over what players made"):
+     * such prose made the GM refuse what the server allowed on 29.11. The character's three hard lines (the server's
+     * rights, a map wipe, real-world harm) are judgment, not kinds of action, and do not match.
+     */
+    @Test
+    void noShippedTextWithholdsByKind() throws IOException {
+        java.util.regex.Pattern withholds = java.util.regex.Pattern.compile("(?i)"
+                + "needs? (the )?owner'?s? (word|permission|approval|ok|consent)"
+                + "|owner'?s (permission|approval)"
+                + "|(unless|only if|only when) the owner (allowed|allows|agrees|says|gives)"
+                + "|ask (the owner |the player |them )?(first|before)"
+                + "|(never|do not|don't|must not|should not) (give|ban|kick|op|deop|kill|teleport|tp|summon|clear|touch|whitelist)\\b");
+        assertTrue(withholds.matcher("Actions on people (op, ban, kick, whitelist, inventories, kills) need the owner's word.").find());
+        assertTrue(withholds.matcher("Ask before building over what players made").find());
+        Path resources = null;
+        for (Path dir = Path.of("").toAbsolutePath(); dir != null && resources == null; dir = dir.getParent()) {
+            if (Files.isDirectory(dir.resolve("src/main/resources/data/almighty/almighty"))) resources = dir.resolve("src/main/resources");
+        }
+        assertTrue(resources != null, "run from the project directory");
+        Map<String, String> texts = new java.util.LinkedHashMap<>();
+        try (var files = Files.walk(resources.resolve("data/almighty/almighty"))) {
+            for (Path f : files.filter(f -> f.toString().endsWith(".md")).toList()) texts.put(f.toString(), Files.readString(f));
+        }
+        assertTrue(texts.keySet().stream().anyMatch(f -> f.endsWith("game_master.md")), texts.keySet().toString());
+        texts.put("tools.json", Files.readString(resources.resolve("assets/almighty/mcp/tools.json")));
+        texts.put("MCP instructions", ua.zentix.almighty.mcp.McpEndpoint.CORE + ua.zentix.almighty.mcp.McpEndpoint.MORE);
+        texts.put("for and summary", ua.zentix.almighty.mcp.Tools.FOR + ua.zentix.almighty.mcp.Tools.SUMMARY);
+        for (var e : texts.entrySet()) {
+            var m = withholds.matcher(e.getValue());
+            if (m.find()) {
+                String v = e.getValue();
+                throw new AssertionError(e.getKey() + " withholds by kind: \""
+                        + v.substring(Math.max(0, m.start() - 40), Math.min(v.length(), m.end() + 40)) + "\"");
+            }
+        }
+    }
 }

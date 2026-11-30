@@ -4,9 +4,11 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -111,5 +113,50 @@ class ToolsTest {
             String d = t.get("description").getAsString();
             assertTrue(d.length() <= 2048, t.get("name") + " description " + d.length() + " chars (aim: under 2 KB)");
         }
+    }
+
+    /**
+     * Design 6.2: every tool's annotations are honest. readOnlyHint is true exactly when every bridge call the tool can
+     * make is read-only by {@code Api.readOnly} (Codex approves those without asking; Claude Code runs them in
+     * parallel); say is not destructive (a chat line changes nothing in the world); every hint is stated.
+     */
+    @Test
+    void annotationsMatchReadOnly() throws Tools.ToolError {
+        java.util.Map<String, List<String>> samples = java.util.Map.ofEntries(
+                java.util.Map.entry("status", List.of("{}", "{\"player\":\"Alex\"}")),
+                java.util.Map.entry("entities", List.of("{\"center\":[0,0,0],\"radius\":5}")),
+                java.util.Map.entry("events", List.of("{\"after\":1}")),
+                java.util.Map.entry("view", List.of("{\"kind\":\"map\",\"center\":[0,0]}",
+                        "{\"kind\":\"look\",\"start\":[0,0,0],\"end\":[1,1,1],\"direction\":\"up\"}",
+                        "{\"kind\":\"blocks\",\"start\":[0,0,0],\"end\":[1,1,1]}", "{\"kind\":\"eye\",\"who\":\"Alex\"}")),
+                java.util.Map.entry("command", List.of("{\"commands\":[\"time set day\"]}", "{\"lines\":[\"say hi\"]}")),
+                java.util.Map.entry("say", List.of("{\"text\":\"hi\"}")),
+                java.util.Map.entry("script", List.of("{\"code\":\"1\"}")),
+                java.util.Map.entry("rule", List.of("{}", "{\"action\":\"add\",\"event\":\"tick\"}", "{\"action\":\"remove\",\"id\":1}")),
+                java.util.Map.entry("build", List.of("{\"ops\":[]}", "{\"undo\":1}")),
+                java.util.Map.entry("area", List.of("{}", "{\"action\":\"prepare\",\"start\":[0,0],\"end\":[1,1]}")),
+                java.util.Map.entry("job", List.of("{}", "{\"id\":1}", "{\"id\":1,\"cancel\":true}")),
+                java.util.Map.entry("bot", List.of("{}", "{\"action\":\"spawn\",\"name\":\"Bob\"}")),
+                java.util.Map.entry("notes", List.of("{}", "{\"id\":\"world:x\",\"text\":\"t\"}")),
+                java.util.Map.entry("call", List.of("{\"method\":\"players\"}", "{\"method\":\"give\",\"params\":{\"item\":\"bread\"}}")));
+        assertEquals(Tools.names(), samples.keySet(), "a sample for every tool");
+        for (var e : Tools.list(Profile.FULL)) {
+            JsonObject t = e.getAsJsonObject();
+            String name = t.get("name").getAsString();
+            JsonObject a = t.getAsJsonObject("annotations");
+            for (String hint : List.of("readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint")) {
+                assertTrue(a.has(hint), name + " states " + hint);
+            }
+            boolean allRead = true;
+            for (String args : samples.get(name)) {
+                Tools.Call c = route(name, args);
+                allRead &= ua.zentix.almighty.Api.readOnly(c.method(), c.params());
+            }
+            assertEquals(allRead, a.get("readOnlyHint").getAsBoolean(), name + " readOnlyHint");
+            if (allRead) assertFalse(a.get("destructiveHint").getAsBoolean(), name + " reads only, so it destroys nothing");
+        }
+        JsonObject say = Tools.list(Profile.FULL).asList().stream().map(e -> e.getAsJsonObject())
+                .filter(t -> t.get("name").getAsString().equals("say")).findFirst().orElseThrow();
+        assertFalse(say.getAsJsonObject("annotations").get("destructiveHint").getAsBoolean(), "say is not destructive");
     }
 }

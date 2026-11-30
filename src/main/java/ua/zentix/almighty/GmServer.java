@@ -111,6 +111,8 @@ public final class GmServer {
         this.rules = new Rules(server, ua.zentix.almighty.platform.Platform.get().events(), feed, state,
                 server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("rules.json"));
         this.bots = new Bots(this);
+        // F9: only on a world deciding by effect (legacy: v1 as before, rules keep running under lag).
+        rules.lagging(() -> lagGuard.lagging() && worldByEffect());
         this.effects = new ua.zentix.almighty.policy.effect.Effects(server, bots::isBotName,
                 (GmServer.configDir == null ? server.getServerDirectory().resolve("config").resolve("almighty") : GmServer.configDir).resolve("effects"));
         this.journal = new Journal(server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("changes"));
@@ -149,6 +151,8 @@ public final class GmServer {
         gate.quotas(quotas);
         // F5: a world whose profile is not legacy decides by effect (no requester questions in the gate).
         gate.byEffect(this::worldByEffect);
+        // F9: the world profile's owner limits (legacy: none).
+        gate.ownerLimits(this::profileLimits);
         // F15: a kind node's default (what a permission plugin falls back to) is the world's profile at the player's role.
         Nodes.kindDefault(this::profileHolds);
         Nodes.byEffect(this::worldByEffect);
@@ -544,19 +548,37 @@ public final class GmServer {
      * Tick end: bots (where the server ticks player connections), world calls and jobs within one shared budget
      * (the minimum while the lag guard holds), then chunk expiry and release.
      */
+    /**
+     * The lag guard's reading (plan 4.11) at the end of a tick. On a change: a {@code lag_guard} event; while on, rules
+     * made below the owner pause (F9), and the event names them with the live mobs the GM summoned, so the agent can
+     * tell who to ask. Server thread.
+     */
+    public void lagUpdate(double mspt, double targetMspt, long now) {
+        if (!lagGuard.update(mspt, targetMspt, now)) return;
+        JsonObject d = new JsonObject();
+        d.addProperty("on", lagGuard.lagging());
+        d.addProperty("mspt", Math.round(mspt * 100) / 100.0);
+        if (lagGuard.lagging() && worldByEffect()) {
+            JsonObject paused = rules.pauseForLag();
+            paused.entrySet().forEach(e -> d.add(e.getKey(), e.getValue()));
+            long mobs = 0;
+            for (net.minecraft.server.level.ServerLevel level : server.getAllLevels()) {
+                for (net.minecraft.world.entity.Entity e : level.getAllEntities()) {
+                    if (e instanceof net.minecraft.world.entity.Mob && Mc.tags(e).stream().anyMatch(t -> t.startsWith("almighty.c"))) mobs++;
+                }
+            }
+            d.addProperty("gm_mobs", mobs);
+        }
+        feed.add("lag_guard", d);
+        LOG.info("Almighty: lag guard {} (average tick {} ms)", lagGuard.lagging() ? "on: GM work at its minimum, rules made below the owner paused" : "off",
+                d.get("mspt"));
+    }
+
     void tickEnd() {
         bots.tick();
         // The gate reads the last profile read (bridge threads): keep it within 5 s of world.toml and /reload.
         if (server.getTickCount() % 100 == 0) profile();
-        if (lagGuard.update(server.getAverageTickTimeNanos() / 1e6, server.tickRateManager().millisecondsPerTick(),
-                System.currentTimeMillis())) {
-            JsonObject d = new JsonObject();
-            d.addProperty("on", lagGuard.lagging());
-            d.addProperty("mspt", Math.round(server.getAverageTickTimeNanos() / 1e4) / 100.0);
-            feed.add("lag_guard", d);
-            LOG.info("Almighty: lag guard {} (average tick {} ms)", lagGuard.lagging() ? "on: GM work at its minimum" : "off",
-                    d.get("mspt"));
-        }
+        lagUpdate(server.getAverageTickTimeNanos() / 1e6, server.tickRateManager().millisecondsPerTick(), System.currentTimeMillis());
         long budget = budget();
         runWorldCalls(Math.max(0, budget - usedThisTick), true);
         long jobsStart = System.nanoTime();
@@ -868,7 +890,21 @@ public final class GmServer {
                             if (refusal != null) throw new RpcException(403, "policy", "Not run: " + refusal);
                         }
                     });
-                    gate.charge(c.agent(), c.player(), takes);
+                    // On a world with owner limits (F9): the filled command's explosions, their size and live mobs count too.
+                    var limits = profiles.active().limits();
+                    if (!limits.isEmpty()) {
+                        var read = effects.read(source, java.util.List.of(command), c.player());
+                        long explosions = 0;
+                        double size = 0;
+                        for (var x : read) {
+                            explosions += x.explosions();
+                            size += x.size();
+                        }
+                        liveCaps(profiles.active(), c.player(), c.agent(), read, source);
+                        gate.charge(c.agent(), c.player(), takes, explosions, size);
+                    } else {
+                        gate.charge(c.agent(), c.player(), takes);
+                    }
                 }
                 // Stability M9: the rule's block writes are journaled like a call's, so `changes` lists them and
                 // `undo {change}` reverts them. A change collects one rule's writes for up to a minute (a rule may
@@ -1054,7 +1090,7 @@ public final class GmServer {
     /** A call's commands decided by effect: who they run as, what they take from the quotas, and the decision. */
     public record ByEffect(ua.zentix.almighty.act.CommandRunner.As as, ua.zentix.almighty.policy.ContentLimits.Amounts takes,
                            java.util.List<ua.zentix.almighty.policy.effect.Effect> effects,
-                           ua.zentix.almighty.policy.effect.Decide.Decision decision) {}
+                           ua.zentix.almighty.policy.effect.Decide.Decision decision, long explosions, double size) {}
 
     /** The server tick of the last decision by effect (GameTest: decided and run in the same task). */
     private volatile int decidedAt = -1;
@@ -1152,8 +1188,108 @@ public final class GmServer {
             case RUN -> {}
         }
         ua.zentix.almighty.policy.ContentLimits.Amounts takes = ua.zentix.almighty.policy.ContentLimits.Amounts.NONE;
-        if (role != ua.zentix.almighty.policy.Role.OWNER) for (var e : list) takes = takes.plus(e.amounts());
-        return new ByEffect(new ua.zentix.almighty.act.CommandRunner.As(d.level(), player), takes, list, d);
+        long explosions = 0, live = 0;
+        double size = 0;
+        if (role != ua.zentix.almighty.policy.Role.OWNER) {
+            for (var e : list) {
+                takes = takes.plus(e.amounts());
+                explosions += e.explosions();
+                size += e.size();
+                live += e.liveSummons();
+            }
+            if (live > 0) liveCaps(profile, requester, caller.name(), list, source);
+        }
+        return new ByEffect(new ua.zentix.almighty.act.CommandRunner.As(d.level(), player), takes, list, d, explosions, size);
+    }
+
+    /** A live mob with AI the GM summoned: its summon tags, level and chunk. */
+    private record GmMob(java.util.Set<String> tags, net.minecraft.server.level.ServerLevel level, int cx, int cz) {}
+
+    private int gmMobsTick = Integer.MIN_VALUE;
+    private java.util.List<GmMob> gmMobs = java.util.List.of();
+
+    /**
+     * Loaded mobs with AI that carry a GM summon tag, scanned at most once per tick and again after a call that passed
+     * the caps (it summons): refused calls in a tick share one scan. Server thread.
+     */
+    private java.util.List<GmMob> gmMobs() {
+        int tick = server.getTickCount();
+        if (tick == gmMobsTick) return gmMobs;
+        java.util.List<GmMob> out = new ArrayList<>();
+        for (net.minecraft.server.level.ServerLevel level : server.getAllLevels()) {
+            for (net.minecraft.world.entity.Entity e : level.getAllEntities()) {
+                if (!(e instanceof net.minecraft.world.entity.Mob m) || !m.isAlive() || m.isNoAi()) continue;
+                java.util.Set<String> tags = null;
+                for (String t : Mc.tags(e)) {
+                    if (!t.startsWith("almighty.c")) continue;
+                    if (tags == null) tags = new java.util.HashSet<>();
+                    tags.add(t);
+                }
+                if (tags != null) out.add(new GmMob(tags, level, net.minecraft.core.SectionPos.blockToSectionCoord(e.getX()),
+                        net.minecraft.core.SectionPos.blockToSectionCoord(e.getZ())));
+            }
+        }
+        gmMobsTick = tick;
+        gmMobs = out;
+        return out;
+    }
+
+    /**
+     * F9 (design 3.5): the caps on live mobs the GM summoned, counted from the summon tags (loaded mobs with AI):
+     * {@code live_mobs} for one requester's requests (the agent's own, unasked, count as its), and
+     * {@code live_mobs_area} for anyone's within the 4×4 chunks around where each command summons (its own place and
+     * dimension, not the caller's). Over: 429 {@code limit} with the alternative ({@code try}: fewer, or NoAI ones,
+     * which do not count). Server thread; only for calls that summon mobs below the owner.
+     */
+    void liveCaps(ua.zentix.almighty.policy.Profiles.Profile profile, java.util.UUID requester, String agent,
+                  java.util.List<ua.zentix.almighty.policy.effect.Effect> effects, net.minecraft.commands.CommandSourceStack source) throws RpcException {
+        Integer perPlayer = profile.limits().get("live_mobs"), perArea = profile.limits().get("live_mobs_area");
+        long adding = 0;
+        for (var e : effects) adding += e.liveSummons();
+        if (adding <= 0 || perPlayer == null && perArea == null) return;
+        java.util.List<GmMob> mobs = gmMobs();
+        if (perPlayer != null) {
+            java.util.Set<String> mine = journal.summonTags(requester, agent);
+            long ofMine = 0;
+            for (GmMob m : mobs) if (!java.util.Collections.disjoint(m.tags(), mine)) ofMine++;
+            if (ofMine + adding > perPlayer) throw liveRefusal(perPlayer, ofMine, adding, "for one player's requests");
+        }
+        if (perArea != null) {
+            for (var e : effects) {
+                if (e.liveSummons() <= 0) continue;
+                net.minecraft.server.level.ServerLevel level = source.getLevel();
+                for (net.minecraft.server.level.ServerLevel l : server.getAllLevels()) if (ua.zentix.almighty.world.Dims.id(l).equals(e.dim())) level = l;
+                double x = source.getPosition().x, z = source.getPosition().z;
+                if (!e.places().isEmpty()) {
+                    x = e.places().get(0)[0];
+                    z = e.places().get(0)[2];
+                }
+                int cx = net.minecraft.core.SectionPos.blockToSectionCoord(x), cz = net.minecraft.core.SectionPos.blockToSectionCoord(z);
+                long inArea = 0;
+                // Any GM summon counts here (also changes that left the journal's index).
+                for (GmMob m : mobs) if (m.level() == level && Math.abs(m.cx() - cx) < 2 && Math.abs(m.cz() - cz) < 2) inArea++;
+                if (inArea + e.liveSummons() > perArea) throw liveRefusal(perArea, inArea, e.liveSummons(), "in this area (4×4 chunks)");
+            }
+        }
+        // This call will summon: the next one scans again (a summoning call is itself bounded by the summons limit).
+        gmMobsTick = Integer.MIN_VALUE;
+    }
+
+    private static RpcException liveRefusal(int cap, long live, long adding, String where) {
+        long room = Math.max(0, cap - live);
+        RpcException e = new RpcException(429, "limit", cap + " live mobs the game master summoned " + where + " is this server's limit ("
+                + live + " alive; this call adds " + adding + ")");
+        e.detail("limit", new com.google.gson.JsonPrimitive(cap));
+        e.detail("used", new com.google.gson.JsonPrimitive(live));
+        e.detail("needs", new com.google.gson.JsonPrimitive(adding));
+        e.detail("try", new com.google.gson.JsonPrimitive((room > 0 ? "summon at most " + room + " more here, " : "")
+                + "or summon them with {NoAI:1b} (they stand still and do not count), or remove some first"));
+        return e;
+    }
+
+    /** The world profile's {@code [limits]} (any thread: the last profile read). */
+    private java.util.Map<String, Integer> profileLimits() {
+        return profiles.active().limits();
     }
 
     /** Whether the world's profile gives {@code kind} to the player's role (any thread: the last profile read). */

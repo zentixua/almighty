@@ -27,6 +27,16 @@ public final class ConnectionCheck {
         String handler = f.modLoaded().test("luckperms") ? "luckperms"
                 : f.modLoaded().test("fabric-permissions-api-v0") ? "fabric-permissions-api" : "role ladder (/almighty role)";
         out.addProperty("permissions", handler);
+        if (!handler.startsWith("role ladder")) {
+            // F15: with a permission plugin the GM's rights are its groups. Lines for the owner to adapt (group names are
+            // placeholders, so nothing here runs as it stands): the role and level by meta, one effect kind per node.
+            JsonArray lines = new JsonArray();
+            lines.add("lp group <group> meta set almighty.role member   (guest, member, builder or admin; never owner)");
+            lines.add("lp group <group> meta set almighty.max_level 2   (the command level the role's requests run at, 0-3)");
+            lines.add("lp group <group> permission set almighty.kind.others.harm true   (one effect kind beyond the profile)");
+            lines.add("lp group <group> permission set almighty.kind.world.explosive false   (false takes a kind away)");
+            out.add("permission_setup", lines);
+        }
         JsonArray claims = new JsonArray();
         f.claimMods().forEach(claims::add);
         out.add("claims", claims);
@@ -64,6 +74,11 @@ public final class ConnectionCheck {
         if (!f.tls() && f.plainAllowed() && !ua.zentix.almighty.mcp.signin.SignIn.loopback(f.bridgeHost())) {
             problems.add("The bridge listens on " + f.bridgeHost() + " without TLS (bridge.allow_plain_http_off_loopback). Fix: keep that"
                     + " address reachable only from this machine, or set bridge.tls_cert and bridge.tls_key.");
+        }
+        if (f.modLoaded().test("ftbranks")) {
+            problems.add("FTB Ranks decides who may type which command (its command.* nodes). The game master runs a request as the"
+                    + " player's own command, so FTB Ranks may refuse what this server's profile allows, or allow what it refuses."
+                    + " Fix: give each rank the commands its role may use here, or set command nodes in FTB Ranks to match.");
         }
         out.add("problems", problems);
         return out;

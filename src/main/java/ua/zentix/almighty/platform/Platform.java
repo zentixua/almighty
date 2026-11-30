@@ -66,6 +66,22 @@ public interface Platform {
         return null;
     }
 
+    /**
+     * A permission plugin's option {@code almighty.<key>} for an online player ({@code role}, {@code max_level}; LuckPerms
+     * meta); null when unset or no plugin answers.
+     */
+    default String option(ServerPlayer online, String key) {
+        return null;
+    }
+
+    /**
+     * The node {@code almighty.kind.<kind>} for an online player (F15): the plugin's value, or the profile's default
+     * where the plugin falls back to it; null when no plugin answers.
+     */
+    default Boolean kind(ServerPlayer online, String kind) {
+        return null;
+    }
+
     // --- Bots: the loader's parts of a connection and of the server's packet handling ---
 
     /** Give a bot's in-memory connection every channel a real client of this loader negotiates. */

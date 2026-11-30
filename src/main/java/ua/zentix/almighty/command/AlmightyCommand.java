@@ -156,7 +156,9 @@ public final class AlmightyCommand {
         gm.profile();
         var profile = ua.zentix.almighty.policy.effect.Effects.shadowProfile(gm.profiles());
         var decision = ua.zentix.almighty.policy.effect.Decide.decide(list,
-                ua.zentix.almighty.policy.effect.Effects.allowance(profile, role, op, ceiling, needed, gm.roles().effectKinds(role)));
+                ua.zentix.almighty.policy.effect.Effects.allowance(profile, role, op, ceiling, needed, gm.roles().effectKinds(role),
+                        // A permission plugin's kinds answer for the world's own profile: none on legacy's shadow.
+                        profile == gm.profiles().active() ? player.getUUID() : null));
         String name = Mc.name(player.getGameProfile());
         String today = ua.zentix.almighty.policy.effect.Effects.today(role, name, player.getUUID(), commands,
                 policy.safety().confirmFirst(), needed, runLevel);

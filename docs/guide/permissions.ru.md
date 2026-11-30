@@ -150,6 +150,15 @@ fabric-permissions-api, который даёт сам LuckPerms. Непрове
 - **Права внутри одной зоны (NeoForge):** узел, выданный в контексте `almighty:zone=<зона>`, действует только внутри
   этой зоны из `policy.toml`, например `/lp user Alex permission set almighty.build true almighty:zone=arena`:
   просьба сверх прав Alex тогда выполняется, если целиком лежит внутри арены. В API прав Fabric контекстов нет.
+- **Роли, уровни и виды действий (миры на профиле):** мета-значение `almighty.role` (guest, member, builder или admin;
+  никогда не owner) — роль проверенного игрока вместо пресета и `/almighty role`, а `almighty.max_level` (от 0 до 3) —
+  уровень, на котором выполняются его просьбы. Каждый вид действия — узел `almighty.kind.<вид>`
+  (`almighty.kind.others.harm`, `almighty.kind.world.explosive` …): значение, заданное в плагине, важнее профиля, и
+  `false` тоже; не заданное — решает профиль. Например `/lp group builders meta set almighty.role builder` и
+  `/lp group default permission set almighty.kind.others.give false`. Ничто здесь не снимает список запретов и
+  ограничения содержимого и не выходит за потолок агента. Первый `status` агента показывает такие строки в
+  `connection.permission_setup` и называет FTB Ranks, если он стоит (он решает, какие команды игрок может вводить, а
+  просьба выполняется как собственная команда игрока).
 Без плагина прав роли берутся из лестницы выше и из `/almighty role`.
 
 ## Права по действию (профили мира)

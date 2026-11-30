@@ -146,6 +146,15 @@ fabric-permissions-api, which LuckPerms provides. An unverified player stays a g
   zone of `policy.toml`, for example `/lp user Alex permission set almighty.build true almighty:zone=arena`: a
   request beyond Alex's rights then runs when it lies wholly inside the arena. Fabric's permission API has no
   contexts.
+- **Roles, levels and effect kinds (worlds on a profile):** the meta `almighty.role` (guest, member, builder or
+  admin; never owner) is a verified player's role in place of the preset and `/almighty role`, and `almighty.max_level`
+  (0 to 3) the command level their requests run at. Each effect kind is a node `almighty.kind.<kind>`
+  (`almighty.kind.others.harm`, `almighty.kind.world.explosive` …): a value set in the plugin wins over the profile,
+  `false` too; unset, the profile decides. For example `/lp group builders meta set almighty.role builder` and
+  `/lp group default permission set almighty.kind.others.give false`. Nothing here lifts the deny list or the
+  content limits, and nothing passes the agent's ceiling. The agent's first `status` lists such lines under
+  `connection.permission_setup`, and names FTB Ranks when it is installed (it decides which commands a player may
+  type, and a request runs as the player's own command).
 
 Without a permission plugin, roles come from the ladder above and `/almighty role`.
 

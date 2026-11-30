@@ -55,6 +55,12 @@ public final class NeoForgePlatform implements Platform {
     /** Per-player hourly limits as integer nodes {@code almighty.quota.<counter>}; the default is the policy's. */
     static final List<String> QUOTAS = List.of("build_blocks", "give_items", "summons");
     private final Map<String, PermissionNode<Integer>> quotas = new java.util.HashMap<>();
+    /** F15: {@code almighty.role} (STRING; LuckPerms reads it from meta), unset = empty. */
+    private final PermissionNode<String> role = new PermissionNode<>(Almighty.ID, "role", PermissionTypes.STRING, (player, id, context) -> "");
+    /** F15: {@code almighty.max_level} (INTEGER, meta), unset = -1. */
+    private final PermissionNode<Integer> maxLevel = new PermissionNode<>(Almighty.ID, "max_level", PermissionTypes.INTEGER, (player, id, context) -> -1);
+    /** F15: each effect kind as {@code almighty.kind.<kind>}; the default is the world's profile at the player's role. */
+    private final Map<String, PermissionNode<Boolean>> kinds = new java.util.LinkedHashMap<>();
 
     NeoForgePlatform() {
         for (Node n : Node.values()) {
@@ -64,14 +70,24 @@ public final class NeoForgePlatform implements Platform {
         for (String q : QUOTAS) {
             quotas.put(q, new PermissionNode<>(Almighty.ID, "quota." + q, PermissionTypes.INTEGER, (player, id, context) -> {
                 var limits = Nodes.policy().limits();
-                return (int) Math.min(Integer.MAX_VALUE, q.equals("build_blocks") ? limits.buildBlocks() : limits.giveItems());
+                return (int) Math.min(Integer.MAX_VALUE, switch (q) {
+                    case "build_blocks" -> limits.buildBlocks();
+                    case "summons" -> limits.summons();
+                    default -> limits.giveItems();
+                });
             }));
+        }
+        for (String k : Nodes.KIND_NODES) {
+            kinds.put(k, new PermissionNode<>(Almighty.ID, "kind." + k, PermissionTypes.BOOLEAN, (player, id, context) -> Nodes.kindByDefault(id, k)));
         }
     }
 
     Collection<PermissionNode<?>> nodes() {
         List<PermissionNode<?>> all = new ArrayList<>(nodes.values());
         all.addAll(quotas.values());
+        all.add(role);
+        all.add(maxLevel);
+        all.addAll(kinds.values());
         return all;
     }
 
@@ -93,6 +109,38 @@ public final class NeoForgePlatform implements Platform {
         PermissionNode<Integer> pn = quotas.get(counter);
         if (pn == null) return null;
         try {
+            return PermissionAPI.getPermission(online, pn);
+        } catch (UnregisteredPermissionException | IllegalStateException e) {
+            return null;
+        }
+    }
+
+    /** NeoForge's own handler answers every node with its default: only a real plugin has anything to say here. */
+    private static boolean pluginActive() {
+        return !net.neoforged.neoforge.server.permission.handler.DefaultPermissionHandler.IDENTIFIER.equals(PermissionAPI.getActivePermissionHandler());
+    }
+
+    @Override
+    public String option(ServerPlayer online, String key) {
+        if (!pluginActive()) return null;
+        try {
+            if (key.equals("role")) return PermissionAPI.getPermission(online, role);
+            if (key.equals("max_level")) {
+                Integer v = PermissionAPI.getPermission(online, maxLevel);
+                return v == null || v < 0 ? null : Integer.toString(v);
+            }
+            return null;
+        } catch (UnregisteredPermissionException | IllegalStateException e) {
+            return null;
+        }
+    }
+
+    @Override
+    public Boolean kind(ServerPlayer online, String kind) {
+        PermissionNode<Boolean> pn = kinds.get(kind);
+        if (pn == null || !pluginActive()) return null;
+        try {
+            // Unset in the plugin, the node's default resolver answers: the profile's default, the same as no answer.
             return PermissionAPI.getPermission(online, pn);
         } catch (UnregisteredPermissionException | IllegalStateException e) {
             return null;

@@ -24,6 +24,17 @@ class ConnectionCheckTest {
         assertEquals("floodgate", c.get("bedrock").getAsString());
         assertEquals("Open Parties and Claims", c.getAsJsonArray("claims").get(0).getAsString());
         assertEquals(0, c.getAsJsonArray("problems").size(), c.toString());
+        // F15: with a plugin, lines to set roles, levels and kinds there; placeholders, never a runnable grant.
+        String lines = c.getAsJsonArray("permission_setup").toString();
+        assertTrue(lines.contains("almighty.role") && lines.contains("almighty.max_level") && lines.contains("almighty.kind.") && lines.contains("<group>"), lines);
+    }
+
+    @Test
+    void namesFtbRanks() throws Exception {
+        JsonObject c = ConnectionCheck.of(Policy.parse("preset = \"friends\"\nowners = [\"" + java.util.UUID.randomUUID() + "\"]"),
+                facts(true, Set.of("ftbranks")));
+        assertTrue(c.getAsJsonArray("problems").toString().contains("FTB Ranks"), c.toString());
+        assertTrue(!c.has("permission_setup"), "no plugin: no lines");
     }
 
     @Test

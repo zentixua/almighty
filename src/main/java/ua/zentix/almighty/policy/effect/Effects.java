@@ -178,6 +178,27 @@ public final class Effects {
                 profile.resetQuestion());
     }
 
+    /**
+     * {@link #allowance} for a requesting player (F15, precedence): the deny list and content limits come first (not
+     * here; no node lifts them), then a permission plugin's explicit {@code almighty.kind.<kind>} (false wins), then
+     * the kinds the owner gave the role ({@code granted}, F10) and the profile's kinds at the player's role; the plugin's
+     * {@code almighty.max_level} replaces the role's. Both stay under the agent's ceiling: kinds the ceiling's role
+     * lacks in the profile are dropped, and the level is capped by {@code power()}.
+     */
+    public static Decide.Allowance allowance(Profiles.Profile profile, Role role, int opLevel, Role ceiling, int levelNeeded, Set<String> granted,
+                                             java.util.UUID player) {
+        Decide.Allowance a = allowance(profile, role, opLevel, ceiling, levelNeeded, granted);
+        if (a.owner() || player == null) return a;
+        Set<String> kinds = new java.util.LinkedHashSet<>(ua.zentix.almighty.policy.Nodes.kinds(player, a.kinds()));
+        if (ceiling != Role.OWNER) {
+            Decide.Allowance cap = allowance(profile, ceiling, 0, ceiling, 0, granted);
+            if (!cap.owner()) kinds.retainAll(cap.kinds());
+        }
+        Integer max = ua.zentix.almighty.policy.Nodes.maxLevel(player);
+        return new Decide.Allowance(a.profile(), a.role(), false, Set.copyOf(kinds), max == null ? a.maxLevel() : max, a.opLevel(),
+                a.ceilingLevel(), a.levelNeeded(), a.resetQuestion());
+    }
+
     /** The profile the shadow decides with: the world's, or the friends template while the world is on legacy. */
     public static Profiles.Profile shadowProfile(Profiles.Loaded profiles) {
         Profiles.Profile active = profiles.active();

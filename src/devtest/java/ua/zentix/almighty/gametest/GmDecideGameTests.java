@@ -46,7 +46,7 @@ public final class GmDecideGameTests {
     }
 
     /** The world on {@code profile} (world.toml), with friends, verified players and one owner. */
-    private static void byEffect(GameTestHelper h, GmServer gm, String profile, UUID owner) throws Exception {
+    static void byEffect(GameTestHelper h, GmServer gm, String profile, UUID owner) throws Exception {
         gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + owner + "\"]"));
         Files.createDirectories(gm.profiles().worldToml().getParent());
         Files.writeString(gm.profiles().worldToml(), "profile = \"" + profile + "\"\n");
@@ -54,13 +54,13 @@ public final class GmDecideGameTests {
         check(gm.profile().name().equals(profile), "the world is on " + profile + ": " + gm.profile().name() + " " + gm.profiles().errors());
     }
 
-    private static void legacy(GameTestHelper h, GmServer gm, Policy before) throws Exception {
+    static void legacy(GameTestHelper h, GmServer gm, Policy before) throws Exception {
         Files.deleteIfExists(gm.profiles().worldToml());
         gm.profiles().refresh(h.getLevel().getServer().getResourceManager(), Long.MAX_VALUE - 1);
         gm.policies().set(before);
     }
 
-    private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p, String text) throws InterruptedException {
+    static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p, String text) throws InterruptedException {
         long after = gm.feed().read(0, 4096, 0).get("next").getAsLong();
         h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
         for (JsonElement e : gm.feed().read(after, 100, 0).getAsJsonArray("events")) {
@@ -69,7 +69,7 @@ public final class GmDecideGameTests {
         throw new GameTestAssertException("no ticket for " + text);
     }
 
-    private static JsonObject commands(String ticket, String... commands) {
+    static JsonObject commands(String ticket, String... commands) {
         JsonObject p = new JsonObject();
         JsonArray list = new JsonArray();
         for (String c : commands) list.add(c);
@@ -79,11 +79,11 @@ public final class GmDecideGameTests {
     }
 
     /** The call's answer; a refusal or a question (202) is thrown as it would reach the agent. */
-    private static JsonElement run(GmServer gm, JsonObject p) throws RpcException {
+    static JsonElement run(GmServer gm, JsonObject p) throws RpcException {
         return run(gm, "command", p);
     }
 
-    private static JsonElement run(GmServer gm, String method, JsonObject p) throws RpcException {
+    static JsonElement run(GmServer gm, String method, JsonObject p) throws RpcException {
         try {
             return gm.dispatch().invoke(GM, method, p).join();
         } catch (java.util.concurrent.CompletionException e) {
@@ -92,7 +92,7 @@ public final class GmDecideGameTests {
         }
     }
 
-    private static RpcException refused(GmServer gm, String method, JsonObject p) {
+    static RpcException refused(GmServer gm, String method, JsonObject p) {
         try {
             JsonElement out = run(gm, method, p);
             throw new GameTestAssertException(method + " ran: " + p + " → " + out);
@@ -101,7 +101,7 @@ public final class GmDecideGameTests {
         }
     }
 
-    private static boolean allOk(JsonElement result) {
+    static boolean allOk(JsonElement result) {
         for (JsonElement r : result.getAsJsonArray()) if (!r.getAsJsonObject().get("ok").getAsBoolean()) return false;
         return true;
     }

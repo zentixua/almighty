@@ -53,7 +53,7 @@ public final class NeoForgePlatform implements Platform {
     static final net.neoforged.neoforge.server.permission.nodes.PermissionDynamicContextKey<String> ZONE =
             new net.neoforged.neoforge.server.permission.nodes.PermissionDynamicContextKey<>(String.class, "almighty:zone", z -> z);
     /** Per-player hourly limits as integer nodes {@code almighty.quota.<counter>}; the default is the policy's. */
-    static final List<String> QUOTAS = List.of("build_blocks", "give_items");
+    static final List<String> QUOTAS = List.of("build_blocks", "give_items", "summons");
     private final Map<String, PermissionNode<Integer>> quotas = new java.util.HashMap<>();
 
     NeoForgePlatform() {

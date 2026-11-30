@@ -55,3 +55,4 @@ on an event from another thread turns itself off.
 | `almighty:driven_by_rider` (entity types) | Vehicles bots drive with the rider's input |
 | `almighty:never_build` (blocks) | Blocks the game master never places below the owner; add your admin-only blocks |
 | `almighty:never_give` (items) | Items the game master never gives below the owner; add your admin-only items |
+| `almighty:never_summon` (entity types) | Entities the game master never summons below the owner (wither, ender dragon, command-block and spawner minecarts); add your boss or admin-only entities |

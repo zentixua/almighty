@@ -323,7 +323,18 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   nor a spawn egg (any `SpawnEggItem`), within 128 items per player per hour (`policy/Quotas`); `undo` of a build
   made for someone else (agent or requester) needs `undo.any`, and undoing an undo (a redo, which replays block
   data) needs the owner; creative/spectator/unmarked/skinned bots and `payload` need `bots.admin` (step 5).
-  Datapacks may add to both tags. `BuildPlan` keeps a refusal's status (403) instead of turning it into 400.
+  Datapacks may add to the tags. `BuildPlan` keeps a refusal's status (403) instead of turning it into 400.
+  On every path (feedback F2): commands, function lines (macros filled) and rules' commands below owner are parsed by
+  vanilla's dispatcher with their own source (raised to level 4 for the parse only) and every argument is read by
+  type (`ContentLimits.command`): `BlockInput` (never_build, block data), `ItemInput` (never_give, spawn eggs, and
+  only survival components, `PLAIN_COMPONENTS`: enchantments up to their maximum level, names, fireworks …; bundle,
+  container and crossbow contents checked as items), summon types in `#almighty:never_summon` (wither, ender dragon,
+  command-block and spawner minecarts), NBT values (passenger and item ids, item components, block-entity and spawner
+  data, never-built block states); `data merge|modify block`, `execute store … block`, `loot … loot|fish` and
+  `execute on passengers` need the owner. The gate refuses such a request before any question (`Gate.contentCheck`).
+  Quotas (`build_blocks`, `give_items`, `summons` = 300) are charged by `Gate.charge` whatever the path (methods,
+  `setblock`/`fill`/`clone`, `give`/`item replace`, `summon`), times the entities an `execute as|at` runs it for,
+  all or nothing (`Quotas.chargeAll`), and only for a command its own source can run.
 - `policy/DenyList`: built-in deny list (from `crash_guard.py`), refused for every agent and harness: `stop`, `reload`,
   `save-off`, `save-all flush`, `forceload add`, `tick rate` > 100, `almighty …` (agents and policy are the owner's),
   far commands, builds, areas and bot spawns at Sable plot coordinates (|x| or |z| ≥ 20 000 000), bot chat commands;
@@ -705,7 +716,10 @@ Before planning or changing bot or vision behavior (including compatibility driv
   no conflict; one command writing 400 blocks apart reverts both places).
 - Content limits: GameTest `GmLimitsGameTests` (command block, jigsaw and a sign with data refused below owner, a
   plain sign built, the owner builds a command block; bread given to the requester, `never_give`, components and
-  no requester refused; a creative bot at the member floor refused).
+  no requester refused; a creative bot at the member floor refused; F2: `memberSetblockSpawnerRefused`,
+  `memberSummonWitherRefused` (refused before a question), `commandGiveWithComponentsRefused` (a fully enchanted
+  pickaxe still given), `bundleOfNeverGiveRefused`, `commandGiveChargesGiveQuota`, `commandFillChargesBlockQuota`,
+  `commandSummonChargesSummonQuota`); `LadderTest.chargeAllIsAllOrNothing`.
 - Confirmations: `ConfirmationsTest` (what is irreversible for others, only the requester decides, first answer,
   expiry, admin merge and limits); GameTest `GmConfirmGameTests` (a request's command runs at the player's level,
   unasked at the floor's; an irreversible request waits for its requester; ask_admin only for listed kinds, then

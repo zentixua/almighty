@@ -89,6 +89,27 @@ class LadderTest {
         q.charge(a, "build.blocks", 10, 10);
     }
 
+    /** Feedback F2: a command that gives and summons is charged all or nothing, so a refusal takes nothing. */
+    @Test
+    void chargeAllIsAllOrNothing() throws Exception {
+        Quotas q = new Quotas(now::get);
+        q.chargeAll("p", java.util.List.of(new Quotas.Charge("give.items", 5, 10), new Quotas.Charge("summons", 2, 3)));
+        var over = assertThrows(ua.zentix.almighty.bridge.RpcException.class,
+                () -> q.chargeAll("p", java.util.List.of(new Quotas.Charge("give.items", 5, 10), new Quotas.Charge("summons", 2, 3))));
+        assertEquals(429, over.status());
+        assertTrue(over.getMessage().contains("summons"), over.getMessage());
+        // The refused call took no items: 5 more still fit.
+        q.chargeAll("p", java.util.List.of(new Quotas.Charge("give.items", 5, 10), new Quotas.Charge("summons", 0, 3)));
+        assertEquals(429, assertThrows(ua.zentix.almighty.bridge.RpcException.class, () -> q.charge("p", "give.items", 1, 10)).status());
+    }
+
+    @Test
+    void summonsQuotaParses() throws Exception {
+        assertEquals(300, Policy.parse("").limits().summons());
+        assertEquals(7, Policy.parse("[quotas]\nsummons = 7").limits().summons());
+        assertNotNull(PolicyEdits.grants(Policy.parse(""), Policy.parse("[quotas]\nsummons = 900")), "a larger summons quota grants");
+    }
+
     @Test
     void freshInstallTemplateIsFriends(@TempDir Path dir) {
         Policies p = new Policies(dir.resolve("policy.toml"));

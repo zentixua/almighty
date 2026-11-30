@@ -229,4 +229,252 @@ public final class GmLimitsGameTests {
         }
         h.succeed();
     }
+
+    // Feedback F2: the same content limits and quotas on the command path (commands, function lines), read from
+    // vanilla's own parse; a request is refused before anyone is asked to allow it.
+
+    /** A ticket from the player's own /gm message (friends, identity proxy: a verified member). */
+    private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p, String text) throws InterruptedException {
+        long after = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+        h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
+        for (JsonElement e : gm.feed().read(after, 100, 0).getAsJsonArray("events")) {
+            if (e.getAsJsonObject().get("type").getAsString().equals("gm")) return e.getAsJsonObject().get("ticket").getAsString();
+        }
+        throw new GameTestAssertException("no ticket for " + text);
+    }
+
+    private static JsonObject commands(String ticket, String... commands) {
+        JsonObject p = new JsonObject();
+        com.google.gson.JsonArray list = new com.google.gson.JsonArray();
+        for (String c : commands) list.add(c);
+        p.add("commands", list);
+        if (ticket != null) p.addProperty("for", ticket);
+        return p;
+    }
+
+    private static JsonObject lines(String ticket, String... lines) {
+        JsonObject p = commands(ticket);
+        p.add("lines", p.remove("commands"));
+        for (String l : lines) p.getAsJsonArray("lines").add(l);
+        return p;
+    }
+
+    private static String xyz(BlockPos p) {
+        return p.getX() + " " + p.getY() + " " + p.getZ();
+    }
+
+    /** Runs a call to its answer (refusals throw), with the server-thread path a GameTest takes. */
+    private static JsonElement run(Caller caller, GmServer gm, String method, JsonObject p) throws RpcException {
+        return gm.dispatch().invoke(caller, method, p).join();
+    }
+
+    private static void friends(GmServer gm, String extra) throws Policy.Invalid {
+        gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n" + extra));
+    }
+
+    @GameTest(template = "floor", batch = "gm_limits_f2_spawner")
+    public static void memberSetblockSpawnerRefused(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "f2-spawner", UUID.randomUUID());
+        BlockPos at = h.absolutePos(new BlockPos(2, 2, 2));
+        try {
+            friends(gm, "");
+            String t = ticket(h, gm, alex, "put a spawner here");
+            RpcException e = refused(gm, "command", commands(t, "setblock " + xyz(at) + " minecraft:spawner"));
+            check(e.status() == 403 && e.getMessage().contains("never_build"), "setblock spawner: " + e.getMessage());
+            // Every spelling the parser reads the same: a fill, a namespaced block, a function line, execute run.
+            check(refused(gm, "command", commands(t, "fill " + xyz(at) + " " + xyz(at) + " minecraft:spawner")).status() == 403, "fill spawner");
+            check(refused(gm, "function", lines(t, "execute positioned " + xyz(at) + " run setblock ~ ~ ~ command_block")).status() == 403,
+                    "function line, execute run");
+            RpcException data = refused(gm, "command", commands(t, "setblock " + xyz(at) + " chest{Items:[{Slot:0b,id:\"minecraft:stone\",count:1}]}"));
+            check(data.status() == 403 && data.getMessage().contains("block data"), "block data: " + data.getMessage());
+            check(refused(gm, "command", commands(t, "data merge block " + xyz(at) + " {Command:\"op Alex\"}")).status() == 403, "data merge block");
+            check(h.getLevel().getBlockState(at).isAir(), "nothing placed");
+            // The owner (private: the floor is owner) still may.
+            gm.policies().set(Policy.parse("preset = \"private\""));
+            run(GM, gm, "command", commands(null, "setblock " + xyz(at) + " minecraft:spawner"));
+            check(h.getLevel().getBlockState(at).is(net.minecraft.world.level.block.Blocks.SPAWNER), "the owner places a spawner");
+        } finally {
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(alex);
+        }
+        h.succeed();
+    }
+
+    @GameTest(template = "floor", batch = "gm_limits_f2_wither")
+    public static void memberSummonWitherRefused(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "f2-wither", UUID.randomUUID());
+        BlockPos at = h.absolutePos(new BlockPos(2, 2, 2));
+        try {
+            friends(gm, "");
+            String t = ticket(h, gm, alex, "summon a wither");
+            RpcException e = refused(gm, "command", commands(t, "summon minecraft:wither " + xyz(at)));
+            // Refused outright (403, not a 202 question to Alex: an Allow would only meet the refusal).
+            check(e.status() == 403 && e.getMessage().contains("never_summon"), "wither: " + e.status() + " " + e.getMessage());
+            check(refused(gm, "command", commands(t, "execute summon ender_dragon run say hi")).status() == 403, "execute summon dragon");
+            check(refused(gm, "command", commands(t, "summon zombie " + xyz(at) + " {Passengers:[{id:\"minecraft:wither\"}]}")).status() == 403,
+                    "a wither as a passenger");
+            check(refused(gm, "command", commands(t, "summon falling_block " + xyz(at) + " {BlockState:{Name:\"minecraft:spawner\"}}")).status() == 403,
+                    "a falling spawner");
+            check(refused(gm, "command", commands(t, "summon minecraft:command_block_minecart " + xyz(at))).status() == 403, "command minecart");
+            check(h.getLevel().getEntities(net.minecraft.world.entity.EntityType.WITHER, new net.minecraft.world.phys.AABB(at).inflate(8), x -> true).isEmpty(),
+                    "no wither");
+        } finally {
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(alex);
+        }
+        h.succeed();
+    }
+
+    @GameTest(template = "floor", batch = "gm_limits_f2_components")
+    public static void commandGiveWithComponentsRefused(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        UUID id = UUID.randomUUID();
+        ServerPlayer alex = player(h, "f2-sword", id);
+        try {
+            friends(gm, "");
+            // A builder: vanilla's /give parses at their level, so only the content limit stands in the way.
+            gm.roles().set(id, "f2-sword", ua.zentix.almighty.policy.Role.BUILDER, null, ua.zentix.almighty.policy.Role.OWNER, "test");
+            String t = ticket(h, gm, alex, "a sharp sword please");
+            RpcException e = refused(gm, "command", commands(t, "give @s minecraft:diamond_sword[enchantments={levels:{sharpness:255}}]"));
+            check(e.status() == 403 && e.getMessage().contains("maximum level"), "sharpness 255: " + e.getMessage());
+            check(refused(gm, "command", commands(t, "give f2-sword command_block")).status() == 403, "never_give by name");
+            check(refused(gm, "command", commands(t, "give @s wither_spawn_egg")).status() == 403, "spawn egg");
+            RpcException unbreakable = refused(gm, "command", commands(t, "item replace entity @s hotbar.0 with diamond_sword[unbreakable={}]"));
+            check(unbreakable.status() == 403 && unbreakable.getMessage().contains("components"), "item replace, unbreakable: " + unbreakable.getMessage());
+            check(refused(gm, "command", commands(t, "summon item ~ ~ ~ {Item:{id:\"minecraft:diamond_sword\",count:1,components:{\"minecraft:enchantments\":{levels:{sharpness:255}}}}}"))
+                    .status() == 403, "an item entity with components");
+            check(refused(gm, "command", commands(t, "loot give @s loot minecraft:chests/end_city_treasure")).status() == 403, "loot table");
+            check(alex.getInventory().countItem(Items.DIAMOND_SWORD) == 0, "no sword");
+            // A plain item still runs at the builder's own level, and so does a fully enchanted one (R48 of 29.11).
+            run(GM, gm, "command", commands(t, "give @s minecraft:diamond_sword"));
+            check(alex.getInventory().countItem(Items.DIAMOND_SWORD) == 1, "a plain sword given");
+            run(GM, gm, "command", commands(t, "give @s minecraft:netherite_pickaxe[minecraft:enchantments={levels:{\"minecraft:efficiency\":5,\"minecraft:fortune\":3,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}}]"));
+            check(alex.getInventory().countItem(Items.NETHERITE_PICKAXE) == 1, "a fully enchanted pickaxe given");
+        } finally {
+            gm.roles().set(id, "f2-sword", null, null, ua.zentix.almighty.policy.Role.OWNER, "test");
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(alex);
+        }
+        h.succeed();
+    }
+
+    @GameTest(template = "floor", batch = "gm_limits_f2_bundle")
+    public static void bundleOfNeverGiveRefused(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        UUID id = UUID.randomUUID();
+        ServerPlayer alex = player(h, "f2-bundle", id);
+        try {
+            friends(gm, "");
+            gm.roles().set(id, "f2-bundle", ua.zentix.almighty.policy.Role.BUILDER, null, ua.zentix.almighty.policy.Role.OWNER, "test");
+            String t = ticket(h, gm, alex, "a bundle please");
+            check(refused(gm, "command", commands(t, "give @s bundle[bundle_contents=[{id:\"minecraft:command_block\",count:1}]]")).status() == 403,
+                    "a bundle holding a command block");
+            check(refused(gm, "command", commands(t, "give @s shulker_box[container=[{slot:0,item:{id:\"minecraft:spawner\",count:1}}]]")).status() == 403,
+                    "a shulker box holding a spawner");
+            // Hidden in a chest minecart's NBT instead.
+            check(refused(gm, "command", commands(t, "summon chest_minecart ~ ~ ~ {Items:[{Slot:0b,id:\"minecraft:command_block\",count:1}]}")).status() == 403,
+                    "a minecart of command blocks");
+            check(alex.getInventory().countItem(Items.BUNDLE) == 0 && alex.getInventory().countItem(Items.SHULKER_BOX) == 0, "nothing given");
+            // A bundle of bread is an ordinary item.
+            run(GM, gm, "command", commands(t, "give @s bundle[bundle_contents=[{id:\"minecraft:bread\",count:3}]]"));
+            check(alex.getInventory().countItem(Items.BUNDLE) == 1, "a bundle of bread given");
+        } finally {
+            gm.roles().set(id, "f2-bundle", null, null, ua.zentix.almighty.policy.Role.OWNER, "test");
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(alex);
+        }
+        h.succeed();
+    }
+
+    @GameTest(template = "floor", batch = "gm_limits_f2_give_quota")
+    public static void commandGiveChargesGiveQuota(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        UUID id = UUID.randomUUID();
+        ServerPlayer alex = player(h, "f2-bread", id);
+        try {
+            friends(gm, "[quotas]\ngive_items = 20");
+            gm.roles().set(id, "f2-bread", ua.zentix.almighty.policy.Role.BUILDER, null, ua.zentix.almighty.policy.Role.OWNER, "test");
+            String t = ticket(h, gm, alex, "bread");
+            // The method and the command draw on one quota: 6 + 12 = 18 of 20.
+            run(GM, gm, "give", params("{\"item\":\"minecraft:bread\",\"count\":6,\"for\":\"%s\"}", t));
+            run(GM, gm, "command", commands(t, "give @s minecraft:bread 12"));
+            check(alex.getInventory().countItem(Items.BREAD) == 18, "18 bread: " + alex.getInventory().countItem(Items.BREAD));
+            RpcException over = refused(gm, "command", commands(t, "give @s minecraft:bread 3"));
+            check(over.status() == 429 && over.getMessage().contains("give.items"), "over the quota by command: " + over.getMessage());
+            // A function line and item replace count too; nothing was charged for the refusal: 2 more still fit.
+            run(GM, gm, "function", lines(t, "item replace entity @s hotbar.8 with minecraft:bread 2"));
+            check(refused(gm, "give", params("{\"item\":\"minecraft:bread\",\"for\":\"%s\"}", t)).status() == 429, "the method after the command");
+        } finally {
+            gm.roles().set(id, "f2-bread", null, null, ua.zentix.almighty.policy.Role.OWNER, "test");
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(alex);
+        }
+        h.succeed();
+    }
+
+    @GameTest(template = "floor", batch = "gm_limits_f2_block_quota")
+    public static void commandFillChargesBlockQuota(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        UUID id = UUID.randomUUID();
+        ServerPlayer alex = player(h, "f2-fill", id);
+        BlockPos a = h.absolutePos(new BlockPos(1, 2, 1));
+        try {
+            friends(gm, "[quotas]\nbuild_blocks = 30");
+            gm.roles().set(id, "f2-fill", ua.zentix.almighty.policy.Role.BUILDER, null, ua.zentix.almighty.policy.Role.OWNER, "test");
+            String t = ticket(h, gm, alex, "fill");
+            // 3 x 3 x 3 = 27 of 30.
+            run(GM, gm, "command", commands(t, "fill " + xyz(a) + " " + xyz(a.offset(2, 2, 2)) + " minecraft:stone"));
+            check(h.getLevel().getBlockState(a.offset(2, 2, 2)).is(net.minecraft.world.level.block.Blocks.STONE), "27 placed");
+            RpcException over = refused(gm, "command", commands(t, "fill " + xyz(a.offset(0, 3, 0)) + " " + xyz(a.offset(1, 3, 1)) + " minecraft:dirt"));
+            check(over.status() == 429 && over.getMessage().contains("build.blocks"), "4 more: " + over.getMessage());
+            check(h.getLevel().getBlockState(a.offset(0, 3, 0)).isAir(), "nothing placed over the quota");
+            // setblock counts one each: 28, 29, 30, then the build method is over too.
+            run(GM, gm, "command", commands(t, "setblock " + xyz(a.offset(0, 3, 0)) + " dirt", "setblock " + xyz(a.offset(1, 3, 0)) + " dirt",
+                    "setblock " + xyz(a.offset(2, 3, 0)) + " dirt"));
+            check(refused(gm, "build", params("{\"ops\":[{\"op\":\"set\",\"pos\":[%d,%d,%d],\"block\":\"minecraft:dirt\"}],\"wait\":0,\"for\":\"%s\"}",
+                    a.getX(), a.getY() + 4, a.getZ(), t)).status() == 429, "the build method shares the quota");
+        } finally {
+            gm.roles().set(id, "f2-fill", null, null, ua.zentix.almighty.policy.Role.OWNER, "test");
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(alex);
+        }
+        h.succeed();
+    }
+
+    /** The agent's own commands below owner are charged to the agent, each summon once per entity an execute runs it for. */
+    @GameTest(template = "floor", batch = "gm_limits_f2_summon_quota")
+    public static void commandSummonChargesSummonQuota(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        Caller agent = new Caller(Agents.of(Map.of("f2summon", "f".repeat(32))).get("f2summon"), "test");
+        BlockPos at = h.absolutePos(new BlockPos(2, 2, 2));
+        try {
+            gm.policies().set(Policy.parse("preset = \"private\"\n[agents.f2summon]\nceiling = \"admin\"\nfloor = \"builder\"\n[quotas]\nsummons = 3"));
+            run(agent, gm, "command", commands(null, "summon minecraft:armor_stand " + xyz(at), "summon minecraft:armor_stand " + xyz(at)));
+            // Two armor stands, so "as every armor stand here" summons two more: 4 > 3.
+            String fan = "execute as @e[type=minecraft:armor_stand,x=" + at.getX() + ",y=" + at.getY() + ",z=" + at.getZ()
+                    + ",distance=..2] run summon minecraft:armor_stand " + xyz(at);
+            var takes = ua.zentix.almighty.policy.ContentLimits.command(h.getLevel().getServer().getCommands().getDispatcher(),
+                    h.getLevel().getServer(), h.getLevel().getServer().createCommandSourceStack(), fan);
+            check(takes.summons() == 2, "the fan-out counts each armor stand: " + takes);
+            RpcException over = refused(agent, gm, "command", commands(null,
+                    "execute as @e[type=minecraft:armor_stand,x=" + at.getX() + ",y=" + at.getY() + ",z=" + at.getZ() + ",distance=..2] run summon minecraft:armor_stand "
+                            + xyz(at)));
+            check(over.status() == 429 && over.getMessage().contains("summons"), "fan-out counted: " + over.getMessage());
+            run(agent, gm, "command", commands(null, "summon minecraft:armor_stand " + xyz(at)));
+            check(refused(agent, gm, "command", commands(null, "summon minecraft:armor_stand " + xyz(at))).status() == 429, "the fourth");
+        } finally {
+            gm.policies().set(before);
+            for (var e : h.getLevel().getEntities(net.minecraft.world.entity.EntityType.ARMOR_STAND, new net.minecraft.world.phys.AABB(at).inflate(4), x -> true)) e.discard();
+        }
+        h.succeed();
+    }
 }

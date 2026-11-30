@@ -17,6 +17,7 @@ import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemp
 import net.minecraft.world.phys.Vec3;
 import ua.zentix.almighty.Almighty;
 import ua.zentix.almighty.gametest.GmAuditGameTests;
+import ua.zentix.almighty.gametest.GmBlastGameTests;
 import ua.zentix.almighty.gametest.GmBotGameTests;
 import ua.zentix.almighty.gametest.GmConfirmGameTests;
 import ua.zentix.almighty.gametest.GmGameTests;
@@ -27,6 +28,7 @@ import ua.zentix.almighty.gametest.GmLadderGameTests;
 import ua.zentix.almighty.gametest.GmLimitsGameTests;
 import ua.zentix.almighty.gametest.GmEffectsGameTests;
 import ua.zentix.almighty.gametest.GmDecideGameTests;
+import ua.zentix.almighty.gametest.GmCapsGameTests;
 import ua.zentix.almighty.gametest.GmMarkupGameTests;
 import ua.zentix.almighty.gametest.GmRuleGameTests;
 import ua.zentix.almighty.gametest.GmSafetyGameTests;
@@ -64,9 +66,9 @@ public final class GmTestRegistry {
 
     // Sable has no 26.x build: GmSableGameTests is a 1.21.1 class only.
     private static final List<Class<?>> CLASSES = List.of(GmGameTests.class, GmAuditGameTests.class, GmBotGameTests.class,
-            GmConfirmGameTests.class, GmGateGameTests.class, GmGrantGameTests.class, GmInboxGameTests.class, GmJournalGameTests.class, GmUndoGameTests.class, GmRestoreGameTests.class,
+            GmConfirmGameTests.class, GmGateGameTests.class, GmGrantGameTests.class, GmInboxGameTests.class, GmJournalGameTests.class, GmUndoGameTests.class, GmRestoreGameTests.class, GmBlastGameTests.class,
             GmLadderGameTests.class, GmLimitsGameTests.class, GmMarkupGameTests.class, GmRuleGameTests.class, GmSafetyGameTests.class,
-            GmScriptGameTests.class, GmSetupGameTests.class, GmStatusGameTests.class, GmEffectsGameTests.class, GmDecideGameTests.class, GmVoiceGameTests.class,
+            GmScriptGameTests.class, GmSetupGameTests.class, GmStatusGameTests.class, GmEffectsGameTests.class, GmDecideGameTests.class, GmCapsGameTests.class, GmVoiceGameTests.class,
             GmRequestsGameTests.class);
 
     // One test: its id, method, 1.21.1 attributes and namespace.

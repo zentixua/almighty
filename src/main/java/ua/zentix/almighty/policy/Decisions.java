@@ -74,6 +74,11 @@ public final class Decisions {
         return prompted.getOrDefault(id, Set.of());
     }
 
+    /** Tests: forget that a digest is due (an earlier test's spill-over stays due for up to 10 minutes). */
+    public void digestSeen() {
+        news = false;
+    }
+
     /** Whether waiting admin requests are due for the next digest line. */
     public boolean digestDue() {
         return news;

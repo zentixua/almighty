@@ -90,6 +90,31 @@ public final class Rules {
         this.agentPaused = agentPaused;
     }
 
+    /** F9 (design 3.5): while the lag guard is on, rules made below the owner pause (the owner's own go on). */
+    private java.util.function.BooleanSupplier lagging = () -> false;
+
+    public void lagging(java.util.function.BooleanSupplier lagging) {
+        this.lagging = lagging;
+    }
+
+    /**
+     * The lag guard turned on (F9): the rules made below the owner pause, and the bots they drive stop now, as at a
+     * rule's end (dead man's switch: an autopilot paused mid-flight would keep its keys held). Returns the paused
+     * rules' names (or ids) and the bots stopped. Server thread.
+     */
+    public JsonObject pauseForLag() {
+        JsonArray names = new JsonArray(), bots = new JsonArray();
+        for (Rule r : rules.values()) {
+            if (r.off != null || r.ownerMade()) continue;
+            names.add(r.spec.name() != null ? r.spec.name() : "#" + r.id);
+            r.stopDriven("paused while the server lags").forEach(bots::add);
+        }
+        JsonObject out = new JsonObject();
+        out.add("paused_rules", names);
+        if (!bots.isEmpty()) out.add("bots_stopped", bots);
+        return out;
+    }
+
     public Rules(MinecraftServer server, GameEvents bus, Feed feed, Map<String, Object> state, Path store) {
         this.server = server;
         this.bus = bus;
@@ -401,6 +426,8 @@ public final class Rules {
                 }
                 return;
             }
+            // Lagging (on a world deciding by effect): rules made below the owner wait until the server catches up (F9).
+            if (lagging.getAsBoolean() && !ownerMade()) return;
             long tick = server.getTickCount();
             if (spec.every() > 0 && lastRun != Long.MIN_VALUE && tick - lastRun < spec.every()) return;
             if (spec.expires() > 0 && clockMillis.getAsLong() >= spec.expires()) {

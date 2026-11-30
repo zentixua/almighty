@@ -79,6 +79,10 @@ public final class EffectReader {
         boolean[] targeted = {false};
         List<String> segments = new ArrayList<>();
         java.util.Set<String> also = new java.util.LinkedHashSet<>();
+        // Numeric arguments by name, summed over forks (a table's size argument, F9), and mobs summoned with AI.
+        Map<String, Double> numbers = new java.util.HashMap<>();
+        long[] live = {0};
+        Object[] summoned = {null};
         CommandWalk.Walked w;
         try {
             w = CommandWalk.walk(dispatcher, CommandWalk.full(source), text, new CommandWalk.Visitor() {
@@ -92,9 +96,24 @@ public final class EffectReader {
                     if (v instanceof Holder<?> h && h.value() instanceof EntityType<?>) {
                         @SuppressWarnings("unchecked") Holder<EntityType<?>> type = (Holder<EntityType<?>>) h;
                         if (type.is(EXPLOSIVE)) explosives[0] += at.sources().size();
+                        // A living entity type (mobs; villagers and golems are MISC but alive): it counts toward the live caps
+                        // unless NoAI. Not an item, arrow, boat or TNT. Every summon resets which one a NoAI tag belongs to.
+                        summoned[0] = null;
+                        if (net.minecraft.world.entity.ai.attributes.DefaultAttributes.hasSupplier(type.value())
+                                && !type.unwrapKey().map(k -> Mc.id(k).toString()).orElse("").equals("minecraft:armor_stand")) {
+                            live[0] += at.sources().size();
+                            summoned[0] = (long) at.sources().size();
+                        }
                         // execute summon <type>: the summon is the call's too, whatever runs after it.
                         if (at.inExecute()) also.add(type.is(EXPLOSIVE) ? "world.explosive" : "spawn");
                     }
+                    if (v instanceof net.minecraft.nbt.CompoundTag tag && summoned[0] instanceof Long forks) {
+                        // summon <mob> <pos> {NoAI:1b}: the mob just summoned stands still and costs the server little.
+                        if (Mc.bool(tag, "NoAI")) live[0] -= forks;
+                        summoned[0] = null;
+                    }
+                    // A negative size never offsets another strike's.
+                    if (v instanceof Number n && !at.inExecute()) numbers.merge(name, Math.max(0, n.doubleValue()) * Math.max(1, at.sources().size()), Double::sum);
                     if (at.inExecute()) return;
                     if (v instanceof net.minecraft.world.level.GameType mode) {
                         // gamemode creative|spectator: the mode is an argument, not a literal; the table names it.
@@ -164,8 +183,11 @@ public final class EffectReader {
             kind = harm ? "others.harm" : "others.prank";
         }
         also.remove(kind);
+        double size = 0;
+        if (match != null && match.entry().size() != null) size = numbers.getOrDefault(match.entry().size(), 0.0);
         return new Effect(text, true, List.copyOf(path), match == null ? null : match.prefix(), kind, java.util.Set.copyOf(also), target,
-                Map.copyOf(others), unknown[0], dim, List.copyOf(places), amounts, explosives[0], w.sources().size(), refusal);
+                Map.copyOf(others), unknown[0], dim, List.copyOf(places), amounts, explosives[0], w.sources().size(), refusal, size,
+                Math.max(0, live[0]));
     }
 
     /**

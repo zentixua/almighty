@@ -386,6 +386,20 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   unverified names never get them); `Effects.allowance` adds effect grants. Limits: the admin asks' (1 per player per
   10 minutes, 20 an hour, merged) and 6 lines per decider an hour (`Decisions.OWNER_ASKS_PER_HOUR`). The agent gets
   the 403 with `asked`, `asking`, `id`. Tests: `RolesTest`, GameTest `GmGrantGameTests`.
+- Migration (feedback F17, `policy/Migration`): `policy.toml` `version` 2 (`Policy.VERSION`, fresh installs; an
+  existing install writing its first file gets 1) starts a world new to Almighty on setup's template
+  (`Migration.startsOnTemplate`, `GmServer.setupFresh`); version 1 keeps every world without a profile on `legacy`.
+  Raising the version is a grant (`PolicyEdits`). While a world is `legacy`, F4's shadow also writes its verdict for
+  a player's refused, asked or game-refused command call to the audit (`Audit.shadow`, method `effect.shadow`,
+  `today`, `by_effect`). A verified level-4 policy owner joining gets one line per server run
+  (`GmServer.offerMigration`, `Prompts.migrationOffer`) when the last day has any: each player's refused and asked
+  requests and how many the `survival-friends` template would have run (`Migration.offer` over `Audit.since`, which
+  keeps only requesters' lines in the window; read and counted off the server thread, shared for 30 s, owners left
+  out; no line when none would have run), with [Switch] and [Show me]. `/almighty migrate [show|switch|undo]`
+  (console or a true owner): `switch` writes `world.toml` with that template, setup done, and from a player needs the
+  code of the server's own line (`GmServer.switchCode`, 30 minutes, once: an owner-ceiling agent can plant any click);
+  `undo` goes back to `legacy`. Never on a public preset or single-player. Tests: `PolicyTest.v1MeansTheSame`, `v1ToV2OfferUsesAudit`,
+  GameTest `GmSetupGameTests.existingInstallOfferedWithNumbers`.
 - `policy/DenyList`: built-in deny list (from `crash_guard.py`), refused for every agent and harness: `stop`, `reload`,
   `save-off`, `save-all flush`, `forceload add`, `tick rate` > 100, `almighty …` (agents and policy are the owner's),
   far commands, builds, areas and bot spawns at Sable plot coordinates (|x| or |z| ≥ 20 000 000), bot chat commands;
@@ -395,8 +409,21 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
 - Server-thread budget: `GmServer.onMain` from another thread queues the call; queued world calls run at tick end
   before jobs, sharing `work.ms_per_tick` (at least one call per tick); on the server thread it runs at once; a
   throw completes the call's future, never the tick. Lag guard (`work/LagGuard`): average tick above the target
-  tick length (`/tick rate`; 50 ms at 20) for 10 s → GM budget a quarter until 10 s below; `lag_guard` feed event,
-  `lag_guard` in `status`. Idempotency: `/rpc` body `key` (≤ 128 characters): the same agent's repeat of a call
+  tick length (`/tick rate`; 50 ms at 20) for 10 s → GM budget a quarter until 10 s below, and, on a world deciding by
+  effect, rules made below the owner pause and the bots they drive stop at once (`Rules.pauseForLag`, F9; legacy rules
+  run on); `lag_guard` feed event (`GmServer.lagUpdate`; when on: `paused_rules`, `bots_stopped`, `gm_mobs`),
+  `lag_guard` in `status`. Owner limits (F9, design 3.5-3.6): the profile's `[limits]` per player (the
+  agent's own: per agent) over a sliding 10 minutes, summed, below owner, charged with the hourly quotas in
+  `Gate.charge` (all or nothing, `Quotas.Charge` with a window): `explosives` (`Effect.explosions`: summoned
+  `#almighty:explosive`, or one per fork of a table's `world.explosive` command), `explosive_size` (the argument an
+  effect table names, `{"kind": …, "size": "<argument>"}`), `blocks`, `summons`; over → 429 `limit` with `limit`,
+  `used`, `needs`, `window_minutes`, `who_can_allow` (the owners) and `plain`, never a question. Live caps
+  (`GmServer.liveCaps`, at decision time when a call or a rule's filled command summons living entities, by default
+  attributes, armor stands aside): `live_mobs` per requester (`Journal.summonTags`) and `live_mobs_area` per 4×4
+  chunks around each command's own place and dimension (any GM summon tag), over loaded mobs with AI (scanned once
+  per tick, again after a call that passed); NoAI ones (and `{NoAI:1b}` summons) do not count; over → 429 `limit`
+  with `try`. Rules' filled commands are read into effects at each fire on a world with limits. Legacy has no limits. Tests: `QuotasTest`,
+  `EffectTableTest.sizeArgumentNamed`, GameTest `GmCapsGameTests`. Idempotency: `/rpc` body `key` (≤ 128 characters): the same agent's repeat of a call
   with effects within 10 minutes returns the first result (joining it if still running); the same key for a
   different call → 409; read-only calls (`Api.readOnly`; `notes` with `text` writes) ignore keys (images are never kept); a failed call
   forgets its key. Vanilla caps one `fill`/`clone` at 32 768 blocks; one agent call may fill/clone/fillbiome at most 131 072
@@ -527,6 +554,22 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   asking and telling nobody, never marking the change undone; items it took from them come back only with what it
   gave others (`PlayerSnapshot.restore` with a victim; those slots are `taken` and skipped by a later undo). An
   agent's `undo {change, for}` with the victim's ticket and no `undo.any` falls back to that part (`part_of`).
+  Afterwards (F8, `audit/Afterwards`): an explosion whose direct source carries `almighty.c<change>`
+  (`mixin/ExplosionMixin`: 1.21.1 `Explosion.finalizeExplosion`, 26.x `ServerExplosion.interactWithBlocks` and
+  `createFire`, never the entity damage, so what a blast kills drops its loot) and the ticks of
+  fire a change lit (`mixin/FireBlockMixin`; lit positions kept in `Journal.fireAt`, 65 536 at most) record into
+  that change through `Journal.extend` (`<id>.<k>.bin` beside `<id>.bin`, read after it, closed after 100 idle
+  ticks; the index's `positions` grows, `afterwards` counts the files, and its `area`, `near` and `players` take
+  what they touched, so the victim's restore finds a blast); a still-running change takes them itself. Frames a
+  throwing blast left are unwound at tick end (`Afterwards.unwind`).
+  While such a blast or fire tick records, no item or experience entity spawns (`ServerLevelMixin`), as builds drop
+  nothing. An undo first closes the change's afterwards-file on the server thread (`Journal.reverting`) and from
+  then on its TNT and fire record nothing more. Strike windows: a `command`/`function` call whose commands the
+  effect reader classifies `world.explosive` opens, for its change, a window of 48 blocks (x/z) around each place it
+  acts at for 2 minutes (`GmServer.strikes`, `Journal.strike`, 256 at most; the change is kept even if the call
+  wrote nothing, `Change.keep`); an untagged explosion centred in one
+  records into that change (a mod's delayed strike), and the result carries `explosions {undo, within, seconds}`,
+  which the summary line states (F8a, `BriefTest`; `GmBlastGameTests.delayedStrikeInWindowUndone`).
   Block-entity-only edits (container contents), killed or moved entities and the ender chest are not recorded. Writes are recorded at the start of `setBlockState` (true order; a block that
   rewrites itself while placed, such as redstone wire, reverts exactly). The index is saved at most every 5 s
   (tick end) and keeps at most 1000 changes; a change still running cannot be reverted; a revert is split into

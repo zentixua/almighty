@@ -152,7 +152,7 @@ public final class Api {
                     // F5: decided by effect in this task, then run; no question but a map reset's.
                     var decided = gm.decide(a.caller(), r, "command", a.raw(), cmds, true);
                     gm.commandZone(a, decided.as(), false);
-                    gm.gate().charge(a.caller().name(), a.caller().requester(), decided.takes());
+                    gm.gate().charge(a.caller().name(), a.caller().requester(), decided.takes(), decided.explosions(), decided.size());
                     return CommandRunner.commands(server, a, decided.as());
                 }
                 CommandRunner.As as = gm.commandAs(r, ua.zentix.almighty.policy.Confirmations.commands("command", a.raw()));
@@ -161,7 +161,17 @@ public final class Api {
                 gm.askAdmin(a.caller(), r, "command", a.raw(), as);
                 if (r != null) gm.gate().charge(a.caller().name(), a.caller().requester(), takes);
                 gm.shadow(a.caller(), r, "command", a.raw(), "ran");
-                return CommandRunner.commands(server, a, as);
+                java.util.List<String> explosive = gm.strikes(a.caller(), "command", a.raw(), as);
+                JsonElement out = CommandRunner.commands(server, a, as);
+                if (!explosive.isEmpty() && out instanceof com.google.gson.JsonArray list) {
+                    // F8a: say what undo covers beside each explosive command (it is journaled, within the window).
+                    for (JsonElement e : list) {
+                        if (e instanceof JsonObject o && o.has("command") && explosive.contains(o.get("command").getAsString().strip())) {
+                            o.add("explosions", GmServer.explosions());
+                        }
+                    }
+                }
+                return out;
             });
         });
         m.put("function", a -> {
@@ -178,7 +188,10 @@ public final class Api {
                 gm.askAdmin(a.caller(), r, "function", a.raw(), as);
                 if (r != null) gm.gate().charge(a.caller().name(), a.caller().requester(), takes);
                 gm.shadow(a.caller(), r, "function", a.raw(), "ran");
-                return CommandRunner.function(server, a, as);
+                boolean explosive = !gm.strikes(a.caller(), "function", a.raw(), as).isEmpty();
+                JsonElement out = CommandRunner.function(server, a, as);
+                if (explosive && out instanceof JsonObject o) o.add("explosions", GmServer.explosions());
+                return out;
             });
         });
         m.put("give", a -> {
@@ -998,7 +1011,7 @@ public final class Api {
             one.add("commands", c);
             Args lineArgs = new Args(one, a.caller());
             gm.commandZone(lineArgs, decided.as(), false);
-            gm.gate().charge(a.caller().name(), a.caller().requester(), decided.takes());
+            gm.gate().charge(a.caller().name(), a.caller().requester(), decided.takes(), decided.explosions(), decided.size());
             for (JsonElement res : CommandRunner.commands(server, lineArgs, decided.as()).getAsJsonArray()) {
                 results.add(res);
                 if (res.isJsonObject() && !res.getAsJsonObject().get("ok").getAsBoolean()) ok = false;

@@ -198,6 +198,30 @@ Public servers, single-player worlds and worlds without a profile never ask this
 
 A world without a profile (`legacy`, every world that ran Almighty before profiles) keeps the confirmations below.
 
+### Moving an existing server to profiles
+
+Nothing changes on an updated server by itself. `policy.toml` has a `version`:
+
+- **Version 1** (absent, or written before profiles): every world without a profile stays `legacy`, with today's rules.
+- **Version 2** (fresh installs): a world new to Almighty starts on the template that setup picks.
+
+On a version 1 server, while a world is still `legacy`, Almighty compares each refused or asked request with what the
+`survival-friends` template would have done, and writes the comparison to the audit. When an owner (operator
+level 4) joins, they get one line, once per server run, if the last day had any such requests:
+
+> In the last day ENOT was refused 2 times and asked 4 times. With the survival-friends template, 6 of those would
+> have just worked. [Switch] [Show me]
+
+- **[Show me]** (`/almighty migrate show`) lists those requests and what the template would have done.
+- **[Switch]** sets this world's profile to `survival-friends` in `<world>/almighty/world.toml`. The button
+  carries a code that only the server's own line has (30 minutes, once), so a click hidden in someone else's chat
+  line cannot switch your world. From the console: `/almighty migrate switch`.
+- `/almighty migrate undo` puts the world back on `legacy`, and `/almighty migrate` shows the line again.
+
+Another template is chosen by asking the game master (Rights by effect, above). Requests refused by a capability (a
+script, another player's position) are counted, but a template does not change capabilities, so they are not among
+those that "would have worked".
+
 ## Confirmations
 
 A player's request to run a command runs at once when every command in it is harmless or aimed only at the requester:
@@ -288,6 +312,26 @@ quota; each agent's own unasked builds share one budget per agent. LuckPerms met
 Two more keys in `[quotas]` limit each agent: `calls_per_minute` (1200; 0 for no limit; more calls get 429) and
 `bot_minutes` (240): how many minutes per hour the bots it spawned below the owner may be online; then a running bot
 is removed and new ones are refused.
+
+### Limits on profile worlds
+
+A world on a profile adds the profile's `[limits]`, per player over the last 10 minutes, summed over every request
+below the owner:
+
+```toml
+[limits]
+explosives = 20         # explosions: TNT, crystals, fireballs, a mod's strikes its effect table marks explosive
+explosive_size = 100    # the summed size of a mod's strikes, where its effect table names the size argument
+blocks = 100000
+summons = 100
+live_mobs = 300         # mobs with AI the game master summoned for one player, alive now
+live_mobs_area = 150    # the same, within any 4×4 chunks
+```
+
+Over a limit the request is refused with the number, the window and who can raise it ("20 explosives in 10 minutes
+is this server's limit … Artem can raise it"). Nobody is asked "are you sure?". Mobs summoned with `{NoAI:1b}`
+do not count toward the live caps; the refusal says so. While the server lags (the lag guard), rules made below the
+owner pause, and the game master is told which.
 
 ## Claims
 

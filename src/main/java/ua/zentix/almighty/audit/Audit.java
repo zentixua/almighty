@@ -116,7 +116,7 @@ public final class Audit {
      * Whether a command or function call succeeded zero times: every command it reports has {@code ok: false} (a
      * function reports one object). A call with some commands done is not refused.
      */
-    static boolean gameRefused(String method, JsonElement result) {
+    public static boolean gameRefused(String method, JsonElement result) {
         if (!method.equals("command") && !method.equals("function")) return false;
         if (result instanceof JsonObject o) return o.get("ok") instanceof com.google.gson.JsonPrimitive ok && ok.isBoolean() && !ok.getAsBoolean();
         if (!(result instanceof com.google.gson.JsonArray list) || list.isEmpty()) return false;
@@ -139,6 +139,81 @@ public final class Audit {
         e.addProperty("outcome", "dropped");
         e.addProperty("reason", reason);
         record(e);
+    }
+
+    /**
+     * F17: F4's shadow decision for a player's call that was refused or asked ({@code today}: refused, asked,
+     * game_refused): what the {@code profile} template would have done ({@code byEffect}: run, refuse …). The owner's
+     * migration offer counts these ({@code policy/Migration}).
+     */
+    public void shadow(java.util.UUID requester, String player, String method, String commands, String today, String byEffect, String profile) {
+        JsonObject e = new JsonObject();
+        e.addProperty("n", seq.incrementAndGet());
+        e.addProperty("time", Instant.now().toString());
+        e.addProperty("agent", "server");
+        if (requester != null) e.addProperty("requester", requester.toString());
+        if (player != null) e.addProperty("player", player);
+        e.addProperty("method", ua.zentix.almighty.policy.Migration.SHADOW);
+        e.addProperty("of", method);
+        e.addProperty("params", commands.length() > MAX_PARAMS ? commands.substring(0, MAX_PARAMS) : commands);
+        e.addProperty("today", today);
+        e.addProperty("by_effect", byEffect);
+        e.addProperty("profile", profile);
+        e.addProperty("outcome", "ok");
+        record(e);
+    }
+
+    /**
+     * F17: the requesters' entries since {@code since} (lines with a {@code requester} inside the window; parameters
+     * kept only on shadow lines), from the files when they are written (the days back to {@code since}), else from
+     * memory (GameTest). Filtered while reading, so a busy day is never held whole. Reads files: call off the server
+     * thread.
+     */
+    public List<JsonObject> since(Instant since) {
+        List<JsonObject> out = new ArrayList<>();
+        if (dir == null) {
+            synchronized (recent) {
+                for (JsonObject e : recent) keep(e, since, out);
+            }
+            return out;
+        }
+        ZoneId z = zone.get();
+        for (LocalDate d = since.atZone(z).toLocalDate(); !d.isAfter(LocalDate.now(z)); d = d.plusDays(1)) {
+            Path f = file(d);
+            if (!Files.isRegularFile(f)) continue;
+            try (java.io.BufferedReader r = Files.newBufferedReader(f, java.nio.charset.StandardCharsets.UTF_8)) {
+                String line;
+                while ((line = r.readLine()) != null) {
+                    // Most lines are agents' own calls: skipped before parsing.
+                    if (!line.contains("\"requester\"")) continue;
+                    try {
+                        if (com.google.gson.JsonParser.parseString(line) instanceof JsonObject o) keep(o, since, out);
+                    } catch (RuntimeException ignored) {
+                        // A line cut by a crash: skip it.
+                    }
+                }
+            } catch (java.io.IOException e) {
+                LOG.warn("Almighty audit: cannot read {}: {}", f, e.toString());
+            }
+        }
+        return out;
+    }
+
+    private static void keep(JsonObject e, Instant since, List<JsonObject> out) {
+        if (!e.has("requester") || !(e.get("time") instanceof com.google.gson.JsonPrimitive t)) return;
+        try {
+            if (Instant.parse(t.getAsString()).isBefore(since)) return;
+        } catch (RuntimeException x) {
+            return;
+        }
+        JsonObject c = new JsonObject();
+        for (String k : new String[]{"time", "requester", "player", "method", "outcome", "status", "today", "by_effect"}) {
+            if (e.has(k)) c.add(k, e.get(k));
+        }
+        if (ua.zentix.almighty.policy.Migration.SHADOW.equals(c.has("method") ? c.get("method").getAsString() : null) && e.has("params")) {
+            c.add("params", e.get("params"));
+        }
+        out.add(c);
     }
 
     /** Record an owner action (pause, revoke, undo …) from the console or a command. */

@@ -48,6 +48,23 @@ Fabric any static `Event<T>` callback of Fabric API or your mod whose listeners 
 an allow/before boolean (so that listening alone never changes the game). Fire events on the server thread; a rule
 on an event from another thread turns itself off.
 
+## Effects of your commands
+
+The server reads what each command does from its parse: the literal path of the command (`incoming.nuke`), the kind
+from effect tables, and whom it targets. A command no table names counts as `mods` and never runs above the level the
+player could type it themself. Ship `data/<your mod>/almighty/effects/<name>.json` to classify yours:
+
+```json
+{"commands": {"incoming.status": "read", "incoming.nuke": "world.explosive",
+              "incoming.radiation": {"self": "read", "others": "read"}}}
+```
+
+A value is a kind (`read`, `chat.reply`, `chat.all`, `blocks`, `self.move`, `self.state`, `self.creative`,
+`self.items`, `spawn`, `world.shared`, `world.explosive`, `others.give`, `others.move`, `others.prank`,
+`others.take`, `others.harm`, `world.rules`, `server.admin`, `code`, `mods`, `world.reset`), or kinds by whom the
+command's targets are (`self`, `others`, `entities`, `none`). The longest path prefix decides; a datapack overrides a
+file by the same path. `/almighty check <player> <command>` shows how a command is read.
+
 ## Tags
 
 | Tag | Use |
@@ -55,4 +72,5 @@ on an event from another thread turns itself off.
 | `almighty:driven_by_rider` (entity types) | Vehicles bots drive with the rider's input |
 | `almighty:never_build` (blocks) | Blocks the game master never places below the owner; add your admin-only blocks |
 | `almighty:never_give` (items) | Items the game master never gives below the owner; add your admin-only items |
+| `almighty:explosive` (entity types) | Entities that explode when summoned (TNT, end crystals, fireballs): a summon of one is `world.explosive`; add your bombs |
 | `almighty:never_summon` (entity types) | Entities the game master never summons below the owner (wither, ender dragon, command-block and spawner minecarts); add your boss or admin-only entities |

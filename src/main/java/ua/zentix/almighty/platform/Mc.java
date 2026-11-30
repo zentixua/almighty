@@ -379,6 +379,28 @@ public final class Mc {
         //?}
     }
 
+    /** The UUID of a tamed animal's owner; null when nobody owns it. */
+    public static UUID ownerId(net.minecraft.world.entity.OwnableEntity e) {
+        //? if >=26.1 {
+        /*var ref = e.getOwnerReference();
+        return ref == null ? null : ref.getUUID();
+        *///?} else {
+        return e.getOwnerUUID();
+        //?}
+    }
+
+    /** The players a game-profile argument names ({@code op}, {@code ban}, {@code whitelist}): UUID → name. */
+    public static java.util.Map<UUID, String> profiles(net.minecraft.commands.arguments.GameProfileArgument.Result r, CommandSourceStack source)
+            throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        java.util.Map<UUID, String> out = new java.util.LinkedHashMap<>();
+        //? if >=26.1 {
+        /*for (var n : r.getNames(source)) out.put(n.id(), n.name());
+        *///?} else {
+        for (GameProfile g : r.getNames(source)) out.put(g.getId(), g.getName());
+        //?}
+        return out;
+    }
+
     /** A numeric tag's value as an int; null for any other tag. */
     public static Integer intValue(net.minecraft.nbt.Tag tag) {
         if (!(tag instanceof net.minecraft.nbt.NumericTag n)) return null;

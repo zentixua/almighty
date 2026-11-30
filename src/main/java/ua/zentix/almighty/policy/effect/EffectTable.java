@@ -1,0 +1,164 @@
+package ua.zentix.almighty.policy.effect;
+
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.resources.Resource;
+import net.minecraft.server.packs.resources.ResourceManager;
+import ua.zentix.almighty.policy.Profiles;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+
+/**
+ * Effect kinds of commands as data (feedback F4, design 2.3): {@code data/<namespace>/almighty/effects/<name>.json},
+ * {@code {"commands": {"<dotted literal path>": "<kind>" | {"self"|"others"|"entities"|"none": "<kind>"}}}}. Vanilla's
+ * table ships as {@code data/minecraft/almighty/effects/vanilla.json}; a mod or datapack adds its own file (Incoming's
+ * strikes as {@code world.explosive}) or overrides one by the same path in a higher pack, as notes are overridden.
+ * Files apply in id order, so a later file's path replaces an earlier one's. The longest path prefix decides
+ * ({@code data.get.entity} → {@code data.get}); a command no entry names is {@code mods}.
+ *
+ * <p>Prior art: datapack JSON read through the resource manager, as tags and the mod's notes are; Brigadier's literal
+ * path written dotted as FTB Ranks and Vanilla Permissions name command nodes.
+ */
+public final class EffectTable {
+    public static final String DIR = "almighty/effects";
+    /** Every kind a table may name: the profiles' vocabulary and the map reset. */
+    public static final Set<String> KINDS;
+
+    static {
+        Set<String> k = new HashSet<>(Profiles.KINDS);
+        k.add(Effect.RESET);
+        KINDS = Set.copyOf(k);
+    }
+
+    /** Whom a command's targets are, most significant last. */
+    public enum Target {
+        NONE, ENTITIES, SELF, OTHERS;
+
+        public String id() {
+            return name().toLowerCase(Locale.ROOT);
+        }
+    }
+
+    /** One path's kind: the same for any target, or by target. */
+    public record Entry(String kind, Map<Target, String> byTarget) {
+        public String kind(Target t) {
+            if (kind != null) return kind;
+            String k = byTarget.get(t);
+            if (k != null) return k;
+            // A target the entry does not name: the nearest one that is at least as strong.
+            for (int i = t.ordinal() + 1; i < Target.values().length; i++) {
+                k = byTarget.get(Target.values()[i]);
+                if (k != null) return k;
+            }
+            for (int i = t.ordinal() - 1; i >= 0; i--) {
+                k = byTarget.get(Target.values()[i]);
+                if (k != null) return k;
+            }
+            return Effect.MODS;
+        }
+    }
+
+    /** A path found in the table: the prefix that matched and its entry. */
+    public record Match(String prefix, Entry entry) {}
+
+    public static final EffectTable EMPTY = new EffectTable(Map.of());
+
+    private final Map<String, Entry> paths;
+
+    EffectTable(Map<String, Entry> paths) {
+        this.paths = Map.copyOf(paths);
+    }
+
+    public int size() {
+        return paths.size();
+    }
+
+    /** The longest prefix of {@code path} (dotted literals) the table names; null if none. */
+    public Match lookup(List<String> path) {
+        for (int n = path.size(); n > 0; n--) {
+            String p = String.join(".", path.subList(0, n));
+            Entry e = paths.get(p);
+            if (e != null) return new Match(p, e);
+        }
+        return null;
+    }
+
+    /**
+     * Tables from JSON texts, applied in the map's order (later paths replace earlier ones); a file that cannot be
+     * read is named in {@code errors} and skipped, a bad entry likewise.
+     */
+    public static EffectTable parse(Map<String, String> files, List<String> errors) {
+        Map<String, Entry> out = new LinkedHashMap<>();
+        files.forEach((name, text) -> {
+            JsonObject root;
+            try {
+                JsonElement e = JsonParser.parseString(text);
+                if (!e.isJsonObject()) throw new IllegalArgumentException("not a JSON object");
+                root = e.getAsJsonObject();
+            } catch (RuntimeException e) {
+                errors.add(name + ": " + e.getMessage());
+                return;
+            }
+            if (!(root.get("commands") instanceof JsonObject commands)) {
+                errors.add(name + ": no \"commands\" object");
+                return;
+            }
+            for (Map.Entry<String, JsonElement> c : commands.entrySet()) {
+                String path = c.getKey().toLowerCase(Locale.ROOT);
+                try {
+                    out.put(path, entry(c.getValue()));
+                } catch (IllegalArgumentException e) {
+                    errors.add(name + ": " + path + ": " + e.getMessage());
+                }
+            }
+        });
+        return new EffectTable(out);
+    }
+
+    private static Entry entry(JsonElement v) {
+        if (v.isJsonPrimitive()) return new Entry(kind(v.getAsString()), Map.of());
+        if (!v.isJsonObject()) throw new IllegalArgumentException("a kind or an object of kinds by target");
+        Map<Target, String> by = new java.util.EnumMap<>(Target.class);
+        for (Map.Entry<String, JsonElement> t : v.getAsJsonObject().entrySet()) {
+            Target target;
+            try {
+                target = Target.valueOf(t.getKey().toUpperCase(Locale.ROOT));
+            } catch (IllegalArgumentException e) {
+                throw new IllegalArgumentException("unknown target " + t.getKey() + " (self, others, entities, none)");
+            }
+            if (!t.getValue().isJsonPrimitive()) throw new IllegalArgumentException(t.getKey() + ": a kind");
+            by.put(target, kind(t.getValue().getAsString()));
+        }
+        if (by.isEmpty()) throw new IllegalArgumentException("no kinds");
+        return new Entry(null, by);
+    }
+
+    private static String kind(String k) {
+        if (!KINDS.contains(k)) throw new IllegalArgumentException("unknown kind " + k);
+        return k;
+    }
+
+    /** The tables in server data (server thread: the resource manager changes on {@code /reload}). */
+    public static EffectTable fromData(ResourceManager resources, List<String> errors) {
+        Map<ResourceLocation, Resource> found = new TreeMap<>(resources.listResources(DIR, f -> f.getPath().endsWith(".json")));
+        Map<String, String> texts = new LinkedHashMap<>();
+        found.forEach((id, r) -> {
+            try (BufferedReader reader = r.openAsReader()) {
+                texts.put(id.toString(), reader.lines().collect(java.util.stream.Collectors.joining("\n")));
+            } catch (IOException e) {
+                errors.add(id + ": " + e.getMessage());
+            }
+        });
+        return parse(texts, errors);
+    }
+}

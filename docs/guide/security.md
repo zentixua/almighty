@@ -68,7 +68,9 @@ level. Scripts and rules with scripts need the owner.
   anything changed since stays. A change also records what it did to online players (inventory slots, effects,
   experience, game mode, where they stood) and the mobs and other entities it summoned, tagged `almighty.c<change>`:
   an undo takes a gift back (only the gift's own count, if more of the item came since), returns a teleported player,
-  clears given effects and removes the summoned entities that are loaded. Edits that change only a block entity's
+  clears given effects and removes the summoned entities that are loaded. What those summons do later belongs to the
+  change too: the crater of TNT (or a creeper, a mod's projectile) the game master summoned, and what fire it lit
+  burns as it spreads; such a blast or fire drops no items, so the undo puts a chest back full without duplicates. Edits that change only a block entity's
   contents (a chest's items without replacing the chest), entities a call killed or moved, dropped items, the ender
   chest and players who died in the call are not recorded. A build or undo that breaks an attached block (a door half,
   a torch, a lantern hanging from a removed ceiling) drops no item; rails and redstone wire that pop off still do.

@@ -1,0 +1,88 @@
+package ua.zentix.almighty.audit;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
+import ua.zentix.almighty.GmServer;
+import ua.zentix.almighty.platform.Mc;
+
+import java.util.ArrayDeque;
+
+/**
+ * What a GM change's sources do after its call ended (feedback F8): an explosion whose source entity carries the
+ * change's tag ({@code almighty.c<change>}: TNT the GM summoned, a mob or a mod projectile it spawned) and the ticks
+ * of fire the change lit record their block writes into that change ({@link Journal#extend}), so an undo reverts the
+ * crater and the burnt planks like a build. While such a blast or fire tick records (or any blast inside a GM call),
+ * it drops no items or experience ({@code mixin/ServerLevelMixin}): as GM builds drop nothing, so an undo that puts a
+ * chest back full cannot duplicate its contents. Server thread; the hooks are {@code mixin/ExplosionMixin} and
+ * {@code mixin/FireBlockMixin}.
+ */
+public final class Afterwards {
+    private Afterwards() {}
+
+    /** One open bracket: the change recording before it, and whether it switched to another one. */
+    private record Frame(Journal.Change previous, boolean entered) {}
+
+    private static final ThreadLocal<ArrayDeque<Frame>> FRAMES = ThreadLocal.withInitial(ArrayDeque::new);
+
+    /** Whether a blast or fire tick is running on this thread (its drops are suppressed while a change records). */
+    public static boolean active() {
+        return !FRAMES.get().isEmpty();
+    }
+
+    /** The change id in an entity's tags, or 0. */
+    static long changeOf(Entity e) {
+        for (String t : Mc.tags(e)) {
+            if (!t.startsWith("almighty.c")) continue;
+            try {
+                return Long.parseLong(t.substring("almighty.c".length()));
+            } catch (NumberFormatException ignored) {
+                // Someone else's tag that only looks like ours.
+            }
+        }
+        return 0;
+    }
+
+    /** An explosion starts destroying blocks; {@code source} is its direct source entity (may be null). */
+    public static void blast(Entity source) {
+        Journal.Change ext = null;
+        if (Journal.current() == null && source != null && source.level() instanceof ServerLevel level) {
+            long id = changeOf(source);
+            GmServer gm = id > 0 ? GmServer.of(level.getServer()) : null;
+            if (gm != null) ext = gm.journal().extend(id);
+        }
+        push(ext);
+    }
+
+    /** A fire block at {@code pos} ticks: if a GM change lit it, its spreading and burning record into that change. */
+    public static void fire(ServerLevel level, BlockPos pos) {
+        Journal.Change ext = null;
+        if (Journal.current() == null) {
+            GmServer gm = GmServer.of(level.getServer());
+            if (gm != null) {
+                Long id = gm.journal().fireAt(Mc.id(level.dimension()).toString(), pos.asLong());
+                if (id != null) ext = gm.journal().extend(id);
+            }
+        }
+        push(ext);
+    }
+
+    /** The fire tick at {@code pos} ended: forget the position if it no longer burns. */
+    public static void fireEnded(ServerLevel level, BlockPos pos) {
+        end();
+        GmServer gm = GmServer.of(level.getServer());
+        if (gm != null && !(level.getBlockState(pos).getBlock() instanceof net.minecraft.world.level.block.BaseFireBlock)) {
+            gm.journal().out(Mc.id(level.dimension()).toString(), pos.asLong());
+        }
+    }
+
+    private static void push(Journal.Change ext) {
+        FRAMES.get().push(ext == null ? new Frame(null, false) : new Frame(Journal.enter(ext), true));
+    }
+
+    /** The blast (or fire tick) ended: the change recording before it records again. */
+    public static void end() {
+        Frame f = FRAMES.get().poll();
+        if (f != null && f.entered()) Journal.exit(f.previous());
+    }
+}

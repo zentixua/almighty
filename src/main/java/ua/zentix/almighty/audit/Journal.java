@@ -66,6 +66,19 @@ public final class Journal {
         return CURRENT.get();
     }
 
+    /** Make {@code change} the one recording on this thread (an explosion, a fire tick); returns the one before. */
+    public static Change enter(Change change) {
+        Change previous = CURRENT.get();
+        CURRENT.set(change);
+        return previous;
+    }
+
+    /** Back to {@code previous} after {@link #enter}. */
+    public static void exit(Change previous) {
+        if (previous == null) CURRENT.remove();
+        else CURRENT.set(previous);
+    }
+
     /** Run with {@code change} recording on this thread (null: nothing recorded), restoring the previous one. */
     public static <T, E extends Exception> T with(Change change, ua.zentix.almighty.bridge.Dispatch.ThrowingSupplier<T, E> work) throws E {
         Change previous = CURRENT.get();
@@ -111,13 +124,23 @@ public final class Journal {
          */
         private final Map<Long, CompoundTag> clearedTags = new java.util.HashMap<>();
         private final Map<Long, String> clearedDims = new java.util.HashMap<>();
+        /** What a closed change's sources did afterwards (an explosion, fire): appended in a file of its own (F8). */
+        public final boolean afterwards;
+        /** Flushes since this afterwards-change last recorded or was entered ({@link #flush} closes idle ones). */
+        private int idle;
+
         Change(long id, String agent, String method, UUID requester) {
+            this(id, agent, method, requester, dir.resolve(id + ".bin"), false);
+        }
+
+        Change(long id, String agent, String method, UUID requester, Path file, boolean afterwards) {
             this.id = id;
             this.agent = agent;
             this.method = method;
             this.requester = requester;
             this.time = System.currentTimeMillis();
-            this.file = dir.resolve(id + ".bin");
+            this.file = file;
+            this.afterwards = afterwards;
         }
 
         public long count() {
@@ -212,6 +235,9 @@ public final class Journal {
                 out.writeInt(a);
                 if (tagBefore != null) NbtIo.write(tagBefore, out);
                 touched(d, pos.getX() >> 4, pos.getZ() >> 4);
+                // Fire this change lit: its spreading and burning belong to the change too (F8).
+                if (after.getBlock() instanceof net.minecraft.world.level.block.BaseFireBlock) lit(dim, pos.asLong(), id);
+                idle = 0;
                 count++;
                 blocks++;
                 total++;
@@ -485,6 +511,24 @@ public final class Journal {
         active.remove(c);
         JsonObject e = index.get(c.id);
         if (e == null) return;
+        if (c.afterwards) {
+            if (extensions.get(c.id) == c) extensions.remove(c.id);
+            if (c.count == 0) {
+                try {
+                    Files.deleteIfExists(c.file);
+                } catch (IOException ignored) {
+                    // Nothing in it anyway.
+                }
+                return;
+            }
+            // Added to the change it continues: undo reads its file after the change's own.
+            e.addProperty("positions", (e.has("positions") ? e.get("positions").getAsLong() : 0) + c.blocks);
+            if (c.entities > 0) e.addProperty("entities", (e.has("entities") ? e.get("entities").getAsLong() : 0) + c.entities);
+            e.addProperty("afterwards", e.has("afterwards") ? e.get("afterwards").getAsInt() + 1 : 1);
+            trim();
+            dirty = true;
+            return;
+        }
         if (c.count == 0) {
             // Nothing written: nothing on disk either (the index never saved it as open with records).
             index.remove(c.id);
@@ -532,6 +576,80 @@ public final class Journal {
         dirty = true;
     }
 
+    /** Open afterwards-changes by change id (F8). */
+    private final Map<Long, Change> extensions = new java.util.HashMap<>();
+    /** Ticks an afterwards-change stays open without a write (then the next blast opens a new file). */
+    static final int EXTENSION_IDLE_TICKS = 100;
+
+    /**
+     * The change that records what change {@code id}'s sources do after the call ended (TNT it primed exploding, fire
+     * it lit spreading): the same id, agent and requester, written to {@code <id>.<k>.bin} beside the change's own file
+     * and read after it by {@link #read}, so an undo reverts it with the rest. Null if the change is gone, undone, or
+     * being reverted. Server thread.
+     */
+    public synchronized Change extend(long id) {
+        Change ext = extensions.get(id);
+        if (ext != null && !ext.closed) {
+            ext.idle = 0;
+            return ext;
+        }
+        // Still running (a build of the call goes on): its own file takes the writes.
+        for (Change a : active) if (a.id == id && !a.afterwards && !a.closed) return a;
+        JsonObject e = index.get(id);
+        if (e == null || e.has("undone_by") || e.has("open") || reverting.contains(id)) return null;
+        int k = 1;
+        while (Files.isRegularFile(dir.resolve(id + "." + k + ".bin"))) k++;
+        UUID requester = e.has("requester") ? UUID.fromString(e.get("requester").getAsString()) : null;
+        Change c = new Change(id, e.get("agent").getAsString(), e.get("method").getAsString(), requester, dir.resolve(id + "." + k + ".bin"), true);
+        extensions.put(id, c);
+        active.add(c);
+        open.incrementAndGet();
+        return c;
+    }
+
+    /** Changes being reverted: their sources record nothing more (their fire stops being theirs). */
+    private final java.util.Set<Long> reverting = new java.util.HashSet<>();
+
+    /**
+     * A revert of change {@code id} starts ({@code true}; server thread: its afterwards-file is closed, so the revert
+     * reads every write so far) or ends: what its sources do meanwhile is not recorded.
+     */
+    public synchronized void reverting(long id, boolean on) {
+        if (on) {
+            reverting.add(id);
+            Change c = extensions.remove(id);
+            if (c != null) {
+                c.refs = 1;
+                c.release();
+            }
+            fires.values().removeIf(v -> v == id);
+        } else {
+            reverting.remove(id);
+        }
+    }
+
+    /** Fire lit by a change: dimension + position → change id; bounded, the oldest forgotten first. */
+    private final java.util.LinkedHashMap<String, Long> fires = new java.util.LinkedHashMap<>() {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Long> eldest) {
+            return size() > 65_536;
+        }
+    };
+
+    synchronized void lit(String dim, long pos, long id) {
+        if (!reverting.contains(id)) fires.put(dim + "/" + pos, id);
+    }
+
+    /** The change that lit the fire at this position, or null (server thread). */
+    public synchronized Long fireAt(String dim, long pos) {
+        return fires.isEmpty() ? null : fires.get(dim + "/" + pos);
+    }
+
+    /** The fire at this position is out (its tick ended without fire there). */
+    public synchronized void out(String dim, long pos) {
+        fires.remove(dim + "/" + pos);
+    }
+
     /** Changes kept at most (besides the position budget): one setblock per call must not grow the index without bound. */
     static final int MAX_CHANGES = 1000;
     private boolean dirty;
@@ -540,6 +658,13 @@ public final class Journal {
     /** Tick end: flush what was recorded this tick; save the index at most every 5 seconds. */
     public synchronized void flush() {
         for (Change c : active) c.flush();
+        // Afterwards-changes idle for a while close (their file stays; a later blast opens the next one).
+        for (Change c : new ArrayList<>(extensions.values())) {
+            if (++c.idle > EXTENSION_IDLE_TICKS && CURRENT.get() != c) {
+                c.refs = 1;
+                c.release();
+            }
+        }
         long now = System.currentTimeMillis();
         if (dirty && now - savedAt >= 5_000) {
             savedAt = now;
@@ -678,9 +803,7 @@ public final class Journal {
 
     /** Read a change's records ({@code states}: block state from its saved form). */
     public Records read(long id, Function<CompoundTag, BlockState> states) throws IOException {
-        Path f = dir.resolve(id + ".bin");
         List<String> dims = new ArrayList<>();
-        List<BlockState> palette = new ArrayList<>();
         int cap = 1024, n = 0;
         int[] dim = new int[cap];
         long[] pos = new long[cap];
@@ -688,6 +811,13 @@ public final class Journal {
         CompoundTag[] tag = new CompoundTag[cap];
         List<CompoundTag> players = new ArrayList<>();
         List<Summoned> entities = new ArrayList<>();
+        // The change's own file, then what happened afterwards ({@link #extend}: explosions, fire), each file with
+        // its own palette and dimensions.
+        for (int k = 0; ; k++) {
+        Path f = dir.resolve(k == 0 ? id + ".bin" : id + "." + k + ".bin");
+        if (k > 0 && !Files.isRegularFile(f)) break;
+        List<BlockState> palette = new ArrayList<>();
+        List<Integer> fileDims = new ArrayList<>();
         try (InputStream raw = Files.newInputStream(f); DataInputStream in = new DataInputStream(new java.io.BufferedInputStream(raw))) {
             while (true) {
                 int type;
@@ -708,7 +838,15 @@ public final class Journal {
                             }
                             palette.add(st);
                         }
-                        case 1 -> dims.add(in.readUTF());
+                        case 1 -> {
+                            String d = in.readUTF();
+                            int g = dims.indexOf(d);
+                            if (g < 0) {
+                                dims.add(d);
+                                g = dims.size() - 1;
+                            }
+                            fileDims.add(g);
+                        }
                         case 4 -> in.readUTF();
                         case 5 -> players.add(NbtIo.read(in, NbtAccounter.unlimitedHeap()));
                         case 6, 7 -> {
@@ -720,8 +858,8 @@ public final class Journal {
                                 long am = in.readLong(), al = in.readLong();
                                 if (am != 0 || al != 0) at = new UUID(am, al);
                             }
-                            if (d >= dims.size()) throw new IOException("change " + id + " is corrupt");
-                            entities.add(new Summoned(dims.get(d), new UUID(most, least), held, at));
+                            if (d >= fileDims.size()) throw new IOException("change " + id + " is corrupt");
+                            entities.add(new Summoned(dims.get(fileDims.get(d)), new UUID(most, least), held, at));
                         }
                         case 2, 3 -> {
                             if (n == cap) {
@@ -732,7 +870,9 @@ public final class Journal {
                                 after = java.util.Arrays.copyOf(after, cap);
                                 tag = java.util.Arrays.copyOf(tag, cap);
                             }
-                            dim[n] = in.readUnsignedByte();
+                            int fd = in.readUnsignedByte();
+                            if (fd >= fileDims.size()) throw new IOException("change " + id + " is corrupt");
+                            dim[n] = fileDims.get(fd);
                             pos[n] = in.readLong();
                             int bi = in.readInt(), ai = in.readInt();
                             if (bi < 0 || bi >= palette.size() || ai < 0 || ai >= palette.size()) throw new IOException("change " + id + " is corrupt");
@@ -749,6 +889,7 @@ public final class Journal {
                 }
             }
         }
+        }
         return new Records(dims, dim, pos, before, after, tag, n, players, entities);
     }
 
@@ -764,6 +905,9 @@ public final class Journal {
                 index.remove(ids.get(i));
                 try {
                     Files.deleteIfExists(dir.resolve(ids.get(i) + ".bin"));
+                    for (int k = 1; Files.deleteIfExists(dir.resolve(ids.get(i) + "." + k + ".bin")); k++) {
+                        // Its later explosions and fire too.
+                    }
                 } catch (IOException ignored) {
                     // Gone already.
                 }

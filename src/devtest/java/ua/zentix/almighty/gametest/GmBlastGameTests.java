@@ -1,0 +1,194 @@
+package ua.zentix.almighty.gametest;
+
+import com.google.gson.JsonObject;
+import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestAssertException;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.Container;
+import net.minecraft.world.entity.ExperienceOrb;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.BaseFireBlock;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.AABB;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import ua.zentix.almighty.Almighty;
+import ua.zentix.almighty.GmServer;
+import ua.zentix.almighty.bridge.Agents;
+import ua.zentix.almighty.bridge.Caller;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+import static ua.zentix.almighty.gametest.GmGameTests.gm;
+import static ua.zentix.almighty.gametest.GmGameTests.params;
+
+/**
+ * Explosions and fire of GM sources are journaled (feedback F8): TNT the GM summoned blows a crater that undo puts
+ * back (a chest full again, nothing dropped to duplicate), positions changed since stay, and fire the GM lit records
+ * what it burns as it spreads.
+ */
+@GameTestHolder(Almighty.ID)
+@PrefixGameTestTemplate(false)
+public final class GmBlastGameTests {
+    private GmBlastGameTests() {}
+
+    private static final Caller GM = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
+
+    private static void check(boolean ok, String what) {
+        if (!ok) throw new GameTestAssertException(what);
+    }
+
+    private static long newest(GmServer gm) {
+        return gm.journal().list(1).get(0).getAsJsonObject().get("id").getAsLong();
+    }
+
+    private static long command(GmServer gm, String command) throws Exception {
+        JsonObject p = new JsonObject();
+        com.google.gson.JsonArray a = new com.google.gson.JsonArray();
+        a.add(command);
+        p.add("commands", a);
+        var r = gm.dispatch().invoke(GM, "command", p).join();
+        check(r.getAsJsonArray().get(0).getAsJsonObject().get("ok").getAsBoolean(), "ran: " + r);
+        return newest(gm);
+    }
+
+    /** A hand-built (not journaled) stone block, a chest with 5 diamonds in it, around {@code c}. */
+    private static List<BlockPos> base(ServerLevel level, BlockPos c) {
+        List<BlockPos> stone = new ArrayList<>();
+        for (int x = -2; x <= 2; x++) {
+            for (int z = -2; z <= 2; z++) {
+                for (int y = 0; y <= 1; y++) {
+                    BlockPos p = c.offset(x, y, z);
+                    if (x == 0 && z == 0) continue;
+                    level.setBlockAndUpdate(p, Blocks.STONE.defaultBlockState());
+                    stone.add(p);
+                }
+            }
+        }
+        level.setBlockAndUpdate(c, Blocks.CHEST.defaultBlockState());
+        ((Container) level.getBlockEntity(c)).setItem(0, new ItemStack(Items.DIAMOND, 5));
+        return stone;
+    }
+
+    private static int diamonds(ServerLevel level, BlockPos c) {
+        return level.getBlockEntity(c) instanceof Container box ? box.countItem(Items.DIAMOND) : -1;
+    }
+
+    private static String tnt(BlockPos p) {
+        return String.format(Locale.ROOT, "summon minecraft:tnt %d %d %d {fuse:1}", p.getX(), p.getY(), p.getZ());
+    }
+
+    /** TNT the GM summoned blows up a hand-built base: one undo puts the stone and the full chest back. */
+    @GameTest(template = "floor", batch = "gm_blast_tnt", timeoutTicks = 400)
+    public static void tntUndo(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerLevel level = h.getLevel();
+        BlockPos c = h.absolutePos(new BlockPos(5, 3, 5));
+        List<BlockPos> stone = base(level, c);
+        long id = command(gm, tnt(c.above(2)));
+        h.startSequence()
+                .thenWaitUntil(() -> check(!level.getBlockState(c).is(Blocks.CHEST), "the chest still stands"))
+                .thenExecute(() -> {
+                    AABB box = new AABB(c).inflate(8);
+                    check(level.getEntitiesOfClass(ItemEntity.class, box).isEmpty() && level.getEntitiesOfClass(ExperienceOrb.class, box).isEmpty(),
+                            "the blast dropped nothing (undo puts the chest back full)");
+                    long gone = stone.stream().filter(p -> !level.getBlockState(p).is(Blocks.STONE)).count();
+                    check(gone > 0, "a crater");
+                    try {
+                        JsonObject r = gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"wait\":0}", id)).join().getAsJsonObject();
+                        check(r.get("positions").getAsInt() >= gone, "the blast's writes are in the change: " + r + " (crater " + gone + ")");
+                    } catch (Exception e) {
+                        throw new GameTestAssertException(e.toString());
+                    }
+                })
+                .thenWaitUntil(() -> {
+                    check(level.getBlockState(c).is(Blocks.CHEST) && diamonds(level, c) == 5, "the chest is back with 5 diamonds: " + diamonds(level, c));
+                    for (BlockPos p : stone) check(level.getBlockState(p).is(Blocks.STONE), "stone back at " + p);
+                })
+                .thenSucceed();
+    }
+
+    /** A block someone placed in the crater after the blast stays when the blast is undone. */
+    @GameTest(template = "floor", batch = "gm_blast_conflict", timeoutTicks = 400)
+    public static void tntUndoConflictAware(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerLevel level = h.getLevel();
+        BlockPos c = h.absolutePos(new BlockPos(5, 3, 5));
+        List<BlockPos> stone = base(level, c);
+        long id = command(gm, tnt(c.above(2)));
+        BlockPos[] mine = new BlockPos[1];
+        h.startSequence()
+                .thenWaitUntil(() -> check(!level.getBlockState(c).is(Blocks.CHEST), "the chest still stands"))
+                .thenExecute(() -> {
+                    mine[0] = stone.stream().filter(p -> level.getBlockState(p).isAir()).findFirst().orElseThrow();
+                    level.setBlockAndUpdate(mine[0], Blocks.GOLD_BLOCK.defaultBlockState());
+                    try {
+                        gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"wait\":0}", id)).join();
+                    } catch (Exception e) {
+                        throw new GameTestAssertException(e.toString());
+                    }
+                })
+                .thenWaitUntil(() -> {
+                    check(level.getBlockState(c).is(Blocks.CHEST), "the chest is back");
+                    check(level.getBlockState(mine[0]).is(Blocks.GOLD_BLOCK), "the block placed since stays");
+                    for (BlockPos p : stone) if (!p.equals(mine[0])) check(level.getBlockState(p).is(Blocks.STONE), "stone back at " + p);
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * Fire the GM lit spreads over planks and burns them: the burnt planks and the spread fire are in the change, and
+     * one undo puts the planks back with no fire left.
+     */
+    @GameTest(template = "floor", batch = "gm_blast_fire", timeoutTicks = 600)
+    public static void fireSpreadFromGmFireUndone(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerLevel level = h.getLevel();
+        List<BlockPos> planks = new ArrayList<>();
+        for (int x = 1; x <= 7; x++) {
+            for (int z = 4; z <= 5; z++) {
+                BlockPos p = h.absolutePos(new BlockPos(x, 2, z));
+                level.setBlockAndUpdate(p, Blocks.OAK_PLANKS.defaultBlockState());
+                planks.add(p);
+            }
+        }
+        BlockPos fire = planks.get(0).above();
+        long id = command(gm, String.format(Locale.ROOT, "setblock %d %d %d minecraft:fire", fire.getX(), fire.getY(), fire.getZ()));
+        Gt.fireTick(level, true);
+        h.startSequence()
+                .thenWaitUntil(() -> {
+                    // Each tick, every fire in the area ticks 20 times: the spread a few minutes of game time would make.
+                    for (int i = 0; i < 20; i++) {
+                        for (BlockPos p : BlockPos.betweenClosed(planks.get(0).offset(-1, 0, -1), planks.get(planks.size() - 1).offset(1, 3, 1))) {
+                            var st = level.getBlockState(p);
+                            if (st.getBlock() instanceof BaseFireBlock) st.tick(level, p.immutable(), level.random);
+                        }
+                    }
+                    long burnt = planks.stream().filter(p -> !level.getBlockState(p).is(Blocks.OAK_PLANKS)).count();
+                    check(burnt >= 3, "planks burnt so far: " + burnt);
+                })
+                .thenExecute(() -> {
+                    Gt.fireTick(level, false);
+                    try {
+                        JsonObject r = gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"wait\":0}", id)).join().getAsJsonObject();
+                        check(r.get("positions").getAsInt() > 1, "the fire's spread is in the change: " + r);
+                    } catch (Exception e) {
+                        throw new GameTestAssertException(e.toString());
+                    }
+                })
+                .thenWaitUntil(() -> {
+                    for (BlockPos p : planks) check(level.getBlockState(p).is(Blocks.OAK_PLANKS), "planks back at " + p + ": " + level.getBlockState(p));
+                    for (BlockPos p : BlockPos.betweenClosed(planks.get(0).offset(-1, 0, -1), planks.get(planks.size() - 1).offset(1, 3, 1))) {
+                        check(!(level.getBlockState(p).getBlock() instanceof BaseFireBlock), "no fire left at " + p);
+                    }
+                })
+                .thenSucceed();
+    }
+}

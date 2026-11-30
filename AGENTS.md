@@ -540,6 +540,14 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   asking and telling nobody, never marking the change undone; items it took from them come back only with what it
   gave others (`PlayerSnapshot.restore` with a victim; those slots are `taken` and skipped by a later undo). An
   agent's `undo {change, for}` with the victim's ticket and no `undo.any` falls back to that part (`part_of`).
+  Afterwards (F8, `audit/Afterwards`): an explosion whose direct source carries `almighty.c<change>`
+  (`mixin/ExplosionMixin`: 1.21.1 `Explosion.finalizeExplosion`, 26.x `ServerExplosion.explode`) and the ticks of
+  fire a change lit (`mixin/FireBlockMixin`; lit positions kept in `Journal.fireAt`, 65 536 at most) record into
+  that change through `Journal.extend` (`<id>.<k>.bin` beside `<id>.bin`, read after it, closed after 100 idle
+  ticks; the index's `positions` grows, `afterwards` counts the files); a still-running change takes them itself.
+  While such a blast or fire tick records, no item or experience entity spawns (`ServerLevelMixin`), as builds drop
+  nothing. An undo first closes the change's afterwards-file on the server thread (`Journal.reverting`) and from
+  then on its TNT and fire record nothing more.
   Block-entity-only edits (container contents), killed or moved entities and the ender chest are not recorded. Writes are recorded at the start of `setBlockState` (true order; a block that
   rewrites itself while placed, such as redstone wire, reverts exactly). The index is saved at most every 5 s
   (tick end) and keeps at most 1000 changes; a change still running cannot be reverted; a revert is split into

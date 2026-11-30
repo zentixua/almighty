@@ -1558,6 +1558,20 @@ public final class GmServer {
         final Journal.Part only = victim;
         // Claimed before the file is read (final audit: parallel undos of one large change each read it whole).
         if (!reverting.add(id)) throw RpcException.conflict("Change " + id + " is being undone already");
+        // What its TNT and fire do from now on is no longer its own (F8); what they did is closed into its file first.
+        if (only == null) {
+            try {
+                if (server.isSameThread()) journal.reverting(id, true);
+                else onMain(() -> {
+                    journal.reverting(id, true);
+                    return null;
+                }).get(10, TimeUnit.SECONDS);
+            } catch (Exception e) {
+                reverting.remove(id);
+                journal.reverting(id, false);
+                throw RpcException.unavailable("Change " + id + " cannot be undone right now: the server thread did not answer");
+            }
+        }
         final Journal.Records rec;
         final List<Object[]> pieces;
         try {
@@ -1634,12 +1648,14 @@ public final class GmServer {
             }
         } catch (RpcException | RuntimeException | Error e) {
             reverting.remove(id);
+            journal.reverting(id, false);
             throw e;
         }
         // Checked again now that this revert holds the id: another may have finished while the file was read.
         JsonObject again = journal.describe(id);
         if (again == null || again.has("undone_by")) {
             reverting.remove(id);
+            journal.reverting(id, false);
             throw RpcException.conflict("Change " + id + " was already undone");
         }
         CompletableFuture<JsonObject> result = onMain(() -> {
@@ -1671,6 +1687,7 @@ public final class GmServer {
             CompletableFuture.allOf(started.stream().map(Job::done).toArray(CompletableFuture[]::new)).thenRun(() -> server.execute(() -> {
                 if (whole && started.stream().allMatch(j -> j.state() == Job.State.DONE)) journal.undone(id, by);
                 reverting.remove(id);
+                journal.reverting(id, false);
             }));
             JsonArray jobs = new JsonArray();
             for (Job j : started) jobs.add(j.id());
@@ -1687,7 +1704,10 @@ public final class GmServer {
         });
         // A revert that never started its pieces (refused) is no longer running.
         result.whenComplete((o, e) -> {
-            if (e != null) reverting.remove(id);
+            if (e != null) {
+                reverting.remove(id);
+                journal.reverting(id, false);
+            }
         });
         return result.thenCompose(o -> {
             JsonArray jobs = o.getAsJsonArray("jobs");

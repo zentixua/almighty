@@ -121,6 +121,7 @@ public final class Gate implements Dispatch.Check {
             case "players", "player" -> Node.OBSERVE_PLAYERS;
             case "notes" -> has(p, "text") ? Node.NOTES_WRITE : Node.KNOWLEDGE;
             case "events", "event.types" -> Node.KNOWLEDGE;
+            case "web.read" -> Node.WEB_READ;
             case "say" -> Node.SPEAK_ALL;
             case "build", "undo", "cancel" -> Node.BUILD;
             case "area.prepare", "area.release" -> Node.AREA;

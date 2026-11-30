@@ -74,9 +74,13 @@ public final class Privacy {
         return new Flags(S.matcher(t).find(), P.matcher(t).find() || aimed, aimed);
     }
 
-    /** Words only Ukrainian has, for Ukrainian written without і, ї, є or ґ ("а що ти дав…?", the study's V02). */
+    /**
+     * Words only Ukrainian has, for Ukrainian written without і, ї, є or ґ ("а що ти дав…?", the study's V02). Never a
+     * word Russian also uses, even in slang or another sense (тебе, будь, ось, мене, чи, шо, нема, зараз, коли, як, де,
+     * добре, ласка): a Russian player tagged Ukrainian would be answered in the wrong language every turn.
+     */
     private static final Pattern UKRAINIAN_WORDS = Pattern.compile(
-            "(?<!\\p{L})(що|шо|щось|ти|це|чи|як|де|хто|вже|зараз|треба|будь|ласка|дякую|зроби|ось|мене|тебе|добре|коли|нема|немає)(?!\\p{L})",
+            "(?<!\\p{L})(що|щось|ти|це|хто|вже|треба|дякую|зроби|зробити|немає|також|дуже|можна|будинок|будь ласка)(?!\\p{L})",
             FLAGS);
 
     /**

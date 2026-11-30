@@ -38,11 +38,20 @@ class WebReadTest {
     }
 
     @Test
+    void onlyTheStandardPort() {
+        for (String url : new String[] {"https://example.com:8443/", "https://example.com:25565/", "https://example.com:22/"}) {
+            RpcException e = assertThrows(RpcException.class, () -> WebRead.read(url), url);
+            assertEquals(400, e.status(), url + ": " + e.getMessage());
+        }
+    }
+
+    @Test
     void privateAddressRefused() {
         // Literal addresses resolve without the network.
         for (String url : new String[] {"https://127.0.0.1/", "https://10.1.2.3/x", "https://192.168.0.10/", "https://172.16.5.5/",
                 "https://169.254.169.254/latest/meta-data", "https://100.64.1.1/", "https://[::1]/", "https://[fd00::1]/",
-                "https://0.0.0.0/", "https://224.0.0.1/"}) {
+                "https://0.0.0.0/", "https://224.0.0.1/", "https://[::127.0.0.1]/", "https://[64:ff9b::a00:1]/",
+                "https://[2002:c0a8:0101::1]/", "https://198.18.0.1/", "https://240.0.0.1/", "https://2130706433/"}) {
             RpcException e = assertThrows(RpcException.class, () -> WebRead.read(url), url);
             assertEquals(400, e.status(), url + ": " + e.getMessage());
             assertTrue(e.getMessage().contains("private"), url + ": " + e.getMessage());

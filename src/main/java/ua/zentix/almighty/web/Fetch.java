@@ -79,6 +79,8 @@ public final class Fetch {
         if (uri.getHost() == null || uri.getHost().isEmpty()) throw new Refused("the URL has no host", true);
         if (uri.getRawUserInfo() != null) throw new Refused("a URL with user info is not read", true);
         if (uri.getRawFragment() != null) throw new Refused("a URL with a fragment is not read", true);
+        // The standard port only: another port is how a fetch would probe services (the server's own panel, a scan).
+        if (uri.getPort() != -1 && uri.getPort() != 443) throw new Refused("only the standard https port (443) is read", true);
         return uri;
     }
 
@@ -90,13 +92,51 @@ public final class Fetch {
         } catch (UnknownHostException e) {
             throw new Refused("the host " + host + " does not resolve");
         }
-        for (InetAddress a : all) if (privateAddress(a)) throw new Refused("the URL points to a private address", true);
+        for (InetAddress a : all) if (privateAddress(a) || own(a)) throw new Refused("the URL points to a private address", true);
+    }
+
+    /** One of this machine's own addresses (its public one too: services only firewalled from outside). */
+    private static boolean own(InetAddress a) {
+        try {
+            return java.net.NetworkInterface.getByInetAddress(a) != null;
+        } catch (java.net.SocketException e) {
+            return true;
+        }
     }
 
     /** Loopback, private, link-local, wildcard, multicast, unique-local (fc00::/7) or carrier-NAT (100.64/10). */
     public static boolean privateAddress(InetAddress a) {
-        return a.isLoopbackAddress() || a.isSiteLocalAddress() || a.isLinkLocalAddress() || a.isAnyLocalAddress()
-                || a.isMulticastAddress() || uniqueLocal(a) || carrierNat(a);
+        if (a.isLoopbackAddress() || a.isSiteLocalAddress() || a.isLinkLocalAddress() || a.isAnyLocalAddress()
+                || a.isMulticastAddress() || uniqueLocal(a) || carrierNat(a) || reserved(a)) return true;
+        // IPv6 forms that carry an IPv4 address (compatible ::a.b.c.d, NAT64 64:ff9b::/96, 6to4 2002::/16): that one decides.
+        InetAddress v4 = embedded(a);
+        return v4 != null && privateAddress(v4);
+    }
+
+    /** 0.0.0.0/8, benchmarking 198.18.0.0/15 and the reserved 240.0.0.0/4 (with broadcast). */
+    private static boolean reserved(InetAddress a) {
+        byte[] b = a.getAddress();
+        if (b.length != 4) return false;
+        int x = b[0] & 0xff, y = b[1] & 0xff;
+        return x == 0 || x >= 240 || (x == 198 && (y & 0xfe) == 18);
+    }
+
+    private static InetAddress embedded(InetAddress a) {
+        byte[] b = a.getAddress();
+        if (b.length != 16) return null;
+        int from;
+        boolean zeros = true;
+        for (int i = 0; i < 12; i++) if (b[i] != 0) zeros = false;
+        if (zeros) from = 12;
+        else if ((b[0] & 0xff) == 0x00 && (b[1] & 0xff) == 0x64 && (b[2] & 0xff) == 0xff && (b[3] & 0xff) == 0x9b
+                && java.util.stream.IntStream.range(4, 12).allMatch(i -> b[i] == 0)) from = 12;
+        else if ((b[0] & 0xff) == 0x20 && (b[1] & 0xff) == 0x02) from = 2;
+        else return null;
+        try {
+            return InetAddress.getByAddress(java.util.Arrays.copyOfRange(b, from, from + 4));
+        } catch (UnknownHostException e) {
+            return null;
+        }
     }
 
     /** GET {@code url} within {@code limits}; every hop is checked as the first. Blocks the calling thread (never the server's). */

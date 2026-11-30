@@ -64,6 +64,29 @@ public final class Gate implements Dispatch.Check {
         return policies;
     }
 
+    private Quotas quotas;
+
+    /** The hourly quotas the gate charges (set by the server; none in unit tests). */
+    public void quotas(Quotas quotas) {
+        this.quotas = quotas;
+    }
+
+    /**
+     * Charge what a call below owner takes (feedback F2: on every path, the methods {@code give} and {@code build},
+     * commands, function lines and rules' commands) to the requester's hourly quotas, or, unasked, to the agent's
+     * (dropping the ticket must not lift a quota). A permission handler's {@code almighty.quota.<counter>} sets a
+     * verified player's own limit. All or nothing; 429 {@code quota} when one counter would run over.
+     */
+    public void charge(String agent, UUID requester, ContentLimits.Amounts a) throws RpcException {
+        if (quotas == null || a.none()) return;
+        Policy.Limits l = policies.current().limits();
+        String who = requester != null ? requester.toString() : "agent:" + agent;
+        quotas.chargeAll(who, java.util.List.of(
+                new Quotas.Charge("give.items", a.items(), Nodes.quota(requester, "give_items", l.giveItems())),
+                new Quotas.Charge("build.blocks", a.blocks(), Nodes.quota(requester, "build_blocks", l.buildBlocks())),
+                new Quotas.Charge("summons", a.summons(), Nodes.quota(requester, "summons", l.summons()))));
+    }
+
     /** A parameter present and not JSON null (as {@code Args.has}). */
     static boolean has(JsonObject p, String key) {
         JsonElement e = p.get(key);
@@ -144,9 +167,26 @@ public final class Gate implements Dispatch.Check {
         this.adminCheck = check;
     }
 
+    /** Content limits of a call's commands before anyone is asked (server's check; nothing in tests). */
+    public interface ContentCheck {
+        void check(Caller caller, String method, JsonObject params, Rights r) throws RpcException;
+    }
+
+    private ContentCheck contentCheck = (c, m, p, r) -> {};
+
+    public void contentCheck(ContentCheck check) {
+        this.contentCheck = check;
+    }
+
+    /** Commands beyond the content limits are refused before a question: an Allow would only meet the refusal. */
+    private void contentFirst(Caller caller, String method, JsonObject params, Rights r) throws RpcException {
+        if ((method.equals("command") || method.equals("function")) && r.effective() != Role.OWNER) contentCheck.check(caller, method, params, r);
+    }
+
     private void requesterConfirms(Caller caller, String method, JsonObject params, Rights r, Node node, boolean decided) throws RpcException {
         if (!decided && confirmations != null && r.ticket != null && Nodes.role(r.ticket.player()) != Role.OWNER
                 && Confirmations.needsRequester(method, params, r.ticket.name(), r.ticket.player(), policies.current().safety().confirmFirst())) {
+            contentFirst(caller, method, params, r);
             // Lead's F1: a command the requester could not run anyway is not put to them (it would fail after Allow).
             if (method.equals("command")) {
                 int needs = levelCheck.needed(caller, method, params, r);
@@ -324,6 +364,7 @@ public final class Gate implements Dispatch.Check {
             boolean listed = false;
             for (String k : Confirmations.kinds(method, params)) if (ask.contains(k)) listed = true;
             if (listed) {
+                contentFirst(caller, method, params, r);
                 Confirmations.Pending p = confirmations.ask(Confirmations.Kind.ADMIN, caller, method, params, null, node,
                         r.ticket == null ? null : r.ticket.player(), r.ticket == null ? "agent " + r.agent : r.ticket.name());
                 if (p.count == 1) prompter.prompt(p);

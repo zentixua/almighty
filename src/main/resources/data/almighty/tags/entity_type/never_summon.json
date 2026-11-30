@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    "minecraft:wither",
+    "minecraft:ender_dragon",
+    "minecraft:command_block_minecart",
+    "minecraft:spawner_minecart"
+  ]
+}

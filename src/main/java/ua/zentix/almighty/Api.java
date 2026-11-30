@@ -138,8 +138,10 @@ public final class Api {
             if (r != null) CommandVolume.check(ua.zentix.almighty.policy.Confirmations.commands("command", a.raw()), r.effective() == ua.zentix.almighty.policy.Role.OWNER);
             return gm.onMain(() -> {
                 CommandRunner.As as = gm.commandAs(r, ua.zentix.almighty.policy.Confirmations.commands("command", a.raw()));
+                var takes = gm.commandContent(a.caller(), r, "command", a.raw(), as);
                 gm.commandZone(a, as, false);
                 gm.askAdmin(a.caller(), r, "command", a.raw(), as);
+                if (r != null) gm.gate().charge(a.caller().name(), a.caller().requester(), takes);
                 return CommandRunner.commands(server, a, as);
             });
         });
@@ -151,8 +153,10 @@ public final class Api {
             if (r != null) CommandVolume.check(ua.zentix.almighty.policy.Confirmations.commands("function", a.raw()), r.effective() == ua.zentix.almighty.policy.Role.OWNER);
             return gm.onMain(() -> {
                 CommandRunner.As as = gm.commandAs(r);
+                var takes = gm.commandContent(a.caller(), r, "function", a.raw(), as);
                 gm.commandZone(a, as, true);
                 gm.askAdmin(a.caller(), r, "function", a.raw(), as);
+                if (r != null) gm.gate().charge(a.caller().name(), a.caller().requester(), takes);
                 return CommandRunner.function(server, a, as);
             });
         });
@@ -171,16 +175,9 @@ public final class Api {
             return gm.onMain(() -> {
                 var holder = server.registryAccess().lookupOrThrow(Registries.ITEM).get(net.minecraft.resources.ResourceKey.create(Registries.ITEM, id))
                         .orElseThrow(() -> RpcException.notFound("No item " + item));
-                if (!owner && holder.is(ua.zentix.almighty.policy.ContentLimits.NEVER_GIVE)) {
-                    throw new RpcException(403, "policy", item + " is never given (#almighty:never_give)");
-                }
-                // Spawn eggs work in survival (a wither from one egg): never below owner, whatever mod adds them.
-                if (!owner && holder.value() instanceof net.minecraft.world.item.SpawnEggItem) {
-                    throw new RpcException(403, "policy", item + ": spawn eggs are given only by the owner");
-                }
+                if (!owner) ua.zentix.almighty.policy.ContentLimits.item(item, new net.minecraft.world.item.ItemStack(holder.value()));
                 int n = Math.min(count, holder.value().getDefaultMaxStackSize());
-                if (!owner && to != null) gm.quotas().charge(to, "give.items", n, ua.zentix.almighty.policy.Nodes.quota(to, "give_items",
-                        gm.policies().current().limits().giveItems()));
+                if (!owner && to != null) gm.gate().charge(a.caller().name(), to, new ua.zentix.almighty.policy.ContentLimits.Amounts(n, 0, 0));
                 ServerPlayer p = to == null ? null : server.getPlayerList().getPlayer(to);
                 if (p == null) throw RpcException.conflict("The player who asked is offline");
                 net.minecraft.world.item.ItemStack stack = new net.minecraft.world.item.ItemStack(holder, n);
@@ -748,11 +745,7 @@ public final class Api {
                 new int[]{b[0], b[1], b[2]}, new int[]{b[3], b[4], b[5]});
         // A player's request below owner is charged to that player's hourly block quota.
         // The agent's own initiative below owner is charged to the agent (dropping the ticket must not lift the quota).
-        if (limited) {
-            gm.quotas().charge(a.caller().requester() != null ? a.caller().requester().toString() : "agent:" + a.caller().agent(),
-                    "build.blocks", plan.size(), ua.zentix.almighty.policy.Nodes.quota(a.caller().requester(), "build_blocks",
-                            gm.policies().current().limits().buildBlocks()));
-        }
+        if (limited) gm.gate().charge(a.caller().name(), a.caller().requester(), new ua.zentix.almighty.policy.ContentLimits.Amounts(0, plan.size(), 0));
         java.util.UUID requester = a.caller().requester();
         return gm.submit(() -> {
             // Claims (plan 4.7): below owner, as the requester (or a stranger, unasked), on the server thread.

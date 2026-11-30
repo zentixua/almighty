@@ -134,6 +134,24 @@ public final class GmServer {
         audit.zone(() -> policies.current().timezone());
         // Bot names from a thread-safe set the bots keep (the gate runs on bridge threads).
         this.gate = new Gate(policies, tickets, Nodes::holds, bots::isBotName);
+        gate.quotas(quotas);
+        // Feedback F2: a request's command beyond the content limits is refused before anyone is asked to allow it.
+        gate.contentCheck((caller, method, params, rights) -> {
+            CompletableFuture<Object> checked = onMain(() -> {
+                commandContent(caller, rights, method, params, commandAs(rights, Confirmations.commands(method, params)));
+                return null;
+            });
+            try {
+                checked.get(10, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (java.util.concurrent.ExecutionException e) {
+                // A refusal is the answer; anything else (the requester went offline) is reported when the call runs.
+                if (e.getCause() instanceof RpcException r && r.status() == 403) throw r;
+            } catch (java.util.concurrent.TimeoutException e) {
+                // The call itself checks again on the server thread before it runs.
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
         this.decisions = new Decisions(server, new Confirmations(System::currentTimeMillis), tickets, feed);
         gate.confirmations(decisions.confirmations(), p -> {
             decisions.prompt(p);
@@ -686,6 +704,9 @@ public final class GmServer {
                                 + " confirm that themself: " + command);
                     }
                     net.minecraft.commands.CommandSourceStack source = ua.zentix.almighty.act.CommandRunner.sourceFor(server, level, pos, as);
+                    // Content limits and quotas at every fire (feedback F2), charged to the rule's creator.
+                    ua.zentix.almighty.policy.ContentLimits.Amounts takes = ua.zentix.almighty.policy.ContentLimits.command(
+                            server.getCommands().getDispatcher(), server, source, command);
                     ua.zentix.almighty.policy.CommandZones.check(server.getCommands().getDispatcher(), source, command, (node, dim, lo, hi) -> {
                         String d = gate.zoneDenies(role, node, dim, lo, hi);
                         if (d != null) throw new RpcException(403, "policy", d);
@@ -695,6 +716,7 @@ public final class GmServer {
                             if (refusal != null) throw new RpcException(403, "policy", "Not run: " + refusal);
                         }
                     });
+                    gate.charge(c.agent(), c.player(), takes);
                 }
                 // Stability M9: the rule's block writes are journaled like a call's, so `changes` lists them and
                 // `undo {change}` reverts them. A change collects one rule's writes for up to a minute (a rule may
@@ -866,6 +888,30 @@ public final class GmServer {
         ua.zentix.almighty.act.CommandRunner.As as = commandAs(r);
         if (r == null || r.ticket() == null || as.player() == null || !tickets.isClickCommand(r.ticket().id(), commands)) return as;
         return new ua.zentix.almighty.act.CommandRunner.As(Math.max(as.level(), Math.min(TELEPORT_LEVEL, r.ceiling().commandLevel())), as.player());
+    }
+
+    /**
+     * Content limits for commands (feedback F2), server thread, before anything runs: below owner, every command (or
+     * function line, macros filled in) is parsed with the source it will run with and refused if it names a
+     * never-built block, block data, a never-given or component item, a never-summoned entity or such NBT
+     * ({@link ua.zentix.almighty.policy.ContentLimits#command}); returns what the call takes from the hourly quotas,
+     * charged with {@link Gate#charge} just before it runs. Owners and in-process calls: nothing.
+     */
+    public ua.zentix.almighty.policy.ContentLimits.Amounts commandContent(ua.zentix.almighty.bridge.Caller caller, Gate.Rights r,
+            String method, JsonObject params, ua.zentix.almighty.act.CommandRunner.As as) throws RpcException {
+        if (caller.agent() == null || r == null || r.effective() == ua.zentix.almighty.policy.Role.OWNER) {
+            return ua.zentix.almighty.policy.ContentLimits.Amounts.NONE;
+        }
+        net.minecraft.commands.CommandSourceStack source = ua.zentix.almighty.act.CommandRunner.sourceFor(server,
+                new ua.zentix.almighty.bridge.Args(params, caller), as);
+        var dispatcher = server.getCommands().getDispatcher();
+        ua.zentix.almighty.policy.ContentLimits.Amounts total = ua.zentix.almighty.policy.ContentLimits.Amounts.NONE;
+        for (String c : Confirmations.commands(method, params)) {
+            String t = c.strip();
+            if (t.isEmpty() || t.startsWith("#")) continue;
+            total = total.plus(ua.zentix.almighty.policy.ContentLimits.command(dispatcher, server, source, t));
+        }
+        return total;
     }
 
     /**

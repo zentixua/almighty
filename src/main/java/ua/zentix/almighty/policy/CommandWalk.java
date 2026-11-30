@@ -1,0 +1,159 @@
+package ua.zentix.almighty.policy;
+
+import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.ParseResults;
+import com.mojang.brigadier.context.CommandContextBuilder;
+import com.mojang.brigadier.context.ParsedArgument;
+import com.mojang.brigadier.context.ParsedCommandNode;
+import com.mojang.brigadier.context.StringRange;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.mojang.brigadier.tree.LiteralCommandNode;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.arguments.coordinates.Coordinates;
+import net.minecraft.commands.arguments.selector.EntitySelector;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
+import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.platform.Mc;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * One command as vanilla parses it, walked part by part with the sources each part runs with (feedback F2/F4): an
+ * {@code execute as|at|positioned as|rotated as|facing entity <selector>} forks the rest once per matched entity,
+ * resolved from the source of that step (so {@code @s} and {@code distance} mean what they will mean when it runs),
+ * {@code positioned <pos>} moves each source. The walk is the one place content limits ({@link ContentLimits}) and the
+ * effect reader read a command's arguments; neither matches text. Server thread (selectors are resolved).
+ */
+public final class CommandWalk {
+    /** Vanilla's {@code maxCommandForkCount} default: an execute that forks past it is refused below owner. */
+    public static final int MAX_FORKS = 65_536;
+
+    private CommandWalk() {}
+
+    /** One part of the command, in order: a literal or an argument, with the sources it runs with. */
+    public interface Visitor {
+        default void literal(String literal, Step at) throws RpcException {}
+
+        default void argument(String name, Object value, StringRange range, Step at) throws RpcException {}
+    }
+
+    /**
+     * Where a part is: inside {@code execute} (before its {@code run}), the literals so far, and the sources this part
+     * runs with (one per fork).
+     */
+    public record Step(boolean inExecute, List<String> literals, List<CommandSourceStack> sources) {
+        public String last() {
+            return literals.isEmpty() ? null : literals.get(literals.size() - 1);
+        }
+
+        public String beforeLast() {
+            return literals.size() < 2 ? null : literals.get(literals.size() - 2);
+        }
+    }
+
+    /** The walk's outcome: the parse, every literal, the final command's arguments and its sources. */
+    public record Walked(String text, ParseResults<CommandSourceStack> parsed, List<String> literals,
+                         CommandContextBuilder<CommandSourceStack> last, List<CommandSourceStack> sources) {
+        /** The root literal of the command that finally runs (after the last {@code run}); null for a bare execute. */
+        public String root() {
+            int run = literals.lastIndexOf("run");
+            if (literals.contains("execute")) return run < 0 || run + 1 >= literals.size() ? null : literals.get(run + 1);
+            return literals.isEmpty() ? null : literals.get(0);
+        }
+
+        /** The literals of the command that finally runs. */
+        public List<String> path() {
+            int run = literals.lastIndexOf("run");
+            if (literals.contains("execute") && run < 0) return List.of("execute");
+            return literals.subList(literals.contains("execute") ? run + 1 : 0, literals.size());
+        }
+    }
+
+    /** Whether a parse is a whole command that runs (the command sits on the last redirect's context). */
+    public static boolean complete(ParseResults<CommandSourceStack> parsed) {
+        if (!parsed.getExceptions().isEmpty() || parsed.getReader().canRead()) return false;
+        CommandContextBuilder<CommandSourceStack> c = parsed.getContext();
+        while (c.getChild() != null) c = c.getChild();
+        return c.getCommand() != null;
+    }
+
+    /**
+     * Walk {@code command} (with or without {@code /}) parsed with {@code source}; null when it is not a whole command
+     * (vanilla refuses it when it runs). An execute that would fork past {@link #MAX_FORKS} is refused.
+     */
+    public static Walked walk(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command, Visitor v)
+            throws RpcException {
+        String text = command.startsWith("/") ? command.substring(1) : command;
+        ParseResults<CommandSourceStack> parsed = dispatcher.parse(text, source);
+        if (!complete(parsed)) return null;
+        List<String> literals = new ArrayList<>();
+        List<CommandSourceStack> sources = List.of(source);
+        boolean inExecute = false;
+        CommandContextBuilder<CommandSourceStack> last = null;
+        for (CommandContextBuilder<CommandSourceStack> c = parsed.getContext(); c != null; c = c.getChild()) {
+            last = c;
+            for (ParsedCommandNode<CommandSourceStack> n : c.getNodes()) {
+                if (n.getNode() instanceof LiteralCommandNode<CommandSourceStack> l) {
+                    String lit = l.getLiteral();
+                    // An alias (tp → teleport, xp → experience, tell → msg) names the command it redirects to.
+                    if (l.getRedirect() instanceof LiteralCommandNode<CommandSourceStack> to && !inExecute) lit = to.getLiteral();
+                    if (lit.equals("execute")) inExecute = true;
+                    else if (lit.equals("run")) inExecute = false;
+                    literals.add(lit);
+                    v.literal(lit, new Step(inExecute, List.copyOf(literals), sources));
+                    continue;
+                }
+                ParsedArgument<CommandSourceStack, ?> a = c.getArguments().get(n.getNode().getName());
+                if (a == null) continue;
+                Step step = new Step(inExecute, List.copyOf(literals), sources);
+                v.argument(n.getNode().getName(), a.getResult(), n.getRange(), step);
+                if (inExecute) sources = fork(sources, step, a.getResult());
+            }
+        }
+        return new Walked(text, parsed, List.copyOf(literals), last, sources);
+    }
+
+    /** The sources after one execute argument: a fork per matched entity, or each source moved. */
+    private static List<CommandSourceStack> fork(List<CommandSourceStack> sources, Step step, Object value) throws RpcException {
+        String last = step.last(), before = step.beforeLast();
+        if (value instanceof EntitySelector s && last != null && (last.equals("as") || last.equals("at") || last.equals("entity"))) {
+            List<CommandSourceStack> out = new ArrayList<>();
+            for (CommandSourceStack src : sources) {
+                List<? extends Entity> found;
+                try {
+                    found = s.findEntities(src);
+                } catch (CommandSyntaxException e) {
+                    found = List.of();
+                }
+                for (Entity e : found) {
+                    if (out.size() >= MAX_FORKS) {
+                        throw new RpcException(403, "policy", "This execute would run its command more than " + MAX_FORKS
+                                + " times; below the owner, narrow the selector");
+                    }
+                    CommandSourceStack next;
+                    if (last.equals("as") && "execute".equals(before)) next = src.withEntity(e);
+                    else if (last.equals("at")) {
+                        next = src.withPosition(e.position()).withRotation(e.getRotationVector());
+                        if (e.level() instanceof ServerLevel level) next = next.withLevel(level);
+                    } else if (last.equals("as") && "positioned".equals(before)) next = src.withPosition(e.position());
+                    else next = src;
+                    out.add(next);
+                }
+            }
+            return List.copyOf(out);
+        }
+        if (value instanceof Coordinates co && "positioned".equals(last)) {
+            List<CommandSourceStack> out = new ArrayList<>(sources.size());
+            for (CommandSourceStack src : sources) out.add(src.withPosition(co.getPosition(src)));
+            return out;
+        }
+        return sources;
+    }
+
+    /** The parse source at level 4 (parse only: a limit holds whatever level the command later runs at). */
+    public static CommandSourceStack full(CommandSourceStack source) {
+        return Mc.withLevel(source, 4);
+    }
+}

@@ -897,8 +897,12 @@ Before planning or changing bot or vision behavior (including compatibility driv
   plot by type, plot ↔ world; when spinning, velocity, angular velocity and velocity at a point to the side match
   Sable's body (`getVelocity` takes a plot point).
 - GameTest (`src/devtest`, `almighty:floor` template from `scripts/gen_test_structures.py`): one batch per test
-  (job clock and GM tickets are shared server-wide). Replace the job clock (`GmServer.clock`, 1 ms per call) for
-  per-tick slices without wall-clock timing; tests load build chunks immediately (`level.getChunk`). A snapshot
+  (job clock and GM tickets are shared server-wide). Hold the job clock (`GmServer.testClock(ticks)`, 1 ms per
+  reading on top of real time, never backwards) for per-tick slices without wall-clock timing, and release it at the
+  end; a hold also ends by itself at its end tick, so a failed test never leaves it on for later tests, and tests
+  running side by side (26.x) never restore each other's clock (`testClockHoldEndsByItself`). A GameTest tick is not
+  50 ms: never assume async work (a pool thread, a timer) finishes within N ticks; `wait: 0` answers in the call's
+  own tick on the server thread (`GmServer.await`, `waitZeroAnswersAtOnce`); tests load build chunks immediately (`level.getChunk`). A snapshot
   response (and its `job` response) is completed off the server thread (`thenApplyAsync`, PNG): GameTest runs
   through the tick timeout before it finishes (CI: 200 ticks in 0.3 s). Await job completion by ticks, the response
   with timed `get`.

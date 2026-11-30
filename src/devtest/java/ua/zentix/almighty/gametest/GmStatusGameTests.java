@@ -100,9 +100,8 @@ public final class GmStatusGameTests {
     public static void barForTheRequesterAndOneReceiptAfterTheJob(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
-        LongSupplier clock = GmServer.clock;
-        AtomicLong t = new AtomicLong();
-        GmServer.clock = () -> t.addAndGet(1_000_000L);
+        // 1 ms per job clock reading for at most this test's time: a failure cannot leave it on for later tests.
+        Object clock = GmServer.testClock(3000);
         ServerPlayer alex = player(h, "status-alex", UUID.randomUUID()), bob = player(h, "status-bob", UUID.randomUUID());
         gm.policies().set(owners(alex.getUUID()));
         ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
@@ -159,7 +158,7 @@ public final class GmStatusGameTests {
                     h.assertBlockPresent(net.minecraft.world.level.block.Blocks.AIR, new BlockPos(31, 9, 31));
                 })
                 .thenExecute(() -> {
-                    GmServer.clock = clock;
+                    GmServer.releaseTestClock(clock);
                     gm.policies().set(before);
                     h.getLevel().getServer().getPlayerList().remove(alex);
                     h.getLevel().getServer().getPlayerList().remove(bob);
@@ -216,9 +215,8 @@ public final class GmStatusGameTests {
     public static void stopTouchesOnlyThatPlayersWork(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
-        LongSupplier clock = GmServer.clock;
-        AtomicLong t = new AtomicLong();
-        GmServer.clock = () -> t.addAndGet(1_000_000L);
+        // 1 ms per job clock reading for at most this test's time: a failure cannot leave it on for later tests.
+        Object clock = GmServer.testClock(400);
         ServerPlayer alex = player(h, "stop-alex", UUID.randomUUID()), bob = player(h, "stop-bob", UUID.randomUUID());
         try {
             gm.policies().set(owners(alex.getUUID(), bob.getUUID()));
@@ -245,7 +243,7 @@ public final class GmStatusGameTests {
             gm.jobs().cancel(b.id());
             gm.jobs().cancel(own.id());
         } finally {
-            GmServer.clock = clock;
+            GmServer.releaseTestClock(clock);
             gm.policies().set(before);
             h.getLevel().getServer().getPlayerList().remove(alex);
             h.getLevel().getServer().getPlayerList().remove(bob);

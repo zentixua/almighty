@@ -165,15 +165,50 @@ public final class GmGameTests {
     }
 
     /**
+     * {@code wait: 0} answers at once: called on the server thread, the build's answer (the job as it stands) is ready
+     * before the call returns, with no timer hop through a shared pool (a GameTest tick is not 50 ms, and a busy pool
+     * thread once kept the answer away for more than 11 ticks on CI: {@code barForTheRequesterAndOneReceiptAfterTheJob}).
+     */
+    @GameTest(template = "floor", batch = "gm_build_wait0", timeoutTicks = 200, skyAccess = true)
+    public static void waitZeroAnswersAtOnce(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        loadNow(h, 0, 0, 15, 15);
+        java.util.concurrent.CompletableFuture<JsonElement> answer = gm.dispatch().invoke(ua.zentix.almighty.bridge.Caller.INTERNAL, "build", params(
+                "{\"ops\":[{\"op\":\"fill\",\"from\":%s,\"to\":%s,\"block\":\"minecraft:stone\"}],\"wait\":0}", at(h, 0, 2, 0), at(h, 15, 5, 15)));
+        check(answer.isDone() && !answer.isCompletedExceptionally(), "wait 0 answered in the same tick: " + answer);
+        long id = answer.join().getAsJsonObject().get("id").getAsLong();
+        h.succeedWhen(() -> check(gm.jobs().get(id).state().finished(), "build still running"));
+    }
+
+    /**
+     * The GameTest job clock (1 ms per reading) ends by itself at its hold's end tick: a test that fails before it
+     * releases the hold cannot leave later tests' jobs crawling (26.1.2: three tests after a failed one once failed for
+     * that). And the clock never runs backwards.
+     */
+    @GameTest(template = "floor", batch = "gm_test_clock", timeoutTicks = 100)
+    public static void testClockHoldEndsByItself(GameTestHelper h) {
+        Object held = GmServer.testClock(3);
+        long a = GmServer.jobNanos(), b = GmServer.jobNanos();
+        check(b - a >= 1_000_000L, "held: 1 ms per reading: " + (b - a));
+        h.runAfterDelay(10, () -> {
+            long c = GmServer.jobNanos(), d = GmServer.jobNanos();
+            check(d >= c && c >= b, "never backwards");
+            // Another test may hold the clock now (26.x runs batches side by side): then each reading adds 1 ms.
+            check(d - c < 1_000_000L || GmServer.testClockHeld(), "the hold ended by itself, unreleased: " + (d - c));
+            check(!GmServer.testClockHeldBy(held), "the unreleased hold is gone");
+            h.succeed();
+        });
+    }
+
+    /**
      * A 16×4×16 build runs in portions across ticks (the clock advances 1 ms per call: 3 portions per tick),
      * placing positions as {@code /fill}: a chest is replaced without dropped items; undo restores blocks and chest
      * contents; a second undo of the same build is an error.
      */
     @GameTest(template = "floor", batch = "gm_build", timeoutTicks = 400, skyAccess = true)
     public static void buildRunsAcrossTicksAndUndoRestores(GameTestHelper h) {
-        LongSupplier clock = GmServer.clock;
-        AtomicLong t = new AtomicLong();
-        GmServer.clock = () -> t.addAndGet(1_000_000L);
+        // 1 ms per job clock reading for at most this test's time: a failure cannot leave it on for later tests.
+        Object clock = GmServer.testClock(400);
         BlockPos chest = new BlockPos(20, 2, 20), gold = new BlockPos(21, 2, 20);
         h.setBlock(chest, Blocks.CHEST);
         ChestBlockEntity be = Gt.blockEntity(h, chest, ChestBlockEntity.class);
@@ -233,7 +268,7 @@ public final class GmGameTests {
                     JsonObject r = result(redo.get());
                     check(r.get("state").getAsString().equals("done") && !r.has("conflicts"), "redo: " + r);
                     h.assertBlockPresent(Blocks.STONE, chest);
-                    GmServer.clock = clock;
+                    GmServer.releaseTestClock(clock);
                 })
                 .thenSucceed();
     }
@@ -349,9 +384,8 @@ public final class GmGameTests {
     /** Unchanged positions (air over air) count toward a portion too: an empty 16×4×16 box cannot finish as one portion in one tick. */
     @GameTest(template = "floor", batch = "gm_build_air", timeoutTicks = 400, skyAccess = true)
     public static void unchangedPlacesCountTowardUnits(GameTestHelper h) {
-        LongSupplier clock = GmServer.clock;
-        AtomicLong t = new AtomicLong();
-        GmServer.clock = () -> t.addAndGet(1_000_000L);
+        // 1 ms per job clock reading for at most this test's time: a failure cannot leave it on for later tests.
+        Object clock = GmServer.testClock(400);
         loadNow(h, 16, 16, 31, 31);
         CompletableFuture<JsonElement> build = call(h, "build", params(
                 "{\"ops\":[{\"op\":\"fill\",\"from\":%s,\"to\":%s,\"block\":\"minecraft:air\"}],\"wait\":50}",
@@ -367,7 +401,7 @@ public final class GmGameTests {
                     JsonObject r = result(build);
                     check(r.get("state").getAsString().equals("done") && r.get("unchanged").getAsLong() == 1024 && r.get("changed").getAsLong() == 0,
                             "air build: " + r);
-                    GmServer.clock = clock;
+                    GmServer.releaseTestClock(clock);
                 })
                 .thenSucceed();
     }

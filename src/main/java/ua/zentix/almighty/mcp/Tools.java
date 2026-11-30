@@ -63,12 +63,12 @@ public final class Tools {
      * player's message the call answers. The server then acts with that player's rights (capped by the agent's
      * ceiling), runs irreversible commands only after that player confirms, and sends the player a receipt.
      */
-    static final String FOR = "Ticket of the player's message this call answers (the ticket field of an addressed event): "
+    public static final String FOR = "Ticket of the player's message this call answers (the ticket field of an addressed event): "
             + "the server then acts with that player's rights, asks them to confirm what cannot be undone and tells them "
             + "it was done. Without it the call runs with your own rights when unasked (your trust floor; status shows them).";
 
     /** Every tool also takes {@code summary}: the agent's short words for the call, shown to the player beside the server's facts. */
-    static final String SUMMARY = "Pass with for: a short plain phrase (up to " + ua.zentix.almighty.policy.Summary.MAX
+    public static final String SUMMARY = "Pass with for: a short plain phrase (up to " + ua.zentix.almighty.policy.Summary.MAX
             + " characters) of what this call does, in the player's words and language, e.g. \"snow over your base\". The "
             + "player sees it in quotes, marked as your words, in their confirmation and receipt, always beside the server's own "
             + "description of what runs; formatting, brackets and quotes are dropped, and a summary that spells the server's "

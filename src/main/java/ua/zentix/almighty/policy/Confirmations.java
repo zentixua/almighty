@@ -272,10 +272,11 @@ public final class Confirmations {
         if (!method.equals("command") && !method.equals("function")) return Undo.UNSTATED;
         List<String> commands = commands(method, p);
         if (commands.isEmpty()) return Undo.UNSTATED;
-        boolean journaled = true, teleports = true;
+        boolean journaled = true, teleports = true, reads = true;
         for (String c : commands) {
             List<String> segs = segments(c);
-            if (root(segs.get(0)).equals("execute") && segs.get(0).matches("(?is).*\\bstore\\b.*")) journaled = false;
+            // execute … store writes the result (scores, entity or block data): neither journaled nor a read.
+            if (root(segs.get(0)).equals("execute") && segs.get(0).matches("(?is).*\\bstore\\b.*")) journaled = reads = false;
             if (segs.get(segs.size() - 1).matches("(?is).*\\sdestroy\\b.*")) journaled = false;
             boolean acts = false;
             for (String seg : segs) {
@@ -284,12 +285,20 @@ public final class Confirmations {
                 acts = true;
                 if (!JOURNALED.contains(root)) journaled = false;
                 if (!root.equals("tp") && !root.equals("teleport")) teleports = false;
+                if (!readsData(seg)) reads = false;
             }
-            if (!acts) journaled = teleports = false;
+            if (!acts) journaled = teleports = reads = false;
         }
-        if (teleports) return Undo.UNSTATED;
+        // B1: a read changes nothing, so "it cannot be undone" would be untrue (lab 29.11: `data get` asked so).
+        if (teleports || reads) return Undo.UNSTATED;
         if (needsRequester(method, p, requesterName, requester, Set.of())) return Undo.PERMANENT;
         return journaled ? Undo.REVERTIBLE : Undo.UNSTATED;
+    }
+
+    /** Whether a command segment only reads game data ({@code data get …}): nothing to undo. */
+    static boolean readsData(String seg) {
+        String[] t = seg.strip().split("\\s+");
+        return t.length > 1 && root(t[0]).equals("data") && t[1].equalsIgnoreCase("get");
     }
 
     /**
@@ -552,6 +561,8 @@ public final class Confirmations {
         RpcException e = new RpcException(202, "pending", "Waiting for " + who + " to confirm in game: " + p.text
                 + " (poll pending {id: \"" + p.id + "\"})");
         e.detail("id", p.id);
+        // Who the agent waits for, in plain words (a player's name, or "an admin"): what it tells the requester.
+        e.detail("asking", who);
         JsonArray kinds = new JsonArray();
         kinds.add(p.kind.name().toLowerCase(Locale.ROOT));
         e.detail("kind", kinds.get(0));

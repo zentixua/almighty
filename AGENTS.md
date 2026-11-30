@@ -329,7 +329,21 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   nor a spawn egg (any `SpawnEggItem`), within 128 items per player per hour (`policy/Quotas`); `undo` of a build
   made for someone else (agent or requester) needs `undo.any`, and undoing an undo (a redo, which replays block
   data) needs the owner; creative/spectator/unmarked/skinned bots and `payload` need `bots.admin` (step 5).
-  Datapacks may add to both tags. `BuildPlan` keeps a refusal's status (403) instead of turning it into 400.
+  Datapacks may add to the tags. `BuildPlan` keeps a refusal's status (403) instead of turning it into 400.
+  On every path (feedback F2): commands, function lines (macros filled) and rules' commands below owner are parsed by
+  vanilla's dispatcher with their own source (raised to level 4 for the parse only) and every argument is read by
+  type (`ContentLimits.command`): `BlockInput` (never_build, block data), `ItemInput` (never_give, spawn eggs, and
+  only survival components, `PLAIN_COMPONENTS`: enchantments up to their maximum level, names, fireworks …; bundle,
+  container and crossbow contents checked as items), summon types in `#almighty:never_summon` (wither, ender dragon,
+  command-block and spawner minecarts), NBT values (passenger and item ids, item components, block-entity and spawner
+  data, never-built block states; passengers count as summons, item counts as items); `data merge|modify block`,
+  `execute store … block`, an entity's item data (`Item`, `Items`, `Offers` …), `place`, `clone` of a source holding a
+  block entity or never-built block, `loot … loot|fish` and `execute on passengers` need the owner. `CommandWalk`
+  walks the parse with each `execute` fork's own source (`as|at <selector>` resolved per step, at most 65 536 forks),
+  shared with the effect reader. The gate refuses such a request before any question (`Gate.contentCheck`).
+  Quotas (`build_blocks`, `give_items`, `summons` = 300) are charged by `Gate.charge` whatever the path (methods,
+  `setblock`/`fill`/`clone`, `give`/`item replace`, `summon`), times the entities an `execute as|at` runs it for,
+  all or nothing (`Quotas.chargeAll`), and only for a command its own source can run.
 - `policy/DenyList`: built-in deny list (from `crash_guard.py`), refused for every agent and harness: `stop`, `reload`,
   `save-off`, `save-all flush`, `forceload add`, `tick rate` > 100, `almighty …` (agents and policy are the owner's),
   far commands, builds, areas and bot spawns at Sable plot coordinates (|x| or |z| ≥ 20 000 000), bot chat commands;
@@ -450,8 +464,19 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   requester's change needs `undo.any`; reverting an undo (a redo) needs the owner. `changes {limit?}` lists them;
   receipts and audit lines carry the change id. A declarative rule's command writes go to one change per rule
   (method `rule <name>`, its creator as agent and requester), open for up to a minute (`GmServer.RULE_CHANGE_TICKS`),
-  then revertible. Block-entity-only edits (container contents), entities and
-  inventories are not recorded. Writes are recorded at the start of `setBlockState` (true order; a block that
+  then revertible. Players and summons (F6): around a `command`, `function`, `script`, `give` or `undo` call on the
+  server thread (`GmServer.onMain`) every online non-bot player is copied before and after (`audit/PlayerSnapshot`,
+  about 8 µs per player); what changed (slots, effects, experience, game mode, place) is one delta record per
+  player, and the index lists `players`. Fresh entities (`mixin/ServerLevelMixin` on `addFreshEntity`: not loaded or
+  re-dimensioned ones; not players, item drops, experience) get the tag `almighty.c<change>` and a record with a
+  fingerprint of what they hold (`Journal.held`: every `/item` slot through `Entity.getSlot`). Undo
+  (`GmServer.revertOthers`; entities once, `entities_undone`; each player once, `restored`) discards loaded tagged
+  entities that still hold what they held (`missing`, `kept` for the rest: a dressed armour stand stays) and
+  restores players as one plan per change (`PlayerSnapshot.restore`): a slot goes back only where it still holds
+  what the change left (more of the same item keeps the later count, `slotBack`), and what the change took comes
+  back only if everything it gave can be taken back (half a trade never duplicates). An offline player's part stays
+  pending (`incomplete`; the change is not marked undone); a player who died in the call is not recorded (drops).
+  Block-entity-only edits (container contents), killed or moved entities and the ender chest are not recorded. Writes are recorded at the start of `setBlockState` (true order; a block that
   rewrites itself while placed, such as redstone wire, reverts exactly). The index is saved at most every 5 s
   (tick end) and keeps at most 1000 changes; a change still running cannot be reverted; a revert is split into
   pieces of consecutive writes within 128×128 blocks (so spread-out changes stay within the chunk budget) that run
@@ -460,6 +485,21 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   all or nothing, and the change is marked undone only when every piece finished. A block whose mod is gone refuses the revert instead of
   writing air. Caveat: work the server thread runs inside a GM call (a script that loads a chunk drains queued
   tasks, player packets included) is recorded into that call's change; scripts must not load chunks (deny list).
+- Character, house norms, profiles (feedback F11): the character is `data/almighty/almighty/gm/character.md`,
+  byte-stable (no dates, people or template fields; the runner's cached prefix) and carried verbatim by the
+  `game_master` note (`NotesTest.characterByteStable` pins its hash: change it only after a character replay,
+  `tools/replay`). House norms (`knowledge/Norms`): `<world>/almighty/norms.md`, at most 1,000 characters, served as
+  note `server:norms`, in `status.norms` and as `norms` beside every `events` page holding an addressed message (the
+  per-request digest, plan M4); written only by an owner origin (`notes {id: "server:norms", text}` with the owner's
+  ticket, `file` path `norms.md`, the console), with history in `norms.history/` and `file {action: "undo", path:
+  "norms.md"}`; a norms write changes no right. Profiles (`policy/Profiles`): templates
+  `data/<ns>/almighty/profiles/<name>.toml` (creative-friends, survival-friends, rp, minigames, public, skyblock,
+  singleplayer, legacy; a datapack overrides, the owner's copy in `config/almighty/profiles/` wins; no UUIDs), each
+  with roles' effect kinds (cumulative up the ladder, read by F5, not enforced before it), limits, `[style] replies`
+  and a norms example. A world picks one in `<world>/almighty/world.toml` (`profile = "<name>"`, owner origin, `file`
+  path `world.toml`); none is `legacy`: policy.toml v1 decides and replies stay public. `status` gives `profile` and
+  `style`; a `say` with a ticket and no `to` goes to the requester alone where the style says (`private`, or `auto`
+  above `public_fallback_at` online).
 - Policy edits by asking (`policy/ConfigFiles`, `PolicyEdits`): `file` reads and writes only `policy.toml`,
   `scripts/<name>.groovy` and the owner's notes `notes/<name>.md` (written only by the owner origin; read by any agent).
   `policy.toml` has a schema `version` (absent = 1, `Policy.VERSION`): a newer one is refused with the reason and the
@@ -621,7 +661,7 @@ and in the file until removed by name; move an unreadable rules file aside (`rul
   a door half or a torch that a write breaks drops no free item (lead's F4); a block broken by a write's knock-on
   shape update (a lantern under a ceiling an undo removed), where vanilla clears that flag, drops nothing either
   (not blocks that pop off in `neighborChanged`: rails, redstone wire)
-  (`BuildJob.writing`, `mixin/LevelMixin`, lead's N9; `aHangingLanternDropsNothingOnUndo`). Undo does not restore entities.
+  (`BuildJob.writing`, `mixin/LevelMixin`, lead's N9; `aHangingLanternDropsNothingOnUndo`). Undo does not bring back killed entities.
 - A completed job's description in its future is shared by all waiters: copy responses (`GmServer.await`), or a
   snapshot would append the image to the shared object, retaining it in history and returning it again.
 - A method called on the server thread (GameTest) runs immediately (`server.execute` does not enqueue on that
@@ -639,9 +679,10 @@ and in the file until removed by name; move an unreadable rules file aside (`rul
   unknown versions 400, -32022. `McpProtocolTest` replays requests recorded from both clients
   (`src/test/resources/mcp/`); re-record with a new client release. Tool argument checks live in `Tools.route`
   (the bridge would ignore unknown parameters); tool errors are `isError` results, not protocol errors.
-  Instructions: the first 250 characters say what the server is and when to use its tools (Codex lists a deferred
-  server by those; Claude Code's tool search starts from them), the core rule within 512, notes one line each, under
-  3,000 characters (Claude Code cuts at 4,096). Results: a plain summary line (`mcp/Brief`) before the JSON; a 202
+  Instructions: the first 250 characters say what the server is, when to use its tools and that rights come only from
+  the server (Codex lists a deferred server by those; Claude Code's tool search starts from them), notes one line
+  each, under 3,000 characters (Claude Code cuts at 4,096). No shipped text withholds an action by its kind
+  (`NotesTest.noShippedTextWithholdsByKind`); tool annotations match `Api.readOnly` (`ToolsTest.annotationsMatchReadOnly`). Results: a plain summary line (`mcp/Brief`) before the JSON; a 202
   `pending` is an ordinary result; refusals carry their fields. No `structuredContent`: Codex then shows the model
   only that and drops text and images (research `agent-tools-research.md`, 29.11.2026). `?profile=compact` (6 tools), `?images=false` and `?worker=<name>` per URL; `[agents.<name>] profile, images` in `policy.toml` are
   that agent's defaults (the URL overrides them); `allow_from` (IP addresses or CIDR ranges, `policy/AddressRange`) is
@@ -695,7 +736,10 @@ Before planning or changing bot or vision behavior (including compatibility driv
   no conflict; one command writing 400 blocks apart reverts both places).
 - Content limits: GameTest `GmLimitsGameTests` (command block, jigsaw and a sign with data refused below owner, a
   plain sign built, the owner builds a command block; bread given to the requester, `never_give`, components and
-  no requester refused; a creative bot at the member floor refused).
+  no requester refused; a creative bot at the member floor refused; F2: `memberSetblockSpawnerRefused`,
+  `memberSummonWitherRefused` (refused before a question), `commandGiveWithComponentsRefused` (a fully enchanted
+  pickaxe still given), `bundleOfNeverGiveRefused`, `commandGiveChargesGiveQuota`, `commandFillChargesBlockQuota`,
+  `commandSummonChargesSummonQuota`); `LadderTest.chargeAllIsAllOrNothing`.
 - Confirmations: `ConfirmationsTest` (what is irreversible for others, only the requester decides, first answer,
   expiry, admin merge and limits); GameTest `GmConfirmGameTests` (a request's command runs at the player's level,
   unasked at the floor's; an irreversible request waits for its requester; ask_admin only for listed kinds, then

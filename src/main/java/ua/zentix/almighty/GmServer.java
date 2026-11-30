@@ -85,6 +85,10 @@ public final class GmServer {
     private final Gate gate;
     private final Decisions decisions;
     private ua.zentix.almighty.policy.ConfigFiles files;
+    /** The house norms of this world (feedback F11). */
+    private final ua.zentix.almighty.knowledge.Norms norms;
+    /** The profiles and the world's choice (feedback F11). */
+    private final ua.zentix.almighty.policy.Profiles.Loaded profiles;
     private static final java.util.Set<String> PAUSE_ALLOWS = java.util.Set.of("cancel", "area.release", "rule.remove", "bot.remove");
     private final Audit audit;
     private Bridge bridge;
@@ -116,6 +120,8 @@ public final class GmServer {
         // One agent paused: all its rules stop; pause of all keeps the owner's (rules.paused above).
         rules.agentPaused(pause::pausedAlone);
         this.inbox = new Inbox(server, feed, tickets, () -> bridge == null ? null : bridge.agents());
+        // F12: a message the server did not pass on is an audit line too (the owner's record of what was not heard).
+        inbox.onDrop((p, reason, input) -> audit.dropped(ua.zentix.almighty.platform.Mc.name(p.getGameProfile()), p.getUUID(), reason, input));
         this.status = new ua.zentix.almighty.feed.Status(server, System::currentTimeMillis);
         this.mutes = new ua.zentix.almighty.feed.Mutes(server instanceof net.minecraft.gametest.framework.GameTestServer ? null
                 : server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("mutes.json"));
@@ -128,6 +134,24 @@ public final class GmServer {
         audit.zone(() -> policies.current().timezone());
         // Bot names from a thread-safe set the bots keep (the gate runs on bridge threads).
         this.gate = new Gate(policies, tickets, Nodes::holds, bots::isBotName);
+        gate.quotas(quotas);
+        // Feedback F2: a request's command beyond the content limits is refused before anyone is asked to allow it.
+        gate.contentCheck((caller, method, params, rights) -> {
+            CompletableFuture<Object> checked = onMain(() -> {
+                commandContent(caller, rights, method, params, commandAs(rights, Confirmations.commands(method, params)));
+                return null;
+            });
+            try {
+                checked.get(10, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (java.util.concurrent.ExecutionException e) {
+                // A refusal is the answer; anything else (the requester went offline) is reported when the call runs.
+                if (e.getCause() instanceof RpcException r && r.status() == 403) throw r;
+            } catch (java.util.concurrent.TimeoutException e) {
+                // The call itself checks again on the server thread before it runs.
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
         this.decisions = new Decisions(server, new Confirmations(System::currentTimeMillis), tickets, feed);
         gate.confirmations(decisions.confirmations(), p -> {
             decisions.prompt(p);
@@ -189,8 +213,14 @@ public final class GmServer {
         decisions.dispatch(dispatch);
         decisions.owners(() -> policies.current().owners());
         rules.guard(ruleGuard(), System::currentTimeMillis);
-        this.files = new ua.zentix.almighty.policy.ConfigFiles(GmServer.configDir == null ? server.getServerDirectory().resolve("config")
-                .resolve("almighty") : GmServer.configDir, policies, gate, ua.zentix.almighty.policy.ConfigFiles.digest(decisions));
+        Path almightyConfig = GmServer.configDir == null ? server.getServerDirectory().resolve("config").resolve("almighty") : GmServer.configDir;
+        Path worldAlmighty = server.getWorldPath(LevelResource.ROOT).resolve("almighty");
+        this.norms = new ua.zentix.almighty.knowledge.Norms(worldAlmighty);
+        this.profiles = new ua.zentix.almighty.policy.Profiles.Loaded(almightyConfig.resolve("profiles"), worldAlmighty.resolve("world.toml"));
+        this.files = new ua.zentix.almighty.policy.ConfigFiles(almightyConfig, policies, gate, ua.zentix.almighty.policy.ConfigFiles.digest(decisions))
+                .world(norms, profiles);
+        // Read the profiles once now (server thread), so a profile can be chosen before anything asks for one.
+        profiles.refresh(server.getResourceManager(), System.currentTimeMillis());
         dispatch.requester((caller, params) -> {
             try {
                 return params.get("for").isJsonPrimitive() ? tickets.check(params.get("for").getAsString(), caller.name()).player() : null;
@@ -235,6 +265,7 @@ public final class GmServer {
                 if (params.get("to") instanceof com.google.gson.JsonArray a) a.forEach(e -> { if (e.isJsonPrimitive()) to.add(e.getAsString()); });
                 else if (params.get("to") instanceof com.google.gson.JsonPrimitive one) to.add(one.getAsString());
                 String ticket = caller.requester() != null ? ticket(params) : null;
+                if (ticket != null) inbox.friction().replied(ticket);
                 server.execute(() -> {
                     if (ticket != null) receipts.replied(ticket);
                     if (to.isEmpty()) server.getPlayerList().getPlayers().forEach(pl -> status.working(pl.getUUID(), !bar));
@@ -246,8 +277,18 @@ public final class GmServer {
             }
             if (caller.requester() == null) return;
             if (error instanceof RpcException r && r.status() == 403 && r.code().equals("policy")) {
-                server.execute(() -> inbox.refused(caller.requester()));
+                // F3: only refusals of what the GM tried to do for the player count toward their /gm cool-down; the
+                // GM's own lookups (reads) never shut a player out (29.11: 5 cool-downs in 40 normal requests).
+                if (!Api.readOnly(method, params)) {
+                    inbox.friction().refused(caller.requester());
+                    server.execute(() -> inbox.refused(caller.requester()));
+                }
                 return;
+            }
+            // A question put to the player about their own request (F12 friction).
+            if (error instanceof RpcException r && r.status() == 202 && r.details().get("kind") instanceof com.google.gson.JsonPrimitive k
+                    && k.getAsString().equals("requester")) {
+                inbox.friction().question(caller.requester());
             }
             if (error != null || Api.readOnly(method, params)) return;
             java.util.UUID player = caller.requester();
@@ -279,6 +320,7 @@ public final class GmServer {
             return j.state() == ua.zentix.almighty.work.Job.State.DONE ? ua.zentix.almighty.feed.Receipts.JobState.DONE
                     : ua.zentix.almighty.feed.Receipts.JobState.ENDED;
         }, id -> journal.describe(id) instanceof JsonObject m && m.has("open"))) {
+            inbox.friction().done(done.ticket());
             receipt(done);
         }
     }
@@ -556,6 +598,20 @@ public final class GmServer {
         return files;
     }
 
+    public ua.zentix.almighty.knowledge.Norms norms() {
+        return norms;
+    }
+
+    /** The world's profile, re-read when packs reload or the files change; server thread. */
+    public ua.zentix.almighty.policy.Profiles.Profile profile() {
+        profiles.refresh(server.getResourceManager(), System.currentTimeMillis());
+        return profiles.active();
+    }
+
+    public ua.zentix.almighty.policy.Profiles.Loaded profiles() {
+        return profiles;
+    }
+
     public Decisions decisions() {
         return decisions;
     }
@@ -652,6 +708,9 @@ public final class GmServer {
                                 + " confirm that themself: " + command);
                     }
                     net.minecraft.commands.CommandSourceStack source = ua.zentix.almighty.act.CommandRunner.sourceFor(server, level, pos, as);
+                    // Content limits and quotas at every fire (feedback F2), charged to the rule's creator.
+                    ua.zentix.almighty.policy.ContentLimits.Amounts takes = ua.zentix.almighty.policy.ContentLimits.command(
+                            server.getCommands().getDispatcher(), server, source, command);
                     ua.zentix.almighty.policy.CommandZones.check(server.getCommands().getDispatcher(), source, command, (node, dim, lo, hi) -> {
                         String d = gate.zoneDenies(role, node, dim, lo, hi);
                         if (d != null) throw new RpcException(403, "policy", d);
@@ -661,6 +720,7 @@ public final class GmServer {
                             if (refusal != null) throw new RpcException(403, "policy", "Not run: " + refusal);
                         }
                     });
+                    gate.charge(c.agent(), c.player(), takes);
                 }
                 // Stability M9: the rule's block writes are journaled like a call's, so `changes` lists them and
                 // `undo {change}` reverts them. A change collects one rule's writes for up to a minute (a rule may
@@ -835,6 +895,30 @@ public final class GmServer {
     }
 
     /**
+     * Content limits for commands (feedback F2), server thread, before anything runs: below owner, every command (or
+     * function line, macros filled in) is parsed with the source it will run with and refused if it names a
+     * never-built block, block data, a never-given or component item, a never-summoned entity or such NBT
+     * ({@link ua.zentix.almighty.policy.ContentLimits#command}); returns what the call takes from the hourly quotas,
+     * charged with {@link Gate#charge} just before it runs. Owners and in-process calls: nothing.
+     */
+    public ua.zentix.almighty.policy.ContentLimits.Amounts commandContent(ua.zentix.almighty.bridge.Caller caller, Gate.Rights r,
+            String method, JsonObject params, ua.zentix.almighty.act.CommandRunner.As as) throws RpcException {
+        if (caller.agent() == null || r == null || r.effective() == ua.zentix.almighty.policy.Role.OWNER) {
+            return ua.zentix.almighty.policy.ContentLimits.Amounts.NONE;
+        }
+        net.minecraft.commands.CommandSourceStack source = ua.zentix.almighty.act.CommandRunner.sourceFor(server,
+                new ua.zentix.almighty.bridge.Args(params, caller), as);
+        var dispatcher = server.getCommands().getDispatcher();
+        ua.zentix.almighty.policy.ContentLimits.Amounts total = ua.zentix.almighty.policy.ContentLimits.Amounts.NONE;
+        for (String c : Confirmations.commands(method, params)) {
+            String t = c.strip();
+            if (t.isEmpty() || t.startsWith("#")) continue;
+            total = total.plus(ua.zentix.almighty.policy.ContentLimits.command(dispatcher, server, source, t));
+        }
+        return total;
+    }
+
+    /**
      * Zones for commands (plan 4.7), server thread, before anything runs: below owner, each command (or function
      * line) is checked where it runs and, while any zone denies build or command, at every coordinate it names
      * ({@link ua.zentix.almighty.policy.CommandZones}).
@@ -978,7 +1062,7 @@ public final class GmServer {
             } catch (java.io.IOException e) {
                 throw RpcException.notFound("Change " + id + " cannot be read: " + e.getMessage());
             }
-            if (r.size() == 0) throw RpcException.conflict("Change " + id + " changed no blocks");
+            if (r.empty()) throw RpcException.conflict("Change " + id + " changed nothing that can be undone");
             rec = r;
 
             // Pieces of consecutive writes, each within one dimension and 128×128 blocks: a change spread over the map is
@@ -1067,11 +1151,14 @@ public final class GmServer {
                 for (Job j : started) jobs().cancel(j.id());
                 throw e;
             }
+            // Entities and players at once, once the block pieces are queued (newest record first).
+            JsonObject others = revertOthers(rec, id);
+            boolean whole = !others.has("incomplete");
             Journal.Change now = Journal.current();
             long by = now == null ? 0 : now.id;
             // Marked undone only when every piece has finished; a failed piece leaves the change revertible again.
             CompletableFuture.allOf(started.stream().map(Job::done).toArray(CompletableFuture[]::new)).thenRun(() -> server.execute(() -> {
-                if (started.stream().allMatch(j -> j.state() == Job.State.DONE)) journal.undone(id, by);
+                if (whole && started.stream().allMatch(j -> j.state() == Job.State.DONE)) journal.undone(id, by);
                 reverting.remove(id);
             }));
             JsonArray jobs = new JsonArray();
@@ -1080,7 +1167,10 @@ public final class GmServer {
             out.addProperty("change", id);
             out.add("jobs", jobs);
             out.addProperty("positions", rec.size());
-            out.addProperty("note", "positions changed since are left and counted as conflicts in each job; entities and inventories are not undone");
+            for (String k : others.keySet()) out.add(k, others.get(k));
+            out.addProperty("note", "what changed since is left: positions as conflicts in each job, player slots and effects as conflicts per player; "
+                    + "summoned entities in unloaded chunks (entities.missing) or holding what a player gave them (entities.kept) stay"
+                    + (whole ? "" : "; players offline (incomplete) are put back by undoing it again once they are online"));
             return out;
         });
         // A revert that never started its pieces (refused) is no longer running.
@@ -1095,6 +1185,64 @@ public final class GmServer {
                 return (JsonElement) o;
             });
         });
+    }
+
+    /**
+     * Undo what change {@code id} did to entities and players (server thread): its summoned entities that are loaded,
+     * still carry its tag and hold what they held when summoned are discarded (an armour stand a player dressed since
+     * stays: {@code entities.kept}); the player deltas are restored as one plan ({@link
+     * ua.zentix.almighty.audit.PlayerSnapshot#restore}), each player once. Returns the {@code entities} and
+     * {@code players} result fields, and {@code incomplete} when a player was offline (the change then stays revertible
+     * for them).
+     */
+    JsonObject revertOthers(Journal.Records rec, long id) {
+        JsonObject out = new JsonObject();
+        if (!rec.entities().isEmpty() && !journal.restored(id, null)) {
+            int removed = 0, missing = 0, kept = 0;
+            String tag = Journal.summonTag(id);
+            for (int i = rec.entities().size() - 1; i >= 0; i--) {
+                Journal.Summoned s = rec.entities().get(i);
+                net.minecraft.server.level.ServerLevel level = ua.zentix.almighty.audit.PlayerSnapshot.level(server, s.dim());
+                net.minecraft.world.entity.Entity e = level == null ? null : level.getEntity(s.id());
+                if (e == null || e.isRemoved() || !Mc.tags(e).contains(tag)) {
+                    missing++;
+                } else if (Journal.held(e) != s.held()) {
+                    kept++;
+                } else {
+                    e.discard();
+                    removed++;
+                }
+            }
+            JsonObject en = new JsonObject();
+            en.addProperty("removed", removed);
+            // Killed since, or in a chunk that is not loaded now; or holding what a player gave it. Each keeps its tag.
+            if (missing > 0) en.addProperty("missing", missing);
+            if (kept > 0) en.addProperty("kept", kept);
+            if (missing + kept > 0) en.addProperty("tag", tag);
+            out.add("entities", en);
+            journal.markRestored(id, null);
+        }
+        List<ua.zentix.almighty.audit.PlayerSnapshot.Delta> deltas = new ArrayList<>();
+        for (net.minecraft.nbt.CompoundTag t : rec.players()) {
+            try {
+                var d = ua.zentix.almighty.audit.PlayerSnapshot.read(server, t);
+                if (!journal.restored(id, d.player())) deltas.add(d);
+            } catch (RuntimeException e) {
+                LOG.warn("Almighty journal: change {} has a player record that cannot be read: {}", id, e.toString());
+            }
+        }
+        if (!deltas.isEmpty()) {
+            JsonArray players = new JsonArray();
+            JsonArray offline = new JsonArray();
+            for (var r : ua.zentix.almighty.audit.PlayerSnapshot.restore(server, deltas, null, true)) {
+                players.add(r.json());
+                if (r.online()) journal.markRestored(id, r.player());
+                else offline.add(r.name());
+            }
+            out.add("players", players);
+            if (!offline.isEmpty()) out.add("incomplete", offline);
+        }
+        return out;
     }
 
     /** Whether an undo of this change is running now (its pieces are queued or working). */
@@ -1187,7 +1335,9 @@ public final class GmServer {
             try {
                 // Completed inside the caller's scope: continuations that run here (thenCompose on the server thread)
                 // still act as this caller, so a job they submit is tagged with the right agent.
-                Dispatch.as(caller, () -> Journal.with(change, () -> out.complete(call.run())));
+                // Players are watched around calls that can touch them: what it did to each goes into its change (F6).
+                Dispatch.as(caller, () -> Journal.with(change, () -> ua.zentix.almighty.audit.PlayerSnapshot.around(server, change,
+                        () -> out.complete(call.run()))));
             } catch (VirtualMachineError e) {
                 if (!(e instanceof StackOverflowError)) throw e;
                 out.completeExceptionally(e);

@@ -138,7 +138,8 @@ With LuckPerms installed it decides these nodes for players, for example
 `/lp group default permission set almighty.build false`. On Fabric, LuckPerms is reached through
 fabric-permissions-api, which LuckPerms provides. An unverified player stays a guest whatever a plugin grants.
 
-- **Quotas per player:** the integer meta `almighty.quota.build_blocks` and `almighty.quota.give_items` set one
+- **Quotas per player:** the integer meta `almighty.quota.build_blocks`, `almighty.quota.give_items` and
+  `almighty.quota.summons` set one
   verified online player's hourly limits in place of `[quotas]`, for example
   `/lp user Alex meta set almighty.quota.build_blocks 200000`.
 - **Grants inside one zone (NeoForge):** a node granted in the context `almighty:zone=<zone>` holds only inside that
@@ -227,9 +228,11 @@ A bot spawned below the owner stops its programs while it stands in a zone that 
 [quotas]
 build_blocks = 50000
 give_items = 128
+summons = 300
 ```
 
-How many blocks one player's requests may build, and how many items they may be given, per hour. Owners have no
+How many blocks one player's requests may build, how many items they may be given and how many entities they may
+summon, per hour, by any path (methods, commands, function lines, rules). Owners have no
 quota; each agent's own unasked builds share one budget per agent. LuckPerms meta can set one player's own limits
 ([LuckPerms](#luckperms)).
 
@@ -258,9 +261,18 @@ Below the owner, whatever the policy says:
   server uses for its own prompts;
 - text in messages, signs and books may not show what the world holds: no selector that can match mobs or items
   (player selectors are fine), no stored data (`nbt`), no key bindings;
-- a `fill`, `clone` or `fillbiome` repeated per entity (`execute as @e …` without `limit=1`) is refused.
+- a `fill`, `clone` or `fillbiome` repeated per entity (`execute as @e …` without `limit=1`) is refused;
+- the same limits hold for commands, function lines and rules' commands, read from vanilla's own parse of the
+  command: `setblock` and `fill` never place a `never_build` block or block data, `give` and `item replace` never hand
+  out a `never_give` item, a spawn egg or an item with components (enchantments, attributes, bundles or shulker boxes
+  with contents), `summon` never brings an entity in `#almighty:never_summon` (wither, ender dragon, command-block
+  and spawner minecarts) nor NBT with such items, block-entity or spawner data; `data merge|modify block` and
+  `loot … loot|fish` need the owner;
+- the hourly quotas (`[quotas]`: `build_blocks`, `give_items`, `summons`) are charged whichever way the work is
+  done: the `build` and `give` methods, `setblock`/`fill`/`clone`, `give`/`item replace`, `summon`, each counted
+  once per entity an `execute as|at` runs it for.
 
-Datapacks may add entries to both tags.
+Datapacks may add entries to all three tags.
 
 ## Rules made for players
 

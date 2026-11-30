@@ -23,4 +23,5 @@ description: Building in the world with Almighty - build ops (fill, set, layers)
   `air` in the palette to clear); `view {kind: "look", start, end, direction: "north"}` and `view {kind: "map", center, size}` return pictures.
 - Plan large structures as several builds (one per part) so a mistake can be undone alone.
 - `/fill` and `/clone` in `command` are for small changes; anything large belongs in `build`.
-- Ask before building over what players made; prefer empty land or the area the owner gave you.
+- What players built is theirs: the house norms decide whether you build over it; when nothing says otherwise, pick
+  empty land or the area the owner gave you.

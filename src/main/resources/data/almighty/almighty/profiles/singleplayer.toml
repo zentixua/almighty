@@ -1,0 +1,20 @@
+# Singleplayer: the player is the owner and the only one there. No rights checks beyond the deny list and the
+# content tags, no questions, no questionnaire.
+version = 2
+description = "Singleplayer: the player is the owner; the GM just plays along, no questions"
+reach = "owner"
+floor = "owner"
+above_rights = "refuse"
+reset_question = false
+notify_victim = "never"
+norms_example = "Just me, survival, building a big castle by the sea. Help me with materials and the boring parts, surprise me sometimes."
+
+[roles.owner]
+kinds = ["*"]
+max_level = 4
+
+[limits]
+
+[style]
+replies = "private"
+public_fallback_at = 20

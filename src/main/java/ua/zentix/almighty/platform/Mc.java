@@ -350,6 +350,45 @@ public final class Mc {
         //?}
     }
 
+    /** The keys of a compound. */
+    public static java.util.Set<String> keys(net.minecraft.nbt.CompoundTag tag) {
+        //? if >=26.1 {
+        /*return tag.keySet();
+        *///?} else {
+        return tag.getAllKeys();
+        //?}
+    }
+
+    /** A string tag's text; null for any other tag. */
+    public static String text(net.minecraft.nbt.Tag tag) {
+        if (!(tag instanceof net.minecraft.nbt.StringTag s)) return null;
+        //? if >=26.1 {
+        /*return s.value();
+        *///?} else {
+        return s.getAsString();
+        //?}
+    }
+
+    /** A numeric tag's value as an int; null for any other tag. */
+    public static Integer intValue(net.minecraft.nbt.Tag tag) {
+        if (!(tag instanceof net.minecraft.nbt.NumericTag n)) return null;
+        //? if >=26.1 {
+        /*return n.intValue();
+        *///?} else {
+        return n.getAsInt();
+        //?}
+    }
+
+    /** One item as a command argument names it (id and components), for content checks. */
+    public static net.minecraft.world.item.ItemStack stack(net.minecraft.commands.arguments.item.ItemInput input)
+            throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        //? if >=26.1 {
+        /*return input.createItemStack(1);
+        *///?} else {
+        return input.createItemStack(1, false);
+        //?}
+    }
+
     /** An SNBT compound, the whole text (trailing data is an error). */
     public static net.minecraft.nbt.CompoundTag parseCompound(String snbt) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
         //? if >=26.1 {

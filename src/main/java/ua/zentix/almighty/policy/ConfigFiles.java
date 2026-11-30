@@ -56,6 +56,68 @@ public final class ConfigFiles {
         this.asker = asker;
     }
 
+    /** The world's own files (feedback F11): {@code norms.md} (the house norms) and {@code world.toml} (its profile). */
+    private ua.zentix.almighty.knowledge.Norms norms;
+    private Profiles.Loaded profiles;
+
+    public ConfigFiles world(ua.zentix.almighty.knowledge.Norms norms, Profiles.Loaded profiles) {
+        this.norms = norms;
+        this.profiles = profiles;
+        return this;
+    }
+
+    static final String NORMS = "norms.md";
+    static final String WORLD = "world.toml";
+
+    /** The world's files, served under {@code file} beside the config ones; the same owner-origin rule. */
+    private JsonObject worldFile(Args a, String action, String path) throws IOException, RpcException {
+        if (norms == null) throw RpcException.notFound("No world files on this server");
+        boolean owner = owner(a);
+        if (path.equals(NORMS)) {
+            return switch (action) {
+                case "read" -> {
+                    JsonObject out = new JsonObject();
+                    out.addProperty("path", path);
+                    out.addProperty("text", norms.text());
+                    yield out;
+                }
+                case "write" -> norms.write(a.string("text"), owner);
+                case "undo" -> norms.undo(owner);
+                default -> throw RpcException.badRequest("action: read, write or undo");
+            };
+        }
+        Path p = profiles.worldToml();
+        switch (action) {
+            case "read" -> {
+                JsonObject out = new JsonObject();
+                out.addProperty("path", path);
+                out.addProperty("text", Files.isRegularFile(p) ? Files.readString(p, StandardCharsets.UTF_8) : "");
+                return out;
+            }
+            case "write" -> {
+                // The world's rights frame: only the owner picks it (setup shows grants as a summary with [Apply]).
+                if (!owner) throw new RpcException(403, "policy", "The world's profile is chosen only when the owner asks");
+                String text = a.string("text");
+                Path tmp = p.resolveSibling(WORLD + ".tmp");
+                Files.createDirectories(p.getParent());
+                Files.writeString(tmp, text, StandardCharsets.UTF_8);
+                try {
+                    String name = Profiles.chosen(tmp);
+                    if (!profiles.exists(name)) throw RpcException.badRequest("world.toml refused: no profile " + name + " (" + String.join(", ", profiles.all().keySet()) + ")");
+                } catch (Profiles.Invalid e) {
+                    Files.deleteIfExists(tmp);
+                    throw RpcException.badRequest("world.toml refused, the current one stays: " + e.getMessage());
+                } catch (RpcException e) {
+                    Files.deleteIfExists(tmp);
+                    throw e;
+                }
+                Files.move(tmp, p, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                return done(path, "write", "applied (asked by the owner)");
+            }
+            default -> throw RpcException.badRequest("action: read or write (" + WORLD + ")");
+        }
+    }
+
     /** The game's asker: an admin confirmation of the exact call, decided by a holder of {@code almighty.engine}. */
     public static Asker digest(Decisions decisions) {
         return new Asker() {
@@ -93,13 +155,16 @@ public final class ConfigFiles {
 
     private Path resolve(String path) throws RpcException {
         if (path.equals("policy.toml") || SCRIPT.matcher(path).matches() || NOTE.matcher(path).matches()) return dir.resolve(path);
-        throw RpcException.badRequest("path: policy.toml, scripts/<name>.groovy or notes/<name>.md (lowercase letters, digits, - and _)");
+        throw RpcException.badRequest("path: policy.toml, scripts/<name>.groovy, notes/<name>.md (lowercase letters, digits, - and _), "
+                + NORMS + " or " + WORLD);
     }
 
     /** {@code file {action: list | read | write | undo, path?, text?}}. Bridge thread (small files). */
     public JsonObject call(Args a) throws RpcException {
         String action = a.string("action");
         try {
+            String path = a.has("path") ? a.string("path") : null;
+            if (NORMS.equals(path) || WORLD.equals(path)) return worldFile(a, action, path);
             return switch (action) {
                 case "list" -> list();
                 case "read" -> read(a, a.string("path"));
@@ -134,6 +199,16 @@ public final class ConfigFiles {
             f.addProperty("path", dir.relativize(p).toString().replace('\\', '/'));
             f.addProperty("bytes", Files.size(p));
             files.add(f);
+        }
+        if (norms != null) {
+            for (Path p : List.of(norms.file(), profiles.worldToml())) {
+                if (!Files.isRegularFile(p)) continue;
+                JsonObject f = new JsonObject();
+                f.addProperty("path", p.getFileName().toString());
+                f.addProperty("bytes", Files.size(p));
+                f.addProperty("world", true);
+                files.add(f);
+            }
         }
         JsonObject out = new JsonObject();
         out.add("files", files);

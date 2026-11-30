@@ -35,7 +35,7 @@ public final class Quotas {
      * Charge to {@code who}: a player's UUID, or {@code agent:<name>} for the agent's own initiative (its calls
      * without a ticket are charged too, or dropping the ticket would lift the quota).
      */
-    public void charge(String who, String counter, long amount, long perHour) throws RpcException {
+    public synchronized void charge(String who, String counter, long amount, long perHour) throws RpcException {
         RpcException[] over = new RpcException[1];
         // Atomic per key with prune(): a window pruned while being charged would lose the charge.
         uses.compute(who + "/" + counter, (k, d) -> {
@@ -53,6 +53,29 @@ public final class Quotas {
             return d;
         });
         if (over[0] != null) throw over[0];
+    }
+
+    /** One counter's share of a call: {@code amount} against {@code perHour}. */
+    public record Charge(String counter, long amount, long perHour) {}
+
+    /**
+     * Charge several counters to {@code who} at once (a command that gives items and summons): all or nothing, so a
+     * call refused for one counter takes nothing from the others.
+     */
+    public synchronized void chargeAll(String who, java.util.List<Charge> charges) throws RpcException {
+        long now = clockMillis.getAsLong();
+        for (Charge c : charges) {
+            if (c.amount <= 0) continue;
+            Deque<Use> d = uses.get(who + "/" + c.counter);
+            long used = 0;
+            // Deques change only inside charge, which holds this lock too.
+            if (d != null) for (Use u : d) if (now - u.time < HOUR_MS) used += u.amount;
+            if (used + c.amount > c.perHour) {
+                throw new RpcException(429, "quota", "Over the hourly quota " + c.counter + " (" + used + " of " + c.perHour
+                        + " used in the last hour; this call needs " + c.amount + ")");
+            }
+        }
+        for (Charge c : charges) if (c.amount > 0) charge(who, c.counter, c.amount, Long.MAX_VALUE);
     }
 
     /** Forget windows with nothing in the last hour. */

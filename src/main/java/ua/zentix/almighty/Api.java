@@ -2,6 +2,7 @@ package ua.zentix.almighty;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.logging.LogUtils;
 import net.minecraft.commands.arguments.blocks.BlockInput;
@@ -110,9 +111,27 @@ public final class Api {
         m.put("status", a -> {
             // The caller's rights (with for: what that player's request allows); computed here, not on the server thread.
             JsonObject rights = a.caller().agent() == null ? null : gm.gate().describe(a.caller(), a.raw());
+            // The house norms (a small file, read here, off the server thread) and the world's profile (F11).
+            JsonObject norms = gm.norms().digest();
+            // F12: friction per player over the last hour; it names players and what they met, so as the audit (admin).
+            JsonObject friction = mayAudit(gm, a) ? gm.inbox().friction().snapshot(3_600_000L) : null;
             return gm.onMain(() -> {
                 JsonObject s = Observe.status(gm).getAsJsonObject();
                 if (rights != null) s.add("rights", rights);
+                if (friction != null) s.add("friction", friction);
+                s.add("norms", norms);
+                var profile = gm.profile();
+                JsonObject p = new JsonObject();
+                p.addProperty("name", profile.name());
+                p.addProperty("description", profile.description());
+                p.addProperty("source", profile.source());
+                if (!gm.profiles().errors().isEmpty()) {
+                    com.google.gson.JsonArray errors = new com.google.gson.JsonArray();
+                    gm.profiles().errors().forEach(errors::add);
+                    p.add("errors", errors);
+                }
+                s.add("profile", p);
+                s.add("style", ua.zentix.almighty.policy.Profiles.styleJson(profile.style()));
                 var voice = ua.zentix.almighty.voice.Voice.of(server);
                 if (voice != null) s.add("voice", voice.status());
                 // How full the bridge's pools are, and what they refused since start (VISION V21: proven by numbers).
@@ -140,8 +159,10 @@ public final class Api {
             if (r != null) CommandVolume.check(ua.zentix.almighty.policy.Confirmations.commands("command", a.raw()), r.effective() == ua.zentix.almighty.policy.Role.OWNER);
             return gm.onMain(() -> {
                 CommandRunner.As as = gm.commandAs(r, ua.zentix.almighty.policy.Confirmations.commands("command", a.raw()));
+                var takes = gm.commandContent(a.caller(), r, "command", a.raw(), as);
                 gm.commandZone(a, as, false);
                 gm.askAdmin(a.caller(), r, "command", a.raw(), as);
+                if (r != null) gm.gate().charge(a.caller().name(), a.caller().requester(), takes);
                 return CommandRunner.commands(server, a, as);
             });
         });
@@ -153,8 +174,10 @@ public final class Api {
             if (r != null) CommandVolume.check(ua.zentix.almighty.policy.Confirmations.commands("function", a.raw()), r.effective() == ua.zentix.almighty.policy.Role.OWNER);
             return gm.onMain(() -> {
                 CommandRunner.As as = gm.commandAs(r);
+                var takes = gm.commandContent(a.caller(), r, "function", a.raw(), as);
                 gm.commandZone(a, as, true);
                 gm.askAdmin(a.caller(), r, "function", a.raw(), as);
+                if (r != null) gm.gate().charge(a.caller().name(), a.caller().requester(), takes);
                 return CommandRunner.function(server, a, as);
             });
         });
@@ -173,16 +196,9 @@ public final class Api {
             return gm.onMain(() -> {
                 var holder = server.registryAccess().lookupOrThrow(Registries.ITEM).get(net.minecraft.resources.ResourceKey.create(Registries.ITEM, id))
                         .orElseThrow(() -> RpcException.notFound("No item " + item));
-                if (!owner && holder.is(ua.zentix.almighty.policy.ContentLimits.NEVER_GIVE)) {
-                    throw new RpcException(403, "policy", item + " is never given (#almighty:never_give)");
-                }
-                // Spawn eggs work in survival (a wither from one egg): never below owner, whatever mod adds them.
-                if (!owner && holder.value() instanceof net.minecraft.world.item.SpawnEggItem) {
-                    throw new RpcException(403, "policy", item + ": spawn eggs are given only by the owner");
-                }
+                if (!owner) ua.zentix.almighty.policy.ContentLimits.item(item, new net.minecraft.world.item.ItemStack(holder.value()));
                 int n = Math.min(count, holder.value().getDefaultMaxStackSize());
-                if (!owner && to != null) gm.quotas().charge(to, "give.items", n, ua.zentix.almighty.policy.Nodes.quota(to, "give_items",
-                        gm.policies().current().limits().giveItems()));
+                if (!owner && to != null) gm.gate().charge(a.caller().name(), to, new ua.zentix.almighty.policy.ContentLimits.Amounts(n, 0, 0));
                 ServerPlayer p = to == null ? null : server.getPlayerList().getPlayer(to);
                 if (p == null) throw RpcException.conflict("The player who asked is offline");
                 net.minecraft.world.item.ItemStack stack = new net.minecraft.world.item.ItemStack(holder, n);
@@ -211,9 +227,27 @@ public final class Api {
             com.mojang.authlib.GameProfile looked = ua.zentix.almighty.platform.Mc.cachedProfile(server, a.string("player"));
             return gm.onMain(() -> gm.role(a, looked));
         });
-        m.put("changes", a -> CompletableFuture.completedFuture(gm.journal().list(a.integer("limit", 20, 1, 200))));
+        m.put("changes", a -> {
+            int limit = a.integer("limit", 20, 1, 200);
+            if (!a.bool("mine", false)) return CompletableFuture.completedFuture(gm.journal().list(limit));
+            // F3+: mine = made for this request's player (with for), else the agent's own changes made unasked.
+            java.util.UUID player = a.caller().requester();
+            String agent = a.caller().name();
+            return CompletableFuture.completedFuture(gm.journal().list(limit, c -> player != null
+                    ? ua.zentix.almighty.audit.Journal.madeFor(c, player)
+                    : !c.has("requester") && c.has("agent") && c.get("agent").getAsString().equals(agent)));
+        });
         m.put("undo", a -> {
             // A journal change (any GM call or job: builds, commands, functions, scripts), conflict-aware.
+            if (a.has("change") && a.raw().get("change") instanceof JsonPrimitive latest && latest.isString()
+                    && latest.getAsString().equals("latest")) {
+                // F3+: the requester's latest change, the one /gm undo would take (same rules after that).
+                java.util.UUID player = a.caller().requester();
+                if (player == null) throw RpcException.badRequest("change: \"latest\" is the requester's latest change; pass for (their ticket)");
+                JsonObject c = gm.journal().latestFor(player);
+                if (c == null) throw RpcException.notFound("No change made for this player to undo");
+                return gm.revert(c.get("id").getAsLong(), a.caller(), a.raw(), waitSeconds(a));
+            }
             if (a.has("change")) return gm.revert(a.longValue("change", 0, 1, Long.MAX_VALUE), a.caller(), a.raw(), waitSeconds(a));
             long id = a.integer("job", 1, Integer.MAX_VALUE);
             return gm.submit(() -> {
@@ -434,6 +468,8 @@ public final class Api {
                     events.set(i, copy);
                 }
                 if (a.caller().agent() != null) a.caller().agent().read(page.get("next").getAsLong());
+                // The per-request digest (plan M4): the house norms beside every message addressed to an agent.
+                if (ua.zentix.almighty.knowledge.Norms.addressed(events)) page.add("norms", gm.norms().digest());
                 return CompletableFuture.completedFuture(page);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
@@ -566,7 +602,10 @@ public final class Api {
         float yaw = (float) a.number("yaw", 0, -360, 360), pitch = (float) a.number("pitch", 0, -90, 90);
         if ((name != null ? 1 : 0) + (uuid != null ? 1 : 0) + (at != null ? 1 : 0) != 1) throw RpcException.badRequest("see: exactly one of name, uuid or at");
         // A free camera (at) is no one's eyes: without observe.players it lists no players but bots (rights audit M4).
-        boolean hide = at != null && !seesPlayers(gm, a, "players seen from a free camera");
+        // A player's own eyes (observe.self, F3) see around corners and behind them (the 48-block box): other players
+        // there are observe.players too. A bot's eyes are the agent's own, as before.
+        boolean ownEyes = name != null ? !gm.bots().isBotName(name) : uuid != null;
+        boolean hide = (at != null || ownEyes) && !seesPlayers(gm, a, at != null ? "players seen from a free camera" : "players seen through a player's eyes");
         GmServer.MainCall<Object[]> look = () -> {
             Entity viewer = null;
             ServerLevel level;
@@ -619,6 +658,16 @@ public final class Api {
             return new EyeView((ServerLevel) l[0], (Eye.Camera) l[1], width, height, distance, (Entity) l[2], (JsonObject) l[3],
                     hide ? e -> !(e instanceof ServerPlayer sp) || gm.bots().of(sp) != null : e -> true);
         });
+    }
+
+    /** Whether this call may read the audit (node audit); in-process calls may. */
+    private static boolean mayAudit(GmServer gm, Args a) {
+        try {
+            gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.AUDIT, "friction");
+            return true;
+        } catch (RpcException e) {
+            return false;
+        }
     }
 
     /** Whether this call may see where other players are (observe.players); in-process calls may. */
@@ -717,11 +766,7 @@ public final class Api {
                 new int[]{b[0], b[1], b[2]}, new int[]{b[3], b[4], b[5]});
         // A player's request below owner is charged to that player's hourly block quota.
         // The agent's own initiative below owner is charged to the agent (dropping the ticket must not lift the quota).
-        if (limited) {
-            gm.quotas().charge(a.caller().requester() != null ? a.caller().requester().toString() : "agent:" + a.caller().agent(),
-                    "build.blocks", plan.size(), ua.zentix.almighty.policy.Nodes.quota(a.caller().requester(), "build_blocks",
-                            gm.policies().current().limits().buildBlocks()));
-        }
+        if (limited) gm.gate().charge(a.caller().name(), a.caller().requester(), new ua.zentix.almighty.policy.ContentLimits.Amounts(0, plan.size(), 0));
         java.util.UUID requester = a.caller().requester();
         return gm.submit(() -> {
             // Claims (plan 4.7): below owner, as the requester (or a stranger, unasked), on the server thread.

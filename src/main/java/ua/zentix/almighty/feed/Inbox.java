@@ -47,6 +47,7 @@ public final class Inbox {
     /** At most one "away" line, and one "paused" line, per player in this many ms. */
     static final long AWAY_EVERY_MS = 300_000;
     private final Notices told = new Notices(AWAY_EVERY_MS);
+    private final Friction friction = new Friction(System::currentTimeMillis);
 
     public Inbox(MinecraftServer server, Feed feed, Tickets tickets, Supplier<Agents> agents) {
         this.server = server;
@@ -89,12 +90,16 @@ public final class Inbox {
         // Below the agent's trust floor (private: anyone but an owner): the agent would act on it with more than the
         // player's rights, so the message never reaches it; the server answers.
         if (!heard(player, agent)) {
-            refuse(player, "almighty.gm.not_heard");
+            drop(player, NOT_HEARD, input);
             return false;
         }
         // Cooling down after repeated refusals: answered by the server, so the attempts cost no model tokens either.
-        if (limited(player) && (cooling(player.getUUID()) || !addressing.allow(player.getUUID(), GmConfig.FEED_GM_MESSAGES.get()))) {
-            refuse(player, "almighty.gm.slow_down");
+        if (limited(player) && cooling(player.getUUID())) {
+            drop(player, COOLING, input);
+            return false;
+        }
+        if (limited(player) && !addressing.allow(player.getUUID(), GmConfig.FEED_GM_MESSAGES.get())) {
+            drop(player, LIMIT, input);
             return false;
         }
         JsonObject d = FeedListeners.where(player);
@@ -135,7 +140,7 @@ public final class Inbox {
         Addressing.Via via = bot(player) ? null
                 : addressing.chat(player.getUUID(), text, humans().stream().allMatch(p -> p == player));
         if (via == Addressing.Via.NAME && limited(player) && !addressing.allow(player.getUUID(), GmConfig.FEED_GM_MESSAGES.get())) {
-            refuse(player, "almighty.gm.slow_down");
+            drop(player, LIMIT, "chat");
             via = null;
         } else if ((via == Addressing.Via.ALONE || via == Addressing.Via.CONVERSATION) && limited(player)
                 && !addressing.allowImplicit(player.getUUID(), GmConfig.FEED_GM_MESSAGES.get() * 5)) {
@@ -146,7 +151,7 @@ public final class Inbox {
         String to = defaultAgent();
         if (via != null && !heard(player, to)) {
             // Named, the player clearly meant the GM: told once (throttled), not left in silence (P19).
-            if (via == Addressing.Via.NAME) refuse(player, "almighty.gm.not_heard");
+            if (via == Addressing.Via.NAME) drop(player, NOT_HEARD, "chat");
             via = null;
         }
         if (via == null) {
@@ -190,6 +195,7 @@ public final class Inbox {
         if (!bot) d.addProperty("ticket", id);
         long seq = feed.add(type, d);
         if (!bot) tickets.mint(id, player.getUUID(), Mc.name(player.getGameProfile()), agentName, seq, verified, named);
+        if (!bot) friction.asked(player.getUUID(), Mc.name(player.getGameProfile()), id);
         Agents known = agents.get();
         // Away replies only for messages the player clearly meant for the GM (/gm or its name).
         if (via != Addressing.Via.GM && via != Addressing.Via.NAME) {
@@ -236,12 +242,63 @@ public final class Inbox {
      * A message the server did not pass on: the reason in chat at most once per {@link #AWAY_EVERY_MS}, and on the
      * actionbar every time, so a repeat is answered without filling the chat.
      */
-    private void refuse(ServerPlayer player, String key) {
-        if (told.due(player.getUUID(), key, System.currentTimeMillis())) {
-            player.sendSystemMessage(GmMessages.get(key, lang(player)).copy().withStyle(ChatFormatting.GRAY));
-        } else {
-            player.sendSystemMessage(GmMessages.get(key, lang(player)).copy().withStyle(ChatFormatting.GRAY), true);
+    /** Why the server did not pass a message on (F12): below the agent's floor, the hourly limit, a cool-down. */
+    public static final String NOT_HEARD = "not_heard", LIMIT = "limit", COOLING = "cooling";
+
+    /** What the server reports about a dropped message (audit line); set by the server, nothing in GameTest without it. */
+    @FunctionalInterface
+    public interface DropListener {
+        void dropped(ServerPlayer player, String reason, String input);
+    }
+
+    private volatile DropListener onDrop = (p, r, i) -> {};
+
+    public void onDrop(DropListener l) {
+        this.onDrop = l;
+    }
+
+    public Friction friction() {
+        return friction;
+    }
+
+    /** The last message of this player that the server did not pass on: its reason and when (GameTest: mock connections keep no packets). */
+    public synchronized String lastDrop(UUID player) {
+        return lastDrop.get(player);
+    }
+
+    private final java.util.Map<UUID, String> lastDrop = new java.util.HashMap<>();
+
+    /**
+     * Never silent (F12): a message the server does not pass on is a {@code gm_dropped} feed event (no text: it was
+     * not for the agent), an audit line, a friction count, and a server line to the player saying why and, where
+     * known, when to try again (chat once per 5 minutes per reason, the actionbar otherwise). Server thread.
+     */
+    void drop(ServerPlayer player, String reason, String input) {
+        long retry = switch (reason) {
+            case COOLING -> cooledUntil(player.getUUID()) - System.currentTimeMillis();
+            case LIMIT -> addressing.retryIn(player.getUUID(), GmConfig.FEED_GM_MESSAGES.get());
+            default -> -1;
+        };
+        long minutes = retry <= 0 ? -1 : Math.max(1, (retry + 59_999) / 60_000);
+        JsonObject d = new JsonObject();
+        d.addProperty("player", Mc.name(player.getGameProfile()));
+        d.addProperty("uuid", player.getUUID().toString());
+        d.addProperty("reason", reason);
+        if (input != null) d.addProperty("input", input);
+        if (minutes > 0) d.addProperty("retry_minutes", minutes);
+        feed.add("gm_dropped", d);
+        synchronized (this) {
+            lastDrop.put(player.getUUID(), reason);
         }
+        friction.dropped(player.getUUID(), Mc.name(player.getGameProfile()), reason);
+        onDrop.dropped(player, reason, input);
+        String key = switch (reason) {
+            case NOT_HEARD -> "almighty.gm.not_heard";
+            case COOLING -> minutes > 0 ? "almighty.gm.cooling" : "almighty.gm.slow_down";
+            default -> minutes > 0 ? "almighty.gm.slow_down_for" : "almighty.gm.slow_down";
+        };
+        net.minecraft.network.chat.Component line = minutes > 0 ? GmMessages.get(key, lang(player), String.valueOf(minutes)) : GmMessages.get(key, lang(player));
+        player.sendSystemMessage(line.copy().withStyle(ChatFormatting.GRAY), !told.due(player.getUUID(), key, System.currentTimeMillis()));
     }
 
     private void away(ServerPlayer player) {
@@ -301,12 +358,15 @@ public final class Inbox {
     }
 
     /** Refused requests per player: {@value #REFUSALS} within 10 minutes cool their /gm down (plan 4.8 rule 4). */
-    static final int REFUSALS = 5;
+    public static final int REFUSALS = 5;
     static final long COOL_MS = 10 * 60_000;
     private final java.util.Map<UUID, java.util.ArrayDeque<Long>> refusals = new java.util.HashMap<>();
     private final java.util.Map<UUID, Long> cooled = new java.util.HashMap<>();
 
-    /** A request of this player was refused by the policy (server thread). */
+    /**
+     * A request of this player was refused by the policy (server thread). Only refusals of calls with effects count
+     * (F3, {@code GmServer}): the GM looking the player up is never the player's doing.
+     */
     public void refused(UUID player) {
         long now = System.currentTimeMillis();
         var times = refusals.computeIfAbsent(player, p -> new java.util.ArrayDeque<>());
@@ -320,6 +380,11 @@ public final class Inbox {
         }
     }
 
+    private long cooledUntil(UUID player) {
+        Long until = cooled.get(player);
+        return until == null ? 0 : until;
+    }
+
     private boolean cooling(UUID player) {
         Long until = cooled.get(player);
         if (until == null) return false;
@@ -329,6 +394,9 @@ public final class Inbox {
     }
 
     public void left(ServerPlayer player) {
+        synchronized (this) {
+            lastDrop.remove(player.getUUID());
+        }
         addressing.forget(player.getUUID());
         waiting.remove(player.getUUID());
         status(s -> s.left(player));

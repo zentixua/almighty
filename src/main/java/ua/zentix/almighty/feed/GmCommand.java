@@ -76,14 +76,24 @@ public final class GmCommand {
      * server tells them why and there is no echo. Server thread. False if refused or the GM is not running.
      */
     public static boolean submit(ServerPlayer player, String text, String via) {
+        return refusal(player, text, via) == null;
+    }
+
+    /**
+     * As {@link #submit}: null when the message was taken, else why not ({@code unavailable}, or the inbox's drop
+     * reason: {@code not_heard}, {@code limit}, {@code cooling}); the player was told in chat either way (F12).
+     */
+    public static String refusal(ServerPlayer player, String text, String via) {
         GmServer gm = GmServer.of(Mc.server(player));
         if (gm == null) {
             player.sendSystemMessage(GmMessages.unavailable(GmMessages.language(player)));
-            return false;
+            return "unavailable";
         }
         String lang = GmMessages.language(player);
         // Only the sender, never broadcast to operators. The "received" acknowledgement, before any notice.
-        return gm.inbox().gm(player, text, via, () -> player.sendSystemMessage(echo(text, lang)));
+        if (gm.inbox().gm(player, text, via, () -> player.sendSystemMessage(echo(text, lang)))) return null;
+        String why = gm.inbox().lastDrop(player.getUUID());
+        return why == null ? "refused" : why;
     }
 
     /** The game master's name as players read it; one place, so the configured display name can replace it. */
@@ -156,21 +166,16 @@ public final class GmCommand {
      * with the rules of {@code /almighty undo}. Still running: the player is told to stop it first.
      */
     static int undo(GmServer gm, CommandSourceStack source, ServerPlayer player) {
-        String me = player.getUUID().toString();
-        for (var e : gm.journal().list(1000)) {
-            com.google.gson.JsonObject c = e.getAsJsonObject();
-            if (!c.has("requester") || !c.get("requester").getAsString().equals(me)) continue;
-            if (c.get("method").getAsString().equals("undo") || c.has("undone_by")) continue;
-            if (c.has("open")) {
-                // A rule's change collects its writes for up to a minute: the one before it is the player's latest.
-                if (c.get("method").getAsString().startsWith("rule ")) continue;
-                player.sendSystemMessage(t("almighty.gm.undo_running", player).copy().withStyle(ChatFormatting.GRAY));
-                return 0;
-            }
-            return ua.zentix.almighty.command.AlmightyCommand.undo(source, (int) c.get("id").getAsLong(), GmMessages.language(player));
+        com.google.gson.JsonObject c = gm.journal().latestFor(player.getUUID());
+        if (c == null) {
+            player.sendSystemMessage(t("almighty.gm.undo_none", player).copy().withStyle(ChatFormatting.GRAY));
+            return 0;
         }
-        player.sendSystemMessage(t("almighty.gm.undo_none", player).copy().withStyle(ChatFormatting.GRAY));
-        return 0;
+        if (c.has("open")) {
+            player.sendSystemMessage(t("almighty.gm.undo_running", player).copy().withStyle(ChatFormatting.GRAY));
+            return 0;
+        }
+        return ua.zentix.almighty.command.AlmightyCommand.undo(source, (int) c.get("id").getAsLong(), GmMessages.language(player));
     }
 
     /** {@code /gm mute|unmute}: the GM's lines to everyone stop or start reaching this player (kept with the world). */

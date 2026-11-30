@@ -64,6 +64,29 @@ public final class Gate implements Dispatch.Check {
         return policies;
     }
 
+    private Quotas quotas;
+
+    /** The hourly quotas the gate charges (set by the server; none in unit tests). */
+    public void quotas(Quotas quotas) {
+        this.quotas = quotas;
+    }
+
+    /**
+     * Charge what a call below owner takes (feedback F2: on every path, the methods {@code give} and {@code build},
+     * commands, function lines and rules' commands) to the requester's hourly quotas, or, unasked, to the agent's
+     * (dropping the ticket must not lift a quota). A permission handler's {@code almighty.quota.<counter>} sets a
+     * verified player's own limit. All or nothing; 429 {@code quota} when one counter would run over.
+     */
+    public void charge(String agent, UUID requester, ContentLimits.Amounts a) throws RpcException {
+        if (quotas == null || a.none()) return;
+        Policy.Limits l = policies.current().limits();
+        String who = requester != null ? requester.toString() : "agent:" + agent;
+        quotas.chargeAll(who, java.util.List.of(
+                new Quotas.Charge("give.items", a.items(), Nodes.quota(requester, "give_items", l.giveItems())),
+                new Quotas.Charge("build.blocks", a.blocks(), Nodes.quota(requester, "build_blocks", l.buildBlocks())),
+                new Quotas.Charge("summons", a.summons(), Nodes.quota(requester, "summons", l.summons()))));
+    }
+
     /** A parameter present and not JSON null (as {@code Args.has}). */
     static boolean has(JsonObject p, String key) {
         JsonElement e = p.get(key);
@@ -144,9 +167,26 @@ public final class Gate implements Dispatch.Check {
         this.adminCheck = check;
     }
 
+    /** Content limits of a call's commands before anyone is asked (server's check; nothing in tests). */
+    public interface ContentCheck {
+        void check(Caller caller, String method, JsonObject params, Rights r) throws RpcException;
+    }
+
+    private ContentCheck contentCheck = (c, m, p, r) -> {};
+
+    public void contentCheck(ContentCheck check) {
+        this.contentCheck = check;
+    }
+
+    /** Commands beyond the content limits are refused before a question: an Allow would only meet the refusal. */
+    private void contentFirst(Caller caller, String method, JsonObject params, Rights r) throws RpcException {
+        if ((method.equals("command") || method.equals("function")) && r.effective() != Role.OWNER) contentCheck.check(caller, method, params, r);
+    }
+
     private void requesterConfirms(Caller caller, String method, JsonObject params, Rights r, Node node, boolean decided) throws RpcException {
         if (!decided && confirmations != null && r.ticket != null && Nodes.role(r.ticket.player()) != Role.OWNER
                 && Confirmations.needsRequester(method, params, r.ticket.name(), r.ticket.player(), policies.current().safety().confirmFirst())) {
+            contentFirst(caller, method, params, r);
             // Lead's F1: a command the requester could not run anyway is not put to them (it would fail after Allow).
             if (method.equals("command")) {
                 int needs = levelCheck.needed(caller, method, params, r);
@@ -176,10 +216,27 @@ public final class Gate implements Dispatch.Check {
             Confirmations.Pending p = confirmations.ask(Confirmations.Kind.REQUESTER, caller, method, params,
                     confirmer, node, r.ticket.player(), r.ticket.name());
             prompter.prompt(p);
-            throw Confirmations.waiting(p, r.ticket.name());
+            // B1: the 202 names who is asked; for a teleport with a friend that is the friend, not the requester.
+            throw Confirmations.waiting(p, partner != null ? partner : r.ticket.name());
         }
     }
 
+
+    /**
+     * F3: a look at the ticket's own player ({@code player {name}}, {@code see {name | uuid}} naming them) needs only
+     * {@link Node#OBSERVE_SELF}: a player may always have the GM look at themself (where they stand, what they hold,
+     * what they see). Anything naming someone else, or no ticket, keeps {@code node}.
+     */
+    static Node selfScoped(String method, JsonObject p, Tickets.Ticket t, Node node) throws RpcException {
+        if (t == null || node != Node.OBSERVE_PLAYERS) return node;
+        boolean self = switch (method) {
+            case "player" -> t.name() != null && t.name().equalsIgnoreCase(str(p, "name"));
+            case "see" -> has(p, "uuid") ? t.player().toString().equalsIgnoreCase(str(p, "uuid"))
+                    : t.name() != null && t.name().equalsIgnoreCase(str(p, "name")) && !has(p, "at");
+            default -> false;
+        };
+        return self ? Node.OBSERVE_SELF : node;
+    }
 
     /** A private reply to the requester alone (chat or actionbar): the only {@code say} below {@code speak.all}. */
     static boolean replyToRequester(JsonObject p, Tickets.Ticket t) throws RpcException {
@@ -244,6 +301,7 @@ public final class Gate implements Dispatch.Check {
         if (node == null) throw new RpcException(403, "policy", "No permission node for " + method + ": refused by default");
         Rights r = rights(caller, params);
         if (method.equals("say") && replyToRequester(params, r.ticket)) node = Node.SPEAK_REPLY;
+        node = selfScoped(method, params, r.ticket, node);
         boolean decided = Confirmations.running() != null;
         // Below owner, commands may not plant buttons that run commands as whoever clicks, nor fake the server's prefix
         // (tellraw, title, signs, books, data): a forged "[Almighty] … [Allow]" would run as the admin who clicks it.
@@ -306,6 +364,7 @@ public final class Gate implements Dispatch.Check {
             boolean listed = false;
             for (String k : Confirmations.kinds(method, params)) if (ask.contains(k)) listed = true;
             if (listed) {
+                contentFirst(caller, method, params, r);
                 Confirmations.Pending p = confirmations.ask(Confirmations.Kind.ADMIN, caller, method, params, null, node,
                         r.ticket == null ? null : r.ticket.player(), r.ticket == null ? "agent " + r.agent : r.ticket.name());
                 if (p.count == 1) prompter.prompt(p);

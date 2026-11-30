@@ -15,11 +15,20 @@ public final class AskBridge {
 
     private AskBridge() {}
 
-    /** Ask the game master; the refusal key ({@code too_long}, {@code empty}, {@code refused}), or null when delivered. */
+    /**
+     * Ask the game master; the refusal key, or null when delivered: {@code too_long}, {@code empty}, or why the /gm
+     * path did not take it ({@code not_heard}, {@code limit}, {@code cooling}, {@code unavailable}), which the
+     * client's HUD shows (F12: never a bare "not sent"). Refusals are logged for the owner, never the text.
+     */
     public static String ask(ServerPlayer player, String text) {
         if (text == null) return "empty";
         if (text.length() > UiProtocol.MAX_ASK) return "too_long";
         // The /gm path itself: inbox (rights, limits, routing, ticket, notices), the echo, the "unavailable" answer.
-        return GmCommand.submit(player, text, VIA) ? null : "refused";
+        String why = GmCommand.refusal(player, text, VIA);
+        if (why != null) {
+            com.mojang.logging.LogUtils.getLogger().info("Almighty voice: {} ({}) spoken message not passed on: {}",
+                    ua.zentix.almighty.platform.Mc.name(player.getGameProfile()), player.getUUID(), why);
+        }
+        return why;
     }
 }

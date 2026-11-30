@@ -70,24 +70,27 @@ public final class GmAuditGameTests {
             var audit = gm.audit().recent(20, e -> e.has("agent") && e.get("agent").getAsString().equals("audit-builder")).toString();
             check(audit.contains("\"outcome\":\"paused\""), "refusal audited: " + audit);
             check(!audit.contains("\"method\":\"status\""), "a successful read is not audited: " + audit);
-        } catch (RuntimeException e) {
-            // A failed check must not leave the agent paused: its build would wait for the rest of the run, holding
+        } catch (RuntimeException | RpcException e) {
+            // A failed check or call must not leave the agent paused: its build would wait for the rest of the run, holding
             // the job queue's first turn and its chunks (other tests then see jobs that never slice, GM tickets left).
             gm.pause().resume("audit-builder");
             throw e;
         }
         long id = job;
         h.runAfterDelay(20, () -> {
-            boolean frozen = !gm.jobs().get(id).state().finished() && h.getLevel().getBlockState(at).isAir();
-            boolean looked = false;
-            for (JsonElement j : gm.jobs().describe()) {
-                JsonObject o = j.getAsJsonObject();
-                if (o.get("agent").getAsString().equals("audit-builder") && !o.get("kind").getAsString().equals("build")) {
-                    looked = !o.get("state").getAsString().equals("queued") && !o.get("state").getAsString().equals("waiting");
+            boolean frozen, looked = false;
+            try {
+                frozen = !gm.jobs().get(id).state().finished() && h.getLevel().getBlockState(at).isAir();
+                for (JsonElement j : gm.jobs().describe()) {
+                    JsonObject o = j.getAsJsonObject();
+                    if (o.get("agent").getAsString().equals("audit-builder") && !o.get("kind").getAsString().equals("build")) {
+                        looked = !o.get("state").getAsString().equals("queued") && !o.get("state").getAsString().equals("waiting");
+                    }
                 }
+            } finally {
+                // Resume first, whatever happens: the agent must not stay paused for the batches after this one.
+                gm.pause().resume("audit-builder");
             }
-            // Resume first: a failed check must not leave the agent paused for the batches after this one.
-            gm.pause().resume("audit-builder");
             check(frozen, "frozen while paused");
             check(looked, "the paused agent's view ran: " + gm.jobs().describe());
             h.succeedWhen(() -> {

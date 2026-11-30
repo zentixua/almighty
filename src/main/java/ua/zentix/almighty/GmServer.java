@@ -500,6 +500,8 @@ public final class GmServer {
      */
     void tickEnd() {
         bots.tick();
+        // The gate reads the last profile read (bridge threads): keep it within 5 s of world.toml and /reload.
+        if (server.getTickCount() % 100 == 0) profile();
         if (lagGuard.update(server.getAverageTickTimeNanos() / 1e6, server.tickRateManager().millisecondsPerTick(),
                 System.currentTimeMillis())) {
             JsonObject d = new JsonObject();
@@ -1037,6 +1039,10 @@ public final class GmServer {
         var list = effects.read(source, commands, requester);
         int op = player == null ? 0 : Mc.opLevel(server, player.getGameProfile());
         var profile = profile();
+        if (profile.name().equals(ua.zentix.almighty.policy.Profiles.LEGACY)) {
+            // The gate let it through by effect, and the world went back to legacy since: legacy's questions apply.
+            throw RpcException.conflict("Not run: this world's rights changed (back to policy.toml) while the call was on its way; send it again");
+        }
         var allowance = ua.zentix.almighty.policy.effect.Effects.allowance(profile, role, op, r.ceiling(), effects.levelNeeded(source, commands));
         var d = ua.zentix.almighty.policy.effect.Decide.decide(list, allowance);
         decidedAt = server.getTickCount();

@@ -275,7 +275,8 @@ public final class Confirmations {
         boolean journaled = true, teleports = true, reads = true;
         for (String c : commands) {
             List<String> segs = segments(c);
-            if (root(segs.get(0)).equals("execute") && segs.get(0).matches("(?is).*\\bstore\\b.*")) journaled = false;
+            // execute … store writes the result (scores, entity or block data): neither journaled nor a read.
+            if (root(segs.get(0)).equals("execute") && segs.get(0).matches("(?is).*\\bstore\\b.*")) journaled = reads = false;
             if (segs.get(segs.size() - 1).matches("(?is).*\\sdestroy\\b.*")) journaled = false;
             boolean acts = false;
             for (String seg : segs) {

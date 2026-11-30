@@ -184,9 +184,9 @@ public final class Facts {
      */
     private static Fact command(String raw, String requesterName) {
         List<String> t = tokens(raw);
-        if (t.isEmpty() || !root(t.get(0)).equals("execute")) return plain(raw, requesterName);
+        if (t.isEmpty() || !root(t.get(0)).equals("execute")) return plain(raw, requesterName, false);
         List<Object> who = new ArrayList<>();
-        boolean other = false;
+        boolean other = false, stores = false;
         int i = 0;
         while (i < t.size() && root(t.get(i)).equals("execute")) {
             i++;
@@ -200,23 +200,25 @@ public final class Facts {
                     i += 2;
                 } else {
                     other = true;
+                    // execute … store writes what the command returns: a data get under it is no read (B1 review).
+                    if (sub.equals("store")) stores = true;
                     i++;
                 }
             }
             if (i < t.size()) i++; // run
         }
         if (other) who.add(new Fact("almighty.fact.exec_other"));
-        Fact main = i < t.size() ? plain(String.join(" ", t.subList(i, t.size())), null) : new Fact("almighty.fact.exec_nothing");
+        Fact main = i < t.size() ? plain(String.join(" ", t.subList(i, t.size())), null, stores) : new Fact("almighty.fact.exec_nothing");
         return new Fact("almighty.fact.via_execute", main, new Join(who.isEmpty() ? List.of(new Fact("almighty.fact.exec_other")) : who));
     }
 
-    private static Fact plain(String c, String requesterName) {
+    private static Fact plain(String c, String requesterName, boolean stored) {
         List<String> t = tokens(c);
         String root = t.isEmpty() ? "" : root(t.get(0));
         String verb = VERBS.get(root);
         // An unknown command is named as typed (its namespace too: mymod:explode is not explode).
         // B1: `data get` reads; it is never described as changing game data.
-        if (root.equals("data") && t.size() > 1 && t.get(1).equalsIgnoreCase("get")) verb = "data_get";
+        if (!stored && root.equals("data") && t.size() > 1 && t.get(1).equalsIgnoreCase("get")) verb = "data_get";
         Fact what = verb == null ? new Fact("almighty.fact.cmd", word(t.isEmpty() ? "" : t.get(0).toLowerCase(Locale.ROOT)))
                 : new Fact("almighty.fact.cmd." + verb);
         if (root.equals("tp") || root.equals("teleport")) return teleport(what, t, requesterName);

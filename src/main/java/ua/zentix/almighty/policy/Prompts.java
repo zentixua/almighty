@@ -253,6 +253,12 @@ public final class Prompts {
         return line(t(key, lang, args));
     }
 
+    /** The receipt's [Undo] alone, for the agent's own closing line (say {done}): the same command and hover. */
+    public static Component undoButton(long change, String lang) {
+        return Component.literal(" ").append(button(t("almighty.receipt.undo", lang), "/almighty undo " + change, ChatFormatting.AQUA,
+                t("almighty.receipt.undo_hover", lang)));
+    }
+
     /**
      * A receipt with an undo that runs on click (lead's F10): "Done for you: “summary” [Undo]" (or the facts when
      * there is no summary), in the player's language; facts and the exact call on hover.

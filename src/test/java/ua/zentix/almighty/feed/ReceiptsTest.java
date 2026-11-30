@@ -87,4 +87,29 @@ class ReceiptsTest {
         assertEquals(List.of(4L, 5L), Receipts.jobs(JsonParser.parseString("{\"jobs\":[4,5]}")));
         assertTrue(Receipts.jobs(JsonParser.parseString("[{\"ok\":true}]")).isEmpty());
     }
+
+    /**
+     * Design 4.3: the agent's closing line ({@code say {done}}) is the receipt only once the work is done; while a job
+     * runs the server's receipt stays, and a request closed by the reply gives no second receipt.
+     */
+    @Test
+    void closeByReplyOnlyWhenTheWorkIsDone() {
+        List<Receipts.Done> closed = new java.util.ArrayList<>();
+        java.util.function.LongFunction<Receipts.JobState> state = id -> jobs.getOrDefault(id, Receipts.JobState.GONE);
+        assertEquals(Receipts.Close.NONE, receipts.closeByReply("none", state, id -> false, closed::add));
+        jobs.put(9L, Receipts.JobState.GOING);
+        receipts.call("t", alex, "build", new JsonObject(), job(9, "running"), 3);
+        assertEquals(Receipts.Close.WORKING, receipts.closeByReply("t", state, id -> false, closed::add));
+        assertTrue(closed.isEmpty() && receipts.waiting("t"), "still waiting for its work");
+        jobs.put(9L, Receipts.JobState.DONE);
+        assertEquals(Receipts.Close.CLOSED, receipts.closeByReply("t", state, id -> false, closed::add));
+        assertEquals(1, closed.size());
+        assertEquals(3, closed.getFirst().calls().getFirst().change());
+        assertFalse(receipts.waiting("t"));
+        now.addAndGet(Receipts.QUIET_MS * 3);
+        assertTrue(due().isEmpty(), "no second receipt from the server");
+        // A change still collecting writes holds it too.
+        receipts.call("u", alex, "command", new JsonObject(), null, 4);
+        assertEquals(Receipts.Close.WORKING, receipts.closeByReply("u", state, id -> id == 4, closed::add));
+    }
 }

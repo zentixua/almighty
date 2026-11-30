@@ -66,12 +66,35 @@ public final class Chat {
         } else {
             to.addAll(server.getPlayerList().getPlayers());
         }
+        // done (design 4.3): this line closes the request it answers; when its work is all finished it is the receipt,
+        // with the receipt's [Undo] for the requester, and the server sends no "Done for you" line of its own.
+        String closed = null;
+        Long undo = null;
+        java.util.UUID requester = args.caller().requester();
+        if (args.bool("done", false)) {
+            String ticket = args.string("for", null);
+            if (requester == null || ticket == null) throw RpcException.badRequest("done: with for, the ticket of the request this line closes");
+            // Only a chat line the requester actually reads can be their receipt (it carries the [Undo]); otherwise the
+            // server's own receipt stays.
+            ServerPlayer asker = server.getPlayerList().getPlayer(requester);
+            boolean reaches = style.equals("chat") && asker != null && (addressed ? to.contains(asker)
+                    : !(GmServer.of(server) instanceof GmServer g && g.mutes() != null && g.mutes().muted(requester)));
+            if (!reaches) closed = "kept";
+            else if (GmServer.of(server) instanceof GmServer gm) {
+                String[] state = {null};
+                undo = gm.closeByReply(ticket, s -> state[0] = s);
+                closed = state[0];
+            }
+        }
+        Long undoChange = undo;
+        java.util.function.BiFunction<ServerPlayer, Component, Component> withUndo = (p, line) -> undoChange != null && p.getUUID().equals(requester)
+                ? line.copy().append(ua.zentix.almighty.policy.Prompts.undoButton(undoChange, ua.zentix.almighty.feed.GmMessages.language(p))) : line;
         switch (style) {
             case "chat" -> {
-                if (addressed) to.forEach(p -> p.sendSystemMessage(Markup.forPlayer(whisper(text, ua.zentix.almighty.feed.GmMessages.language(p)), p)));
+                if (addressed) to.forEach(p -> p.sendSystemMessage(withUndo.apply(p, Markup.forPlayer(whisper(text, ua.zentix.almighty.feed.GmMessages.language(p)), p))));
                 else {
                     Component line = speech(text);
-                    ua.zentix.almighty.feed.Mutes.broadcast(server, line, p -> Markup.forPlayer(line, p));
+                    ua.zentix.almighty.feed.Mutes.broadcast(server, line, p -> withUndo.apply(p, Markup.forPlayer(line, p)));
                 }
             }
             case "title", "subtitle" -> {
@@ -95,6 +118,12 @@ public final class Chat {
         if (GmServer.of(server) instanceof GmServer gm) gm.inbox().replied(addressed ? to : null);
         JsonObject out = new JsonObject();
         out.addProperty("players", to.size());
+        if (closed != null) {
+            // closed: this line was the receipt; working: the server's receipt comes when the work ends; kept: the line
+            // does not reach the requester as chat, so the server's receipt stays; none: nothing open.
+            out.addProperty("request", closed);
+            if (undo != null) out.addProperty("undo_change", undo);
+        }
         return out;
     }
 

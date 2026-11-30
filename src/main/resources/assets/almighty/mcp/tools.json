@@ -138,7 +138,7 @@
     "idempotentHint": false,
     "openWorldHint": false
    },
-   "description": "Messages to players: style chat (with the game master's name), title, subtitle or actionbar; to - who gets it (everyone by default); component - JSON text as in /tellraw instead of text. Write for Minecraft chat: short lines (about 50 characters), one idea per line; anything the player would act on is a button (<action:tp x y z>, <coords:x y z>, click:copy), never text to retype. text takes MiniMessage-style tags: <action:tp x y z [dim]>label</action> (teleports the reader, once, as their own request), <coords:x y z> ([x y z] button), <action:undo> (undoes the reader's newest change), <click:copy_to_clipboard:'..'>, <click:open_url:'https://..'>, <click:suggest_command:'/gm ..'>, <hover:show_text:'..'>, <red> <#ff8800> <b> <i> <u> <br>. A tag you may not use stays as plain text.",
+   "description": "Messages to players: style chat (with the game master's name), title, subtitle or actionbar; to - who gets it (everyone by default); component - JSON text as in /tellraw instead of text. Write for Minecraft chat: short lines (about 50 characters), one idea per line; anything the player would act on is a button (<action:tp x y z>, <coords:x y z>, click:copy), never text to retype. text takes MiniMessage-style tags: <action:tp x y z [dim]>label</action> (teleports the reader, once, as their own request), <coords:x y z> ([x y z] button), <action:undo> (undoes the reader's newest change), <click:copy_to_clipboard:'..'>, <click:open_url:'https://..'>, <click:suggest_command:'/gm ..'>, <hover:show_text:'..'>, <red> <#ff8800> <b> <i> <u> <br>. A tag you may not use stays as plain text. On your last line for a request pass done: true (with for); mark a question back with ask: true.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -166,6 +166,14 @@
        "actionbar"
       ],
       "default": "chat"
+     },
+     "done": {
+      "type": "boolean",
+      "description": "With for: this line closes that request. If its work has all finished, this line is the player's receipt (the server adds [Undo] for what can be undone and sends no \"Done for you\" line of its own); while work still runs, the server's receipt comes when it ends. Only a chat line that reaches the requester can be the receipt. The result's request says which: closed, working, kept (the line does not reach them as chat: the server's receipt stays) or none."
+     },
+     "ask": {
+      "type": "boolean",
+      "description": "Mark a line that asks the player something back before you act (which place, which of two very different things). The server counts these per player (status friction): within the player's rights a question back is usually needless, so ask only when the request has two very different meanings."
      }
     }
    }
@@ -504,9 +512,11 @@
       "description": "A job number to undo"
      },
      "undo_change": {
-      "type": "integer",
-      "minimum": 1,
-      "description": "A change id to revert, except where something changed the block since (conflicts)"
+      "type": [
+       "integer",
+       "string"
+      ],
+      "description": "A change id to revert, except where something changed the block since (conflicts); \"latest\" (with for) is the requester's own latest change, the one /gm undo would take"
      },
      "dimension": {
       "type": "string",
@@ -794,7 +804,7 @@
     "idempotentHint": false,
     "openWorldHint": false
    },
-   "description": "Call any bridge method by name, as is: for the methods without a tool of their own, such as players, ships, give, pending, changes, audit, file and role. Example: {\"method\": \"pending\", \"params\": {\"id\": \"3f9a0c1b2d4e\"}}.",
+   "description": "Call any bridge method by name, as is: for the methods without a tool of their own, such as players, ships, give, pending, changes, audit, file and role. changes {mine: true} lists the changes made for the requester (with for; without for, your own made unasked). Example: {\"method\": \"pending\", \"params\": {\"id\": \"3f9a0c1b2d4e\"}}.",
    "inputSchema": {
     "type": "object",
     "properties": {

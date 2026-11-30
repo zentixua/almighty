@@ -20,7 +20,9 @@ import java.util.TreeMap;
 
 /**
  * Effect kinds of commands as data (feedback F4, design 2.3): {@code data/<namespace>/almighty/effects/<name>.json},
- * {@code {"commands": {"<dotted literal path>": "<kind>" | {"self"|"others"|"entities"|"none": "<kind>"}}}}. Vanilla's
+ * {@code {"commands": {"<dotted literal path>": "<kind>" | {"self"|"others"|"entities"|"none": "<kind>"}
+ * | {"kind": "<kind>", "size": "<argument name>"}}}}: {@code size} names the numeric argument that is an explosion's
+ * size (a mod strike's yield), summed against the profile's {@code explosive_size} limit (F9). Vanilla's
  * table ships as {@code data/minecraft/almighty/effects/vanilla.json}; a mod or datapack adds its own file (Incoming's
  * strikes as {@code world.explosive}) or overrides one by the same path in a higher pack, as notes are overridden.
  * Files apply in id order, so a later file's path replaces an earlier one's. The longest path prefix decides
@@ -50,7 +52,11 @@ public final class EffectTable {
     }
 
     /** One path's kind: the same for any target, or by target. */
-    public record Entry(String kind, Map<Target, String> byTarget) {
+    public record Entry(String kind, Map<Target, String> byTarget, String size) {
+        public Entry(String kind, Map<Target, String> byTarget) {
+            this(kind, byTarget, null);
+        }
+
         public String kind(Target t) {
             if (kind != null) return kind;
             String k = byTarget.get(t);
@@ -128,6 +134,17 @@ public final class EffectTable {
     private static Entry entry(JsonElement v) {
         if (v.isJsonPrimitive()) return new Entry(kind(v.getAsString()), Map.of());
         if (!v.isJsonObject()) throw new IllegalArgumentException("a kind or an object of kinds by target");
+        if (v.getAsJsonObject().has("kind")) {
+            JsonObject o = v.getAsJsonObject();
+            for (String k : o.keySet()) if (!k.equals("kind") && !k.equals("size")) throw new IllegalArgumentException("unknown key " + k + " (kind, size)");
+            if (!o.get("kind").isJsonPrimitive()) throw new IllegalArgumentException("kind: a kind");
+            String size = null;
+            if (o.has("size")) {
+                if (!o.get("size").isJsonPrimitive()) throw new IllegalArgumentException("size: an argument name");
+                size = o.get("size").getAsString();
+            }
+            return new Entry(kind(o.get("kind").getAsString()), Map.of(), size);
+        }
         Map<Target, String> by = new java.util.EnumMap<>(Target.class);
         for (Map.Entry<String, JsonElement> t : v.getAsJsonObject().entrySet()) {
             Target target;

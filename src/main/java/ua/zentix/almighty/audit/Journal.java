@@ -588,6 +588,20 @@ public final class Journal {
         return out;
     }
 
+    /**
+     * The summon tags of the changes made for {@code requester}'s requests, or, with none, the agent's own unasked
+     * ones (F9's live caps), without copying the index.
+     */
+    public synchronized java.util.Set<String> summonTags(UUID requester, String agent) {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        for (JsonObject c : index.values()) {
+            boolean ours = requester != null ? madeFor(c, requester)
+                    : !c.has("requester") && c.has("agent") && c.get("agent").getAsString().equals(agent);
+            if (ours) out.add(summonTag(c.get("id").getAsLong()));
+        }
+        return out;
+    }
+
     /** Whether a change was made for {@code player}'s request. */
     public static boolean madeFor(JsonObject change, UUID player) {
         return change.has("requester") && change.get("requester").getAsString().equals(player.toString());

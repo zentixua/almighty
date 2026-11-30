@@ -40,6 +40,19 @@ class EffectTableTest {
         assertEquals("self.move", tp.kind(EffectTable.Target.NONE));
     }
 
+    /** F9: a mod's strike names its size argument, summed against the profile's explosive_size. */
+    @Test
+    void sizeArgumentNamed() {
+        List<String> errors = new ArrayList<>();
+        EffectTable t = EffectTable.parse(Map.of("incoming:almighty/effects/strikes.json", """
+                {"commands": {"incoming.nuke": {"kind": "world.explosive", "size": "yield"}, "incoming.bad": {"kind": "world.explosive", "power": "x"}}}
+                """), errors);
+        EffectTable.Match m = t.lookup(List.of("incoming", "nuke"));
+        assertEquals("world.explosive", m.entry().kind(EffectTable.Target.NONE));
+        assertEquals("yield", m.entry().size());
+        assertTrue(errors.size() == 1 && errors.get(0).contains("unknown key power"), errors.toString());
+    }
+
     @Test
     void mistakesAreNamedAndSkipped() {
         List<String> errors = new ArrayList<>();

@@ -329,6 +329,15 @@ public final class Mc {
         //?}
     }
 
+    /** A boolean field, false when absent (as 1.21.1's {@code getBoolean}). */
+    public static boolean bool(net.minecraft.nbt.CompoundTag tag, String key) {
+        //? if >=26.1 {
+        /*return tag.getBooleanOr(key, false);
+        *///?} else {
+        return tag.getBoolean(key);
+        //?}
+    }
+
     /**
      * The block id of a block state saved by {@code NbtUtils.writeBlockState} (26.3 names its fields {@code id} and
      * {@code properties}, before {@code Name} and {@code Properties}). On 26.3 a state saved by an earlier version is

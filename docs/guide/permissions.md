@@ -289,6 +289,26 @@ Two more keys in `[quotas]` limit each agent: `calls_per_minute` (1200; 0 for no
 `bot_minutes` (240): how many minutes per hour the bots it spawned below the owner may be online; then a running bot
 is removed and new ones are refused.
 
+### Limits on profile worlds
+
+A world on a profile adds the profile's `[limits]`, per player over the last 10 minutes, summed over every request
+below the owner:
+
+```toml
+[limits]
+explosives = 20         # explosions: TNT, crystals, fireballs, a mod's strikes its effect table marks explosive
+explosive_size = 100    # the summed size of a mod's strikes, where its effect table names the size argument
+blocks = 100000
+summons = 100
+live_mobs = 300         # mobs with AI the game master summoned for one player, alive now
+live_mobs_area = 150    # the same, within any 4×4 chunks
+```
+
+Over a limit the request is refused with the number, the window and who can raise it ("20 explosives in 10 minutes
+is this server's limit … Artem can raise it"). Nobody is asked "are you sure?". Mobs summoned with `{NoAI:1b}`
+do not count toward the live caps; the refusal says so. While the server lags (the lag guard), rules made below the
+owner pause, and the game master is told which.
+
 ## Claims
 
 With Open Parties and Claims or FTB Chunks installed, a build below the owner runs only on chunks the requesting

@@ -30,6 +30,8 @@ max_level = 3
 explosives = 0
 blocks = 5000
 summons = 10
+live_mobs = 30
+live_mobs_area = 30
 
 [style]
 replies = "private"

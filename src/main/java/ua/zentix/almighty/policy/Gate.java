@@ -78,13 +78,58 @@ public final class Gate implements Dispatch.Check {
      * verified player's own limit. All or nothing; 429 {@code quota} when one counter would run over.
      */
     public void charge(String agent, UUID requester, ContentLimits.Amounts a) throws RpcException {
-        if (quotas == null || a.none()) return;
+        charge(agent, requester, a, 0, 0);
+    }
+
+    /** The window of the owner's limits (F9, design 3.6): a sliding 10 minutes. */
+    public static final long LIMIT_WINDOW_MS = 600_000;
+
+    private java.util.function.Supplier<java.util.Map<String, Integer>> ownerLimits = java.util.Map::of;
+
+    /** The world profile's {@code [limits]} (F9; legacy has none); set by the server. */
+    public void ownerLimits(java.util.function.Supplier<java.util.Map<String, Integer>> limits) {
+        this.ownerLimits = limits;
+    }
+
+    /**
+     * As {@link #charge(String, UUID, ContentLimits.Amounts)}, and the profile's owner limits (F9): {@code explosives}
+     * ({@code explosions} of the call), {@code explosive_size} ({@code size}, a mod strike's yield), {@code blocks} and
+     * {@code summons}, each summed per player over a sliding 10 minutes, all or nothing with the hourly quotas. Over a
+     * limit: 429 {@code limit} with the number, the window and who can raise it (the owners); never a question.
+     */
+    public void charge(String agent, UUID requester, ContentLimits.Amounts a, long explosions, double size) throws RpcException {
+        if (quotas == null || a.none() && explosions <= 0 && size <= 0) return;
         Policy.Limits l = policies.current().limits();
         String who = requester != null ? requester.toString() : "agent:" + agent;
-        quotas.chargeAll(who, java.util.List.of(
+        java.util.List<Quotas.Charge> charges = new java.util.ArrayList<>(java.util.List.of(
                 new Quotas.Charge("give.items", a.items(), Nodes.quota(requester, "give_items", l.giveItems())),
                 new Quotas.Charge("build.blocks", a.blocks(), Nodes.quota(requester, "build_blocks", l.buildBlocks())),
                 new Quotas.Charge("summons", a.summons(), Nodes.quota(requester, "summons", l.summons()))));
+        java.util.Map<String, Integer> lim = ownerLimits.get();
+        limit(charges, lim, "explosives", explosions);
+        limit(charges, lim, "explosive_size", (long) Math.ceil(size));
+        limit(charges, lim, "blocks", a.blocks());
+        limit(charges, lim, "summons", a.summons());
+        try {
+            quotas.chargeAll(who, charges);
+        } catch (RpcException e) {
+            if (e.code().equals("limit")) {
+                // Who can raise it: the owner's profile, so the owners (names to friends; nobody named on public is fine:
+                // the owner is the server's).
+                JsonArray names = new JsonArray();
+                java.util.List<String> d = Nodes.deciders(Role.OWNER, requester);
+                for (String n : d) if (n != null) names.add(n);
+                e.detail("who_can_allow", names);
+                String raise = names.isEmpty() ? "The server owner can raise it." : String.join(" or ", d.stream().filter(java.util.Objects::nonNull).toList()) + " can raise it.";
+                e.detail("plain", new com.google.gson.JsonPrimitive(e.getMessage() + ". " + raise));
+            }
+            throw e;
+        }
+    }
+
+    private static void limit(java.util.List<Quotas.Charge> charges, java.util.Map<String, Integer> lim, String key, long amount) {
+        Integer max = lim.get(key);
+        if (max != null && amount > 0) charges.add(new Quotas.Charge(key, amount, max, LIMIT_WINDOW_MS, true));
     }
 
     /** A parameter present and not JSON null (as {@code Args.has}). */

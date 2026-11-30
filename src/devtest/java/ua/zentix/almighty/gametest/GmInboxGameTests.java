@@ -67,6 +67,11 @@ public final class GmInboxGameTests {
         return out;
     }
 
+    /** Nothing of the player's reached the agent but the server's note that it was not passed on (gm_dropped, F12: no text). */
+    private static boolean onlyDrops(List<JsonObject> events) {
+        return events.stream().allMatch(e -> e.get("type").getAsString().equals("gm_dropped") && !e.has("text") && !e.has("ticket"));
+    }
+
     private static void gmCommand(GameTestHelper h, ServerPlayer p, String text) {
         h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
     }
@@ -198,7 +203,10 @@ public final class GmInboxGameTests {
             long after = end(gm);
             int limit = ua.zentix.almighty.GmConfig.FEED_GM_MESSAGES.get();
             for (int i = 0; i < limit + 5; i++) gmCommand(h, a, "spam " + i);
-            check(of(gm, after, "inbox-d").size() == limit, "only " + limit + " messages minted: " + of(gm, after, "inbox-d").size());
+            long minted = of(gm, after, "inbox-d").stream().filter(e -> e.get("type").getAsString().equals("gm")).count();
+            check(minted == limit, "only " + limit + " messages minted: " + minted);
+            // F12: each one over the limit is a gm_dropped event (never silent).
+            check(of(gm, after, "inbox-d").stream().filter(e -> e.get("type").getAsString().equals("gm_dropped")).count() == 5, "5 drops");
         } finally {
             gm.policies().set(before);
             h.getLevel().getServer().getPlayerList().remove(a);
@@ -316,6 +324,54 @@ public final class GmInboxGameTests {
         h.succeed();
     }
 
+    /**
+     * F12, never silent: a /gm the server does not pass on is a gm_dropped feed event (no text), an audit line, a
+     * friction count, and a line to the player that says why and, for a cool-down, in how many minutes to try again.
+     */
+    @GameTest(template = "floor", batch = "gm_inbox_drop")
+    public static void dropEmitsEventAndTellsPlayer(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer a = player(h, "drop-a", UUID.randomUUID());
+        Policy before = gm.policies().current();
+        try {
+            // Private: only an owner reaches the agent; anyone else is not heard.
+            gm.policies().set(Policy.parse("preset = \"private\"\nidentity = \"proxy\""));
+            long after = end(gm);
+            gmCommand(h, a, "secret plan");
+            List<JsonObject> evs = of(gm, after, "drop-a");
+            check(evs.size() == 1 && evs.get(0).get("type").getAsString().equals("gm_dropped")
+                    && evs.get(0).get("reason").getAsString().equals(Inbox.NOT_HEARD), "one gm_dropped, not heard: " + evs);
+            check(!evs.get(0).toString().contains("secret plan"), "the dropped text never reaches the feed: " + evs);
+            check(gm.inbox().toldAt(a.getUUID(), "almighty.gm.not_heard") > 0, "the player was told why in chat");
+            check(gm.audit().recent(5, e -> e.get("outcome").getAsString().equals("dropped")
+                    && e.has("player") && e.get("player").getAsString().equals("drop-a")).size() == 1, "an audit line");
+            // Public: heard; five refused actions cool /gm down and the line says for how long.
+            gm.policies().set(Policy.parse("preset = \"public\"\nidentity = \"proxy\""));
+            String t = ticketOf(h, gm, a, "build");
+            for (int i = 0; i < Inbox.REFUSALS; i++) refusedCall(gm, "build", params("{\"ops\":[],\"for\":\"%s\"}", t));
+            after = end(gm);
+            gmCommand(h, a, "again");
+            evs = of(gm, after, "drop-a");
+            check(evs.size() == 1 && evs.get(0).get("reason").getAsString().equals(Inbox.COOLING)
+                    && evs.get(0).get("retry_minutes").getAsInt() == 10, "cooling with the minutes left: " + evs);
+            check(gm.inbox().toldAt(a.getUUID(), "almighty.gm.cooling") > 0, "the player was told for how long");
+            JsonObject mine = null;
+            for (JsonElement p : gm.inbox().friction().snapshot(3_600_000L).getAsJsonArray("players")) {
+                if (p.getAsJsonObject().get("uuid").getAsString().equals(a.getUUID().toString())) mine = p.getAsJsonObject();
+            }
+            check(mine != null && mine.get("drops").getAsInt() == 2 && mine.get("refusals").getAsInt() == Inbox.REFUSALS
+                    && mine.get("messages").getAsInt() == 1, "friction counts: " + mine);
+            // status.friction for an agent that may read the audit (private: the agent is the owner).
+            gm.policies().set(Policy.parse("preset = \"private\""));
+            JsonObject st = gm.dispatch().invoke(AGENT, "status", new JsonObject()).join().getAsJsonObject();
+            check(st.has("friction") && st.toString().contains("drop-a"), "status.friction: " + st.get("friction"));
+        } finally {
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(a);
+        }
+        h.succeed();
+    }
+
     private static Policy open(GmServer gm) throws Policy.Invalid {
         Policy before = gm.policies().current();
         gm.policies().set(Policy.parse("preset = \"public\""));
@@ -356,24 +412,26 @@ public final class GmInboxGameTests {
             gm.feed().add("bot_chat", whisper);
             check(of(gm, after, "inbox-friend").stream().noneMatch(e -> e.get("type").getAsString().equals("gm")),
                     "private: a non-owner's /gm was delivered: " + of(gm, after, "inbox-friend"));
-            check(seen(gm, after, "inbox-friend").isEmpty(), "private: the agent read a non-owner's text: " + seen(gm, after, "inbox-friend"));
+            // The agent learns only that messages were not passed on (gm_dropped: no text, F12).
+            check(onlyDrops(seen(gm, after, "inbox-friend")),
+                    "private: the agent read a non-owner's text: " + seen(gm, after, "inbox-friend"));
             check(seen(gm, after, "inbox-owner").size() == 1, "private: the owner's /gm: " + seen(gm, after, "inbox-owner"));
             // Friends: members (verified players) are heard, an unverified player is not.
             gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + ownerId + "\"]"));
             after = end(gm);
             gmCommand(h, stranger, "build here");
             gmCommand(h, friend, "build here");
-            check(seen(gm, after, "inbox-stranger").isEmpty(), "friends: an unverified player reached the agent");
+            check(onlyDrops(seen(gm, after, "inbox-stranger")), "friends: an unverified player reached the agent");
             check(of(gm, after, "inbox-friend").size() == 1, "friends: a member's /gm: " + of(gm, after, "inbox-friend"));
             // A floor raised to builder: its command level too (2), so a member without it is not heard; op level 2 is.
             gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + ownerId + "\"]\n[agents.gm]\nfloor = \"builder\""));
             after = end(gm);
             gmCommand(h, friend, "fill the hole");
-            check(seen(gm, after, "inbox-friend").isEmpty(), "builder floor: a member reached the agent");
+            check(onlyDrops(seen(gm, after, "inbox-friend")), "builder floor: a member reached the agent");
             Gt.op(server, friend.getGameProfile(), 2);
             ua.zentix.almighty.policy.Nodes.refresh(server);
             gmCommand(h, friend, "fill the hole");
-            check(of(gm, after, "inbox-friend").size() == 1, "builder floor: a level-2 player: " + of(gm, after, "inbox-friend"));
+            check(of(gm, after, "inbox-friend").stream().filter(e -> e.get("type").getAsString().equals("gm")).count() == 1, "builder floor: a level-2 player: " + of(gm, after, "inbox-friend"));
             // Public: the floor is guest, everyone is heard.
             gm.policies().set(Policy.parse("preset = \"public\""));
             after = end(gm);

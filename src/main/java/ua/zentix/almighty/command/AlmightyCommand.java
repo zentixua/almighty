@@ -95,7 +95,23 @@ public final class AlmightyCommand {
                         .then(Commands.argument("count", IntegerArgumentType.integer(1, 100))
                                 .executes(c -> log(c.getSource(), StringArgumentType.getString(c, "who"),
                                         IntegerArgumentType.getInteger(c, "count"))))));
+        // F12: what the GM's players met in the last hours (questions, refusals, messages not passed on, latencies).
+        root.then(owner("friction").executes(c -> friction(c.getSource(), 24))
+                .then(Commands.argument("hours", IntegerArgumentType.integer(1, 24))
+                        .executes(c -> friction(c.getSource(), IntegerArgumentType.getInteger(c, "hours")))));
         dispatcher.register(root);
+    }
+
+    /** {@code /almighty friction [hours]}: one line per player (since the server started, at most 24 hours). */
+    private static int friction(CommandSourceStack source, int hours) {
+        GmServer gm = GmServer.of(source.getServer());
+        if (gm == null) return 0;
+        List<String> lines = ua.zentix.almighty.feed.Friction.lines(gm.inbox().friction().snapshot(hours * 3_600_000L));
+        StringBuilder out = new StringBuilder("Almighty friction, last " + hours + " h (" + lines.size() + " players):");
+        for (String l : lines) out.append("\n").append(l);
+        if (lines.isEmpty()) out.append(" nothing yet");
+        source.sendSuccess(() -> Component.literal(out.toString()), false);
+        return lines.size();
     }
 
     /** An owner subcommand: permission level 4. */

@@ -160,7 +160,9 @@ public final class VoiceController implements VoiceSession.Effects {
     /** The server's {@code ask.result}. */
     public void askResult(UiProtocol.Message m) {
         JsonObject b = m.body();
-        if (b.has("ok") && !b.get("ok").getAsBoolean()) session.notSent(clock.getAsLong());
+        if (b.has("ok") && !b.get("ok").getAsBoolean()) {
+            session.notSent(b.get("refusal") instanceof com.google.gson.JsonPrimitive r ? r.getAsString() : null, clock.getAsLong());
+        }
     }
 
     /** Leaving the server: drop whatever runs. */

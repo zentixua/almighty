@@ -120,6 +120,8 @@ public final class GmServer {
         // One agent paused: all its rules stop; pause of all keeps the owner's (rules.paused above).
         rules.agentPaused(pause::pausedAlone);
         this.inbox = new Inbox(server, feed, tickets, () -> bridge == null ? null : bridge.agents());
+        // F12: a message the server did not pass on is an audit line too (the owner's record of what was not heard).
+        inbox.onDrop((p, reason, input) -> audit.dropped(ua.zentix.almighty.platform.Mc.name(p.getGameProfile()), p.getUUID(), reason, input));
         this.status = new ua.zentix.almighty.feed.Status(server, System::currentTimeMillis);
         this.mutes = new ua.zentix.almighty.feed.Mutes(server instanceof net.minecraft.gametest.framework.GameTestServer ? null
                 : server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("mutes.json"));
@@ -241,6 +243,7 @@ public final class GmServer {
                 if (params.get("to") instanceof com.google.gson.JsonArray a) a.forEach(e -> { if (e.isJsonPrimitive()) to.add(e.getAsString()); });
                 else if (params.get("to") instanceof com.google.gson.JsonPrimitive one) to.add(one.getAsString());
                 String ticket = caller.requester() != null ? ticket(params) : null;
+                if (ticket != null) inbox.friction().replied(ticket);
                 server.execute(() -> {
                     if (ticket != null) receipts.replied(ticket);
                     if (to.isEmpty()) server.getPlayerList().getPlayers().forEach(pl -> status.working(pl.getUUID(), !bar));
@@ -254,8 +257,16 @@ public final class GmServer {
             if (error instanceof RpcException r && r.status() == 403 && r.code().equals("policy")) {
                 // F3: only refusals of what the GM tried to do for the player count toward their /gm cool-down; the
                 // GM's own lookups (reads) never shut a player out (29.11: 5 cool-downs in 40 normal requests).
-                if (!Api.readOnly(method, params)) server.execute(() -> inbox.refused(caller.requester()));
+                if (!Api.readOnly(method, params)) {
+                    inbox.friction().refused(caller.requester());
+                    server.execute(() -> inbox.refused(caller.requester()));
+                }
                 return;
+            }
+            // A question put to the player about their own request (F12 friction).
+            if (error instanceof RpcException r && r.status() == 202 && r.details().get("kind") instanceof com.google.gson.JsonPrimitive k
+                    && k.getAsString().equals("requester")) {
+                inbox.friction().question(caller.requester());
             }
             if (error != null || Api.readOnly(method, params)) return;
             java.util.UUID player = caller.requester();
@@ -287,6 +298,7 @@ public final class GmServer {
             return j.state() == ua.zentix.almighty.work.Job.State.DONE ? ua.zentix.almighty.feed.Receipts.JobState.DONE
                     : ua.zentix.almighty.feed.Receipts.JobState.ENDED;
         }, id -> journal.describe(id) instanceof JsonObject m && m.has("open"))) {
+            inbox.friction().done(done.ticket());
             receipt(done);
         }
     }

@@ -103,7 +103,9 @@ public final class GmGateGameTests {
             // (floor guest) they do, and their ticket gives a guest's rights.
             long seen = gm.feed().read(0, 4096, 0).get("next").getAsLong();
             h.getLevel().getServer().getCommands().performPrefixedCommand(offline.createCommandSourceStack(), "gm op me");
-            check(gm.feed().read(seen, 100, 0).getAsJsonArray("events").toString().indexOf("gate-offline") < 0,
+            // Only the server's note that it was not passed on (gm_dropped, F12; no text) names them.
+            check(gm.feed().read(seen, 100, 0).getAsJsonArray("events").asList().stream()
+                            .noneMatch(ev -> ev.toString().contains("gate-offline") && !ev.getAsJsonObject().get("type").getAsString().equals("gm_dropped")),
                     "an unverified player's /gm reached a member-floor agent");
             gm.policies().set(Policy.parse("preset = \"public\"\nidentity = \"proxy\"\nowners = [\"" + ownerId + "\"]"));
             String offlineTicket = ticket(h, gm, offline, "op me");

@@ -1,0 +1,208 @@
+"""Model sessions: one Claude Agent SDK client (one `claude` process) per live conversation or master task, and
+one-shot calls for the consolidator. The only module that imports the SDK (lazily), so the runner's logic is tested
+without it (tests/fakes.py).
+
+Tools: only Almighty's MCP tools (the server's `web.read` among them through `call`, gated by the mod's policy,
+feedback F20) and, for the front, the runner's own `handoff`. No built-in tool at all (`tools=[]`: no Bash, no file
+reads or writes, no web fetch, no subagents), no settings files, no other MCP servers; every tool definition upfront
+(`ENABLE_TOOL_SEARCH=false`, config.model_env)."""
+import asyncio
+import dataclasses
+import os
+import time
+
+# Built-in tools named again as refused, should a CLI version ever ignore `tools=[]`.
+REFUSED = ["Bash", "BashOutput", "KillShell", "Read", "Write", "Edit", "MultiEdit", "NotebookEdit", "Glob", "Grep",
+           "WebFetch", "WebSearch", "Task", "Agent", "TodoWrite", "Skill", "SlashCommand"]
+
+
+@dataclasses.dataclass
+class TurnResult:
+    final: str = ""
+    said: bool = False       # a `say` reached the requester (or everyone) and the server took it
+    tools: int = 0
+    err: str | None = None
+    cost: float = 0.0
+    handed_off: bool = False
+
+
+def options(settings, lane, system, token, worker, env, cfg_dir, resume=None, runner_tools=False):
+    """The session's options as plain data (tests check them without the SDK): model and effort of the lane, the
+    character plus the lane's words appended to Claude Code's own system prompt (the measured setup), Almighty's MCP
+    endpoint with this worker's name, nothing else."""
+    lane_cfg = getattr(settings, lane)
+    servers = {"almighty": {"type": "http", "url": settings.mcp,
+                            "headers": {"Authorization": "Bearer " + token, "X-Almighty-Worker": worker}}}
+    allowed = ["mcp__almighty"]
+    if runner_tools:
+        allowed.append("mcp__runner")
+    return {
+        "model": lane_cfg.model, "effort": lane_cfg.effort, "tools": [], "allowed_tools": allowed,
+        "disallowed_tools": list(REFUSED), "mcp_servers": servers, "strict_mcp_config": True,
+        "permission_mode": "bypassPermissions", "setting_sources": [], "resume": resume,
+        "system_prompt": {"type": "preset", "preset": "claude_code", "append": system},
+        "cwd": cfg_dir, "env": dict(env, CLAUDE_CONFIG_DIR=cfg_dir),
+    }
+
+
+class Starts:
+    """At most `n` process starts at once (the study's E-50: 50 CLI starts on two cores timed out "initialize")."""
+
+    def __init__(self, n):
+        self.sem = asyncio.Semaphore(n)
+        self.now = self.peak = 0
+
+    async def __aenter__(self):
+        await self.sem.acquire()
+        self.now += 1
+        self.peak = max(self.peak, self.now)
+
+    async def __aexit__(self, *exc):
+        self.now -= 1
+        self.sem.release()
+
+
+def _said(name, inp, player):
+    short = name.split("__")[-1]
+    method = inp.get("method") if short == "call" else short
+    params = inp.get("params", {}) if short == "call" else inp
+    if method != "say" or not isinstance(params, dict):
+        return False
+    to = params.get("to") or []
+    if isinstance(to, str):
+        to = [to]
+    return not to or any(str(t).lower() == (player or "").lower() for t in to)
+
+
+class Session:
+    """One kept SDK session. `handoff` (front only) is the runner's callback for the in-process `handoff` tool."""
+
+    def __init__(self, opts, starts, label, player=None, handoff=None, log=None):
+        self.opts, self.starts, self.label, self.player = opts, starts, label, player
+        self.handoff = handoff
+        self.log = log or (lambda *a: None)
+        self.client = None
+        self.alive = False
+        self.session_id = opts.get("resume")
+        self.context_tokens = 0
+        self.cost_seen = 0.0
+        self.last_used = time.time()
+        self.handed_off = False
+
+    def _sdk_options(self):
+        from claude_agent_sdk import ClaudeAgentOptions, create_sdk_mcp_server, tool
+        o = dict(self.opts)
+        if "mcp__runner" in o["allowed_tools"]:
+            session = self
+
+            @tool("handoff", "Hand a big build or multi-step work for this player to the master. Write the full task "
+                  "(what, where, size, materials, what was agreed). Returns at once; the master tells the player when "
+                  "done. Tell the player first, in one short line, that it is on its way.", {"task": str})
+            async def _handoff(args):
+                text = await session.handoff(str(args.get("task", "")))
+                session.handed_off = session.handed_off or text.startswith("handed")
+                return {"content": [{"type": "text", "text": text}]}
+            o["mcp_servers"] = dict(o["mcp_servers"], runner=create_sdk_mcp_server("runner", "1.0", tools=[_handoff]))
+        os.makedirs(o["cwd"], exist_ok=True)
+        return ClaudeAgentOptions(**o)
+
+    async def start(self):
+        from claude_agent_sdk import ClaudeSDKClient
+        self.client = ClaudeSDKClient(self._sdk_options())
+        async with self.starts:
+            await asyncio.wait_for(self.client.connect(), 90)
+        self.alive = True
+
+    async def turn(self, text, timeout):
+        from claude_agent_sdk import AssistantMessage, ResultMessage, TextBlock, ToolResultBlock, ToolUseBlock, UserMessage
+        res = TurnResult()
+        self.last_used = time.time()
+        self.handed_off = False
+        pending = {}
+        try:
+            await self.client.query(text)
+
+            async def consume():
+                async for m in self.client.receive_response():
+                    if isinstance(m, AssistantMessage):
+                        for c in m.content:
+                            if isinstance(c, ToolUseBlock):
+                                pending[c.id] = (c.name, c.input or {})
+                            elif isinstance(c, TextBlock):
+                                res.final = c.text
+                    elif isinstance(m, UserMessage):
+                        for c in (m.content if isinstance(m.content, list) else []):
+                            if isinstance(c, ToolResultBlock):
+                                name, inp = pending.pop(c.tool_use_id, ("", {}))
+                                res.tools += 1
+                                if not c.is_error and _said(name, inp, self.player):
+                                    res.said = True
+                    elif isinstance(m, ResultMessage):
+                        self.session_id = m.session_id
+                        total = m.total_cost_usd or 0.0
+                        res.cost += total - self.cost_seen if total >= self.cost_seen else total
+                        self.cost_seen = total
+                        usage = m.usage or {}
+                        last = (usage.get("iterations") or [usage])[-1]
+                        self.context_tokens = (last.get("input_tokens", 0) + last.get("cache_read_input_tokens", 0)
+                                               + last.get("cache_creation_input_tokens", 0))
+                        if m.is_error:
+                            raise RuntimeError(f"result error {m.subtype}")
+            await asyncio.wait_for(consume(), timeout)
+        except Exception as e:  # a killed process, a timeout, an API error: a failed attempt, retried by the caller
+            res.err = f"{type(e).__name__}: {e}"[:300]
+            self.alive = False
+        res.handed_off = self.handed_off
+        self.last_used = time.time()
+        return res
+
+    def kill(self):
+        try:
+            proc = self.client._transport._process  # the SDK keeps the child here; no public kill
+            proc.kill()
+        except Exception:
+            pass
+        self.alive = False
+
+    async def close(self):
+        """Suspend: the process ends, the session id stays for a resume."""
+        try:
+            if self.client and self.alive:
+                await asyncio.wait_for(self.client.disconnect(), 15)
+        except Exception:
+            self.kill()
+        self.alive = False
+
+
+class Factory:
+    """Makes sessions and one-shot calls for the runner; tests swap in a fake with the same methods."""
+
+    def __init__(self, settings, token, env, starts):
+        self.s, self.token, self.env, self.starts = settings, token, env, starts
+
+    def cfg(self, key):
+        return os.path.join(self.s.state_dir, "cfg", key)
+
+    def session(self, lane, system, key, player=None, resume=None, handoff=None, worker=None):
+        opts = options(self.s, lane, system, self.token, worker or f"{self.s.worker}-{key}", self.env, self.cfg(key),
+                       resume=resume, runner_tools=handoff is not None)
+        return Session(opts, self.starts, key, player=player, handoff=handoff)
+
+    async def one_shot(self, lane, system, prompt, key):
+        """One model call without tools (the consolidator): text and cost. Its own config directory per key: one-shots
+        sharing one raced on .claude.json in the study (D-50)."""
+        from claude_agent_sdk import AssistantMessage, ClaudeAgentOptions, ResultMessage, TextBlock, query
+        lane_cfg = getattr(self.s, lane)
+        cfg = self.cfg(key)
+        os.makedirs(cfg, exist_ok=True)
+        opts = ClaudeAgentOptions(model=lane_cfg.model, effort=lane_cfg.effort, tools=[], setting_sources=[],
+                                  strict_mcp_config=True, system_prompt=system, cwd=cfg,
+                                  env=dict(self.env, CLAUDE_CONFIG_DIR=cfg))
+        out, cost = "", 0.0
+        # Not under the start limiter: it would hold a start slot for the whole call; consolidations are capped apart.
+        async for m in query(prompt=prompt, options=opts):
+            if isinstance(m, AssistantMessage):
+                out += "".join(c.text for c in m.content if isinstance(c, TextBlock))
+            elif isinstance(m, ResultMessage):
+                cost += m.total_cost_usd or 0.0
+        return out, cost

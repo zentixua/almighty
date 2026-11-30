@@ -293,7 +293,9 @@ public final class GmSetupGameTests {
                 check(mf.refused() == 2 && mf.asked() == 0 && mf.wouldRun() == 0, "Martin: " + mf);
                 check(offer.players().stream().noneMatch(c -> c.player().equals(owner.getUUID())), "the owner's own requests are not counted");
                 String code = gm.switchCode(owner.getUUID());
-                String line = ua.zentix.almighty.policy.Prompts.migrationOffer(offer, gm.migrationProfile(), "en_us", code).getString();
+                // The line for these two (the GameTest audit also holds other tests' players).
+                var ours = new ua.zentix.almighty.policy.Migration.Offer(java.util.List.of(en, mf), java.util.List.of());
+                String line = ua.zentix.almighty.policy.Prompts.migrationOffer(ours, gm.migrationProfile(), "en_us", code).getString();
                 check(line.contains("mig-ENOT was refused " + (en.refused() == 1 ? "once" : en.refused() + " times")) && line.contains("With the survival-friends template, 5 of those would have just worked")
                         && line.contains("[Switch]") && line.contains("[Show me]"), "the owner's line: " + line);
                 gm.audit().owner("test", "F17 offer", line);

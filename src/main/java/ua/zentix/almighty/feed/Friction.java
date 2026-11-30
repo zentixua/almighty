@@ -38,6 +38,7 @@ public final class Friction {
     private final Map<UUID, Deque<Event>> events = new HashMap<>();
     private final Map<UUID, String> names = new HashMap<>();
     private final LinkedHashMap<String, Open> open = new LinkedHashMap<>();
+    private long pruned;
 
     public Friction(LongSupplier clock) {
         this.clock = clock;
@@ -91,14 +92,33 @@ public final class Friction {
     }
 
     private void add(UUID player, Event e) {
+        // Now and then (at most every 10 minutes), the players who went quiet a day ago are forgotten.
+        if (e.at - pruned >= 600_000L) {
+            pruned = e.at;
+            prune(e.at);
+        }
         Deque<Event> d = events.computeIfAbsent(player, p -> new ArrayDeque<>());
         d.addLast(e);
         while (d.size() > MAX_EVENTS || (!d.isEmpty() && e.at - d.peekFirst().at >= KEEP_MS)) d.pollFirst();
     }
 
+    /** Forget players with nothing in the last 24 hours (a public server's passers-by never pile up). */
+    private void prune(long now) {
+        for (Iterator<Map.Entry<UUID, Deque<Event>>> it = events.entrySet().iterator(); it.hasNext(); ) {
+            var e = it.next();
+            Deque<Event> d = e.getValue();
+            while (!d.isEmpty() && now - d.peekFirst().at >= KEEP_MS) d.pollFirst();
+            if (d.isEmpty()) {
+                it.remove();
+                names.remove(e.getKey());
+            }
+        }
+    }
+
     /** Per player over the last {@code windowMs}: counts, drops by reason, latencies (median and max, ms). */
     public synchronized JsonObject snapshot(long windowMs) {
         long now = clock.getAsLong();
+        prune(now);
         JsonObject out = new JsonObject();
         out.addProperty("window_minutes", windowMs / 60_000);
         JsonArray players = new JsonArray();

@@ -60,6 +60,9 @@ class FrictionTest {
         now.addAndGet(2 * 3_600_000L);
         assertTrue(f.snapshot(3_600_000L).getAsJsonArray("players").isEmpty());
         assertEquals(3, of(f.snapshot(24 * 3_600_000L), bea).get("drops").getAsInt());
+        // A day later the players are forgotten altogether.
+        now.addAndGet(23 * 3_600_000L);
+        assertTrue(f.snapshot(24 * 3_600_000L).getAsJsonArray("players").isEmpty());
         // A reply to a ticket the counter never saw changes nothing.
         f.replied("unknown");
         f.done("unknown");

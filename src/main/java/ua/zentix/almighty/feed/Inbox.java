@@ -394,6 +394,9 @@ public final class Inbox {
     }
 
     public void left(ServerPlayer player) {
+        synchronized (this) {
+            lastDrop.remove(player.getUUID());
+        }
         addressing.forget(player.getUUID());
         waiting.remove(player.getUUID());
         status(s -> s.left(player));

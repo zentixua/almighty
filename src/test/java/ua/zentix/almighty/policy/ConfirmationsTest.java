@@ -190,4 +190,23 @@ class ConfirmationsTest {
         assertEquals(null, partner.apply("tp @a Bob"));
         assertEquals(null, partner.apply("execute as Bob run tp Alex"));
     }
+
+    /** B1: a read-only {@code data get} is described as a read, never as a change that cannot be undone. */
+    @Test
+    void dataGetDescribedAsRead() {
+        UUID me = UUID.randomUUID();
+        for (String c : new String[] {"data get entity Bob Inventory", "minecraft:data get block 0 64 0", "execute as Bob run data get entity @s Pos"}) {
+            assertEquals(Confirmations.Undo.UNSTATED, Confirmations.undo("command", cmd(c), "Alex", me), c);
+            String facts = Facts.english(Facts.of("command", cmd(c), "Alex"));
+            assertTrue(facts.contains("read game data"), c + ": " + facts);
+            assertFalse(facts.contains("change"), c + ": " + facts);
+        }
+        assertEquals("read game data (Bob)", Facts.english(Facts.of("command", cmd("data get entity Bob"), "Alex")));
+        // A write stays what it is.
+        assertEquals(Confirmations.Undo.PERMANENT, Confirmations.undo("command", cmd("data merge entity Bob {Health:1f}"), "Alex", me));
+        assertEquals("change game data (Bob)", Facts.english(Facts.of("command", cmd("data merge entity Bob {Health:1f}"), "Alex")));
+        // A read beside a write is not a read.
+        assertEquals(Confirmations.Undo.PERMANENT, Confirmations.undo("command",
+                JsonParser.parseString("{\"commands\":[\"data get entity Bob\",\"kill Bob\"]}").getAsJsonObject(), "Alex", me));
+    }
 }

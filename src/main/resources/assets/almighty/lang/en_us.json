@@ -68,6 +68,7 @@
   "almighty.fact.cmd.biome": "change the biome",
   "almighty.fact.cmd.item": "change items",
   "almighty.fact.cmd.data": "change game data",
+  "almighty.fact.cmd.data_get": "read game data",
   "almighty.fact.cmd.ban": "ban",
   "almighty.fact.cmd.pardon": "unban",
   "almighty.fact.cmd.kick": "kick from the server",

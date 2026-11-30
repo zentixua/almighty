@@ -215,6 +215,8 @@ public final class Facts {
         String root = t.isEmpty() ? "" : root(t.get(0));
         String verb = VERBS.get(root);
         // An unknown command is named as typed (its namespace too: mymod:explode is not explode).
+        // B1: `data get` reads; it is never described as changing game data.
+        if (root.equals("data") && t.size() > 1 && t.get(1).equalsIgnoreCase("get")) verb = "data_get";
         Fact what = verb == null ? new Fact("almighty.fact.cmd", word(t.isEmpty() ? "" : t.get(0).toLowerCase(Locale.ROOT)))
                 : new Fact("almighty.fact.cmd." + verb);
         if (root.equals("tp") || root.equals("teleport")) return teleport(what, t, requesterName);

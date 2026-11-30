@@ -76,6 +76,9 @@ public final class EffectReader {
         long[] explosives = {0};
         Object[] effect = {null, null, null}; // MobEffect holder, seconds, amplifier
         boolean[] infinite = {false};
+        boolean[] targeted = {false};
+        List<String> segments = new ArrayList<>();
+        java.util.Set<String> also = new java.util.LinkedHashSet<>();
         CommandWalk.Walked w;
         try {
             w = CommandWalk.walk(dispatcher, CommandWalk.full(source), text, new CommandWalk.Visitor() {
@@ -89,8 +92,15 @@ public final class EffectReader {
                     if (v instanceof Holder<?> h && h.value() instanceof EntityType<?>) {
                         @SuppressWarnings("unchecked") Holder<EntityType<?>> type = (Holder<EntityType<?>>) h;
                         if (type.is(EXPLOSIVE)) explosives[0] += at.sources().size();
+                        // execute summon <type>: the summon is the call's too, whatever runs after it.
+                        if (at.inExecute()) also.add(type.is(EXPLOSIVE) ? "world.explosive" : "spawn");
                     }
                     if (at.inExecute()) return;
+                    if (v instanceof net.minecraft.world.level.GameType mode) {
+                        // gamemode creative|spectator: the mode is an argument, not a literal; the table names it.
+                        segments.add(mode.getName());
+                    }
+                    if (v instanceof EntitySelector || v instanceof GameProfileArgument.Result) targeted[0] = true;
                     if (v instanceof EntitySelector s) {
                         for (CommandSourceStack src : at.sources()) {
                             try {
@@ -100,17 +110,7 @@ public final class EffectReader {
                             }
                         }
                     } else if (v instanceof GameProfileArgument.Result r) {
-                        try {
-                            for (var p : Mc.profiles(r, at.sources().isEmpty() ? source : at.sources().get(0)).entrySet()) {
-                                if (p.getKey().equals(requester)) seen[EffectTable.Target.SELF.ordinal()] = true;
-                                else {
-                                    others.put(p.getKey(), p.getValue());
-                                    seen[EffectTable.Target.OTHERS.ordinal()] = true;
-                                }
-                            }
-                        } catch (CommandSyntaxException ex) {
-                            // An unknown player: the command fails when it runs.
-                        }
+                        profiles(server, r, range.get(text), at, source, requester, isBot, others, seen);
                     } else if (v instanceof Coordinates c && !at.sources().isEmpty()) {
                         BlockPos p = c.getBlockPos(at.sources().get(0));
                         places.add(new int[]{p.getX(), p.getY(), p.getZ()});
@@ -132,12 +132,17 @@ public final class EffectReader {
         }
         String dim = Dims.id(source.getLevel());
         if (w == null) {
-            return new Effect(text, refusal != null, List.of(firstWord(text)), null, Effect.MODS, EffectTable.Target.NONE, Map.of(), false,
-                    dim, List.of(), amounts, 0, 1, refusal);
+            return new Effect(text, refusal != null, List.of(firstWord(text)), null, Effect.MODS, java.util.Set.of(), EffectTable.Target.NONE,
+                    Map.of(), false, dim, List.of(), amounts, 0, 1, refusal);
+        }
+        if (!targeted[0]) {
+            // No target argument: the command acts on whoever runs it (kill, clear, gamemode creative): each fork's entity.
+            for (CommandSourceStack src : w.sources()) if (src.getEntity() != null) whom(src.getEntity(), requester, isBot, others, seen);
         }
         EffectTable.Target target = EffectTable.Target.NONE;
         for (EffectTable.Target t : EffectTable.Target.values()) if (seen[t.ordinal()]) target = t;
-        List<String> path = w.path();
+        List<String> path = new ArrayList<>(w.path());
+        path.addAll(segments);
         EffectTable.Match match = table.lookup(path);
         String kind;
         if (match == null) {
@@ -153,11 +158,40 @@ public final class EffectReader {
             String id = h.unwrapKey().map(k -> Mc.id(k).toString()).orElse("");
             int seconds = effect[1] instanceof Integer n ? n : PRANK_SECONDS;
             int amplifier = effect[2] instanceof Integer n ? n : 0;
-            boolean harm = infinite[0] || seconds > PRANK_SECONDS || HARM_EFFECTS.contains(id) || HARM_ABOVE_ONE.contains(id) && amplifier >= 1;
+            // Strong ones (level III and up: levitation 255 kills) are harm whatever their length.
+            boolean harm = infinite[0] || seconds > PRANK_SECONDS || amplifier >= 2 || HARM_EFFECTS.contains(id)
+                    || HARM_ABOVE_ONE.contains(id) && amplifier >= 1;
             kind = harm ? "others.harm" : "others.prank";
         }
-        return new Effect(text, true, path, match == null ? null : match.prefix(), kind, target, Map.copyOf(others), unknown[0], dim,
-                List.copyOf(places), amounts, explosives[0], w.sources().size(), refusal);
+        also.remove(kind);
+        return new Effect(text, true, List.copyOf(path), match == null ? null : match.prefix(), kind, java.util.Set.copyOf(also), target,
+                Map.copyOf(others), unknown[0], dim, List.copyOf(places), amounts, explosives[0], w.sources().size(), refusal);
+    }
+
+    /**
+     * Players a game-profile argument names ({@code op}, {@code ban}, {@code whitelist}), without asking Mojang: a
+     * selector resolves as vanilla would; a name is looked up among online players only (an offline or unknown name
+     * counts as someone else, by name). Vanilla looks names up when the command runs, never here.
+     */
+    private static void profiles(MinecraftServer server, GameProfileArgument.Result r, String token, CommandWalk.Step at, CommandSourceStack source,
+                                 UUID requester, Predicate<String> isBot, Map<UUID, String> others, boolean[] seen) {
+        if (r instanceof GameProfileArgument.SelectorResult) {
+            try {
+                for (var p : Mc.profiles(r, at.sources().isEmpty() ? source : at.sources().get(0)).entrySet()) {
+                    ServerPlayer online = server.getPlayerList().getPlayer(p.getKey());
+                    if (online != null) whom(online, requester, isBot, others, seen);
+                    else player(p.getKey(), p.getValue(), requester, others, seen);
+                }
+            } catch (CommandSyntaxException ex) {
+                // No player matches: the command fails when it runs.
+            }
+            return;
+        }
+        String name = token.strip();
+        ServerPlayer online = server.getPlayerList().getPlayerByName(name);
+        if (online != null) whom(online, requester, isBot, others, seen);
+        else player(UUID.nameUUIDFromBytes(("name:" + name.toLowerCase(java.util.Locale.ROOT)).getBytes(java.nio.charset.StandardCharsets.UTF_8)),
+                name, requester, others, seen);
     }
 
     /**

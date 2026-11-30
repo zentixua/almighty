@@ -21,7 +21,7 @@ class CheckCommandTest {
 
     static Effect effect(String command, String kind, EffectTable.Target target, String refusal) {
         return new Effect(command, true, List.of(command.split(" ")[0]), kind.equals(Effect.MODS) ? null : command.split(" ")[0], kind,
-                target, target == EffectTable.Target.OTHERS ? Map.of(UUID.randomUUID(), "Bob") : Map.of(), false, "minecraft:overworld",
+                java.util.Set.of(), target, target == EffectTable.Target.OTHERS ? Map.of(UUID.randomUUID(), "Bob") : Map.of(), false, "minecraft:overworld",
                 List.of(), ContentLimits.Amounts.NONE, 0, 1, refusal);
     }
 

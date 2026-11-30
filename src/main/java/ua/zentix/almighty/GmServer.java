@@ -238,15 +238,13 @@ public final class GmServer {
         // F4 shadow: a command call the gate or the method did not run is decided by effect too (after the fact).
         dispatch.listen((caller, method, params, text, result, error, nanos, change) -> {
             if (caller.agent() == null || !(method.equals("command") || method.equals("function"))) return;
-            if (!(error instanceof RpcException e) || e.status() == 400 || e.status() == 404) return;
-            String today = e.status() == 202 ? "asked" : e.status() == 429 ? "refused (" + e.code() + ")" : "refused";
-            server.execute(() -> {
-                try {
-                    shadow(caller, gate.rights(caller, params), method, params, today);
-                } catch (RpcException | RuntimeException ignored) {
-                    // The ticket expired or the player left: nothing to compare.
-                }
-            });
+            // Only the gate's answers (asked, refused by policy): a rate-limited, paused or overloaded agent costs the
+            // server thread nothing more (F4 review).
+            if (!(error instanceof RpcException e) || !(e.status() == 202 || e.status() == 403 && e.code().equals("policy"))) return;
+            String today = e.status() == 202 ? "asked" : "refused";
+            Gate.Rights peeked = gate.peekRights(caller, params);
+            if (peeked == null) return;
+            server.execute(() -> shadow(caller, peeked, method, params, today));
         });
         // The change journal: every call with effects records its block writes, and its jobs continue the change.
         dispatch.around(new Dispatch.Around() {
@@ -1001,9 +999,11 @@ public final class GmServer {
      * never deciding anything and never breaking the call. Server thread.
      */
     public void shadow(ua.zentix.almighty.bridge.Caller caller, Gate.Rights r, String method, JsonObject params, String today) {
-        if (caller.agent() == null || r == null) return;
+        if (caller.agent() == null || r == null || r.effective() == ua.zentix.almighty.policy.Role.OWNER) return;
         try {
             java.util.List<String> commands = Confirmations.commands(method, params);
+            // A long function is not read twice in shadow (its lines are decided one by one once F5 switches).
+            if (commands.size() > ua.zentix.almighty.policy.effect.Effects.SHADOW_MAX_COMMANDS) return;
             ua.zentix.almighty.act.CommandRunner.As as = commandAs(r, commands);
             net.minecraft.commands.CommandSourceStack source = ua.zentix.almighty.act.CommandRunner.sourceFor(server,
                     new ua.zentix.almighty.bridge.Args(params, caller), as);

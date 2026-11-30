@@ -76,6 +76,8 @@ public final class GmEffectsGameTests {
             check(s.kind().equals("self.move") && s.target() == EffectTable.Target.SELF, "spreadplayers self (R28): " + s.json());
             check(read(gm, alex, "effect give @s minecraft:slow_falling 30").kind().equals("self.state"), "an effect on oneself");
             check(read(gm, alex, "give @s minecraft:elytra").kind().equals("self.items"), "give oneself");
+            check(read(gm, alex, "gamemode creative @s").kind().equals("self.creative"), "creative is its own kind: the mode is an argument");
+            check(read(gm, alex, "gamemode survival").kind().equals("self.state"), "survival on oneself, no target: the source");
         } finally {
             h.getLevel().getServer().getPlayerList().remove(alex);
         }
@@ -132,6 +134,13 @@ public final class GmEffectsGameTests {
             Effect e = read(gm, alex, "execute as @a run tp @s ~ ~1 ~");
             // @s is each player in turn: Bob too, so it moves others.
             check(e.forks() == online && e.kind().equals("others.move") && e.others().containsKey(bob.getUUID()), "execute as @a: " + e.json());
+            // No target argument: the command acts on each fork's entity (kill, clear, gamemode).
+            Effect implicit = read(gm, alex, "execute as fx-bob5 run kill");
+            check(implicit.kind().equals("others.harm") && implicit.others().containsKey(bob.getUUID()), "execute as Bob run kill: " + implicit.json());
+            Effect ret = read(gm, alex, "return run kill fx-bob5");
+            check(ret.dotted().equals("kill") && ret.kind().equals("others.harm"), "return run is the command it runs: " + ret.json());
+            Effect summon = read(gm, alex, "execute summon minecraft:wither run say hi");
+            check(summon.kinds().contains("spawn") && summon.refusal() != null, "execute summon is a summon: " + summon.json());
             Effect own = read(gm, alex, "execute as fx-alex5 run tp @s ~ ~1 ~");
             check(own.forks() == 1 && own.kind().equals("self.move"), "execute as oneself: " + own.json());
         } finally {

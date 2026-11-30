@@ -96,11 +96,10 @@ public final class Decide {
         boolean mods = false;
         for (Effect e : effects) {
             if (!e.parsed()) continue;
-            if (e.kind().equals(Effect.MODS)) {
-                mods = true;
-                continue;
+            for (String k : e.kinds()) {
+                if (k.equals(Effect.MODS)) mods = true;
+                else if (!a.owner() && !a.kinds().contains(k)) missing.add(k);
             }
-            if (!a.owner() && !a.kinds().contains(e.kind())) missing.add(e.kind());
         }
         if (!missing.isEmpty()) {
             String why = a.role() + " may not " + String.join(", ", missing) + " in profile " + a.profile();
@@ -118,7 +117,7 @@ public final class Decide {
         trace.add(LEVEL + ": runs at " + level + (mods ? " (mod command: the player's own level)" : ""));
         trace.add(LIMITS + ": pass");
         boolean reset = false;
-        for (Effect e : effects) if (e.kind().equals(Effect.RESET)) reset = true;
+        for (Effect e : effects) if (e.kinds().contains(Effect.RESET)) reset = true;
         if (reset && a.resetQuestion()) {
             trace.add(RESET + ": asks an owner once");
             return new Decision(Outcome.ASK_RESET, RESET, "a map reset: an owner is asked once", Set.of(), level, trace);

@@ -32,6 +32,11 @@ public final class Effects {
     /** The friends template the shadow compares with while a world is on {@code legacy} (design: v2 friends). */
     public static final String SHADOW_PROFILE = "survival-friends";
     static final int RECENT = 200;
+    /** A call with more commands than this is not read in shadow (each is read once it runs by effect). */
+    public static final int SHADOW_MAX_COMMANDS = 100;
+    /** The effects kept per call in {@code recent} and the longest shadow log line. */
+    static final int KEPT_EFFECTS = 20;
+    static final int MAX_LINE = 2000;
 
     private final MinecraftServer server;
     private final Predicate<String> isBot;
@@ -133,7 +138,7 @@ public final class Effects {
         o.addProperty("who", who);
         o.addProperty("today", today);
         com.google.gson.JsonArray e = new com.google.gson.JsonArray();
-        for (Effect x : effects) e.add(x.json());
+        for (Effect x : effects.subList(0, Math.min(effects.size(), KEPT_EFFECTS))) e.add(x.json());
         o.add("effects", e);
         o.add("by_effect", byEffect.json());
         boolean differs = !today.equals(byEffect.outcome() == Decide.Outcome.RUN ? "ran" : byEffect.outcome() == Decide.Outcome.REFUSE ? "refused" : "asked");
@@ -144,7 +149,9 @@ public final class Effects {
         }
         List<String> lines = new ArrayList<>();
         for (Effect x : effects) lines.add(x.plain());
-        LOG.info("Almighty effect: {}: {} | today {} | by effect {}{}", who, String.join("; ", lines), today, byEffect.outcome().id(),
+        String what = String.join("; ", lines);
+        if (what.length() > MAX_LINE) what = what.substring(0, MAX_LINE) + "… (" + effects.size() + " commands)";
+        LOG.info("Almighty effect: {}: {} | today {} | by effect {}{}", who, what, today, byEffect.outcome().id(),
                 byEffect.reason() == null ? " at level " + byEffect.level() : " (" + byEffect.layer() + ": " + byEffect.reason() + ")");
         return o;
     }

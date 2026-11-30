@@ -18,14 +18,22 @@ import java.util.UUID;
  * @param parsed   false when the command does not parse even at level 4: vanilla refuses it when it runs
  * @param matched  the table path that decided the kind; null for an unclassified (mod) command
  */
-public record Effect(String command, boolean parsed, List<String> path, String matched, String kind, EffectTable.Target target,
-                     Map<UUID, String> others, boolean unknownTargets, String dim, List<int[]> places,
+public record Effect(String command, boolean parsed, List<String> path, String matched, String kind, java.util.Set<String> also,
+                     EffectTable.Target target, Map<UUID, String> others, boolean unknownTargets, String dim, List<int[]> places,
                      ContentLimits.Amounts amounts, long explosives, int forks, String refusal) {
     public static final String READ = "read";
     /** A command no effect table names: never run above what the player could type themselves (design 2.5). */
     public static final String MODS = "mods";
     /** Deleting or regenerating a world or dimension (map tools a table classifies so): the owner is asked once. */
     public static final String RESET = "world.reset";
+
+    /** Every kind the command has: its own and those of what its execute does on the way ({@code execute summon}). */
+    public java.util.Set<String> kinds() {
+        java.util.Set<String> k = new java.util.LinkedHashSet<>();
+        k.add(kind);
+        k.addAll(also);
+        return k;
+    }
 
     /** The path written dotted, as the table names it. */
     public String dotted() {
@@ -36,7 +44,7 @@ public record Effect(String command, boolean parsed, List<String> path, String m
     public String plain() {
         StringBuilder b = new StringBuilder("/").append(command.startsWith("/") ? command.substring(1) : command).append(" → ");
         if (!parsed) return b.append("does not parse (the game refuses it)").toString();
-        b.append(kind);
+        b.append(String.join(" + ", kinds()));
         if (!others.isEmpty()) b.append(" (").append(String.join(", ", others.values())).append(')');
         else if (target != EffectTable.Target.NONE) b.append(" (").append(target.id()).append(')');
         if (unknownTargets) b.append(", targets unknown");
@@ -52,6 +60,11 @@ public record Effect(String command, boolean parsed, List<String> path, String m
         o.addProperty("path", dotted());
         if (matched != null) o.addProperty("matched", matched);
         o.addProperty("kind", kind);
+        if (!also.isEmpty()) {
+            JsonArray a = new JsonArray();
+            also.forEach(a::add);
+            o.add("also", a);
+        }
         o.addProperty("target", target.id());
         if (!others.isEmpty()) {
             JsonArray a = new JsonArray();

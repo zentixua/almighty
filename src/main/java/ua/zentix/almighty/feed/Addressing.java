@@ -69,6 +69,18 @@ public final class Addressing {
         return count(sent, player, perHour);
     }
 
+    /** How long until {@link #allow} would let this player's next message through (ms); 0 if it would now. */
+    public long retryIn(UUID player, int perHour) {
+        Deque<Long> times = sent.get(player);
+        long now = clockMillis.getAsLong();
+        if (times == null || times.size() < perHour || times.isEmpty()) return 0;
+        // The oldest messages in the window leave it one by one: the one that frees a place is size - perHour from the front.
+        int skip = times.size() - perHour;
+        java.util.Iterator<Long> it = times.iterator();
+        for (int i = 0; i < skip && it.hasNext(); i++) it.next();
+        return it.hasNext() ? Math.max(0, it.next() + HOUR_MS - now) : 0;
+    }
+
     /** The separate, larger limit for implicit lines (a solo player's chat, an open conversation). */
     public boolean allowImplicit(UUID player, int perHour) {
         return count(implicit, player, perHour);

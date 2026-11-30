@@ -92,7 +92,10 @@ public final class Audit {
         e.addProperty("params", paramsText);
         if (change > 0) e.addProperty("change", change);
         if (params.has("for") && params.get("for").isJsonPrimitive()) e.addProperty("ticket", params.get("for").getAsString());
-        if (error == null) {
+        if (error == null && gameRefused(method, result)) {
+            // F12: the call went through but the game itself refused every command: not "ok" in the owner's record.
+            e.addProperty("outcome", "game_refused");
+        } else if (error == null) {
             e.addProperty("outcome", "ok");
             if (result instanceof JsonObject o && o.has("kind") && o.get("id") instanceof com.google.gson.JsonPrimitive id && id.isNumber()) {
                 e.addProperty("job", id.getAsLong());
@@ -106,6 +109,35 @@ public final class Audit {
             e.addProperty("error", error.getClass().getSimpleName() + ": " + error.getMessage());
         }
         e.addProperty("ms", Math.round(nanos / 1e4) / 100.0);
+        record(e);
+    }
+
+    /**
+     * Whether a command or function call succeeded zero times: every command it reports has {@code ok: false} (a
+     * function reports one object). A call with some commands done is not refused.
+     */
+    static boolean gameRefused(String method, JsonElement result) {
+        if (!method.equals("command") && !method.equals("function")) return false;
+        if (result instanceof JsonObject o) return o.get("ok") instanceof com.google.gson.JsonPrimitive ok && ok.isBoolean() && !ok.getAsBoolean();
+        if (!(result instanceof com.google.gson.JsonArray list) || list.isEmpty()) return false;
+        for (JsonElement r : list) {
+            if (!(r instanceof JsonObject o) || !(o.get("ok") instanceof com.google.gson.JsonPrimitive ok) || !ok.isBoolean() || ok.getAsBoolean()) return false;
+        }
+        return true;
+    }
+
+    /** F12: a player's message the server did not pass on to the agent ({@code reason}: not_heard, limit, cooling). */
+    public void dropped(String player, java.util.UUID uuid, String reason, String input) {
+        JsonObject e = new JsonObject();
+        e.addProperty("n", seq.incrementAndGet());
+        e.addProperty("time", Instant.now().toString());
+        e.addProperty("agent", "server");
+        e.addProperty("requester", uuid.toString());
+        e.addProperty("player", player);
+        e.addProperty("method", "gm");
+        if (input != null) e.addProperty("input", input);
+        e.addProperty("outcome", "dropped");
+        e.addProperty("reason", reason);
         record(e);
     }
 

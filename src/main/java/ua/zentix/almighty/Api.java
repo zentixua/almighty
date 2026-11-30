@@ -95,9 +95,12 @@ public final class Api {
             JsonObject rights = a.caller().agent() == null ? null : gm.gate().describe(a.caller(), a.raw());
             // The house norms (a small file, read here, off the server thread) and the world's profile (F11).
             JsonObject norms = gm.norms().digest();
+            // F12: friction per player over the last hour; it names players and what they met, so as the audit (admin).
+            JsonObject friction = mayAudit(gm, a) ? gm.inbox().friction().snapshot(3_600_000L) : null;
             return gm.onMain(() -> {
                 JsonObject s = Observe.status(gm).getAsJsonObject();
                 if (rights != null) s.add("rights", rights);
+                if (friction != null) s.add("friction", friction);
                 s.add("norms", norms);
                 var profile = gm.profile();
                 JsonObject p = new JsonObject();
@@ -637,6 +640,16 @@ public final class Api {
             return new EyeView((ServerLevel) l[0], (Eye.Camera) l[1], width, height, distance, (Entity) l[2], (JsonObject) l[3],
                     hide ? e -> !(e instanceof ServerPlayer sp) || gm.bots().of(sp) != null : e -> true);
         });
+    }
+
+    /** Whether this call may read the audit (node audit); in-process calls may. */
+    private static boolean mayAudit(GmServer gm, Args a) {
+        try {
+            gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.AUDIT, "friction");
+            return true;
+        } catch (RpcException e) {
+            return false;
+        }
     }
 
     /** Whether this call may see where other players are (observe.players); in-process calls may. */

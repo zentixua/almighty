@@ -76,14 +76,24 @@ public final class GmCommand {
      * server tells them why and there is no echo. Server thread. False if refused or the GM is not running.
      */
     public static boolean submit(ServerPlayer player, String text, String via) {
+        return refusal(player, text, via) == null;
+    }
+
+    /**
+     * As {@link #submit}: null when the message was taken, else why not ({@code unavailable}, or the inbox's drop
+     * reason: {@code not_heard}, {@code limit}, {@code cooling}); the player was told in chat either way (F12).
+     */
+    public static String refusal(ServerPlayer player, String text, String via) {
         GmServer gm = GmServer.of(Mc.server(player));
         if (gm == null) {
             player.sendSystemMessage(GmMessages.unavailable(GmMessages.language(player)));
-            return false;
+            return "unavailable";
         }
         String lang = GmMessages.language(player);
         // Only the sender, never broadcast to operators. The "received" acknowledgement, before any notice.
-        return gm.inbox().gm(player, text, via, () -> player.sendSystemMessage(echo(text, lang)));
+        if (gm.inbox().gm(player, text, via, () -> player.sendSystemMessage(echo(text, lang)))) return null;
+        String why = gm.inbox().lastDrop(player.getUUID());
+        return why == null ? "refused" : why;
     }
 
     /** The game master's name as players read it; one place, so the configured display name can replace it. */

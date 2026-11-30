@@ -92,4 +92,28 @@ class AuditTest {
         p.resume(null);
         assertFalse(p.paused("builder"), "resume all clears agents too");
     }
+
+    /** F12: a command call the game refused every time is game_refused in the audit, not ok. */
+    @Test
+    void zeroSuccessIsGameRefused() {
+        Audit audit = new Audit(null, 30);
+        Caller c = new Caller(Agents.of(java.util.Map.of("gm", "g".repeat(32))).get("gm"), "127.0.0.1");
+        com.google.gson.JsonArray none = com.google.gson.JsonParser.parseString("[{\"ok\":false},{\"ok\":false}]").getAsJsonArray();
+        com.google.gson.JsonArray some = com.google.gson.JsonParser.parseString("[{\"ok\":false},{\"ok\":true}]").getAsJsonArray();
+        com.google.gson.JsonObject fn = com.google.gson.JsonParser.parseString("{\"ok\":false}").getAsJsonObject();
+        audit.ended(c, "command", new com.google.gson.JsonObject(), "{}", none, null, 1, false, 0);
+        audit.ended(c, "command", new com.google.gson.JsonObject(), "{}", some, null, 1, false, 0);
+        audit.ended(c, "function", new com.google.gson.JsonObject(), "{}", fn, null, 1, false, 0);
+        audit.ended(c, "build", new com.google.gson.JsonObject(), "{}", none, null, 1, false, 0);
+        com.google.gson.JsonArray r = audit.recent(10, e -> true);
+        java.util.List<String> outcomes = new java.util.ArrayList<>();
+        for (var e : r) outcomes.add(e.getAsJsonObject().get("outcome").getAsString());
+        assertTrue(outcomes.containsAll(java.util.List.of("game_refused", "ok")), outcomes.toString());
+        assertEquals(2, outcomes.stream().filter("game_refused"::equals).count(), "the command with no success and the function: " + outcomes);
+        audit.dropped("Bea", java.util.UUID.randomUUID(), "limit", "voice");
+        com.google.gson.JsonObject drop = audit.recent(1, e -> true).get(0).getAsJsonObject();
+        assertEquals("dropped", drop.get("outcome").getAsString());
+        assertEquals("limit", drop.get("reason").getAsString());
+        assertEquals("voice", drop.get("input").getAsString());
+    }
 }

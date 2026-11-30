@@ -182,6 +182,10 @@ class ToolsTest {
         assertEquals("memory.keep_private", route("notes", "{\"keep_private\":\"prank\"}").method());
         assertEquals("memory.project", route("notes", "{\"project\":\"harbour\",\"text\":\"t\"}").method());
         assertThrows(Tools.ToolError.class, () -> route("notes", "{\"memory\":\"x\",\"keep_private\":\"secret\"}"));
+        Tools.Call share = route("notes", "{\"share\":\"Lena may use the furnace\",\"players\":[\"Lena\"]}");
+        assertEquals("memory.share", share.method());
+        assertEquals("Lena", share.params().getAsJsonArray("players").get(0).getAsString());
+        assertThrows(Tools.ToolError.class, () -> route("notes", "{\"query\":\"x\",\"players\":[\"Lena\"]}"), "players only with share");
         assertEquals("l1", route("command", "{\"commands\":[\"time set day\"],\"lease\":\"l1\"}").params().get("lease").getAsString());
         for (var t : Tools.list(Profile.FULL)) {
             assertTrue(t.getAsJsonObject().getAsJsonObject("inputSchema").getAsJsonObject("properties").has("lease"), t.toString());

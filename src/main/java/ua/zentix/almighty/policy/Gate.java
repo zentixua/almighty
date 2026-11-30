@@ -169,7 +169,8 @@ public final class Gate implements Dispatch.Check {
             // Scaling X1: taking requests reads the messages (as events); the memory is read with the requester's
             // rights; writing it (a project, the consolidator's observations and agreements) is a note's write.
             case "requests.take", "requests.heartbeat", "requests.handoff", "requests.done", "requests.limit", "memory.search", "memory.keep_private" -> Node.KNOWLEDGE;
-            case "memory.project", "memory.consolidate" -> Node.NOTES_WRITE;
+            // The consolidator's read (memory.backlog) holds every player's words: as strong as its write.
+            case "memory.project", "memory.share", "memory.consolidate", "memory.backlog" -> Node.NOTES_WRITE;
             case "web.read" -> Node.WEB_READ;
             case "say" -> Node.SPEAK_ALL;
             case "build", "undo", "cancel" -> Node.BUILD;

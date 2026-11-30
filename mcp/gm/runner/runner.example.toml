@@ -1,0 +1,39 @@
+# The GM runner's settings (README.md). Every key is optional; the values here are the defaults unless marked.
+
+# The bridge and the agent token (the server writes config/almighty/token on first start).
+url = "http://127.0.0.1:25650"
+token_file = "/srv/minecraft/config/almighty/token"   # example path
+
+# api_key: ANTHROPIC_API_KEY or api_key_file. subscription: the owner's own Claude login, the owner's own server only.
+auth = "api_key"
+# api_key_file = "/etc/almighty/anthropic.key"
+
+# US dollars per sliding hour; 0 = no cap. Reached: no model turn runs, the server tells the players.
+budget_per_hour = 0.0
+
+max_live = 24
+max_workers = 32
+max_starts = 4
+consolidators = 3
+urgent_consolidators = 2
+
+idle_suspend = 90
+new_conversation_after = 600
+context_cap = 150000
+front_timeout = 240
+master_timeout = 600
+oom_score_adj = 1000
+worker = "runner"
+# state_dir = "/var/lib/almighty-runner"
+
+[front]
+model = "claude-sonnet-5-5"
+effort = "low"
+
+[master]
+model = "claude-opus-5-5"
+effort = "medium"
+
+[consolidator]
+model = "claude-haiku-5-5"
+effort = "low"

@@ -150,6 +150,16 @@ public final class GmGameTests {
         }
     }
 
+    /**
+     * End a test's pause of all without ending other tests' pauses of one agent: {@code resume(null)} (the owner's
+     * "resume everything") clears those too, and 26.x runs batches side by side. {@code kept}: the agents paused
+     * before this test paused all ({@code gm.pause().agents()}).
+     */
+    static void endPauseOfAll(GmServer gm, java.util.Set<String> kept) {
+        gm.pause().resume(null);
+        kept.forEach(gm.pause()::pause);
+    }
+
     static void check(boolean ok, String message) {
         if (!ok) throw new GameTestAssertException(message);
     }

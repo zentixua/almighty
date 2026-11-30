@@ -73,4 +73,35 @@ public final class Privacy {
         }
         return new Flags(S.matcher(t).find(), P.matcher(t).find() || aimed, aimed);
     }
+
+    /**
+     * Words only Ukrainian has, for Ukrainian written without і, ї, є or ґ ("а що ти дав…?", the study's V02). Never a
+     * word Russian also uses, even in slang or another sense (тебе, будь, ось, мене, чи, шо, нема, зараз, коли, як, де,
+     * добре, ласка): a Russian player tagged Ukrainian would be answered in the wrong language every turn.
+     */
+    private static final Pattern UKRAINIAN_WORDS = Pattern.compile(
+            "(?<!\\p{L})(що|щось|ти|це|хто|вже|треба|дякую|зроби|зробити|немає|також|дуже|можна|будинок|будь ласка)(?!\\p{L})",
+            FLAGS);
+
+    /**
+     * The language a player writes in, from their own message (the study's E″ hint "reply in X", VISION V6): Latin
+     * letters only → English; Cyrillic with і, ї, є or ґ, or with a word only Ukrainian has and none of ы, э, ъ, ё →
+     * Ukrainian; other Cyrillic → Russian; too short to tell (under 4 letters) or mostly Latin with some Cyrillic →
+     * null. Plain letters and words: the same known exception to "parse, do not pattern-match" as the flags above.
+     */
+    public static String language(String text) {
+        String t = (text == null ? "" : text).toLowerCase(Locale.ROOT);
+        int lat = 0, cyr = 0;
+        for (int i = 0; i < t.length(); i++) {
+            char c = t.charAt(i);
+            if (c >= 'a' && c <= 'z') lat++;
+            else if ((c >= 'а' && c <= 'я') || "ёіїєґ".indexOf(c) >= 0) cyr++;
+        }
+        if (lat + cyr < 4) return null;
+        if (cyr == 0) return "English";
+        if (cyr < lat) return null;
+        if (t.chars().anyMatch(c -> "іїєґ".indexOf(c) >= 0)) return "Ukrainian";
+        if (t.chars().noneMatch(c -> "ыэъё".indexOf(c) >= 0) && UKRAINIAN_WORDS.matcher(t).find()) return "Ukrainian";
+        return "Russian";
+    }
 }

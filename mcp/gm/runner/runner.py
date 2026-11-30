@@ -1,0 +1,113 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = [
+#     "claude-agent-sdk>=0.2.172",
+#     "httpx>=0.27",
+# ]
+# ///
+"""The game master runner: Almighty's own harness for many players at once (README.md beside this file).
+
+  uv run mcp/gm/runner/runner.py --config runner.toml          run (until SIGTERM or Ctrl-C)
+  uv run mcp/gm/runner/runner.py --config runner.toml --check  settings, bridge and character, no model call
+
+The bridge address and token: `url`/`token_file` in runner.toml, or ALMIGHTY_URL and ALMIGHTY_TOKEN /
+ALMIGHTY_TOKEN_FILE. The model key: ANTHROPIC_API_KEY or `api_key_file` (auth = "api_key"), or the owner's own Claude
+login (auth = "subscription", the owner's own server only)."""
+import argparse
+import asyncio
+import json
+import os
+import signal
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import config  # noqa: E402
+from bridge import Bridge  # noqa: E402
+from budget import Budget  # noqa: E402
+from consolidator import Consolidator  # noqa: E402
+from runtime import Runner  # noqa: E402
+from sessions import Factory, Starts  # noqa: E402
+
+CHARACTER_NOTE = "almighty:game_master"
+
+
+def log(msg):
+    print(time.strftime("%H:%M:%S ") + msg, file=sys.stderr, flush=True)
+
+
+def first_for_oom(adj):
+    """The kernel's OOM killer takes GM processes first, never the Minecraft server (the study's D-50 lost the server
+    to it); every model process the runner starts inherits this."""
+    try:
+        with open("/proc/self/oom_score_adj", "w") as f:
+            f.write(str(adj))
+    except OSError as e:
+        log(f"oom_score_adj not set ({e}); on a shared host keep the server's cores and memory apart")
+
+
+async def character(bridge):
+    """The mod's character and craft note, as-is: one byte-stable prefix for every session (feedback F11)."""
+    note = await bridge.call("notes", {"id": CHARACTER_NOTE})
+    text = (note or {}).get("text") or ""
+    if not text:
+        raise RuntimeError(f"the server has no {CHARACTER_NOTE} note")
+    return text
+
+
+async def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--config", default=os.environ.get("ALMIGHTY_RUNNER_CONFIG", "runner.toml"))
+    ap.add_argument("--check", action="store_true", help="check settings, bridge and character; no model call")
+    a = ap.parse_args(argv)
+    s = config.load(a.config)
+    token = config.token(s)
+    env = config.model_env(s)
+    os.makedirs(s.state_dir, exist_ok=True)
+    first_for_oom(s.oom_score_adj)
+    bridge = Bridge(s.rpc, token, s.worker)
+    try:
+        status = await bridge.call("status")
+        text = await character(bridge)
+        if a.check:
+            print(json.dumps({"bridge": s.url, "server": (status or {}).get("version"), "requests": (status or {}).get("requests"),
+                              "character_chars": len(text), "front": vars(s.front), "master": vars(s.master),
+                              "consolidator": vars(s.consolidator), "max_live": s.max_live, "max_workers": s.max_workers,
+                              "budget_per_hour": s.budget_per_hour, "auth": s.auth}, indent=1))
+            return 0
+        budget = Budget(s.budget_per_hour)
+        factory = Factory(s, token, env, Starts(s.max_starts))
+        cons = Consolidator(s, bridge, factory, budget, log=log)
+        runner = Runner(s, bridge, factory, budget, cons, text, log=log)
+        stop = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            loop.add_signal_handler(sig, stop.set)
+        log(f"runner on {s.url}: front {s.front.model} {s.front.effort}, master {s.master.model} {s.master.effort}, "
+            f"max_live {s.max_live}, max_workers {s.max_workers}, budget {s.budget_per_hour or 'none'}/h")
+        await cons.start_backlog()
+        tasks = [asyncio.create_task(t) for t in (runner.dispatch(), runner.heartbeats(), runner.reap())]
+
+        async def report():
+            while True:
+                await asyncio.sleep(60)
+                log("state " + json.dumps(runner.describe()))
+        tasks.append(asyncio.create_task(report()))
+        await stop.wait()
+        log("stopping: no new requests; running turns end, then every session is suspended")
+        runner.stopping = True
+        tasks[0].cancel()   # the take loop first: nothing new is taken while the rest ends
+        await runner.stop()
+        for t in tasks:
+            t.cancel()
+        await cons.drain()
+        log("stopped " + json.dumps(runner.describe()))
+        return 0
+    finally:
+        await bridge.close()
+
+
+if __name__ == "__main__":
+    sys.exit(asyncio.run(main()))

@@ -311,4 +311,79 @@ class MemoryTest {
         assertTrue(two.agreementsText(id("Zed"), "Zed").contains("{a2}"), "agreement ids continue");
         two.close();
     }
+
+    // ---- the study's E3 and the runner's write during a turn (scaling X6) ----
+
+    @Test
+    void aSecretDoesNotHideEarlierPublicBuilds() {
+        act(0, "Kirill", "K#1", "build: greenhouse");
+        act(30, "Kirill", "K#2", "build: chest with diamonds");
+        st.flag(id("Kirill"), "K#2", flags(true, false), at(31));
+        String dig = ctx("Ilya", "greenhouse diamonds");
+        assertTrue(dig.contains("greenhouse"), "the public greenhouse half an hour before the secret stays seen: " + dig);
+        assertFalse(dig.contains("diamonds"), dig);
+    }
+
+    @Test
+    void serverAgreementsCappedAndRelevant() throws Memory.Busy {
+        for (int i = 0; i < 20; i++) agreement("P" + i, "rule number " + i + " about the barn of P" + i + " cows hay", Memory.Scope.SERVER, List.of(), false);
+        agreement("Petya", "no TNT near Petya farm", Memory.Scope.SERVER, List.of(), false);
+        agreement("Kostya", "Lena may use the furnace", Memory.Scope.PLAYERS, List.of("Lena"), false);
+        String gleb = st.agreementsText(id("Gleb"), "Gleb", "дай TNT взорвать холм", null, null);
+        assertTrue(gleb.contains("TNT"), gleb);
+        assertEquals(1, gleb.lines().filter(l -> l.contains("barn")).count(), "near-duplicates dropped: " + gleb);
+        String[] rules = {"lava pools stay fenced", "elytra races on Sundays", "spawn is a quiet zone", "market opens at noon",
+                "bridges need railings", "church bells ring hourly", "mines are shared", "farms grow wheat only", "boats belong to anyone",
+                "pigs wear saddles"};
+        for (int i = 0; i < rules.length; i++) agreement("Q" + i, rules[i], Memory.Scope.SERVER, List.of(), false);
+        String zed = st.agreementsText(id("Zed"), "Zed", "", null, null);
+        assertEquals(Memory.SERVER_AGREEMENTS, zed.lines().filter(l -> l.startsWith("- ")).count(), zed);
+        assertTrue(st.agreementsText(id("Lena"), "Lena", "", null, null).contains("furnace"), "an addressed one is always shown");
+    }
+
+    @Test
+    void sharedDuringATurnReachesTheNamed() {
+        Memory.Agreement a = st.share(id("Kostya"), "Kostya", "Lena may use Kostya's furnace", List.of("Lena"), false, false, at(70));
+        assertEquals(Memory.Scope.PLAYERS, a.scope());
+        assertTrue(ctx("Lena", "печка").contains("furnace"));
+        assertFalse(ctx("Zed", "печка").contains("furnace"));
+        st.share(id("Gleb"), "Gleb", "Gleb goes by Рыжий", List.of(), true, false, at(70));
+        assertTrue(ctx("Zed", "кто такой Рыжий").contains("Рыжий"), "a nickname is server-wide");
+        assertEquals(a.id(), st.share(id("Kostya"), "Kostya", "lena may use kostya's furnace", List.of("Lena"), false, false, at(71)).id(),
+                "the same text is not added twice");
+    }
+
+    @Test
+    void aSecretShareNeverGoesToEveryone() {
+        assertEquals(null, st.share(id("Stas"), "Stas", "a surprise party at spawn", List.of(), true, true, at(70)));
+        Memory.Agreement a = st.share(id("Stas"), "Stas", "the party is Saturday", List.of("Nikita"), true, true, at(70));
+        assertEquals(Memory.Scope.PLAYERS, a.scope());
+        assertTrue(a.secret());
+        assertFalse(ctx("Zed", "party").contains("party"));
+        assertTrue(ctx("Nikita", "party").contains("party"));
+    }
+
+    @Test
+    void backlogStartsAfterTheLastConsolidation() throws Memory.Busy {
+        st.heard(id("Zed"), "Zed", "build me a lighthouse", at(80));
+        st.said(id("Zed"), "Zed", "on it", at(81));
+        var b = st.backlog(id("Zed"));
+        assertEquals(3, b.getAsJsonArray("lines").size(), b.toString());
+        assertTrue(b.getAsJsonArray("others").toString().contains("Ann"));
+        st.consolidate(id("Zed"), "Zed", List.of("wants a lighthouse"), List.of(), List.of(), b.get("upto").getAsLong(), at(82));
+        assertEquals(0, st.backlog(id("Zed")).getAsJsonArray("lines").size());
+        assertFalse(st.backlog().toString().contains("\"Zed\""), st.backlog().toString());
+        st.heard(id("Zed"), "Zed", "and a pier", at(83));
+        assertEquals(1, st.backlog(id("Zed")).getAsJsonArray("lines").size());
+    }
+
+    @Test
+    void theReplyLanguageIsKeptOnceSeen() {
+        st.heard(id("Oles"), "Oles", "а що ти дав Kostya?", at(90));
+        assertTrue(ctx("Oles", "").startsWith("This player writes in Ukrainian: reply in Ukrainian."), ctx("Oles", ""));
+        st.heard(id("Oles"), "Oles", "ок", at(91));
+        assertEquals("Ukrainian", st.language(id("Oles")), "too short to tell: the language seen before stays");
+        st.heard(id("Oles"), "Oles", "what did you build today?", at(92));
+        assertEquals("English", st.language(id("Oles")));
+    }
 }

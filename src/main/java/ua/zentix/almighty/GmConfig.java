@@ -88,7 +88,7 @@ public final class GmConfig {
         GLOBAL_WINDOW_SECONDS = b.integer("global_window_seconds", 60, 0, 3600, "When another request changes the same global setting (time, weather, a game rule, difficulty, the world",
                         "border) within this many seconds of a player's request, that player is told what holds now. 0: never told.");
         GLOBAL_SETTLE_MS = b.integer("global_settle_ms", 1000, 0, 5000, "A call that changes a global setting answers after this many ms, with the state then and any later change of",
-                        "the same setting by another request, so the agent tells its player the true end state.");
+                        "the same setting by another request, so the agent tells its player the true end state. Counted in server ticks (50 ms each).");
         b.section("audit");
         AUDIT_DAYS = b.integer("days", 30, 1, 3650, "Days of audit log kept in logs/almighty/audit-<date>.jsonl (every GM call with effects and every refusal).");
         b.section("scripts");

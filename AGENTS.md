@@ -569,7 +569,20 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   acts at for 2 minutes (`GmServer.strikes`, `Journal.strike`, 256 at most; the change is kept even if the call
   wrote nothing, `Change.keep`); an untagged explosion centred in one
   records into that change (a mod's delayed strike), and the result carries `explosions {undo, within, seconds}`,
-  which the summary line states (F8a, `BriefTest`; `GmBlastGameTests.delayedStrikeInWindowUndone`).
+  which the summary line states (F8a, `BriefTest`; `GmBlastGameTests.delayedStrikeInWindowUndone`). Strike
+  snapshots (F8b, `audit/StrikeShots`): the same call copies the block sections (air-only ones as a mark) and block
+  entity data of the loaded chunks within the table's `reach` (`EffectTable.Entry.reach`, default 48, at most 512)
+  and chunks loading there in the window (the loaders' chunk-load event, before anything writes to them); a chunk
+  unloading is copied as it leaves (its comparison queued for the slices) and that copy is its new baseline. When the window ends (2 ms slices at
+  tick end) or before an undo (`StrikeShots.finish`; unloaded chunks are leased first; the bridge thread waits), each
+  copy is compared with the section at its place now (whichever object holds it): destroyed or replaced positions
+  (old state not air, another block now) and new fire become the change's writes; skipped: positions any change
+  recorded through the hook meanwhile (`Journal.recordedByAny`: another agent's build in the box stays theirs) and
+  positions a player broke (the loaders' break events); a container a player used comes back without the copy's
+  contents (no duplicate). Block entity data: 8 192 tags over all snapshots. Why not the write hook alone: Incoming 3.14.3's 1 kt ruins sent 2.9 % of 194 501
+  changed positions through `LevelChunk.setBlockState`, write sections directly and swap section objects. Bounded:
+  32 768 copied sections in all, 8 192 block entities per snapshot. `-Dalmighty.strike.measure=true` logs how many
+  recorded positions the hook saw (`GmBlastGameTests.strikeWithoutExplosionUndone`, `EffectTableTest.reachReadAndBounded`).
   Block-entity-only edits (container contents), killed or moved entities and the ender chest are not recorded. Writes are recorded at the start of `setBlockState` (true order; a block that
   rewrites itself while placed, such as redstone wire, reverts exactly). The index is saved at most every 5 s
   (tick end) and keeps at most 1000 changes; a change still running cannot be reverted; a revert is split into
@@ -590,11 +603,13 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   in-process calls neither wait nor hold; `override: true` passes for the owner's work only (else 403). Undeclared
   writes (scripts, moving `execute`, macro lines) are held from the change's written bounds once it ends
   (`Journal.onEnd`) unless 128 blocks wide or more (writes far apart); a change that wrote nothing holds nothing; on the
-  GameTest server holds are off unless a test sets `Consistency.holdSeconds` (its tests share one agent and nearby places). Global settings (time set/add, weather, gamerule with a
+  GameTest server only the owners a test names hold and meet holds (`Consistency.testHolds`: tests run side by side on
+  26.x and share one agent and nearby places). Global settings (time set/add, weather, gamerule with a
   value, difficulty with a value, worldborder but get; parsed, the command `execute … run` runs; an `execute` whose
   condition ran no branch, `ran: false`, changed nothing) run one at a time on the server thread and are numbered in
   the lane as each line runs (`Consistency.runRecorded`: a later line refused at run time loses none); each result gets `global {kind, lane, state}` and answers after
-  `consistency.global_settle_ms` (1000) with the state then and `then` (a later change of the same kind by another
+  `consistency.global_settle_ms` (1000, counted as server ticks: 20, run at tick end in the caller's scope, so a
+  call queued before it always lands first, whatever the tick speed) with the state then and `then` (a later change of the same kind by another
   owner within `consistency.global_window_seconds`, 60); a feed event `global` names what it `overrides`; the earlier
   requester's receipt is followed by "After your request, Bob's request ran /time set midnight 0.1 s later: that is
   what holds now" (`almighty.global.overridden`), at once if the receipt has gone. The same value again or the same

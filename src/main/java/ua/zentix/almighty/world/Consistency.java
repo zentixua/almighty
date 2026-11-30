@@ -22,7 +22,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
 
 /**
  * The world stays consistent when many workers act at once (VISION V22): {@link Holds} for block work in a box and
@@ -33,22 +32,34 @@ public final class Consistency {
     private final GmServer gm;
     private final Holds holds;
     private final GlobalLane lane;
-    /** Hold time in seconds in place of {@code consistency.hold_seconds}; -1: the setting. */
-    private volatile int holdSeconds;
+    /**
+     * GameTest only: the owners ({@link Holds#owner}) whose work holds and meets holds; null in production (all). Tests
+     * run side by side on 26.x and share one agent and nearby places, so each test names its own owners
+     * ({@link #testHolds}); every other test's work neither holds nor is refused.
+     */
+    private final java.util.Set<String> testOwners;
 
     public Consistency(GmServer gm) {
         this.gm = gm;
-        // GameTest: off unless a test turns it on (holdSeconds); its tests share one agent and nearby places.
-        this.holdSeconds = gm.server() instanceof net.minecraft.gametest.framework.GameTestServer ? 0 : -1;
-        this.holds = new Holds(System::currentTimeMillis, () -> (holdSeconds >= 0 ? holdSeconds : GmConfig.HOLD_SECONDS.get()) * 1000L,
+        this.testOwners = gm.server() instanceof net.minecraft.gametest.framework.GameTestServer
+                ? java.util.concurrent.ConcurrentHashMap.newKeySet() : null;
+        this.holds = new Holds(System::currentTimeMillis, () -> GmConfig.HOLD_SECONDS.get() * 1000L,
                 id -> gm.journal().describe(id) instanceof JsonObject m && m.has("open"));
         this.lane = new GlobalLane(System::currentTimeMillis, () -> GmConfig.GLOBAL_WINDOW_SECONDS.get() * 1000L);
         gm.journal().onEnd(this::ended);
     }
 
-    /** Hold time in place of the setting (GameTest); -1: the setting again. */
-    public void holdSeconds(int seconds) {
-        this.holdSeconds = seconds;
+    /** GameTest: the work of these owners ({@link Holds#owner}) holds and meets holds ({@code on}), or no longer. */
+    public void testHolds(boolean on, String... owners) {
+        if (testOwners == null) return;
+        for (String o : owners) {
+            if (on) testOwners.add(o);
+            else testOwners.remove(o);
+        }
+    }
+
+    private boolean holding(String owner) {
+        return testOwners == null || testOwners.contains(owner);
     }
 
     public Holds holds() {
@@ -82,6 +93,7 @@ public final class Consistency {
             throw new RpcException(403, "policy", "override: only the owner's work may write over a box another request holds");
         }
         String key = Holds.owner(caller.requester(), caller.name());
+        if (!holding(key)) return null;
         if (!override) {
             for (Box b : boxes) {
                 Holds.Hold h = holds.conflict(key, b.dim(), b.lo(), b.hi());
@@ -217,35 +229,60 @@ public final class Consistency {
     }
 
     /**
-     * The settle (bridge thread): a result with a global change answers {@code global_settle_ms} later, with the state
-     * then and, under {@code then}, a later change of the same setting by another request: the agent tells its player
-     * what holds, not what it asked for.
+     * The settle: a result with a global change answers {@code global_settle_ms} later, counted in server ticks (50 ms
+     * each, so 20 ticks at 20 TPS), with the state then and, under {@code then}, a later change of the same setting by
+     * another request: the agent tells its player what holds, not what it asked for. Counted in ticks, not wall time:
+     * a call queued before the settle ends always runs before it (in GameTest too, however fast ticks go), and no pool
+     * thread or timer is involved; the read runs at tick end on the server thread, in the caller's scope.
      */
     public CompletableFuture<JsonElement> settle(Caller caller, JsonElement results) {
         JsonArray out = commandResults(results);
         if (out == null || !hasGlobal(out)) return CompletableFuture.completedFuture(results);
-        int ms = GmConfig.GLOBAL_SETTLE_MS.get();
+        int ticks = Math.max(1, (GmConfig.GLOBAL_SETTLE_MS.get() + 49) / 50);
         CompletableFuture<JsonElement> later = new CompletableFuture<>();
-        // In the caller's scope: the read on the server thread acts as the same agent (Dispatch.current, the journal).
-        Runnable read = () -> Dispatch.as(caller, () -> gm.onMain(() -> {
-            for (JsonElement el : out) {
-                if (!(el instanceof JsonObject r) || !(r.get("global") instanceof JsonObject g)) continue;
-                GlobalLane.Entry e = lane.get(g.get("lane").getAsLong());
-                if (e == null) continue;
-                g.add("state", state(e.kind));
-                if (e.overriddenBy != null) {
-                    g.add("then", e.describeLater());
-                    g.addProperty("note", "Another request changed this setting after yours: tell your player what holds now (state), not what they asked for.");
-                }
+        Runnable read = () -> {
+            try {
+                Dispatch.as(caller, () -> {
+                    for (JsonElement el : out) {
+                        if (!(el instanceof JsonObject r) || !(r.get("global") instanceof JsonObject g)) continue;
+                        GlobalLane.Entry e = lane.get(g.get("lane").getAsLong());
+                        if (e == null) continue;
+                        g.add("state", state(e.kind));
+                        if (e.overriddenBy != null) {
+                            g.add("then", e.describeLater());
+                            g.addProperty("note", "Another request changed this setting after yours: tell your player what holds now (state), not what they asked for.");
+                        }
+                    }
+                    return null;
+                });
+                later.complete(results);
+            } catch (RuntimeException x) {
+                later.completeExceptionally(x);
             }
-            return results;
-        })).whenComplete((v, x) -> {
-            if (x != null) later.completeExceptionally(x);
-            else later.complete(v);
-        });
-        if (ms <= 0) read.run();
-        else CompletableFuture.delayedExecutor(ms, TimeUnit.MILLISECONDS).execute(read);
+        };
+        settling.add(new Settle(gm.server().getTickCount() + ticks, read));
         return later;
+    }
+
+    private record Settle(int due, Runnable read) {}
+
+    /** Settles waiting for their tick: added from any thread, run at tick end on the server thread ({@link #tick}). */
+    private final java.util.concurrent.ConcurrentLinkedQueue<Settle> settling = new java.util.concurrent.ConcurrentLinkedQueue<>();
+
+    /** Tick end (server thread): settles whose tick has come answer. */
+    public void tick() {
+        int now = gm.server().getTickCount();
+        for (var it = settling.iterator(); it.hasNext(); ) {
+            Settle s = it.next();
+            if (s.due() > now) continue;
+            it.remove();
+            s.read().run();
+        }
+    }
+
+    /** Server stop: waiting settles answer with what they have (nothing reads the world any more). */
+    public void stop() {
+        for (Settle s; (s = settling.poll()) != null; ) s.read().run();
     }
 
     /** A command call's per-command results: the array itself, or a by-effect function's {@code results}. */
@@ -322,7 +359,7 @@ public final class Consistency {
      */
     private void ended(Journal.Change c, Map<String, int[][]> bounds) {
         Runnable r = () -> {
-            if (c.agent.equals(Caller.INTERNAL.name()) || c.method.startsWith("rule ")) {
+            if (c.agent.equals(Caller.INTERNAL.name()) || c.method.startsWith("rule ") || !holding(Holds.owner(c.requester, c.agent))) {
                 return;
             }
             // The requester's name while they are online (a busy refusal names them); else the change's agent stands alone.

@@ -21,8 +21,10 @@ import java.util.TreeMap;
 /**
  * Effect kinds of commands as data (feedback F4, design 2.3): {@code data/<namespace>/almighty/effects/<name>.json},
  * {@code {"commands": {"<dotted literal path>": "<kind>" | {"self"|"others"|"entities"|"none": "<kind>"}
- * | {"kind": "<kind>", "size": "<argument name>"}}}}: {@code size} names the numeric argument that is an explosion's
- * size (a mod strike's yield), summed against the profile's {@code explosive_size} limit (F9). Vanilla's
+ * | {"kind": "<kind>", "size": "<argument name>", "reach": <blocks>}}}}: {@code size} names the numeric argument
+ * that is an explosion's size (a mod strike's yield), summed against the profile's {@code explosive_size} limit (F9);
+ * {@code reach} is how far from the places the command names its strike can change blocks (F8b: the strike window's
+ * box, {@code Journal.STRIKE_REACH} when absent; at most {@link #MAX_REACH}). Vanilla's
  * table ships as {@code data/minecraft/almighty/effects/vanilla.json}; a mod or datapack adds its own file (Incoming's
  * strikes as {@code world.explosive}) or overrides one by the same path in a higher pack, as notes are overridden.
  * Files apply in id order, so a later file's path replaces an earlier one's. The longest path prefix decides
@@ -51,10 +53,13 @@ public final class EffectTable {
         }
     }
 
+    /** The largest strike reach a table may name (blocks): a box of about 64 by 64 chunks. */
+    public static final int MAX_REACH = 512;
+
     /** One path's kind: the same for any target, or by target. */
-    public record Entry(String kind, Map<Target, String> byTarget, String size) {
+    public record Entry(String kind, Map<Target, String> byTarget, String size, int reach) {
         public Entry(String kind, Map<Target, String> byTarget) {
-            this(kind, byTarget, null);
+            this(kind, byTarget, null, 0);
         }
 
         public String kind(Target t) {
@@ -136,14 +141,21 @@ public final class EffectTable {
         if (!v.isJsonObject()) throw new IllegalArgumentException("a kind or an object of kinds by target");
         if (v.getAsJsonObject().has("kind")) {
             JsonObject o = v.getAsJsonObject();
-            for (String k : o.keySet()) if (!k.equals("kind") && !k.equals("size")) throw new IllegalArgumentException("unknown key " + k + " (kind, size)");
+            for (String k : o.keySet()) if (!k.equals("kind") && !k.equals("size") && !k.equals("reach")) throw new IllegalArgumentException("unknown key " + k + " (kind, size, reach)");
             if (!o.get("kind").isJsonPrimitive()) throw new IllegalArgumentException("kind: a kind");
             String size = null;
             if (o.has("size")) {
                 if (!o.get("size").isJsonPrimitive()) throw new IllegalArgumentException("size: an argument name");
                 size = o.get("size").getAsString();
             }
-            return new Entry(kind(o.get("kind").getAsString()), Map.of(), size);
+            int reach = 0;
+            if (o.has("reach")) {
+                if (!(o.get("reach") instanceof com.google.gson.JsonPrimitive r) || !r.isNumber() || r.getAsInt() < 1 || r.getAsInt() > MAX_REACH) {
+                    throw new IllegalArgumentException("reach: blocks, 1 to " + MAX_REACH);
+                }
+                reach = o.get("reach").getAsInt();
+            }
+            return new Entry(kind(o.get("kind").getAsString()), Map.of(), size, reach);
         }
         Map<Target, String> by = new java.util.EnumMap<>(Target.class);
         for (Map.Entry<String, JsonElement> t : v.getAsJsonObject().entrySet()) {

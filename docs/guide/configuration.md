@@ -30,7 +30,7 @@ mistake keeps the current settings, and the log names the key.
 | `feed.away_seconds` | `30` | If the agent has not read a message after this many seconds, the server tells the player the game master is away (the message is kept). |
 | `consistency.hold_seconds` | `60` | The game master's block work for one player's request holds its place while it runs and this many seconds after: another player's request there is refused as busy and the game master tells that player whose work is there, so two requests never silently overwrite each other. One player's own requests never block each other. 0: off. |
 | `consistency.global_window_seconds` | `60` | When another request changes the same global setting (time, weather, a game rule, difficulty, the world border) within this many seconds of a player's request, the server tells that player what holds now. 0: never. |
-| `consistency.global_settle_ms` | `1000` | A change of a global setting answers the game master after this many ms, with the state then, so it tells its player the true end state. |
+| `consistency.global_settle_ms` | `1000` | A change of a global setting answers the game master after this many ms (counted in server ticks of 50 ms), with the state then, so it tells its player the true end state. |
 | `audit.days` | `30` | Days of audit log kept in `logs/almighty/`. |
 | `scripts.enabled` | `true` | Groovy scripts and rules with a script. Off: both are refused, and saved rules with a script stay in the file but do not load. |
 | `bots.max` | `8` | Most bots on the server at once. A bot costs the server as much as a player. |

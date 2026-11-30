@@ -11,6 +11,7 @@ import com.sun.net.httpserver.HttpHandler;
 import org.slf4j.Logger;
 import ua.zentix.almighty.bridge.Bridge;
 import ua.zentix.almighty.bridge.Caller;
+import ua.zentix.almighty.bridge.Lanes;
 import ua.zentix.almighty.bridge.RpcException;
 
 import java.io.IOException;
@@ -28,11 +29,12 @@ import java.util.function.Function;
  * {@code POST /mcp} on the bridge port: MCP served by the mod itself, so a harness connects by URL with no adapter
  * (plan 7.2). Every request goes through {@link Bridge#authenticate} (origin rule, failed-auth backoff, per-agent
  * tokens) and every tool call through {@link Bridge#call}, the same choke point as {@code /rpc}. After authentication
- * nothing runs on the accept pool: handshakes and ordinary tools on the call pool, long tools (feed waits, jobs,
- * builds, views) on the long-poll pool.
+ * nothing runs on the accept pool: handshakes and ordinary tools on the call pool, long tools on the pool of their
+ * lane ({@link Lanes}: feed waits apart from jobs, builds and views).
  * <p>
  * The URL picks what the connection sees: {@code ?profile=compact} for small local models, {@code ?images=false} for
- * clients without vision (both may be combined).
+ * clients without vision, {@code ?worker=<name>} names the client's worker for the call rate as the header
+ * {@value Bridge#WORKER_HEADER} does (all may be combined).
  */
 public final class McpEndpoint implements HttpHandler {
     private static final Logger LOG = LogUtils.getLogger();
@@ -69,7 +71,6 @@ public final class McpEndpoint implements HttpHandler {
     static final int MAX_INSTRUCTIONS = 3_000;
 
     private final Bridge bridge;
-    private final Set<String> longMethods;
     private final String version;
     private final Function<HttpExchange, String> challenge;
 
@@ -90,9 +91,8 @@ public final class McpEndpoint implements HttpHandler {
      * @param challenge what to add to a 401 (the {@code WWW-Authenticate} header pointing to the login, set by the
      *                  sign-in step); may return null
      */
-    public McpEndpoint(Bridge bridge, Set<String> longMethods, String version, Function<HttpExchange, String> challenge) {
+    public McpEndpoint(Bridge bridge, String version, Function<HttpExchange, String> challenge) {
         this.bridge = bridge;
-        this.longMethods = Set.copyOf(longMethods);
         this.version = version;
         this.challenge = challenge;
     }
@@ -122,7 +122,10 @@ public final class McpEndpoint implements HttpHandler {
             McpProtocol.Settings settings;
             try {
                 settings = settings(exchange, caller.name());
-            } catch (IllegalArgumentException e) {
+                // ?worker= names the worker as the header does: an MCP client sets its URL more easily than headers.
+                String worker = query(exchange.getRequestURI().getRawQuery()).get("worker");
+                if (worker != null) caller = caller.withWorker(Bridge.worker(worker));
+            } catch (IllegalArgumentException | RpcException e) {
                 send(exchange, 400, McpProtocol.error(null, McpProtocol.INVALID_REQUEST, e.getMessage(), null));
                 return;
             }
@@ -136,17 +139,18 @@ public final class McpEndpoint implements HttpHandler {
                 if (!v.isEmpty()) headers.put(k.toLowerCase(Locale.ROOT), v.get(0));
             });
             McpProtocol.Backend backend = backend(caller);
+            Lanes lanes = bridge.lanes();
             // Everything after authentication runs off the accept pool: handshakes read the notes index through the
             // server thread, and a stalled server must not hold the threads that check every request.
-            handedOff = bridge.submit(false, () -> {
+            handedOff = bridge.submit(Lanes.Lane.CALL, () -> {
                 boolean moved = false;
                 try {
                     McpProtocol.Prepared prepared = McpProtocol.prepare(headers, body, settings, backend);
                     if (prepared.reply() != null) {
                         reply(exchange, prepared.reply());
-                    } else if (longMethods.contains(prepared.bridgeMethod())) {
-                        // Feed waits, jobs and views wait on the long-poll pool, so they never starve ordinary calls.
-                        moved = bridge.submit(true, () -> {
+                    } else if (lanes.of(prepared.bridgeMethod()) != Lanes.Lane.CALL) {
+                        // Feed waits, jobs and views wait on their own pools, so they never starve ordinary calls.
+                        moved = bridge.submit(lanes.of(prepared.bridgeMethod()), () -> {
                             try {
                                 reply(exchange, McpProtocol.finish(prepared, settings, backend));
                             } catch (IOException e) {

@@ -26,8 +26,8 @@ public final class Feed {
     private final String boot;
     private final ReentrantLock lock = new ReentrantLock();
     private final Condition added = lock.newCondition();
-    /** Next event number; the first is 1. */
-    private long next = 1;
+    /** Next event number; the first is 1. Written under the lock, read without it by {@link #caughtUp}. */
+    private volatile long next = 1;
 
     public Feed() {
         byte[] random = new byte[6];
@@ -37,6 +37,14 @@ public final class Feed {
 
     public String boot() {
         return boot;
+    }
+
+    /**
+     * Whether a reader whose cursor is {@code after} has every event (it would wait now): the bridge's call rate does
+     * not count such a poll. A missing, stale or older cursor returns at once and is counted like any call.
+     */
+    public boolean caughtUp(long after) {
+        return after == next - 1;
     }
 
     /** Add an event: {@code data} fields go alongside the sequence number, time and type; returns its number. */

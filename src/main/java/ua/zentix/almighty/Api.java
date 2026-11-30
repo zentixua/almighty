@@ -70,9 +70,28 @@ public final class Api {
     /** The most areas one agent may hold prepared at once. */
     static final int MAX_AREAS_PER_AGENT = 16;
     private static final Logger LOG = LogUtils.getLogger();
-    /** Methods that may wait for seconds (feed long poll, job waits): served by the bridge's long-poll pool. */
-    public static final java.util.Set<String> LONG = java.util.Set.of(
-            "events", "job", "build", "undo", "area.prepare", "map", "look", "see", "bot.act", "bot.spawn", "pending", "web.read", "requests.take");
+    /**
+     * Which bridge pool serves a method ({@link ua.zentix.almighty.bridge.Lanes}): parked polls (the feed, a worker
+     * waiting for a request) apart from the methods that may wait for a job, a player's answer or a web page, both
+     * apart from ordinary calls.
+     */
+    public static final ua.zentix.almighty.bridge.Lanes LANES = new ua.zentix.almighty.bridge.Lanes(java.util.Set.of("events", "requests.take"),
+            java.util.Set.of("job", "build", "undo", "area.prepare", "map", "look", "see", "bot.act", "bot.spawn", "pending", "web.read"));
+
+    /**
+     * A standing feed poll: {@code events} with a {@code wait} above 0 from a reader that has every event, so it parks
+     * until the feed moves. Not counted against the call rate (VISION V21, E1: a standing poll returns whenever the feed
+     * moves, and counted polls alone used up a token's minute); it holds a poll thread, never the server thread, and
+     * that pool's size bounds how many stand. A poll that would return at once (no, stale or old {@code after}) is
+     * counted, so a loop that never advances its cursor still meets the limit; so are {@code job} and {@code pending}
+     * waits, which a loop on a finished job would otherwise repeat without bound.
+     */
+    public static boolean standingPoll(ua.zentix.almighty.feed.Feed feed, String method, JsonObject params) {
+        if (!method.equals("events") || params == null) return false;
+        JsonElement wait = params.get("wait"), after = params.get("after");
+        return wait != null && wait.isJsonPrimitive() && wait.getAsJsonPrimitive().isNumber() && wait.getAsDouble() > 0
+                && after != null && after.isJsonPrimitive() && after.getAsJsonPrimitive().isNumber() && feed.caughtUp(after.getAsLong());
+    }
 
     /** Whether a call has no effects: idempotency keys are ignored for it. {@code notes} with {@code text} writes a note. */
     public static boolean readOnly(String method, JsonObject params) {
@@ -123,6 +142,9 @@ public final class Api {
                 s.add("memory", gm.memory().describe());
                 var voice = ua.zentix.almighty.voice.Voice.of(server);
                 if (voice != null) s.add("voice", voice.status());
+                // How full the bridge's pools are, and what they refused since start (VISION V21: proven by numbers).
+                ua.zentix.almighty.bridge.Bridge bridge = gm.bridge();
+                if (bridge != null) s.add("bridge", bridge.saturation());
                 return s;
             });
         });

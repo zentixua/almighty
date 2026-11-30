@@ -25,7 +25,7 @@ with one-line descriptions; `act` there combines `command`, `build` and `say`.
 
 ## status
 
-Read the server's state, or one player's. Use it at the start of a session and whenever you need to know who is online, whether the server lags (mspt above 50) or what you may do. Without player: players online, mspt and tps, time and weather per dimension, your jobs and chunks, your rights, and connection - this server's setup with any problems and their fixes (on first connect, tell the owner about each problem). With player: position, health, game mode, inventory by slot, effects, respawn point and the block they look at. Example: {"player": "Alex"}.
+Read the server's state, or one player's. Use it at the start of a session and whenever you need to know who is online, whether the server lags (mspt above 50) or what you may do. Without player: players online, mspt and tps, time and weather per dimension, your jobs and chunks, your rights, connection - this server's setup with any problems and their fixes (on first connect, tell the owner about each problem) - and bridge, how busy its call, wait and poll pools are with their 503/504/429 counts. With player: position, health, game mode, inventory by slot, effects, respawn point and the block they look at. Example: {"player": "Alex"}.
 
 | Parameter | Type | Notes |
 |---|---|---|

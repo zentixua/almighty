@@ -28,6 +28,10 @@ bearer_token_env_var = "ALMIGHTY_TOKEN"
 Checked: `claude -p` with only this entry read the server status, ran commands and read a map picture. A run that
 already signed in with a code (on the same computer) needs no token: the stored login works headless too.
 
+Many parallel runs on one token (one worker per conversation): give each its own name with the header
+`X-Almighty-Worker: <name>` (or `?worker=<name>` at the end of the address). Each name gets its own
+`calls_per_minute`, and all of them together at most `agent_calls_per_minute` ([Permissions](../permissions.md#quotas)).
+
 To accept the token only from the CI machine, add `allow_from = ["203.0.113.7"]` under `[agents.ci]` in
 `policy.toml` and run `/almighty reload` ([Hosting](../hosting.md#approving-sign-ins-on-a-remote-server)).
 

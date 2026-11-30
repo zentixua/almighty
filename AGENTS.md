@@ -181,9 +181,14 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   has no public certificate builder): owners put a reverse proxy or tunnel in front, or bring a certificate.
   `bridge.integrated` starts the bridge on single-player/LAN worlds, loopback only.
 - `bridge/`: Java's own HTTP (`com.sun.net.httpserver`): `POST /rpc` `{"method", "params"}` → `{"ok": true, "result"}`
-  or `{"ok": false, "error": {code, message}}`. Threads: a 4-thread accept pool checks the request and hands it to a
-  bounded call pool (8 threads) or long-poll pool (16 threads, methods in `Api.LONG`); a full queue (64) → 503;
-  at stop, queued requests are answered 503 `stopping` without running (stop runs on the server thread).
+  or `{"ok": false, "error": {code, message}}`. Threads: a 4-thread accept pool checks the request and hands it to one
+  of three bounded pools (`bridge/Lanes`, `Api.LANES`; VISION V21, E1): calls (8 threads), waits for jobs and answers
+  (64: `build`, `map`, `look`, `see`, `undo`, `area.prepare`, `bot.act`, `bot.spawn`, `job`, `pending`, `web.read`)
+  and parked polls (128: `events`, `requests.take`), so standing polls never starve a build's wait (`BridgeTest.pollersCannotStarveJobWaits`);
+  threads start on demand; a full queue (64 each) → 503 `busy`; `status` has `bridge` (`Bridge.saturation`: per pool
+  busy, queued, and 503/504/429 since start); at stop, queued requests are answered 503 `stopping` without running
+  (stop runs on the server thread). A client names its worker with `X-Almighty-Worker` (on `/mcp` also `?worker=`;
+  `Caller.worker`, 1–64 of `[A-Za-z0-9._:-]`, else 400): it only keys the call rate.
   Agents (`Agents`): one bearer token per agent; `gm` is `config/almighty/token`, others
   `config/almighty/agents/<name>.token` (32 bytes in hex, permissions 600; never logged or printed), compared in
   constant time; `/almighty agent add|remove`, `revoke` (rotate), `reload`, `agents` (presence). A present `Origin`
@@ -312,7 +317,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   grant > profile default, all under the agent's ceiling; `status.connection.permission_setup` gives placeholder
   `lp group <group> …` lines and `problems` names FTB Ranks (`NodesTest`, `GmLadderGameTests.handlerDecidesKind`); a grant scoped by the dynamic context
   `almighty:zone=<zone>` (NeoForge's permission API; Fabric's has no contexts) lets a request beyond the player's rights
-  run wholly inside that zone (`Gate.ZONE_GRANT`, set by the gate only, checked in `Gate.zone`); per agent `calls_per_minute` (1200, any agent, `bridge/CallRate`; 429) and
+  run wholly inside that zone (`Gate.ZONE_GRANT`, set by the gate only, checked in `Gate.zone`); per worker of an agent `calls_per_minute` (1200, any agent, `bridge/CallRate`; 429), under the agent's
+  `agent_calls_per_minute` (unset: 20× that), standing feed polls (`Api.standingPoll`: `events` with `wait` whose `after` is the newest event, `Feed.caughtUp`) not counted and
   `bot_minutes` (240 an hour for bots spawned below owner: spawn refused, a running bot removed). Below owner a
   script runs at most 50 ms (`Api.SCRIPT_MS_BELOW_OWNER`). Role ladder without a plugin: `/almighty role <player> <role|clear>
   [duration]` (admins and the console, only below their own role; never owner; `config/almighty/roles.json`,
@@ -911,7 +917,7 @@ and in the file until removed by name; move an unreadable rules file aside (`rul
   each, under 3,000 characters (Claude Code cuts at 4,096). No shipped text withholds an action by its kind
   (`NotesTest.noShippedTextWithholdsByKind`); tool annotations match `Api.readOnly` (`ToolsTest.annotationsMatchReadOnly`). Results: a plain summary line (`mcp/Brief`) before the JSON; a 202
   `pending` is an ordinary result; refusals carry their fields. No `structuredContent`: Codex then shows the model
-  only that and drops text and images (research `agent-tools-research.md`, 29.11.2026). `?profile=compact` (6 tools) and `?images=false` per URL; `[agents.<name>] profile, images` in `policy.toml` are
+  only that and drops text and images (research `agent-tools-research.md`, 29.11.2026). `?profile=compact` (6 tools), `?images=false` and `?worker=<name>` per URL; `[agents.<name>] profile, images` in `policy.toml` are
   that agent's defaults (the URL overrides them); `allow_from` (IP addresses or CIDR ranges, `policy/AddressRange`) is
   where its token is accepted (`Bridge.authenticate`: 403 `not_allowed_from`, counted as a failed attempt).
 - Groovy 4 ships as a nested jar (`jarJar`; dedicated NeoForge servers load it into the game layer, exposing game

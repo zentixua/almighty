@@ -38,13 +38,14 @@ class McpEndpointTest {
     @BeforeEach
     void start() throws Exception {
         Map<String, Method> methods = Map.of(
-                "status", a -> CompletableFuture.completedFuture(new JsonPrimitive("status as " + a.caller().name())),
+                "status", a -> CompletableFuture.completedFuture(new JsonPrimitive("status as " + a.caller().name()
+                        + (a.caller().worker() == null ? "" : " worker " + a.caller().worker()))),
                 "events", a -> CompletableFuture.completedFuture(a.raw()),
                 "notes", a -> CompletableFuture.completedFuture(JsonParser.parseString(
                         "{\"notes\":[{\"id\":\"almighty:game_master\",\"description\":\"How to run the server\"}]}")));
         bridge = new Bridge(new InetSocketAddress("127.0.0.1", 0), Agents.of(Map.of("gm", "secret-gm", "codex", "secret-codex")),
-                new Dispatch(methods), Set.of("events"), Set.of());
-        McpEndpoint endpoint = new McpEndpoint(bridge, Set.of("events"), "test", null);
+                new Dispatch(methods), new ua.zentix.almighty.bridge.Lanes(Set.of("events"), Set.of()), Set.of());
+        McpEndpoint endpoint = new McpEndpoint(bridge, "test", null);
         // policy.toml [agents.codex] profile = "compact": its own default, the URL still overrides it.
         endpoint.defaults(new McpEndpoint.Defaults() {
             public String profile(String agent) {
@@ -114,6 +115,19 @@ class McpEndpointTest {
         assertFalse(ok.headers().firstValue("Mcp-Session-Id").isPresent(), "stateless: no session id");
         assertEquals(202, post("/mcp", "secret-gm", Map.of("MCP-Protocol-Version", "2025-06-18"),
                 "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}").statusCode());
+    }
+
+    /** VISION V21: the worker for the call rate, from ?worker= or the header; a malformed one is refused. */
+    @Test
+    void urlOrHeaderNamesTheWorker() throws Exception {
+        String call = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"status\",\"arguments\":{}}}";
+        Map<String, String> legacy = Map.of("MCP-Protocol-Version", "2025-06-18");
+        assertTrue(post("/mcp?worker=w7", "secret-gm", legacy, call).body().contains("status as gm worker w7"));
+        assertTrue(post("/mcp", "secret-gm", Map.of("MCP-Protocol-Version", "2025-06-18", "X-Almighty-Worker", "w8"), call).body()
+                .contains("status as gm worker w8"));
+        String plain = post("/mcp", "secret-gm", legacy, call).body();
+        assertTrue(plain.contains("status as gm") && !plain.contains("worker"), "no worker named: " + plain);
+        assertEquals(400, post("/mcp?worker=bad%20name", "secret-gm", legacy, call).statusCode());
     }
 
     @Test

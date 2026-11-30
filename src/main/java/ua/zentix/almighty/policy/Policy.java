@@ -64,19 +64,25 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
 
     /**
      * {@code [quotas]}: what one player's requests may take per hour below owner (plan 4.3), and per agent (plan S6,
-     * F2, F12, F14): {@code callsPerMinute} bridge calls of any agent (0: no limit), {@code botMinutes} minutes its bots
-     * may be online per hour when spawned below owner. {@code summons}: entities one player's requests may summon per
-     * hour below owner (feedback F2), on every path ({@code summon}, {@code execute summon}).
+     * F2, F12, F14): {@code callsPerMinute} bridge calls of each worker of an agent (0: no limit; VISION V21: one token
+     * may carry many workers), {@code agentCallsPerMinute} of all its workers together (absent: {@value #AGENT_FACTOR}×
+     * the worker's; 0: no limit), {@code botMinutes} minutes its bots may be online per hour when spawned below owner.
+     * {@code summons}: entities one player's requests may summon per hour below owner (feedback F2), on every path
+     * ({@code summon}, {@code execute summon}).
      */
-    public record Limits(long buildBlocks, long giveItems, long callsPerMinute, long botMinutes, long summons) {
-        public static final Limits DEFAULT = new Limits(50_000, 128, 1200, 240, 300);
+    public record Limits(long buildBlocks, long giveItems, long callsPerMinute, long botMinutes, long summons, long agentCallsPerMinute) {
+        /** The agent's ceiling when the file sets none: room for a dispatcher and its workers at full pace. */
+        public static final int AGENT_FACTOR = 20;
+        public static final Limits DEFAULT = new Limits(50_000, 128, 1200, 240, 300, 1200L * AGENT_FACTOR);
 
-        static final Set<String> KEYS = Set.of("build_blocks", "give_items", "calls_per_minute", "bot_minutes", "summons");
+        static final Set<String> KEYS = Set.of("build_blocks", "give_items", "calls_per_minute", "bot_minutes", "summons",
+                "agent_calls_per_minute");
 
         /** Whether any limit here is larger than in {@code old} (0 calls per minute is no limit). */
         boolean wider(Limits old) {
             return buildBlocks > old.buildBlocks || giveItems > old.giveItems || botMinutes > old.botMinutes || summons > old.summons
-                    || calls(callsPerMinute) > calls(old.callsPerMinute);
+                    || calls(callsPerMinute) > calls(old.callsPerMinute)
+                    || calls(agentCallsPerMinute) > calls(old.agentCallsPerMinute);
         }
 
         private static long calls(long perMinute) {
@@ -340,11 +346,14 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
             for (Config.Entry k : t.entrySet()) {
                 if (!Limits.KEYS.contains(k.getKey())) errors.add("quotas: unknown key " + k.getKey());
             }
+            long calls = count(t.get("calls_per_minute"), "quotas.calls_per_minute", Limits.DEFAULT.callsPerMinute(), errors);
             limits = new Limits(count(t.get("build_blocks"), "quotas.build_blocks", Limits.DEFAULT.buildBlocks(), errors),
                     count(t.get("give_items"), "quotas.give_items", Limits.DEFAULT.giveItems(), errors),
-                    count(t.get("calls_per_minute"), "quotas.calls_per_minute", Limits.DEFAULT.callsPerMinute(), errors),
+                    calls,
                     count(t.get("bot_minutes"), "quotas.bot_minutes", Limits.DEFAULT.botMinutes(), errors),
-                    count(t.get("summons"), "quotas.summons", Limits.DEFAULT.summons(), errors));
+                    count(t.get("summons"), "quotas.summons", Limits.DEFAULT.summons(), errors),
+                    count(t.get("agent_calls_per_minute"), "quotas.agent_calls_per_minute",
+                            calls > Long.MAX_VALUE / Limits.AGENT_FACTOR ? 0 : calls * Limits.AGENT_FACTOR, errors));
         } else if (q != null) {
             errors.add("quotas: a table [quotas]");
         }
@@ -486,9 +495,12 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                 give_items = 128
                 # Entities summoned (summon, execute summon).
                 summons = 300
-                # Per agent: bridge calls per minute (0: no limit; a runaway loop gets 429), and how many minutes its bots
-                # may be online per hour when it spawned them below owner (then the bot is removed).
+                # Per agent: bridge calls per minute of each of its workers (a client names its worker with the header
+                # X-Almighty-Worker; 0: no limit; a runaway loop gets 429; a feed poll that waits is not counted), of all its
+                # workers together (agent_calls_per_minute; unset: 20 times calls_per_minute), and how many minutes its
+                # bots may be online per hour when it spawned them below owner (then the bot is removed).
                 calls_per_minute = 1200
+                # agent_calls_per_minute = 24000
                 bot_minutes = 240
 
                 # Zones: boxes where some rights are denied below owner, or where the agent may act on its own.

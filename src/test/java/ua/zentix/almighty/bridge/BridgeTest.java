@@ -38,7 +38,7 @@ class BridgeTest {
 
     @BeforeEach
     void start() throws Exception {
-        Map<String, Method> methods = Map.of(
+        Map<String, Method> methods = new java.util.HashMap<>(Map.of(
                 "echo", a -> CompletableFuture.completedFuture(a.raw()),
                 "need", a -> CompletableFuture.completedFuture(new JsonPrimitive(a.integer("n", 1, 10))),
                 "boom", a -> CompletableFuture.failedFuture(new IllegalStateException("broken")),
@@ -47,6 +47,9 @@ class BridgeTest {
                     throw new IllegalArgumentException("immediate");
                 },
                 "whoami", a -> CompletableFuture.completedFuture(new JsonPrimitive(a.caller().name())),
+                "worker", a -> CompletableFuture.completedFuture(new JsonPrimitive(String.valueOf(a.caller().worker()))),
+                "late429", a -> CompletableFuture.failedFuture(new RpcException(429, "rate", "slow down")),
+                "jobwait", a -> CompletableFuture.completedFuture(new JsonPrimitive("job done")),
                 "hold", a -> {
                     CompletableFuture<com.google.gson.JsonElement> f = new CompletableFuture<>();
                     Thread.ofVirtual().start(() -> {
@@ -58,9 +61,11 @@ class BridgeTest {
                         f.complete(new JsonPrimitive("released"));
                     });
                     return f;
-                });
+                }));
+        // A job wait that stays until release, on the wait lane.
+        methods.put("holdjob", methods.get("hold"));
         Agents agents = Agents.of(Map.of("gm", "secret-abc", "builder", "secret-builder"));
-        bridge = new Bridge(new InetSocketAddress("127.0.0.1", 0), agents, new Dispatch(methods), Set.of("hold"),
+        bridge = new Bridge(new InetSocketAddress("127.0.0.1", 0), agents, new Dispatch(methods), new Lanes(Set.of("hold"), Set.of("jobwait", "holdjob")),
                 Set.of("https://allowed.example"), clock::get);
         bridge.start();
     }
@@ -73,6 +78,20 @@ class BridgeTest {
 
     private HttpResponse<String> post(String token, String body) throws Exception {
         return post(token, body, null);
+    }
+
+    private HttpResponse<String> postAs(String worker, String body) throws Exception {
+        return http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + bridge.address().getPort() + "/rpc"))
+                .POST(HttpRequest.BodyPublishers.ofString(body)).header("Authorization", "Bearer secret-abc")
+                .header(Bridge.WORKER_HEADER, worker).build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private List<CompletableFuture<HttpResponse<String>>> holds(String method, int n) {
+        List<CompletableFuture<HttpResponse<String>>> held = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            held.add(http.sendAsync(request("secret-abc", "{\"method\":\"" + method + "\"}", null), HttpResponse.BodyHandlers.ofString()));
+        }
+        return held;
     }
 
     private HttpRequest request(String token, String body, String origin) {
@@ -171,10 +190,7 @@ class BridgeTest {
 
     @Test
     void longPollsDoNotStarveCalls() throws Exception {
-        List<CompletableFuture<HttpResponse<String>>> held = new ArrayList<>();
-        for (int i = 0; i < Bridge.POLL_THREADS; i++) {
-            held.add(http.sendAsync(request("secret-abc", "{\"method\":\"hold\"}", null), HttpResponse.BodyHandlers.ofString()));
-        }
+        List<CompletableFuture<HttpResponse<String>>> held = holds("hold", Lanes.Lane.POLL.threads);
         // Every long-poll thread is busy: a call still answers at once.
         long start = System.nanoTime();
         assertEquals(200, post("secret-abc", "{\"method\":\"echo\"}").statusCode());
@@ -183,12 +199,76 @@ class BridgeTest {
         for (CompletableFuture<HttpResponse<String>> f : held) assertEquals(200, f.get(30, TimeUnit.SECONDS).statusCode());
     }
 
+    /**
+     * VISION V21, E1: standing feed polls, as many as the poll lane holds and its queue on top, never delay a call that
+     * waits for a job: it has its own threads. The overflow of polls is refused 503 and counted in the poll lane only.
+     */
+    @Test
+    void pollersCannotStarveJobWaits() throws Exception {
+        List<CompletableFuture<HttpResponse<String>>> held = holds("hold", Lanes.Lane.POLL.threads + Lanes.QUEUE + 8);
+        int busy = 0;
+        for (int i = 0; i < 400 && busy < 8; i++) {
+            Thread.sleep(25);
+            busy = 0;
+            for (CompletableFuture<HttpResponse<String>> f : held) if (f.isDone() && f.get().statusCode() == 503) busy++;
+        }
+        assertEquals(8, busy, "only the polls beyond threads and queue are refused");
+        assertEquals(Lanes.QUEUE, bridge.queued(Lanes.Lane.POLL));
+        for (int i = 0; i < 20; i++) {
+            long start = System.nanoTime();
+            HttpResponse<String> r = post("secret-abc", "{\"method\":\"jobwait\"}");
+            assertEquals(200, r.statusCode());
+            assertEquals("job done", json(r).get("result").getAsString());
+            assertTrue(System.nanoTime() - start < TimeUnit.SECONDS.toNanos(2), "a job wait answers at once beside 200 polls");
+        }
+        JsonObject lanes = bridge.saturation();
+        assertEquals(8, lanes.getAsJsonObject("poll").get("rejected_503").getAsLong());
+        assertEquals(Lanes.Lane.POLL.threads, lanes.getAsJsonObject("poll").get("busy").getAsInt());
+        assertEquals(Lanes.QUEUE, lanes.getAsJsonObject("poll").get("queued").getAsInt());
+        assertEquals(0, lanes.getAsJsonObject("wait").get("rejected_503").getAsLong());
+        assertEquals(0, lanes.getAsJsonObject("call").get("rejected_503").getAsLong());
+        release.countDown();
+        for (CompletableFuture<HttpResponse<String>> f : held) {
+            int status = f.get(30, TimeUnit.SECONDS).statusCode();
+            assertTrue(status == 200 || status == 503, "status " + status);
+        }
+    }
+
+    /** Job waits that fill their own lane do not hold back polls or calls either. */
+    @Test
+    void jobWaitsDoNotStarvePolls() throws Exception {
+        List<CompletableFuture<HttpResponse<String>>> held = holds("holdjob", Lanes.Lane.WAIT.threads);
+        for (int i = 0; i < 400 && bridge.saturation().getAsJsonObject("wait").get("busy").getAsInt() < Lanes.Lane.WAIT.threads; i++) Thread.sleep(10);
+        assertEquals(200, post("secret-abc", "{\"method\":\"echo\"}").statusCode());
+        CompletableFuture<HttpResponse<String>> poll = http.sendAsync(request("secret-abc", "{\"method\":\"hold\"}", null),
+                HttpResponse.BodyHandlers.ofString());
+        for (int i = 0; i < 400 && bridge.saturation().getAsJsonObject("poll").get("busy").getAsInt() < 1; i++) Thread.sleep(10);
+        assertEquals(1, bridge.saturation().getAsJsonObject("poll").get("busy").getAsInt(), "the poll runs at once");
+        release.countDown();
+        assertEquals(200, poll.get(30, TimeUnit.SECONDS).statusCode());
+        for (CompletableFuture<HttpResponse<String>> f : held) assertEquals(200, f.get(30, TimeUnit.SECONDS).statusCode());
+    }
+
+    /** status's saturation counts a method's 429 against the pool that served it. */
+    @Test
+    void refusalsAreCountedPerPool() throws Exception {
+        assertEquals(429, post("secret-abc", "{\"method\":\"late429\"}").statusCode());
+        assertEquals(1, bridge.saturation().getAsJsonObject("call").get("limited_429").getAsLong());
+        assertEquals(0, bridge.saturation().getAsJsonObject("poll").get("limited_429").getAsLong());
+    }
+
+    /** The worker header reaches the caller; a malformed one is refused before anything runs. */
+    @Test
+    void workerHeaderNamesTheCaller() throws Exception {
+        assertEquals("w-17", json(postAs("w-17", "{\"method\":\"worker\"}")).get("result").getAsString());
+        assertEquals("null", json(post("secret-abc", "{\"method\":\"worker\"}")).get("result").getAsString());
+        assertEquals(400, postAs("a b", "{\"method\":\"worker\"}").statusCode());
+        assertEquals(400, postAs("x".repeat(65), "{\"method\":\"worker\"}").statusCode());
+    }
+
     @Test
     void fullPoolAnswersBusy() throws Exception {
-        List<CompletableFuture<HttpResponse<String>>> held = new ArrayList<>();
-        for (int i = 0; i < Bridge.POLL_THREADS + Bridge.QUEUE + 8; i++) {
-            held.add(http.sendAsync(request("secret-abc", "{\"method\":\"hold\"}", null), HttpResponse.BodyHandlers.ofString()));
-        }
+        List<CompletableFuture<HttpResponse<String>>> held = holds("hold", Lanes.Lane.POLL.threads + Lanes.QUEUE + 8);
         boolean busy = false;
         for (int i = 0; i < 200 && !busy; i++) {
             Thread.sleep(25);
@@ -209,12 +289,9 @@ class BridgeTest {
     /** Stability M8: stop() runs on the server thread at shutdown; queued long polls are answered, never run there. */
     @Test
     void stopAnswersQueuedRequestsWithoutRunningThem() throws Exception {
-        List<CompletableFuture<HttpResponse<String>>> held = new ArrayList<>();
-        for (int i = 0; i < Bridge.POLL_THREADS + 4; i++) {
-            held.add(http.sendAsync(request("secret-abc", "{\"method\":\"hold\"}", null), HttpResponse.BodyHandlers.ofString()));
-        }
-        for (int i = 0; i < 400 && bridge.queued(true) < 4; i++) Thread.sleep(10);
-        assertEquals(4, bridge.queued(true), "four holds wait in the queue");
+        List<CompletableFuture<HttpResponse<String>>> held = holds("hold", Lanes.Lane.POLL.threads + 4);
+        for (int i = 0; i < 400 && bridge.queued(Lanes.Lane.POLL) < 4; i++) Thread.sleep(10);
+        assertEquals(4, bridge.queued(Lanes.Lane.POLL), "four holds wait in the queue");
         long start = System.nanoTime();
         bridge.stop();
         assertTrue(System.nanoTime() - start < TimeUnit.SECONDS.toNanos(2), "stop does not wait for queued polls");

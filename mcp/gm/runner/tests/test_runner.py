@@ -382,6 +382,15 @@ class Limits(Base):
         await r.heartbeat_once()
         self.assertNotIn("l1", r.held)
 
+    async def test_a_lost_lease_gets_no_turn(self):
+        r = self.make()
+        r.accept(fakes.take("Ann", "l1"))
+        conv = r.convs["Ann"]
+        conv.queue.append(runtime.Item(lease="gone", request="r9", player="Ann"))
+        await self.settle()
+        self.assertEqual(1, len(conv.session.texts), "only the live lease's turn ran")
+        self.assertNotIn({"lease": "gone"}, self.bridge.of("requests.done"))
+
     async def test_heartbeat_brings_follow_ups(self):
         r = self.make()
         item = runtime.Item(lease="l1", request="r", player="Ann")

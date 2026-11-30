@@ -160,6 +160,8 @@ class Runner:
 
     async def answer(self, c, item):
         h = None if item.master_holds else self.held.get(item.lease)
+        if h is None and (not item.master_holds or item.lease not in self.held):
+            return   # its lease ended while it waited: the request is back in the queue and comes again through take
         if self.budget.reached():
             # No model turn over the owner's budget: the request goes back to its place and the server tells them.
             self.stats["budget_holds"] += 1

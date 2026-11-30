@@ -51,7 +51,7 @@ public final class StrikeShots {
     /** A copied section; {@code states} null: air alone then (only fire there can count); done once compared. */
     private static final class Sec {
         final int cx, cz, index;
-        final PalettedContainer<BlockState> states;
+        PalettedContainer<BlockState> states;
         boolean done;
 
         Sec(int cx, int cz, int index, PalettedContainer<BlockState> states) {
@@ -74,8 +74,10 @@ public final class StrikeShots {
         final Map<Long, CompoundTag> tags = new HashMap<>();
         /** Set when the diff starts: what the change recorded itself (skipped). */
         it.unimi.dsi.fastutil.longs.LongOpenHashSet own;
-        int next, recorded, viaHook, skipped, copies;
+        int next, recorded, viaHook, skipped, copies, waited;
         long nanos, t0;
+        /** Chunks loaded again for the comparison before an undo (a mod ruined them on disk while unloaded). */
+        ua.zentix.almighty.world.Areas.Lease lease;
 
         Shot(long id, ServerLevel level, String dim, long until) {
             this.id = id;
@@ -86,6 +88,7 @@ public final class StrikeShots {
     }
 
     private final Journal journal;
+    private final ua.zentix.almighty.world.Areas areas;
     private final List<Shot> shots = new ArrayList<>();
     private int sections;
     private long ticks;
@@ -95,8 +98,12 @@ public final class StrikeShots {
     public static final boolean MEASURE = Boolean.getBoolean("almighty.strike.measure");
     private static final it.unimi.dsi.fastutil.longs.LongOpenHashSet HOOKED = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
 
-    public StrikeShots(Journal journal) {
+    /** Ticks an undo waits for the struck chunks to load again (then compares what is loaded). */
+    static final int LOAD_WAIT_TICKS = 600;
+
+    public StrikeShots(Journal journal, ua.zentix.almighty.world.Areas areas) {
         this.journal = journal;
+        this.areas = areas;
     }
 
     /** Measurement: a write through {@code LevelChunk.setBlockState} (any source). */
@@ -182,6 +189,8 @@ public final class StrikeShots {
         for (Iterator<Shot> it = shots.iterator(); it.hasNext(); ) {
             Shot s = it.next();
             if (s.own == null) continue;
+            // Before an undo, chunks a mod ruined while unloaded load again first (as a build's chunks do).
+            if (s.lease != null && !s.lease.isReady() && s.lease.refused() == 0 && s.waited++ < LOAD_WAIT_TICKS) continue;
             if (!diff(s, deadline)) return;
             it.remove();
             done(s);
@@ -202,6 +211,7 @@ public final class StrikeShots {
     public java.util.concurrent.CompletableFuture<Void> finish(long id) {
         if (!open(id)) return java.util.concurrent.CompletableFuture.completedFuture(null);
         start(id);
+        for (Shot s : shots) if (s.id == id && s.lease == null) lease(s);
         return finishing.computeIfAbsent(id, k -> new java.util.concurrent.CompletableFuture<>());
     }
 
@@ -235,7 +245,27 @@ public final class StrikeShots {
         }
     }
 
+    /** Leases the box of the copied chunks not compared yet and not loaded now (region tickets, never a sync load). */
+    private void lease(Shot s) {
+        if (areas == null) return;
+        int minX = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
+        for (Sec sec : s.secs) {
+            if (sec.done || s.level.getChunkSource().getChunkNow(sec.cx, sec.cz) != null) continue;
+            minX = Math.min(minX, sec.cx);
+            minZ = Math.min(minZ, sec.cz);
+            maxX = Math.max(maxX, sec.cx);
+            maxZ = Math.max(maxZ, sec.cz);
+        }
+        if (minX == Integer.MAX_VALUE) return;
+        try {
+            s.lease = areas.acquire(s.level, "strike " + s.id, minX << 4, minZ << 4, (maxX << 4) + 15, (maxZ << 4) + 15, LOAD_WAIT_TICKS + 200);
+        } catch (ua.zentix.almighty.bridge.RpcException e) {
+            LOG.warn("Almighty strike: change {}: unloaded struck chunks cannot be loaded for the undo ({}); only loaded ones are compared", s.id, e.getMessage());
+        }
+    }
+
     private void done(Shot s) {
+        if (s.lease != null) s.lease.release();
         sections -= s.copies;
         LOG.info("Almighty strike: change {}: {} positions recorded from {} copied sections{}, {} already recorded; diff {} ms over {} ms",
                 s.id, s.recorded, s.copies, MEASURE ? " (" + s.viaHook + " of them written through LevelChunk.setBlockState)" : "",
@@ -320,6 +350,12 @@ public final class StrikeShots {
                 if (c == null) break;
                 long t0 = System.nanoTime();
                 compare(s, sec, chunk, c, s.own != null ? s.own : journal.tracked(s.id));
+                // The chunk may load again and be struck again in the window: what it leaves with is the new baseline.
+                if (s.own == null) {
+                    LevelChunkSection now = chunk.getSections()[sec.index];
+                    sec.states = now.hasOnlyAir() ? null : now.getStates().copy();
+                    sec.done = false;
+                }
                 s.nanos += System.nanoTime() - t0;
             }
         }

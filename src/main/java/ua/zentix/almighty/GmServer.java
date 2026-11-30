@@ -161,7 +161,8 @@ public final class GmServer {
         this.effects = new ua.zentix.almighty.policy.effect.Effects(server, bots::isBotName,
                 (GmServer.configDir == null ? server.getServerDirectory().resolve("config").resolve("almighty") : GmServer.configDir).resolve("effects"));
         this.journal = new Journal(server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("changes"));
-        this.strikeShots = new ua.zentix.almighty.audit.StrikeShots(journal);
+        this.strikeShots = new ua.zentix.almighty.audit.StrikeShots(journal, areas);
+
         // Which chunks a change wrote in were claimed then (F7: only those can be a victim's claim later).
         journal.claims((dim, key) -> {
             if (!claims.active()) return false;
@@ -1943,7 +1944,7 @@ public final class GmServer {
                 else {
                     // F8b: a strike's snapshot is compared first, in slices at tick end (a nuke's took 200 ms whole); the
                     // undo waits for it here, on the bridge thread.
-                    onMain(() -> strikeShots.finish(id)).get(10, TimeUnit.SECONDS).get(60, TimeUnit.SECONDS);
+                    onMain(() -> strikeShots.finish(id)).get(10, TimeUnit.SECONDS).get(45, TimeUnit.SECONDS);
                     // A late run after the timeout below must not mark the change reverting for good (F8 review).
                     java.util.concurrent.atomic.AtomicBoolean gaveUp = new java.util.concurrent.atomic.AtomicBoolean();
                     try {

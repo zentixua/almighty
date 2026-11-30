@@ -268,7 +268,7 @@ public final class Gate implements Dispatch.Check {
         /** Whether these rights hold {@code node}; the requester's own grant is checked by {@code holder}. */
         boolean holds(Node node, Holder holder) {
             if (!ceiling.atLeast(node.defaultRole())) return false;
-            if (ticket == null) return floor.atLeast(node.defaultRole());
+            if (ticket == null) return Nodes.roleHolds(floor, node);
             return holder.holds(ticket.player(), node);
         }
     }
@@ -393,7 +393,57 @@ public final class Gate implements Dispatch.Check {
         e.detail("node", node.key());
         e.detail("allowed", allowed(r));
         notYours(e, r, node);
+        if (!decided) ownerAsk(caller, method, params, r, node, e);
         throw e;
+    }
+
+    /** The world profile's {@code above_rights} (F11; any thread): "ask_owner_now", "refuse" or "policy" (legacy). */
+    private java.util.function.Supplier<String> aboveRights = () -> "policy";
+
+    public void aboveRights(java.util.function.Supplier<String> s) {
+        this.aboveRights = s;
+    }
+
+    /**
+     * F10, the owner's one line: on a profile whose {@code above_rights} is {@code ask_owner_now} (the friends
+     * templates; never legacy v1 installs nor public), a verified player's request beyond their rights is put at once
+     * to the owners online (and admins who hold the right and {@code approve}) as one private line: [Allow] runs this
+     * call once with the decider's rights (the {@code ask_admin} path), [Tonight] and [Always] also give the right to
+     * the requester's role (owners only; only rights up to a builder's), [Deny] quiets that right from that player
+     * for the evening. The refusal stays a 403 for the agent, with {@code asked: true}, {@code asking} and the
+     * {@code id} to poll. Limits are the admin asks' (one per player per 10 minutes, 20 an hour, identical asks merged) and at most six
+     * such lines per decider an hour ({@code Decisions.OWNER_ASKS_PER_HOUR}); never on a public preset, never to guests.
+     */
+    void ownerAsk(Caller caller, String method, JsonObject params, Rights r, Node node, RpcException e) {
+        if (confirmations == null || r.ticket == null || !r.ticket.verified() || !Nodes.dedicated()) return;
+        if (!"ask_owner_now".equals(aboveRights.get()) || policies.current().preset() == Policy.Preset.PUBLIC) return;
+        if (node.defaultRole().compareTo(Role.ADMIN) > 0 || !r.ceiling.atLeast(node.defaultRole())) return;
+        String plain = e.details().get("plain").getAsString();
+        if (confirmations.quieted(r.ticket.player(), node)) {
+            e.detail("asked", new com.google.gson.JsonPrimitive(false));
+            e.detail("plain", plain + " The owner already said no to this tonight.");
+            return;
+        }
+        java.util.List<String> deciders = Nodes.onlineDeciders(node, r.ticket.player());
+        if (deciders.isEmpty()) return;
+        Confirmations.Pending p;
+        try {
+            p = confirmations.ask(Confirmations.Kind.ADMIN, caller, method, params, null, node, r.ticket.player(), r.ticket.name());
+        } catch (RpcException limit) {
+            e.detail("asked", new com.google.gson.JsonPrimitive(false));
+            return;
+        }
+        p.ownerAsk = true;
+        // A right is given to a role only up to a builder's, and never to guests: on a public or private preset the
+        // guest floor is every stranger and every guest-floor agent (review of #152).
+        if (node.defaultRole().compareTo(Role.BUILDER) <= 0 && r.effective() != Role.GUEST) p.grantRole = r.effective();
+        if (p.count == 1) prompter.prompt(p);
+        String names = deciders.size() == 1 ? deciders.get(0)
+                : String.join(", ", deciders.subList(0, deciders.size() - 1)) + " and " + deciders.get(deciders.size() - 1);
+        e.detail("asked", new com.google.gson.JsonPrimitive(true));
+        e.detail("asking", names);
+        e.detail("id", p.id);
+        e.detail("plain", plain + " Asked " + names + ".");
     }
 
     /**

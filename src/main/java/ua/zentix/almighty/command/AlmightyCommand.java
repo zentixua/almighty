@@ -47,6 +47,13 @@ public final class AlmightyCommand {
         root.then(Commands.literal("deny").then(Commands.argument("nonce", StringArgumentType.word())
                 .executes(c -> decide(c.getSource(), StringArgumentType.getString(c, "nonce"), false))));
         root.then(Commands.literal("inbox").executes(c -> inbox(c.getSource())));
+        // F10: an owner's answer to an ask that also gives the right to the requester's role (the server checks it is an owner).
+        root.then(Commands.literal("grant").then(Commands.argument("nonce", StringArgumentType.word())
+                .then(Commands.literal("tonight").executes(c -> grant(c.getSource(), StringArgumentType.getString(c, "nonce"), false)))
+                .then(Commands.literal("always").executes(c -> grant(c.getSource(), StringArgumentType.getString(c, "nonce"), true)))));
+        root.then(trueOwner("grants").executes(c -> grants(c.getSource()))
+                .then(Commands.literal("clear").then(Commands.argument("right", StringArgumentType.word())
+                        .executes(c -> clearGrant(c.getSource(), StringArgumentType.getString(c, "right"))))));
         // The exact call of a waiting question, written out (Bedrock players see no hover; the console).
         root.then(Commands.literal("show").then(Commands.argument("nonce", StringArgumentType.word())
                 .executes(c -> show(c.getSource(), StringArgumentType.getString(c, "nonce")))));
@@ -356,6 +363,52 @@ public final class AlmightyCommand {
         if (answer.decided()) source.sendSuccess(answer::line, false);
         else source.sendFailure(answer.line());
         return answer.decided() ? 1 : 0;
+    }
+
+    /** {@code /almighty grant <nonce> tonight|always}: only the player's own typing or click, or the console. */
+    private static int grant(CommandSourceStack source, String nonce, boolean always) {
+        GmServer gm = GmServer.of(source.getServer());
+        if (gm == null) return 0;
+        net.minecraft.server.level.ServerPlayer by = Mc.typedBy(source);
+        if (by == null && (source.getEntity() != null || !Mc.has(source, 4))) {
+            source.sendFailure(Component.literal("Only a player or the console can answer"));
+            return 0;
+        }
+        var answer = gm.decisions().grant(nonce, by, always);
+        gm.audit().owner(source.getTextName(), "grant", answer.log());
+        if (answer.decided()) source.sendSuccess(answer::line, false);
+        else source.sendFailure(answer.line());
+        return answer.decided() ? 1 : 0;
+    }
+
+    /** {@code /almighty grants}: the rights given to whole roles by answers to asks (F10), and until when. */
+    private static int grants(CommandSourceStack source) {
+        GmServer gm = GmServer.of(source.getServer());
+        if (gm == null) return 0;
+        var list = gm.roles().kindGrants();
+        StringBuilder out = new StringBuilder("Rights given to roles (" + list.size() + "):");
+        for (var g : list) {
+            out.append("\n").append(g.role().id()).append(": ").append(g.node()).append(g.until() == 0 ? ", always"
+                    : ", until " + clock(java.time.Instant.ofEpochMilli(g.until()).toString(), gm.policies().current().timezone()))
+                    .append(" (by ").append(g.by()).append(") — /almighty grants clear ").append(g.node());
+        }
+        source.sendSuccess(() -> Component.literal(out.toString()), false);
+        return list.size();
+    }
+
+    private static int clearGrant(CommandSourceStack source, String right) {
+        GmServer gm = GmServer.of(source.getServer());
+        if (gm == null) return 0;
+        String id = right.startsWith("almighty.") ? right.substring("almighty.".length()) : right;
+        for (ua.zentix.almighty.policy.Node n : ua.zentix.almighty.policy.Node.values()) {
+            if (n.id().equals(id) && gm.roles().clearKind(n)) {
+                gm.audit().owner(source.getTextName(), "grants clear", n.key());
+                source.sendSuccess(() -> Component.literal("Taken back: " + n.key()), true);
+                return 1;
+            }
+        }
+        source.sendFailure(Component.literal("No right given to a role by that name: " + right));
+        return 0;
     }
 
     /**

@@ -88,6 +88,13 @@ public final class Confirmations {
         public final String requesterName;
         /** The parameters as decided on (without the ticket), for merging identical admin requests. */
         final JsonObject shown;
+        /**
+         * F10: an owner's ask for a right beyond the requester's ({@code above_rights = "ask_owner_now"}): the role the
+         * owner may give that right to ([Tonight], [Always]); null when no grant is offered (above a builder's rights).
+         */
+        public volatile Role grantRole;
+        /** F10: set by the gate when this ask went to the owner (not an {@code ask_admin} kind). */
+        public volatile boolean ownerAsk;
         /** Admin kind: who allowed it; the call then runs with their rights, as the requester (one call). */
         public volatile UUID decider;
         public volatile String deciderName;
@@ -386,6 +393,19 @@ public final class Confirmations {
 
     /** A call too long to show in full is refused rather than shown clipped (the decider must see all of it). */
     static final int MAX_SHOWN = 1000;
+
+    /** F10: [No] to an owner's ask quiets that right from that requester until {@code until} (the evening). */
+    private final Map<String, Long> quiet = new java.util.HashMap<>();
+
+    public synchronized void quiet(UUID requester, Node node, long until) {
+        quiet.put(requester + "/" + node.id(), until);
+    }
+
+    public synchronized boolean quieted(UUID requester, Node node) {
+        long now = clockMillis.getAsLong();
+        quiet.values().removeIf(until -> until <= now);
+        return quiet.containsKey(requester + "/" + node.id());
+    }
 
     /** Wait for the requester: 202 {@code pending} with the id (never the nonce). */
     public synchronized Pending ask(Kind kind, Caller caller, String method, JsonObject params, UUID confirmer, Node node,

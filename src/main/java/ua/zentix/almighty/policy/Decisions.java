@@ -65,6 +65,8 @@ public final class Decisions {
     static final int DIRECT_PER_ADMIN = 3;
     static final long DIRECT_WINDOW_MS = 10 * 60_000;
     private final java.util.Map<UUID, java.util.Deque<Long>> directByAdmin = new java.util.HashMap<>();
+    static final int OWNER_ASKS_PER_HOUR = 6;
+    private final java.util.Map<UUID, java.util.Deque<Long>> ownerAsksByDecider = new java.util.HashMap<>();
     private final java.util.Map<String, Set<UUID>> prompted = new java.util.LinkedHashMap<>();
 
     /** The admins a request was put to directly (tests, and the owners' notice). */
@@ -92,9 +94,22 @@ public final class Decisions {
                 all = false;
                 continue;
             }
+            java.util.Deque<Long> hour = null;
+            if (p.ownerAsk) {
+                // F10: an owner's one-line asks, at most OWNER_ASKS_PER_HOUR per decider; the rest wait in the inbox.
+                hour = ownerAsksByDecider.computeIfAbsent(id, k -> new java.util.ArrayDeque<>());
+                while (!hour.isEmpty() && now - hour.peekFirst() >= 3_600_000) hour.pollFirst();
+                if (hour.size() >= OWNER_ASKS_PER_HOUR) {
+                    all = false;
+                    continue;
+                }
+                hour.addLast(now);
+            }
             recent.addLast(now);
             told.add(id);
-            player.sendSystemMessage(Prompts.adminQuestion(p, ua.zentix.almighty.feed.GmMessages.language(player), Identity.bedrock(id)));
+            // F10: the grant buttons only for an owner (a right given to a whole role is the owner's to give).
+            player.sendSystemMessage(Prompts.adminQuestion(p, ua.zentix.almighty.feed.GmMessages.language(player), Identity.bedrock(id),
+                    p.grantRole != null && Nodes.role(id) == Role.OWNER));
         }
         if (told.isEmpty()) return false;
         if (prompted.size() >= Confirmations.MAX) prompted.remove(prompted.keySet().iterator().next());
@@ -146,6 +161,8 @@ public final class Decisions {
         // (P15): the partner by name, an admin as an admin.
         boolean self = id != null && id.equals(p.requester);
         String log = (allow ? "allowed: " : "denied: ") + Facts.english(p.facts) + " (" + p.text + ")";
+        // F10: [No] to an owner's ask: that right is not asked again for this player tonight.
+        if (!allow && p.ownerAsk && p.requester != null) confirmations.quiet(p.requester, p.node, tonightEnd(System.currentTimeMillis(), zone.get()));
         if (!allow) {
             if (!self && p.kind == Confirmations.Kind.REQUESTER) tell(p.requester, "almighty.outcome.declined_by", name, p);
             else if (!self) tell(p.requester, "almighty.outcome.not_allowed", p);
@@ -164,6 +181,49 @@ public final class Decisions {
         }));
         // "Allowed", never "Done": the receipt says done when it is (P21: the click is answered at once).
         return new Answer(Prompts.outcome("almighty.outcome.allowed", p, lang), log, true);
+    }
+
+    /** F10: where kind grants are kept, and the policy's time zone (the evening ends at 06:00 there). */
+    private volatile Roles roles;
+    private volatile java.util.function.Supplier<java.time.ZoneId> zone = java.time.ZoneId::systemDefault;
+
+    public void grants(Roles roles, java.util.function.Supplier<java.time.ZoneId> zone) {
+        this.roles = roles;
+        this.zone = zone;
+    }
+
+    /** The end of tonight: the next 06:00 in the policy's time zone ([Tonight] grants, [No] quiets). */
+    public static long tonightEnd(long now, java.time.ZoneId zone) {
+        java.time.ZonedDateTime t = java.time.Instant.ofEpochMilli(now).atZone(zone);
+        java.time.ZonedDateTime six = t.toLocalDate().atTime(6, 0).atZone(zone);
+        if (!t.isBefore(six)) six = t.toLocalDate().plusDays(1).atTime(6, 0).atZone(zone);
+        return six.toInstant().toEpochMilli();
+    }
+
+    /**
+     * F10: {@code /almighty grant <nonce> tonight|always}, an owner's answer to an ask: the requester's role gets the
+     * right (until 06:00 or until cleared, {@code /almighty grants}) and this call runs once now with the owner's
+     * rights. Only an owner (or the console) may give a right to a role, and only where the ask offered it.
+     */
+    public Answer grant(String nonce, ServerPlayer by, boolean always) {
+        UUID id = by == null ? null : by.getUUID();
+        String lang = ua.zentix.almighty.feed.GmMessages.language(by);
+        if (confirmations.guessLocked(id)) return refused("almighty.decide.locked", lang, "too many wrong codes");
+        Confirmations.Pending p = confirmations.byNonce(nonce, id);
+        if (p == null) return refused("almighty.decide.gone", lang, "no such request");
+        if (p.grantRole == null || roles == null) return refused("almighty.grant.not_offered", lang, "no grant offered for this request");
+        if (id != null && !(Identity.verified(id) && Nodes.role(id) == Role.OWNER)) return refused("almighty.grant.owner_only", lang, "only an owner gives a right to a role");
+        String name = by == null ? "the console" : Mc.name(by.getGameProfile());
+        // The grant rides on the decision: only an ask still waiting that this owner may decide (review of #152: an
+        // old line clicked after a [Deny] or after expiry gives nothing and says the request is gone).
+        Answer run = decide(nonce, by, true);
+        if (!run.decided()) return run;
+        long until = always ? 0 : tonightEnd(System.currentTimeMillis(), zone.get());
+        String why = roles.grantKind(p.node, p.grantRole, until, name);
+        if (why != null) return new Answer(run.line(), run.log() + "; not granted: " + why, true);
+        String log = "granted " + p.node.key() + " to " + p.grantRole.id() + (always ? " always" : " until 06:00") + "; " + run.log();
+        return new Answer(Prompts.line(always ? "almighty.grant.always" : "almighty.grant.tonight", lang,
+                ua.zentix.almighty.feed.GmMessages.raw("almighty.grant.role." + p.grantRole.id(), lang), p.node.description()), log, true);
     }
 
     private static Answer refused(String key, String lang, String log) {

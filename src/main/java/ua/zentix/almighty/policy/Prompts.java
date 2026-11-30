@@ -197,8 +197,25 @@ public final class Prompts {
      * typed commands and the exact call written out after it.
      */
     public static Component adminQuestion(Confirmations.Pending p, String lang, boolean noClicks) {
+        return adminQuestion(p, lang, noClicks, false);
+    }
+
+    /**
+     * As {@link #adminQuestion(Confirmations.Pending, String, boolean)}; {@code grants}: an owner's ask (F10) also offers
+     * to give the right to the requester's role ("[Members, tonight] [Members, always]"), typed out without clicks.
+     */
+    public static Component adminQuestion(Confirmations.Pending p, String lang, boolean noClicks, boolean grants) {
         MutableComponent c = start().append(adminText(p, lang)).append(" ");
         buttons(c, p, lang);
+        if (grants && p.grantRole != null) {
+            String role = ua.zentix.almighty.feed.GmMessages.raw("almighty.grant.role." + p.grantRole.id(), lang);
+            String tonight = "/almighty grant " + p.nonce() + " tonight", always = "/almighty grant " + p.nonce() + " always";
+            c.append(" ").append(button(t("almighty.prompt.grant_tonight", lang, role), tonight, ChatFormatting.GOLD,
+                            t("almighty.prompt.grant_hover", lang, role, p.node.description())))
+                    .append(" ").append(button(t("almighty.prompt.grant_always", lang, role), always, ChatFormatting.GOLD,
+                            t("almighty.prompt.grant_hover", lang, role, p.node.description())));
+            if (noClicks) c.append(" ").append(Component.literal(tonight + " | " + always).withStyle(ChatFormatting.DARK_GRAY));
+        }
         c.append(t("almighty.prompt.expires", lang, minutes(p)).withStyle(ChatFormatting.GRAY));
         if (noClicks) typed(c, p, lang);
         return c;

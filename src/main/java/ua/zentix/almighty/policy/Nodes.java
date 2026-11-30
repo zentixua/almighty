@@ -58,6 +58,25 @@ public final class Nodes {
         dedicated = isDedicated;
     }
 
+    /**
+     * F10: who online may decide a request for {@code node} at once (any thread, snapshots and the permission handler):
+     * the owners online, and the admins online who hold that node and {@code approve}. Never {@code except}.
+     */
+    public static java.util.List<String> onlineDeciders(Node node, UUID except) {
+        java.util.List<Map.Entry<UUID, String>> all = new java.util.ArrayList<>(names.entrySet());
+        all.sort(Map.Entry.comparingByValue(String.CASE_INSENSITIVE_ORDER));
+        java.util.List<String> owners = new java.util.ArrayList<>(), admins = new java.util.ArrayList<>();
+        for (var e : all) {
+            UUID id = e.getKey();
+            if (id.equals(except) || !Identity.verified(id)) continue;
+            Role r = role(id);
+            if (r == Role.OWNER) owners.add(e.getValue());
+            else if (r.atLeast(Role.ADMIN) && holds(id, node) && holds(id, Node.APPROVE)) admins.add(e.getValue());
+        }
+        owners.addAll(admins);
+        return owners;
+    }
+
     /** Whether this is a dedicated server (false: single-player or LAN, the host alone decides). */
     public static boolean dedicated() {
         return dedicated;
@@ -106,7 +125,22 @@ public final class Nodes {
 
     /** A node's default answer for a player when no permission plugin decides: the role ladder. */
     public static boolean byDefault(UUID id, Node n) {
-        return role(id).atLeast(n.defaultRole());
+        return roleHolds(role(id), n);
+    }
+
+    /** Rights given to whole roles by the owner's answers (F10, {@code Roles.kindHeld}); none until the server sets it. */
+    private static volatile java.util.function.BiPredicate<Node, Role> kindGrants = (n, r) -> false;
+
+    public static void kindGrants(java.util.function.BiPredicate<Node, Role> grants) {
+        kindGrants = grants;
+    }
+
+    /**
+     * Whether a role holds a node on the ladder: its default role, or a kind grant to that role (F10). Precedence as
+     * the design: an explicit permission plugin value is asked first ({@link #holds}); this is the default below it.
+     */
+    public static boolean roleHolds(Role role, Node n) {
+        return role.atLeast(n.defaultRole()) || kindGrants.test(n, role);
     }
 
     public static void start(MinecraftServer s, Supplier<Policy> p) {
@@ -201,7 +235,7 @@ public final class Nodes {
      * needs for every event).
      */
     public static boolean covers(UUID id, Role floor, boolean noWait) {
-        for (Node n : Node.values()) if (!n.playerOnly() && floor.atLeast(n.defaultRole()) && !holds(id, n, noWait)) return false;
+        for (Node n : Node.values()) if (!n.playerOnly() && roleHolds(floor, n) && !holds(id, n, noWait)) return false;
         Integer op = Identity.verified(id) ? ops.get(id) : null;
         int level = Math.max(op == null ? 0 : op, role(id).commandLevel());
         return level >= floor.commandLevel();
@@ -252,6 +286,7 @@ public final class Nodes {
         // guest whatever a plugin says; everyone else is the handler's to decide.
         Role ladder = role(id);
         if (ladder == Role.OWNER) return true;
+        // Kind grants (F10) never reach an unverified name: the owner gave the right to people, not to claims.
         if (!Identity.verified(id)) return Role.GUEST.atLeast(node.defaultRole());
         Handler h = handler;
         Boolean forced = h == null ? null : h.get(id, node);
@@ -259,6 +294,6 @@ public final class Nodes {
         ServerPlayer player = server == null ? null : online.get(id);
         // No platform (unit tests), no handler yet, or nodes not gathered: the ladder answers.
         Boolean v = Platform.present() && (player != null || !noWait) ? Platform.get().permission(id, player, node) : null;
-        return v != null ? v : ladder.atLeast(node.defaultRole());
+        return v != null ? v : roleHolds(ladder, node);
     }
 }

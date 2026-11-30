@@ -29,6 +29,7 @@ abstract class LevelChunkMixin {
     *///?} else {
     private void almighty$record(BlockPos pos, BlockState state, boolean moved, CallbackInfoReturnable<BlockState> cir) {
     //?}
+        if (ua.zentix.almighty.audit.StrikeShots.MEASURE) ua.zentix.almighty.audit.StrikeShots.hooked(pos);
         if (!Journal.recording()) return;
         Journal.Change c = Journal.current();
         if (c == null) return;

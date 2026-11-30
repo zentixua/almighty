@@ -245,6 +245,8 @@ public final class Journal {
                 touched(d, pos.getX() >> 4, pos.getZ() >> 4);
                 // Fire this change lit: its spreading and burning belong to the change too (F8).
                 if (after.getBlock() instanceof net.minecraft.world.level.block.BaseFireBlock) lit(dim, pos.asLong(), id);
+                // A strike snapshot of this change skips what the change recorded itself (F8b).
+                if (!tracked.isEmpty()) track(id, pos.asLong());
                 idle = 0;
                 count++;
                 blocks++;
@@ -771,6 +773,30 @@ public final class Journal {
      * the strike's undo (conflict-aware, so nothing built since is overwritten).
      */
     public static final int STRIKE_REACH = 48;
+
+    /**
+     * Positions each change with a strike snapshot recorded through the write hook ({@link StrikeShots}): its diff
+     * skips them, so one destroyed block is never two records (a revert would then count the second as a conflict).
+     * Bounded per change; beyond it the diff may record a position twice, which a revert reports as a conflict only.
+     */
+    private final Map<Long, it.unimi.dsi.fastutil.longs.LongOpenHashSet> tracked = new java.util.concurrent.ConcurrentHashMap<>();
+    static final int MAX_TRACKED = 1 << 20;
+
+    /** Start tracking change {@code id}'s recorded positions (a snapshot of it was taken). */
+    public void trackPositions(long id) {
+        tracked.computeIfAbsent(id, k -> new it.unimi.dsi.fastutil.longs.LongOpenHashSet());
+    }
+
+    private void track(long id, long pos) {
+        var set = tracked.get(id);
+        if (set != null && set.size() < MAX_TRACKED) set.add(pos);
+    }
+
+    /** What change {@code id} recorded itself (empty if untracked); tracking ends. */
+    public it.unimi.dsi.fastutil.longs.LongOpenHashSet takeTracked(long id) {
+        var set = tracked.remove(id);
+        return set == null ? new it.unimi.dsi.fastutil.longs.LongOpenHashSet() : set;
+    }
     public static final int STRIKE_TICKS = 2400;
     static final int MAX_STRIKES = 256;
 

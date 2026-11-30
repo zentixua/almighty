@@ -110,6 +110,7 @@ public final class GmServer {
     private final Rules rules;
     private final Bots bots;
     private final ua.zentix.almighty.policy.effect.Effects effects;
+    private final ua.zentix.almighty.audit.StrikeShots strikeShots;
     private final Dispatch dispatch;
     private final Tickets tickets = new Tickets(System::currentTimeMillis);
     /** Players' requests as leased work items (scaling X1). */
@@ -160,6 +161,7 @@ public final class GmServer {
         this.effects = new ua.zentix.almighty.policy.effect.Effects(server, bots::isBotName,
                 (GmServer.configDir == null ? server.getServerDirectory().resolve("config").resolve("almighty") : GmServer.configDir).resolve("effects"));
         this.journal = new Journal(server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("changes"));
+        this.strikeShots = new ua.zentix.almighty.audit.StrikeShots(journal);
         // Which chunks a change wrote in were claimed then (F7: only those can be a victim's claim later).
         journal.claims((dim, key) -> {
             if (!claims.active()) return false;
@@ -752,6 +754,7 @@ public final class GmServer {
         areas.tick(server.getTickCount());
         closeRuleChanges(false);
         ua.zentix.almighty.audit.Afterwards.unwind();
+        strikeShots.tick();
         journal.flush();
         inbox.tick(server.getTickCount());
         if (server.getTickCount() % 20 == 0) requests.tick(System.currentTimeMillis());
@@ -1409,10 +1412,15 @@ public final class GmServer {
                 // Kept even if the call itself writes nothing: a delayed strike records into it later (F8 review).
                 change.keep();
                 String dim = e.dim() != null ? e.dim() : ua.zentix.almighty.platform.Mc.id(source.getLevel().dimension()).toString();
-                if (e.places().isEmpty()) {
-                    journal.strike(change.id, dim, (int) Math.floor(source.getPosition().x), (int) Math.floor(source.getPosition().z));
+                // F8b: the box is copied too, so what a mod breaks without an Explosion is recorded when the window closes.
+                net.minecraft.server.level.ServerLevel level = dim.equals(ua.zentix.almighty.platform.Mc.id(source.getLevel().dimension()).toString())
+                        ? source.getLevel() : ua.zentix.almighty.world.Dims.level(server, dim);
+                java.util.List<int[]> at = new ArrayList<>(e.places().subList(0, Math.min(16, e.places().size())));
+                if (at.isEmpty()) at.add(new int[] {(int) Math.floor(source.getPosition().x), 0, (int) Math.floor(source.getPosition().z)});
+                for (int[] p : at) {
+                    journal.strike(change.id, dim, p[0], p[2]);
+                    if (level != null) strikeShots.take(change.id, level, p[0], p[2], Journal.STRIKE_REACH);
                 }
-                for (int[] p : e.places().subList(0, Math.min(16, e.places().size()))) journal.strike(change.id, dim, p[0], p[2]);
             }
             return out;
         } catch (RpcException | RuntimeException e) {
@@ -1920,14 +1928,21 @@ public final class GmServer {
         // What its TNT and fire do from now on is no longer its own (F8); what they did is closed into its file first.
         if (only == null) {
             try {
-                if (server.isSameThread()) journal.reverting(id, true);
+                if (server.isSameThread()) {
+                    strikeShots.close(id);
+                    journal.reverting(id, true);
+                }
                 else {
                     // A late run after the timeout below must not mark the change reverting for good (F8 review).
                     java.util.concurrent.atomic.AtomicBoolean gaveUp = new java.util.concurrent.atomic.AtomicBoolean();
                     try {
                         onMain(() -> {
                             synchronized (gaveUp) {
-                                if (!gaveUp.get()) journal.reverting(id, true);
+                                if (!gaveUp.get()) {
+                                    // F8b: what the strike broke since the snapshot is recorded before the file is read.
+                                    strikeShots.close(id);
+                                    journal.reverting(id, true);
+                                }
                             }
                             return null;
                         }).get(10, TimeUnit.SECONDS);

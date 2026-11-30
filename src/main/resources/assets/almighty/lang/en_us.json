@@ -249,5 +249,16 @@
   "almighty.restore.not_yours": "That change did not touch you or your things, or your part is already back.",
   "almighty.restore.started": "Putting your part back. What changed since stays as it is.",
   "almighty.restore.failed": "Could not put it back.",
-  "almighty.restore.wait": "Wait a few seconds before asking again."
+  "almighty.restore.wait": "Wait a few seconds before asking again.",
+  "almighty.migrate.offer": "In the last day %s. With the %s template, %s of those would have just worked.",
+  "almighty.migrate.switch": "Switch",
+  "almighty.migrate.switch_hover": "Decide this world's rights by the %s template from now on (undo: /almighty migrate undo)",
+  "almighty.migrate.show": "Show me",
+  "almighty.migrate.show_hover": "List those requests and what the template would have done",
+  "almighty.migrate.switched": "This world now decides rights by the %s template. Back to the old rules: /almighty migrate undo",
+  "almighty.migrate.undone": "This world is back on its old rules (legacy).",
+  "almighty.migrate.nothing": "No request was refused or asked in the last day: nothing to compare yet.",
+  "almighty.migrate.not_open": "This world already decides rights by a profile (%s).",
+  "almighty.migrate.code": "Use [Switch] on the server's own offer line (/almighty migrate shows it): its code is good for 30 minutes and once.",
+  "almighty.migrate.not_here": "Not offered here: a public server or a single-player world gets its profile in setup."
 }

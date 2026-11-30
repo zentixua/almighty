@@ -248,7 +248,7 @@ class NotesTest {
             note = new String(in.readAllBytes(), StandardCharsets.UTF_8);
         }
         assertTrue(note.contains(character.strip()), "the game_master note carries the character verbatim");
-        assertEquals("f592098794e9874df38ec145eab532304bc87c0c8f7dab4952b535590caeea6b", java.util.HexFormat.of().formatHex(sha256(bytes)),
+        assertEquals("40da39eb4d04fa29b7c8f60e21e2aae823f2b8ae513ddaece6266691bf47104b", java.util.HexFormat.of().formatHex(sha256(bytes)),
                 "the character changed: pin the new hash only after a character replay (tools/replay)");
     }
 

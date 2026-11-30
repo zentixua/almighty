@@ -474,18 +474,22 @@ public final class Gate implements Dispatch.Check {
             e.detail("asked", new com.google.gson.JsonPrimitive(false));
             return;
         }
-        p.ownerAsk = true;
-        p.quietKey = quietKey;
-        p.what = what;
-        p.needed = needed;
-        // A right is given to a role only up to a builder's, and never to guests: on a public or private preset the
-        // guest floor is every stranger and every guest-floor agent (review of #152).
-        boolean grantable = node != Node.COMMAND ? needed.compareTo(Role.BUILDER) <= 0 : grantKinds != null;
-        if (grantable && r.effective() != Role.GUEST) {
-            p.grantKinds = grantKinds;
-            p.grantRole = r.effective();
+        if (p.count == 1) {
+            // Set once, as the owner's line shows them: a merged repeat (another player's identical call, which may
+            // mean other kinds or another role) never changes what [Members, …] or [Deny] act on (review of #156).
+            p.ownerAsk = true;
+            p.quietKey = quietKey;
+            p.what = what;
+            p.needed = needed;
+            // A right is given to a role only up to a builder's, and never to guests: on a public or private preset
+            // the guest floor is every stranger and every guest-floor agent (review of #152).
+            boolean grantable = node != Node.COMMAND ? needed.compareTo(Role.BUILDER) <= 0 : grantKinds != null;
+            if (grantable && r.effective() != Role.GUEST) {
+                p.grantKinds = grantKinds;
+                p.grantRole = r.effective();
+            }
+            prompter.prompt(p);
         }
-        if (p.count == 1) prompter.prompt(p);
         String names = deciders.size() == 1 ? deciders.get(0)
                 : String.join(", ", deciders.subList(0, deciders.size() - 1)) + " and " + deciders.get(deciders.size() - 1);
         e.detail("asked", new com.google.gson.JsonPrimitive(true));

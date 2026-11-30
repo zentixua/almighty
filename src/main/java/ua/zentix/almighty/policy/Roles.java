@@ -131,9 +131,16 @@ public final class Roles {
 
     /** Give effect {@code kind} to {@code role} and above until {@code until} (0: always). Returns null, or why not. */
     public synchronized String grantEffect(String kind, Role role, long until, String by) {
-        if (!Profiles.KINDS.contains(kind) || NEVER_GRANTED.contains(kind)) return kind + " is never granted to a role by a click";
+        return grantEffects(java.util.List.of(kind), role, until, by);
+    }
+
+    /** Give every one of {@code kindsToGive}, or none of them (one ask's kinds). Returns null, or why not. */
+    public synchronized String grantEffects(java.util.List<String> kindsToGive, Role role, long until, String by) {
+        for (String kind : kindsToGive) {
+            if (!Profiles.KINDS.contains(kind) || NEVER_GRANTED.contains(kind)) return kind + " is never granted to a role by a click";
+        }
         if (role == null || role == Role.OWNER || role == Role.GUEST) return "a right is granted to a role between member and admin";
-        kinds.put(EFFECT + kind, new KindGrant(EFFECT + kind, role, until, by));
+        for (String kind : kindsToGive) kinds.put(EFFECT + kind, new KindGrant(EFFECT + kind, role, until, by));
         Policies.CHANGES.incrementAndGet();
         saveKinds();
         return null;
@@ -241,15 +248,6 @@ public final class Roles {
             for (var e : o.entrySet()) {
                 JsonObject g = e.getValue().getAsJsonObject();
                 Role r = Role.parse(g.get("role").getAsString());
-                long until = g.has("until") ? g.get("until").getAsLong() : 0;
-                String by = g.has("by") ? g.get("by").getAsString() : "";
-                if (e.getKey().startsWith(EFFECT)) {
-                    String kind = e.getKey().substring(EFFECT.length());
-                    // A hand-edited file cannot give what a click never could.
-                    if (r == null || r == Role.OWNER || r == Role.GUEST || !Profiles.KINDS.contains(kind) || NEVER_GRANTED.contains(kind)) continue;
-                    kinds.put(e.getKey(), new KindGrant(e.getKey(), r, until, by));
-                    continue;
-                }
                 if (r == null || r == Role.OWNER) continue;
                 grants.put(UUID.fromString(e.getKey()), new Grant(r, g.has("until") ? g.get("until").getAsLong() : 0,
                         g.has("name") ? g.get("name").getAsString() : "", g.has("by") ? g.get("by").getAsString() : ""));

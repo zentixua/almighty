@@ -222,7 +222,7 @@ public final class Decisions {
         long until = always ? 0 : tonightEnd(System.currentTimeMillis(), zone.get());
         String why = null;
         if (p.grantKinds == null) why = roles.grantKind(p.node, p.grantRole, until, name);
-        else for (String k : p.grantKinds) if (why == null) why = roles.grantEffect(k, p.grantRole, until, name);
+        else why = roles.grantEffects(p.grantKinds, p.grantRole, until, name);
         if (why != null) return new Answer(run.line(), run.log() + "; not granted: " + why, true);
         String log = "granted " + (p.grantKinds == null ? p.node.key() : String.join(", ", p.grantKinds)) + " to " + p.grantRole.id() + (always ? " always" : " until 06:00") + "; " + run.log();
         return new Answer(Prompts.line(always ? "almighty.grant.always" : "almighty.grant.tonight", lang,

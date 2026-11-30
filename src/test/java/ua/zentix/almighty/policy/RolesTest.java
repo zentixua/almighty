@@ -94,6 +94,8 @@ class RolesTest {
         for (String k : Roles.NEVER_GRANTED) assertNotNull(roles.grantEffect(k, Role.MEMBER, 0, "Artem"), k);
         assertNotNull(roles.grantEffect("others.take", Role.GUEST, 0, "Artem"));
         assertNotNull(roles.grantEffect("no.such", Role.MEMBER, 0, "Artem"));
+        assertNotNull(roles.grantEffects(java.util.List.of("others.prank", "others.harm"), Role.MEMBER, 0, "Artem"));
+        assertFalse(roles.effectHeld("others.prank", Role.MEMBER), "all or nothing");
         Files.writeString(dir.resolve("kind-grants.json"),
                 "{\"effect:others.harm\":{\"role\":\"member\"},\"effect:code\":{\"role\":\"builder\"},\"effect:others.prank\":{\"role\":\"guest\"},\"effect:others.take\":{\"role\":\"member\"}}");
         Roles edited = new Roles(dir.resolve("roles.json"), now::get);

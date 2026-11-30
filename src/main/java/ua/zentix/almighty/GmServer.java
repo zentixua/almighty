@@ -1076,8 +1076,10 @@ public final class GmServer {
         // but it is the asker's request: their effects, their own source (as commandAs on legacy worlds).
         Confirmations.Pending approved = Confirmations.running();
         int deciderOp = -1;
-        if (approved != null && approved.kind == Confirmations.Kind.ADMIN && approved.decider != null && approved.requester != null
+        if (approved != null && approved.kind == Confirmations.Kind.ADMIN && approved.decider != null
                 && r.ticket() != null && approved.decider.equals(r.ticket().player())) {
+            // Never as the decider's own entity: an approved call with no asker runs nowhere (as commandAs on legacy).
+            if (approved.requester == null) throw RpcException.conflict("Not run: an approved call without the player who asked");
             requester = approved.requester;
             var admin = server.getPlayerList().getPlayer(approved.decider);
             deciderOp = admin == null ? 0 : Mc.opLevel(server, admin.getGameProfile());

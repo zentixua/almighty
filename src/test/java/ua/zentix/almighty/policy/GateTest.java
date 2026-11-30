@@ -118,6 +118,24 @@ class GateTest {
         assertEquals(Set.of(), Set.of());
     }
 
+    /** F3: a ticket reads its own player (observe.self, guest); never another player, never without a ticket. */
+    @Test
+    void ticketReadsItsOwnPlayerOnly() throws Exception {
+        Gate pub = gate("preset = \"public\"");
+        String t = Tickets.newId();
+        tickets.mint(t, guest, "Guest", "gm", 1, true);
+        pub.check(gm, "player", json("{\"name\":\"guest\",\"for\":\"" + t + "\"}"));
+        pub.check(gm, "see", json("{\"name\":\"Guest\",\"for\":\"" + t + "\"}"));
+        pub.check(gm, "see", json("{\"uuid\":\"" + guest + "\",\"for\":\"" + t + "\"}"));
+        for (String other : new String[] {"{\"name\":\"Bob\"", "{\"name\":null"}) {
+            RpcException e = assertThrows(RpcException.class, () -> pub.check(gm, "player", json(other + ",\"for\":\"" + t + "\"}")));
+            assertEquals("almighty.observe.players", e.details().get("node").getAsString(), other);
+        }
+        assertThrows(RpcException.class, () -> pub.check(gm, "see", json("{\"uuid\":\"" + admin + "\",\"for\":\"" + t + "\"}")));
+        assertThrows(RpcException.class, () -> pub.check(gm, "player", json("{\"name\":\"Guest\"}")), "no ticket: no self");
+        assertThrows(RpcException.class, () -> pub.check(gm, "players", json("{\"for\":\"" + t + "\"}")), "the list is others too");
+    }
+
     @Test
     void malformedParametersAre400() {
         for (String[] c : new String[][]{{"see", "{\"name\":{}}"}, {"entities", "{\"type\":[]}"}, {"bot.spawn", "{\"gamemode\":{}}"}}) {

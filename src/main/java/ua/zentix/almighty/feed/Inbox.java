@@ -301,12 +301,15 @@ public final class Inbox {
     }
 
     /** Refused requests per player: {@value #REFUSALS} within 10 minutes cool their /gm down (plan 4.8 rule 4). */
-    static final int REFUSALS = 5;
+    public static final int REFUSALS = 5;
     static final long COOL_MS = 10 * 60_000;
     private final java.util.Map<UUID, java.util.ArrayDeque<Long>> refusals = new java.util.HashMap<>();
     private final java.util.Map<UUID, Long> cooled = new java.util.HashMap<>();
 
-    /** A request of this player was refused by the policy (server thread). */
+    /**
+     * A request of this player was refused by the policy (server thread). Only refusals of calls with effects count
+     * (F3, {@code GmServer}): the GM looking the player up is never the player's doing.
+     */
     public void refused(UUID player) {
         long now = System.currentTimeMillis();
         var times = refusals.computeIfAbsent(player, p -> new java.util.ArrayDeque<>());

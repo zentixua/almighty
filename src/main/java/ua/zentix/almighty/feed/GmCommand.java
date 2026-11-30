@@ -156,21 +156,16 @@ public final class GmCommand {
      * with the rules of {@code /almighty undo}. Still running: the player is told to stop it first.
      */
     static int undo(GmServer gm, CommandSourceStack source, ServerPlayer player) {
-        String me = player.getUUID().toString();
-        for (var e : gm.journal().list(1000)) {
-            com.google.gson.JsonObject c = e.getAsJsonObject();
-            if (!c.has("requester") || !c.get("requester").getAsString().equals(me)) continue;
-            if (c.get("method").getAsString().equals("undo") || c.has("undone_by")) continue;
-            if (c.has("open")) {
-                // A rule's change collects its writes for up to a minute: the one before it is the player's latest.
-                if (c.get("method").getAsString().startsWith("rule ")) continue;
-                player.sendSystemMessage(t("almighty.gm.undo_running", player).copy().withStyle(ChatFormatting.GRAY));
-                return 0;
-            }
-            return ua.zentix.almighty.command.AlmightyCommand.undo(source, (int) c.get("id").getAsLong(), GmMessages.language(player));
+        com.google.gson.JsonObject c = gm.journal().latestFor(player.getUUID());
+        if (c == null) {
+            player.sendSystemMessage(t("almighty.gm.undo_none", player).copy().withStyle(ChatFormatting.GRAY));
+            return 0;
         }
-        player.sendSystemMessage(t("almighty.gm.undo_none", player).copy().withStyle(ChatFormatting.GRAY));
-        return 0;
+        if (c.has("open")) {
+            player.sendSystemMessage(t("almighty.gm.undo_running", player).copy().withStyle(ChatFormatting.GRAY));
+            return 0;
+        }
+        return ua.zentix.almighty.command.AlmightyCommand.undo(source, (int) c.get("id").getAsLong(), GmMessages.language(player));
     }
 
     /** {@code /gm mute|unmute}: the GM's lines to everyone stop or start reaching this player (kept with the world). */

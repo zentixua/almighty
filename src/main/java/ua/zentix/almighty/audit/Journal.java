@@ -290,10 +290,36 @@ public final class Journal {
 
     /** The newest changes, newest first. */
     public synchronized JsonArray list(int limit) {
+        return list(limit, e -> true);
+    }
+
+    /** The newest changes that {@code which} keeps, newest first. */
+    public synchronized JsonArray list(int limit, java.util.function.Predicate<JsonObject> which) {
         List<JsonObject> all = new ArrayList<>(index.values());
         JsonArray out = new JsonArray();
-        for (int i = all.size() - 1; i >= 0 && out.size() < limit; i--) out.add(all.get(i).deepCopy());
+        for (int i = all.size() - 1; i >= 0 && out.size() < limit; i--) if (which.test(all.get(i))) out.add(all.get(i).deepCopy());
         return out;
+    }
+
+    /** Whether a change was made for {@code player}'s request. */
+    public static boolean madeFor(JsonObject change, UUID player) {
+        return change.has("requester") && change.get("requester").getAsString().equals(player.toString());
+    }
+
+    /**
+     * A player's latest change ({@code /gm undo}, {@code undo {change: "latest"}}): the newest made for their request
+     * that is not itself an undo and not undone; a rule's change still collecting its writes is passed over (the one
+     * before it is their latest). Null if none. A returned change may still be {@code open} (running).
+     */
+    public synchronized JsonObject latestFor(UUID player) {
+        List<JsonObject> all = new ArrayList<>(index.values());
+        for (int i = all.size() - 1; i >= 0; i--) {
+            JsonObject c = all.get(i);
+            if (!madeFor(c, player) || c.get("method").getAsString().equals("undo") || c.has("undone_by")) continue;
+            if (c.has("open") && c.get("method").getAsString().startsWith("rule ")) continue;
+            return c.deepCopy();
+        }
+        return null;
     }
 
     /** Mark a change undone (its undo is a change of its own). */

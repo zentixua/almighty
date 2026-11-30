@@ -252,7 +252,9 @@ public final class GmServer {
             }
             if (caller.requester() == null) return;
             if (error instanceof RpcException r && r.status() == 403 && r.code().equals("policy")) {
-                server.execute(() -> inbox.refused(caller.requester()));
+                // F3: only refusals of what the GM tried to do for the player count toward their /gm cool-down; the
+                // GM's own lookups (reads) never shut a player out (29.11: 5 cool-downs in 40 normal requests).
+                if (!Api.readOnly(method, params)) server.execute(() -> inbox.refused(caller.requester()));
                 return;
             }
             if (error != null || Api.readOnly(method, params)) return;

@@ -2,6 +2,7 @@ package ua.zentix.almighty;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.logging.LogUtils;
 import net.minecraft.commands.arguments.blocks.BlockInput;
@@ -205,9 +206,27 @@ public final class Api {
             com.mojang.authlib.GameProfile looked = ua.zentix.almighty.platform.Mc.cachedProfile(server, a.string("player"));
             return gm.onMain(() -> gm.role(a, looked));
         });
-        m.put("changes", a -> CompletableFuture.completedFuture(gm.journal().list(a.integer("limit", 20, 1, 200))));
+        m.put("changes", a -> {
+            int limit = a.integer("limit", 20, 1, 200);
+            if (!a.bool("mine", false)) return CompletableFuture.completedFuture(gm.journal().list(limit));
+            // F3+: mine = made for this request's player (with for), else the agent's own changes made unasked.
+            java.util.UUID player = a.caller().requester();
+            String agent = a.caller().name();
+            return CompletableFuture.completedFuture(gm.journal().list(limit, c -> player != null
+                    ? ua.zentix.almighty.audit.Journal.madeFor(c, player)
+                    : !c.has("requester") && c.has("agent") && c.get("agent").getAsString().equals(agent)));
+        });
         m.put("undo", a -> {
             // A journal change (any GM call or job: builds, commands, functions, scripts), conflict-aware.
+            if (a.has("change") && a.raw().get("change") instanceof JsonPrimitive latest && latest.isString()
+                    && latest.getAsString().equals("latest")) {
+                // F3+: the requester's latest change, the one /gm undo would take (same rules after that).
+                java.util.UUID player = a.caller().requester();
+                if (player == null) throw RpcException.badRequest("change: \"latest\" is the requester's latest change; pass for (their ticket)");
+                JsonObject c = gm.journal().latestFor(player);
+                if (c == null) throw RpcException.notFound("No change made for this player to undo");
+                return gm.revert(c.get("id").getAsLong(), a.caller(), a.raw(), waitSeconds(a));
+            }
             if (a.has("change")) return gm.revert(a.longValue("change", 0, 1, Long.MAX_VALUE), a.caller(), a.raw(), waitSeconds(a));
             long id = a.integer("job", 1, Integer.MAX_VALUE);
             return gm.submit(() -> {
@@ -562,7 +581,10 @@ public final class Api {
         float yaw = (float) a.number("yaw", 0, -360, 360), pitch = (float) a.number("pitch", 0, -90, 90);
         if ((name != null ? 1 : 0) + (uuid != null ? 1 : 0) + (at != null ? 1 : 0) != 1) throw RpcException.badRequest("see: exactly one of name, uuid or at");
         // A free camera (at) is no one's eyes: without observe.players it lists no players but bots (rights audit M4).
-        boolean hide = at != null && !seesPlayers(gm, a, "players seen from a free camera");
+        // A player's own eyes (observe.self, F3) see around corners and behind them (the 48-block box): other players
+        // there are observe.players too. A bot's eyes are the agent's own, as before.
+        boolean ownEyes = name != null ? !gm.bots().isBotName(name) : uuid != null;
+        boolean hide = (at != null || ownEyes) && !seesPlayers(gm, a, at != null ? "players seen from a free camera" : "players seen through a player's eyes");
         GmServer.MainCall<Object[]> look = () -> {
             Entity viewer = null;
             ServerLevel level;

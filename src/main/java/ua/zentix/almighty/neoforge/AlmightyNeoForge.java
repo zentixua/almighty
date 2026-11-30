@@ -97,6 +97,13 @@ public final class AlmightyNeoForge {
                 Almighty.chunkLoaded(level, chunk);
             }
         });
+        // A player's own breaking and use are never a strike's to take back (F8b); listening changes nothing.
+        bus.addListener(EventPriority.LOWEST, (net.neoforged.neoforge.event.level.BlockEvent.BreakEvent e) -> {
+            if (!e.isCanceled() && e.getLevel() instanceof net.minecraft.world.level.Level level) Almighty.playerBroke(level, e.getPos());
+        });
+        bus.addListener(EventPriority.LOWEST, (net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.RightClickBlock e) -> {
+            if (!e.isCanceled()) Almighty.playerUsed(e.getLevel(), e.getPos());
+        });
         bus.addListener(EventPriority.HIGHEST, (net.neoforged.neoforge.event.level.ChunkEvent.Unload e) -> {
             if (e.getLevel() instanceof net.minecraft.server.level.ServerLevel level && e.getChunk() instanceof net.minecraft.world.level.chunk.LevelChunk chunk) {
                 Almighty.chunkUnloading(level, chunk);

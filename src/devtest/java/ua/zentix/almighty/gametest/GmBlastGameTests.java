@@ -194,6 +194,12 @@ public final class GmBlastGameTests {
         check(r.has("explosions"), "the explosive command opened a window: " + r);
         long id = newest(gm);
         level.getEntitiesOfClass(net.minecraft.world.entity.item.PrimedTnt.class, new AABB(far).inflate(4)).forEach(net.minecraft.world.entity.Entity::discard);
+        // A player mines one stone block in the window (review): their drop is theirs, so the undo leaves it mined.
+        var miner = GmGameTests.player(h, "f8bminer", java.util.UUID.randomUUID());
+        BlockPos mined = stone.get(stone.size() - 1);
+        miner.gameMode.destroyBlock(mined);
+        level.getServer().getPlayerList().remove(miner);
+        check(level.getBlockState(mined).isAir(), "the player mined " + mined);
         // The "mod": every stone block and the chest set to air straight in the sections, the chest's section swapped first.
         var chunk = level.getChunkAt(c);
         int ci = chunk.getSectionIndex(c.getY());
@@ -211,11 +217,12 @@ public final class GmBlastGameTests {
         BlockPos glass = c.above(4);
         level.setBlockAndUpdate(glass, Blocks.GLASS.defaultBlockState());
         JsonObject u = gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"wait\":0}", id)).join().getAsJsonObject();
-        check(u.get("positions").getAsInt() >= gone.size(), "the copy's differences are in the change: " + u);
+        check(u.get("positions").getAsInt() >= gone.size() - 1, "the copy's differences are in the change: " + u);
         h.startSequence()
                 .thenWaitUntil(() -> {
                     check(level.getBlockState(c).is(Blocks.CHEST) && diamonds(level, c) == 5, "the chest is back with 5 diamonds: " + diamonds(level, c));
-                    for (BlockPos q : stone) check(level.getBlockState(q).is(Blocks.STONE), "stone back at " + q);
+                    for (BlockPos q : stone) if (!q.equals(mined)) check(level.getBlockState(q).is(Blocks.STONE), "stone back at " + q);
+                    check(level.getBlockState(mined).isAir(), "the block the player mined stays mined");
                     check(level.getBlockState(glass).is(Blocks.GLASS), "the block set on air stays");
                 })
                 .thenSucceed();

@@ -34,13 +34,35 @@ public final class Almighty {
      */
     public static void chunkLoaded(net.minecraft.server.level.ServerLevel level, net.minecraft.world.level.chunk.LevelChunk chunk) {
         GmServer gm = GmServer.of(level.getServer());
-        if (gm != null) gm.strikeShots().loaded(level, chunk);
+        if (gm == null) return;
+        try {
+            gm.strikeShots().loaded(level, chunk);
+        } catch (RuntimeException e) {
+            com.mojang.logging.LogUtils.getLogger().warn("Almighty strike: copying a loaded chunk failed: {}", e.toString());
+        }
+    }
+
+    /** A player broke the block at {@code pos} (the loader's event): never a strike's to take back (F8b). */
+    public static void playerBroke(net.minecraft.world.level.Level level, net.minecraft.core.BlockPos pos) {
+        GmServer gm = level instanceof net.minecraft.server.level.ServerLevel l ? GmServer.of(l.getServer()) : null;
+        if (gm != null) gm.strikeShots().playerBroke(pos);
+    }
+
+    /** A player used the block at {@code pos} (the loader's event): a container's copy is stale (F8b). */
+    public static void playerUsed(net.minecraft.world.level.Level level, net.minecraft.core.BlockPos pos) {
+        GmServer gm = level instanceof net.minecraft.server.level.ServerLevel l ? GmServer.of(l.getServer()) : null;
+        if (gm != null) gm.strikeShots().playerUsed(pos);
     }
 
     /** A full chunk is about to unload (the loader's event): an open strike window compares its copy now (F8b). */
     public static void chunkUnloading(net.minecraft.server.level.ServerLevel level, net.minecraft.world.level.chunk.LevelChunk chunk) {
         GmServer gm = GmServer.of(level.getServer());
-        if (gm != null) gm.strikeShots().unloading(level, chunk);
+        if (gm == null) return;
+        try {
+            gm.strikeShots().unloading(level, chunk);
+        } catch (RuntimeException e) {
+            com.mojang.logging.LogUtils.getLogger().warn("Almighty strike: copying an unloading chunk failed: {}", e.toString());
+        }
     }
 
     public static void tickEnd(MinecraftServer server) {

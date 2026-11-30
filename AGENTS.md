@@ -573,11 +573,13 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   snapshots (F8b, `audit/StrikeShots`): the same call copies the block sections (air-only ones as a mark) and block
   entity data of the loaded chunks within the table's `reach` (`EffectTable.Entry.reach`, default 48, at most 512)
   and chunks loading there in the window (the loaders' chunk-load event, before anything writes to them); a chunk
-  unloading compares at once and keeps what it leaves with as its baseline. When the window ends (2 ms slices at
+  unloading is copied as it leaves (its comparison queued for the slices) and that copy is its new baseline. When the window ends (2 ms slices at
   tick end) or before an undo (`StrikeShots.finish`; unloaded chunks are leased first; the bridge thread waits), each
   copy is compared with the section at its place now (whichever object holds it): destroyed or replaced positions
-  (old state not air) and new fire become the change's writes; positions the change recorded through the hook are
-  skipped (`Journal.tracked`). Why not the write hook alone: Incoming 3.14.3's 1 kt ruins sent 2.9 % of 194 501
+  (old state not air, another block now) and new fire become the change's writes; skipped: positions any change
+  recorded through the hook meanwhile (`Journal.recordedByAny`: another agent's build in the box stays theirs) and
+  positions a player broke (the loaders' break events); a container a player used comes back without the copy's
+  contents (no duplicate). Block entity data: 8 192 tags over all snapshots. Why not the write hook alone: Incoming 3.14.3's 1 kt ruins sent 2.9 % of 194 501
   changed positions through `LevelChunk.setBlockState`, write sections directly and swap section objects. Bounded:
   32 768 copied sections in all, 8 192 block entities per snapshot. `-Dalmighty.strike.measure=true` logs how many
   recorded positions the hook saw (`GmBlastGameTests.strikeWithoutExplosionUndone`, `EffectTableTest.reachReadAndBounded`).

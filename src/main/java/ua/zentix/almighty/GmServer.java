@@ -755,7 +755,11 @@ public final class GmServer {
         areas.tick(server.getTickCount());
         closeRuleChanges(false);
         ua.zentix.almighty.audit.Afterwards.unwind();
-        strikeShots.tick();
+        try {
+            strikeShots.tick();
+        } catch (RuntimeException e) {
+            LOG.warn("Almighty strike: comparing a snapshot failed: {}", e.toString());
+        }
         journal.flush();
         inbox.tick(server.getTickCount());
         if (server.getTickCount() % 20 == 0) requests.tick(System.currentTimeMillis());

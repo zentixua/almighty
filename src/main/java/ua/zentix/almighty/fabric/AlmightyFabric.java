@@ -65,6 +65,12 @@ public final class AlmightyFabric implements ModInitializer {
         ServerTickEvents.END_SERVER_TICK.register(Almighty::tickEnd);
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents.CHUNK_LOAD.register((level, chunk, generated) -> Almighty.chunkLoaded(level, chunk));
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents.CHUNK_UNLOAD.register(Almighty::chunkUnloading);
+        // A player's own breaking and use are never a strike's to take back (F8b); the use callback only listens (PASS).
+        net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents.AFTER.register((level, player, pos, state, be) -> Almighty.playerBroke(level, pos));
+        net.fabricmc.fabric.api.event.player.UseBlockCallback.EVENT.register((player, level, hand, hit) -> {
+            Almighty.playerUsed(level, hit.getBlockPos());
+            return net.minecraft.world.InteractionResult.PASS;
+        });
         // Before other mods' stopping listeners (NeoForge: normal priority, before LOWEST): GM tickets go first, so a
         // mod waiting for generation at shutdown does not wait on them.
         net.minecraft.resources.ResourceLocation first = net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(Almighty.ID, "first");

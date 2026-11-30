@@ -790,6 +790,27 @@ public final class Journal {
     private void track(long id, long pos) {
         var set = tracked.get(id);
         if (set != null && set.size() < MAX_TRACKED) set.add(pos);
+        // Any change's write while a snapshot is open: never another strike's to take (F8b review).
+        synchronized (anyRecorded) {
+            if (anyRecorded.size() < MAX_TRACKED) anyRecorded.add(pos);
+        }
+    }
+
+    /** Positions any change recorded through the hook while some strike snapshot was open (F8b). */
+    private final it.unimi.dsi.fastutil.longs.LongOpenHashSet anyRecorded = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+
+    /** Whether any change recorded {@code pos} while a snapshot was open. */
+    public boolean recordedByAny(long pos) {
+        synchronized (anyRecorded) {
+            return anyRecorded.contains(pos);
+        }
+    }
+
+    /** No snapshot is open any more: forget. */
+    public void clearRecordedByAny() {
+        synchronized (anyRecorded) {
+            anyRecorded.clear();
+        }
     }
 
     /** What change {@code id} recorded itself so far (empty if untracked); tracking goes on. */

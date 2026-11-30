@@ -43,8 +43,9 @@ public final class StrikeShots {
     private static final Logger LOG = LogUtils.getLogger();
     /** Sections copied at most over all open snapshots (2-8 KB each on real terrain; uniform ones are tiny). */
     static final int MAX_SECTIONS = 32_768;
-    /** Block entities saved at most per snapshot. */
+    /** Block entities saved at most over all open snapshots. */
     static final int MAX_TAGS = 8_192;
+    private int tagCount;
     /** Diff time per tick (an undo waits for its change's diff to finish). */
     static final long DIFF_NANOS_PER_TICK = 2_000_000;
 
@@ -157,8 +158,8 @@ public final class StrikeShots {
         }
         sections += nonAir;
         for (Map.Entry<BlockPos, BlockEntity> e : chunk.getBlockEntities().entrySet()) {
-            if (shot.tags.size() >= MAX_TAGS) break;
-            shot.tags.put(e.getKey().asLong(), e.getValue().saveWithFullMetadata(shot.level.registryAccess()));
+            if (tagCount >= MAX_TAGS) break;
+            if (shot.tags.put(e.getKey().asLong(), e.getValue().saveWithFullMetadata(shot.level.registryAccess())) == null) tagCount++;
         }
         return true;
     }
@@ -186,6 +187,7 @@ public final class StrikeShots {
         if (shots.isEmpty()) return;
         for (Shot s : new ArrayList<>(shots)) if (s.until < ticks && s.own == null) start(s.id);
         long deadline = System.nanoTime() + DIFF_NANOS_PER_TICK;
+        if (!drainPending(deadline)) return;
         for (Iterator<Shot> it = shots.iterator(); it.hasNext(); ) {
             Shot s = it.next();
             if (s.own == null) continue;
@@ -223,6 +225,7 @@ public final class StrikeShots {
 
     /** Compares change {@code id}'s snapshots with the world now and records the differences, whole (in-process undos). */
     public void close(long id) {
+        drainPending(Long.MAX_VALUE);
         start(id);
         for (Iterator<Shot> it = shots.iterator(); it.hasNext(); ) {
             Shot s = it.next();
@@ -267,6 +270,7 @@ public final class StrikeShots {
     private void done(Shot s) {
         if (s.lease != null) s.lease.release();
         sections -= s.copies;
+        tagCount -= s.tags.size();
         LOG.info("Almighty strike: change {}: {} positions recorded from {} copied sections{}, {} already recorded; diff {} ms over {} ms",
                 s.id, s.recorded, s.copies, MEASURE ? " (" + s.viaHook + " of them written through LevelChunk.setBlockState)" : "",
                 s.skipped, String.format(java.util.Locale.ROOT, "%.1f", s.nanos / 1e6),
@@ -275,6 +279,9 @@ public final class StrikeShots {
             synchronized (StrikeShots.class) {
                 HOOKED.clear();
             }
+            journal.clearRecordedByAny();
+            broken.clear();
+            used.clear();
         }
     }
 
@@ -306,31 +313,53 @@ public final class StrikeShots {
      */
     private void compare(Shot s, Sec sec, LevelChunk chunk, Journal.Change c, it.unimi.dsi.fastutil.longs.LongSet own) {
         sec.done = true;
-        PalettedContainer<BlockState> now = chunk.getSections()[sec.index].getStates();
-        if (sec.states == null && !now.maybeHas(st -> st.getBlock() instanceof BaseFireBlock)) return;
+        compare(s, sec, sec.states, chunk.getSections()[sec.index].getStates(), c, own);
+    }
+
+    /** {@code then} against {@code now} (either null: air alone) for the place of {@code sec}. */
+    private void compare(Shot s, Sec sec, PalettedContainer<BlockState> then, PalettedContainer<BlockState> now, Journal.Change c,
+                         it.unimi.dsi.fastutil.longs.LongSet own) {
+        if (then == null && (now == null || !now.maybeHas(st -> st.getBlock() instanceof BaseFireBlock))) return;
         BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
         int baseY = s.level.getSectionYFromSectionIndex(sec.index) << 4;
         BlockState air = net.minecraft.world.level.block.Blocks.AIR.defaultBlockState();
         for (int y = 0; y < 16; y++) {
             for (int z = 0; z < 16; z++) {
                 for (int x = 0; x < 16; x++) {
-                    BlockState before = sec.states == null ? air : sec.states.get(x, y, z);
-                    BlockState after = now.get(x, y, z);
-                    if (before == after) continue;
-                    // Destroyed or replaced, or set on fire: never a block placed on air (normal play goes on).
+                    BlockState before = then == null ? air : then.get(x, y, z);
+                    BlockState after = now == null ? air : now.get(x, y, z);
+                    // Destroyed or replaced, or set on fire: never a block placed on air (normal play goes on), and never
+                    // the same block in another state (a furnace lit, a barrel opened: use, not a strike).
+                    if (before.getBlock() == after.getBlock()) continue;
                     if (before.isAir() && !(after.getBlock() instanceof BaseFireBlock)) continue;
                     p.set((sec.cx << 4) + x, baseY + y, (sec.cz << 4) + z);
                     long key = p.asLong();
-                    if (own.contains(key)) {
+                    // What a change recorded itself (its own, or another's build in the box) and what a player broke stay theirs.
+                    if (own.contains(key) || journal.recordedByAny(key) || broken.contains(key)) {
                         s.skipped++;
                         continue;
                     }
                     if (MEASURE && hookedAt(key)) s.viaHook++;
-                    c.record(s.dim, p.immutable(), before, after, s.tags.get(key));
+                    // A container a player used since the copy comes back without the copy's contents: never twice.
+                    c.record(s.dim, p.immutable(), before, after, used.contains(key) ? null : s.tags.get(key));
                     s.recorded++;
                 }
             }
         }
+    }
+
+    /** Positions players broke, and blocks they used, while a snapshot is open (the loaders' player events). */
+    private final it.unimi.dsi.fastutil.longs.LongOpenHashSet broken = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+    private final it.unimi.dsi.fastutil.longs.LongOpenHashSet used = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+
+    /** A player broke the block at {@code pos}: never the strike's (their drops are theirs). */
+    public void playerBroke(BlockPos pos) {
+        if (!shots.isEmpty() && broken.size() < 1 << 20) broken.add(pos.asLong());
+    }
+
+    /** A player used the block at {@code pos} (a container's contents may have changed since the copy). */
+    public void playerUsed(BlockPos pos) {
+        if (!shots.isEmpty() && used.size() < 1 << 20) used.add(pos.asLong());
     }
 
     /**
@@ -343,27 +372,42 @@ public final class StrikeShots {
         long key = Mc.chunkKey(cx, cz);
         for (Shot s : shots) {
             if (s.level != level || !s.chunks.contains(key)) continue;
-            Journal.Change c = null;
             for (Sec sec : s.secs) {
                 if (sec.done || sec.cx != cx || sec.cz != cz) continue;
-                if (c == null) c = journal.extend(s.id);
-                if (c == null) break;
-                long t0 = System.nanoTime();
-                compare(s, sec, chunk, c, s.own != null ? s.own : journal.tracked(s.id));
-                // The chunk may load again and be struck again in the window: what it leaves with is the new baseline.
-                if (s.own == null) {
-                    LevelChunkSection now = chunk.getSections()[sec.index];
-                    sec.states = now.hasOnlyAir() ? null : now.getStates().copy();
-                    sec.done = false;
-                }
-                s.nanos += System.nanoTime() - t0;
+                // Only a copy now (cheap); the comparison waits for the tick's slices. What the chunk leaves with is the
+                // new baseline: it may load again and be struck again in the window.
+                LevelChunkSection now = chunk.getSections()[sec.index];
+                PalettedContainer<BlockState> left = now.hasOnlyAir() ? null : now.getStates().copy();
+                pending.add(new Pending(s, sec, sec.states, left));
+                sec.states = left;
             }
         }
+    }
+
+    /** A section's comparison taken at unload: its baseline then and what it left with. */
+    private record Pending(Shot shot, Sec sec, PalettedContainer<BlockState> then, PalettedContainer<BlockState> left) {}
+
+    private final java.util.ArrayDeque<Pending> pending = new java.util.ArrayDeque<>();
+
+    /** Unload comparisons within {@code deadline}; true when none is left. */
+    private boolean drainPending(long deadline) {
+        while (!pending.isEmpty()) {
+            if (System.nanoTime() > deadline) return false;
+            Pending p = pending.poll();
+            Shot s = p.shot();
+            Journal.Change c = journal.extend(s.id);
+            if (c == null) continue;
+            long t0 = System.nanoTime();
+            compare(s, p.sec(), p.then(), p.left(), c, s.own != null ? s.own : journal.tracked(s.id));
+            s.nanos += System.nanoTime() - t0;
+        }
+        return true;
     }
 
     /** Server stop: the snapshots are dropped (their windows end with the server). */
     public void stop() {
         shots.clear();
+        pending.clear();
         finishing.values().forEach(f -> f.complete(null));
         finishing.clear();
     }

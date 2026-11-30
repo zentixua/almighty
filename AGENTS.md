@@ -547,7 +547,11 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   ticks; the index's `positions` grows, `afterwards` counts the files); a still-running change takes them itself.
   While such a blast or fire tick records, no item or experience entity spawns (`ServerLevelMixin`), as builds drop
   nothing. An undo first closes the change's afterwards-file on the server thread (`Journal.reverting`) and from
-  then on its TNT and fire record nothing more.
+  then on its TNT and fire record nothing more. Strike windows: a `command`/`function` call whose commands the
+  effect reader classifies `world.explosive` opens, for its change, a window of 48 blocks (x/z) around each place it
+  acts at for 2 minutes (`GmServer.strikes`, `Journal.strike`, 256 at most); an untagged explosion centred in one
+  records into that change (a mod's delayed strike), and the result carries `explosions {undo, within, seconds}`,
+  which the summary line states (F8a, `BriefTest`; `GmBlastGameTests.delayedStrikeInWindowUndone`).
   Block-entity-only edits (container contents), killed or moved entities and the ender chest are not recorded. Writes are recorded at the start of `setBlockState` (true order; a block that
   rewrites itself while placed, such as redstone wire, reverts exactly). The index is saved at most every 5 s
   (tick end) and keeps at most 1000 changes; a change still running cannot be reverted; a revert is split into

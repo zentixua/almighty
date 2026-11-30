@@ -115,6 +115,45 @@ public final class GmBlastGameTests {
                 .thenSucceed();
     }
 
+    /**
+     * A delayed strike (feedback F8, a mod's projectile its own tick spawns): the GM's explosive command opens a strike
+     * window, its result says the damage can be undone (F8a), and a later blast with no GM tag nearby is part of the
+     * change, so one undo puts both bases back.
+     */
+    @GameTest(template = "floor", batch = "gm_blast_window", timeoutTicks = 400)
+    public static void delayedStrikeInWindowUndone(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerLevel level = h.getLevel();
+        BlockPos a = h.absolutePos(new BlockPos(3, 3, 3));
+        BlockPos b = h.absolutePos(new BlockPos(11, 3, 11));
+        List<BlockPos> stone = new ArrayList<>(base(level, a));
+        stone.addAll(base(level, b));
+        JsonObject p = new JsonObject();
+        com.google.gson.JsonArray cmds = new com.google.gson.JsonArray();
+        cmds.add(tnt(a.above(2)));
+        p.add("commands", cmds);
+        var r = gm.dispatch().invoke(GM, "command", p).join().getAsJsonArray().get(0).getAsJsonObject();
+        check(r.has("explosions") && r.getAsJsonObject("explosions").get("undo").getAsBoolean(), "the result says the blast can be undone: " + r);
+        long id = newest(gm);
+        h.startSequence()
+                .thenWaitUntil(() -> check(!level.getBlockState(a).is(Blocks.CHEST), "the first chest still stands"))
+                .thenExecute(() -> level.explode(null, b.getX() + 0.5, b.getY() + 2.5, b.getZ() + 0.5, 4.0F, net.minecraft.world.level.Level.ExplosionInteraction.TNT))
+                .thenExecute(() -> {
+                    check(!level.getBlockState(b).is(Blocks.CHEST), "the untagged blast hit the second base");
+                    check(level.getEntitiesOfClass(ItemEntity.class, new AABB(b).inflate(8)).isEmpty(), "the recorded blast dropped nothing");
+                    try {
+                        gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"wait\":0}", id)).join();
+                    } catch (Exception e) {
+                        throw new GameTestAssertException(e.toString());
+                    }
+                })
+                .thenWaitUntil(() -> {
+                    check(diamonds(level, a) == 5 && diamonds(level, b) == 5, "both chests back with 5 diamonds: " + diamonds(level, a) + ", " + diamonds(level, b));
+                    for (BlockPos q : stone) check(level.getBlockState(q).is(Blocks.STONE), "stone back at " + q);
+                })
+                .thenSucceed();
+    }
+
     /** A block someone placed in the crater after the blast stays when the blast is undone. */
     @GameTest(template = "floor", batch = "gm_blast_conflict", timeoutTicks = 400)
     public static void tntUndoConflictAware(GameTestHelper h) throws Exception {

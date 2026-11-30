@@ -1078,6 +1078,48 @@ public final class GmServer {
         return new ua.zentix.almighty.act.CommandRunner.As(Math.max(as.level(), Math.min(TELEPORT_LEVEL, r.ceiling().commandLevel())), as.player());
     }
 
+    /**
+     * Feedback F8 (and F8a's answer): before a {@code command} or {@code function} call runs, its commands are read by
+     * effect; each one the reader classifies {@code world.explosive} opens a strike window of the call's change around
+     * every place it acts at (its source's position if it names none), so a delayed strike's untagged blasts there
+     * are journaled too ({@link Journal#strike}). Returns the explosive commands (empty: none, or no change records
+     * this call), for the result's {@code explosions} line. Server thread; never fails the call.
+     */
+    public java.util.List<String> strikes(ua.zentix.almighty.bridge.Caller caller, String method, JsonObject params,
+                                          ua.zentix.almighty.act.CommandRunner.As as) {
+        Journal.Change change = Journal.current();
+        if (change == null) return java.util.List.of();
+        try {
+            java.util.List<String> commands = Confirmations.commands(method, params);
+            if (commands.size() > ua.zentix.almighty.policy.effect.Effects.SHADOW_MAX_COMMANDS) return java.util.List.of();
+            net.minecraft.commands.CommandSourceStack source = ua.zentix.almighty.act.CommandRunner.sourceFor(server,
+                    new ua.zentix.almighty.bridge.Args(params, caller), as);
+            java.util.List<String> out = new ArrayList<>();
+            for (var e : effects.read(source, commands, caller.requester())) {
+                if (!e.kinds().contains("world.explosive")) continue;
+                out.add(e.command());
+                String dim = e.dim() != null ? e.dim() : ua.zentix.almighty.platform.Mc.id(source.getLevel().dimension()).toString();
+                if (e.places().isEmpty()) {
+                    journal.strike(change.id, dim, (int) Math.floor(source.getPosition().x), (int) Math.floor(source.getPosition().z));
+                }
+                for (int[] p : e.places().subList(0, Math.min(16, e.places().size()))) journal.strike(change.id, dim, p[0], p[2]);
+            }
+            return out;
+        } catch (RpcException | RuntimeException e) {
+            LOG.debug("Almighty: strike windows skipped: {}", e.toString());
+            return java.util.List.of();
+        }
+    }
+
+    /** The {@code explosions} line of an explosive command's result: what its undo covers. */
+    public static JsonObject explosions() {
+        JsonObject o = new JsonObject();
+        o.addProperty("undo", true);
+        o.addProperty("within", Journal.STRIKE_REACH);
+        o.addProperty("seconds", Journal.STRIKE_TICKS / 20);
+        return o;
+    }
+
     public ua.zentix.almighty.policy.effect.Effects effects() {
         return effects;
     }

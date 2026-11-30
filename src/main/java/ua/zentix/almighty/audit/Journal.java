@@ -26,6 +26,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -623,6 +624,7 @@ public final class Journal {
                 c.release();
             }
             fires.values().removeIf(v -> v == id);
+            strikes.removeIf(st -> st.id() == id);
         } else {
             reverting.remove(id);
         }
@@ -650,6 +652,41 @@ public final class Journal {
         fires.remove(dim + "/" + pos);
     }
 
+    /**
+     * Strike windows (feedback F8): a GM call whose commands the effect reader classifies {@code world.explosive}
+     * (a summoned explosive, a mod strike a table names) opens a window around each place it acts at; an explosion
+     * whose source carries no change tag (a mod's delayed strike, a projectile its own tick spawns) and whose centre
+     * lies in an open window records into that change, as a tagged one does. Horizontal reach and lifetime are bounded
+     * ({@link #STRIKE_REACH}, {@link #STRIKE_TICKS}); so is the number of windows, the oldest dropped first. Within
+     * a window any untagged blast counts as the strike's, a player's own TNT too: its crater then comes back with
+     * the strike's undo (conflict-aware, so nothing built since is overwritten).
+     */
+    public static final int STRIKE_REACH = 48;
+    public static final int STRIKE_TICKS = 2400;
+    static final int MAX_STRIKES = 256;
+
+    private record Strike(long id, String dim, int x, int z, long until) {}
+
+    private final ArrayDeque<Strike> strikes = new ArrayDeque<>();
+    private long ticks;
+
+    /** Opens a strike window for change {@code id} around {@code (x, z)} in {@code dim} (server thread). */
+    public synchronized void strike(long id, String dim, int x, int z) {
+        if (reverting.contains(id)) return;
+        while (strikes.size() >= MAX_STRIKES) strikes.pollFirst();
+        strikes.addLast(new Strike(id, dim, x, z, ticks + STRIKE_TICKS));
+    }
+
+    /** The newest change whose strike window holds this point, or 0 (server thread). */
+    public synchronized long strikeAt(String dim, double x, double z) {
+        for (var it = strikes.descendingIterator(); it.hasNext(); ) {
+            Strike s = it.next();
+            if (s.until() < ticks || !s.dim().equals(dim)) continue;
+            if (Math.abs(x - (s.x() + 0.5)) <= STRIKE_REACH && Math.abs(z - (s.z() + 0.5)) <= STRIKE_REACH) return s.id();
+        }
+        return 0;
+    }
+
     /** Changes kept at most (besides the position budget): one setblock per call must not grow the index without bound. */
     static final int MAX_CHANGES = 1000;
     private boolean dirty;
@@ -657,6 +694,8 @@ public final class Journal {
 
     /** Tick end: flush what was recorded this tick; save the index at most every 5 seconds. */
     public synchronized void flush() {
+        ticks++;
+        while (!strikes.isEmpty() && strikes.peekFirst().until() < ticks) strikes.pollFirst();
         for (Change c : active) c.flush();
         // Afterwards-changes idle for a while close (their file stays; a later blast opens the next one).
         for (Change c : new ArrayList<>(extensions.values())) {

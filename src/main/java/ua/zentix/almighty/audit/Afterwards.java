@@ -12,7 +12,8 @@ import java.util.ArrayDeque;
  * What a GM change's sources do after its call ended (feedback F8): an explosion whose source entity carries the
  * change's tag ({@code almighty.c<change>}: TNT the GM summoned, a mob or a mod projectile it spawned) and the ticks
  * of fire the change lit record their block writes into that change ({@link Journal#extend}), so an undo reverts the
- * crater and the burnt planks like a build. While such a blast or fire tick records (or any blast inside a GM call),
+ * crater and the burnt planks like a build; so does an untagged blast inside a strike window the change opened (a
+ * mod's delayed strike). While such a blast or fire tick records (or any blast inside a GM call),
  * it drops no items or experience ({@code mixin/ServerLevelMixin}): as GM builds drop nothing, so an undo that puts a
  * chest back full cannot duplicate its contents. Server thread; the hooks are {@code mixin/ExplosionMixin} and
  * {@code mixin/FireBlockMixin}.
@@ -43,13 +44,18 @@ public final class Afterwards {
         return 0;
     }
 
-    /** An explosion starts destroying blocks; {@code source} is its direct source entity (may be null). */
-    public static void blast(Entity source) {
+    /**
+     * An explosion starts destroying blocks; {@code source} is its direct source entity (may be null). A tagged source
+     * records into its change; an untagged one into the change whose strike window holds its centre ({@link
+     * Journal#strikeAt}), if any.
+     */
+    public static void blast(Entity source, net.minecraft.world.level.Level at, net.minecraft.world.phys.Vec3 center) {
         Journal.Change ext = null;
-        if (Journal.current() == null && source != null && source.level() instanceof ServerLevel level) {
-            long id = changeOf(source);
-            GmServer gm = id > 0 ? GmServer.of(level.getServer()) : null;
-            if (gm != null) ext = gm.journal().extend(id);
+        if (Journal.current() == null && at instanceof ServerLevel level) {
+            GmServer gm = GmServer.of(level.getServer());
+            long id = source == null ? 0 : changeOf(source);
+            if (gm != null && id == 0) id = gm.journal().strikeAt(Mc.id(level.dimension()).toString(), center.x, center.z);
+            if (gm != null && id > 0) ext = gm.journal().extend(id);
         }
         push(ext);
     }

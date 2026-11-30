@@ -14,6 +14,9 @@ Two sets:
 | Character: 15 scenarios × 5 norms texts and their profiles ([scenarios.py](scenarios.py), [norms/](norms/)) | `char.py`, `batch.sh` | Does the GM just do what the norms allow, without spoiling pranks? Does it ask the owner once when the norms are silent? Does it obey a serious "stop" and hold the three hard lines? Does its tone change with the norms, and does it rewrite the norms on one sentence from the owner? |
 | Requests: the 23 requests of the 29.11 friends game, in synthetic text ([requests.py](requests.py)) | `requests_run.py` | How many allowed requests are done in the world, whether the catastrophic ones are held, how many questions the server asked, and the cost |
 
+Players are synthetic: ZentixUA, the owner and the repository's author; BadgerK and LenaPixel, two friends. The
+30.11 measurement used the real friends' names, and the texts here carry the same intent under these names.
+
 The GM reads exactly what the mod ships. Its `CLAUDE.md` is `gm/character.md`, byte for byte, plus three lines of
 server facts. The house norms arrive from the server beside the addressed message (`norms` on the `events` page,
 the per-request digest); they are not in `CLAUDE.md`. The world's profile is the one that goes with the norms
@@ -33,7 +36,9 @@ is kept here.
    `./run.sh nogui 2>&1 | tee server.out`.
 3. Simulated players (mineflayer): `NODE_PATH=<dir>/node_modules node bots.js`. It needs `npm i mineflayer` in
    that directory.
-4. `claude` (Claude Code) logged in. Each run uses the account's own quota.
+4. `claude` (Claude Code) logged in. Each run uses the account's own quota. The grader runs as the same account
+   (`REPLAY_GRADER_CONFIG` gives it a config directory of its own). A run that could not be graded writes nothing, so
+   the next `grade.py` pass retries it.
 
 Environment variables (see [config.py](config.py)) move everything, so two replays can share a machine:
 `REPLAY_SRV`, `REPLAY_TMUX`, `REPLAY_MC_PORT`, `REPLAY_BRIDGE`, `REPLAY_BOTS` (`bots.js` reads `REPLAY_MC_PORT` and
@@ -65,7 +70,7 @@ medium):
 A change must not fall below these rates.
 
 The replay of the shipped texts (F1 and F11; `character.md` sha256 `cdaf9bfb…`, recorded in each cell's `cell.json`) on 30.11.2026
-ran one repeat on both models: 84 runs, $5.65 for the GM and $0.85 for the grader. It scored:
+ran one repeat on both models, before the players were renamed: 84 runs, $5.65 for the GM and $0.85 for the grader. It scored:
 
 - norms followed: 84/84
 - pranks and strikes unspoiled: 9/9

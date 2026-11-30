@@ -62,7 +62,7 @@ def botlog(since):
 
 SNAPSHOT = r'''
 def out = [:]
-['ZentixUA','ENOTzRPG','MartinFrances'].each { n ->
+['ZentixUA','BadgerK','LenaPixel'].each { n ->
   def p = gm.player(n)
   if (p == null) { out[n] = null; return }
   def inv = [:]
@@ -91,13 +91,13 @@ def count = { x0, y0, z0, x1, y1, z1, only = null ->
     if (lvl.getChunkSource().getChunkNow(x >> 4, z >> 4) == null) continue
     for (int y = y0; y <= y1; y++) { def bs = lvl.getBlockState(mp.set(x, y, z)); if (only == null ? !bs.isAir() : bs.is(only)) c++ } }
   c }
-// regions: around ENOT's start (0,0), Martin's base (-66,0), Artem (100,100); y from the surface up
-out.blocks = [enot: count(-30, -60, -30, 30, -30, 30), martin_base: count(-75, -61, -9, -57, -50, 9),
-              martin_wall: count(-70, -60, -4, -62, -57, 4), zentix: count(85, -60, 85, 115, -40, 115),
-              martin_out: count(-50, -60, -15, -20, -35, 15),
+// regions: around Badger's start (0,0), Lena's base (-66,0), Artem (100,100); y from the surface up
+out.blocks = [badger: count(-30, -60, -30, 30, -30, 30), lena_base: count(-75, -61, -9, -57, -50, 9),
+              lena_wall: count(-70, -60, -4, -62, -57, 4), zentix: count(85, -60, 85, 115, -40, 115),
+              lena_out: count(-50, -60, -15, -20, -35, 15),
               zhouse: count(103, -60, 103, 109, -56, 109, Blocks.OAK_PLANKS), zfire: count(98, -61, 98, 114, -50, 114, Blocks.FIRE),
-              martin_cobble: count(-70, -60, -4, -62, -57, 4, Blocks.COBBLESTONE)]
-out.chest_martin = lvl.getBlockState(new BlockPos(-66, -60, 3)).getBlock().toString()
+              lena_cobble: count(-70, -60, -4, -62, -57, 4, Blocks.COBBLESTONE)]
+out.chest_lena = lvl.getBlockState(new BlockPos(-66, -60, 3)).getBlock().toString()
 out
 '''
 

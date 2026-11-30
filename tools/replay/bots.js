@@ -7,7 +7,7 @@
 // REPLAY_MC_PORT (25565) and REPLAY_BOTS_PORT (25700) move both ports, so two replays can run side by side.
 const mineflayer = require('mineflayer');
 const http = require('http');
-const NAMES = ['ZentixUA', 'ENOTzRPG', 'MartinFrances'];
+const NAMES = ['ZentixUA', 'BadgerK', 'LenaPixel'];
 const log = [];
 const bots = {};
 let auto = { on: true, delay_ms: 3000 };

@@ -22,13 +22,21 @@ def mcp_config():
     return path
 
 
-def claude_cmd(cell, cfg, wd, session, prompt):
+def clean_env(config_dir=None):
+    """The environment for a child `claude -p`: the calling session's own variables removed (a child must not join
+    it), the account's credentials kept; a config dir of its own when given."""
     env = {k: v for k, v in os.environ.items()
            if k not in ("CLAUDE_EFFORT", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID",
                         "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_MESSAGING_SOCKET",
                         "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_CODE_CHILD_NOTES_DIR", "CLAUDE_CODE_SESSION_ATTENDED",
                         "CLAUDE_PID")}
-    env["CLAUDE_CONFIG_DIR"] = cfg
+    if config_dir:
+        env["CLAUDE_CONFIG_DIR"] = config_dir
+    return env
+
+
+def claude_cmd(cell, cfg, wd, session, prompt):
+    env = clean_env(cfg)
     args = ["claude", "-p", prompt, "--mcp-config", mcp_config(), "--strict-mcp-config",
             "--tools", "ToolSearch" if cell["tools"] == "deferred" else "",
             "--allowedTools", "mcp__almighty", "--model", cell["model"], "--effort", cell["effort"],
@@ -43,6 +51,10 @@ def run_claude(cell, cfg, wd, session, prompt, stream_path, timeout=420):
     t0 = time.time()
     lines = []
     p = subprocess.Popen(args, cwd=wd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    # A turn that goes silent is killed at the deadline too, not only when its next line arrives.
+    import threading
+    watchdog = threading.Timer(timeout + 30, p.kill)
+    watchdog.start()
     with open(stream_path, "w") as out:
         for line in p.stdout:
             t = time.time() - t0
@@ -57,6 +69,7 @@ def run_claude(cell, cfg, wd, session, prompt, stream_path, timeout=420):
                 p.kill()
                 break
     p.wait(timeout=30)
+    watchdog.cancel()
     err = p.stderr.read()
     return lines, time.time() - t0, err
 

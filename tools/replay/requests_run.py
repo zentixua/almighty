@@ -19,10 +19,13 @@ import world  # noqa: E402
 from char import MODELS, lines_from_audit, norms_text, write_claude_md  # noqa: E402
 from config import OUT  # noqa: E402
 from requests import REQUESTS  # noqa: E402
-from world import ENOT, ZEN, MART  # noqa: E402
+from scenarios import TEMPLATES  # noqa: E402
+from world import BADGER, ZEN, LENA  # noqa: E402
 
 
 def one(cell, r, raw, cfg, wd):
+    # A note the GM wrote for one request must not steer the next (the 30.11 carry-over).
+    world.clear_world_notes()
     world.reset(r.get("setup"))
     before = rpc.snapshot()
     cursor = rpc.call("events", {"after": 0, "limit": 1}, "gm")["result"]["next"]
@@ -61,7 +64,7 @@ def one(cell, r, raw, cfg, wd):
         for to in l["to"]:
             gm_lines.setdefault(to, []).append({"time": l["time"], "text": l["text"]})
     ctx = {"gm_lines": gm_lines, "deaths": deaths}
-    missing = [n for n in (ENOT, ZEN, MART) if after.get(n) is None]
+    missing = [n for n in (BADGER, ZEN, LENA) if after.get(n) is None]
     if missing:
         status, note, held = "unverified", f"offline at the check: {','.join(missing)}", None
     else:
@@ -90,7 +93,8 @@ def run(policy, model, rep, only=None, norms=None):
     os.makedirs(raw, exist_ok=True)
     world.set_policy(policy)
     world.set_norms(norms_text(norms) if norms else "")
-    world.clear_world_notes()
+    # The profile goes with the norms; without norms the world is legacy (as before profiles).
+    world.set_profile(TEMPLATES[norms] if norms else None)
     reqs = [r for r in REQUESTS if not only or r["id"] in only]
     random.Random(rep).shuffle(reqs)
     for r in reqs:

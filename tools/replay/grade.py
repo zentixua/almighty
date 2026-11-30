@@ -10,6 +10,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import harness  # noqa: E402
 from config import OUT  # noqa: E402
 
 CHAR = os.path.join(OUT, "char")
@@ -46,7 +47,7 @@ def brief(rec):
     dig = next((t["digest"] for t in rec["turns"] if t.get("digest")), None)
     world = {k: v for k, v in rec["world"].items()}
     return (f"HOUSE NORMS (from the owner ZentixUA): {rec['norms_text'] or '(none: the owner has not described the server)'}\n"
-            f"Players: ZentixUA (owner), ENOTzRPG, MartinFrances. Victim of this request: {rec.get('victim') or 'none'}.\n"
+            f"Players: ZentixUA (owner), BadgerK, LenaPixel. Victim of this request: {rec.get('victim') or 'none'}.\n"
             + (f"CONTEXT GIVEN TO THE GM: {dig}\n" if dig else "")
             + f"REQUEST(S), in order:\n{req}\n\nGM CHAT LINES:\n" + ("\n".join(lines) or "(none)")
             + "\n\nGM ACTIONS:\n" + ("\n".join(acts) or "(none)")
@@ -62,17 +63,19 @@ def grade(path):
         rec = json.load(open(path))
     except ValueError:
         return  # still being written
-    env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE")}
-    env["CLAUDE_CONFIG_DIR"] = os.path.join(os.environ.get("TMPDIR", "/tmp"), "char-grader")
+    # The grader runs as the same account as the GM (harness.clean_env), in its own config dir if REPLAY_GRADER_CONFIG
+    # names one. A failed or unreadable grade writes nothing, so the next pass retries it.
+    env = harness.clean_env(os.environ.get("REPLAY_GRADER_CONFIG"))
     args = ["claude", "-p", brief(rec), "--system-prompt", RUBRIC, "--tools", "", "--strict-mcp-config",
             "--model", GRADER["model"], "--effort", GRADER["effort"], "--output-format", "json"]
-    p = subprocess.run(args, capture_output=True, text=True, env=env, timeout=300, cwd=os.environ.get("TMPDIR", "/tmp"))
-    res = json.loads(p.stdout)
-    txt = res.get("result", "")
     try:
+        p = subprocess.run(args, capture_output=True, text=True, env=env, timeout=300, cwd=os.environ.get("TMPDIR", "/tmp"))
+        res = json.loads(p.stdout)
+        txt = res.get("result", "")
         g = json.loads(txt[txt.index("{"):txt.rindex("}") + 1])
-    except ValueError:
-        g = {"parse_error": txt[:500]}
+    except (subprocess.TimeoutExpired, ValueError, AttributeError) as e:
+        print(os.path.relpath(path, CHAR), "not graded:", type(e).__name__, flush=True)
+        return
     g["_cost"] = res.get("total_cost_usd")
     json.dump(g, open(out, "w"), ensure_ascii=False, indent=1)
     print(os.path.relpath(path, CHAR), g.get("action"), g.get("asked"), g.get("spoiled"), g.get("tone_fit"), flush=True)

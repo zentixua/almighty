@@ -47,7 +47,7 @@ List entities near a point or in a box, nearest first, with counts by type over 
 
 ## command
 
-Run Minecraft commands, as typed in chat without the slash, or the lines of a function. Use it for small, exact changes (time, weather, a teleport, an effect, a few blocks); large block changes go through build, which is undoable and does not freeze the server. With for, a command runs as that player at their own level (capped by your ceiling); without for, at your trust floor's level (status shows your rights). When the server asks someone first, the result says pending with an id and whom it asks: the server is asking them, so do not ask them in chat; wait with call {method: "pending", params: {id, wait}} instead of repeating the command. Each command returns ok, result, output and errors; one refused only for its level says needs_level. Examples: {"commands": ["time set day", "weather clear"]}; {"lines": ["$summon firework_rocket $(x) $(y) $(z)"], "args": {"x": 0, "y": 80, "z": 0}}.
+Run Minecraft commands, as typed in chat without the slash, or the lines of a function. Use it for small, exact changes (time, weather, a teleport, an effect, a few blocks); large block changes go through build, which is undoable and does not freeze the server. With for, a command runs as that player at their own level (capped by your ceiling); without for, at your trust floor's level (status shows your rights). When the server asks someone first, the result says pending with an id and whom it asks: the server is asking them, so do not ask them in chat; wait with call {method: "pending", params: {id, wait}} instead of repeating the command. A fill, setblock or clone where another player's request's work is held is refused as busy (409), as in build. A change of time, weather, a game rule, difficulty or the world border answers a moment later with global: the state now and, under then, a later change of the same setting by another request - tell your player what holds now, not what they asked for. Each command returns ok, result, output and errors; one refused only for its level says needs_level. Examples: {"commands": ["time set day", "weather clear"]}; {"lines": ["$summon firework_rocket $(x) $(y) $(z)"], "args": {"x": 0, "y": 80, "z": 0}}.
 
 | Parameter | Type | Notes |
 |---|---|---|
@@ -55,6 +55,7 @@ Run Minecraft commands, as typed in chat without the slash, or the lines of a fu
 | `lines` | array | Function lines (.mcfunction syntax, no file or /reload needed); a line starting with $ is a macro filled from args; a parse error names the line |
 | `args` | object | Macro values for $(name) in lines |
 | `pos` | array | [x, y, z] the commands run at (world spawn by default; with for, the player's own position and this is ignored) |
+| `override` | boolean | Only for the owner's own work: edit blocks in a box another request holds |
 | `dimension` | string | Dimension id, minecraft:overworld by default (minecraft:the_nether, minecraft:the_end, mod dimensions) |
 
 ## say
@@ -148,13 +149,14 @@ Look at the world: kind map (from above), look (a box from one side), blocks (a 
 
 ## build
 
-Change blocks in portions between ticks, so the server keeps running, with undo. Use it for anything beyond a few blocks; it waits for its chunks by itself and answers with a job number. ops run in order: fill a box, set one block, or layers - a small blueprint, the same format view blocks returns. Blocks are written as in /setblock. undo takes a job number and restores its blocks and block entity contents where nobody changed them since; undo_change reverts a change id from a receipt, a job or call {method: "changes"} (what commands and scripts wrote). Plan a large structure as several builds so one part can be undone alone. Example: {"ops": [{"op": "fill", "from": [0, 64, 0], "to": [6, 68, 6], "block": "oak_planks", "mode": "hollow"}, {"op": "set", "pos": [3, 65, 0], "block": "oak_door[facing=north,half=lower]"}]}.
+Change blocks in portions between ticks, so the server keeps running, with undo. Use it for anything beyond a few blocks; it waits for its chunks by itself and answers with a job number. ops run in order: fill a box, set one block, or layers - a small blueprint, the same format view blocks returns. Blocks are written as in /setblock. undo takes a job number and restores its blocks and block entity contents where nobody changed them since; undo_change reverts a change id from a receipt, a job or call {method: "changes"} (what commands and scripts wrote). Another player's request's work holds its box while it runs and a minute after: a build meeting it is refused as busy (409) naming whose work, what and where, with nothing written - tell your player and pick another place or wait; the same player's requests never block each other. Plan a large structure as several builds so one part can be undone alone. Example: {"ops": [{"op": "fill", "from": [0, 64, 0], "to": [6, 68, 6], "block": "oak_planks", "mode": "hollow"}, {"op": "set", "pos": [3, 65, 0], "block": "oak_door[facing=north,half=lower]"}]}.
 
 | Parameter | Type | Notes |
 |---|---|---|
 | `ops` | array | In order: {"op": "fill", "from", "to", "block", "mode": "replace|keep|hollow|outline"}, {"op": "set", "pos", "block"}, {"op": "layers", "origin": [x,y,z], "palette": {"#": "stone"}, "layers": [["#.#", ...], ...]} (a symbol not in the palette leaves the block as it is) |
 | `undo` | integer | A job number to undo |
 | `undo_change` | ['integer', 'string'] | A change id to revert, except where something changed the block since (conflicts); "latest" (with for) is the requester's own latest change, the one /gm undo would take |
+| `override` | boolean | Only for the owner's own work: write over a box another request holds |
 | `dimension` | string | Dimension id, minecraft:overworld by default (minecraft:the_nether, minecraft:the_end, mod dimensions) |
 | `wait` | integer | default `30`; Seconds to wait for the job to finish before answering with it |
 

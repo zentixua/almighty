@@ -86,6 +86,9 @@ class ReceiptsTest {
         assertEquals(List.of(9L), Receipts.jobs(job(9, "running")));
         assertEquals(List.of(4L, 5L), Receipts.jobs(JsonParser.parseString("{\"jobs\":[4,5]}")));
         assertTrue(Receipts.jobs(JsonParser.parseString("[{\"ok\":true}]")).isEmpty());
+        // A command call's global changes carry their lane numbers (a receipt tells what holds now).
+        assertEquals(List.of(12L), Receipts.lanes(JsonParser.parseString("[{\"ok\":true},{\"ok\":true,\"global\":{\"kind\":\"time\",\"lane\":12}}]")));
+        assertTrue(Receipts.lanes(job(9, "running")).isEmpty());
     }
 
     /**

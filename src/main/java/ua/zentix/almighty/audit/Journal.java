@@ -125,6 +125,8 @@ public final class Journal {
          */
         private final Map<Long, CompoundTag> clearedTags = new java.util.HashMap<>();
         private final Map<Long, String> clearedDims = new java.util.HashMap<>();
+        /** Where it wrote: dimension → {lo, hi} of every position it recorded (box holds, world/Holds). */
+        private final Map<String, int[][]> bounds = new LinkedHashMap<>();
         /** What a closed change's sources did afterwards (an explosion, fire): appended in a file of its own (F8). */
         public final boolean afterwards;
         /** Flushes since this afterwards-change last recorded or was entered ({@link #flush} closes idle ones). */
@@ -153,6 +155,27 @@ public final class Journal {
 
         public long count() {
             return count;
+        }
+
+        /** Dimension → {lo, hi} of the positions written so far (a copy). */
+        public Map<String, int[][]> bounds() {
+            Map<String, int[][]> out = new LinkedHashMap<>();
+            for (var e : bounds.entrySet()) out.put(e.getKey(), new int[][]{e.getValue()[0].clone(), e.getValue()[1].clone()});
+            return out;
+        }
+
+        private void grow(String dim, BlockPos pos) {
+            int[][] b = bounds.get(dim);
+            if (b == null) {
+                bounds.put(dim, new int[][]{{pos.getX(), pos.getY(), pos.getZ()}, {pos.getX(), pos.getY(), pos.getZ()}});
+                return;
+            }
+            b[0][0] = Math.min(b[0][0], pos.getX());
+            b[0][1] = Math.min(b[0][1], pos.getY());
+            b[0][2] = Math.min(b[0][2], pos.getZ());
+            b[1][0] = Math.max(b[1][0], pos.getX());
+            b[1][1] = Math.max(b[1][1], pos.getY());
+            b[1][2] = Math.max(b[1][2], pos.getZ());
         }
 
         /** A job continues this change: it ends when the call and every job of it have ended. */
@@ -251,6 +274,7 @@ public final class Journal {
                 count++;
                 blocks++;
                 total++;
+                grow(dim, pos);
             } catch (IOException e) {
                 failed(e);
             }
@@ -517,7 +541,34 @@ public final class Journal {
         return c;
     }
 
-    synchronized void ended(Change c) {
+    /**
+     * Told on the server thread when a change ends (its call and every job of it), before it leaves the index if empty
+     * (box holds, {@code world/Holds}).
+     */
+    public interface Ended {
+        void ended(Change c, Map<String, int[][]> bounds);
+    }
+
+    private volatile Ended onEnd;
+
+    public void onEnd(Ended listener) {
+        this.onEnd = listener;
+    }
+
+    void ended(Change c) {
+        Ended listener = onEnd;
+        // An afterwards-change (F8: a blast's or fire's later writes) is no work of a request: it holds nothing.
+        if (listener != null && !c.afterwards) {
+            try {
+                listener.ended(c, c.bounds());
+            } catch (RuntimeException ex) {
+                LOG.warn("Almighty journal: end listener for change {}: {}", c.id, ex.toString());
+            }
+        }
+        endedInIndex(c);
+    }
+
+    private synchronized void endedInIndex(Change c) {
         active.remove(c);
         if (c.afterwards && extensions.get(c.id) == c) extensions.remove(c.id);
         JsonObject e = index.get(c.id);

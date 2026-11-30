@@ -59,7 +59,7 @@ public final class CommandRunner {
      * and run after the rule exits. The game master runs its commands immediately in a separate execution.
      */
     private static final ThreadLocal<Object> CURRENT_EXECUTION = currentExecution();
-    static final int MAX_COMMANDS = 100;
+    public static final int MAX_COMMANDS = 100;
     public static final int MAX_LINES = 10_000;
     private static final TextColor RED = TextColor.fromLegacyFormat(ChatFormatting.RED);
 
@@ -106,6 +106,10 @@ public final class CommandRunner {
             // A function without return reports no result: success means execution without errors.
             out.addProperty("ok", !Boolean.FALSE.equals(success) && errors.isEmpty());
             out.addProperty("result", result);
+            // An execute whose condition matched nothing ran no branch: the callback never came (the global lane skips it).
+            if (success == null && errors.isEmpty() && key.equals("command") && what.strip().replaceFirst("^/", "").startsWith("execute ")) {
+                out.addProperty("ran", false);
+            }
             if (!output.isEmpty()) out.add("output", strings(output));
             if (!errors.isEmpty()) out.add("errors", strings(errors));
             return out;

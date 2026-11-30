@@ -127,6 +127,8 @@ public final class GmServer {
     private final ua.zentix.almighty.policy.Roles roles;
     private final ua.zentix.almighty.world.Claims claims = ua.zentix.almighty.compat.Compat.claims();
     private final Journal journal;
+    /** Box holds and the global lane (VISION V22): requests never silently overwrite each other. */
+    private final ua.zentix.almighty.world.Consistency consistency;
     private final Policies policies;
     private final Gate gate;
     private final Decisions decisions;
@@ -170,6 +172,7 @@ public final class GmServer {
             var cp = Mc.chunkPos(key);
             return level != null && claims.claimed(level, Mc.chunkX(cp), Mc.chunkZ(cp));
         });
+        this.consistency = new ua.zentix.almighty.world.Consistency(this);
         // GameTest keeps the audit in memory: no files in the test run directory.
         this.audit = new Audit(server instanceof net.minecraft.gametest.framework.GameTestServer ? null
                 : server.getServerDirectory().resolve("logs").resolve("almighty"),
@@ -597,6 +600,10 @@ public final class GmServer {
                 ua.zentix.almighty.feed.GmMessages.language(p)));
         ua.zentix.almighty.feed.Status.chime(p, false);
         receiptsSent++;
+        // A global setting another request changed after this one: the player hears what holds now, beside the receipt.
+        List<Long> lanes = new ArrayList<>();
+        for (var c : done.calls()) lanes.addAll(c.lanes());
+        consistency.receipted(lanes);
     }
 
     /** Each change of a receipt's request → all of that request's undoable changes, newest first (bounded). */
@@ -765,6 +772,8 @@ public final class GmServer {
         if (server.getTickCount() % 20 == 0) requests.tick(System.currentTimeMillis());
         if (server.getTickCount() % 100 == 0) requests.saveSoon();
         status.tick(server.getTickCount(), jobs.active());
+        // Settled global changes answer before receipts are due (VISION V22).
+        consistency.tick();
         sendReceipts();
         decisions.tick(server.getTickCount());
         if (server.getTickCount() % 20 == 0) Nodes.refresh(server);
@@ -820,6 +829,7 @@ public final class GmServer {
         status.stop();
         closeRuleChanges(true);
         strikeShots.stop();
+        consistency.stop();
         journal.stop();
         audit.stop();
         requests.close();
@@ -2308,6 +2318,10 @@ public final class GmServer {
 
     public Journal journal() {
         return journal;
+    }
+
+    public ua.zentix.almighty.world.Consistency consistency() {
+        return consistency;
     }
 
     public Audit audit() {

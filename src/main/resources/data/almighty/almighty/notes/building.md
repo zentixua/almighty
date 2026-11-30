@@ -25,3 +25,7 @@ description: Building in the world with Almighty - build ops (fill, set, layers)
 - `/fill` and `/clone` in `command` are for small changes; anything large belongs in `build`.
 - What players built is theirs: the house norms decide whether you build over it; when nothing says otherwise, pick
   empty land or the area the owner gave you.
+- Several players' requests run at once: another request's block work holds its box while it runs and a minute
+  after. A build or fill there answers `busy` (409) with `holder` (whose request, what, where, `free_in_seconds`)
+  and writes nothing: tell your player whose work is there, then pick another place or ask again when it is free.
+  Your own player's requests never block each other. Only the owner's own request may pass `override: true`.

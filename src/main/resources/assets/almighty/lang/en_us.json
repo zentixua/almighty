@@ -47,6 +47,8 @@
   "almighty.receipt.done": "Done for you: %s ",
   "almighty.receipt.undo": "Undo",
   "almighty.receipt.undo_hover": "Click to undo it",
+  "almighty.global.overridden": "After your request, %1$s's request ran /%2$s %3$s s later: that is what holds now.",
+  "almighty.global.overridden_agent": "After your request, %1$s ran /%2$s on its own %3$s s later: that is what holds now.",
   "almighty.outcome.allowed": "Allowed: %s",
   "almighty.outcome.denied": "Denied: %s",
   "almighty.outcome.not_allowed": "An admin said no: %s",

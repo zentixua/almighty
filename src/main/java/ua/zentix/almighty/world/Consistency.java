@@ -269,7 +269,7 @@ public final class Consistency {
                 s.addProperty("phase", d < 12000 ? "day" : d < 13000 ? "sunset" : d < 23000 ? "night" : "sunrise");
             }
             case "weather" -> s.addProperty("weather", level.isThundering() ? "thunder" : level.isRaining() ? "rain" : "clear");
-            case "difficulty" -> s.addProperty("difficulty", server.getWorldData().getDifficulty().getKey());
+            case "difficulty" -> s.addProperty("difficulty", server.getWorldData().getDifficulty().getSerializedName());
             case "worldborder" -> {
                 s.addProperty("size", level.getWorldBorder().getSize());
                 s.addProperty("center_x", level.getWorldBorder().getCenterX());

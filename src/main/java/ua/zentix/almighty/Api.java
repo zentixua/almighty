@@ -155,8 +155,12 @@ public final class Api {
                     // F5: decided by effect in this task, then run; no question but a map reset's.
                     var decided = gm.decide(a.caller(), r, "command", a.raw(), cmds, true);
                     gm.commandZone(a, decided.as(), false);
+                    // Box holds and the global lane (VISION V22), as on the path below: claimed before anything is charged.
+                    List<String> lines = a.strings("commands");
+                    var shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, decided.as()), lines,
+                            r.effective() == ua.zentix.almighty.policy.Role.OWNER);
                     gm.gate().charge(a.caller().name(), a.caller().requester(), decided.takes(), decided.explosions(), decided.size());
-                    return CommandRunner.commands(server, a, decided.as());
+                    return commandsRecorded(gm, a, decided.as(), shapes, lines);
                 }
                 CommandRunner.As as = gm.commandAs(r, ua.zentix.almighty.policy.Confirmations.commands("command", a.raw()));
                 var takes = gm.commandContent(a.caller(), r, "command", a.raw(), as);
@@ -170,7 +174,7 @@ public final class Api {
                 if (r != null) gm.gate().charge(a.caller().name(), a.caller().requester(), takes);
                 gm.shadow(a.caller(), r, "command", a.raw(), "ran");
                 java.util.List<String> explosive = gm.strikes(a.caller(), "command", a.raw(), as);
-                JsonElement out = CommandRunner.commands(server, a, as);
+                JsonElement out = commandsRecorded(gm, a, as, shapes, lines);
                 if (!explosive.isEmpty() && out instanceof com.google.gson.JsonArray list) {
                     // F8a: say what undo covers beside each explosive command (it is journaled, within the window).
                     for (JsonElement e : list) {
@@ -179,9 +183,8 @@ public final class Api {
                         }
                     }
                 }
-                gm.consistency().globals(a.caller(), a.raw(), shapes, lines, out);
                 return out;
-            }).thenCompose(out -> settles ? gm.consistency().settle(out) : CompletableFuture.completedFuture(out));
+            }).thenCompose(out -> settles ? gm.consistency().settle(a.caller(), out) : CompletableFuture.completedFuture(out));
         });
         m.put("function", a -> {
             if (a.caller().agent() != null && a.has("args") && !a.raw().get("args").isJsonObject()) {
@@ -189,8 +192,13 @@ public final class Api {
             }
             ua.zentix.almighty.policy.Gate.Rights r = a.caller().agent() == null ? null : gm.gate().rights(a.caller(), a.raw());
             if (r != null) CommandVolume.check(ua.zentix.almighty.policy.Confirmations.commands("function", a.raw()), r.effective() == ua.zentix.almighty.policy.Role.OWNER);
+            boolean settles = !server.isSameThread();
+            if (r != null && a.raw().has(ua.zentix.almighty.policy.Gate.BY_EFFECT)) {
+                // Line by line, so each line's global setting reaches the lane (VISION V22) and the result settles.
+                return gm.onMain(() -> functionByEffect(gm, a, r))
+                        .thenCompose(out -> settles ? gm.consistency().settle(a.caller(), out) : CompletableFuture.completedFuture(out));
+            }
             return gm.onMain(() -> {
-                if (r != null && a.raw().has(ua.zentix.almighty.policy.Gate.BY_EFFECT)) return functionByEffect(gm, a, r);
                 CommandRunner.As as = gm.commandAs(r);
                 var takes = gm.commandContent(a.caller(), r, "function", a.raw(), as);
                 gm.commandZone(a, as, true);
@@ -972,6 +980,30 @@ public final class Api {
     }
 
     /**
+     * A command call's lines run one at a time with the same source, each global setting recorded in the lane as soon
+     * as its line ran (VISION V22): a later line refused at run time does not lose it.
+     */
+    private static JsonElement commandsRecorded(GmServer gm, Args a, CommandRunner.As as, List<ua.zentix.almighty.policy.CommandZones.Shape> shapes,
+                                                List<String> lines) throws RpcException {
+        if (lines.isEmpty() || lines.size() > CommandRunner.MAX_COMMANDS) {
+            throw RpcException.badRequest("commands: 1 to " + CommandRunner.MAX_COMMANDS + " commands");
+        }
+        return gm.consistency().runRecorded(a.caller(), a.raw(), shapes, lines,
+                i -> CommandRunner.commands(gm.server(), oneLine(a, lines.get(i)), as).getAsJsonArray());
+    }
+
+    /** The call's parameters with {@code commands} set to one line (functions' line-by-line runs). */
+    private static Args oneLine(Args a, String line) {
+        JsonObject one = a.raw().deepCopy();
+        one.remove("lines");
+        one.remove("args");
+        JsonArray c = new JsonArray();
+        c.add(line);
+        one.add("commands", c);
+        return new Args(one, a.caller());
+    }
+
+    /**
      * F5 (design 2.4): a function by effect. The owner's runs as a real function at level 4. Below the owner its lines
      * (macros filled in, continuations joined) run as a sequence of commands, each decided by effect at its turn in
      * this one task, since a line's targets depend on the lines before it. A refusal of the first line is the call's
@@ -992,6 +1024,8 @@ public final class Api {
         if (r.effective() == ua.zentix.almighty.policy.Role.OWNER) {
             var decided = gm.decide(a.caller(), r, "function", a.raw(), lines, true);
             gm.commandZone(a, decided.as(), true);
+            // Box holds (VISION V22): the owner's own work holds its boxes too (it is not refused by them).
+            gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, decided.as()), lines, true);
             return CommandRunner.function(server, a, decided.as());
         }
         JsonArray results = new JsonArray();
@@ -999,8 +1033,13 @@ public final class Api {
         int ran = 0;
         for (String line : lines) {
             GmServer.ByEffect decided;
+            Args lineArgs = oneLine(a, line);
+            List<ua.zentix.almighty.policy.CommandZones.Shape> shapes;
             try {
                 decided = gm.decide(a.caller(), r, "function", a.raw(), java.util.List.of(line), ran == 0);
+                // Box holds (VISION V22): a line meeting another request's held box stops here as a refusal would.
+                shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, lineArgs, decided.as()),
+                        java.util.List.of(line), false);
             } catch (RpcException e) {
                 e.detail("ran_lines", new com.google.gson.JsonPrimitive(ran));
                 e.detail("line", new com.google.gson.JsonPrimitive(line));
@@ -1015,16 +1054,11 @@ public final class Api {
                 out.add("stopped", stopped);
                 return out;
             }
-            JsonObject one = a.raw().deepCopy();
-            one.remove("lines");
-            one.remove("args");
-            JsonArray c = new JsonArray();
-            c.add(line);
-            one.add("commands", c);
-            Args lineArgs = new Args(one, a.caller());
             gm.commandZone(lineArgs, decided.as(), false);
+            // The global lane (VISION V22): this line's setting is recorded once it ran.
             gm.gate().charge(a.caller().name(), a.caller().requester(), decided.takes(), decided.explosions(), decided.size());
             for (JsonElement res : CommandRunner.commands(server, lineArgs, decided.as()).getAsJsonArray()) {
+                if (res instanceof JsonObject first) gm.consistency().global(a.caller(), a.raw(), shapes.get(0), line, first);
                 results.add(res);
                 if (res.isJsonObject() && !res.getAsJsonObject().get("ok").getAsBoolean()) ok = false;
             }
@@ -1062,7 +1096,6 @@ public final class Api {
                 new int[]{b[0], b[1], b[2]}, new int[]{b[3], b[4], b[5]});
         // A player's request below owner is charged to that player's hourly block quota.
         // The agent's own initiative below owner is charged to the agent (dropping the ticket must not lift the quota).
-        if (limited) gm.gate().charge(a.caller().name(), a.caller().requester(), new ua.zentix.almighty.policy.ContentLimits.Amounts(0, plan.size(), 0));
         java.util.UUID requester = a.caller().requester();
         return gm.submit(() -> {
             // Claims (plan 4.7): below owner, as the requester (or a stranger, unasked), on the server thread.
@@ -1073,6 +1106,8 @@ public final class Api {
             // Box hold (VISION V22): another request's running or recent work in this box refuses it as busy.
             gm.consistency().claim(a.caller(), a.raw(), !limited, List.of(new ua.zentix.almighty.world.Consistency.Box("build",
                     Dims.id(level), new int[]{b[0], b[1], b[2]}, new int[]{b[3], b[4], b[5]})));
+            // Charged only once nothing refuses it (a busy box charges nothing).
+            if (limited) gm.gate().charge(a.caller().name(), requester, new ua.zentix.almighty.policy.ContentLimits.Amounts(0, plan.size(), 0));
             return BuildJob.build(level, gm.areas(), plan, CHUNK_WAIT_TICKS);
         }, waitSeconds(a));
     }

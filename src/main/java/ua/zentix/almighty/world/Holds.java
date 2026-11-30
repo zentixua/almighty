@@ -3,8 +3,9 @@ package ua.zentix.almighty.world;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 
+import java.util.ArrayList;
 import java.util.Iterator;
-import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.LongSupplier;
@@ -83,42 +84,54 @@ public final class Holds {
 
     /** An undeclared change wider than this (x or z) is not held: see {@link #ended}. */
     static final int MAX_UNDECLARED_SIDE = 128;
+    /**
+     * Boxes one change may hold (a function of many setblocks): beyond, its further boxes are not held. One hold per
+     * box, never their hull: two small fills far apart must not lock the land between them.
+     */
+    static final int MAX_BOXES_PER_CHANGE = 256;
     private final LongSupplier clock;
     private final LongSupplier holdMs;
-    private final Map<Long, Hold> holds = new LinkedHashMap<>();
-    /** Holds without a journal change (a call that wrote nothing yet and has no change id): keyed negative. */
-    private long anonymous;
+    /** Whether a journal change is still open (its call or a job of it runs): a running hold is never dropped then. */
+    private final java.util.function.LongPredicate open;
+    private final List<Hold> holds = new ArrayList<>();
 
     public Holds(LongSupplier clockMillis, LongSupplier holdMs) {
+        this(clockMillis, holdMs, change -> false);
+    }
+
+    public Holds(LongSupplier clockMillis, LongSupplier holdMs, java.util.function.LongPredicate open) {
         this.clock = clockMillis;
         this.holdMs = holdMs;
+        this.open = open;
     }
 
     /** The first live hold meeting the box that belongs to another owner; null if the box is free for {@code owner}. */
     public Hold conflict(String owner, String dim, int[] lo, int[] hi) {
         prune();
-        for (Hold h : holds.values()) {
+        for (Hold h : holds) {
             if (!h.owner.equals(owner) && h.meets(dim, lo, hi)) return h;
         }
         return null;
     }
 
     /**
-     * Hold a box for change {@code change} (0: none known) before its work runs. Several boxes of one change (a call
-     * with several fills) grow its one hold to their bounds.
+     * Hold a box for change {@code change} (0: none known) before its work runs: one hold per box (the same box again
+     * is the same hold), at most {@value #MAX_BOXES_PER_CHANGE} per change. Null when holds are off or the change
+     * holds as many boxes as it may.
      */
     public Hold take(long change, String owner, UUID requester, String player, String agent, String what, String dim, int[] lo, int[] hi) {
         if (holdMs.getAsLong() <= 0) return null;
-        long key = change > 0 ? change : --anonymous;
-        Hold h = holds.get(key);
-        if (h != null && h.dim.equals(dim)) {
-            h.lo = min(h.lo, lo);
-            h.hi = max(h.hi, hi);
-            return h;
+        int mine = 0;
+        if (change > 0) {
+            for (Hold h : holds) {
+                if (h.change != change) continue;
+                if (h.dim.equals(dim) && java.util.Arrays.equals(h.lo, lo) && java.util.Arrays.equals(h.hi, hi)) return h;
+                mine++;
+            }
         }
-        if (h != null) key = --anonymous;
-        h = new Hold(change, owner, requester, player, agent, what, dim, lo.clone(), hi.clone(), clock.getAsLong());
-        holds.put(key, h);
+        if (mine >= MAX_BOXES_PER_CHANGE) return null;
+        Hold h = new Hold(change, owner, requester, player, agent, what, dim, lo.clone(), hi.clone(), clock.getAsLong());
+        holds.add(h);
         return h;
     }
 
@@ -135,7 +148,7 @@ public final class Holds {
         long now = clock.getAsLong();
         boolean declared = false;
         boolean wrote = bounds != null && !bounds.isEmpty();
-        for (Iterator<Hold> it = holds.values().iterator(); it.hasNext(); ) {
+        for (Iterator<Hold> it = holds.iterator(); it.hasNext(); ) {
             Hold h = it.next();
             if (h.change != change || change <= 0) continue;
             declared = true;
@@ -150,7 +163,7 @@ public final class Holds {
             if (hi[0] - lo[0] >= MAX_UNDECLARED_SIDE || hi[2] - lo[2] >= MAX_UNDECLARED_SIDE) continue;
             Hold h = new Hold(change, owner, requester, player, agent, what, e.getKey(), e.getValue()[0], e.getValue()[1], now);
             h.ended = now;
-            holds.put(holds.containsKey(change) ? --anonymous : change, h);
+            holds.add(h);
         }
     }
 
@@ -159,7 +172,7 @@ public final class Holds {
         prune();
         long now = clock.getAsLong();
         JsonArray out = new JsonArray();
-        for (Hold h : holds.values()) out.add(h.describe(now, holdMs.getAsLong()));
+        for (Hold h : holds) out.add(h.describe(now, holdMs.getAsLong()));
         return out;
     }
 
@@ -169,20 +182,10 @@ public final class Holds {
 
     private void prune() {
         long now = clock.getAsLong(), ms = holdMs.getAsLong();
-        for (Iterator<Hold> it = holds.values().iterator(); it.hasNext(); ) {
-            Hold h = it.next();
-            if (h.ended != 0 && now - h.ended >= ms) it.remove();
-        }
-        // A hold whose change never ends (lost) goes after an hour: a stuck job must not lock a place for good.
-        holds.values().removeIf(h -> h.ended == 0 && now - h.since > 3_600_000L);
-    }
-
-    private static int[] min(int[] a, int[] b) {
-        return new int[]{Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2])};
-    }
-
-    private static int[] max(int[] a, int[] b) {
-        return new int[]{Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.max(a[2], b[2])};
+        holds.removeIf(h -> h.ended != 0 && now - h.ended >= ms);
+        // A hold whose change never ended and is no longer open (lost) goes after an hour: a stuck record must not lock
+        // a place for good. A change still running (a long build) keeps its hold however long it takes.
+        holds.removeIf(h -> h.ended == 0 && now - h.since > 3_600_000L && !(h.change > 0 && open.test(h.change)));
     }
 
     private static JsonArray box(int[] p) {

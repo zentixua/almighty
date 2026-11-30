@@ -155,10 +155,12 @@ public final class Receipts {
         requests.values().removeIf(r -> r.player.equals(player));
     }
 
-    /** Global lane numbers a command call's result carries: {@code global.lane} of each command's result. */
+    /** Global lane numbers a command call's result carries: {@code global.lane} of each command's result (a by-effect function's {@code results}). */
     static List<Long> lanes(JsonElement result) {
         List<Long> out = new ArrayList<>();
-        if (!(result instanceof com.google.gson.JsonArray a)) return out;
+        com.google.gson.JsonArray a = result instanceof com.google.gson.JsonArray arr ? arr
+                : result instanceof JsonObject o && o.get("results") instanceof com.google.gson.JsonArray r ? r : null;
+        if (a == null) return out;
         for (JsonElement el : a) {
             if (el instanceof JsonObject r && r.get("global") instanceof JsonObject g && g.get("lane") instanceof com.google.gson.JsonPrimitive n
                     && n.isNumber()) {

@@ -35,6 +35,11 @@ public final class CommandZones {
     /** {@code execute} subcommands that change the source's position, dimension or entity. */
     static final Set<String> MOVES = Set.of("as", "at", "positioned", "in", "align", "anchored", "rotated", "facing", "on", "summon");
     static final Set<String> EDITS = Set.of("fill", "setblock", "clone", "place", "fillbiome", "summon", "loot");
+    /**
+     * Commands whose box holds blocks for a request (VISION V22, {@code world/Holds}): what writes block states. Not
+     * summon or loot (entities and items), nor fillbiome (biomes, which the journal does not record).
+     */
+    static final Set<String> BLOCK_EDITS = Set.of("fill", "setblock", "clone", "place");
     /** Commands that run other commands unseen (a datapack function's lines): refused while places are protected. */
     static final Set<String> UNSEEN = Set.of("function", "schedule");
     static final Set<String> WRITES = Set.of("modify", "merge", "remove", "replace", "insert", "store");
@@ -48,9 +53,12 @@ public final class CommandZones {
      * the command does not parse (vanilla refuses it when it runs).
      */
     public record Shape(List<String> literals, boolean moved, String dim, int[] here, List<int[]> points, int[] lo, int[] hi, String global) {
-        /** Whether the edit box is where the command will write: no execute modifier moves it first. */
+        /**
+         * Whether the command writes blocks ({@link #BLOCK_EDITS}) in a box known before it runs: no execute modifier
+         * moves it first. The box holds for its request.
+         */
         public boolean boxKnown() {
-            return lo != null && !moved;
+            return lo != null && !moved && literals.stream().anyMatch(BLOCK_EDITS::contains);
         }
     }
 

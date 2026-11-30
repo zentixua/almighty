@@ -581,16 +581,19 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   tasks, player packets included) is recorded into that call's change; scripts must not load chunks (deny list).
 - Consistency under parallel workers (VISION V22, brief X3; `world/Consistency`, `Holds`, `GlobalLane`): block work for
   one request holds its box while its journal change is open and `consistency.hold_seconds` (60) after it ends;
-  `build` (plan bounds) and a `command`'s or `function`'s fill/setblock/clone/place (`CommandZones.shape`, the same
-  Brigadier walk as the zone check; boxes known only without a moving `execute`) meeting another owner's hold are
-  refused 409 `busy` with `holder` (player, agent, what, where, change, `running`/`free_in_seconds`; never the agent's
+  `build` (plan bounds; claimed before the block quota is charged) and a `command`'s or `function`'s
+  fill/setblock/clone/place (`CommandZones.shape`, the same Brigadier walk as the zone check; `BLOCK_EDITS`, not
+  summon, loot or fillbiome; boxes known only without a moving `execute`), on legacy and by-effect paths alike, held
+  one hold per box (never their hull; at most 256 per change) and never dropped while their change is open, meeting
+  another owner's hold are refused 409 `busy` with `holder` (player, agent, what, where, change, `running`/`free_in_seconds`; never the agent's
   summary, V23) and write nothing. Owner = the requester, else the agent unasked: the same owner never blocks itself;
   in-process calls neither wait nor hold; `override: true` passes for the owner's work only (else 403). Undeclared
   writes (scripts, moving `execute`, macro lines) are held from the change's written bounds once it ends
   (`Journal.onEnd`) unless 128 blocks wide or more (writes far apart); a change that wrote nothing holds nothing; on the
   GameTest server holds are off unless a test sets `Consistency.holdSeconds` (its tests share one agent and nearby places). Global settings (time set/add, weather, gamerule with a
-  value, difficulty with a value, worldborder but get; parsed, the command `execute … run` runs) run one at a time on
-  the server thread and are numbered in the lane; each result gets `global {kind, lane, state}` and answers after
+  value, difficulty with a value, worldborder but get; parsed, the command `execute … run` runs; an `execute` whose
+  condition ran no branch, `ran: false`, changed nothing) run one at a time on the server thread and are numbered in
+  the lane as each line runs (`Consistency.runRecorded`: a later line refused at run time loses none); each result gets `global {kind, lane, state}` and answers after
   `consistency.global_settle_ms` (1000) with the state then and `then` (a later change of the same kind by another
   owner within `consistency.global_window_seconds`, 60); a feed event `global` names what it `overrides`; the earlier
   requester's receipt is followed by "After your request, Bob's request ran /time set midnight 0.1 s later: that is

@@ -296,4 +296,118 @@ public final class GmConsistencyGameTests {
                 })
                 .thenSucceed();
     }
+
+    private static String xyz(BlockPos p) {
+        return p.getX() + " " + p.getY() + " " + p.getZ();
+    }
+
+    /**
+     * On a world deciding by effect (survival-friends, two members): Alex's fill holds its box and Bob's overlapping
+     * fill is busy; Bob's summon inside it is no block work and runs; time set by each reaches the lane (Alex's day is
+     * overridden by Bob's night); a function whose second line meets the held box stops there as busy, its first line's
+     * weather already in the lane.
+     */
+    @GameTest(template = "floor", batch = "gm_consistency_by_effect", timeoutTicks = 400, skyAccess = true)
+    public static void byEffectCommandsHoldBoxesAndReachTheLane(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "cons-fx-alex", UUID.randomUUID()), bob = player(h, "cons-fx-bob", UUID.randomUUID());
+        try {
+            GmDecideGameTests.byEffect(h, gm, "survival-friends", UUID.randomUUID());
+            gm.consistency().holdSeconds(60);
+            ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+            loadNow(h, 0, 0, 12, 12);
+            String ta = ticket(h, gm, alex, "a stone floor"), tb = ticket(h, gm, bob, "a dirt floor");
+            BlockPos a1 = abs(h, 1, 2, 1), a2 = abs(h, 4, 2, 4), b1 = abs(h, 3, 2, 3), b2 = abs(h, 6, 2, 6);
+            JsonElement floor = GmDecideGameTests.run(gm, GmDecideGameTests.commands(ta, "fill " + xyz(a1) + " " + xyz(a2) + " minecraft:stone"));
+            check(GmDecideGameTests.allOk(floor), "Alex's fill runs: " + floor);
+            RpcException busy = GmDecideGameTests.refused(gm, "command", GmDecideGameTests.commands(tb, "fill " + xyz(b1) + " " + xyz(b2) + " minecraft:dirt"));
+            check(busy.status() == 409 && busy.code().equals("busy"), "Bob's fill over it is busy by effect too: " + busy.getMessage());
+            check(h.getLevel().getBlockState(b1).is(Blocks.STONE), "nothing of Bob's written");
+            BlockPos mid = abs(h, 2, 3, 2);
+            JsonElement stand = GmDecideGameTests.run(gm, GmDecideGameTests.commands(tb, "summon minecraft:armor_stand " + xyz(mid)));
+            check(GmDecideGameTests.allOk(stand), "a summon is no block work: not busy: " + stand);
+            JsonObject day = GmDecideGameTests.run(gm, GmDecideGameTests.commands(ta, "time set day")).getAsJsonArray().get(0).getAsJsonObject();
+            check(day.has("global"), "time set by effect reaches the lane: " + day);
+            GmDecideGameTests.run(gm, GmDecideGameTests.commands(tb, "time set midnight"));
+            GlobalLane.Entry e = gm.consistency().lane().get(day.getAsJsonObject("global").get("lane").getAsLong());
+            check(e.overriddenBy != null && "cons-fx-bob".equals(e.overriddenBy.player), "Bob's night overrides Alex's day");
+            JsonObject p = new JsonObject();
+            JsonArray lines = new JsonArray();
+            lines.add("weather rain");
+            lines.add("fill " + xyz(b1) + " " + xyz(b2) + " minecraft:dirt");
+            p.add("lines", lines);
+            p.addProperty("for", tb);
+            JsonObject fn = GmDecideGameTests.run(gm, "function", p).getAsJsonObject();
+            check(!fn.get("ok").getAsBoolean() && fn.getAsJsonObject("stopped").get("status").getAsInt() == 409, "the function stops at the busy line: " + fn);
+            check(fn.getAsJsonArray("results").get(0).getAsJsonObject().has("global"), "its weather line reached the lane: " + fn);
+            check(h.getLevel().getBlockState(b1).is(Blocks.STONE), "still nothing of Bob's written");
+            h.succeed();
+        } finally {
+            gm.consistency().holdSeconds(0);
+            for (var stood : h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.decoration.ArmorStand.class,
+                    new net.minecraft.world.phys.AABB(abs(h, 0, 0, 0)).inflate(16))) stood.discard();
+            GmDecideGameTests.legacy(h, gm, before);
+            h.getLevel().getServer().getPlayerList().remove(alex);
+            h.getLevel().getServer().getPlayerList().remove(bob);
+        }
+    }
+
+    /**
+     * A busy build charges nothing (the box is claimed before the quota): with 4 blocks an hour, Bob's 3-block build over
+     * Alex's is busy, and his 4-block build beside it still fits. A command whose later line throws at run time keeps
+     * its earlier line's global change in the lane.
+     */
+    @GameTest(template = "floor", batch = "gm_consistency_quota", timeoutTicks = 400, skyAccess = true)
+    public static void busyChargesNothingAndRunLinesStayInTheLane(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        UUID ida = UUID.randomUUID(), idb = UUID.randomUUID();
+        ServerPlayer alex = player(h, "cons-q-alex", ida), bob = player(h, "cons-q-bob", idb);
+        try {
+            gm.policies().set(Policy.parse("preset = \"public\"\nidentity = \"proxy\"\n[quotas]\nbuild_blocks = 4"));
+            gm.roles().set(ida, "cons-q-alex", ua.zentix.almighty.policy.Role.MEMBER, null, ua.zentix.almighty.policy.Role.OWNER, "test");
+            gm.roles().set(idb, "cons-q-bob", ua.zentix.almighty.policy.Role.MEMBER, null, ua.zentix.almighty.policy.Role.OWNER, "test");
+            ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+            gm.consistency().holdSeconds(60);
+            loadNow(h, 0, 0, 12, 12);
+            String ta = ticket(h, gm, alex, "two stones"), tb = ticket(h, gm, bob, "stones");
+            var mine = call(gm, "build", params("{\"ops\":[%s],\"wait\":0,\"for\":\"%s\"}", fill(h, 1, 2, 1, 2, 2, 1, "minecraft:stone"), ta));
+            check(!mine.isCompletedExceptionally(), "Alex builds: " + mine);
+            RpcException busy = refusal(call(gm, "build", params("{\"ops\":[%s],\"wait\":0,\"for\":\"%s\"}", fill(h, 0, 2, 1, 2, 2, 1, "minecraft:dirt"), tb)));
+            check(busy != null && busy.code().equals("busy"), "Bob's build over it is busy: " + busy);
+            var beside = call(gm, "build", params("{\"ops\":[%s],\"wait\":0,\"for\":\"%s\"}", fill(h, 5, 2, 5, 8, 2, 5, "minecraft:dirt"), tb));
+            check(!beside.isCompletedExceptionally(), "the busy build charged nothing: 4 blocks still fit: " + refusal(beside));
+            // A line that throws at run time (refused when it runs): the line before it is already in the lane.
+            var shapes = new java.util.ArrayList<ua.zentix.almighty.policy.CommandZones.Shape>();
+            var source = ua.zentix.almighty.act.CommandRunner.sourceFor(h.getLevel().getServer(), h.getLevel(),
+                    net.minecraft.world.phys.Vec3.ZERO, ua.zentix.almighty.act.CommandRunner.As.GM);
+            var dispatcher = h.getLevel().getServer().getCommands().getDispatcher();
+            shapes.add(ua.zentix.almighty.policy.CommandZones.shape(dispatcher, source, "weather thunder"));
+            shapes.add(ua.zentix.almighty.policy.CommandZones.shape(dispatcher, source, "weather clear"));
+            java.util.List<String> lines = java.util.List.of("weather thunder", "weather clear");
+            long laneBefore = gm.consistency().lane().describe(1).isEmpty() ? 0 : gm.consistency().lane().describe(1).get(0).getAsJsonObject().get("lane").getAsLong();
+            try {
+                gm.consistency().runRecorded(GM, new JsonObject(), shapes, lines, i -> {
+                    if (i == 1) throw new IllegalArgumentException("denied: at run time");
+                    return ua.zentix.almighty.act.CommandRunner.run(h.getLevel().getServer(), h.getLevel(), net.minecraft.world.phys.Vec3.ZERO, null,
+                            java.util.List.of(lines.get(i)), true);
+                });
+                throw new GameTestAssertException("the second line should throw");
+            } catch (IllegalArgumentException expected) {
+                JsonObject newest = gm.consistency().lane().describe(1).get(0).getAsJsonObject();
+                check(newest.get("lane").getAsLong() > laneBefore && newest.get("command").getAsString().equals("weather thunder"),
+                        "the line that ran is in the lane: " + newest);
+            }
+            h.getLevel().getServer().getCommands().performPrefixedCommand(h.getLevel().getServer().createCommandSourceStack(), "weather clear");
+            h.succeed();
+        } finally {
+            gm.consistency().holdSeconds(0);
+            gm.roles().set(ida, "cons-q-alex", null, null, ua.zentix.almighty.policy.Role.OWNER, "test");
+            gm.roles().set(idb, "cons-q-bob", null, null, ua.zentix.almighty.policy.Role.OWNER, "test");
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(alex);
+            h.getLevel().getServer().getPlayerList().remove(bob);
+        }
+    }
 }

@@ -67,11 +67,27 @@ class HoldsTest {
     }
 
     @Test
-    void severalBoxesOfOneCallGrowOneHold() {
+    void severalBoxesOfOneCallAreHeldApartNeverAsTheirHull() {
         holds.take(5, a, alex, "Alex", "gm", "command fill", OW, p(0, 0, 0), p(1, 1, 1));
-        holds.take(5, a, alex, "Alex", "gm", "command fill", OW, p(10, 0, 10), p(11, 1, 11));
-        assertEquals(1, holds.describe().size());
-        assertNotNull(holds.conflict(b, OW, p(5, 0, 5), p(5, 0, 5)), "the grown box");
+        holds.take(5, a, alex, "Alex", "gm", "command fill", OW, p(10_000, 0, 10_000), p(10_001, 1, 10_001));
+        holds.take(5, a, alex, "Alex", "gm", "command fill", OW, p(0, 0, 0), p(1, 1, 1));
+        assertEquals(2, holds.describe().size(), "one hold per box, the same box once");
+        assertNotNull(holds.conflict(b, OW, p(1, 1, 1), p(1, 1, 1)), "the first box");
+        assertNotNull(holds.conflict(b, OW, p(10_000, 0, 10_000), p(10_000, 0, 10_000)), "the far box");
+        assertNull(holds.conflict(b, OW, p(5_000, 0, 5_000), p(5_000, 0, 5_000)), "the land between stays free");
+        for (int i = 0; i < Holds.MAX_BOXES_PER_CHANGE + 10; i++) holds.take(6, a, alex, "Alex", "gm", "command setblock", OW, p(i * 3, 0, 50), p(i * 3, 0, 50));
+        assertEquals(2 + Holds.MAX_BOXES_PER_CHANGE, holds.describe().size(), "at most so many boxes per change");
+    }
+
+    @Test
+    void aRunningChangeKeepsItsHoldPastAnHourWhileOpen() {
+        java.util.Set<Long> openChanges = new java.util.HashSet<>(java.util.Set.of(8L));
+        Holds h = new Holds(now::get, () -> 60_000, openChanges::contains);
+        h.take(8, a, alex, "Alex", "gm", "build", OW, p(0, 0, 0), p(9, 9, 9));
+        h.take(9, a, alex, "Alex", "gm", "build", OW, p(20, 0, 0), p(29, 9, 9));
+        now.addAndGet(3 * 3_600_000L);
+        assertNotNull(h.conflict(b, OW, p(0, 0, 0), p(1, 1, 1)), "a three-hour build still running keeps its place");
+        assertNull(h.conflict(b, OW, p(20, 0, 0), p(21, 1, 1)), "a hold whose change is gone without ending is dropped");
     }
 
     @Test

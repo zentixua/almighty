@@ -13,6 +13,7 @@ import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.act.CommandRunner;
 import ua.zentix.almighty.audit.Journal;
 import ua.zentix.almighty.bridge.Caller;
+import ua.zentix.almighty.bridge.Dispatch;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.policy.CommandZones;
 
@@ -39,7 +40,8 @@ public final class Consistency {
         this.gm = gm;
         // GameTest: off unless a test turns it on (holdSeconds); its tests share one agent and nearby places.
         this.holdSeconds = gm.server() instanceof net.minecraft.gametest.framework.GameTestServer ? 0 : -1;
-        this.holds = new Holds(System::currentTimeMillis, () -> (holdSeconds >= 0 ? holdSeconds : GmConfig.HOLD_SECONDS.get()) * 1000L);
+        this.holds = new Holds(System::currentTimeMillis, () -> (holdSeconds >= 0 ? holdSeconds : GmConfig.HOLD_SECONDS.get()) * 1000L,
+                id -> gm.journal().describe(id) instanceof JsonObject m && m.has("open"));
         this.lane = new GlobalLane(System::currentTimeMillis, () -> GmConfig.GLOBAL_WINDOW_SECONDS.get() * 1000L);
         gm.journal().onEnd(this::ended);
     }
@@ -142,47 +144,66 @@ public final class Consistency {
         return run >= 0 && run + 1 < s.literals().size() ? s.literals().get(run + 1) : s.literals().isEmpty() ? "?" : s.literals().get(0);
     }
 
+    /** Runs line {@code i} of a call and returns its results (one per command). */
+    @FunctionalInterface
+    public interface LineRunner {
+        JsonArray run(int i) throws RpcException;
+    }
+
     /**
-     * After a {@code command} call ran (server thread): each command that changed a global setting goes into the
-     * lane, and its result gets {@code global}: the setting, its lane number and the state after. Earlier requests it
-     * overrides whose players already heard their receipt are told now.
+     * Run a call's lines one at a time (server thread), each global setting a line changed going into the lane as soon
+     * as it ran ({@link #global}): a later line that throws (refused at run time) cannot lose an earlier line's change.
      */
-    public void globals(Caller caller, JsonObject params, List<CommandZones.Shape> shapes, List<String> lines, JsonElement results) {
-        if (!(results instanceof JsonArray out)) return;
+    public JsonArray runRecorded(Caller caller, JsonObject params, List<CommandZones.Shape> shapes, List<String> lines, LineRunner run)
+            throws RpcException {
+        JsonArray out = new JsonArray();
+        for (int i = 0; i < lines.size(); i++) {
+            JsonArray r = run.run(i);
+            if (i < shapes.size() && r.size() > 0 && r.get(0) instanceof JsonObject first) global(caller, params, shapes.get(i), lines.get(i), first);
+            out.addAll(r);
+        }
+        return out;
+    }
+
+    /**
+     * After one command ran (server thread): if it changed a global setting, it goes into the lane and its result gets
+     * {@code global}: the setting, its lane number and the state after. Earlier requests it overrides whose players
+     * already heard their receipt are told now. A command that failed, or an {@code execute} whose condition ran no
+     * branch ({@code ran: false}), changed nothing.
+     */
+    public void global(Caller caller, JsonObject params, CommandZones.Shape s, String line, JsonObject r) {
+        if (s == null || s.global() == null) return;
+        if (!(r.get("ok") instanceof com.google.gson.JsonPrimitive ok && ok.getAsBoolean())) return;
+        if (r.get("ran") instanceof com.google.gson.JsonPrimitive ran && !ran.getAsBoolean()) return;
         String key = Holds.owner(caller.requester(), caller.name());
         String player = player(caller, params);
-        for (int i = 0; i < shapes.size() && i < out.size(); i++) {
-            CommandZones.Shape s = shapes.get(i);
-            if (s == null || s.global() == null || !(out.get(i) instanceof JsonObject r)) continue;
-            if (!(r.get("ok") instanceof com.google.gson.JsonPrimitive ok && ok.getAsBoolean())) continue;
-            String command = lines.get(i).strip();
-            if (command.startsWith("/")) command = command.substring(1);
-            List<GlobalLane.Entry> tell = new ArrayList<>();
-            GlobalLane.Entry e = lane.changed(s.global(), command, key, caller.requester(), player, caller.name(), tell);
-            JsonObject g = new JsonObject();
-            g.addProperty("kind", e.kind);
-            g.addProperty("lane", e.seq);
-            g.add("state", state(e.kind));
-            r.add("global", g);
-            JsonObject event = new JsonObject();
-            event.addProperty("kind", e.kind);
-            event.addProperty("command", command);
-            event.addProperty("lane", e.seq);
-            if (player != null) event.addProperty("player", player);
-            event.addProperty("agent", caller.name());
-            JsonArray over = new JsonArray();
-            for (GlobalLane.Entry before : earlierOverridden(e)) {
-                JsonObject o = new JsonObject();
-                o.addProperty("lane", before.seq);
-                if (before.player != null) o.addProperty("player", before.player);
-                o.addProperty("agent", before.agent);
-                o.addProperty("command", before.command);
-                over.add(o);
-            }
-            if (!over.isEmpty()) event.add("overrides", over);
-            gm.feed().add("global", event);
-            for (GlobalLane.Entry before : tell) notice(before);
+        String command = line.strip();
+        if (command.startsWith("/")) command = command.substring(1);
+        List<GlobalLane.Entry> tell = new ArrayList<>();
+        GlobalLane.Entry e = lane.changed(s.global(), command, key, caller.requester(), player, caller.name(), tell);
+        JsonObject g = new JsonObject();
+        g.addProperty("kind", e.kind);
+        g.addProperty("lane", e.seq);
+        g.add("state", state(e.kind));
+        r.add("global", g);
+        JsonObject event = new JsonObject();
+        event.addProperty("kind", e.kind);
+        event.addProperty("command", command);
+        event.addProperty("lane", e.seq);
+        if (player != null) event.addProperty("player", player);
+        event.addProperty("agent", caller.name());
+        JsonArray over = new JsonArray();
+        for (GlobalLane.Entry before : earlierOverridden(e)) {
+            JsonObject o = new JsonObject();
+            o.addProperty("lane", before.seq);
+            if (before.player != null) o.addProperty("player", before.player);
+            o.addProperty("agent", before.agent);
+            o.addProperty("command", before.command);
+            over.add(o);
         }
+        if (!over.isEmpty()) event.add("overrides", over);
+        gm.feed().add("global", event);
+        for (GlobalLane.Entry before : tell) notice(before);
     }
 
     private List<GlobalLane.Entry> earlierOverridden(GlobalLane.Entry by) {
@@ -200,11 +221,13 @@ public final class Consistency {
      * then and, under {@code then}, a later change of the same setting by another request: the agent tells its player
      * what holds, not what it asked for.
      */
-    public CompletableFuture<JsonElement> settle(JsonElement results) {
-        if (!(results instanceof JsonArray out) || !hasGlobal(out)) return CompletableFuture.completedFuture(results);
+    public CompletableFuture<JsonElement> settle(Caller caller, JsonElement results) {
+        JsonArray out = commandResults(results);
+        if (out == null || !hasGlobal(out)) return CompletableFuture.completedFuture(results);
         int ms = GmConfig.GLOBAL_SETTLE_MS.get();
         CompletableFuture<JsonElement> later = new CompletableFuture<>();
-        Runnable read = () -> gm.onMain(() -> {
+        // In the caller's scope: the read on the server thread acts as the same agent (Dispatch.current, the journal).
+        Runnable read = () -> Dispatch.as(caller, () -> gm.onMain(() -> {
             for (JsonElement el : out) {
                 if (!(el instanceof JsonObject r) || !(r.get("global") instanceof JsonObject g)) continue;
                 GlobalLane.Entry e = lane.get(g.get("lane").getAsLong());
@@ -215,14 +238,21 @@ public final class Consistency {
                     g.addProperty("note", "Another request changed this setting after yours: tell your player what holds now (state), not what they asked for.");
                 }
             }
-            return (JsonElement) out;
-        }).whenComplete((v, x) -> {
+            return results;
+        })).whenComplete((v, x) -> {
             if (x != null) later.completeExceptionally(x);
             else later.complete(v);
         });
         if (ms <= 0) read.run();
         else CompletableFuture.delayedExecutor(ms, TimeUnit.MILLISECONDS).execute(read);
         return later;
+    }
+
+    /** A command call's per-command results: the array itself, or a by-effect function's {@code results}. */
+    public static JsonArray commandResults(JsonElement results) {
+        if (results instanceof JsonArray a) return a;
+        if (results instanceof JsonObject o && o.get("results") instanceof JsonArray a) return a;
+        return null;
     }
 
     private static boolean hasGlobal(JsonArray out) {

@@ -76,6 +76,12 @@ for the server and about 4 cores and 12 GB for the GM (24 live sessions); pin th
 (`CPUAffinity=` in the units, or `taskset`) and keep `oom_score_adj = 1000` (the default). `almighty-gm-runner.service`
 is an example systemd unit.
 
+The load test of this runner (`tools/loadtest`, X7) measured one live session at 170–210 MB and the GM's CPU at about
+0.3 core-seconds per model turn plus 0.9 per process start (a new or resumed session). Set `max_live` to what the
+GM's memory holds (it bounds the processes, bursts included); below the number of players talking at once, every
+message is a resume (a process start), so replies slow down but nothing is lost. Keep `state_dir` on local disk: a
+model process whose config directory is on a network or FUSE mount can hang on exit and keep its memory.
+
 ## Tests
 
 `python3 -m unittest discover -s mcp/gm/runner/tests` (no model, no server): live cap, retry, start limiter,

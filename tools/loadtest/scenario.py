@@ -11,6 +11,7 @@ credited with it; the build's first line is then its acknowledgement):
 All text is synthetic (no player's real chat). Facts and questions rotate with the player's index, so a run of N
 players asks N different combinations and the answers are graded by plain matching (no judge model)."""
 import re
+import unicodedata
 
 TYPES = ("greet", "effect", "question", "recall", "build")
 
@@ -82,6 +83,11 @@ def plain(text):
     return " ".join(t.split()).lower()
 
 
+def folded(text):
+    """plain() without diacritics: the GM may spell a town as the town does (Košice, Malmö)."""
+    return "".join(ch for ch in unicodedata.normalize("NFKD", plain(text)) if not unicodedata.combining(ch))
+
+
 def answered(reply, answers):
     r = plain(reply)
     return any(re.search(a, r) for a in answers)
@@ -89,7 +95,7 @@ def answered(reply, answers):
 
 def recalled(reply, wanted):
     """Share of the facts the reply names (each fact as written, case-insensitive)."""
-    r = plain(reply)
+    r = folded(reply)
     if not wanted:
         return 1.0
-    return sum(1 for f in wanted if f.lower() in r) / len(wanted)
+    return sum(1 for f in wanted if folded(f) in r) / len(wanted)

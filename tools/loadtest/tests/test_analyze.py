@@ -166,6 +166,7 @@ class Scenario(unittest.TestCase):
         for q, answers in scenario.QUESTIONS:
             self.assertTrue(any(scenario.answered(a.replace(r"\b", "").replace("s?", ""), answers) for a in answers), q)
         self.assertFalse(scenario.answered("about 100 blocks", [r"\b10\b"]))
+        self.assertEqual(1.0, scenario.recalled("Sprout, orange, from Košice", ["Sprout", "orange", "Kosice"]))
         self.assertEqual([s["type"] for s in scenario.script(3)], list(scenario.TYPES))
 
 

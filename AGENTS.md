@@ -792,14 +792,20 @@ plugin), `crash_guard.py` crash-prevention hook (PreToolUse; the bridge now enfo
 `mcp/gm/runner/` (README, scaling X6): the shipped runner for many players, the memory study's E″ on the mod's own
 methods (Python, Claude Agent SDK, uv-runnable): one dispatcher holds the only `requests.take` loop and renews every
 lease; one kept SDK session per active conversation (front lane, Sonnet 5.5 low; suspended after 90 s idle, resumed by
-id; new from the request's `context` after 10 minutes, a kill or the context cap; `max_live` 24 with LRU suspension;
-4 process starts at once; any exception a failed attempt retried on a fresh process, a request that keeps failing
+id; new from the request's `context` after 10 minutes, a kill or the context cap; `max_live` 24 with LRU suspension,
+a hard bound in bursts too (a new conversation waits for a turn to end); 4 process starts at once, 180 s each; a
+resumed session's earlier cost never charged again; any exception a failed attempt retried on a fresh process, a request that keeps failing
 requeued twice then told; text without `say` is sent); `handoff` → `requests.handoff` lane `master` (Opus 5.5 medium,
 a fresh session that tells the player); the consolidator (Haiku 5.5 low, 3 at once plus 2 urgent) through
 `memory.backlog`/`memory.consolidate`; budget per hour and max workers → `requests.limit`, no model turn; only
 Almighty's MCP tools (`tools=[]`, `ENABLE_TOOL_SEARCH=false`), the `game_master` note as the byte-stable prefix;
-`oom_score_adj` 1000; settings `runner.toml`; systemd example. Tests (no model, no server):
-`python3 -m unittest discover -s mcp/gm/runner/tests`.
+`oom_score_adj` 1000; settings `runner.toml` (`ledger`: one JSON line per model call and per budget crossing);
+systemd example. Tests (no model, no server): `python3 -m unittest discover -s mcp/gm/runner/tests`.
+`tools/loadtest/` (README, scaling X7): the runner on a real dedicated server with mineflayer players (a fresh flat
+world per run, server and GM pinned apart, host sampled by ancestry), a synthetic five-request scenario graded without
+a model, stub sessions that log their own reply times (the rig's self-check), and `analyze.py` (first reply from the
+audit and the client, done, silent, lost, recall, $ by request type from the ledger, host figures). Tests:
+`python3 -m unittest discover -s tools/loadtest/tests`.
 
 Scripts and rules run Groovy on the server thread. Variables: `server`, `gm` (`command`, `commandAs(entity, …)`
 as an entity, `emit(data)` as an `emit` feed event, `fields(event)`, `player(name)`, `level(dim)`, `bot(name)` with

@@ -395,8 +395,21 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
 - Server-thread budget: `GmServer.onMain` from another thread queues the call; queued world calls run at tick end
   before jobs, sharing `work.ms_per_tick` (at least one call per tick); on the server thread it runs at once; a
   throw completes the call's future, never the tick. Lag guard (`work/LagGuard`): average tick above the target
-  tick length (`/tick rate`; 50 ms at 20) for 10 s → GM budget a quarter until 10 s below; `lag_guard` feed event,
-  `lag_guard` in `status`. Idempotency: `/rpc` body `key` (≤ 128 characters): the same agent's repeat of a call
+  tick length (`/tick rate`; 50 ms at 20) for 10 s → GM budget a quarter until 10 s below, and, on a world deciding by
+  effect, rules made below the owner pause and the bots they drive stop at once (`Rules.pauseForLag`, F9; legacy rules
+  run on); `lag_guard` feed event (`GmServer.lagUpdate`; when on: `paused_rules`, `bots_stopped`, `gm_mobs`),
+  `lag_guard` in `status`. Owner limits (F9, design 3.5-3.6): the profile's `[limits]` per player (the
+  agent's own: per agent) over a sliding 10 minutes, summed, below owner, charged with the hourly quotas in
+  `Gate.charge` (all or nothing, `Quotas.Charge` with a window): `explosives` (`Effect.explosions`: summoned
+  `#almighty:explosive`, or one per fork of a table's `world.explosive` command), `explosive_size` (the argument an
+  effect table names, `{"kind": …, "size": "<argument>"}`), `blocks`, `summons`; over → 429 `limit` with `limit`,
+  `used`, `needs`, `window_minutes`, `who_can_allow` (the owners) and `plain`, never a question. Live caps
+  (`GmServer.liveCaps`, at decision time when a call or a rule's filled command summons living entities, by default
+  attributes, armor stands aside): `live_mobs` per requester (`Journal.summonTags`) and `live_mobs_area` per 4×4
+  chunks around each command's own place and dimension (any GM summon tag), over loaded mobs with AI (scanned once
+  per tick, again after a call that passed); NoAI ones (and `{NoAI:1b}` summons) do not count; over → 429 `limit`
+  with `try`. Rules' filled commands are read into effects at each fire on a world with limits. Legacy has no limits. Tests: `QuotasTest`,
+  `EffectTableTest.sizeArgumentNamed`, GameTest `GmCapsGameTests`. Idempotency: `/rpc` body `key` (≤ 128 characters): the same agent's repeat of a call
   with effects within 10 minutes returns the first result (joining it if still running); the same key for a
   different call → 409; read-only calls (`Api.readOnly`; `notes` with `text` writes) ignore keys (images are never kept); a failed call
   forgets its key. Vanilla caps one `fill`/`clone` at 32 768 blocks; one agent call may fill/clone/fillbiome at most 131 072

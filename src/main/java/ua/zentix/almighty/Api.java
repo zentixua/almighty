@@ -148,7 +148,7 @@ public final class Api {
                     // F5: decided by effect in this task, then run; no question but a map reset's.
                     var decided = gm.decide(a.caller(), r, "command", a.raw(), cmds, true);
                     gm.commandZone(a, decided.as(), false);
-                    gm.gate().charge(a.caller().name(), a.caller().requester(), decided.takes());
+                    gm.gate().charge(a.caller().name(), a.caller().requester(), decided.takes(), decided.explosions(), decided.size());
                     return CommandRunner.commands(server, a, decided.as());
                 }
                 CommandRunner.As as = gm.commandAs(r, ua.zentix.almighty.policy.Confirmations.commands("command", a.raw()));
@@ -794,7 +794,7 @@ public final class Api {
             one.add("commands", c);
             Args lineArgs = new Args(one, a.caller());
             gm.commandZone(lineArgs, decided.as(), false);
-            gm.gate().charge(a.caller().name(), a.caller().requester(), decided.takes());
+            gm.gate().charge(a.caller().name(), a.caller().requester(), decided.takes(), decided.explosions(), decided.size());
             for (JsonElement res : CommandRunner.commands(server, lineArgs, decided.as()).getAsJsonArray()) {
                 results.add(res);
                 if (res.isJsonObject() && !res.getAsJsonObject().get("ok").getAsBoolean()) ok = false;

@@ -56,7 +56,7 @@ public final class Profiles {
             "others.prank", "others.take", "others.harm", "world.rules", "server.admin", "code", "mods");
     /** Roles, lowest first (the ladder of {@link Role}). */
     static final List<String> ROLES = List.of("guest", "member", "builder", "admin", "owner");
-    static final List<String> LIMITS = List.of("explosives", "explosive_size", "blocks", "summons");
+    static final List<String> LIMITS = List.of("explosives", "explosive_size", "blocks", "summons", "live_mobs", "live_mobs_area");
     static final Pattern NAME = Pattern.compile("[a-z0-9_-]{1,40}");
     private static final Pattern UUID_TEXT = Pattern.compile("(?i)[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}");
     private static final Set<String> KEYS = Set.of("version", "description", "reach", "floor", "above_rights", "reset_question",
@@ -313,6 +313,11 @@ public final class Profiles {
 
         public Path worldToml() {
             return worldToml;
+        }
+
+        /** The owner's own profiles ({@code config/almighty/profiles/}), which win over data. */
+        public Path ownerDir() {
+            return ownerDir;
         }
 
         /** Re-reads what changed; server thread (the resource manager is replaced by {@code /reload} there). */

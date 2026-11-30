@@ -20,7 +20,24 @@ import java.util.UUID;
  */
 public record Effect(String command, boolean parsed, List<String> path, String matched, String kind, java.util.Set<String> also,
                      EffectTable.Target target, Map<UUID, String> others, boolean unknownTargets, String dim, List<int[]> places,
-                     ContentLimits.Amounts amounts, long explosives, int forks, String refusal) {
+                     ContentLimits.Amounts amounts, long explosives, int forks, String refusal, double size, long liveSummons) {
+    /** Without a size or live mobs (F9's fields): what tests and simple callers build. */
+    public Effect(String command, boolean parsed, List<String> path, String matched, String kind, java.util.Set<String> also,
+                  EffectTable.Target target, Map<UUID, String> others, boolean unknownTargets, String dim, List<int[]> places,
+                  ContentLimits.Amounts amounts, long explosives, int forks, String refusal) {
+        this(command, parsed, path, matched, kind, also, target, others, unknownTargets, dim, places, amounts, explosives, forks, refusal,
+                0, amounts.summons());
+    }
+
+    /**
+     * Explosions this command makes (F9's limit {@code explosives}): summoned explosives (each fork's), or, for a
+     * command its table calls {@code world.explosive} without summoning one (a mod's strike), one per fork.
+     */
+    public long explosions() {
+        if (explosives > 0) return explosives;
+        return kinds().contains("world.explosive") ? Math.max(1, forks) : 0;
+    }
+
     public static final String READ = "read";
     /** A command no effect table names: never run above what the player could type themselves (design 2.5). */
     public static final String MODS = "mods";

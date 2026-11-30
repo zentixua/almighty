@@ -111,7 +111,8 @@ public final class GmServer {
         this.rules = new Rules(server, ua.zentix.almighty.platform.Platform.get().events(), feed, state,
                 server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("rules.json"));
         this.bots = new Bots(this);
-        this.effects = new ua.zentix.almighty.policy.effect.Effects(server, bots::isBotName);
+        this.effects = new ua.zentix.almighty.policy.effect.Effects(server, bots::isBotName,
+                (GmServer.configDir == null ? server.getServerDirectory().resolve("config").resolve("almighty") : GmServer.configDir).resolve("effects"));
         this.journal = new Journal(server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("changes"));
         // Which chunks a change wrote in were claimed then (F7: only those can be a victim's claim later).
         journal.claims((dim, key) -> {
@@ -144,6 +145,8 @@ public final class GmServer {
         // Bot names from a thread-safe set the bots keep (the gate runs on bridge threads).
         this.gate = new Gate(policies, tickets, Nodes::holds, bots::isBotName);
         gate.quotas(quotas);
+        // F5: a world whose profile is not legacy decides by effect (no requester questions in the gate).
+        gate.byEffect(this::worldByEffect);
         // Feedback F2: a request's command beyond the content limits is refused before anyone is asked to allow it.
         gate.contentCheck((caller, method, params, rights) -> {
             CompletableFuture<Object> checked = onMain(() -> {
@@ -241,6 +244,8 @@ public final class GmServer {
             // Only the gate's answers (asked, refused by policy): a rate-limited, paused or overloaded agent costs the
             // server thread nothing more (F4 review).
             if (!(error instanceof RpcException e) || !(e.status() == 202 || e.status() == 403 && e.code().equals("policy"))) return;
+            // Decided by effect already (and logged there).
+            if (!profiles.active().name().equals(ua.zentix.almighty.policy.Profiles.LEGACY)) return;
             String today = e.status() == 202 ? "asked" : "refused";
             Gate.Rights peeked = gate.peekRights(caller, params);
             if (peeked == null) return;
@@ -991,6 +996,122 @@ public final class GmServer {
 
     public ua.zentix.almighty.policy.effect.Effects effects() {
         return effects;
+    }
+
+    /**
+     * Feedback F5: whether this call's commands are decided by effect: an agent's call while the world's profile is not
+     * {@code legacy} (a world on legacy keeps {@code policy.toml} version 1's gate and questions: rule 1 of the plan).
+     */
+    public boolean byEffect(ua.zentix.almighty.bridge.Caller caller) {
+        return caller.agent() != null && !profile().name().equals(ua.zentix.almighty.policy.Profiles.LEGACY);
+    }
+
+    /** Whether the world's profile (the last one read) decides by effect: any thread. */
+    private boolean worldByEffect() {
+        return !profiles.active().name().equals(ua.zentix.almighty.policy.Profiles.LEGACY);
+    }
+
+    /** A call's commands decided by effect: who they run as, what they take from the quotas, and the decision. */
+    public record ByEffect(ua.zentix.almighty.act.CommandRunner.As as, ua.zentix.almighty.policy.ContentLimits.Amounts takes,
+                           java.util.List<ua.zentix.almighty.policy.effect.Effect> effects,
+                           ua.zentix.almighty.policy.effect.Decide.Decision decision) {}
+
+    /** The server tick of the last decision by effect (GameTest: decided and run in the same task). */
+    private volatile int decidedAt = -1;
+
+    public int decidedAt() {
+        return decidedAt;
+    }
+
+    /**
+     * Feedback F5 (design 3.1): {@code commands} decided by effect on the server thread, in the task that then runs
+     * them (selectors are resolved once; nothing changes between the check and the run). Content limits, the allowance
+     * by kind in the world's profile, the command level (the role's {@code max_level}, never below the player's own op
+     * level, under the ceiling; an unclassified mod command only at the player's own level), then a map reset asks an
+     * owner once; everything else runs at once as the requester's own source, or the agent at its floor unasked.
+     * Refused: 403 {@code policy} with the deciding layer and the missing kinds.
+     */
+    public ByEffect decide(ua.zentix.almighty.bridge.Caller caller, Gate.Rights r, String method, JsonObject params,
+                           java.util.List<String> commands) throws RpcException {
+        ua.zentix.almighty.policy.Role role = r.effective();
+        java.util.UUID requester = r.ticket() == null ? null : r.ticket().player();
+        net.minecraft.server.level.ServerPlayer player = requester == null ? null : server.getPlayerList().getPlayer(requester);
+        if (requester != null && player == null) {
+            throw RpcException.conflict(r.ticket().name() + " is offline: a request runs as its player, who must be online");
+        }
+        ua.zentix.almighty.act.CommandRunner.As probe = new ua.zentix.almighty.act.CommandRunner.As(0, player);
+        net.minecraft.commands.CommandSourceStack source = ua.zentix.almighty.act.CommandRunner.sourceFor(server,
+                new ua.zentix.almighty.bridge.Args(params, caller), probe);
+        var list = effects.read(source, commands, requester);
+        int op = player == null ? 0 : Mc.opLevel(server, player.getGameProfile());
+        var profile = profile();
+        var allowance = ua.zentix.almighty.policy.effect.Effects.allowance(profile, role, op, r.ceiling(), effects.levelNeeded(source, commands));
+        var d = ua.zentix.almighty.policy.effect.Decide.decide(list, allowance);
+        decidedAt = server.getTickCount();
+        String who = r.ticket() == null ? "agent " + r.agent() + " (unasked)" : r.ticket().name() + " via " + r.agent();
+        effects.shadow(who, list, d, "decided by effect");
+        switch (d.outcome()) {
+            case REFUSE -> {
+                RpcException e = new RpcException(403, "policy", "Not allowed: " + d.reason());
+                e.detail("layer", d.layer());
+                if (!d.missing().isEmpty()) {
+                    com.google.gson.JsonArray m = new com.google.gson.JsonArray();
+                    d.missing().forEach(m::add);
+                    e.detail("kinds", m);
+                    // F10's fields: the right in plain words and who could give it (the lowest role holding it here).
+                    java.util.List<String> words = new java.util.ArrayList<>();
+                    ua.zentix.almighty.policy.Role needed = ua.zentix.almighty.policy.Role.GUEST;
+                    for (String k : d.missing()) {
+                        words.add(ua.zentix.almighty.policy.effect.Effect.words(k));
+                        needed = ua.zentix.almighty.policy.Role.values()[Math.max(needed.ordinal(), lowestHolding(profile, k).ordinal())];
+                    }
+                    gate.notYours(e, r, String.join(", ", words), needed);
+                }
+                if (d.layer().equals(ua.zentix.almighty.policy.effect.Decide.LEVEL)) e.detail("needs_level", new com.google.gson.JsonPrimitive(allowance.levelNeeded()));
+                throw e;
+            }
+            case ASK_RESET -> {
+                Confirmations.Pending running = Confirmations.running();
+                if (running == null || running.method == null || !running.method.equals(method)) askReset(caller, r, method, params);
+            }
+            case RUN -> {}
+        }
+        ua.zentix.almighty.policy.ContentLimits.Amounts takes = ua.zentix.almighty.policy.ContentLimits.Amounts.NONE;
+        if (role != ua.zentix.almighty.policy.Role.OWNER) for (var e : list) takes = takes.plus(e.amounts());
+        return new ByEffect(new ua.zentix.almighty.act.CommandRunner.As(d.level(), player), takes, list, d);
+    }
+
+    /** The lowest role that holds {@code kind} in {@code profile}; the owner when none does. */
+    private static ua.zentix.almighty.policy.Role lowestHolding(ua.zentix.almighty.policy.Profiles.Profile profile, String kind) {
+        for (ua.zentix.almighty.policy.Role r : ua.zentix.almighty.policy.Role.values()) {
+            if (r != ua.zentix.almighty.policy.Role.OWNER && profile.kinds(r.id()).contains(kind)) return r;
+        }
+        return ua.zentix.almighty.policy.Role.OWNER;
+    }
+
+    /** A map reset: one question to an owner (the requester, if they are one; else the first owner online). */
+    private void askReset(ua.zentix.almighty.bridge.Caller caller, Gate.Rights r, String method, JsonObject params) throws RpcException {
+        java.util.UUID owner = null;
+        String ownerName = null;
+        if (r.ticket() != null && Nodes.role(r.ticket().player()) == ua.zentix.almighty.policy.Role.OWNER) {
+            owner = r.ticket().player();
+            ownerName = r.ticket().name();
+        } else {
+            for (java.util.UUID id : policies.current().owners()) {
+                var p = server.getPlayerList().getPlayer(id);
+                if (p != null) {
+                    owner = id;
+                    ownerName = Mc.name(p.getGameProfile());
+                    break;
+                }
+            }
+        }
+        if (owner == null) throw RpcException.conflict("A map reset waits for an owner's yes, and no owner is online");
+        Confirmations.Pending p = decisions.confirmations().ask(Confirmations.Kind.REQUESTER, caller, method, params, owner,
+                ua.zentix.almighty.policy.Node.COMMAND, r.ticket() == null ? null : r.ticket().player(),
+                r.ticket() == null ? "agent " + r.agent() : r.ticket().name());
+        decisions.prompt(p);
+        throw Confirmations.waiting(p, ownerName);
     }
 
     /**

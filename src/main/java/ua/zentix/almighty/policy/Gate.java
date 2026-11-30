@@ -175,6 +175,18 @@ public final class Gate implements Dispatch.Check {
 
     private ContentCheck contentCheck = (c, m, p, r) -> {};
 
+    private java.util.function.BooleanSupplier byEffect = () -> false;
+
+    /**
+     * Feedback F5: whether rights are decided by effect (the world's profile is not legacy). Then the gate asks no
+     * requester anything: a command call is decided by effect in its own task ({@code GmServer.decide}), and a call
+     * within the requester's rights runs at once (design 3.1: owners and anyone acting within their rights are never
+     * asked); on legacy, {@code policy.toml} version 1 and its questions decide as before.
+     */
+    public void byEffect(java.util.function.BooleanSupplier byEffect) {
+        this.byEffect = byEffect;
+    }
+
     public void contentCheck(ContentCheck check) {
         this.contentCheck = check;
     }
@@ -346,7 +358,7 @@ public final class Gate implements Dispatch.Check {
             }
         }
         if (r.holds(node, holder)) {
-            requesterConfirms(caller, method, params, r, node, decided);
+            if (!byEffect.getAsBoolean()) requesterConfirms(caller, method, params, r, node, decided);
             return;
         }
         // A request beyond the player's rights, where a permission plugin grants the node in some zone (the dynamic
@@ -355,7 +367,7 @@ public final class Gate implements Dispatch.Check {
             for (Policy.Zone z : policies.current().zones().values()) {
                 if (Nodes.holdsIn(r.ticket.player(), node, z.name())) {
                     // The same confirmations as a grant everywhere (confirm_first; review of #98).
-                    requesterConfirms(caller, method, params, r, node, decided);
+                    if (!byEffect.getAsBoolean()) requesterConfirms(caller, method, params, r, node, decided);
                     params.addProperty(ZONE_GRANT, true);
                     return;
                 }
@@ -404,9 +416,17 @@ public final class Gate implements Dispatch.Check {
      * an executable grant would be one copy away from being run).
      */
     void notYours(RpcException e, Rights r, Node node) {
-        e.detail("missing", node.description());
+        notYours(e, r, node.description(), node.defaultRole());
+    }
+
+    /**
+     * The same fields for a right by effect (F5): {@code what} in plain words, {@code needed} the lowest role that holds
+     * it in the world's profile.
+     */
+    public void notYours(RpcException e, Rights r, String what, Role needed) {
+        e.detail("missing", what);
         JsonArray who = new JsonArray();
-        boolean ceiling = !r.ceiling.atLeast(node.defaultRole());
+        boolean ceiling = !r.ceiling.atLeast(needed);
         String names;
         if (!Nodes.dedicated()) {
             // Single-player or LAN: the host decides (F16), unless it is the host who asks.
@@ -420,7 +440,7 @@ public final class Gate implements Dispatch.Check {
             // The agent's ceiling and floor are the owner's file, and an unverified player is a guest whatever role an
             // admin grants: only an owner can change those. Otherwise owners and the admins online.
             boolean ownerOnly = ceiling || r.ticket == null || !r.ticket.verified();
-            java.util.List<String> d = Nodes.deciders(ownerOnly ? Role.OWNER : node.defaultRole(), r.ticket == null ? null : r.ticket.player());
+            java.util.List<String> d = Nodes.deciders(ownerOnly ? Role.OWNER : needed, r.ticket == null ? null : r.ticket.player());
             java.util.List<String> named = new java.util.ArrayList<>();
             for (String n : d) if (n != null) named.add(n);
             named.forEach(who::add);
@@ -432,7 +452,7 @@ public final class Gate implements Dispatch.Check {
         String beyond = ceiling ? "This is beyond what this game master may ever do on this server"
                 : r.ticket != null ? "This is beyond " + r.ticket.name() + "'s rights here"
                 : "This is beyond what the game master may do here on its own";
-        String plain = beyond + " (" + node.description() + "). "
+        String plain = beyond + " (" + what + "). "
                 + (names == null ? "Nobody here can allow it." : names + " can allow it.");
         e.detail("plain", plain);
     }

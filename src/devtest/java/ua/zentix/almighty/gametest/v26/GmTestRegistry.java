@@ -26,6 +26,7 @@ import ua.zentix.almighty.gametest.GmJournalGameTests;
 import ua.zentix.almighty.gametest.GmLadderGameTests;
 import ua.zentix.almighty.gametest.GmLimitsGameTests;
 import ua.zentix.almighty.gametest.GmEffectsGameTests;
+import ua.zentix.almighty.gametest.GmDecideGameTests;
 import ua.zentix.almighty.gametest.GmMarkupGameTests;
 import ua.zentix.almighty.gametest.GmRuleGameTests;
 import ua.zentix.almighty.gametest.GmSafetyGameTests;
@@ -63,7 +64,7 @@ public final class GmTestRegistry {
     private static final List<Class<?>> CLASSES = List.of(GmGameTests.class, GmAuditGameTests.class, GmBotGameTests.class,
             GmConfirmGameTests.class, GmGateGameTests.class, GmInboxGameTests.class, GmJournalGameTests.class, GmUndoGameTests.class, GmRestoreGameTests.class,
             GmLadderGameTests.class, GmLimitsGameTests.class, GmMarkupGameTests.class, GmRuleGameTests.class, GmSafetyGameTests.class,
-            GmScriptGameTests.class, GmSetupGameTests.class, GmStatusGameTests.class, GmEffectsGameTests.class, GmVoiceGameTests.class);
+            GmScriptGameTests.class, GmSetupGameTests.class, GmStatusGameTests.class, GmEffectsGameTests.class, GmDecideGameTests.class, GmVoiceGameTests.class);
 
     // One test: its id, method, 1.21.1 attributes and namespace.
     public record Entry(Identifier id, Method method, GameTest test, String namespace) {

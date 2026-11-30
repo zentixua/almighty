@@ -1,5 +1,6 @@
 package ua.zentix.almighty;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
@@ -141,6 +142,13 @@ public final class Api {
             ua.zentix.almighty.policy.Gate.Rights r = a.caller().agent() == null ? null : gm.gate().rights(a.caller(), a.raw());
             if (r != null) CommandVolume.check(ua.zentix.almighty.policy.Confirmations.commands("command", a.raw()), r.effective() == ua.zentix.almighty.policy.Role.OWNER);
             return gm.onMain(() -> {
+                if (r != null && gm.byEffect(a.caller())) {
+                    // F5: decided by effect in this task, then run; no question but a map reset's.
+                    var decided = gm.decide(a.caller(), r, "command", a.raw(), ua.zentix.almighty.policy.Confirmations.commands("command", a.raw()));
+                    gm.commandZone(a, decided.as(), false);
+                    gm.gate().charge(a.caller().name(), a.caller().requester(), decided.takes());
+                    return CommandRunner.commands(server, a, decided.as());
+                }
                 CommandRunner.As as = gm.commandAs(r, ua.zentix.almighty.policy.Confirmations.commands("command", a.raw()));
                 var takes = gm.commandContent(a.caller(), r, "command", a.raw(), as);
                 gm.commandZone(a, as, false);
@@ -157,6 +165,7 @@ public final class Api {
             ua.zentix.almighty.policy.Gate.Rights r = a.caller().agent() == null ? null : gm.gate().rights(a.caller(), a.raw());
             if (r != null) CommandVolume.check(ua.zentix.almighty.policy.Confirmations.commands("function", a.raw()), r.effective() == ua.zentix.almighty.policy.Role.OWNER);
             return gm.onMain(() -> {
+                if (r != null && gm.byEffect(a.caller())) return functionByEffect(gm, a, r);
                 CommandRunner.As as = gm.commandAs(r);
                 var takes = gm.commandContent(a.caller(), r, "function", a.raw(), as);
                 gm.commandZone(a, as, true);
@@ -729,6 +738,58 @@ public final class Api {
             }
         }
         return new MapView(level, x0, z0, sx, sz, below, marks);
+    }
+
+    /**
+     * F5 (design 2.4): a function by effect. The owner's runs as a real function at level 4. Below the owner its lines
+     * (macros filled in, continuations joined) run as a sequence of commands, each decided by effect at its turn in
+     * this one task, since a line's targets depend on the lines before it; a refused line stops the rest (403 with
+     * {@code ran_lines}: the lines before it ran). Lost below the owner: {@code return run} across lines.
+     */
+    private static JsonElement functionByEffect(GmServer gm, Args a, ua.zentix.almighty.policy.Gate.Rights r) throws RpcException {
+        MinecraftServer server = gm.server();
+        java.util.List<String> lines = new ArrayList<>();
+        for (String l : ua.zentix.almighty.policy.Confirmations.commands("function", a.raw())) {
+            String t = l.strip();
+            if (!t.isEmpty() && !t.startsWith("#")) lines.add(t);
+        }
+        if (r.effective() == ua.zentix.almighty.policy.Role.OWNER) {
+            var decided = gm.decide(a.caller(), r, "function", a.raw(), lines);
+            gm.commandZone(a, decided.as(), true);
+            return CommandRunner.function(server, a, decided.as());
+        }
+        JsonArray results = new JsonArray();
+        boolean ok = true;
+        int ran = 0;
+        for (String line : lines) {
+            GmServer.ByEffect decided;
+            try {
+                decided = gm.decide(a.caller(), r, "function", a.raw(), java.util.List.of(line));
+            } catch (RpcException e) {
+                e.detail("ran_lines", new com.google.gson.JsonPrimitive(ran));
+                e.detail("line", new com.google.gson.JsonPrimitive(line));
+                throw e;
+            }
+            JsonObject one = a.raw().deepCopy();
+            one.remove("lines");
+            one.remove("args");
+            JsonArray c = new JsonArray();
+            c.add(line);
+            one.add("commands", c);
+            Args lineArgs = new Args(one, a.caller());
+            gm.commandZone(lineArgs, decided.as(), false);
+            gm.gate().charge(a.caller().name(), a.caller().requester(), decided.takes());
+            for (JsonElement res : CommandRunner.commands(server, lineArgs, decided.as()).getAsJsonArray()) {
+                results.add(res);
+                if (res.isJsonObject() && !res.getAsJsonObject().get("ok").getAsBoolean()) ok = false;
+            }
+            ran++;
+        }
+        JsonObject out = new JsonObject();
+        out.addProperty("function", lines.size() + " lines");
+        out.addProperty("ok", ok);
+        out.add("results", results);
+        return out;
     }
 
     /**

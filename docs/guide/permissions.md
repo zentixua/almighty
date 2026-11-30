@@ -149,6 +149,28 @@ fabric-permissions-api, which LuckPerms provides. An unverified player stays a g
 
 Without a permission plugin, roles come from the ladder above and `/almighty role`.
 
+## Rights by effect (world profiles)
+
+A world that runs on a profile (`profile = "survival-friends"` and the others in `<world>/almighty/world.toml`: a new
+world gets one from its facts, and the owner can pick another) decides commands by what they do, not by their names. The server reads each command with
+the game's own parser, names its effect (`self.move`, `others.give`, `spawn`, `world.rules`, `others.harm` …) and
+checks it against the kinds the player's role holds in the profile:
+
+- within the player's rights it runs at once, as the player's own command, at the role's `max_level` (never below
+  their own operator level, never above the agent's ceiling). Nobody is asked: no `[Allow]` for `tp` to yourself,
+  `data get`, `spreadplayers` on yourself or a gift to a friend where the profile allows gifts;
+- beyond them it is refused with what is missing in plain words and who can allow it;
+- a command of a mod no effect table names runs only at the level the player could type it themself;
+- deleting or regenerating the map asks an owner once, the owner too;
+- content limits and quotas hold on every path, as below.
+
+A function runs line by line below the owner, each line decided at its turn. Other methods (`build`, `give`,
+`script` …) keep their capabilities. `/almighty check <player> <command>` shows the effect and every step of the
+decision. The owner can name a mod's commands in `config/almighty/effects/*.json` (the format of
+`data/minecraft/almighty/effects/vanilla.json`; these files win over datapacks).
+
+A world without a profile (`legacy`, every world that ran Almighty before profiles) keeps the confirmations below.
+
 ## Confirmations
 
 A player's request to run a command runs at once when every command in it is harmless or aimed only at the requester:

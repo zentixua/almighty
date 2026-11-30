@@ -27,6 +27,22 @@ public record Effect(String command, boolean parsed, List<String> path, String m
     /** Deleting or regenerating a world or dimension (map tools a table classifies so): the owner is asked once. */
     public static final String RESET = "world.reset";
 
+    /** Each kind in plain words: what a refusal says is missing. */
+    public static final Map<String, String> WORDS = Map.ofEntries(Map.entry("read", "look at the world"),
+            Map.entry("chat.reply", "reply to the requester"), Map.entry("chat.all", "speak to everyone"),
+            Map.entry("blocks", "change blocks"), Map.entry("self.move", "move themself"), Map.entry("self.state", "change their own state"),
+            Map.entry("self.creative", "creative or spectator mode for themself"), Map.entry("self.items", "items for themself"),
+            Map.entry("spawn", "summon or change mobs"), Map.entry("world.shared", "time and weather"),
+            Map.entry("world.explosive", "explosions"), Map.entry("others.give", "gifts to other players"),
+            Map.entry("others.move", "move other players"), Map.entry("others.prank", "pranks on other players"),
+            Map.entry("others.take", "take other players' things"), Map.entry("others.harm", "hurt or kill other players"),
+            Map.entry("world.rules", "game rules and world settings"), Map.entry("server.admin", "server administration"),
+            Map.entry("code", "code in the server"), Map.entry(MODS, "a mod's command"), Map.entry(RESET, "a map reset"));
+
+    public static String words(String kind) {
+        return WORDS.getOrDefault(kind, kind);
+    }
+
     /** Every kind the command has: its own and those of what its execute does on the way ({@code execute summon}). */
     public java.util.Set<String> kinds() {
         java.util.Set<String> k = new java.util.LinkedHashSet<>();

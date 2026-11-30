@@ -21,8 +21,11 @@ public final class GmCommand {
 
     private GmCommand() {}
 
-    /** The player's own controls: {@code /gm stop|undo|mute|unmute}, each the whole text (a longer text is a message). */
-    static final java.util.List<String> CONTROLS = java.util.List.of("stop", "undo", "mute", "unmute");
+    /**
+     * The player's own controls: {@code /gm stop|undo|restore|mute|unmute}, each the whole text (a longer text is a
+     * message). {@code restore}: what was done to them, with [Restore] ({@link Restore}).
+     */
+    static final java.util.List<String> CONTROLS = java.util.List.of("stop", "undo", "restore", "mute", "unmute");
 
     public static void register(com.mojang.brigadier.CommandDispatcher<CommandSourceStack> dispatcher) {
         // One greedy argument, as before: a literal "stop" child would make "/gm stop the music" unparsable (brigadier
@@ -59,6 +62,7 @@ public final class GmCommand {
             return switch (control) {
                 case "stop" -> stop(gm, player);
                 case "undo" -> undo(gm, source, player);
+                case "restore" -> Restore.list(gm, player);
                 default -> mute(gm, player, control.equals("mute"));
             };
         }
@@ -105,7 +109,7 @@ public final class GmCommand {
         return GmMessages.get(key, GmMessages.language(player), args);
     }
 
-    /** {@code /gm} alone: a one-line menu, "Almighty · [Ask] [Stop] [Undo last] [Mute]". */
+    /** {@code /gm} alone: a one-line menu, "Almighty · [Ask] [Stop] [Undo last] [Done to me] [Mute]". */
     static int menu(CommandSourceStack source) throws CommandSyntaxException {
         ServerPlayer player = typing(source);
         if (player == null) return 0;
@@ -125,6 +129,7 @@ public final class GmCommand {
         line.append(button(t("almighty.gm.menu.ask", player), t("almighty.gm.menu.ask_hint", player, name()), Mc.suggestCommand("/gm ")));
         line.append(button(t("almighty.gm.menu.stop", player), t("almighty.gm.menu.stop_hint", player, name()), Mc.runCommand("/gm stop")));
         line.append(button(t("almighty.gm.menu.undo", player), t("almighty.gm.menu.undo_hint", player), Mc.runCommand("/gm undo")));
+        line.append(button(t("almighty.gm.menu.done_to_me", player), t("almighty.gm.menu.done_to_me_hint", player), Mc.runCommand("/gm restore")));
         line.append(muted
                 ? button(t("almighty.gm.menu.unmute", player), t("almighty.gm.menu.unmute_hint", player, name()), Mc.runCommand("/gm unmute"))
                 : button(t("almighty.gm.menu.mute", player), t("almighty.gm.menu.mute_hint", player, name()), Mc.runCommand("/gm mute")));

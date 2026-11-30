@@ -112,6 +112,16 @@ public final class Mc {
         //?}
     }
 
+    /** A player's name from the profile cache by UUID; null if not there. */
+    public static String cachedName(MinecraftServer server, UUID id) {
+        //? if >=26.1 {
+        /*return server.services().nameToIdCache().get(id).map(n -> n.name()).orElse(null);
+        *///?} else {
+        var cache = server.getProfileCache();
+        return cache == null ? null : cache.get(id).map(GameProfile::getName).orElse(null);
+        //?}
+    }
+
     /** A player's full profile (with signed textures) by account name, looked up in the background. */
     public static java.util.concurrent.CompletableFuture<java.util.Optional<GameProfile>> fetchProfile(MinecraftServer server, String name) {
         //? if >=26.1 {

@@ -65,6 +65,9 @@ public final class AlmightyCommand {
                         .executes(c -> owners(c.getSource(), StringArgumentType.getString(c, "player"), false)))));
         root.then(Commands.literal("undo").then(Commands.argument("change", IntegerArgumentType.integer(1))
                 .executes(c -> undo(c.getSource(), IntegerArgumentType.getInteger(c, "change")))));
+        // A victim's restore of their part of a change (F7): anyone may type it; the server checks it touched them.
+        root.then(Commands.literal("restore").then(Commands.argument("change", IntegerArgumentType.integer(1))
+                .executes(c -> ua.zentix.almighty.feed.Restore.run(c.getSource(), IntegerArgumentType.getInteger(c, "change")))));
         root.then(owner("agents").executes(c -> agents(c.getSource())));
         root.then(trueOwner("agent")
                 .then(Commands.literal("add").then(Commands.argument("name", StringArgumentType.word())

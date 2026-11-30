@@ -371,6 +371,12 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `plain`. Methods other than command and function keep their nodes. `/almighty check <player> <command>` shows the
   effect, today's answer and every layer. Tests: `EffectTableTest`, `CheckCommandTest`, `DecideTest`,
   `PolicyTest.v1MeansTheSame`, GameTest `GmEffectsGameTests`, `GmDecideGameTests`.
+  Migration (F17): nothing switches by itself; an owner joining a legacy world (setup not pending) gets one line a day
+  (`GmServer.migrationOffer`, numbers from the shadow records, `policy/MigrationOffer`: players' requests asked
+  about or refused since start and how many would run on `survival-friends`) with [Switch] (`/almighty profile
+  <name> [confirm]`, console or a verified owner, applied at once, `confirm` on identity offline; `legacy` goes
+  back) and [Show me] (`/almighty check recent`) (`PolicyTest.v1ToV2OfferUsesAudit`,
+  `GmSetupGameTests.existingInstallOfferedWithNumbers`).
 - The owner's one-line answer (feedback F10, `Gate.ownerAsk`): on a profile whose `above_rights` is `ask_owner_now`
   (never legacy, public profiles or a public preset, single-player), a verified player's request beyond their rights
   (a node refusal in `Gate.check`, or the allowance layer in `GmServer.decide`) goes at once to the owners online and

@@ -105,6 +105,43 @@ public final class GmSetupGameTests {
 
     private static final String FRIENDS = "preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"OWNER\"]";
 
+    /**
+     * F17: an existing install (legacy, no setup pending) offers its owner one line with this server's own numbers:
+     * a friend's request asked about today is counted, and how many would run on the friends profile; once a day; the
+     * owner's own [Switch] (/almighty profile) puts the world on it, and legacy goes back.
+     */
+    @GameTest(template = "floor", batch = "gm_setup_migration")
+    public static void existingInstallOfferedWithNumbers(GameTestHelper h) throws Exception {
+        ServerPlayer[] friend = new ServerPlayer[1];
+        withOwner(h, FRIENDS, (gm, owner, t) -> {
+            friend[0] = player(h, "setup-friend", UUID.randomUUID());
+            check(gm.profile().name().equals("legacy") && !gm.profiles().world().setupPending(), "an existing install: legacy");
+            String ft = GmDecideGameTests.ticket(h, gm, friend[0], "bread for the owner");
+            // Today a member's summon is not theirs: a question, or a refusal for its level.
+            RpcException asked = GmDecideGameTests.refused(gm, "command", GmDecideGameTests.commands(ft, "summon minecraft:villager ~ ~ ~ {NoAI:1b}"));
+            check(asked.status() == 202 || asked.status() == 403, "today the summon meets the gate: " + asked.getMessage());
+            var offer = ua.zentix.almighty.policy.MigrationOffer.of(gm.effects().recent());
+            check(offer != null && offer.asked() >= 1 && offer.wouldRun() >= 1, "counted from the server's own record: " + offer);
+            check(gm.migrationOffer(owner), "the owner is offered the switch");
+            check(!gm.migrationOffer(owner), "once a day");
+            check(!gm.migrationOffer(friend[0]), "never to a non-owner");
+            var commands = h.getLevel().getServer().getCommands();
+            commands.performPrefixedCommand(owner.createCommandSourceStack().withPermission(4), "almighty profile survival-friends");
+            check(gm.profile().name().equals("survival-friends"), "the owner's click switched: " + gm.profile().name());
+            // Now decided by effect: the same gift runs at once.
+            check(GmDecideGameTests.allOk(GmDecideGameTests.run(gm, GmDecideGameTests.commands(ft, "summon minecraft:villager ~ ~ ~ {NoAI:1b,Tags:[\"setup_mig\"]}"))),
+                    "the summon runs at once on survival-friends");
+            commands.performPrefixedCommand(h.getLevel().getServer().createCommandSourceStack().withSuppressedOutput(), "kill @e[tag=setup_mig]");
+            commands.performPrefixedCommand(owner.createCommandSourceStack().withPermission(4), "almighty profile legacy");
+            check(gm.profile().name().equals("legacy"), "back to legacy: " + gm.profile().name());
+            // A friend cannot switch it (the command is the owner's).
+            commands.performPrefixedCommand(friend[0].createCommandSourceStack().withPermission(4), "almighty profile creative-friends");
+            check(gm.profile().name().equals("legacy"), "a non-owner operator cannot switch: " + gm.profile().name());
+        });
+        if (friend[0] != null) h.getLevel().getServer().getPlayerList().remove(friend[0]);
+        h.succeed();
+    }
+
     @GameTest(template = "floor", batch = "gm_setup_hint")
     public static void approveReplyCarriesSetupHint(GameTestHelper h) throws Exception {
         withOwner(h, FRIENDS, (gm, owner, t) -> {

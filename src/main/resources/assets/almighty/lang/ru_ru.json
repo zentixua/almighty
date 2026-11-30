@@ -250,5 +250,10 @@
   "almighty.restore.not_yours": "Это изменение не касалось ни вас, ни ваших вещей, или ваша часть уже возвращена.",
   "almighty.restore.started": "Возвращаю вашу часть. Что поменялось после, останется как есть.",
   "almighty.restore.failed": "Не удалось вернуть.",
-  "almighty.restore.wait": "Подождите несколько секунд, прежде чем спрашивать снова."
+  "almighty.restore.wait": "Подождите несколько секунд, прежде чем спрашивать снова.",
+  "almighty.migration.offer": "С запуска сервера просьбы игроков получили вопросов: %1$s, отказов: %2$s (%3$s). На профиле %4$s %5$s из них выполнились бы сразу, в пределах прав каждой роли.",
+  "almighty.migration.switch": "[Перейти]",
+  "almighty.migration.switch_hover": "Перевести этот мир на %1$s: %2$s Вернуть в любой момент: /almighty profile legacy",
+  "almighty.migration.show": "[Показать]",
+  "almighty.migration.show_hover": "Каждый вызов: как решено и как было бы"
 }

@@ -197,6 +197,10 @@ hold the right are asked too. The player hears who was asked. The line offers:
 Public servers, single-player worlds and worlds without a profile never ask this way.
 
 A world without a profile (`legacy`, every world that ran Almighty before profiles) keeps the confirmations below.
+Nothing switches by itself. When an owner joins such a world, they get one line a day with this server's own
+numbers: how many of the players' requests since the server started met a question or a refusal, and how many of
+them would have run at once on `survival-friends`. It has **[Switch]** (`/almighty profile survival-friends`, applied
+at once; `/almighty profile legacy` goes back) and **[Show me]** (`/almighty check recent`).
 
 ## Confirmations
 

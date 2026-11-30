@@ -57,6 +57,32 @@ class PolicyTest {
         }
         assertTrue(asked >= 5, "today's gate asks a member for others' things, summons, game rules and op: " + asked);
     }
+    /**
+     * F17: the owner's offer counts players' requests the legacy gate asked about or refused, from the server's own
+     * record of them decided by effect too, and how many would have run; the agent's own calls and calls that ran are
+     * not friction; nothing to report, no offer.
+     */
+    @Test
+    void v1ToV2OfferUsesAudit() {
+        java.util.function.BiFunction<String, String, com.google.gson.JsonObject> rec = (who, today) -> {
+            com.google.gson.JsonObject o = new com.google.gson.JsonObject();
+            o.addProperty("who", who);
+            o.addProperty("today", today.split("/")[0]);
+            com.google.gson.JsonObject d = new com.google.gson.JsonObject();
+            d.addProperty("outcome", today.split("/")[1]);
+            o.add("by_effect", d);
+            return o;
+        };
+        assertEquals(null, MigrationOffer.of(java.util.List.of(rec.apply("agent gm (unasked)", "refused/refuse"), rec.apply("ENOT via gm", "ran/run"))));
+        MigrationOffer.Offer o = MigrationOffer.of(java.util.List.of(rec.apply("ENOT via gm", "asked/run"), rec.apply("ENOT via gm", "asked/run"),
+                rec.apply("ENOT via gm", "refused/run"), rec.apply("Martin via gm", "refused/refuse"), rec.apply("ENOT via gm", "ran/run"),
+                rec.apply("agent gm (unasked)", "asked/run")));
+        assertEquals(2, o.asked());
+        assertEquals(2, o.refused());
+        assertEquals(3, o.wouldRun(), "the refusal that stays a refusal is not counted");
+        assertEquals(java.util.List.of("ENOT", "Martin"), o.players(), "most affected first");
+    }
+
     @Test
     void templateIsTodaysBehaviour() throws Exception {
         Policy p = Policy.parse(Policy.template(Policy.Preset.PRIVATE));

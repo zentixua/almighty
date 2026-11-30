@@ -759,6 +759,70 @@ public final class GmServer {
      * tell the agent, once per world, to ask the host whether friends may do everything here (a {@code setup} feed
      * event; the host's answer comes as their own /gm, and the profile is applied with their click).
      */
+    /** The profile an existing install is offered (F17): the friends template the shadow decides with. */
+    public static final String OFFERED_PROFILE = ua.zentix.almighty.policy.effect.Effects.SHADOW_PROFILE;
+
+    /** When each owner was last offered the switch (F17): at most one line a day each. */
+    private final java.util.Map<java.util.UUID, Long> offered = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * Feedback F17: an owner joining a world still on {@code legacy} (an existing install; not one whose setup is
+     * pending) gets one line with this server's own numbers, players' requests asked about and refused since start
+     * and how many would have run on the friends template ({@link ua.zentix.almighty.policy.MigrationOffer}), with
+     * [Switch] ({@code /almighty profile <name>}, the owner's own click) and [Show me] ({@code /almighty check recent}).
+     * Nothing changes until they click; at most once a day per owner; nothing to say, no line. True if sent. Server thread.
+     */
+    public boolean migrationOffer(net.minecraft.server.level.ServerPlayer owner) {
+        if (Nodes.role(owner.getUUID()) != ua.zentix.almighty.policy.Role.OWNER || bots.of(owner) != null) return false;
+        if (!profile().name().equals(ua.zentix.almighty.policy.Profiles.LEGACY) || profiles.world().setupPending()) return false;
+        var target = profiles.all().get(OFFERED_PROFILE);
+        var offer = ua.zentix.almighty.policy.MigrationOffer.of(effects.recent());
+        if (target == null || offer == null) return false;
+        long now = System.currentTimeMillis();
+        Long last = offered.get(owner.getUUID());
+        if (last != null && now - last < 86_400_000L) return false;
+        offered.put(owner.getUUID(), now);
+        String lang = ua.zentix.almighty.feed.GmMessages.language(owner);
+        net.minecraft.network.chat.MutableComponent line = ua.zentix.almighty.feed.GmMessages.get("almighty.migration.offer", lang,
+                offer.asked(), offer.refused(), String.join(", ", offer.players()), target.name(), offer.wouldRun()).copy();
+        net.minecraft.network.chat.Component switchHover = ua.zentix.almighty.feed.GmMessages.get("almighty.migration.switch_hover", lang,
+                target.name(), ua.zentix.almighty.policy.Setup.summary(target));
+        line.append(" ").append(ua.zentix.almighty.feed.GmMessages.get("almighty.migration.switch", lang).copy()
+                .withStyle(s -> s.withColor(net.minecraft.ChatFormatting.GREEN).withClickEvent(Mc.runCommand("/almighty profile " + target.name()))
+                        .withHoverEvent(Mc.showText(switchHover))));
+        line.append(" ").append(ua.zentix.almighty.feed.GmMessages.get("almighty.migration.show", lang).copy()
+                .withStyle(s -> s.withColor(net.minecraft.ChatFormatting.AQUA).withClickEvent(Mc.runCommand("/almighty check recent"))
+                        .withHoverEvent(Mc.showText(ua.zentix.almighty.feed.GmMessages.get("almighty.migration.show_hover", lang)))));
+        owner.sendSystemMessage(ua.zentix.almighty.policy.Prompts.line(line));
+        LOG.info("Almighty: offered {} the {} profile ({} asked, {} refused, {} would run)", Mc.name(owner.getGameProfile()), target.name(),
+                offer.asked(), offer.refused(), offer.wouldRun());
+        return true;
+    }
+
+    /**
+     * F17: the owner's own choice of this world's profile ({@code /almighty profile <name>}: the console or a verified
+     * owner typing or clicking it), applied at once; {@code legacy} goes back to policy.toml version 1. Returns the
+     * profile's summary; 400 for an unknown profile. Server thread.
+     */
+    public String chooseProfile(String name) throws RpcException, IOException {
+        if (!profiles.exists(name)) {
+            throw RpcException.badRequest("No profile " + name + " (" + String.join(", ", profiles.all().keySet()) + ")");
+        }
+        synchronized (profiles) {
+            ua.zentix.almighty.policy.Setup.World now;
+            try {
+                now = ua.zentix.almighty.policy.Setup.world(profiles.worldToml());
+            } catch (ua.zentix.almighty.policy.Profiles.Invalid e) {
+                now = new ua.zentix.almighty.policy.Setup.World(ua.zentix.almighty.policy.Profiles.LEGACY, false, false);
+            }
+            ua.zentix.almighty.policy.Setup.write(profiles.worldToml(), new ua.zentix.almighty.policy.Setup.World(name, false, now.lanAsked()));
+            profiles.reread();
+        }
+        var p = profile();
+        LOG.info("Almighty: the owner put this world on the {} profile", p.name());
+        return ua.zentix.almighty.policy.Setup.summary(p);
+    }
+
     public void lanGuest(net.minecraft.server.level.ServerPlayer guest, java.util.UUID host, boolean published) {
         if (!published || host == null || host.equals(guest.getUUID()) || bots.of(guest) != null) return;
         synchronized (profiles) {

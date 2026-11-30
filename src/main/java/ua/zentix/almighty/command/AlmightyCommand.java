@@ -91,6 +91,15 @@ public final class AlmightyCommand {
         root.then(trueOwner("revoke").then(Commands.argument("name", StringArgumentType.word()).suggests(AGENTS)
                 .executes(c -> change(c, "revoke"))));
         root.then(owner("reload").executes(c -> reload(c.getSource())));
+        // F17: the owner's own choice of this world's profile (the migration offer's [Switch]); legacy goes back.
+        root.then(trueOwner("profile").then(Commands.argument("name", StringArgumentType.word())
+                .suggests((c, b) -> {
+                    GmServer gm = GmServer.of(c.getSource().getServer());
+                    if (gm != null) gm.profiles().all().keySet().forEach(b::suggest);
+                    return b.buildFuture();
+                })
+                .executes(c -> profile(c.getSource(), StringArgumentType.getString(c, "name"), false))
+                .then(Commands.literal("confirm").executes(c -> profile(c.getSource(), StringArgumentType.getString(c, "name"), true)))));
         // Feedback F4: what a command would do and how it is decided, today and by effect.
         root.then(owner("check").then(Commands.literal("recent").executes(c -> checkRecent(c.getSource())))
                 .then(Commands.argument("player", net.minecraft.commands.arguments.EntityArgument.player())
@@ -189,6 +198,36 @@ public final class AlmightyCommand {
     }
 
     /** An owner subcommand: permission level 4. */
+    /**
+     * {@code /almighty profile <name> [confirm]} (F17): the console or a verified owner puts this world on a profile at
+     * once (their own typing or click: the offer's hover showed the server's summary of what it allows). On a server
+     * that verifies nobody (identity offline) a profile other than legacy needs {@code confirm}: anyone can join with
+     * the owner's friends' names and get those rights.
+     */
+    private static int profile(CommandSourceStack source, String name, boolean confirmed) {
+        GmServer gm = GmServer.of(source.getServer());
+        if (gm == null) {
+            source.sendFailure(Component.literal("Almighty is not running on this server"));
+            return 0;
+        }
+        if (!confirmed && !name.equals(ua.zentix.almighty.policy.Profiles.LEGACY)
+                && gm.policies().current().identity() == ua.zentix.almighty.policy.Identity.Mode.OFFLINE) {
+            source.sendFailure(Component.literal("This server does not verify who players are (identity offline): anyone can join with a friend's"
+                    + " name and get the " + name + " profile's rights. To switch anyway: /almighty profile " + name + " confirm"));
+            return 0;
+        }
+        try {
+            String summary = gm.chooseProfile(name);
+            source.sendSuccess(() -> Component.literal(name.equals(ua.zentix.almighty.policy.Profiles.LEGACY)
+                    ? "This world is back on policy.toml (legacy): today's questions apply."
+                    : "This world now decides by effect on " + name + ": " + summary + " Back: /almighty profile legacy"), true);
+            return 1;
+        } catch (ua.zentix.almighty.bridge.RpcException | java.io.IOException e) {
+            source.sendFailure(Component.literal(e.getMessage()));
+            return 0;
+        }
+    }
+
     private static LiteralArgumentBuilder<CommandSourceStack> owner(String name) {
         return Commands.literal(name).requires(s -> Mc.has(s, 4));
     }

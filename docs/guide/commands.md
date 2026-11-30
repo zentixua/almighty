@@ -38,6 +38,7 @@ Players can also address the game master in public chat by its name (`feed.names
 | `/almighty approve` | List waiting sign-ins (app and address, never the code). |
 | `/almighty deny <code>` | Refuse a waiting sign-in (codes are four digits; anything else is answered as a confirmation). |
 | `/almighty agents` | Every agent with its last call and address. |
+| `/almighty profile <name> [confirm]` | Owners and the console: put this world on a profile (`survival-friends`, `creative-friends` …): commands are then decided by effect. `legacy` goes back to `policy.toml`'s questions. On a server that verifies nobody (`identity = "offline"`) a profile other than legacy needs `confirm`. |
 | `/almighty reload` | Reread `policy.toml` and the agent token files. A file with a mistake is refused and the previous policy stays. |
 | `/almighty pause [agent]` | The red button: that agent, or every agent, may only look and clean up (cancel jobs, release areas, remove rules and bots). Its builds wait and its bots stop. With a name every rule that agent made stops too; without a name every rule with a script and every rule made below the owner. |
 | `/almighty resume [agent]` | Undo the pause. |

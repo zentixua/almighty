@@ -249,5 +249,10 @@
   "almighty.restore.not_yours": "That change did not touch you or your things, or your part is already back.",
   "almighty.restore.started": "Putting your part back. What changed since stays as it is.",
   "almighty.restore.failed": "Could not put it back.",
-  "almighty.restore.wait": "Wait a few seconds before asking again."
+  "almighty.restore.wait": "Wait a few seconds before asking again.",
+  "almighty.migration.offer": "Since the server started, players' requests met %1$s questions and %2$s refusals (%3$s). On the %4$s profile, %5$s of them would have run at once, within each role's rights.",
+  "almighty.migration.switch": "[Switch]",
+  "almighty.migration.switch_hover": "Switch this world to %1$s: %2$s Back any time: /almighty profile legacy",
+  "almighty.migration.show": "[Show me]",
+  "almighty.migration.show_hover": "Each call, how it was decided and how it would be"
 }

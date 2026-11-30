@@ -63,16 +63,20 @@ public final class Tools {
      * player's message the call answers. The server then acts with that player's rights (capped by the agent's
      * ceiling), runs irreversible commands only after that player confirms, and sends the player a receipt.
      */
-    static final String FOR = "Ticket of the player's message this call answers (the ticket field of an addressed event): "
+    public static final String FOR = "Ticket of the player's message this call answers (the ticket field of an addressed event): "
             + "the server then acts with that player's rights, asks them to confirm what cannot be undone and tells them "
             + "it was done. Without it the call runs with your own rights when unasked (your trust floor; status shows them).";
 
     /** Every tool also takes {@code summary}: the agent's short words for the call, shown to the player beside the server's facts. */
-    static final String SUMMARY = "Pass with for: a short plain phrase (up to " + ua.zentix.almighty.policy.Summary.MAX
+    public static final String SUMMARY = "Pass with for: a short plain phrase (up to " + ua.zentix.almighty.policy.Summary.MAX
             + " characters) of what this call does, in the player's words and language, e.g. \"snow over your base\". The "
             + "player sees it in quotes, marked as your words, in their confirmation and receipt, always beside the server's own "
             + "description of what runs; formatting, brackets and quotes are dropped, and a summary that spells the server's "
             + "own words (its name, \"what runs\", \"asked by\", \"cannot be undone\", in English or Russian) is not shown.";
+
+    /** Every tool also takes {@code lease}: the request a worker holds (scaling X2). */
+    public static final String LEASE = "The lease of the request you work on (events request take): the call acts only for that "
+            + "request's player, as with for and their ticket; a for of another player is refused. Calls with a lease that ended are refused.";
 
     private static void withFor(JsonObject tool) {
         JsonObject props = tool.getAsJsonObject("inputSchema").getAsJsonObject("properties");
@@ -80,6 +84,10 @@ public final class Tools {
         f.addProperty("type", "string");
         f.addProperty("description", FOR);
         props.add("for", f);
+        JsonObject l = new JsonObject();
+        l.addProperty("type", "string");
+        l.addProperty("description", LEASE);
+        props.add("lease", l);
         JsonObject s = new JsonObject();
         s.addProperty("type", "string");
         s.addProperty("description", SUMMARY);
@@ -146,8 +154,13 @@ public final class Tools {
         if (summary != null && !summary.isJsonNull() && !(summary.isJsonPrimitive() && summary.getAsJsonPrimitive().isString())) {
             throw new ToolError(name + ": summary is a short phrase");
         }
+        JsonElement lease = rest.remove("lease");
+        if (lease != null && !lease.isJsonNull() && !(lease.isJsonPrimitive() && lease.getAsJsonPrimitive().isString())) {
+            throw new ToolError(name + ": lease is the lease string of a request you took");
+        }
         Call c = routeTool(name, rest);
         if (ticket != null && !ticket.isJsonNull() && !c.params().has("for")) c.params().add("for", ticket);
+        if (lease != null && !lease.isJsonNull() && !c.params().has("lease")) c.params().add("lease", lease);
         if (summary != null && !summary.isJsonNull() && !c.params().has(ua.zentix.almighty.policy.Summary.PARAM)) {
             c.params().add(ua.zentix.almighty.policy.Summary.PARAM, summary);
         }
@@ -180,8 +193,9 @@ public final class Tools {
                         "override", a.get("override"));
             }
             case "say" -> {
-                a.allow("text", "component", "to", "style");
-                yield call("say", "text", a.get("text"), "component", a.get("component"), "to", a.get("to"), "style", a.get("style"));
+                a.allow("text", "component", "to", "style", "done", "ask");
+                yield call("say", "text", a.get("text"), "component", a.get("component"), "to", a.get("to"), "style", a.get("style"),
+                        "done", a.get("done"), "ask", a.get("ask"));
             }
             case "script" -> {
                 a.allow("code", "name", "args", "timeout_ms");
@@ -190,23 +204,16 @@ public final class Tools {
             }
             case "rule" -> rule(a);
             case "events" -> {
-                a.allow("after", "wait", "limit", "mine");
+                a.allow("after", "wait", "limit", "mine", "request", "lane", "note", "worker");
+                if (a.has("request")) yield request(a);
+                a.only("events", "lane", "note", "worker");
                 yield call("events", "after", a.get("after"), "wait", a.get("wait"), "limit", a.get("limit"), "mine", a.get("mine"));
             }
             case "view" -> view(a);
             case "build" -> {
-                a.allow("ops", "undo", "undo_change", "changes", "mine", "seconds", "limit", "override", "dimension", "wait");
-                boolean list = a.bool("changes");
-                int given = (a.has("ops") ? 1 : 0) + (a.has("undo") ? 1 : 0) + (a.has("undo_change") ? 1 : 0) + (list ? 1 : 0);
-                if (given != 1) {
-                    throw new ToolError("build: exactly one of ops (build), undo (job number to undo), undo_change (change id to revert)"
-                            + " or changes: true (recent changes)");
-                }
-                if (list) {
-                    a.only("build changes", "dimension", "wait", "override");
-                    yield call("changes", "mine", a.get("mine"), "seconds", a.get("seconds"), "limit", a.get("limit"));
-                }
-                a.only("build", "mine", "seconds", "limit");
+                a.allow("ops", "undo", "undo_change", "override", "dimension", "wait");
+                int given = (a.has("ops") ? 1 : 0) + (a.has("undo") ? 1 : 0) + (a.has("undo_change") ? 1 : 0);
+                if (given != 1) throw new ToolError("build: exactly one of ops (build), undo (job number to undo) or undo_change (change id to revert)");
                 if (a.has("undo")) {
                     a.only("build undo", "dimension", "override");
                     yield call("undo", "job", a.get("undo"), "wait", a.get("wait"));
@@ -234,7 +241,22 @@ public final class Tools {
             }
             case "bot" -> bot(a);
             case "notes" -> {
-                a.allow("id", "query", "kind", "text", "offset", "limit");
+                a.allow("id", "query", "kind", "text", "offset", "limit", "memory", "keep_private", "project");
+                int memory = (a.has("memory") ? 1 : 0) + (a.has("keep_private") ? 1 : 0) + (a.has("project") ? 1 : 0);
+                if (memory > 1) throw new ToolError("notes: one of memory, keep_private or project at a time");
+                if (a.has("memory")) {
+                    a.only("notes memory", "id", "query", "kind", "text", "offset");
+                    yield call("memory.search", "query", a.get("memory"), "limit", a.get("limit"));
+                }
+                if (a.has("keep_private")) {
+                    a.only("notes keep_private", "id", "query", "kind", "text", "offset", "limit");
+                    yield call("memory.keep_private", "kind", a.get("keep_private"));
+                }
+                if (a.has("project")) {
+                    a.only("notes project", "id", "query", "kind", "offset", "limit");
+                    a.need("text");
+                    yield call("memory.project", "name", a.get("project"), "text", a.get("text"));
+                }
                 if (a.has("text")) {
                     a.need("id");
                     a.only("notes write", "query", "kind", "offset", "limit");
@@ -274,6 +296,32 @@ public final class Tools {
                 };
             }
             default -> throw new ToolError("No tool " + name);
+        };
+    }
+
+    /** {@code events} with {@code request}: the request queue (scaling X1). */
+    private static Call request(A a) throws ToolError {
+        String action = a.string("request", "take");
+        a.only("events request", "after", "limit", "mine");
+        return switch (action) {
+            case "take" -> {
+                a.only("events request take", "note");
+                yield call("requests.take", "lane", a.get("lane"), "worker", a.get("worker"), "wait", a.get("wait"));
+            }
+            case "heartbeat" -> {
+                a.only("events request heartbeat", "lane", "note", "worker", "wait");
+                yield call("requests.heartbeat");
+            }
+            case "handoff" -> {
+                a.only("events request handoff", "worker", "wait");
+                a.need("lane");
+                yield call("requests.handoff", "lane", a.get("lane"), "note", a.get("note"));
+            }
+            case "done" -> {
+                a.only("events request done", "lane", "note", "worker", "wait");
+                yield call("requests.done");
+            }
+            default -> throw new ToolError("events: request is take, heartbeat, handoff or done, not '" + action + "'");
         };
     }
 

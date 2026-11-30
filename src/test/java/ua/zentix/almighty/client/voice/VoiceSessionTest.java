@@ -311,6 +311,29 @@ class VoiceSessionTest {
         assertEquals("not_sent", s.error());
     }
 
+    /** F12: a spoken message the server did not take shows why on the HUD, not a bare "not sent". */
+    @Test
+    void notSentShowsReason() {
+        long t = 0;
+        int id = 0;
+        for (String[] c : new String[][] {{"limit", "limit"}, {"not_heard", "not_heard"}, {"cooling", "cooling"},
+                {"unavailable", "unavailable"}, {"something_new", "not_sent"}, {null, "not_sent"}}) {
+            id++;
+            s.press(t);
+            s.committed(id, "Построй мост.", t + 500);
+            s.press(t + 1000);
+            s.committed(id, "", t + 1100);
+            assertEquals(VoiceSession.State.SENT, s.state(), "sent first: " + c[0]);
+            s.notSent(c[0], t + 1200);
+            assertEquals(VoiceSession.State.ERROR, s.state());
+            assertEquals(c[1], s.error(), "reason " + c[0]);
+            t += 1200 + VoiceSession.ERROR_MS;
+            s.tick(t);
+            assertEquals(VoiceSession.State.IDLE, s.state());
+            t += 10;
+        }
+    }
+
     @Test
     void staleEventsAreIgnored() {
         s.press(0);

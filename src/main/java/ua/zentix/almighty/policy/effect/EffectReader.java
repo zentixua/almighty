@@ -1,0 +1,270 @@
+package ua.zentix.almighty.policy.effect;
+
+import com.mojang.brigadier.context.StringRange;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.arguments.GameProfileArgument;
+import net.minecraft.commands.arguments.coordinates.Coordinates;
+import net.minecraft.commands.arguments.selector.EntitySelector;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffectCategory;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.OwnableEntity;
+import ua.zentix.almighty.Almighty;
+import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.policy.CommandWalk;
+import ua.zentix.almighty.policy.ContentLimits;
+import ua.zentix.almighty.world.Dims;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Predicate;
+
+/**
+ * Reads one command's {@link Effect} from vanilla's parse (feedback F4, design 2.3), on the server thread, with the
+ * source the command will run with: the literal path of the command that runs (aliases resolved), every entity
+ * selector and game-profile argument resolved per {@code execute} fork ({@link CommandWalk}) and sorted into the
+ * requester's own (themself, their tamed animals, a vehicle they ride), other players' (another player, their pets,
+ * a named mob: someone's), and other entities (mobs, the GM's bots); the kind from the {@link EffectTable}; two kinds
+ * the table cannot know from a path: a harmful effect on another player (a short prank or lasting harm, design 2.2)
+ * and a summoned explosive ({@code #almighty:explosive}: TNT, end crystals, fireballs). A mod command's plain or
+ * greedy string arguments may name anyone: its targets are unknown.
+ */
+public final class EffectReader {
+    public static final TagKey<EntityType<?>> EXPLOSIVE = TagKey.create(Registries.ENTITY_TYPE, ResourceLocation.fromNamespaceAndPath(Almighty.ID, "explosive"));
+    /** Harmful effects that are harm on another player whatever their length (design 2.2: not a prank). */
+    static final Set<String> HARM_EFFECTS = Set.of("minecraft:instant_damage");
+    /** Harmful effects that are harm on another player above level 1. */
+    static final Set<String> HARM_ABOVE_ONE = Set.of("minecraft:wither", "minecraft:poison");
+    /** A harmful effect on another player lasting longer than this is harm, not a prank (design 2.2). */
+    static final int PRANK_SECONDS = 30;
+
+    private EffectReader() {}
+
+    /**
+     * The effect of {@code command} run with {@code source} for {@code requester} (null: the agent unasked, so every
+     * player is someone else). {@code isBot}: the GM's bots, which are entities, not players.
+     */
+    public static Effect read(MinecraftServer server, CommandSourceStack source, String command, UUID requester, Predicate<String> isBot,
+                              EffectTable table) {
+        var dispatcher = server.getCommands().getDispatcher();
+        String text = command.startsWith("/") ? command.substring(1) : command;
+        String refusal = null;
+        ContentLimits.Amounts amounts = ContentLimits.Amounts.NONE;
+        try {
+            amounts = ContentLimits.command(dispatcher, server, source, text);
+        } catch (RpcException e) {
+            refusal = e.getMessage();
+        }
+        Map<UUID, String> others = new LinkedHashMap<>();
+        boolean[] seen = new boolean[4]; // by Target ordinal
+        boolean[] unknown = {false};
+        List<int[]> places = new ArrayList<>();
+        long[] explosives = {0};
+        Object[] effect = {null, null, null}; // MobEffect holder, seconds, amplifier
+        boolean[] infinite = {false};
+        boolean[] targeted = {false};
+        List<String> segments = new ArrayList<>();
+        java.util.Set<String> also = new java.util.LinkedHashSet<>();
+        // Numeric arguments by name, summed over forks (a table's size argument, F9), and mobs summoned with AI.
+        Map<String, Double> numbers = new java.util.HashMap<>();
+        long[] live = {0};
+        Object[] summoned = {null};
+        CommandWalk.Walked w;
+        try {
+            w = CommandWalk.walk(dispatcher, CommandWalk.full(source), text, new CommandWalk.Visitor() {
+                @Override
+                public void literal(String literal, CommandWalk.Step at) {
+                    if (!at.inExecute() && literal.equals("infinite")) infinite[0] = true;
+                }
+
+                @Override
+                public void argument(String name, Object v, StringRange range, CommandWalk.Step at) {
+                    if (v instanceof Holder<?> h && h.value() instanceof EntityType<?>) {
+                        @SuppressWarnings("unchecked") Holder<EntityType<?>> type = (Holder<EntityType<?>>) h;
+                        if (type.is(EXPLOSIVE)) explosives[0] += at.sources().size();
+                        // A living entity type (mobs; villagers and golems are MISC but alive): it counts toward the live caps
+                        // unless NoAI. Not an item, arrow, boat or TNT. Every summon resets which one a NoAI tag belongs to.
+                        summoned[0] = null;
+                        if (net.minecraft.world.entity.ai.attributes.DefaultAttributes.hasSupplier(type.value())
+                                && !type.unwrapKey().map(k -> Mc.id(k).toString()).orElse("").equals("minecraft:armor_stand")) {
+                            live[0] += at.sources().size();
+                            summoned[0] = (long) at.sources().size();
+                        }
+                        // execute summon <type>: the summon is the call's too, whatever runs after it.
+                        if (at.inExecute()) also.add(type.is(EXPLOSIVE) ? "world.explosive" : "spawn");
+                    }
+                    if (v instanceof net.minecraft.nbt.CompoundTag tag && summoned[0] instanceof Long forks) {
+                        // summon <mob> <pos> {NoAI:1b}: the mob just summoned stands still and costs the server little.
+                        if (Mc.bool(tag, "NoAI")) live[0] -= forks;
+                        summoned[0] = null;
+                    }
+                    // A negative size never offsets another strike's.
+                    if (v instanceof Number n && !at.inExecute()) numbers.merge(name, Math.max(0, n.doubleValue()) * Math.max(1, at.sources().size()), Double::sum);
+                    if (at.inExecute()) return;
+                    if (v instanceof net.minecraft.world.level.GameType mode) {
+                        // gamemode creative|spectator: the mode is an argument, not a literal; the table names it.
+                        segments.add(mode.getName());
+                    }
+                    if (v instanceof EntitySelector || v instanceof GameProfileArgument.Result) targeted[0] = true;
+                    if (v instanceof EntitySelector s) {
+                        for (CommandSourceStack src : at.sources()) {
+                            try {
+                                for (Entity e : s.findEntities(src)) whom(e, requester, isBot, others, seen);
+                            } catch (CommandSyntaxException ex) {
+                                // A selector the source may not use matches nothing when it runs either.
+                            }
+                        }
+                    } else if (v instanceof GameProfileArgument.Result r) {
+                        profiles(server, r, range.get(text), at, source, requester, isBot, others, seen);
+                    } else if (v instanceof Coordinates c && !at.sources().isEmpty()) {
+                        BlockPos p = c.getBlockPos(at.sources().get(0));
+                        places.add(new int[]{p.getX(), p.getY(), p.getZ()});
+                    } else if (v instanceof String) {
+                        // A plain, quoted or greedy string: a mod's own player argument the parse cannot see.
+                        unknown[0] = true;
+                    } else if (v instanceof Holder<?> h && h.value() instanceof MobEffect) {
+                        effect[0] = h;
+                    } else if (v instanceof Integer n) {
+                        if (name.equals("seconds")) effect[1] = n;
+                        if (name.equals("amplifier")) effect[2] = n;
+                    }
+                }
+            });
+        } catch (RpcException e) {
+            // The walk refuses an execute that forks past vanilla's limit: a content refusal like the others.
+            if (refusal == null) refusal = e.getMessage();
+            w = null;
+        }
+        String dim = Dims.id(source.getLevel());
+        if (w == null) {
+            return new Effect(text, refusal != null, List.of(firstWord(text)), null, Effect.MODS, java.util.Set.of(), EffectTable.Target.NONE,
+                    Map.of(), false, dim, List.of(), amounts, 0, 1, refusal);
+        }
+        if (!targeted[0]) {
+            // No target argument: the command acts on whoever runs it (kill, clear, gamemode creative): each fork's entity.
+            for (CommandSourceStack src : w.sources()) if (src.getEntity() != null) whom(src.getEntity(), requester, isBot, others, seen);
+        }
+        EffectTable.Target target = EffectTable.Target.NONE;
+        for (EffectTable.Target t : EffectTable.Target.values()) if (seen[t.ordinal()]) target = t;
+        List<String> path = new ArrayList<>(w.path());
+        path.addAll(segments);
+        EffectTable.Match match = table.lookup(path);
+        String kind;
+        if (match == null) {
+            kind = Effect.MODS;
+        } else {
+            // A classified command's strings are messages and names the parse already resolved, not hidden targets.
+            unknown[0] = false;
+            kind = match.entry().kind(target);
+        }
+        if (explosives[0] > 0 && (kind.equals("spawn") || kind.equals(Effect.READ))) kind = "world.explosive";
+        if (match != null && match.prefix().startsWith("effect.give") && target == EffectTable.Target.OTHERS && effect[0] instanceof Holder<?> h
+                && h.value() instanceof MobEffect me && me.getCategory() == MobEffectCategory.HARMFUL) {
+            String id = h.unwrapKey().map(k -> Mc.id(k).toString()).orElse("");
+            int seconds = effect[1] instanceof Integer n ? n : PRANK_SECONDS;
+            int amplifier = effect[2] instanceof Integer n ? n : 0;
+            // Strong ones (level III and up: levitation 255 kills) are harm whatever their length.
+            boolean harm = infinite[0] || seconds > PRANK_SECONDS || amplifier >= 2 || HARM_EFFECTS.contains(id)
+                    || HARM_ABOVE_ONE.contains(id) && amplifier >= 1;
+            kind = harm ? "others.harm" : "others.prank";
+        }
+        also.remove(kind);
+        double size = 0;
+        if (match != null && match.entry().size() != null) size = numbers.getOrDefault(match.entry().size(), 0.0);
+        return new Effect(text, true, List.copyOf(path), match == null ? null : match.prefix(), kind, java.util.Set.copyOf(also), target,
+                Map.copyOf(others), unknown[0], dim, List.copyOf(places), amounts, explosives[0], w.sources().size(), refusal, size,
+                Math.max(0, live[0]));
+    }
+
+    /**
+     * Players a game-profile argument names ({@code op}, {@code ban}, {@code whitelist}), without asking Mojang: a
+     * selector resolves as vanilla would; a name is looked up among online players only (an offline or unknown name
+     * counts as someone else, by name). Vanilla looks names up when the command runs, never here.
+     */
+    private static void profiles(MinecraftServer server, GameProfileArgument.Result r, String token, CommandWalk.Step at, CommandSourceStack source,
+                                 UUID requester, Predicate<String> isBot, Map<UUID, String> others, boolean[] seen) {
+        if (r instanceof GameProfileArgument.SelectorResult) {
+            try {
+                for (var p : Mc.profiles(r, at.sources().isEmpty() ? source : at.sources().get(0)).entrySet()) {
+                    ServerPlayer online = server.getPlayerList().getPlayer(p.getKey());
+                    if (online != null) whom(online, requester, isBot, others, seen);
+                    else player(p.getKey(), p.getValue(), requester, others, seen);
+                }
+            } catch (CommandSyntaxException ex) {
+                // No player matches: the command fails when it runs.
+            }
+            return;
+        }
+        String name = token.strip();
+        ServerPlayer online = server.getPlayerList().getPlayerByName(name);
+        if (online != null) whom(online, requester, isBot, others, seen);
+        else player(UUID.nameUUIDFromBytes(("name:" + name.toLowerCase(java.util.Locale.ROOT)).getBytes(java.nio.charset.StandardCharsets.UTF_8)),
+                name, requester, others, seen);
+    }
+
+    /**
+     * Whose an entity is: the requester's (themself, a pet of theirs, a vehicle they ride), another player's (another
+     * player, their pet or vehicle, or a named mob: someone cared for it), or nobody's (mobs, items, the GM's bots).
+     */
+    static void whom(Entity e, UUID requester, Predicate<String> isBot, Map<UUID, String> others, boolean[] seen) {
+        if (e instanceof ServerPlayer p) {
+            String name = Mc.name(p.getGameProfile());
+            if (isBot.test(name)) seen[EffectTable.Target.ENTITIES.ordinal()] = true;
+            else player(p.getUUID(), name, requester, others, seen);
+            return;
+        }
+        if (e instanceof OwnableEntity o && Mc.ownerId(o) != null) {
+            UUID owner = Mc.ownerId(o);
+            String name = e.level().getServer() == null ? null : nameOf(e.level().getServer(), owner);
+            player(owner, name == null ? owner.toString() : name, requester, others, seen);
+            return;
+        }
+        for (Entity rider : e.getPassengers()) {
+            if (rider instanceof ServerPlayer p && !isBot.test(Mc.name(p.getGameProfile()))) {
+                player(p.getUUID(), Mc.name(p.getGameProfile()), requester, others, seen);
+                return;
+            }
+        }
+        if (e.hasCustomName()) {
+            // A named mob is someone's (design 2.3): its owner is unknown, so it counts as another player's.
+            others.put(e.getUUID(), e.getCustomName().getString());
+            seen[EffectTable.Target.OTHERS.ordinal()] = true;
+            return;
+        }
+        seen[EffectTable.Target.ENTITIES.ordinal()] = true;
+    }
+
+    private static void player(UUID id, String name, UUID requester, Map<UUID, String> others, boolean[] seen) {
+        if (id.equals(requester)) {
+            seen[EffectTable.Target.SELF.ordinal()] = true;
+        } else {
+            others.put(id, name);
+            seen[EffectTable.Target.OTHERS.ordinal()] = true;
+        }
+    }
+
+    private static String nameOf(MinecraftServer server, UUID id) {
+        ServerPlayer p = server.getPlayerList().getPlayer(id);
+        return p == null ? null : Mc.name(p.getGameProfile());
+    }
+
+    private static String firstWord(String text) {
+        String t = text.strip();
+        int sp = t.indexOf(' ');
+        return sp < 0 ? t : t.substring(0, sp);
+    }
+}

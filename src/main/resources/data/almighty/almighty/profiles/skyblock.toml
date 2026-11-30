@@ -1,0 +1,38 @@
+# Skyblock: every island is its owner's; the GM helps on your own island and never hands out the resources the
+# challenge is about unless the house norms say so.
+version = 2
+description = "Skyblock: help on your own island; others' islands are theirs; the challenge stays a challenge"
+reach = "friends"
+floor = "member"
+above_rights = "ask_owner_now"
+reset_question = true
+notify_victim = "never"
+norms_example = "Skyblock with friends. Help on your own island, explain recipes, but don't hand out ores or rare items: the challenge is the point. Visiting each other is fine, griefing islands is not."
+
+[roles.guest]
+kinds = ["read", "chat.reply"]
+max_level = 0
+
+[roles.member]
+kinds = ["read", "chat.reply", "chat.all", "blocks", "self.move", "self.state", "self.items", "others.give",
+    "others.move"]
+max_level = 2
+
+[roles.builder]
+kinds = ["spawn", "world.shared", "others.prank"]
+max_level = 2
+
+[roles.admin]
+kinds = ["self.creative", "world.explosive", "world.rules", "others.take", "others.harm", "server.admin"]
+max_level = 3
+
+[limits]
+explosives = 5
+blocks = 20000
+summons = 30
+live_mobs = 50
+live_mobs_area = 50
+
+[style]
+replies = "auto"
+public_fallback_at = 20

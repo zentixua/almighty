@@ -107,9 +107,8 @@ public final class GmStatusGameTests {
     public static void barForTheRequesterAndOneReceiptAfterTheJob(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
-        LongSupplier clock = GmServer.clock;
-        AtomicLong t = new AtomicLong();
-        GmServer.clock = () -> t.addAndGet(1_000_000L);
+        // 1 ms per job clock reading for at most this test's time: a failure cannot leave it on for later tests.
+        Object clock = GmServer.testClock(3000);
         ServerPlayer alex = player(h, "status-alex", UUID.randomUUID()), bob = player(h, "status-bob", UUID.randomUUID());
         gm.policies().set(owners(alex.getUUID()));
         ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
@@ -166,7 +165,7 @@ public final class GmStatusGameTests {
                     h.assertBlockPresent(net.minecraft.world.level.block.Blocks.AIR, new BlockPos(31, 9, 31));
                 })
                 .thenExecute(() -> {
-                    GmServer.clock = clock;
+                    GmServer.releaseTestClock(clock);
                     gm.policies().set(before);
                     h.getLevel().getServer().getPlayerList().remove(alex);
                     h.getLevel().getServer().getPlayerList().remove(bob);
@@ -174,14 +173,57 @@ public final class GmStatusGameTests {
                 .thenSucceed();
     }
 
+    /**
+     * Design 4.3: the agent's closing line ({@code say {done}}) is the request's receipt once its work is done: it
+     * names the change its [Undo] reverts, and the server sends no "Done for you" of its own. A reply marked
+     * {@code ask} counts as a question back in the player's friction.
+     */
+    @GameTest(template = "floor", batch = "gm_status_done", timeoutTicks = 400)
+    public static void sayDoneIsTheReceipt(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "done-alex", UUID.randomUUID());
+        gm.policies().set(owners(alex.getUUID()));
+        ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+        String ticket = ticket(h, gm, alex, "a gold block here please");
+        int sent = gm.receiptsSent();
+        JsonElement set = gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"setblock %d %d %d minecraft:gold_block\"],\"for\":\"%s\"}",
+                h.absolutePos(new BlockPos(1, 2, 1)).getX(), h.absolutePos(new BlockPos(1, 2, 1)).getY(), h.absolutePos(new BlockPos(1, 2, 1)).getZ(), ticket))
+                .join();
+        JsonObject said = gm.dispatch().invoke(GM, "say", params("{\"text\":\"Here is your gold block\",\"to\":[\"done-alex\"],\"for\":\"%s\",\"done\":true}", ticket))
+                .join().getAsJsonObject();
+        check(said.get("request").getAsString().equals("closed"), "the work is done: this line is the receipt: " + said);
+        check(said.has("undo_change"), "its [Undo] reverts the request's change: " + said + " after " + set);
+        // An actionbar line cannot carry the [Undo]: that request keeps the server's own receipt.
+        String ticket3 = ticket(h, gm, alex, "another gold block");
+        BlockPos other = h.absolutePos(new BlockPos(2, 2, 1));
+        gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"setblock %d %d %d minecraft:gold_block\"],\"for\":\"%s\"}",
+                other.getX(), other.getY(), other.getZ(), ticket3)).join();
+        JsonObject kept = gm.dispatch().invoke(GM, "say", params("{\"text\":\"done\",\"to\":[\"done-alex\"],\"style\":\"actionbar\",\"for\":\"%s\",\"done\":true}", ticket3))
+                .join().getAsJsonObject();
+        check(kept.get("request").getAsString().equals("kept"), "an actionbar line is not the receipt: " + kept);
+        String ticket2 = ticket(h, gm, alex, "build something");
+        gm.dispatch().invoke(GM, "say", params("{\"text\":\"Where: here or at spawn?\",\"to\":[\"done-alex\"],\"for\":\"%s\",\"ask\":true}", ticket2)).join();
+        h.runAfterDelay(30, () -> {
+            check(gm.receiptsSent() == sent + 1, "one server receipt, for the kept request only: " + (gm.receiptsSent() - sent));
+            JsonObject mine = null;
+            for (var e : gm.inbox().friction().snapshot(3_600_000L).getAsJsonArray("players")) {
+                if (e.getAsJsonObject().get("uuid").getAsString().equals(alex.getUUID().toString())) mine = e.getAsJsonObject();
+            }
+            check(mine != null && mine.get("ask_backs").getAsInt() == 1 && mine.has("done_ms"), "friction: " + mine);
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(alex);
+            h.succeed();
+        });
+    }
+
     /** {@code /gm stop} cancels Alex's build only: Bob's and the agent's own go on. */
     @GameTest(template = "floor", batch = "gm_status_stop", timeoutTicks = 400, skyAccess = true)
     public static void stopTouchesOnlyThatPlayersWork(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
-        LongSupplier clock = GmServer.clock;
-        AtomicLong t = new AtomicLong();
-        GmServer.clock = () -> t.addAndGet(1_000_000L);
+        // 1 ms per job clock reading for at most this test's time: a failure cannot leave it on for later tests.
+        Object clock = GmServer.testClock(400);
         ServerPlayer alex = player(h, "stop-alex", UUID.randomUUID()), bob = player(h, "stop-bob", UUID.randomUUID());
         try {
             gm.policies().set(owners(alex.getUUID(), bob.getUUID()));
@@ -209,7 +251,7 @@ public final class GmStatusGameTests {
             gm.jobs().cancel(b.id());
             gm.jobs().cancel(own.id());
         } finally {
-            GmServer.clock = clock;
+            GmServer.releaseTestClock(clock);
             gm.policies().set(before);
             h.getLevel().getServer().getPlayerList().remove(alex);
             h.getLevel().getServer().getPlayerList().remove(bob);

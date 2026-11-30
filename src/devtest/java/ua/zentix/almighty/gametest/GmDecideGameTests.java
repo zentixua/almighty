@@ -1,0 +1,401 @@
+package ua.zentix.almighty.gametest;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import net.minecraft.commands.Commands;
+import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestAssertException;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.Items;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import ua.zentix.almighty.Almighty;
+import ua.zentix.almighty.GmServer;
+import ua.zentix.almighty.bridge.Agents;
+import ua.zentix.almighty.bridge.Caller;
+import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.policy.Policy;
+import ua.zentix.almighty.policy.Role;
+
+import java.nio.file.Files;
+import java.util.Map;
+import java.util.UUID;
+
+import static ua.zentix.almighty.gametest.GmGameTests.gm;
+import static ua.zentix.almighty.gametest.GmGameTests.player;
+
+/**
+ * Rights by effect (feedback F5): on a world whose profile is not legacy, a request within the player's rights runs at
+ * once at the role's level (no [Allow]), one beyond them is refused with the missing kind, an unclassified mod command
+ * runs only at the player's own level, function lines are decided one by one, and a map reset asks an owner once.
+ * Each test sets the world to {@code survival-friends} and back to legacy.
+ */
+@GameTestHolder(Almighty.ID)
+@PrefixGameTestTemplate(false)
+public final class GmDecideGameTests {
+    private GmDecideGameTests() {}
+
+    private static final Caller GM = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
+
+    private static void check(boolean ok, String what) {
+        if (!ok) throw new GameTestAssertException(what);
+    }
+
+    /** The world on {@code profile} (world.toml), with friends, verified players and one owner. */
+    static void byEffect(GameTestHelper h, GmServer gm, String profile, UUID owner) throws Exception {
+        gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + owner + "\"]"));
+        Files.createDirectories(gm.profiles().worldToml().getParent());
+        Files.writeString(gm.profiles().worldToml(), "profile = \"" + profile + "\"\n");
+        gm.profiles().refresh(h.getLevel().getServer().getResourceManager(), Long.MAX_VALUE / 2);
+        check(gm.profile().name().equals(profile), "the world is on " + profile + ": " + gm.profile().name() + " " + gm.profiles().errors());
+    }
+
+    static void legacy(GameTestHelper h, GmServer gm, Policy before) throws Exception {
+        Files.deleteIfExists(gm.profiles().worldToml());
+        gm.profiles().refresh(h.getLevel().getServer().getResourceManager(), Long.MAX_VALUE - 1);
+        gm.policies().set(before);
+    }
+
+    static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p, String text) throws InterruptedException {
+        long after = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+        h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
+        for (JsonElement e : gm.feed().read(after, 100, 0).getAsJsonArray("events")) {
+            if (e.getAsJsonObject().get("type").getAsString().equals("gm")) return e.getAsJsonObject().get("ticket").getAsString();
+        }
+        throw new GameTestAssertException("no ticket for " + text);
+    }
+
+    static JsonObject commands(String ticket, String... commands) {
+        JsonObject p = new JsonObject();
+        JsonArray list = new JsonArray();
+        for (String c : commands) list.add(c);
+        p.add("commands", list);
+        if (ticket != null) p.addProperty("for", ticket);
+        return p;
+    }
+
+    /** The call's answer; a refusal or a question (202) is thrown as it would reach the agent. */
+    static JsonElement run(GmServer gm, JsonObject p) throws RpcException {
+        return run(gm, "command", p);
+    }
+
+    static JsonElement run(GmServer gm, String method, JsonObject p) throws RpcException {
+        try {
+            return gm.dispatch().invoke(GM, method, p).join();
+        } catch (java.util.concurrent.CompletionException e) {
+            if (e.getCause() instanceof RpcException r) throw r;
+            throw e;
+        }
+    }
+
+    static RpcException refused(GmServer gm, String method, JsonObject p) {
+        try {
+            JsonElement out = run(gm, method, p);
+            throw new GameTestAssertException(method + " ran: " + p + " → " + out);
+        } catch (RpcException e) {
+            return e;
+        }
+    }
+
+    static boolean allOk(JsonElement result) {
+        for (JsonElement r : result.getAsJsonArray()) if (!r.getAsJsonObject().get("ok").getAsBoolean()) return false;
+        return true;
+    }
+
+    private static String xyz(BlockPos p) {
+        return p.getX() + " " + p.getY() + " " + p.getZ();
+    }
+
+    private static void remove(GameTestHelper h, ServerPlayer... players) {
+        for (ServerPlayer p : players) h.getLevel().getServer().getPlayerList().remove(p);
+    }
+
+    @GameTest(template = "floor", batch = "gm_decide_tp")
+    public static void memberTpSelfAtOnce(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "dc-alex1", UUID.randomUUID());
+        BlockPos to = h.absolutePos(new BlockPos(3, 2, 3));
+        try {
+            byEffect(h, gm, "survival-friends", UUID.randomUUID());
+            String t = ticket(h, gm, alex, "take me there");
+            // A member (level 0 by op): runs at the member's max_level 2 as their own source, no question.
+            JsonElement out = run(gm, commands(t, "tp @s " + xyz(to)));
+            check(allOk(out) && alex.blockPosition().equals(to), "teleported at once: " + out + " at " + alex.blockPosition());
+        } finally {
+            legacy(h, gm, before);
+            remove(h, alex);
+        }
+        h.succeed();
+    }
+
+    /** 29.11 R27/R41: data get asked twice; by effect it is a read and runs. */
+    @GameTest(template = "floor", batch = "gm_decide_data")
+    public static void dataGetUnasked(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "dc-alex2", UUID.randomUUID());
+        try {
+            byEffect(h, gm, "survival-friends", UUID.randomUUID());
+            String t = ticket(h, gm, alex, "where did I die");
+            JsonElement out = run(gm, commands(t, "data get entity @s Pos"));
+            check(allOk(out), "read at once: " + out);
+            // A block's data too (the floor is no block entity: the game says so, the call is not refused).
+            check(run(gm, commands(t, "data get block " + xyz(h.absolutePos(new BlockPos(1, 1, 1))))).isJsonArray(), "data get block ran");
+            // An effect on oneself runs at the member's level 2 by effect; on legacy the member runs at level 0 and the
+            // game refuses it (29.11: the elytra "ran" and gave nothing): today's behaviour holds on legacy.
+            check(allOk(run(gm, commands(t, "effect give @s minecraft:speed 5"))), "by effect: level 2");
+            legacy(h, gm, before);
+            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\""));
+            String t2 = ticket(h, gm, alex, "and again");
+            JsonElement old = run(gm, commands(t2, "effect give @s minecraft:speed 5"));
+            check(!allOk(old) && old.toString().contains("needs_level"), "legacy: level 0 as before: " + old);
+        } finally {
+            legacy(h, gm, before);
+            remove(h, alex);
+        }
+        h.succeed();
+    }
+
+    /** 29.11 R28: spreadplayers on oneself was put to the player; by effect it is self.move. */
+    @GameTest(template = "floor", batch = "gm_decide_spread")
+    public static void spreadplayersSelfAtOnce(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "dc-alex3", UUID.randomUUID());
+        BlockPos c = h.absolutePos(new BlockPos(3, 2, 3));
+        try {
+            byEffect(h, gm, "survival-friends", UUID.randomUUID());
+            String t = ticket(h, gm, alex, "far from town");
+            // Ran (not 202): whether vanilla finds a spot on the test floor is the game's answer.
+            JsonElement out = run(gm, commands(t, "spreadplayers " + c.getX() + " " + c.getZ() + " 0 2 false dc-alex3"));
+            check(out.isJsonArray(), "ran without a question: " + out);
+        } finally {
+            legacy(h, gm, before);
+            remove(h, alex);
+        }
+        h.succeed();
+    }
+
+    /** Builders and admins acting within their rights are never asked (design 3.1). */
+    @GameTest(template = "floor", batch = "gm_decide_builder")
+    public static void builderNotAskedForOwnRights(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        UUID bid = UUID.randomUUID(), aid = UUID.randomUUID();
+        ServerPlayer builder = player(h, "dc-builder", bid);
+        ServerPlayer admin = player(h, "dc-admin", aid);
+        ServerPlayer bob = player(h, "dc-bob4", UUID.randomUUID());
+        try {
+            byEffect(h, gm, "survival-friends", UUID.randomUUID());
+            gm.roles().set(bid, "dc-builder", Role.BUILDER, null, Role.OWNER, "test");
+            gm.roles().set(aid, "dc-admin", Role.ADMIN, null, Role.OWNER, "test");
+            String t = ticket(h, gm, builder, "speed and diamonds");
+            check(allOk(run(gm, commands(t, "effect give @s minecraft:speed 30", "give @s minecraft:diamond 3", "gamemode creative @s"))),
+                    "builder's own things at once");
+            check(builder.getInventory().countItem(Items.DIAMOND) == 3, "diamonds given");
+            String ta = ticket(h, gm, admin, "clear Bob's inventory");
+            bob.getInventory().add(new net.minecraft.world.item.ItemStack(Items.DIRT, 5));
+            check(allOk(run(gm, commands(ta, "clear dc-bob4"))) && bob.getInventory().countItem(Items.DIRT) == 0, "an admin's others.take at once");
+        } finally {
+            gm.roles().set(bid, "dc-builder", null, null, Role.OWNER, "test");
+            gm.roles().set(aid, "dc-admin", null, null, Role.OWNER, "test");
+            legacy(h, gm, before);
+            remove(h, builder, admin, bob);
+        }
+        h.succeed();
+    }
+
+    /** 29.11: "give Bob" asked the requester; by effect a gift to a friend is others.give, which friends hold. */
+    @GameTest(template = "floor", batch = "gm_decide_gift")
+    public static void giveBobRuns(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "dc-alex5", UUID.randomUUID());
+        ServerPlayer bob = player(h, "dc-bob5", UUID.randomUUID());
+        try {
+            byEffect(h, gm, "survival-friends", UUID.randomUUID());
+            String t = ticket(h, gm, alex, "give Bob bread");
+            check(allOk(run(gm, commands(t, "give dc-bob5 minecraft:bread 2"))), "gift at once");
+            check(bob.getInventory().countItem(Items.BREAD) == 2, "Bob has bread");
+        } finally {
+            legacy(h, gm, before);
+            remove(h, alex, bob);
+        }
+        h.succeed();
+    }
+
+    @GameTest(template = "floor", batch = "gm_decide_kill")
+    public static void killBobFollowsRights(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        UUID aid = UUID.randomUUID();
+        ServerPlayer alex = player(h, "dc-alex6", UUID.randomUUID());
+        ServerPlayer admin = player(h, "dc-admin6", aid);
+        ServerPlayer bob = player(h, "dc-bob6", UUID.randomUUID());
+        try {
+            byEffect(h, gm, "survival-friends", UUID.randomUUID());
+            String t = ticket(h, gm, alex, "kill Bob");
+            RpcException no = refused(gm, "command", commands(t, "kill dc-bob6"));
+            check(no.status() == 403 && no.getMessage().contains("others.harm"), "a member may not: " + no.getMessage());
+            // F10's fields: what is missing in plain words, who could allow it, one sentence to relay.
+            check(no.details().get("missing").getAsString().contains("hurt or kill") && no.details().has("who_can_allow")
+                    && no.details().has("plain") && no.details().get("layer").getAsString().equals("allowance"), "refusal fields: " + no.details());
+            check(bob.isAlive(), "Bob alive");
+            gm.roles().set(aid, "dc-admin6", Role.ADMIN, null, Role.OWNER, "test");
+            String ta = ticket(h, gm, admin, "kill Bob");
+            check(allOk(run(gm, commands(ta, "kill dc-bob6"))), "an admin may, at once");
+        } finally {
+            gm.roles().set(aid, "dc-admin6", null, null, Role.OWNER, "test");
+            legacy(h, gm, before);
+            remove(h, alex, admin, bob);
+        }
+        h.succeed();
+    }
+
+    /** An unclassified mod command at level 2 is not raised for a member (level 0 by op): refused with the level. */
+    @GameTest(template = "floor", batch = "gm_decide_mod")
+    public static void modCommandNotRaised(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        h.getLevel().getServer().getCommands().getDispatcher().register(Commands.literal("zzdecidetestadmin")
+                .requires(s -> Mc.has(s, 2)).executes(c -> 1));
+        ServerPlayer alex = player(h, "dc-alex7", UUID.randomUUID());
+        try {
+            byEffect(h, gm, "survival-friends", UUID.randomUUID());
+            String t = ticket(h, gm, alex, "use the mod");
+            RpcException e = refused(gm, "command", commands(t, "zzdecidetestadmin"));
+            check(e.status() == 403 && e.getMessage().contains("own level"), "a mod command is not raised: " + e.getMessage());
+        } finally {
+            legacy(h, gm, before);
+            remove(h, alex);
+        }
+        h.succeed();
+    }
+
+    /** Decided and run in one server-thread task: nothing can change between the check and the run. */
+    @GameTest(template = "floor", batch = "gm_decide_tick")
+    public static void checkAndRunSameTick(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "dc-alex8", UUID.randomUUID());
+        try {
+            byEffect(h, gm, "survival-friends", UUID.randomUUID());
+            String t = ticket(h, gm, alex, "speed please");
+            int tick = h.getLevel().getServer().getTickCount();
+            run(gm, commands(t, "effect give @s minecraft:speed 5"));
+            check(gm.decidedAt() == tick && h.getLevel().getServer().getTickCount() == tick, "decided at " + gm.decidedAt() + ", ran at " + tick);
+        } finally {
+            legacy(h, gm, before);
+            remove(h, alex);
+        }
+        h.succeed();
+    }
+
+    /** Function lines below the owner are decided one by one: the first runs, the second is refused, the rest wait. */
+    @GameTest(template = "floor", batch = "gm_decide_function")
+    public static void functionLinesDecidedPerLine(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "dc-alex9", UUID.randomUUID());
+        ServerPlayer bob = player(h, "dc-bob9", UUID.randomUUID());
+        BlockPos to = h.absolutePos(new BlockPos(2, 2, 4));
+        try {
+            byEffect(h, gm, "survival-friends", UUID.randomUUID());
+            String t = ticket(h, gm, alex, "a little function");
+            JsonObject p = new JsonObject();
+            JsonArray lines = new JsonArray();
+            lines.add("tp @s " + xyz(to));
+            lines.add("kill dc-bob9");
+            lines.add("give @s minecraft:diamond 1");
+            p.add("lines", lines);
+            p.addProperty("for", t);
+            // Line 1 ran, line 2 is refused and stops the rest: the call answers with what ran (its receipt and [Undo]
+            // cover line 1; a retry under the same key does not run it again).
+            JsonObject out = run(gm, "function", p).getAsJsonObject();
+            check(!out.get("ok").getAsBoolean() && out.getAsJsonObject("stopped").get("status").getAsInt() == 403
+                    && out.getAsJsonObject("stopped").get("error").getAsString().contains("others.harm")
+                    && out.getAsJsonObject("stopped").get("ran_lines").getAsInt() == 1, "line 2 refused: " + out);
+            check(alex.blockPosition().equals(to), "line 1 ran: " + alex.blockPosition());
+            check(bob.isAlive() && alex.getInventory().countItem(Items.DIAMOND) == 0, "lines 2 and 3 did not");
+            // A refused first line is the call's refusal.
+            JsonObject first = new JsonObject();
+            JsonArray one = new JsonArray();
+            one.add("kill dc-bob9");
+            first.add("lines", one);
+            first.addProperty("for", t);
+            check(refused(gm, "function", first).status() == 403, "a refused first line refuses the call");
+        } finally {
+            legacy(h, gm, before);
+            remove(h, alex, bob);
+        }
+        h.succeed();
+    }
+
+    /**
+     * The owner's own {@code [safety] confirm_first} still asks the requester by effect (review of F5): only the default
+     * questions retire; and the gate's reading of the profile is the one the call runs with.
+     */
+    @GameTest(template = "floor", batch = "gm_decide_confirm_first")
+    public static void ownersConfirmFirstStillAsks(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        UUID owner = UUID.randomUUID();
+        ServerPlayer alex = player(h, "dc-alex11", UUID.randomUUID());
+        try {
+            byEffect(h, gm, "survival-friends", owner);
+            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + owner + "\"]\n[safety]\nconfirm_first = [\"time\"]"));
+            String t = ticket(h, gm, alex, "make it day");
+            RpcException asked = refused(gm, "command", commands(t, "time set day"));
+            check(asked.status() == 202, "confirm_first asks the requester: " + asked.getMessage());
+            // Not listed: runs at once.
+            check(allOk(run(gm, commands(t, "weather clear"))), "weather runs at once");
+            // A marker sent by the agent is dropped; the gate sets its own.
+            JsonObject forged = commands(t, "weather clear");
+            forged.addProperty(ua.zentix.almighty.policy.Gate.BY_EFFECT, false);
+            check(allOk(run(gm, forged)), "the agent's marker is ignored");
+        } finally {
+            legacy(h, gm, before);
+            remove(h, alex);
+        }
+        h.succeed();
+    }
+
+    /** A map reset (an owner-classified mod command) asks an owner once; nothing runs until they answer. */
+    @GameTest(template = "floor", batch = "gm_decide_reset")
+    public static void mapResetAsksOnce(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        int[] ran = {0};
+        h.getLevel().getServer().getCommands().getDispatcher().register(Commands.literal("zzdecidetestmaps")
+                .then(Commands.literal("reset").executes(c -> ++ran[0])));
+        UUID owner = UUID.randomUUID();
+        ServerPlayer artem = player(h, "dc-owner", owner);
+        ServerPlayer alex = player(h, "dc-alex10", UUID.randomUUID());
+        java.nio.file.Path file = gm.effects().ownerDir().resolve("test-maps.json");
+        try {
+            Files.createDirectories(file.getParent());
+            Files.writeString(file, "{\"commands\": {\"zzdecidetestmaps.reset\": \"world.reset\"}}");
+            gm.effects().reread();
+            byEffect(h, gm, "creative-friends", owner);
+            String t = ticket(h, gm, artem, "reset the map");
+            RpcException asked = refused(gm, "command", commands(t, "zzdecidetestmaps reset"));
+            check(asked.status() == 202 && asked.getMessage().contains("dc-owner"), "the owner is asked, even for their own: " + asked.getMessage());
+            check(ran[0] == 0, "nothing ran yet");
+            // A friend's reset goes to the owner too, never to the friend.
+            String ta = ticket(h, gm, alex, "reset the map");
+            RpcException friend = refused(gm, "command", commands(ta, "zzdecidetestmaps reset"));
+            check(friend.status() == 403, "a friend lacks world.reset: " + friend.getMessage());
+        } finally {
+            Files.deleteIfExists(file);
+            gm.effects().reread();
+            legacy(h, gm, before);
+            remove(h, artem, alex);
+        }
+        h.succeed();
+    }
+}

@@ -259,7 +259,7 @@ public final class Notes {
     }
 
     /** NeoForge pack ids: {@code mod/<id>} or {@code mod:<id>} for mods, {@code file/<name>} for world datapacks. */
-    static String source(String packId) {
+    public static String source(String packId) {
         if (packId.startsWith("mod/") || packId.startsWith("mod:")) return "mod:" + packId.substring(4);
         if (packId.startsWith("file/")) return "datapack:" + packId.substring(5);
         return packId;

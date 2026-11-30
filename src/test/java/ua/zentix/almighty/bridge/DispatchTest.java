@@ -96,4 +96,36 @@ class DispatchTest {
         dispatch.invoke(builder, "count", null, "mine").get();
         assertEquals(before, runs.get(), "the builder's retry still gets its first result");
     }
+    /**
+     * Scaling X2: a call carrying a lease acts only as that request's player: for is derived from the lease, a for of
+     * another player is 400 wrong_requester, an ended lease is refused before the method runs.
+     */
+    @Test
+    void aLeaseBindsTheRequester() throws Exception {
+        java.util.UUID ann = java.util.UUID.randomUUID(), bob = java.util.UUID.randomUUID();
+        Map<String, java.util.UUID> tickets = Map.of("t-ann", ann, "t-bob", bob);
+        java.util.concurrent.atomic.AtomicReference<Caller> seen = new java.util.concurrent.atomic.AtomicReference<>();
+        Dispatch d = new Dispatch(Map.of("echo", a -> {
+            seen.set(a.caller());
+            return CompletableFuture.completedFuture(a.raw());
+        }, "requests.heartbeat", a -> CompletableFuture.completedFuture(a.raw())), List.of(), (m, p) -> false, clock::get);
+        d.requester((caller, params) -> tickets.get(params.get("for").getAsString()));
+        d.leases((caller, lease) -> {
+            if (!lease.equals("live")) throw new RpcException(409, "lease", "ended");
+            return new Dispatch.Binding(ann, "Ann", "t-ann");
+        });
+        JsonObject out = d.invoke(gm, "echo", json("{\"lease\":\"live\"}")).get().getAsJsonObject();
+        assertEquals("t-ann", out.get("for").getAsString(), "for derived from the lease");
+        assertEquals(ann, seen.get().requester());
+        d.invoke(gm, "echo", json("{\"lease\":\"live\",\"for\":\"t-ann\"}")).get();
+        assertEquals(ann, seen.get().requester(), "the same player's own ticket is fine");
+        RpcException wrong = assertThrows(RpcException.class, () -> d.invoke(gm, "echo", json("{\"lease\":\"live\",\"for\":\"t-bob\"}")));
+        assertEquals(400, wrong.status());
+        assertEquals("wrong_requester", wrong.code());
+        assertThrows(RpcException.class, () -> d.invoke(gm, "echo", json("{\"lease\":\"live\",\"for\":\"forged\"}")));
+        RpcException ended = assertThrows(RpcException.class, () -> d.invoke(gm, "echo", json("{\"lease\":\"dead\"}")));
+        assertEquals(409, ended.status());
+        assertEquals(json("{\"lease\":\"dead\"}"), d.invoke(gm, "requests.heartbeat", json("{\"lease\":\"dead\"}")).get(),
+                "the requests methods take the lease as their subject");
+    }
 }

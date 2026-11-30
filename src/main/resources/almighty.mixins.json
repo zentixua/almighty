@@ -5,9 +5,12 @@
   "compatibilityLevel": "JAVA_21",
   "mixins": [
     "ClearableMixin",
-    "LevelMixin",
+    "ExplosionMixin",
+    "FireBlockMixin",
     "LevelChunkMixin",
-    "PlayerListMixin"
+    "LevelMixin",
+    "PlayerListMixin",
+    "ServerLevelMixin"
   ],
   "injectors": {
     "defaultRequire": 1

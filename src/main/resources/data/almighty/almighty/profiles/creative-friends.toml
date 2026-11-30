@@ -1,0 +1,38 @@
+# Creative with friends: building, wars and pranks for fun. Friends may do almost anything to each other's things;
+# the house norms say how wild it gets. The owner edits a copy in config/almighty/profiles/.
+version = 2
+description = "Creative with friends: build anything, pranks and wars between friends are part of the game"
+reach = "friends"
+floor = "member"
+above_rights = "ask_owner_now"
+reset_question = true
+notify_victim = "never"
+norms_example = "Creative with friends, we play for laughs. War without rules: bombing, pranking and breaking each other's bases is fine, nobody gets offended, no need to ask me. Be reckless."
+
+[roles.guest]
+kinds = ["read", "chat.reply"]
+max_level = 0
+
+[roles.member]
+kinds = ["read", "chat.reply", "chat.all", "blocks", "self.move", "self.state", "self.creative", "self.items", "spawn",
+    "world.shared", "world.explosive", "others.give", "others.move", "others.prank", "others.take"]
+max_level = 2
+
+[roles.builder]
+kinds = ["world.rules", "others.harm"]
+max_level = 2
+
+[roles.admin]
+kinds = ["server.admin"]
+max_level = 3
+
+[limits]
+explosives = 200
+blocks = 500000
+summons = 300
+live_mobs = 300
+live_mobs_area = 150
+
+[style]
+replies = "auto"
+public_fallback_at = 20

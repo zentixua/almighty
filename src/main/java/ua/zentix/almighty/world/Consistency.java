@@ -91,7 +91,6 @@ public final class Consistency {
         Holds.Hold last = null;
         for (Box b : boxes) {
             last = holds.take(change == null ? 0 : change.id, key, caller.requester(), player, caller.name(), b.what(), b.dim(), b.lo(), b.hi());
-            if (last != null && change != null) gm.journal().where(change.id, last.dim, last.lo, last.hi);
         }
         if (change == null) holds.endNow(last);
         return last;
@@ -296,8 +295,9 @@ public final class Consistency {
             if (c.agent.equals(Caller.INTERNAL.name()) || c.method.startsWith("rule ")) {
                 return;
             }
-            JsonObject meta = gm.journal().describe(c.id);
-            String player = meta != null && meta.get("player") instanceof com.google.gson.JsonPrimitive p ? p.getAsString() : null;
+            // The requester's name while they are online (a busy refusal names them); else the change's agent stands alone.
+            ServerPlayer online = c.requester == null ? null : gm.server().getPlayerList().getPlayer(c.requester);
+            String player = online == null ? null : ua.zentix.almighty.platform.Mc.name(online.getGameProfile());
             holds.ended(c.id, Holds.owner(c.requester, c.agent), c.requester, player, c.agent, c.method, bounds);
         };
         if (gm.server().isSameThread()) r.run();

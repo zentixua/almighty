@@ -23,10 +23,9 @@ description: Building in the world with Almighty - build ops (fill, set, layers)
   `air` in the palette to clear); `view {kind: "look", start, end, direction: "north"}` and `view {kind: "map", center, size}` return pictures.
 - Plan large structures as several builds (one per part) so a mistake can be undone alone.
 - `/fill` and `/clone` in `command` are for small changes; anything large belongs in `build`.
-- Ask before building over what players made; prefer empty land or the area the owner gave you.
+- What players built is theirs: the house norms decide whether you build over it; when nothing says otherwise, pick
+  empty land or the area the owner gave you.
 - Several players' requests run at once: another request's block work holds its box while it runs and a minute
   after. A build or fill there answers `busy` (409) with `holder` (whose request, what, where, `free_in_seconds`)
   and writes nothing: tell your player whose work is there, then pick another place or ask again when it is free.
   Your own player's requests never block each other. Only the owner's own request may pass `override: true`.
-- `build {changes: true, seconds: 300}` lists recent changes (what, where, for whom), time and weather included;
-  with `for` and `mine: true` only your player's own, so "undo my last change" is `undo_change` of the newest.

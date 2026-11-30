@@ -220,13 +220,24 @@ public final class VoiceSession {
         state = State.IDLE;
     }
 
-    /** The server did not take the message (it told the player why in chat). */
-    public void notSent(long now) {
+    /** Why the server may say it did not take a spoken message, each with its own HUD line (F12). */
+    static final java.util.Set<String> NOT_SENT = java.util.Set.of("not_heard", "limit", "cooling", "unavailable", "too_long");
+
+    /**
+     * The server did not take the message (it told the player why in chat too): the HUD names the reason when the
+     * server gave a known one ({@code reason}), else the generic "not sent".
+     */
+    public void notSent(String reason, long now) {
         if (state == State.SENT) {
             state = State.ERROR;
-            error = "not_sent";
+            error = reason != null && NOT_SENT.contains(reason) ? reason : "not_sent";
             until = now + ERROR_MS;
         }
+    }
+
+    /** As {@link #notSent(String, long)} without a reason. */
+    public void notSent(long now) {
+        notSent(null, now);
     }
 
     public void tick(long now) {

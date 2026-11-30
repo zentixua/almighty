@@ -65,8 +65,16 @@ level. Scripts and rules with scripts need the owner.
 
 - **Change journal.** Every block the game master writes is recorded on disk with what was there before, so a change
   can be undone even after a crash. An undo puts back only positions that still hold what the change put there;
-  anything changed since stays. Edits that change only a block entity's contents (a chest's items without replacing
-  the chest), entities and inventories are not recorded. A build or undo that breaks an attached block (a door half,
+  anything changed since stays. A change also records what it did to online players (inventory slots, effects,
+  experience, game mode, where they stood) and the mobs and other entities it summoned, tagged `almighty.c<change>`:
+  an undo takes a gift back (only the gift's own count, if more of the item came since), returns a teleported player,
+  clears given effects and removes the summoned entities that are loaded. What those summons do later belongs to the
+  change too: the crater of TNT (or a creeper, a mod's projectile) the game master summoned, and what fire it lit
+  burns as it spreads. After a command that sets off explosives (summoned TNT, a mod's strike that a data table marks
+  explosive), any explosion within 48 blocks of where it acts over the next 2 minutes belongs to the change as well,
+  so a mod's delayed strike comes back too; a player's own TNT there in that time counts with it. Such a blast or fire drops no items, so the undo puts a chest back full without duplicates. Edits that change only a block entity's
+  contents (a chest's items without replacing the chest), entities a call killed or moved, dropped items, the ender
+  chest and players who died in the call are not recorded. A build or undo that breaks an attached block (a door half,
   a torch, a lantern hanging from a removed ceiling) drops no item; rails and redstone wire that pop off still do.
 - **Receipts.** After a request with an effect, the player who asked gets a line in chat, such as
   `[Almighty] Done for you: “snow over your base” [Undo]` (what ran is on hover). Clicking `[Undo]` answers

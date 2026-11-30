@@ -23,6 +23,11 @@ public final class Nodes {
     /** Op levels and online players, copied on the server thread once a second (bridge threads read only these). */
     private static volatile Map<UUID, Integer> ops = Map.of();
     private static volatile Map<UUID, ServerPlayer> online = Map.of();
+    /** Names of the players online now, and of every player seen since the server started (refusals name deciders). */
+    private static volatile Map<UUID, String> names = Map.of();
+    private static final Map<UUID, String> seen = new java.util.concurrent.ConcurrentHashMap<>();
+    /** False in single-player and LAN worlds (nobody but the host to ask). */
+    private static volatile boolean dedicated = true;
 
     /** Server thread: refresh the snapshots the gate reads from bridge threads. */
     public static void refresh(MinecraftServer s) {
@@ -37,6 +42,78 @@ public final class Nodes {
         }
         ops = Map.copyOf(o);
         online = Map.copyOf(p);
+        Map<UUID, String> n = new java.util.HashMap<>();
+        p.forEach((id, sp) -> n.put(id, Mc.name(sp.getGameProfile())));
+        names = Map.copyOf(n);
+        seen.putAll(n);
+        // A single-player or LAN world (the integrated server); GameTest's server stands in for a dedicated one.
+        dedicated = s.isDedicatedServer() || s instanceof net.minecraft.gametest.framework.GameTestServer;
+    }
+
+    /** Tests: the online names and op levels the snapshots would hold, and whether the server is dedicated. */
+    static void snapshot(Map<UUID, String> onlineNames, Map<UUID, Integer> opLevels, boolean isDedicated) {
+        names = Map.copyOf(onlineNames);
+        seen.putAll(onlineNames);
+        ops = Map.copyOf(opLevels);
+        dedicated = isDedicated;
+    }
+
+    /**
+     * F10: who online may decide a request for {@code node} at once (any thread, snapshots and the permission handler):
+     * the owners online, and the admins online who hold that node and {@code approve}. Never {@code except}.
+     */
+    public static java.util.List<String> onlineDeciders(Node node, UUID except) {
+        return onlineDeciders(node, Role.ADMIN, except);
+    }
+
+    /** The same, admins only from role {@code needed} up (a right by effect whose lowest holder is higher). */
+    public static java.util.List<String> onlineDeciders(Node node, Role needed, UUID except) {
+        java.util.List<Map.Entry<UUID, String>> all = new java.util.ArrayList<>(names.entrySet());
+        all.sort(Map.Entry.comparingByValue(String.CASE_INSENSITIVE_ORDER));
+        java.util.List<String> owners = new java.util.ArrayList<>(), admins = new java.util.ArrayList<>();
+        for (var e : all) {
+            UUID id = e.getKey();
+            if (id.equals(except) || !Identity.verified(id)) continue;
+            Role r = role(id);
+            if (r == Role.OWNER) owners.add(e.getValue());
+            else if (r.atLeast(Role.ADMIN) && r.atLeast(needed) && holds(id, node) && holds(id, Node.APPROVE)) admins.add(e.getValue());
+        }
+        owners.addAll(admins);
+        return owners;
+    }
+
+    /** A player's name from the snapshots (online now, or seen this run); null if unknown. Any thread. */
+    public static String knownName(UUID id) {
+        return names.getOrDefault(id, seen.get(id));
+    }
+
+    /** Whether this is a dedicated server (false: single-player or LAN, the host alone decides). */
+    public static boolean dedicated() {
+        return dedicated;
+    }
+
+    /**
+     * F10: who could give a player a right whose role is {@code needed} (any thread, from the snapshots): the
+     * policy's owners (names when seen since start; null for one never seen), and, for rights an admin may grant on
+     * the ladder ({@code /almighty role}: only below admin), the admins online. Never {@code except} (the asker).
+     */
+    public static java.util.List<String> deciders(Role needed, UUID except) {
+        java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>();
+        boolean unnamedOwner = false;
+        for (UUID owner : policy.get().owners()) {
+            if (owner.equals(except)) continue;
+            String n = names.getOrDefault(owner, seen.get(owner));
+            if (n != null) out.add(n);
+            else unnamedOwner = true;
+        }
+        if (needed.compareTo(Role.ADMIN) < 0) {
+            java.util.List<Map.Entry<UUID, String>> admins = new java.util.ArrayList<>(names.entrySet());
+            admins.sort(Map.Entry.comparingByValue(String.CASE_INSENSITIVE_ORDER));
+            for (var e : admins) if (!e.getKey().equals(except) && role(e.getKey()).atLeast(Role.ADMIN)) out.add(e.getValue());
+        }
+        java.util.List<String> list = new java.util.ArrayList<>(out);
+        if (unnamedOwner) list.add(null);
+        return list;
     }
 
     /** Whether a name is an online player's (from the snapshot; any thread). */
@@ -58,7 +135,22 @@ public final class Nodes {
 
     /** A node's default answer for a player when no permission plugin decides: the role ladder. */
     public static boolean byDefault(UUID id, Node n) {
-        return role(id).atLeast(n.defaultRole());
+        return roleHolds(role(id), n);
+    }
+
+    /** Rights given to whole roles by the owner's answers (F10, {@code Roles.kindHeld}); none until the server sets it. */
+    private static volatile java.util.function.BiPredicate<Node, Role> kindGrants = (n, r) -> false;
+
+    public static void kindGrants(java.util.function.BiPredicate<Node, Role> grants) {
+        kindGrants = grants;
+    }
+
+    /**
+     * Whether a role holds a node on the ladder: its default role, or a kind grant to that role (F10). Precedence as
+     * the design: an explicit permission plugin value is asked first ({@link #holds}); this is the default below it.
+     */
+    public static boolean roleHolds(Role role, Node n) {
+        return role.atLeast(n.defaultRole()) || kindGrants.test(n, role);
     }
 
     public static void start(MinecraftServer s, Supplier<Policy> p) {
@@ -82,6 +174,43 @@ public final class Nodes {
         default Integer quota(UUID player, String counter) {
             return null;
         }
+
+        /** The option {@code almighty.role} (LuckPerms meta); null: unset. */
+        default String role(UUID player) {
+            return null;
+        }
+
+        /** The integer option {@code almighty.max_level}; null: unset. */
+        default Integer maxLevel(UUID player) {
+            return null;
+        }
+
+        /** The explicit value of the effect kind's node {@code almighty.kind.<kind>}; null: unset. */
+        default Boolean kind(UUID player, String kind) {
+            return null;
+        }
+    }
+
+    /** Effect kinds that are permission nodes {@code almighty.kind.<kind>} (F15): every profile kind but {@code mods}. */
+    public static final java.util.List<String> KIND_NODES = Profiles.KINDS.stream().filter(k -> !k.equals("mods")).toList();
+
+    /** The profile's default for a player and kind (the node's default resolver); set by the server. */
+    private static volatile java.util.function.BiPredicate<UUID, String> kindDefault = (id, k) -> false;
+
+    public static void kindDefault(java.util.function.BiPredicate<UUID, String> d) {
+        kindDefault = d;
+    }
+
+    /** Whether the world decides by effect (F5); only then does a plugin's {@code almighty.role} count (legacy: v1 as before). */
+    private static volatile java.util.function.BooleanSupplier byEffect = () -> false;
+
+    public static void byEffect(java.util.function.BooleanSupplier b) {
+        byEffect = b;
+    }
+
+    /** The profile's default for {@code kind} at the player's role (a permission node's default answer). */
+    public static boolean kindByDefault(UUID id, String kind) {
+        return kindDefault.test(id, kind);
     }
 
     private static volatile Handler handler;
@@ -95,14 +224,41 @@ public final class Nodes {
     }
 
     public static void stop(MinecraftServer s) {
-        if (server == s) server = null;
+        if (server == s) {
+            server = null;
+            host = null;
+            kindDefault = (id, k) -> false;
+            byEffect = () -> false;
+        }
+    }
+
+    /** The host of a single-player world on the singleplayer profile (F16): the owner of their own game. */
+    private static volatile UUID host;
+
+    /** The single-player host (F16), or null. */
+    public static UUID host() {
+        return host;
+    }
+
+    /** The host's name when seen since start, or null. */
+    public static String hostName() {
+        UUID h = host;
+        return h == null ? null : names.getOrDefault(h, seen.get(h));
+    }
+
+    public static void host(UUID id) {
+        host = id;
     }
 
     /** A player's role on the ladder (the default answer when no permission plugin decides). */
     public static Role role(UUID id) {
+        if (id.equals(host)) return Role.OWNER;
         Policy p = policy.get();
         boolean verified = Identity.verified(id);
         if (verified && p.owners().contains(id)) return Role.OWNER;
+        // F15: a permission plugin's option almighty.role (LuckPerms meta) is the role, below owner, for a verified player.
+        Role explicit = verified && byEffect.getAsBoolean() ? explicitRole(id) : null;
+        if (explicit != null) return Role.min(explicit, Role.ADMIN);
         Role best = verified ? p.preset().playerRole() : Role.GUEST;
         Role extra = granted.apply(id);
         if (extra != null && verified && extra.compareTo(best) > 0) best = Role.min(extra, Role.ADMIN);
@@ -112,6 +268,62 @@ public final class Nodes {
             if (byOp.compareTo(best) > 0) best = byOp;
         }
         return best;
+    }
+
+    /** The handler's {@code almighty.role} for an online player; null when unset, unknown or offline. */
+    private static Role explicitRole(UUID id) {
+        Handler h = handler;
+        String v = h == null ? null : h.role(id);
+        if (v == null) {
+            ServerPlayer player = server == null ? null : online.get(id);
+            v = Platform.present() && player != null ? Platform.get().option(player, "role") : null;
+        }
+        return v == null || v.isBlank() ? null : Role.parse(v);
+    }
+
+    /**
+     * F15: the handler's integer option {@code almighty.max_level} for a verified online player below owner, at most 3
+     * (level 4 is the owner's); null when unset: the profile's role decides.
+     */
+    public static Integer maxLevel(UUID id) {
+        if (id == null || !Identity.verified(id) || role(id) == Role.OWNER) return null;
+        Handler h = handler;
+        Integer v = h == null ? null : h.maxLevel(id);
+        if (v == null) {
+            ServerPlayer player = server == null ? null : online.get(id);
+            String s = Platform.present() && player != null ? Platform.get().option(player, "max_level") : null;
+            if (s != null && !s.isBlank()) {
+                try {
+                    v = Integer.parseInt(s.strip());
+                } catch (NumberFormatException e) {
+                    v = null;
+                }
+            }
+        }
+        return v == null || v < 0 ? null : Math.min(v, 3);
+    }
+
+    /**
+     * F15: the effect kinds a player holds, by precedence: an explicit value of the node {@code almighty.kind.<kind>}
+     * (a permission plugin; false wins over the profile) over {@code fallback} (the profile's kinds at the player's
+     * role, which a {@code roles.json} grant already raised). The deny list and content limits come before this and
+     * no node lifts them. An owner, an unverified or an offline player: {@code fallback} as it is.
+     */
+    public static java.util.Set<String> kinds(UUID id, java.util.Set<String> fallback) {
+        if (id == null || !Identity.verified(id) || role(id) == Role.OWNER) return fallback;
+        Handler h = handler;
+        ServerPlayer player = server == null ? null : online.get(id);
+        boolean platform = Platform.present() && player != null;
+        if (h == null && !platform) return fallback;
+        java.util.Set<String> out = new java.util.LinkedHashSet<>(fallback);
+        for (String k : KIND_NODES) {
+            Boolean v = h == null ? null : h.kind(id, k);
+            if (v == null && platform) v = Platform.get().kind(player, k);
+            if (v == null) continue;
+            if (v) out.add(k);
+            else out.remove(k);
+        }
+        return out;
     }
 
     /**
@@ -131,7 +343,7 @@ public final class Nodes {
      * needs for every event).
      */
     public static boolean covers(UUID id, Role floor, boolean noWait) {
-        for (Node n : Node.values()) if (!n.playerOnly() && floor.atLeast(n.defaultRole()) && !holds(id, n, noWait)) return false;
+        for (Node n : Node.values()) if (!n.playerOnly() && roleHolds(floor, n) && !holds(id, n, noWait)) return false;
         Integer op = Identity.verified(id) ? ops.get(id) : null;
         int level = Math.max(op == null ? 0 : op, role(id).commandLevel());
         return level >= floor.commandLevel();
@@ -182,6 +394,7 @@ public final class Nodes {
         // guest whatever a plugin says; everyone else is the handler's to decide.
         Role ladder = role(id);
         if (ladder == Role.OWNER) return true;
+        // Kind grants (F10) never reach an unverified name: the owner gave the right to people, not to claims.
         if (!Identity.verified(id)) return Role.GUEST.atLeast(node.defaultRole());
         Handler h = handler;
         Boolean forced = h == null ? null : h.get(id, node);
@@ -189,6 +402,6 @@ public final class Nodes {
         ServerPlayer player = server == null ? null : online.get(id);
         // No platform (unit tests), no handler yet, or nodes not gathered: the ladder answers.
         Boolean v = Platform.present() && (player != null || !noWait) ? Platform.get().permission(id, player, node) : null;
-        return v != null ? v : ladder.atLeast(node.defaultRole());
+        return v != null ? v : roleHolds(ladder, node);
     }
 }

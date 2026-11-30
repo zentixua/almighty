@@ -18,7 +18,7 @@ import java.util.UUID;
  * and a bad file never replaces a good policy ({@link Policies}).
  */
 public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Map<String, AgentRules> agents, Safety safety,
-                     Map<String, Zone> zones, Limits limits, java.time.ZoneId timezone) {
+                     Map<String, Zone> zones, Limits limits, java.time.ZoneId timezone, int version) {
 
     /**
      * {@code [zones.<name>]} (plan 4.7): a box in a dimension where some nodes are denied below owner ({@code deny}),
@@ -65,16 +65,17 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
     /**
      * {@code [quotas]}: what one player's requests may take per hour below owner (plan 4.3), and per agent (plan S6,
      * F2, F12, F14): {@code callsPerMinute} bridge calls of any agent (0: no limit), {@code botMinutes} minutes its bots
-     * may be online per hour when spawned below owner.
+     * may be online per hour when spawned below owner. {@code summons}: entities one player's requests may summon per
+     * hour below owner (feedback F2), on every path ({@code summon}, {@code execute summon}).
      */
-    public record Limits(long buildBlocks, long giveItems, long callsPerMinute, long botMinutes) {
-        public static final Limits DEFAULT = new Limits(50_000, 128, 1200, 240);
+    public record Limits(long buildBlocks, long giveItems, long callsPerMinute, long botMinutes, long summons) {
+        public static final Limits DEFAULT = new Limits(50_000, 128, 1200, 240, 300);
 
-        static final Set<String> KEYS = Set.of("build_blocks", "give_items", "calls_per_minute", "bot_minutes");
+        static final Set<String> KEYS = Set.of("build_blocks", "give_items", "calls_per_minute", "bot_minutes", "summons");
 
         /** Whether any limit here is larger than in {@code old} (0 calls per minute is no limit). */
         boolean wider(Limits old) {
-            return buildBlocks > old.buildBlocks || giveItems > old.giveItems || botMinutes > old.botMinutes
+            return buildBlocks > old.buildBlocks || giveItems > old.giveItems || botMinutes > old.botMinutes || summons > old.summons
                     || calls(callsPerMinute) > calls(old.callsPerMinute);
         }
 
@@ -179,12 +180,12 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
      * guest. A typo must never open the server wider than the owner chose.
      */
     public static Policy lockdown() {
-        return new Policy(Preset.PUBLIC, Set.of(), Identity.Mode.AUTO, Map.of(), Safety.NONE, Map.of(), Limits.DEFAULT, java.time.ZoneId.systemDefault());
+        return new Policy(Preset.PUBLIC, Set.of(), Identity.Mode.AUTO, Map.of(), Safety.NONE, Map.of(), Limits.DEFAULT, java.time.ZoneId.systemDefault(), 1);
     }
 
     /** The policy when the file has nothing to say: private, no owners, every agent at its default ceiling. */
     public static Policy defaults() {
-        return new Policy(Preset.PRIVATE, Set.of(), Identity.Mode.AUTO, Map.of(), Safety.NONE, Map.of(), Limits.DEFAULT, java.time.ZoneId.systemDefault());
+        return new Policy(Preset.PRIVATE, Set.of(), Identity.Mode.AUTO, Map.of(), Safety.NONE, Map.of(), Limits.DEFAULT, java.time.ZoneId.systemDefault(), 1);
     }
 
     public static final class Invalid extends Exception {
@@ -208,6 +209,8 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
         // good policy stays instead of a newer file being half understood. Older schemas would be migrated here,
         // before reading; schema 1 is the first, so there is nothing to migrate yet.
         Object version = c.get("version");
+        int schema = 1;
+        if (version instanceof Number n && n.doubleValue() == Math.floor(n.doubleValue()) && n.intValue() >= 1) schema = n.intValue();
         if (version != null) {
             if (!(version instanceof Number n) || n.doubleValue() != Math.floor(n.doubleValue()) || n.intValue() < 1) {
                 errors.add("version: a whole number from 1, not " + version);
@@ -340,7 +343,8 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
             limits = new Limits(count(t.get("build_blocks"), "quotas.build_blocks", Limits.DEFAULT.buildBlocks(), errors),
                     count(t.get("give_items"), "quotas.give_items", Limits.DEFAULT.giveItems(), errors),
                     count(t.get("calls_per_minute"), "quotas.calls_per_minute", Limits.DEFAULT.callsPerMinute(), errors),
-                    count(t.get("bot_minutes"), "quotas.bot_minutes", Limits.DEFAULT.botMinutes(), errors));
+                    count(t.get("bot_minutes"), "quotas.bot_minutes", Limits.DEFAULT.botMinutes(), errors),
+                    count(t.get("summons"), "quotas.summons", Limits.DEFAULT.summons(), errors));
         } else if (q != null) {
             errors.add("quotas: a table [quotas]");
         }
@@ -354,7 +358,7 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
             }
         }
         if (!errors.isEmpty()) throw new Invalid(String.join("; ", errors));
-        return new Policy(preset, Set.copyOf(owners), identity, Map.copyOf(agents), safety, Map.copyOf(zones), limits, zone);
+        return new Policy(preset, Set.copyOf(owners), identity, Map.copyOf(agents), safety, Map.copyOf(zones), limits, zone, schema);
     }
 
     private static int[] point(Object v, String key, List<String> errors) {
@@ -416,10 +420,24 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
     }
 
     /** The file written on first start, with comments; {@code preset} chosen by {@link Policies}. */
-    /** The policy schema this Almighty writes and reads; {@code version} in the file, absent = 1. */
-    public static final int VERSION = 1;
+    /**
+     * The policy schema this Almighty writes and reads; {@code version} in the file, absent = 1. Version 2 (feedback
+     * F17) has the same keys; it says that rights here come from each world's profile: a world without one starts on
+     * the template setup picks ({@code GmServer.setupFresh}). A version 1 file keeps today's meaning: a world without a
+     * profile stays {@code legacy}, and the owner switches it by a click ({@code Migration}).
+     */
+    public static final int VERSION = 2;
 
     public static String template(Preset preset) {
+        return template(preset, VERSION);
+    }
+
+    /** The template at {@code version}: 1 for an existing install writing its first file (today's rules stay, F17). */
+    public static String template(Preset preset, int version) {
+        return template0(preset).replace("\nversion = " + VERSION + "\n", "\nversion = " + version + "\n");
+    }
+
+    private static String template0(Preset preset) {
         return """
                 # Almighty policy: who may make the game master do what. Edit by hand and run /almighty reload, or ask
                 # the game master to change it (when you, the owner, ask, it applies at once). A file with a mistake is
@@ -431,7 +449,8 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                 preset = "%s"
 
                 # The file's format version (Almighty refuses a file from a newer version rather than misread it).
-                version = 1
+                # 2: a world without a profile starts on the template setup picks. 1 (older files): it stays as before.
+                version = 2
 
                 # Owners by UUID (in game: /almighty whoami). Names are never trusted: anyone can take a name offline.
                 owners = []
@@ -465,6 +484,8 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                 [quotas]
                 build_blocks = 50000
                 give_items = 128
+                # Entities summoned (summon, execute summon).
+                summons = 300
                 # Per agent: bridge calls per minute (0: no limit; a runaway loop gets 429), and how many minutes its bots
                 # may be online per hour when it spawned them below owner (then the bot is removed).
                 calls_per_minute = 1200

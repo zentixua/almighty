@@ -48,6 +48,24 @@ description: How to build and fly this mod's airships, and which commands contro
 возвращают ничего, `PASS`, `DEFAULT` или булево значение в духе allow/before (чтобы само прослушивание никогда не
 меняло игру). Вызывайте события в потоке сервера; правило на событие из другого потока выключается само.
 
+## Действия ваших команд
+
+Сервер читает, что делает каждая команда, из её разбора: буквальный путь команды (`incoming.nuke`), вид из таблиц
+действий и на кого она направлена. Команда, которую не называет ни одна таблица, считается `mods` и никогда не
+выполняется выше уровня, на котором игрок мог бы набрать её сам. Положите `data/<ваш мод>/almighty/effects/<имя>.json`,
+чтобы описать свои:
+
+```json
+{"commands": {"incoming.status": "read", "incoming.nuke": "world.explosive",
+              "incoming.radiation": {"self": "read", "others": "read"}}}
+```
+
+Значение — вид (`read`, `chat.reply`, `chat.all`, `blocks`, `self.move`, `self.state`, `self.creative`,
+`self.items`, `spawn`, `world.shared`, `world.explosive`, `others.give`, `others.move`, `others.prank`,
+`others.take`, `others.harm`, `world.rules`, `server.admin`, `code`, `mods`, `world.reset`) или виды по тому, на кого
+направлена команда (`self`, `others`, `entities`, `none`). Решает самый длинный префикс пути; датапак заменяет файл с
+тем же путём. `/almighty check <игрок> <команда>` показывает, как читается команда.
+
 ## Теги
 
 | Тег | Назначение |
@@ -55,3 +73,5 @@ description: How to build and fly this mod's airships, and which commands contro
 | `almighty:driven_by_rider` (типы сущностей) | Транспорт, которым боты управляют вводом седока |
 | `almighty:never_build` (блоки) | Блоки, которые ведущий ниже владельца никогда не ставит; добавьте свои блоки только для админов |
 | `almighty:never_give` (предметы) | Предметы, которые ведущий ниже владельца никогда не выдаёт; добавьте свои предметы только для админов |
+| `almighty:explosive` (типы сущностей) | Сущности, которые взрываются при призыве (динамит, кристаллы Края, огненные шары): их призыв — `world.explosive`; добавьте свои бомбы |
+| `almighty:never_summon` (типы сущностей) | Сущности, которых ведущий ниже владельца никогда не призывает (иссушитель, дракон Края, вагонетки с командным блоком и спавнером); добавьте своих боссов и сущности только для админов |

@@ -42,6 +42,88 @@ public final class GmJournalGameTests {
         return gm.journal().list(1).get(0).getAsJsonObject().get("id").getAsLong();
     }
 
+    private static String ticket(GameTestHelper h, GmServer gm, net.minecraft.server.level.ServerPlayer p, String text) throws InterruptedException {
+        long after = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+        h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
+        for (var e : gm.feed().read(after, 100, 0).getAsJsonArray("events")) {
+            JsonObject o = e.getAsJsonObject();
+            if (o.get("type").getAsString().equals("gm") && o.get("player").getAsString().equals(ua.zentix.almighty.platform.Mc.name(p.getGameProfile()))) {
+                return o.get("ticket").getAsString();
+            }
+        }
+        throw new GameTestAssertException("no /gm event");
+    }
+
+    /** Two players' requests each set a block (owners, so they apply at once); returns {ticket a, ticket b}. */
+    private static String[] twoRequests(GameTestHelper h, GmServer gm, net.minecraft.server.level.ServerPlayer a,
+            net.minecraft.server.level.ServerPlayer b, BlockPos pa, BlockPos pb) throws Exception {
+        // One the agent makes unasked (GameTest's policy is private: the agent acts as the owner).
+        gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"setblock %d %d %d minecraft:stone\"]}", pb.getX(), pb.getY() + 1, pb.getZ())).join();
+        gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\""
+                + a.getUUID() + "\", \"" + b.getUUID() + "\"]"));
+        String ta = ticket(h, gm, a, "gold here"), tb = ticket(h, gm, b, "diamond there");
+        gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"setblock %d %d %d minecraft:gold_block\"],\"for\":\"%s\"}",
+                pa.getX(), pa.getY(), pa.getZ(), ta)).join();
+        gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"setblock %d %d %d minecraft:diamond_block\"],\"for\":\"%s\"}",
+                pb.getX(), pb.getY(), pb.getZ(), tb)).join();
+        return new String[] {ta, tb};
+    }
+
+    /** F3+: under a ticket, changes {mine: true} lists only the changes made for that player's requests. */
+    @GameTest(template = "floor", batch = "gm_journal_mine", timeoutTicks = 200)
+    public static void ticketListsOnlyOwnChanges(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var before = gm.policies().current();
+        var a = GmGameTests.player(h, "mine-a", java.util.UUID.randomUUID());
+        var b = GmGameTests.player(h, "mine-b", java.util.UUID.randomUUID());
+        try {
+            String[] t = twoRequests(h, gm, a, b, h.absolutePos(new BlockPos(1, 2, 1)), h.absolutePos(new BlockPos(3, 2, 3)));
+            com.google.gson.JsonArray mine = gm.dispatch().invoke(GM, "changes", params("{\"mine\":true,\"for\":\"%s\"}", t[0])).join().getAsJsonArray();
+            check(mine.size() == 1 && mine.get(0).getAsJsonObject().get("requester").getAsString().equals(a.getUUID().toString()),
+                    "only mine-a's change: " + mine);
+            com.google.gson.JsonArray own = gm.dispatch().invoke(GM, "changes", params("{\"mine\":true}")).join().getAsJsonArray();
+            check(own.size() >= 1 && own.asList().stream().noneMatch(e -> e.getAsJsonObject().has("requester")),
+                    "unasked, mine is the agent's own unasked changes: " + own);
+            com.google.gson.JsonArray all = gm.dispatch().invoke(GM, "changes", params("{\"for\":\"%s\"}", t[0])).join().getAsJsonArray();
+            check(all.size() >= 3, "without mine, the list is unchanged: " + all.size());
+        } finally {
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(a);
+            h.getLevel().getServer().getPlayerList().remove(b);
+        }
+        h.succeed();
+    }
+
+    /** F3+: undo {change: "latest"} under a ticket reverts that player's latest change, not a newer one of someone else's. */
+    @GameTest(template = "floor", batch = "gm_journal_latest", timeoutTicks = 200)
+    public static void ticketUndoesOwnLatest(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var before = gm.policies().current();
+        var a = GmGameTests.player(h, "latest-a", java.util.UUID.randomUUID());
+        var b = GmGameTests.player(h, "latest-b", java.util.UUID.randomUUID());
+        BlockPos pa = h.absolutePos(new BlockPos(1, 2, 1)), pb = h.absolutePos(new BlockPos(3, 2, 3));
+        try {
+            String[] t = twoRequests(h, gm, a, b, pa, pb);
+            try {
+                gm.dispatch().invoke(GM, "undo", params("{\"change\":\"latest\",\"wait\":0}"));
+                throw new GameTestAssertException("latest without a ticket was accepted");
+            } catch (RpcException e) {
+                check(e.status() == 400, "latest needs for: " + e.getMessage());
+            }
+            gm.dispatch().invoke(GM, "undo", params("{\"change\":\"latest\",\"wait\":0,\"for\":\"%s\"}", t[0]));
+        } catch (Exception e) {
+            gm.policies().set(before);
+            throw e;
+        }
+        h.succeedWhen(() -> {
+            check(h.getLevel().getBlockState(pa).isAir(), "latest-a's gold went back: " + h.getLevel().getBlockState(pa));
+            check(h.getLevel().getBlockState(pb).is(Blocks.DIAMOND_BLOCK), "latest-b's newer change stays");
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(a);
+            h.getLevel().getServer().getPlayerList().remove(b);
+        });
+    }
+
     @GameTest(template = "floor", batch = "gm_journal_1", timeoutTicks = 200)
     public static void commandWritesRevertConflictAware(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
@@ -270,8 +352,7 @@ public final class GmJournalGameTests {
     @GameTest(template = "floor", batch = "gm_journal_crash", timeoutTicks = 300)
     public static void crashMidBuildLeavesAnUndoableJournal(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
-        java.util.function.LongSupplier clock = GmServer.clock;
-        java.util.concurrent.atomic.AtomicLong t = new java.util.concurrent.atomic.AtomicLong();
+        Object[] held = new Object[1];
         // 16×4×16 positions: at most a few 32-position portions per tick (clock below), so the build runs for well over
         // ten ticks and the checks see it mid-way whatever the order of the server's and the test's tick work.
         BlockPos a = h.absolutePos(new BlockPos(0, 2, 0)), b = h.absolutePos(new BlockPos(15, 5, 15));
@@ -285,15 +366,14 @@ public final class GmJournalGameTests {
         java.util.concurrent.atomic.AtomicReference<Journal.Records> seen = new java.util.concurrent.atomic.AtomicReference<>();
         java.util.concurrent.atomic.AtomicLong id = new java.util.concurrent.atomic.AtomicLong();
         java.util.Set<String> reasons = java.util.Collections.synchronizedSet(new java.util.LinkedHashSet<>());
-        // The clock goes back even if the test times out (other batches share it).
-        h.runAfterDelay(290, () -> GmServer.clock = clock);
         h.startSequence()
                 // The job queue is server-wide: the build must be the only job, or a job an earlier test left running
                 // takes the tick's budget first and this build would not progress until the real clock is back.
                 .thenWaitUntil(() -> check(gm.jobs().running() == 0, "other jobs still in the queue: " + gm.jobs().describe()))
                 .thenExecute(() -> {
                     // 1 ms per call (as other job tests): a few portions per tick, not the whole build at once.
-                    GmServer.clock = () -> t.addAndGet(1_000_000L);
+                    // The hold ends with the test at the latest, even if it fails (other batches share the clock).
+                    held[0] = GmServer.testClock(300);
                     try {
                         gm.dispatch().invoke(GM, "build", params("{\"ops\":[{\"op\":\"fill\",\"from\":[%d,%d,%d],\"to\":[%d,%d,%d],\"block\":\"minecraft:stone\"}],\"wait\":0}",
                                 a.getX(), a.getY(), a.getZ(), b.getX(), b.getY(), b.getZ()));
@@ -327,7 +407,7 @@ public final class GmJournalGameTests {
                     }
                 })
                 .thenExecute(() -> {
-                    GmServer.clock = clock;
+                    GmServer.releaseTestClock(held[0]);
                     check(seen.get().size() < total, "what was written so far is on disk, and only that: " + seen.get().size());
                 })
                 .thenSucceed();

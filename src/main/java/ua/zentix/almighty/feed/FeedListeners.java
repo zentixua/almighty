@@ -42,6 +42,13 @@ public final class FeedListeners {
         GmServer gm = GmServer.of(Mc.server(p));
         // Plan 4.5: joining players are told an AI reads messages addressed to it (safety.privacy_notice); not bots.
         if (gm != null && gm.bots().of(p) == null && gm.policies().current().safety().privacyNotice()) privacyNotice(p);
+        // F17: an owner joining a world still on today's rules gets one line with numbers from the audit.
+        if (gm != null && gm.bots().of(p) == null) gm.offerMigration(p);
+        // A single-player world opened to LAN: the first guest makes the agent ask the host once (F16).
+        if (gm != null && !Mc.server(p).isDedicatedServer()) {
+            com.mojang.authlib.GameProfile host = Mc.server(p).getSingleplayerProfile();
+            gm.lanGuest(p, host == null ? null : Mc.id(host), Mc.server(p).isPublished());
+        }
     }
 
     /**

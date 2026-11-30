@@ -14,6 +14,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -25,7 +26,7 @@ class GateTest {
     static final List<String> METHODS = List.of("status", "notes", "players", "player", "entities", "command", "function", "say",
             "blocks", "map", "look", "build", "undo", "jobs", "job", "cancel", "area.prepare", "area.release", "areas", "bots",
             "bot", "bot.spawn", "bot.remove", "bot.act", "see", "ships", "script", "rule.add", "rule.remove", "rules",
-            "event.types", "events", "audit", "give", "pending", "changes", "file");
+            "event.types", "events", "audit", "give", "pending", "changes", "file", "web.read");
 
     private final Agents agents = Agents.of(Map.of("gm", "g".repeat(32), "mod", "m".repeat(32)));
     private final Caller gm = new Caller(agents.get("gm"), "127.0.0.1");
@@ -116,6 +117,104 @@ class GateTest {
         assertEquals(Node.OBSERVE_PLAYERS, Gate.node("entities", json("{\"center\":[0,0,0]}"), n -> false), "players are entities");
         assertEquals(Node.OBSERVE_WORLD, Gate.node("entities", json("{\"type\":\"zombie\"}"), n -> false));
         assertEquals(Set.of(), Set.of());
+    }
+
+    /** F3: a ticket reads its own player (observe.self, guest); never another player, never without a ticket. */
+    @Test
+    void ticketReadsItsOwnPlayerOnly() throws Exception {
+        Gate pub = gate("preset = \"public\"");
+        String t = Tickets.newId();
+        tickets.mint(t, guest, "Guest", "gm", 1, true);
+        pub.check(gm, "player", json("{\"name\":\"guest\",\"for\":\"" + t + "\"}"));
+        pub.check(gm, "see", json("{\"name\":\"Guest\",\"for\":\"" + t + "\"}"));
+        pub.check(gm, "see", json("{\"uuid\":\"" + guest + "\",\"for\":\"" + t + "\"}"));
+        for (String other : new String[] {"{\"name\":\"Bob\"", "{\"name\":null"}) {
+            RpcException e = assertThrows(RpcException.class, () -> pub.check(gm, "player", json(other + ",\"for\":\"" + t + "\"}")));
+            assertEquals("almighty.observe.players", e.details().get("node").getAsString(), other);
+        }
+        assertThrows(RpcException.class, () -> pub.check(gm, "see", json("{\"uuid\":\"" + admin + "\",\"for\":\"" + t + "\"}")));
+        assertThrows(RpcException.class, () -> pub.check(gm, "player", json("{\"name\":\"Guest\"}")), "no ticket: no self");
+        assertThrows(RpcException.class, () -> pub.check(gm, "players", json("{\"for\":\"" + t + "\"}")), "the list is others too");
+    }
+
+    /** F20: web.read is a member's right: friends' agents and members read pages, a public server's guests do not. */
+    @Test
+    void webReadIsAMembersRight() throws Exception {
+        assertEquals(Node.WEB_READ, Gate.node("web.read", json("{\"url\":\"https://x.example/\"}"), n -> false));
+        assertEquals(Role.MEMBER, Node.WEB_READ.defaultRole());
+        gate("preset = \"friends\"").check(gm, "web.read", json("{\"url\":\"https://x.example/\"}"));
+        Gate pub = gate("preset = \"public\"");
+        RpcException e = assertThrows(RpcException.class, () -> pub.check(gm, "web.read", json("{\"url\":\"https://x.example/\"}")));
+        assertEquals("almighty.web.read", e.details().get("node").getAsString());
+        String t = Tickets.newId();
+        tickets.mint(t, guest, "Guest", "gm", 1, true);
+        assertThrows(RpcException.class, () -> pub.check(gm, "web.read", json("{\"url\":\"https://x.example/\",\"for\":\"" + t + "\"}")),
+                "a guest's request does not read the web either");
+    }
+
+    /**
+     * F10: a "not yours" refusal says what is missing in plain words and who could allow it: the owners and the
+     * admins online on a friends server (never the asker), the owners alone for the agent's ceiling or the owner's
+     * engine, "staff" on a public server, nobody in single-player; and never a command that would grant it.
+     */
+    @Test
+    void refusalNamesWhoCanAllow() throws Exception {
+        UUID artem = UUID.randomUUID(), carl = UUID.randomUUID(), ghost = UUID.randomUUID();
+        Policy friends = Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + artem + "\"]");
+        try {
+            Nodes.start(null, () -> friends);
+            Nodes.snapshot(Map.of(artem, "Artem", carl, "Carl", guest, "Guest"), Map.of(carl, 3), true);
+            Gate g = new Gate(Policies.of(friends), tickets, holder, name -> false);
+            String t = Tickets.newId();
+            tickets.mint(t, guest, "Guest", "gm", 1, true);
+            RpcException e = assertThrows(RpcException.class, () -> g.check(gm, "build", json("{\"for\":\"" + t + "\"}")));
+            assertEquals("build and undo own builds", e.details().get("missing").getAsString());
+            assertEquals("[\"Artem\",\"Carl\"]", e.details().get("who_can_allow").toString(), "the owner, then admins online");
+            assertEquals("This is beyond Guest's rights here (build and undo own builds). Artem or Carl can allow it.", e.details().get("plain").getAsString());
+            // The owner's engine: an admin cannot give it.
+            e = assertThrows(RpcException.class, () -> g.check(gm, "script", json("{\"code\":\"1\",\"for\":\"" + t + "\"}")));
+            assertEquals("[\"Artem\"]", e.details().get("who_can_allow").toString());
+            // The asker is never their own decider; an owner never seen since start is "the server owner".
+            Policy two = Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + guest + "\", \"" + ghost + "\"]");
+            Nodes.start(null, () -> two);
+            Gate g2 = new Gate(Policies.of(two), tickets, (id, n) -> false, name -> false);
+            e = assertThrows(RpcException.class, () -> g2.check(gm, "script", json("{\"code\":\"1\",\"for\":\"" + t + "\"}")));
+            assertEquals("[]", e.details().get("who_can_allow").toString());
+            assertTrue(e.details().get("plain").getAsString().endsWith("The server owner can allow it."), e.details().get("plain").getAsString());
+            // Public: staff, never names to strangers.
+            Nodes.start(null, () -> friends);
+            Gate pub = gate("preset = \"public\"\nowners = [\"" + artem + "\"]");
+            e = assertThrows(RpcException.class, () -> pub.check(gm, "build", json("{\"for\":\"" + t + "\"}")));
+            assertEquals("[\"staff\"]", e.details().get("who_can_allow").toString());
+            assertTrue(e.details().get("plain").getAsString().endsWith("The server's staff can allow it."), e.details().get("plain").getAsString());
+            // Unasked: the agent's floor is the owner's file, so only the owner (no admin) can allow it.
+            e = assertThrows(RpcException.class, () -> g.check(gm, "area.prepare", json("{}")));
+            assertEquals("[\"Artem\"]", e.details().get("who_can_allow").toString(), "unasked: the owner only");
+            assertTrue(e.details().get("plain").getAsString().startsWith("This is beyond what the game master may do here on its own"), e.details().get("plain").getAsString());
+            // An unverified asker: an admin's role grant would not reach them; the owner only.
+            String u = Tickets.newId();
+            tickets.mint(u, guest, "Guest", "gm", 2, false);
+            e = assertThrows(RpcException.class, () -> g.check(gm, "build", json("{\"for\":\"" + u + "\"}")));
+            assertEquals("[\"Artem\"]", e.details().get("who_can_allow").toString(), "unverified: the owner only");
+            // LAN: the host decides; single-player without a known host: nobody to ask.
+            Nodes.snapshot(Map.of(artem, "Artem"), Map.of(), false);
+            Nodes.host(artem);
+            e = assertThrows(RpcException.class, () -> g.check(gm, "build", json("{\"for\":\"" + t + "\"}")));
+            assertEquals("[\"Artem\"]", e.details().get("who_can_allow").toString(), "LAN: the host");
+            Nodes.host(null);
+            e = assertThrows(RpcException.class, () -> g.check(gm, "build", json("{\"for\":\"" + t + "\"}")));
+            assertEquals("[]", e.details().get("who_can_allow").toString());
+            assertTrue(e.details().get("plain").getAsString().endsWith("Nobody here can allow it."));
+            // No executable grant in any refusal.
+            for (String f : new String[] {"plain", "missing"}) {
+                String text = e.details().get(f).getAsString();
+                assertFalse(text.contains("/") || text.contains("lp ") || text.contains("almighty."), f + ": " + text);
+            }
+        } finally {
+            Nodes.host(null);
+            Nodes.snapshot(Map.of(), Map.of(), true);
+            Nodes.start(null, Policy::defaults);
+        }
     }
 
     @Test

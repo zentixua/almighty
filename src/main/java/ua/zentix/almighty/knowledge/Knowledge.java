@@ -59,6 +59,13 @@ public final class Knowledge {
                 if (a.has(other)) throw RpcException.badRequest(other + ": not with text");
             }
             String text = a.string("text");
+            // The house norms: the owner's words, written only by an owner origin (the same rule as confirmed notes).
+            if (Norms.ID.equals(id)) {
+                JsonObject done = gm.norms().write(text, author.confirmed());
+                // The owner described the server: setup by conversation is done (F16).
+                gm.profiles().setupDone();
+                return CompletableFuture.completedFuture(done);
+            }
             Path dir = worldNotes(server);
             // A small file write, done on the bridge thread: the server thread never waits for the disk here.
             synchronized (Knowledge.class) {
@@ -79,7 +86,7 @@ public final class Knowledge {
         if (query == null && kind == null) {
             // Data notes on the server thread; files from disk off it.
             return gm.onMain(() -> fromData(server)).thenApplyAsync(data -> {
-                List<Notes.Note> all = Notes.all(data, serverNotes(), worldDir);
+                List<Notes.Note> all = withNorms(Notes.all(data, serverNotes(), worldDir), gm.norms());
                 try {
                     if (id != null) return Notes.get(all, id);
                 } catch (RpcException e) {
@@ -101,11 +108,20 @@ public final class Knowledge {
         }).thenApplyAsync(data -> {
             try {
                 JsonObject out = c.search(kind, query, offset, limit);
-                if (withNotes) out.add("notes", Notes.search(Notes.all(data, serverNotes(), worldDir), query, limit));
+                if (withNotes) out.add("notes", Notes.search(withNorms(Notes.all(data, serverNotes(), worldDir), gm.norms()), query, limit));
                 return out;
             } catch (RpcException e) {
                 throw new CompletionException(e);
             }
         });
+    }
+
+    /** The notes with the world's house norms as {@code server:norms} (first, so the index shows them at the top). */
+    static List<Notes.Note> withNorms(List<Notes.Note> notes, Norms norms) {
+        List<Notes.Note> out = new java.util.ArrayList<>();
+        Notes.Note n = Norms.note(norms.text());
+        if (n != null) out.add(n);
+        for (Notes.Note o : notes) if (!o.id().equals(Norms.ID)) out.add(o);
+        return out;
     }
 }

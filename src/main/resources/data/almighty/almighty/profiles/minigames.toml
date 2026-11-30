@@ -1,0 +1,37 @@
+# Minigames: matches stay fair, the lobby is for fun. The house norms name the arenas; the GM keeps out of matches.
+version = 2
+description = "Minigames: fair matches, fun in the lobby; the GM gives nothing during a match"
+reach = "friends"
+floor = "member"
+above_rights = "ask_owner_now"
+reset_question = true
+notify_victim = "never"
+norms_example = "Minigame server. Bedwars matches run on the arena (x from -250 to -150), the lobby is at spawn. During a match nobody gets help or items, everything fair. In the lobby anything fun goes."
+
+[roles.guest]
+kinds = ["read", "chat.reply"]
+max_level = 0
+
+[roles.member]
+kinds = ["read", "chat.reply", "chat.all", "self.move", "self.state", "self.items", "spawn", "others.give",
+    "others.move", "others.prank"]
+max_level = 2
+
+[roles.builder]
+kinds = ["blocks", "world.shared", "world.explosive"]
+max_level = 2
+
+[roles.admin]
+kinds = ["self.creative", "world.rules", "others.take", "others.harm", "server.admin"]
+max_level = 3
+
+[limits]
+explosives = 10
+blocks = 20000
+summons = 50
+live_mobs = 300
+live_mobs_area = 150
+
+[style]
+replies = "auto"
+public_fallback_at = 20

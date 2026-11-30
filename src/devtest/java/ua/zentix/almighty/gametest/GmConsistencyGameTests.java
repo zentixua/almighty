@@ -117,7 +117,7 @@ public final class GmConsistencyGameTests {
     /**
      * Alex's house is building; Bob's tower over the same ground is refused as busy, naming Alex's request and its box,
      * with nothing written; Bob's fill command there too. Alex's own second build over his house runs. Bob builds beside
-     * it instead. The recent changes view shows Bob where Alex's work is without Alex's words, and Bob's own with mine.
+     * it instead: his busy calls left no change.
      * Every change then undoes cleanly: no conflicts, the ground bare again.
      */
     @GameTest(template = "floor", batch = "gm_consistency_build", timeoutTicks = 3000, skyAccess = true)
@@ -158,29 +158,12 @@ public final class GmConsistencyGameTests {
                 .thenExecute(() -> {
                     check(h.getLevel().getBlockState(abs(h, 5, 3, 5)).is(Blocks.OAK_PLANKS), "no silent overwrite: Alex's house is whole where Bob asked");
                     check(h.getLevel().getBlockState(abs(h, 9, 6, 9)).is(Blocks.COBBLESTONE), "Bob's tower stands beside");
-                    JsonArray seen = call(gm, "changes", params("{\"for\":\"%s\",\"seconds\":600}", tb)).join().getAsJsonArray();
-                    JsonObject alexs = null;
-                    long[] ids = new long[3];
-                    int n = 0;
-                    for (JsonElement e : seen) {
-                        JsonObject c = e.getAsJsonObject();
-                        if (!c.has("id") || !c.get("method").getAsString().equals("build")) continue;
-                        if (c.has("player") && c.get("player").getAsString().equals("cons-alex") && c.has("where") && alexs == null) {
-                            alexs = c;
-                        }
-                        if (n < 3) ids[n++] = c.get("id").getAsLong();
-                    }
-                    check(n == 3, "three builds in the view: " + seen);
-                    check(alexs != null && !alexs.has("summary") && !alexs.has("mine"), "Bob sees where Alex's work is, not Alex's words: " + alexs);
-                    JsonArray mine = call(gm, "changes", params("{\"for\":\"%s\",\"mine\":true}", tb)).join().getAsJsonArray();
-                    check(!mine.isEmpty(), "Bob's own: " + mine);
-                    for (JsonElement e : mine) {
-                        check(e.getAsJsonObject().get("requester").getAsString().equals(bob.getUUID().toString())
-                                && e.getAsJsonObject().get("mine").getAsBoolean(), "mine keeps Bob's own: " + e);
-                    }
-                    JsonArray alexMine = call(gm, "changes", params("{\"for\":\"%s\",\"mine\":true}", ta)).join().getAsJsonArray();
-                    check(alexMine.get(alexMine.size() - 1).getAsJsonObject().get("summary").getAsString().equals("a small oak house"),
-                            "Alex sees his own words: " + alexMine);
+                    // Each player's own changes (changes {mine}): Bob's tower, Alex's house and gold block.
+                    JsonArray bobs = call(gm, "changes", params("{\"for\":\"%s\",\"mine\":true}", tb)).join().getAsJsonArray();
+                    JsonArray alexs = call(gm, "changes", params("{\"for\":\"%s\",\"mine\":true}", ta)).join().getAsJsonArray();
+                    check(bobs.size() == 1 && alexs.size() == 2, "Bob's refused calls left no change: " + bobs + " / " + alexs);
+                    long[] ids = {bobs.get(0).getAsJsonObject().get("id").getAsLong(), alexs.get(0).getAsJsonObject().get("id").getAsLong(),
+                            alexs.get(1).getAsJsonObject().get("id").getAsLong()};
                     changes.set(ids);
                     // Each requester undoes their own; newest first.
                     for (long id : ids) {
@@ -261,10 +244,6 @@ public final class GmConsistencyGameTests {
                         }
                     }
                     check(overrides, "the feed shows night overriding Alex's day");
-                    // The recent changes view lists both, newest first.
-                    JsonArray seen = call(gm, "changes", params("{\"seconds\":600}")).join().getAsJsonArray();
-                    check(seen.get(0).getAsJsonObject().get("global").getAsString().equals("time")
-                            && seen.get(0).getAsJsonObject().get("command").getAsString().equals("time set midnight"), "changes: " + seen);
                     // The agents reply: the receipts go, Alex's with what holds now.
                     call(gm, "say", params("{\"text\":\"done\",\"to\":[\"cons-day\"],\"for\":\"%s\"}", ta));
                     call(gm, "say", params("{\"text\":\"done\",\"to\":[\"cons-night\"],\"for\":\"%s\"}", tb));

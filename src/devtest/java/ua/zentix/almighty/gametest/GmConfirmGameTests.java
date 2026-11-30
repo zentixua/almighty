@@ -376,6 +376,44 @@ public final class GmConfirmGameTests {
         h.succeed();
     }
 
+    /** B1: the agent's 202 for a teleport with a friend names the friend it waits for, not the asker. */
+    @GameTest(template = "floor", batch = "gm_confirm_tp_name")
+    public static void partnerQuestionNamesPartner(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "tpn_alex", UUID.randomUUID()), bea = player(h, "tpn_bea", UUID.randomUUID());
+        try {
+            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\""));
+            op(h, alex, 2);
+            String t = ticket(h, gm, alex, "take me to bea");
+            try {
+                gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"tp tpn_bea\"],\"for\":\"%s\"}", t));
+                throw new GameTestAssertException("a teleport with a friend ran unasked");
+            } catch (RpcException e) {
+                check(e.status() == 202, "pending: " + e.getMessage());
+                check(e.getMessage().startsWith("Waiting for tpn_bea to confirm"), "names the friend: " + e.getMessage());
+                check(e.details().get("asking").getAsString().equals("tpn_bea"), "asking: " + e.details());
+                Confirmations.Pending p = gm.decisions().confirmations().get(e.details().get("id").getAsString());
+                gm.decisions().decide(p.nonce(), bea, false);
+            }
+            // The asker's own question still names the asker.
+            try {
+                gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"kill @e[type=pig]\"],\"for\":\"%s\"}", t));
+                throw new GameTestAssertException("an irreversible request ran unasked");
+            } catch (RpcException e) {
+                check(e.status() == 202 && e.details().get("asking").getAsString().equals("tpn_alex"), "asks the asker: " + e.details());
+                Confirmations.Pending p = gm.decisions().confirmations().get(e.details().get("id").getAsString());
+                gm.decisions().decide(p.nonce(), alex, false);
+            }
+        } finally {
+            deop(h, alex);
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(alex);
+            h.getLevel().getServer().getPlayerList().remove(bea);
+        }
+        h.succeed();
+    }
+
     @GameTest(template = "floor", batch = "gm_confirm")
     public static void irreversibleWaitsForTheRequester(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
@@ -565,6 +603,8 @@ public final class GmConfirmGameTests {
         try {
             gm.policies().set(Policy.parse("preset = \"public\"\nidentity = \"proxy\"\n[safety]\nask_admin = [\"time\"]"));
             op(h, admin, 3);
+            // The digest flag is server-wide: an earlier test's spill-over must not count as this test's.
+            gm.decisions().digestSeen();
             java.util.List<String> ids = new java.util.ArrayList<>();
             for (int i = 0; i < 4; i++) {
                 ServerPlayer g = player(h, "direct-guest" + i, UUID.randomUUID());

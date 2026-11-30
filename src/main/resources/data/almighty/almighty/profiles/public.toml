@@ -1,0 +1,38 @@
+# Public server: many strangers. The GM helps everyone with their own things; others' things are closed by rights,
+# and the victim is told at once when a request changed their things ([Restore]).
+version = 2
+description = "Public server: polite help with each player's own things; others' things are staff matters"
+reach = "public"
+floor = "guest"
+above_rights = "refuse"
+reset_question = true
+notify_victim = "immediately"
+norms_example = "Public survival server, 100+ players, many newcomers. The GM is polite and reserved and helps players with their own things. Never touch other people's bases or items; griefing and complaints are for the moderators. Pranks only on someone who agreed."
+
+[roles.guest]
+kinds = ["read", "chat.reply"]
+max_level = 0
+
+[roles.member]
+kinds = ["blocks", "self.state"]
+max_level = 0
+
+[roles.builder]
+kinds = ["chat.all", "self.move", "self.items", "spawn", "world.shared"]
+max_level = 2
+
+[roles.admin]
+kinds = ["self.creative", "world.explosive", "world.rules", "others.give", "others.move", "others.prank",
+    "others.take", "others.harm", "server.admin"]
+max_level = 3
+
+[limits]
+explosives = 0
+blocks = 5000
+summons = 10
+live_mobs = 30
+live_mobs_area = 30
+
+[style]
+replies = "private"
+public_fallback_at = 20

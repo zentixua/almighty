@@ -60,7 +60,7 @@ public final class CommandRunner {
      */
     private static final ThreadLocal<Object> CURRENT_EXECUTION = currentExecution();
     static final int MAX_COMMANDS = 100;
-    static final int MAX_LINES = 10_000;
+    public static final int MAX_LINES = 10_000;
     private static final TextColor RED = TextColor.fromLegacyFormat(ChatFormatting.RED);
 
     private CommandRunner() {}

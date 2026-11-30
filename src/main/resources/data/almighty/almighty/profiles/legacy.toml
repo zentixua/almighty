@@ -1,0 +1,16 @@
+# Legacy: an install from before rights by effect. policy.toml (version 1) decides everything as it always did:
+# presets, the node ladder, confirmations. Nothing in this profile changes a right; it exists so status names it.
+version = 2
+description = "Legacy: policy.toml version 1 decides as before (presets, nodes, confirmations)"
+reach = "policy"
+floor = "policy"
+above_rights = "policy"
+reset_question = true
+notify_victim = "never"
+norms_example = ""
+
+[limits]
+
+[style]
+replies = "public"
+public_fallback_at = 0

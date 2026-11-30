@@ -88,6 +88,21 @@ public final class Confirmations {
         public final String requesterName;
         /** The parameters as decided on (without the ticket), for merging identical admin requests. */
         final JsonObject shown;
+        /**
+         * F10: an owner's ask for a right beyond the requester's ({@code above_rights = "ask_owner_now"}): the role the
+         * owner may give that right to ([Tonight], [Always]); null when no grant is offered (above a builder's rights).
+         */
+        public volatile Role grantRole;
+        /** F10: set by the gate when this ask went to the owner (not an {@code ask_admin} kind). */
+        public volatile boolean ownerAsk;
+        /** F10: what [Deny] quiets for the evening (a node id, or {@code effect:<kinds>}). */
+        public volatile String quietKey;
+        /** F10: the right asked for, in plain words (a node's description, or the effect kinds'). */
+        public volatile String what;
+        /** F10: the lowest role that holds the right asked for; a deciding admin must be at least that. */
+        public volatile Role needed;
+        /** F10: effect kinds [Members, tonight/always] give (F5), or null: the node is given. */
+        public volatile java.util.List<String> grantKinds;
         /** Admin kind: who allowed it; the call then runs with their rights, as the requester (one call). */
         public volatile UUID decider;
         public volatile String deciderName;
@@ -247,6 +262,27 @@ public final class Confirmations {
         return false;
     }
 
+    /**
+     * Whether a command call acts only on its requester: every command is {@link #SELF_ONLY} and aimed only at them
+     * (an item, an effect, their own teleport). Such an act is personal: the memory shows it to that player alone.
+     */
+    public static boolean personal(String method, JsonObject p, String requesterName, UUID requester) {
+        if (!method.equals("command") && !method.equals("function")) return false;
+        List<String> commands = commands(method, p);
+        if (commands.isEmpty()) return false;
+        for (String c : commands) {
+            boolean acts = false;
+            for (String seg : segments(c)) {
+                String root = root(seg);
+                if (root.equals("execute") || root.equals("return")) continue;
+                if (!SELF_ONLY.contains(root)) return false;
+                acts = true;
+            }
+            if (!acts || !onlySelf(c, requesterName, requester)) return false;
+        }
+        return true;
+    }
+
     /** What a question may truthfully say of undoing a call afterwards. */
     public enum Undo {
         /** Only block writes the change journal records and the requester's [Undo] reverts: "You can undo it." */
@@ -272,10 +308,11 @@ public final class Confirmations {
         if (!method.equals("command") && !method.equals("function")) return Undo.UNSTATED;
         List<String> commands = commands(method, p);
         if (commands.isEmpty()) return Undo.UNSTATED;
-        boolean journaled = true, teleports = true;
+        boolean journaled = true, teleports = true, reads = true;
         for (String c : commands) {
             List<String> segs = segments(c);
-            if (root(segs.get(0)).equals("execute") && segs.get(0).matches("(?is).*\\bstore\\b.*")) journaled = false;
+            // execute … store writes the result (scores, entity or block data): neither journaled nor a read.
+            if (root(segs.get(0)).equals("execute") && segs.get(0).matches("(?is).*\\bstore\\b.*")) journaled = reads = false;
             if (segs.get(segs.size() - 1).matches("(?is).*\\sdestroy\\b.*")) journaled = false;
             boolean acts = false;
             for (String seg : segs) {
@@ -284,12 +321,20 @@ public final class Confirmations {
                 acts = true;
                 if (!JOURNALED.contains(root)) journaled = false;
                 if (!root.equals("tp") && !root.equals("teleport")) teleports = false;
+                if (!readsData(seg)) reads = false;
             }
-            if (!acts) journaled = teleports = false;
+            if (!acts) journaled = teleports = reads = false;
         }
-        if (teleports) return Undo.UNSTATED;
+        // B1: a read changes nothing, so "it cannot be undone" would be untrue (lab 29.11: `data get` asked so).
+        if (teleports || reads) return Undo.UNSTATED;
         if (needsRequester(method, p, requesterName, requester, Set.of())) return Undo.PERMANENT;
         return journaled ? Undo.REVERTIBLE : Undo.UNSTATED;
+    }
+
+    /** Whether a command segment only reads game data ({@code data get …}): nothing to undo. */
+    static boolean readsData(String seg) {
+        String[] t = seg.strip().split("\\s+");
+        return t.length > 1 && root(t[0]).equals("data") && t[1].equalsIgnoreCase("get");
     }
 
     /**
@@ -377,6 +422,19 @@ public final class Confirmations {
 
     /** A call too long to show in full is refused rather than shown clipped (the decider must see all of it). */
     static final int MAX_SHOWN = 1000;
+
+    /** F10: [No] to an owner's ask quiets that right from that requester until {@code until} (the evening). */
+    private final Map<String, Long> quiet = new java.util.HashMap<>();
+
+    public synchronized void quiet(UUID requester, String key, long until) {
+        quiet.put(requester + "/" + key, until);
+    }
+
+    public synchronized boolean quieted(UUID requester, String key) {
+        long now = clockMillis.getAsLong();
+        quiet.values().removeIf(until -> until <= now);
+        return quiet.containsKey(requester + "/" + key);
+    }
 
     /** Wait for the requester: 202 {@code pending} with the id (never the nonce). */
     public synchronized Pending ask(Kind kind, Caller caller, String method, JsonObject params, UUID confirmer, Node node,
@@ -471,6 +529,14 @@ public final class Confirmations {
         return d.size() >= WRONG_GUESSES;
     }
 
+    /** Every waiting question (tests, setup's second check). */
+    public synchronized List<Pending> waiting() {
+        expire(clockMillis.getAsLong());
+        List<Pending> out = new ArrayList<>();
+        for (Pending p : byId.values()) if (p.state == State.WAITING) out.add(p);
+        return out;
+    }
+
     /** Waiting admin requests (for the digest and {@code /almighty inbox}). */
     public synchronized List<Pending> waitingForAdmins() {
         expire(clockMillis.getAsLong());
@@ -511,6 +577,8 @@ public final class Confirmations {
             if (p.kind == Kind.ADMIN && !(Identity.verified(byUuid) && holds.test(p.node) && (p.node == Node.ENGINE || holds.test(Node.APPROVE)))) {
                 return "you do not hold " + (holds.test(p.node) ? Node.APPROVE.key() : p.node.key());
             }
+            // F10: a right by effect whose lowest holder here is above the decider's role.
+            if (p.kind == Kind.ADMIN && p.needed != null && !Nodes.role(byUuid).atLeast(p.needed)) return "this needs " + p.needed.id() + " or above";
         }
         p.decidedBy = byName;
         if (p.kind == Kind.ADMIN) {
@@ -552,6 +620,8 @@ public final class Confirmations {
         RpcException e = new RpcException(202, "pending", "Waiting for " + who + " to confirm in game: " + p.text
                 + " (poll pending {id: \"" + p.id + "\"})");
         e.detail("id", p.id);
+        // Who the agent waits for, in plain words (a player's name, or "an admin"): what it tells the requester.
+        e.detail("asking", who);
         JsonArray kinds = new JsonArray();
         kinds.add(p.kind.name().toLowerCase(Locale.ROOT));
         e.detail("kind", kinds.get(0));

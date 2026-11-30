@@ -1,0 +1,38 @@
+# Survival with friends: help with your own things, pranks and raids as the house norms allow. Taking items from
+# others and hurting them stay with admins until the owner says otherwise.
+version = 2
+description = "Survival with friends: the GM helps with your own things; others' things as the house norms say"
+reach = "friends"
+floor = "member"
+above_rights = "ask_owner_now"
+reset_question = true
+notify_victim = "never"
+norms_example = "Survival with a few friends. Help everyone with their own things; small pranks are fine, but nobody's base gets blown up without asking me first."
+
+[roles.guest]
+kinds = ["read", "chat.reply"]
+max_level = 0
+
+[roles.member]
+kinds = ["read", "chat.reply", "chat.all", "blocks", "self.move", "self.state", "self.items", "spawn", "world.shared",
+    "others.give", "others.move", "others.prank"]
+max_level = 2
+
+[roles.builder]
+kinds = ["self.creative", "world.explosive", "world.rules", "others.take"]
+max_level = 2
+
+[roles.admin]
+kinds = ["others.harm", "server.admin"]
+max_level = 3
+
+[limits]
+explosives = 20
+blocks = 100000
+summons = 100
+live_mobs = 300
+live_mobs_area = 150
+
+[style]
+replies = "auto"
+public_fallback_at = 20

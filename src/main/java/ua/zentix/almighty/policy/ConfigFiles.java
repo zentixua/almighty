@@ -42,6 +42,11 @@ public final class ConfigFiles {
     public interface Asker {
         RpcException ask(Args a, String grants);
 
+        /** Put a server-rendered proposal to the owner (setup, F16); the exact call runs when they apply it. */
+        default RpcException propose(Args a, String display, String details, String who) {
+            return new RpcException(403, "policy", "No one can apply this here");
+        }
+
         /** Tell the owners a change the agent made on its own (restricting, so it applied at once; plan 4.10 receipt). */
         default void told(String text) {}
     }
@@ -56,12 +61,140 @@ public final class ConfigFiles {
         this.asker = asker;
     }
 
+    /** The world's own files (feedback F11): {@code norms.md} (the house norms) and {@code world.toml} (its profile). */
+    private ua.zentix.almighty.knowledge.Norms norms;
+    private Profiles.Loaded profiles;
+
+    public ConfigFiles world(ua.zentix.almighty.knowledge.Norms norms, Profiles.Loaded profiles) {
+        this.norms = norms;
+        this.profiles = profiles;
+        return this;
+    }
+
+    static final String NORMS = "norms.md";
+    static final String WORLD = "world.toml";
+
+    /** The world's files, served under {@code file} beside the config ones; the same owner-origin rule. */
+    private JsonObject worldFile(Args a, String action, String path) throws IOException, RpcException {
+        if (norms == null) throw RpcException.notFound("No world files on this server");
+        boolean owner = owner(a);
+        if (path.equals(NORMS)) {
+            return switch (action) {
+                case "read" -> {
+                    JsonObject out = new JsonObject();
+                    out.addProperty("path", path);
+                    out.addProperty("text", norms.text());
+                    yield out;
+                }
+                case "write" -> {
+                    JsonObject done = norms.write(a.string("text"), owner);
+                    profiles.setupDone();
+                    yield done;
+                }
+                case "undo" -> norms.undo(owner);
+                default -> throw RpcException.badRequest("action: read, write or undo");
+            };
+        }
+        Path p = profiles.worldToml();
+        switch (action) {
+            case "read" -> {
+                JsonObject out = new JsonObject();
+                out.addProperty("path", path);
+                out.addProperty("text", Files.isRegularFile(p) ? Files.readString(p, StandardCharsets.UTF_8) : "");
+                return out;
+            }
+            case "write" -> {
+                return chooseProfile(a, owner, p);
+            }
+            default -> throw RpcException.badRequest("action: read or write (" + WORLD + ")");
+        }
+    }
+
+    /** Server-set on a setup proposal's second question (offline identity): never taken from the agent's parameters. */
+    static final String SECOND = "_setup_second";
+
+    /**
+     * The world's profile (feedback F16): only an owner origin chooses it. A choice that only restricts applies at
+     * once; one that grants anything (more kinds for a role, a wider reach, larger limits) is put to the owner as a
+     * summary the server renders from the parsed profiles, applied by their click, even when the owner asked for it
+     * in words (the agent may have misread them). The console applies at once. On a server that verifies nobody
+     * (identity offline: anyone can join with a friend's name) a granting choice needs a second click.
+     */
+    private JsonObject chooseProfile(Args a, boolean owner, Path p) throws IOException, RpcException {
+        if (!owner) throw new RpcException(403, "policy", "The world's profile is chosen only when the owner asks");
+        Setup.World asked;
+        try {
+            asked = Setup.world(a.string("text"));
+        } catch (Profiles.Invalid e) {
+            throw RpcException.badRequest("world.toml refused, the current one stays: " + e.getMessage());
+        }
+        if (!profiles.exists(asked.profile())) {
+            throw RpcException.badRequest("world.toml refused: no profile " + asked.profile() + " (" + String.join(", ", profiles.all().keySet()) + ")");
+        }
+        // One lock with setupDone and the LAN mark: read, decide and write the world file together.
+        synchronized (profiles) {
+            // The profile on disk now (the cached one may be up to a few seconds old).
+            Setup.World now;
+            try {
+                now = Setup.world(p);
+            } catch (Profiles.Invalid e) {
+                now = new Setup.World(Profiles.LEGACY, false, false);
+            }
+            Profiles.Profile old = profiles.all().getOrDefault(now.profile(), Profiles.LEGACY_FALLBACK);
+            Profiles.Profile neu = profiles.all().getOrDefault(asked.profile(), Profiles.LEGACY_FALLBACK);
+            String grants = Setup.grants(old, neu);
+            boolean console = a.caller().agent() == null;
+            boolean clicked = applied();
+            if (grants != null && !console) {
+                JsonObject proposal = a.raw().deepCopy();
+                proposal.remove(SECOND);
+                // Only the server's words reach the owner here: no agent summary beside the rendered grants.
+                proposal.remove(Summary.PARAM);
+                if (!clicked) {
+                    throw asker.propose(new Args(proposal, a.caller()), "Apply the " + neu.name() + " profile to this world (from " + old.name()
+                            + ")", grants, "the owner (setup: the " + neu.name() + " profile)");
+                }
+                if (policies.current().identity() == Identity.Mode.OFFLINE && !a.raw().has(SECOND)) {
+                    proposal.addProperty(SECOND, true);
+                    throw asker.propose(new Args(proposal, a.caller()), "Second check: apply the " + neu.name() + " profile although this "
+                            + "server does not verify who players are", "This server does not verify who players are (identity offline): anyone "
+                            + "can join with a friend's name and get these rights.\n" + grants, "the owner (second check: offline identity)");
+                }
+            }
+            Setup.write(p, new Setup.World(asked.profile(), false, now.lanAsked()));
+            profiles.reread();
+            JsonObject out = done(WORLD, "write", grants == null ? "applied (it only restricts)" : console ? "applied (the console)"
+                    : "applied (the owner clicked Apply)");
+            out.addProperty("profile", neu.name());
+            out.addProperty("summary", Setup.summary(neu));
+            out.addProperty("undo", "write the previous profile back (" + old.name() + "): a narrowing applies at once");
+            return out;
+        }
+    }
+
     /** The game's asker: an admin confirmation of the exact call, decided by a holder of {@code almighty.engine}. */
     public static Asker digest(Decisions decisions) {
         return new Asker() {
             @Override
             public void told(String text) {
                 decisions.tellOwners(text);
+            }
+
+            @Override
+            public RpcException propose(Args a, String display, String details, String who) {
+                try {
+                    // The owner's own request: they answer it themself (no admin queue); the server's summary goes to
+                    // them as its own line beside the question.
+                    java.util.UUID owner = a.caller().requester();
+                    if (owner == null) return new RpcException(403, "policy", "A profile that grants is proposed with the owner's ticket");
+                    Confirmations.Pending pending = decisions.confirmations().ask(Confirmations.Kind.REQUESTER, a.caller(), "file", a.raw(),
+                            owner, Node.ENGINE, owner, "the owner", display);
+                    decisions.tellPlayer(owner, display + ":\n" + details);
+                    decisions.prompt(pending);
+                    return Confirmations.waiting(pending, who);
+                } catch (RpcException e) {
+                    return e;
+                }
             }
 
             @Override
@@ -93,13 +226,16 @@ public final class ConfigFiles {
 
     private Path resolve(String path) throws RpcException {
         if (path.equals("policy.toml") || SCRIPT.matcher(path).matches() || NOTE.matcher(path).matches()) return dir.resolve(path);
-        throw RpcException.badRequest("path: policy.toml, scripts/<name>.groovy or notes/<name>.md (lowercase letters, digits, - and _)");
+        throw RpcException.badRequest("path: policy.toml, scripts/<name>.groovy, notes/<name>.md (lowercase letters, digits, - and _), "
+                + NORMS + " or " + WORLD);
     }
 
     /** {@code file {action: list | read | write | undo, path?, text?}}. Bridge thread (small files). */
     public JsonObject call(Args a) throws RpcException {
         String action = a.string("action");
         try {
+            String path = a.has("path") ? a.string("path") : null;
+            if (NORMS.equals(path) || WORLD.equals(path)) return worldFile(a, action, path);
             return switch (action) {
                 case "list" -> list();
                 case "read" -> read(a, a.string("path"));
@@ -134,6 +270,16 @@ public final class ConfigFiles {
             f.addProperty("path", dir.relativize(p).toString().replace('\\', '/'));
             f.addProperty("bytes", Files.size(p));
             files.add(f);
+        }
+        if (norms != null) {
+            for (Path p : List.of(norms.file(), profiles.worldToml())) {
+                if (!Files.isRegularFile(p)) continue;
+                JsonObject f = new JsonObject();
+                f.addProperty("path", p.getFileName().toString());
+                f.addProperty("bytes", Files.size(p));
+                f.addProperty("world", true);
+                files.add(f);
+            }
         }
         JsonObject out = new JsonObject();
         out.add("files", files);
@@ -173,6 +319,14 @@ public final class ConfigFiles {
         if (a.caller().agent() == null) return true;
         Gate.Rights r = gate.rights(a.caller(), a.raw());
         return r.ticket() != null && r.effective() == Role.OWNER;
+    }
+
+    /** A setup proposal (world.toml) the owner applied with their own click (F16). */
+    private static boolean applied() {
+        Confirmations.Pending running = Confirmations.running();
+        return running != null && running.kind == Confirmations.Kind.REQUESTER && running.method.equals("file")
+                && running.confirmer != null && running.confirmer.equals(running.requester)
+                && WORLD.equals(running.params.has("path") ? running.params.get("path").getAsString() : null);
     }
 
     /** This exact call was allowed in game by a holder of almighty.engine (the owner's digest), not any admin ask. */

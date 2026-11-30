@@ -1,7 +1,9 @@
 package ua.zentix.almighty;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.logging.LogUtils;
 import net.minecraft.commands.arguments.blocks.BlockInput;
@@ -70,7 +72,7 @@ public final class Api {
     private static final Logger LOG = LogUtils.getLogger();
     /** Methods that may wait for seconds (feed long poll, job waits): served by the bridge's long-poll pool. */
     public static final java.util.Set<String> LONG = java.util.Set.of(
-            "events", "job", "build", "undo", "area.prepare", "map", "look", "see", "bot.act", "bot.spawn", "pending");
+            "events", "job", "build", "undo", "area.prepare", "map", "look", "see", "bot.act", "bot.spawn", "pending", "web.read", "requests.take");
 
     /** Whether a call has no effects: idempotency keys are ignored for it. {@code notes} with {@code text} writes a note. */
     public static boolean readOnly(String method, JsonObject params) {
@@ -82,7 +84,9 @@ public final class Api {
     /** Methods without effects on the world, whatever their parameters. */
     public static final java.util.Set<String> READ_ONLY = java.util.Set.of(
             "status", "players", "player", "entities", "blocks", "map", "look", "see", "jobs", "job", "areas",
-            "bots", "bot", "ships", "rules", "event.types", "events", "audit", "pending", "changes");
+            "bots", "bot", "ships", "rules", "event.types", "events", "audit", "pending", "changes", "web.read",
+            // Requests change the queue, not the world: no journal change, no audit line per heartbeat, allowed while paused.
+            "requests.take", "requests.heartbeat", "requests.handoff", "requests.done", "memory.search");
 
     private Api() {}
 
@@ -92,9 +96,31 @@ public final class Api {
         m.put("status", a -> {
             // The caller's rights (with for: what that player's request allows); computed here, not on the server thread.
             JsonObject rights = a.caller().agent() == null ? null : gm.gate().describe(a.caller(), a.raw());
+            // The house norms (a small file, read here, off the server thread) and the world's profile (F11).
+            JsonObject norms = gm.norms().digest();
+            // F12: friction per player over the last hour; it names players and what they met, so as the audit (admin).
+            JsonObject friction = mayAudit(gm, a) ? gm.inbox().friction().snapshot(3_600_000L) : null;
+            JsonObject setup = gm.setup();
             return gm.onMain(() -> {
                 JsonObject s = Observe.status(gm).getAsJsonObject();
                 if (rights != null) s.add("rights", rights);
+                if (friction != null) s.add("friction", friction);
+                s.add("norms", norms);
+                var profile = gm.profile();
+                JsonObject p = new JsonObject();
+                p.addProperty("name", profile.name());
+                p.addProperty("description", profile.description());
+                p.addProperty("source", profile.source());
+                if (!gm.profiles().errors().isEmpty()) {
+                    com.google.gson.JsonArray errors = new com.google.gson.JsonArray();
+                    gm.profiles().errors().forEach(errors::add);
+                    p.add("errors", errors);
+                }
+                s.add("profile", p);
+                s.add("style", ua.zentix.almighty.policy.Profiles.styleJson(profile.style()));
+                if (setup != null) s.add("setup", setup);
+                s.add("requests", gm.requests().describe());
+                s.add("memory", gm.memory().describe());
                 var voice = ua.zentix.almighty.voice.Voice.of(server);
                 if (voice != null) s.add("voice", voice.status());
                 return s;
@@ -111,6 +137,8 @@ public final class Api {
             }
             return Knowledge.notes(gm, a, new Notes.Author(a.caller().name(), requester == null ? null : requester.toString(), confirmed));
         });
+        // F20: a public web page, read on this bridge thread (never the server thread); the page is untrusted data.
+        m.put("web.read", a -> CompletableFuture.completedFuture(ua.zentix.almighty.web.WebRead.read(a.string("url"))));
         m.put("players", a -> gm.onMain(() -> Observe.players(server)));
         m.put("player", a -> gm.onMain(() -> Observe.player(server, a)));
         m.put("entities", a -> gm.onMain(() -> Observe.entities(server, a)));
@@ -121,15 +149,36 @@ public final class Api {
             // one on the server thread (GameTest, in-process) answers at once, or a join there would deadlock.
             boolean settles = !server.isSameThread();
             return gm.onMain(() -> {
+                java.util.List<String> cmds = ua.zentix.almighty.policy.Confirmations.commands("command", a.raw());
+                // A chat button's own tp (minted by the server, bound to its click) keeps its click level on any profile.
+                if (r != null && a.raw().has(ua.zentix.almighty.policy.Gate.BY_EFFECT) && !gm.clickCommand(r, cmds)) {
+                    // F5: decided by effect in this task, then run; no question but a map reset's.
+                    var decided = gm.decide(a.caller(), r, "command", a.raw(), cmds, true);
+                    gm.commandZone(a, decided.as(), false);
+                    gm.gate().charge(a.caller().name(), a.caller().requester(), decided.takes(), decided.explosions(), decided.size());
+                    return CommandRunner.commands(server, a, decided.as());
+                }
                 CommandRunner.As as = gm.commandAs(r, ua.zentix.almighty.policy.Confirmations.commands("command", a.raw()));
+                var takes = gm.commandContent(a.caller(), r, "command", a.raw(), as);
                 gm.commandZone(a, as, false);
                 gm.askAdmin(a.caller(), r, "command", a.raw(), as);
-                // Box holds and the global lane (VISION V22): refuse block edits where another request's work is held,
-                // record global settings in the order they ran.
+                // Box holds and the global lane (VISION V22): refuse block edits where another request's work is held
+                // (before anything is charged), record global settings in the order they ran.
                 List<String> lines = a.strings("commands");
                 var shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, as), lines,
                         r == null || r.effective() == ua.zentix.almighty.policy.Role.OWNER);
+                if (r != null) gm.gate().charge(a.caller().name(), a.caller().requester(), takes);
+                gm.shadow(a.caller(), r, "command", a.raw(), "ran");
+                java.util.List<String> explosive = gm.strikes(a.caller(), "command", a.raw(), as);
                 JsonElement out = CommandRunner.commands(server, a, as);
+                if (!explosive.isEmpty() && out instanceof com.google.gson.JsonArray list) {
+                    // F8a: say what undo covers beside each explosive command (it is journaled, within the window).
+                    for (JsonElement e : list) {
+                        if (e instanceof JsonObject o && o.has("command") && explosive.contains(o.get("command").getAsString().strip())) {
+                            o.add("explosions", GmServer.explosions());
+                        }
+                    }
+                }
                 gm.consistency().globals(a.caller(), a.raw(), shapes, lines, out);
                 return out;
             }).thenCompose(out -> settles ? gm.consistency().settle(out) : CompletableFuture.completedFuture(out));
@@ -141,13 +190,20 @@ public final class Api {
             ua.zentix.almighty.policy.Gate.Rights r = a.caller().agent() == null ? null : gm.gate().rights(a.caller(), a.raw());
             if (r != null) CommandVolume.check(ua.zentix.almighty.policy.Confirmations.commands("function", a.raw()), r.effective() == ua.zentix.almighty.policy.Role.OWNER);
             return gm.onMain(() -> {
+                if (r != null && a.raw().has(ua.zentix.almighty.policy.Gate.BY_EFFECT)) return functionByEffect(gm, a, r);
                 CommandRunner.As as = gm.commandAs(r);
+                var takes = gm.commandContent(a.caller(), r, "function", a.raw(), as);
                 gm.commandZone(a, as, true);
                 gm.askAdmin(a.caller(), r, "function", a.raw(), as);
                 // Box holds (VISION V22): lines whose edit box is known before they run (no macro, no moving execute).
                 gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, as), a.strings("lines"),
                         r == null || r.effective() == ua.zentix.almighty.policy.Role.OWNER);
-                return CommandRunner.function(server, a, as);
+                if (r != null) gm.gate().charge(a.caller().name(), a.caller().requester(), takes);
+                gm.shadow(a.caller(), r, "function", a.raw(), "ran");
+                boolean explosive = !gm.strikes(a.caller(), "function", a.raw(), as).isEmpty();
+                JsonElement out = CommandRunner.function(server, a, as);
+                if (explosive && out instanceof JsonObject o) o.add("explosions", GmServer.explosions());
+                return out;
             });
         });
         m.put("give", a -> {
@@ -165,16 +221,9 @@ public final class Api {
             return gm.onMain(() -> {
                 var holder = server.registryAccess().lookupOrThrow(Registries.ITEM).get(net.minecraft.resources.ResourceKey.create(Registries.ITEM, id))
                         .orElseThrow(() -> RpcException.notFound("No item " + item));
-                if (!owner && holder.is(ua.zentix.almighty.policy.ContentLimits.NEVER_GIVE)) {
-                    throw new RpcException(403, "policy", item + " is never given (#almighty:never_give)");
-                }
-                // Spawn eggs work in survival (a wither from one egg): never below owner, whatever mod adds them.
-                if (!owner && holder.value() instanceof net.minecraft.world.item.SpawnEggItem) {
-                    throw new RpcException(403, "policy", item + ": spawn eggs are given only by the owner");
-                }
+                if (!owner) ua.zentix.almighty.policy.ContentLimits.item(item, new net.minecraft.world.item.ItemStack(holder.value()));
                 int n = Math.min(count, holder.value().getDefaultMaxStackSize());
-                if (!owner && to != null) gm.quotas().charge(to, "give.items", n, ua.zentix.almighty.policy.Nodes.quota(to, "give_items",
-                        gm.policies().current().limits().giveItems()));
+                if (!owner && to != null) gm.gate().charge(a.caller().name(), to, new ua.zentix.almighty.policy.ContentLimits.Amounts(n, 0, 0));
                 ServerPlayer p = to == null ? null : server.getPlayerList().getPlayer(to);
                 if (p == null) throw RpcException.conflict("The player who asked is offline");
                 net.minecraft.world.item.ItemStack stack = new net.minecraft.world.item.ItemStack(holder, n);
@@ -203,9 +252,27 @@ public final class Api {
             com.mojang.authlib.GameProfile looked = ua.zentix.almighty.platform.Mc.cachedProfile(server, a.string("player"));
             return gm.onMain(() -> gm.role(a, looked));
         });
-        m.put("changes", a -> CompletableFuture.completedFuture(changes(gm, a)));
+        m.put("changes", a -> {
+            int limit = a.integer("limit", 20, 1, 200);
+            if (!a.bool("mine", false)) return CompletableFuture.completedFuture(gm.journal().list(limit));
+            // F3+: mine = made for this request's player (with for), else the agent's own changes made unasked.
+            java.util.UUID player = a.caller().requester();
+            String agent = a.caller().name();
+            return CompletableFuture.completedFuture(gm.journal().list(limit, c -> player != null
+                    ? ua.zentix.almighty.audit.Journal.madeFor(c, player)
+                    : !c.has("requester") && c.has("agent") && c.get("agent").getAsString().equals(agent)));
+        });
         m.put("undo", a -> {
             // A journal change (any GM call or job: builds, commands, functions, scripts), conflict-aware.
+            if (a.has("change") && a.raw().get("change") instanceof JsonPrimitive latest && latest.isString()
+                    && latest.getAsString().equals("latest")) {
+                // F3+: the requester's latest change, the one /gm undo would take (same rules after that).
+                java.util.UUID player = a.caller().requester();
+                if (player == null) throw RpcException.badRequest("change: \"latest\" is the requester's latest change; pass for (their ticket)");
+                JsonObject c = gm.journal().latestFor(player);
+                if (c == null) throw RpcException.notFound("No change made for this player to undo");
+                return gm.revert(c.get("id").getAsLong(), a.caller(), a.raw(), waitSeconds(a));
+            }
             if (a.has("change")) return gm.revert(a.longValue("change", 0, 1, Long.MAX_VALUE), a.caller(), a.raw(), waitSeconds(a));
             long id = a.integer("job", 1, Integer.MAX_VALUE);
             return gm.submit(() -> {
@@ -426,13 +493,220 @@ public final class Api {
                     events.set(i, copy);
                 }
                 if (a.caller().agent() != null) a.caller().agent().read(page.get("next").getAsLong());
+                // The per-request digest (plan M4): the house norms beside every message addressed to an agent.
+                if (ua.zentix.almighty.knowledge.Norms.addressed(events)) {
+                    page.add("norms", gm.norms().digest());
+                    // Setup by conversation still open (F16): the hint goes with every request until the owner answers.
+                    JsonObject setup = gm.setup();
+                    if (setup != null) page.add("setup", setup);
+                }
                 return CompletableFuture.completedFuture(page);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw RpcException.unavailable("The bridge is stopping");
             }
         });
+        requests(gm, m);
         return m;
+    }
+
+    /** A lane name: lowercase letters, digits, - and _. */
+    private static String lane(Args a, String fallback) throws RpcException {
+        String lane = a.string("lane", fallback);
+        if (lane != null && !lane.matches("[a-z0-9_-]{1,32}")) throw RpcException.badRequest("lane: lowercase letters, digits, - and _ (talk, master …)");
+        return lane;
+    }
+
+    /**
+     * Scaling X1: requests as leased work ({@code requests.*}) and the GM's memory ({@code memory.*}). A taken request
+     * carries its player, ticket, rights and the assembled context ({@link ua.zentix.almighty.memory.Memory#context}).
+     */
+    private static void requests(GmServer gm, Map<String, Method> m) {
+        m.put("requests.take", a -> {
+            String lane = lane(a, null);
+            int wait = a.integer("wait", 0, 0, 25);
+            String worker = a.string("worker", null);
+            if (worker != null && worker.length() > 64) throw RpcException.badRequest("worker: at most 64 characters");
+            String me = a.caller().name();
+            java.util.function.Predicate<java.util.UUID> heard = heardBy(gm, a.caller());
+            JsonObject taken;
+            try {
+                // A request of a player who may reach this agent: its own, or one a message routed by default hands over.
+                taken = gm.requests().take(me, lane, worker, wait * 1000L, (agent, player) -> heard.test(player)
+                        && (a.caller().agent() == null || agent.equals(me) || gm.inbox().handsOver(agent, me, player)));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw RpcException.unavailable("The bridge is stopping");
+            }
+            if (taken == null) {
+                JsonObject none = new JsonObject();
+                none.add("request", com.google.gson.JsonNull.INSTANCE);
+                none.add("requests", gm.requests().describe());
+                return CompletableFuture.completedFuture(none);
+            }
+            if (taken.has("follow_up")) return CompletableFuture.completedFuture(taken);
+            java.util.UUID player = java.util.UUID.fromString(taken.get("uuid").getAsString());
+            String name = taken.get("player").getAsString();
+            StringBuilder words = new StringBuilder();
+            String dim = null;
+            int[] pos = null;
+            for (JsonElement e : taken.getAsJsonArray("messages")) {
+                JsonObject msg = e.getAsJsonObject();
+                words.append(msg.get("text").getAsString()).append(' ');
+                if (msg.get("pos") instanceof JsonArray p) {
+                    pos = new int[]{p.get(0).getAsInt(), p.get(1).getAsInt(), p.get(2).getAsInt()};
+                    dim = msg.get("dimension").getAsString();
+                }
+            }
+            taken.addProperty("context", gm.memory().context(player, name, words.toString(), dim, pos));
+            JsonArray untrusted = taken.getAsJsonArray("untrusted");
+            untrusted.add("context");
+            // What the player's own request may do (the gate's answer for their ticket); none once the ticket expired.
+            if (a.caller().agent() != null && taken.get("ticket") instanceof com.google.gson.JsonPrimitive t) {
+                JsonObject asked = new JsonObject();
+                asked.add("for", t);
+                try {
+                    taken.add("rights", gm.gate().describe(a.caller().withRequester(player), asked));
+                } catch (RpcException e) {
+                    taken.addProperty("rights", e.getMessage());
+                }
+            }
+            taken.add("norms", gm.norms().digest());
+            return CompletableFuture.completedFuture(taken);
+        });
+        m.put("requests.heartbeat", a -> CompletableFuture.completedFuture(gm.requests().heartbeat(a.string("lease"), a.caller().name())));
+        m.put("requests.handoff", a -> {
+            String lane = lane(a, null);
+            if (lane == null) throw RpcException.badRequest("lane: the lane that takes it over (talk, master …)");
+            String note = a.string("note", "");
+            if (note.length() > 2000) throw RpcException.badRequest("note: at most 2000 characters");
+            return CompletableFuture.completedFuture(gm.requests().handoff(a.string("lease"), a.caller().name(), lane, note));
+        });
+        m.put("requests.done", a -> CompletableFuture.completedFuture(gm.requests().done(a.string("lease"), a.caller().name())));
+        m.put("memory.search", a -> {
+            java.util.UUID player = a.caller().requester();
+            if (player == null) throw RpcException.badRequest("memory.search: the player's memory, with lease (or for)");
+            String query = a.string("query");
+            int limit = a.integer("limit", 8, 1, 30);
+            JsonObject out = new JsonObject();
+            JsonArray hits = new JsonArray();
+            gm.memory().search(player, requesterName(gm, a), query, limit).forEach(hits::add);
+            out.add("results", hits);
+            out.add("untrusted", ua.zentix.almighty.feed.Inbox.untrusted("results"));
+            return CompletableFuture.completedFuture(out);
+        });
+        m.put("memory.keep_private", a -> {
+            java.util.UUID player = a.caller().requester();
+            if (player == null) throw RpcException.badRequest("memory.keep_private: for the request's player, with lease (or for)");
+            String kind = a.string("kind");
+            if (!kind.equals("secret") && !kind.equals("prank")) throw RpcException.badRequest("kind: secret or prank");
+            var flags = new ua.zentix.almighty.memory.Privacy.Flags(kind.equals("secret"), kind.equals("prank"), false);
+            String request = gm.requests().currentFor(player);
+            if (request != null) gm.requests().flag(request, flags);
+            gm.memory().flag(player, request, flags, System.currentTimeMillis());
+            JsonObject out = new JsonObject();
+            out.addProperty("private", kind);
+            if (request != null) out.addProperty("request", request);
+            return CompletableFuture.completedFuture(out);
+        });
+        m.put("memory.project", a -> {
+            String name = a.string("name");
+            if (!name.matches("[\\p{L}\\p{N} _'.-]{1,60}")) throw RpcException.badRequest("name: up to 60 letters, digits, spaces, - and _");
+            String text = a.string("text");
+            if (text.length() > ua.zentix.almighty.memory.Memory.PROJECT_TEXT) {
+                throw RpcException.badRequest("text: at most " + ua.zentix.almighty.memory.Memory.PROJECT_TEXT + " characters");
+            }
+            java.util.UUID player = a.caller().requester();
+            String request = player == null ? null : gm.requests().currentFor(player);
+            boolean secret = request != null && gm.requests().flags(request).secret();
+            if (!gm.memory().project(name, text, player, player == null ? null : requesterName(gm, a), request, secret, System.currentTimeMillis())) {
+                throw RpcException.conflict("A project of that name is another player's private note: choose another name");
+            }
+            JsonObject out = new JsonObject();
+            out.addProperty("project", name);
+            if (secret) out.addProperty("private", "secret");
+            return CompletableFuture.completedFuture(out);
+        });
+        m.put("memory.consolidate", a -> consolidate(gm, a));
+    }
+
+    /** The requester's name from the call's ticket ({@code for}); null if none. */
+    private static String requesterName(GmServer gm, Args a) {
+        ua.zentix.almighty.policy.Tickets.Ticket t = a.raw().get("for") instanceof com.google.gson.JsonPrimitive f
+                ? gm.tickets().peek(f.getAsString()) : null;
+        return t == null ? null : t.name();
+    }
+
+    /** Names in an agreement: as written (also players not seen yet), like player names. */
+    private static final java.util.regex.Pattern NAME = java.util.regex.Pattern.compile("[.*]?[A-Za-z0-9_]{1,16}");
+
+    /**
+     * The consolidator's write (the study's single writer): off the reply path, unasked (a call answering a player
+     * cannot write that player's memory), one writer per player at a time. Observations are dated by the server;
+     * agreements carry a scope (self, players with names as written, server).
+     */
+    private static CompletableFuture<JsonElement> consolidate(GmServer gm, Args a) throws RpcException {
+        if (a.caller().requester() != null || a.has("for") || a.has("lease")) {
+            throw RpcException.badRequest("memory.consolidate runs unasked, off the reply path (no for, no lease)");
+        }
+        String who = a.string("player");
+        java.util.UUID player = gm.memory().uuidOf(who);
+        if (player == null) {
+            try {
+                player = java.util.UUID.fromString(who);
+            } catch (IllegalArgumentException e) {
+                throw RpcException.notFound("No player " + who + " in the memory (they have not written to the GM yet)");
+            }
+        }
+        List<String> observations = new ArrayList<>();
+        if (a.has("observations")) {
+            JsonArray obs = a.array("observations");
+            if (obs.size() > 20) throw RpcException.badRequest("observations: at most 20 at a time");
+            for (JsonElement e : obs) {
+                if (!e.isJsonPrimitive() || e.getAsString().isBlank()) throw RpcException.badRequest("observations: short dated facts as strings");
+                if (e.getAsString().length() > ua.zentix.almighty.memory.Memory.TEXT) {
+                    throw RpcException.badRequest("observations: at most " + ua.zentix.almighty.memory.Memory.TEXT + " characters each");
+                }
+                observations.add(e.getAsString());
+            }
+        }
+        List<ua.zentix.almighty.memory.Memory.AgreementIn> agreements = new ArrayList<>();
+        if (a.has("agreements")) {
+            JsonArray ags = a.array("agreements");
+            if (ags.size() > 10) throw RpcException.badRequest("agreements: at most 10 at a time");
+            for (JsonElement e : ags) {
+                if (!(e instanceof JsonObject o)) throw RpcException.badRequest("agreements: objects {text, scope, players?, secret?}");
+                Args g = new Args(o);
+                String text = g.string("text");
+                if (text.isBlank() || text.length() > ua.zentix.almighty.memory.Memory.TEXT) {
+                    throw RpcException.badRequest("agreement text: 1 to " + ua.zentix.almighty.memory.Memory.TEXT + " characters");
+                }
+                var scope = ua.zentix.almighty.memory.Memory.Scope.of(g.string("scope", "self"));
+                if (scope == null) throw RpcException.badRequest("agreement scope: self, players or server");
+                List<String> names = new ArrayList<>();
+                if (o.get("players") instanceof JsonArray ps) {
+                    if (ps.size() > 16) throw RpcException.badRequest("agreement players: at most 16");
+                    for (JsonElement n : ps) {
+                        if (!n.isJsonPrimitive() || !NAME.matcher(n.getAsString()).matches()) {
+                            throw RpcException.badRequest("agreement players: player names as written");
+                        }
+                        names.add(n.getAsString());
+                    }
+                }
+                if (scope == ua.zentix.almighty.memory.Memory.Scope.PLAYERS && names.isEmpty()) {
+                    throw RpcException.badRequest("agreement scope players: name them in players");
+                }
+                agreements.add(new ua.zentix.almighty.memory.Memory.AgreementIn(text, scope, names, g.bool("secret", false)));
+            }
+        }
+        List<String> drop = new ArrayList<>();
+        if (a.has("drop")) for (JsonElement e : a.array("drop")) if (e.isJsonPrimitive()) drop.add(e.getAsString());
+        try {
+            // The memory keeps the player's name as they last wrote to the GM.
+            return CompletableFuture.completedFuture(gm.memory().consolidate(player, null, observations, agreements, drop, System.currentTimeMillis()));
+        } catch (ua.zentix.almighty.memory.Memory.Busy e) {
+            throw new RpcException(409, "busy", e.getMessage());
+        }
     }
 
     /**
@@ -558,7 +832,10 @@ public final class Api {
         float yaw = (float) a.number("yaw", 0, -360, 360), pitch = (float) a.number("pitch", 0, -90, 90);
         if ((name != null ? 1 : 0) + (uuid != null ? 1 : 0) + (at != null ? 1 : 0) != 1) throw RpcException.badRequest("see: exactly one of name, uuid or at");
         // A free camera (at) is no one's eyes: without observe.players it lists no players but bots (rights audit M4).
-        boolean hide = at != null && !seesPlayers(gm, a, "players seen from a free camera");
+        // A player's own eyes (observe.self, F3) see around corners and behind them (the 48-block box): other players
+        // there are observe.players too. A bot's eyes are the agent's own, as before.
+        boolean ownEyes = name != null ? !gm.bots().isBotName(name) : uuid != null;
+        boolean hide = (at != null || ownEyes) && !seesPlayers(gm, a, at != null ? "players seen from a free camera" : "players seen through a player's eyes");
         GmServer.MainCall<Object[]> look = () -> {
             Entity viewer = null;
             ServerLevel level;
@@ -613,6 +890,16 @@ public final class Api {
         });
     }
 
+    /** Whether this call may read the audit (node audit); in-process calls may. */
+    private static boolean mayAudit(GmServer gm, Args a) {
+        try {
+            gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.AUDIT, "friction");
+            return true;
+        } catch (RpcException e) {
+            return false;
+        }
+    }
+
     /** Whether this call may see where other players are (observe.players); in-process calls may. */
     private static boolean seesPlayers(GmServer gm, Args a, String why) {
         try {
@@ -654,50 +941,6 @@ public final class Api {
         });
     }
 
-    /**
-     * The recent changes view (VISION V22, V23): what the GM changed, where ({@code where}), for whom ({@code player}),
-     * how long ago; global settings from the lane beside block changes (no {@code id}: not undoable by change).
-     * {@code mine: true} keeps the ticket's player's own; {@code seconds} the last so many. The agent's summary of a
-     * change shows only to the same requester (or the same agent unasked): another player's request stays private.
-     */
-    private static JsonElement changes(GmServer gm, Args a) throws RpcException {
-        int limit = a.integer("limit", 20, 1, 200);
-        boolean mine = a.bool("mine", false);
-        int seconds = a.integer("seconds", 0, 0, 7 * 86_400);
-        java.util.UUID requester = a.caller().requester();
-        if (mine && requester == null && a.caller().agent() != null) {
-            throw RpcException.badRequest("mine: needs for, the ticket of the player whose changes you want");
-        }
-        long now = System.currentTimeMillis(), since = seconds == 0 ? Long.MIN_VALUE : now - seconds * 1000L;
-        String who = requester == null ? null : requester.toString();
-        String agent = a.caller().name();
-        boolean internal = a.caller().agent() == null;
-        com.google.gson.JsonArray journal = gm.journal().list(limit, e -> e.get("time").getAsLong() >= since
-                && (!mine || who == null || who.equals(e.has("requester") ? e.get("requester").getAsString() : null)));
-        List<JsonObject> all = new ArrayList<>();
-        for (JsonElement el : journal) all.add(el.getAsJsonObject());
-        if (!mine || who != null) {
-            for (JsonElement el : gm.consistency().lane().describe(limit)) {
-                JsonObject g = el.getAsJsonObject();
-                if (g.get("time").getAsLong() < since) continue;
-                if (mine && !who.equals(g.has("requester") ? g.get("requester").getAsString() : null)) continue;
-                all.add(g);
-            }
-        }
-        all.sort((x, y) -> Long.compare(y.get("time").getAsLong(), x.get("time").getAsLong()));
-        com.google.gson.JsonArray out = new com.google.gson.JsonArray();
-        for (JsonObject e : all) {
-            if (out.size() >= limit) break;
-            String of = e.has("requester") ? e.get("requester").getAsString() : null;
-            boolean own = internal || (who != null ? who.equals(of) : of == null && agent.equals(e.get("agent").getAsString()));
-            if (!own) e.remove("summary");
-            if (own && !internal) e.addProperty("mine", true);
-            e.addProperty("seconds_ago", Math.max(0, (now - e.get("time").getAsLong()) / 1000));
-            out.add(e);
-        }
-        return out;
-    }
-
     /** {@code center} [x, z] and {@code size} (default 128), or {@code from}/{@code to} [x, z]. */
     private static MapView map(MinecraftServer server, Args a) throws RpcException {
         ServerLevel level = Dims.level(server, a);
@@ -729,6 +972,72 @@ public final class Api {
     }
 
     /**
+     * F5 (design 2.4): a function by effect. The owner's runs as a real function at level 4. Below the owner its lines
+     * (macros filled in, continuations joined) run as a sequence of commands, each decided by effect at its turn in
+     * this one task, since a line's targets depend on the lines before it. A refusal of the first line is the call's
+     * (403); a later refused line stops the rest, and the call answers with what ran ({@code ok: false},
+     * {@code stopped}: the line, its refusal and {@code ran_lines}), so the requester's receipt and [Undo] cover the
+     * lines that ran and a retry under the same key does not run them again. A map reset asks before any line runs:
+     * one after earlier lines is refused (a yes would run them twice). Lost below the owner: {@code return run} across
+     * lines.
+     */
+    private static JsonElement functionByEffect(GmServer gm, Args a, ua.zentix.almighty.policy.Gate.Rights r) throws RpcException {
+        MinecraftServer server = gm.server();
+        java.util.List<String> lines = new ArrayList<>();
+        for (String l : ua.zentix.almighty.policy.Confirmations.commands("function", a.raw())) {
+            String t = l.strip();
+            if (!t.isEmpty() && !t.startsWith("#")) lines.add(t);
+        }
+        if (lines.size() > CommandRunner.MAX_LINES) throw RpcException.badRequest("lines: at most " + CommandRunner.MAX_LINES + " lines");
+        if (r.effective() == ua.zentix.almighty.policy.Role.OWNER) {
+            var decided = gm.decide(a.caller(), r, "function", a.raw(), lines, true);
+            gm.commandZone(a, decided.as(), true);
+            return CommandRunner.function(server, a, decided.as());
+        }
+        JsonArray results = new JsonArray();
+        boolean ok = true;
+        int ran = 0;
+        for (String line : lines) {
+            GmServer.ByEffect decided;
+            try {
+                decided = gm.decide(a.caller(), r, "function", a.raw(), java.util.List.of(line), ran == 0);
+            } catch (RpcException e) {
+                e.detail("ran_lines", new com.google.gson.JsonPrimitive(ran));
+                e.detail("line", new com.google.gson.JsonPrimitive(line));
+                if (ran == 0) throw e;
+                JsonObject stopped = e.details().deepCopy();
+                stopped.addProperty("status", e.status());
+                stopped.addProperty("error", e.getMessage());
+                JsonObject out = new JsonObject();
+                out.addProperty("function", lines.size() + " lines");
+                out.addProperty("ok", false);
+                out.add("results", results);
+                out.add("stopped", stopped);
+                return out;
+            }
+            JsonObject one = a.raw().deepCopy();
+            one.remove("lines");
+            one.remove("args");
+            JsonArray c = new JsonArray();
+            c.add(line);
+            one.add("commands", c);
+            Args lineArgs = new Args(one, a.caller());
+            gm.commandZone(lineArgs, decided.as(), false);
+            gm.gate().charge(a.caller().name(), a.caller().requester(), decided.takes(), decided.explosions(), decided.size());
+            for (JsonElement res : CommandRunner.commands(server, lineArgs, decided.as()).getAsJsonArray()) {
+                results.add(res);
+                if (res.isJsonObject() && !res.getAsJsonObject().get("ok").getAsBoolean()) ok = false;
+            }
+            ran++;
+        }
+        JsonObject out = new JsonObject();
+        out.addProperty("function", lines.size() + " lines");
+        out.addProperty("ok", ok);
+        out.add("results", results);
+        return out;
+    }
+
+    /**
      * Building: parse the plan on the bridge thread (registries are read-only after startup); acquire chunks
      * and submit the job on the server thread.
      */
@@ -753,11 +1062,7 @@ public final class Api {
                 new int[]{b[0], b[1], b[2]}, new int[]{b[3], b[4], b[5]});
         // A player's request below owner is charged to that player's hourly block quota.
         // The agent's own initiative below owner is charged to the agent (dropping the ticket must not lift the quota).
-        if (limited) {
-            gm.quotas().charge(a.caller().requester() != null ? a.caller().requester().toString() : "agent:" + a.caller().agent(),
-                    "build.blocks", plan.size(), ua.zentix.almighty.policy.Nodes.quota(a.caller().requester(), "build_blocks",
-                            gm.policies().current().limits().buildBlocks()));
-        }
+        if (limited) gm.gate().charge(a.caller().name(), a.caller().requester(), new ua.zentix.almighty.policy.ContentLimits.Amounts(0, plan.size(), 0));
         java.util.UUID requester = a.caller().requester();
         return gm.submit(() -> {
             // Claims (plan 4.7): below owner, as the requester (or a stranger, unasked), on the server thread.

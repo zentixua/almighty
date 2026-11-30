@@ -1,0 +1,60 @@
+package ua.zentix.almighty.bridge;
+
+import java.util.Set;
+
+/**
+ * Which of the bridge's pools serves a method (VISION V21, measurements E1): ordinary calls, waits for work (jobs,
+ * views, confirmations) and feed long polls each have their own threads and queue, so no number of standing
+ * {@code events} polls can hold back a build waiting for its job, and neither can hold back a {@code say}.
+ *
+ * <p>E1 (30.11.2026) found the first break of the bridge there: with one pool for both, 25 agents each holding one
+ * {@code events {wait: 20}} took all 16 long-poll threads and a build's p95 went from 0.05 s to 18 s.
+ */
+public record Lanes(Set<String> polls, Set<String> waits) {
+    public Lanes {
+        polls = Set.copyOf(polls);
+        waits = Set.copyOf(waits);
+    }
+
+    /** One pool: its threads (created on demand, idle ones end after a minute) and its queue (full → 503 busy). */
+    public enum Lane {
+        /**
+         * Calls that answer at once or after one world call. E1: never more than 8 busy at 275 calls a second, its
+         * queue never past 19 of 64; a call takes milliseconds, so 8 threads serve hundreds of workers.
+         */
+        CALL(8),
+        /**
+         * Waits for a job or a player's answer ({@code build}, {@code map}, {@code job {wait}}, {@code pending {wait}} …).
+         * A worker makes one call at a time, so it holds at most one of these: 64 covers 50 workers waiting at once
+         * plus the dispatcher, with room.
+         */
+        WAIT(64),
+        /**
+         * Feed long polls ({@code events {wait}}), parked up to 25 s on the feed. 128 covers 100 workers that each
+         * keep a standing poll (the design has one dispatcher poll; this is the margin for harnesses that do not).
+         * Platform threads, not virtual (the JDK's own answer to many parked waits): the feed's wait would unmount
+         * (it uses a lock and condition), but each poll also passes the gate, which may call a permission plugin's
+         * code; on Java 21 a virtual thread blocking inside that code's {@code synchronized} pins one of only as many
+         * carriers as there are cores, and a few such polls would stall every lane. 128 parked platform threads
+         * cost a little memory and nothing else.
+         */
+        POLL(128);
+
+        public final int threads;
+
+        Lane(int threads) {
+            this.threads = threads;
+        }
+
+        public String id() {
+            return name().toLowerCase(java.util.Locale.ROOT);
+        }
+    }
+
+    /** Queue per lane: a full one answers 503 at once rather than piling requests up without bound. */
+    public static final int QUEUE = 64;
+
+    public Lane of(String method) {
+        return polls.contains(method) ? Lane.POLL : waits.contains(method) ? Lane.WAIT : Lane.CALL;
+    }
+}

@@ -52,7 +52,7 @@ class SignInHttpTest {
                 "status", a -> CompletableFuture.completedFuture(new JsonPrimitive("status as " + a.caller().name())),
                 "notes", a -> CompletableFuture.completedFuture(JsonParser.parseString("{\"notes\":[]}")));
         Agents agents = Agents.load(config);
-        bridge = new Bridge(new InetSocketAddress("127.0.0.1", 0), agents, new Dispatch(methods), Set.of(), Set.of());
+        bridge = new Bridge(new InetSocketAddress("127.0.0.1", 0), agents, new Dispatch(methods), new ua.zentix.almighty.bridge.Lanes(Set.of(), Set.of()), Set.of());
         signIn = new SignIn(config.resolve("oauth"), new SignIn.Issuer() {
             @Override
             public String issue(String name) throws java.io.IOException {
@@ -71,7 +71,7 @@ class SignInHttpTest {
             }
         }, System::currentTimeMillis);
         SignInEndpoints endpoints = new SignInEndpoints(signIn, "", "127.0.0.1", 0, notified::add);
-        bridge.context("/mcp", new McpEndpoint(bridge, Set.of(), "test", endpoints::challenge));
+        bridge.context("/mcp", new McpEndpoint(bridge, "test", endpoints::challenge));
         bridge.context("/.well-known/", endpoints);
         bridge.context("/oauth/", endpoints);
         bridge.start();

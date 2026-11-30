@@ -9,6 +9,7 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -63,6 +64,12 @@ class LadderTest {
         assertEquals(0, agent.botMinutes());
         assertEquals(Policy.Limits.DEFAULT.callsPerMinute(), p.limits().callsPerMinute());
         assertTrue(Policy.parse("[quotas]\ncalls_per_minute = 0").limits().wider(Policy.Limits.DEFAULT), "0 is no limit: wider");
+        // VISION V21: calls_per_minute is per worker; the agent's ceiling is 20 times it unless set.
+        assertEquals(30 * Policy.Limits.AGENT_FACTOR, agent.agentCallsPerMinute());
+        assertEquals(24_000, p.limits().agentCallsPerMinute());
+        assertEquals(500, Policy.parse("[quotas]\nagent_calls_per_minute = 500").limits().agentCallsPerMinute());
+        assertTrue(Policy.parse("[quotas]\nagent_calls_per_minute = 30000").limits().wider(Policy.Limits.DEFAULT), "a higher ceiling is wider");
+        assertFalse(Policy.parse("[quotas]\nagent_calls_per_minute = 500").limits().wider(Policy.Limits.DEFAULT));
         assertTrue(!agent.wider(Policy.Limits.DEFAULT));
         for (String bad : new String[]{"[zones.x]\nfrom = [1, 2]\nto = [1, 2, 3]", "[zones.x]\nfrom = [0,0,0]\nto = [1,1,1]\ndeny = [\"fly\"]",
                 "[quotas]\nbuild_blocks = -1", "[quotas]\nbots = 3", "[quotas]\nbot_minutes = -5",

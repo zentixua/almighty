@@ -34,10 +34,14 @@ import java.util.function.LongSupplier;
  * {@code Authorization: Bearer <token>} (one token per agent, {@link Agents}); response {@code {"ok": true, "result": ...}}
  * or {@code {"ok": false, "error": {"code": ..., "message": ...}}}. Uses Java's own HTTP server ({@code jdk.httpserver}).
  *
- * <p>Threads: a small accept pool checks the request (origin, lockout, token, body, JSON) and hands it to one of two
- * bounded pools, so long polls (feed, job waits) never starve world calls: {@value #CALL_THREADS} threads for calls,
- * {@value #POLL_THREADS} for the methods named long when built. A full queue answers 503 at once instead of piling up.
- * Bridge threads do not access the world; methods do so through the server thread.
+ * <p>Threads: a small accept pool checks the request (origin, lockout, token, body, JSON) and hands it to one of three
+ * bounded pools ({@link Lanes}): calls, waits for work (jobs, views, confirmations) and feed long polls, so standing
+ * polls never starve a build's wait and neither starves a call. A full queue answers 503 at once instead of piling up.
+ * Each pool counts what it refused (503), what timed out (504) and what was limited (429) since start, for
+ * {@code status} ({@link #saturation}). Bridge threads do not access the world; methods do so through the server thread.
+ *
+ * <p>A client may name its worker with the header {@value #WORKER_HEADER} (on {@code /mcp} also {@code ?worker=}):
+ * many workers can share one token, and the call rate counts per worker ({@link CallRate}).
  *
  * <p>Five failed authentications in a minute lock an address out (429) for 5 s, doubling to 5 min; a valid token
  * always passes, so the lockout cannot be used against agents sharing the address.
@@ -56,43 +60,44 @@ public final class Bridge {
      */
     private static final long TIMEOUT_SECONDS = 60;
     static final int ACCEPT_THREADS = 4;
-    static final int CALL_THREADS = 8;
-    static final int POLL_THREADS = 16;
-    static final int QUEUE = 64;
+    /** The header naming the client's worker: one token may carry many workers, each with its own call rate. */
+    public static final String WORKER_HEADER = "X-Almighty-Worker";
+    private static final java.util.regex.Pattern WORKER = java.util.regex.Pattern.compile("[A-Za-z0-9._:-]{1,64}");
+    /** The pool the current thread belongs to, so a call's failure is counted against its pool. */
+    private static final ThreadLocal<Pool> CURRENT = new ThreadLocal<>();
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
 
     private final HttpServer http;
     private final boolean tls;
     private final ExecutorService accept;
-    private final ThreadPoolExecutor calls;
-    private final ThreadPoolExecutor polls;
+    private final java.util.EnumMap<Lanes.Lane, Pool> pools = new java.util.EnumMap<>(Lanes.Lane.class);
     private final Agents agents;
     private final Dispatch dispatch;
-    private final Set<String> longMethods;
+    private final Lanes lanes;
     private final Set<String> allowedOrigins;
     private final AuthGuard guard;
 
-    public Bridge(InetSocketAddress address, Agents agents, Dispatch dispatch, Set<String> longMethods, Set<String> allowedOrigins)
+    public Bridge(InetSocketAddress address, Agents agents, Dispatch dispatch, Lanes lanes, Set<String> allowedOrigins)
             throws IOException {
-        this(address, agents, dispatch, longMethods, allowedOrigins, System::currentTimeMillis);
+        this(address, agents, dispatch, lanes, allowedOrigins, System::currentTimeMillis);
     }
 
-    Bridge(InetSocketAddress address, Agents agents, Dispatch dispatch, Set<String> longMethods, Set<String> allowedOrigins,
+    Bridge(InetSocketAddress address, Agents agents, Dispatch dispatch, Lanes lanes, Set<String> allowedOrigins,
            LongSupplier clockMillis) throws IOException {
-        this(address, agents, dispatch, longMethods, allowedOrigins, clockMillis, null);
+        this(address, agents, dispatch, lanes, allowedOrigins, clockMillis, null);
     }
 
     /** With {@code tls} (from {@link Tls#context}) the bridge speaks HTTPS only; null: plain HTTP, as before. */
-    public Bridge(InetSocketAddress address, Agents agents, Dispatch dispatch, Set<String> longMethods, Set<String> allowedOrigins,
+    public Bridge(InetSocketAddress address, Agents agents, Dispatch dispatch, Lanes lanes, Set<String> allowedOrigins,
                   javax.net.ssl.SSLContext tls) throws IOException {
-        this(address, agents, dispatch, longMethods, allowedOrigins, System::currentTimeMillis, tls);
+        this(address, agents, dispatch, lanes, allowedOrigins, System::currentTimeMillis, tls);
     }
 
-    Bridge(InetSocketAddress address, Agents agents, Dispatch dispatch, Set<String> longMethods, Set<String> allowedOrigins,
+    Bridge(InetSocketAddress address, Agents agents, Dispatch dispatch, Lanes lanes, Set<String> allowedOrigins,
            LongSupplier clockMillis, javax.net.ssl.SSLContext tls) throws IOException {
         this.agents = agents;
         this.dispatch = dispatch;
-        this.longMethods = Set.copyOf(longMethods);
+        this.lanes = lanes;
         this.allowedOrigins = Set.copyOf(allowedOrigins);
         this.guard = new AuthGuard(clockMillis);
         if (tls == null) {
@@ -103,21 +108,51 @@ public final class Bridge {
             this.http = https;
         }
         this.tls = tls != null;
-        this.accept = pool("accept", ACCEPT_THREADS, Integer.MAX_VALUE);
-        this.calls = pool("call", CALL_THREADS, QUEUE);
-        this.polls = pool("poll", POLL_THREADS, QUEUE);
+        this.accept = pool("accept", ACCEPT_THREADS, Integer.MAX_VALUE, null);
+        for (Lanes.Lane lane : Lanes.Lane.values()) pools.put(lane, new Pool(lane));
         http.setExecutor(accept);
         http.createContext("/rpc", this::handle);
     }
 
-    private static ThreadPoolExecutor pool(String kind, int threads, int queue) {
+    private static ThreadPoolExecutor pool(String kind, int threads, int queue, Pool owner) {
         AtomicInteger n = new AtomicInteger();
-        return new ThreadPoolExecutor(threads, threads, 0, TimeUnit.MILLISECONDS, queue == Integer.MAX_VALUE
+        ThreadPoolExecutor executor = new ThreadPoolExecutor(threads, threads, 60, TimeUnit.SECONDS, queue == Integer.MAX_VALUE
                 ? new java.util.concurrent.LinkedBlockingQueue<>() : new ArrayBlockingQueue<>(queue), r -> {
-            Thread t = new Thread(r, "almighty bridge " + kind + " " + n.incrementAndGet());
+            Thread t = new Thread(() -> {
+                CURRENT.set(owner);
+                r.run();
+            }, "almighty bridge " + kind + " " + n.incrementAndGet());
             t.setDaemon(true);
             return t;
         });
+        // Threads start on demand (a core thread is made per task until all exist) and idle ones end: 200 parked
+        // threads only while that many polls and waits stand.
+        executor.allowCoreThreadTimeOut(true);
+        return executor;
+    }
+
+    /** One lane's executor and its counts since start. */
+    private static final class Pool {
+        final Lanes.Lane lane;
+        final ThreadPoolExecutor executor;
+        final java.util.concurrent.atomic.AtomicLong unavailable = new java.util.concurrent.atomic.AtomicLong();
+        final java.util.concurrent.atomic.AtomicLong timeouts = new java.util.concurrent.atomic.AtomicLong();
+        final java.util.concurrent.atomic.AtomicLong limited = new java.util.concurrent.atomic.AtomicLong();
+
+        Pool(Lanes.Lane lane) {
+            this.lane = lane;
+            this.executor = pool(lane.id(), lane.threads, Lanes.QUEUE, this);
+        }
+
+        void count(int status) {
+            switch (status) {
+                case 503 -> unavailable.incrementAndGet();
+                case 504 -> timeouts.incrementAndGet();
+                case 429 -> limited.incrementAndGet();
+                default -> {
+                }
+            }
+        }
     }
 
     public void start() {
@@ -130,15 +165,40 @@ public final class Bridge {
         // Queued requests never started: answer them "stopping" without running them. stop() runs on the server
         // thread at shutdown, and running a queued long poll there (an events wait of 25 s, a job wait of 50 s)
         // would hold the world save behind it. Answered before the server stops, so the clients read the answer.
-        drop(calls.shutdownNow());
-        drop(polls.shutdownNow());
+        for (Pool p : pools.values()) drop(p.executor.shutdownNow());
         http.stop(0);
         accept.shutdownNow();
     }
 
-    /** Requests waiting in the long-poll or the call queue (tests). */
-    int queued(boolean longPoll) {
-        return (longPoll ? polls : calls).getQueue().size();
+    /** Requests waiting in a lane's queue (tests). */
+    int queued(Lanes.Lane lane) {
+        return pools.get(lane).executor.getQueue().size();
+    }
+
+    /**
+     * How full the bridge is, per pool: threads busy and their limit, requests queued and the queue's size, and since
+     * start the requests answered 503 (pool full, stopping), 504 (the server thread did not answer) and 429 (rate,
+     * quotas). Safe from any thread.
+     */
+    public JsonObject saturation() {
+        JsonObject out = new JsonObject();
+        for (Pool p : pools.values()) {
+            JsonObject o = new JsonObject();
+            o.addProperty("busy", p.executor.getActiveCount());
+            o.addProperty("threads", p.lane.threads);
+            o.addProperty("queued", p.executor.getQueue().size());
+            o.addProperty("queue", Lanes.QUEUE);
+            o.addProperty("rejected_503", p.unavailable.get());
+            o.addProperty("timeouts_504", p.timeouts.get());
+            o.addProperty("limited_429", p.limited.get());
+            out.add(p.lane.id(), o);
+        }
+        return out;
+    }
+
+    /** Which pool serves a method. */
+    public Lanes lanes() {
+        return lanes;
     }
 
     /** Answer queued work that never started; package-private for tests. */
@@ -221,18 +281,32 @@ public final class Bridge {
         }
         guard.success(address);
         agent.seen(address);
-        return new Caller(agent, address);
+        return new Caller(agent, address, null, worker(exchange.getRequestHeaders().getFirst(WORKER_HEADER)));
     }
 
     /**
-     * Run work on the long-poll or the call pool; false if that pool is full. {@code drop} answers the client
+     * A worker name as a client sent it ({@value #WORKER_HEADER}, or {@code /mcp?worker=}); null when absent. Letters,
+     * digits and {@code . _ : -}, at most 64: it keys a rate window and shows in logs, so nothing else is taken.
+     */
+    public static String worker(String raw) throws RpcException {
+        if (raw == null || raw.isEmpty()) return null;
+        if (!WORKER.matcher(raw).matches()) {
+            throw RpcException.badRequest("worker (" + WORKER_HEADER + "): 1-64 letters, digits, '.', '_', ':' or '-'");
+        }
+        return raw;
+    }
+
+    /**
+     * Run work on a lane's pool; false if that pool is full (counted as a 503 there). {@code drop} answers the client
      * instead (and closes its exchange) if the bridge stops before the work starts; it never runs the work.
      */
-    public boolean submit(boolean longPoll, Runnable work, Runnable drop) {
+    public boolean submit(Lanes.Lane lane, Runnable work, Runnable drop) {
+        Pool pool = pools.get(lane);
         try {
-            (longPoll ? polls : calls).execute(new Queued(work, drop));
+            pool.executor.execute(new Queued(work, drop));
             return true;
         } catch (RejectedExecutionException e) {
+            pool.count(503);
             return false;
         }
     }
@@ -241,7 +315,8 @@ public final class Bridge {
         boolean handedOff = false;
         try {
             Request request = accept(exchange);
-            handedOff = submit(longMethods.contains(request.method), () -> {
+            Lanes.Lane lane = lanes.of(request.method);
+            handedOff = submit(lane, () -> {
                 try {
                     finish(exchange, request);
                 } finally {
@@ -251,8 +326,11 @@ public final class Bridge {
                 trySend(exchange, new RpcException(503, "stopping", "The server is stopping"));
                 exchange.close();
             });
-            if (!handedOff) send(exchange, 503, error("busy", "The bridge is busy (" + (longMethods.contains(request.method)
-                    ? "too many long polls" : "too many calls") + " waiting); retry shortly"));
+            if (!handedOff) send(exchange, 503, error("busy", "The bridge is busy (too many " + switch (lane) {
+                case POLL -> "feed polls";
+                case WAIT -> "waits for jobs";
+                case CALL -> "calls";
+            } + " waiting); retry shortly"));
         } catch (RpcException e) {
             trySend(exchange, e);
         } catch (IOException e) {
@@ -299,6 +377,16 @@ public final class Bridge {
 
     /** Invoke and wait for a method's result, mapping failures to bridge errors; {@code key}: idempotency key or null. */
     public JsonElement call(Caller caller, String method, JsonObject params, String key) throws RpcException {
+        try {
+            return invoke(caller, method, params, key);
+        } catch (RpcException e) {
+            Pool pool = CURRENT.get();
+            if (pool != null) pool.count(e.status());
+            throw e;
+        }
+    }
+
+    private JsonElement invoke(Caller caller, String method, JsonObject params, String key) throws RpcException {
         try {
             return dispatch.invoke(caller, method, params, key).get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
         } catch (ExecutionException e) {

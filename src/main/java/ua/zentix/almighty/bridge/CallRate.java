@@ -1,41 +1,107 @@
 package ua.zentix.almighty.bridge;
 
 import java.util.ArrayDeque;
+import java.util.HashMap;
+import java.util.Iterator;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
 
 /**
- * Per-agent call rate (plan S6, F2, F14): at most {@code perMinute} calls of one agent in any 60 s; more get 429 with
- * the seconds until a call is free again. Refused calls are not counted, so a client that backs off recovers. Memory
- * per agent is bounded by the limit. In-process callers (GameTest, the server) are never limited. Thread-safe.
+ * Call rate (plan S6, F2, F14; VISION V21): at most {@code perWorker} calls of one worker of an agent in any 60 s, and
+ * at most {@code perAgent} of all the agent's workers together; more get 429 with the seconds until a call is free
+ * again. Refused calls are not counted, so a client that backs off recovers. In-process callers (GameTest, the server)
+ * are never limited. Thread-safe; one agent's calls share one short lock.
+ *
+ * <p>Why per worker: one token may carry a dispatcher and dozens of workers (one per conversation). E1 (30.11.2026):
+ * 50 sessions on one token at 1200 calls a minute for the token got 12 calls through in a minute. A worker's own
+ * limit keeps a runaway loop in one conversation from starving the others; the agent's ceiling keeps one token
+ * from flooding the server however many worker names it makes up.
+ *
+ * <p>The worker is the name the client sends ({@link Bridge#WORKER_HEADER}), as API gateways key rate limits on a
+ * request header (Envoy's rate-limit descriptors, NGINX {@code limit_req_zone $http_…}). The established handles do
+ * not fit: MCP's {@code Mcp-Session-Id} is issued by servers that keep sessions, and this endpoint is sessionless by
+ * design (the modern protocol era has none); a TCP connection is not a worker (clients pool and reopen them); a
+ * limiter library (Bucket4j, Guava's {@code RateLimiter}) would add a dependency for the sliding window kept here.
+ * Calls without a name share one window, the agent's default worker, as before this split.
  */
 public final class CallRate {
     static final long WINDOW_MS = 60_000;
+    /** Workers kept per agent before idle ones are swept early (else once a minute; the next threshold is twice the kept). */
+    static final int SWEEP_AT = 256;
 
     private final LongSupplier clockMillis;
-    private final Map<String, ArrayDeque<Long>> calls = new ConcurrentHashMap<>();
+    private final Map<String, AgentCalls> agents = new ConcurrentHashMap<>();
 
     public CallRate(LongSupplier clockMillis) {
         this.clockMillis = clockMillis;
     }
 
-    /** Count one call of {@code agent}; 429 when it already made {@code perMinute} in the last minute (0: no limit). */
-    public void charge(String agent, long perMinute) throws RpcException {
-        if (perMinute <= 0) return;
-        ArrayDeque<Long> times = calls.computeIfAbsent(agent, a -> new ArrayDeque<>());
+    private static final class AgentCalls {
+        final ArrayDeque<Long> all = new ArrayDeque<>();
+        final Map<String, ArrayDeque<Long>> workers = new HashMap<>();
+        int sweepAt = SWEEP_AT;
+        long sweptAt;
+    }
+
+    /**
+     * Count one call of {@code worker} (null: the agent's default) of {@code agent}; 429 when the worker already made
+     * {@code perWorker} calls in the last minute or the agent {@code perAgent} (0: no limit for either).
+     */
+    public void charge(String agent, String worker, long perWorker, long perAgent) throws RpcException {
+        if (perWorker <= 0 && perAgent <= 0) return;
+        String key = worker == null ? "" : worker;
+        AgentCalls a = agents.computeIfAbsent(agent, k -> new AgentCalls());
         long wait;
-        synchronized (times) {
+        String over;
+        synchronized (a) {
             long now = clockMillis.getAsLong();
-            while (!times.isEmpty() && now - times.peekFirst() >= WINDOW_MS) times.pollFirst();
-            while (times.size() > perMinute) times.pollFirst();
-            if (times.size() < perMinute) {
-                times.addLast(now);
+            ArrayDeque<Long> mine = a.workers.computeIfAbsent(key, k -> new ArrayDeque<>());
+            trim(mine, now, perWorker);
+            trim(a.all, now, perAgent);
+            if (perWorker > 0 && mine.size() >= perWorker) {
+                wait = waitSeconds(mine, now);
+                over = "Over " + perWorker + " calls a minute for " + (worker == null ? "agent " + agent
+                        : "worker " + worker + " of agent " + agent) + " ([quotas] calls_per_minute, per " + Bridge.WORKER_HEADER + ")";
+            } else if (perAgent > 0 && a.all.size() >= perAgent) {
+                wait = waitSeconds(a.all, now);
+                over = "Over " + perAgent + " calls a minute for agent " + agent + " across all its workers ([quotas] agent_calls_per_minute)";
+            } else {
+                if (perWorker > 0) mine.addLast(now);
+                if (perAgent > 0) a.all.addLast(now);
+                if (a.workers.size() > a.sweepAt || now - a.sweptAt >= WINDOW_MS) sweep(a, now);
                 return;
             }
-            wait = Math.max(1, (WINDOW_MS - (now - times.peekFirst()) + 999) / 1000);
         }
-        throw new RpcException(429, "rate", "Over " + perMinute + " calls a minute for agent " + agent
-                + " ([quotas] calls_per_minute): wait " + wait + " s, and look for a loop that repeats a call");
+        throw new RpcException(429, "rate", over + ": wait " + wait + " s, and look for a loop that repeats a call");
+    }
+
+    /** Drop calls older than the window, and beyond a limit lowered since (it then applies at once). */
+    private static void trim(ArrayDeque<Long> times, long now, long limit) {
+        while (!times.isEmpty() && now - times.peekFirst() >= WINDOW_MS) times.pollFirst();
+        if (limit > 0) while (times.size() > limit) times.pollFirst();
+    }
+
+    private static long waitSeconds(ArrayDeque<Long> times, long now) {
+        return Math.max(1, (WINDOW_MS - (now - times.peekFirst()) + 999) / 1000);
+    }
+
+    /** Forget workers with no call in the last minute: memory stays bounded by the calls of one window. */
+    private static void sweep(AgentCalls a, long now) {
+        for (Iterator<ArrayDeque<Long>> i = a.workers.values().iterator(); i.hasNext(); ) {
+            ArrayDeque<Long> times = i.next();
+            if (times.isEmpty() || now - times.peekLast() >= WINDOW_MS) i.remove();
+        }
+        a.sweepAt = Math.max(SWEEP_AT, a.workers.size() * 2);
+        a.sweptAt = now;
+    }
+
+    /** Workers of an agent with a window kept (tests). */
+    int workers(String agent) {
+        AgentCalls a = agents.get(agent);
+        if (a == null) return 0;
+        synchronized (a) {
+            return a.workers.size();
+        }
     }
 }

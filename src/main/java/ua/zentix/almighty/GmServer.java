@@ -171,7 +171,11 @@ public final class GmServer {
         Confirmations.players(name -> Nodes.online(name));
         this.dispatch = new Dispatch(Api.methods(this), List.of(
                 (caller, method, params) -> {
-                    if (caller.agent() != null) callRate.charge(caller.name(), policies.current().limits().callsPerMinute());
+                    // Per worker, under the agent's ceiling; a long poll (a read that waits) is not a call to count.
+                    if (caller.agent() != null && !Api.longPoll(method, params)) {
+                        var limits = policies.current().limits();
+                        callRate.charge(caller.name(), caller.worker(), limits.callsPerMinute(), limits.agentCallsPerMinute());
+                    }
                 },
                 (caller, method, params) -> DenyList.check(method, params),
                 (caller, method, params) -> {
@@ -376,7 +380,7 @@ public final class GmServer {
                     LOG.warn("Almighty bridge listens on {} without TLS (bridge.allow_plain_http_off_loopback): tokens and calls cross"
                             + " the network in plain text, so keep that address reachable only from this machine", GmConfig.BRIDGE_HOST.get());
                 }
-                gm.bridge = new Bridge(address, agents, gm.dispatch, Api.LONG, new HashSet<>(GmConfig.BRIDGE_ALLOWED_ORIGINS.get()), tls);
+                gm.bridge = new Bridge(address, agents, gm.dispatch, Api.LANES, new HashSet<>(GmConfig.BRIDGE_ALLOWED_ORIGINS.get()), tls);
                 gm.mcp = Mcp.mount(server, gm.bridge, configDir, GmConfig.BRIDGE_HOST.get(), GmConfig.BRIDGE_PUBLIC_URL.get(),
                         new HashSet<>(GmConfig.BRIDGE_ALLOWED_ORIGINS.get()));
                 gm.bridge.start();

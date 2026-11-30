@@ -68,9 +68,26 @@ public final class Api {
     /** The most areas one agent may hold prepared at once. */
     static final int MAX_AREAS_PER_AGENT = 16;
     private static final Logger LOG = LogUtils.getLogger();
-    /** Methods that may wait for seconds (feed long poll, job waits): served by the bridge's long-poll pool. */
-    public static final java.util.Set<String> LONG = java.util.Set.of(
-            "events", "job", "build", "undo", "area.prepare", "map", "look", "see", "bot.act", "bot.spawn", "pending");
+    /**
+     * Which bridge pool serves a method ({@link ua.zentix.almighty.bridge.Lanes}): feed long polls apart from the
+     * methods that may wait for a job or a player's answer, both apart from ordinary calls.
+     */
+    public static final ua.zentix.almighty.bridge.Lanes LANES = new ua.zentix.almighty.bridge.Lanes(java.util.Set.of("events"),
+            java.util.Set.of("job", "build", "undo", "area.prepare", "map", "look", "see", "bot.act", "bot.spawn", "pending"));
+
+    /** Reads that wait for something to change: not counted against the call rate. */
+    private static final java.util.Set<String> POLLS = java.util.Set.of("events", "job", "pending");
+
+    /**
+     * A long poll: {@code events}, {@code job} or {@code pending} with a {@code wait} above 0. Not counted against the
+     * call rate (VISION V21, E1: a standing feed poll returns whenever the feed moves, and counted polls alone used up a
+     * token's minute); it holds a bridge thread, never the server thread, and its pool's size bounds how many stand.
+     */
+    public static boolean longPoll(String method, JsonObject params) {
+        if (!POLLS.contains(method) || params == null) return false;
+        JsonElement wait = params.get("wait");
+        return wait != null && wait.isJsonPrimitive() && wait.getAsJsonPrimitive().isNumber() && wait.getAsDouble() > 0;
+    }
 
     /** Whether a call has no effects: idempotency keys are ignored for it. {@code notes} with {@code text} writes a note. */
     public static boolean readOnly(String method, JsonObject params) {
@@ -97,6 +114,9 @@ public final class Api {
                 if (rights != null) s.add("rights", rights);
                 var voice = ua.zentix.almighty.voice.Voice.of(server);
                 if (voice != null) s.add("voice", voice.status());
+                // How full the bridge's pools are, and what they refused since start (VISION V21: proven by numbers).
+                ua.zentix.almighty.bridge.Bridge bridge = gm.bridge();
+                if (bridge != null) s.add("bridge", bridge.saturation());
                 return s;
             });
         });

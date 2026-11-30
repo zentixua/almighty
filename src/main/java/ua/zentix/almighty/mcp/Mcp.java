@@ -64,7 +64,7 @@ public final class Mcp {
         }, System::currentTimeMillis);
         int port = bridge.address().getPort();
         SignInEndpoints endpoints = new SignInEndpoints(signIn, publicUrl, host, port, bridge.tls(), allowedOrigins, p -> notifyOwners(server, p));
-        McpEndpoint endpoint = new McpEndpoint(bridge, Api.LONG, Almighty.version(), endpoints::challenge);
+        McpEndpoint endpoint = new McpEndpoint(bridge, Almighty.version(), endpoints::challenge);
         endpoint.defaults(new McpEndpoint.Defaults() {
             public String profile(String agent) {
                 ua.zentix.almighty.GmServer gm = ua.zentix.almighty.GmServer.of(server);

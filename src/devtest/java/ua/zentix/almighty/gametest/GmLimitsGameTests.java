@@ -185,6 +185,16 @@ public final class GmLimitsGameTests {
             check(over.status() == 429, "calls a minute: " + over.getMessage());
             // Another agent is not limited by the first one's calls.
             gm.dispatch().invoke(new Caller(Agents.of(Map.of("ratetest2", "s".repeat(32))).get("ratetest2"), "test"), "jobs", new JsonObject()).join();
+            // VISION V21: the limit is per worker; another worker on the same token goes on, and a long poll is not counted.
+            gm.dispatch().invoke(rate.withWorker("w2"), "jobs", new JsonObject()).join();
+            JsonObject poll = new JsonObject();
+            poll.addProperty("id", "00000000");
+            poll.addProperty("wait", 1);
+            try {
+                gm.dispatch().invoke(rate, "pending", poll).exceptionally(e -> null);
+            } catch (RpcException e) {
+                check(e.status() != 429, "a long poll was counted against the call rate: " + e.getMessage());
+            }
 
             // At most 16 prepared areas per agent (stability audit M5): a loop of area.prepare is refused, not piled up.
             Caller areas = new Caller(Agents.of(Map.of("areatest", "a".repeat(32))).get("areatest"), "test");

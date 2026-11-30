@@ -46,7 +46,7 @@ class TlsTest {
         Path cert = copy("cert.pem"), key = copy("key.pem");
         SSLContext tls = Tls.context(cert, key);
         Bridge bridge = new Bridge(new InetSocketAddress("127.0.0.1", 0), Agents.of(Map.of("gm", "secret-tls")),
-                new Dispatch(Map.of("status", a -> CompletableFuture.completedFuture(new JsonPrimitive("ok")))), Set.of(), Set.of(), tls);
+                new Dispatch(Map.of("status", a -> CompletableFuture.completedFuture(new JsonPrimitive("ok")))), new Lanes(Set.of(), Set.of()), Set.of(), tls);
         bridge.start();
         try {
             assertTrue(bridge.tls());

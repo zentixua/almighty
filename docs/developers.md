@@ -43,7 +43,14 @@ serves:
 
 Every call, from any transport, passes the same checks: the deny list, pause, the permission gate, and the audit log.
 Per agent, `policy.toml` can limit where its token is accepted (`[agents.<name>] allow_from`: 403 `not_allowed_from`)
-and how often it calls (`[quotas] calls_per_minute`, 1200 by default: 429).
+and how often it calls (`[quotas] calls_per_minute`, 1200 by default per worker, and `agent_calls_per_minute`, 20 times
+that for all its workers together: 429). One token may serve many workers (one per conversation): each names itself
+with the header `X-Almighty-Worker: <name>` (on `/mcp` also `?worker=<name>`; letters, digits, `. _ : -`, up to 64)
+and is counted apart. Waiting reads (`events`, `job`, `pending` with `wait`) are not counted. The bridge serves calls,
+waits for jobs and feed polls from three separate pools (8, 64 and 128 threads, each with a queue of 64; a full queue
+answers 503 `busy`), so standing feed polls never hold back a build; `status` shows each pool's load and its 503, 504
+and 429 counts under `bridge`. Best practice for many workers is still one feed poll in a dispatcher that hands
+messages out.
 A token for your own code: `/almighty agent add <name>` in the console writes it to
 `config/almighty/agents/<name>.token` ([headless](guide/connect/headless.md)).
 

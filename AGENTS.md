@@ -330,8 +330,11 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   only survival components, `PLAIN_COMPONENTS`: enchantments up to their maximum level, names, fireworks …; bundle,
   container and crossbow contents checked as items), summon types in `#almighty:never_summon` (wither, ender dragon,
   command-block and spawner minecarts), NBT values (passenger and item ids, item components, block-entity and spawner
-  data, never-built block states); `data merge|modify block`, `execute store … block`, `loot … loot|fish` and
-  `execute on passengers` need the owner. The gate refuses such a request before any question (`Gate.contentCheck`).
+  data, never-built block states; passengers count as summons, item counts as items); `data merge|modify block`,
+  `execute store … block`, an entity's item data (`Item`, `Items`, `Offers` …), `place`, `clone` of a source holding a
+  block entity or never-built block, `loot … loot|fish` and `execute on passengers` need the owner. `CommandWalk`
+  walks the parse with each `execute` fork's own source (`as|at <selector>` resolved per step, at most 65 536 forks),
+  shared with the effect reader. The gate refuses such a request before any question (`Gate.contentCheck`).
   Quotas (`build_blocks`, `give_items`, `summons` = 300) are charged by `Gate.charge` whatever the path (methods,
   `setblock`/`fill`/`clone`, `give`/`item replace`, `summon`), times the entities an `execute as|at` runs it for,
   all or nothing (`Quotas.chargeAll`), and only for a command its own source can run.

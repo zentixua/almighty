@@ -369,6 +369,16 @@ public final class Mc {
         //?}
     }
 
+    /** A numeric tag's value as an int; null for any other tag. */
+    public static Integer intValue(net.minecraft.nbt.Tag tag) {
+        if (!(tag instanceof net.minecraft.nbt.NumericTag n)) return null;
+        //? if >=26.1 {
+        /*return n.intValue();
+        *///?} else {
+        return n.getAsInt();
+        //?}
+    }
+
     /** One item as a command argument names it (id and components), for content checks. */
     public static net.minecraft.world.item.ItemStack stack(net.minecraft.commands.arguments.item.ItemInput input)
             throws com.mojang.brigadier.exceptions.CommandSyntaxException {

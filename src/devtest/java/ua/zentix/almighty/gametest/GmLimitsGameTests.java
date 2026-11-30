@@ -290,6 +290,14 @@ public final class GmLimitsGameTests {
             RpcException data = refused(gm, "command", commands(t, "setblock " + xyz(at) + " chest{Items:[{Slot:0b,id:\"minecraft:stone\",count:1}]}"));
             check(data.status() == 403 && data.getMessage().contains("block data"), "block data: " + data.getMessage());
             check(refused(gm, "command", commands(t, "data merge block " + xyz(at) + " {Command:\"op Alex\"}")).status() == 403, "data merge block");
+            // place puts down features with spawners; clone copies a chest's contents; an item entity's count is item data.
+            check(refused(gm, "command", commands(t, "place feature minecraft:monster_room " + xyz(at))).status() == 403, "place feature");
+            BlockPos chest = at.east(3);
+            h.getLevel().setBlockAndUpdate(chest, net.minecraft.world.level.block.Blocks.CHEST.defaultBlockState());
+            RpcException clone = refused(gm, "command", commands(t, "clone " + xyz(chest) + " " + xyz(chest) + " " + xyz(chest.above())));
+            check(clone.status() == 403 && clone.getMessage().contains("hold data"), "clone of a chest: " + clone.getMessage());
+            check(refused(gm, "command", commands(t, "data modify entity @e[type=item,limit=1] Item.count set value 99")).status() == 403,
+                    "an item entity's count");
             check(h.getLevel().getBlockState(at).isAir(), "nothing placed");
             // The owner (private: the floor is owner) still may.
             gm.policies().set(Policy.parse("preset = \"private\""));
@@ -465,6 +473,20 @@ public final class GmLimitsGameTests {
             var takes = ua.zentix.almighty.policy.ContentLimits.command(h.getLevel().getServer().getCommands().getDispatcher(),
                     h.getLevel().getServer(), h.getLevel().getServer().createCommandSourceStack(), fan);
             check(takes.summons() == 2, "the fan-out counts each armor stand: " + takes);
+            // Each fork's own @s and position (the agent's source has no entity): at @s, then relative coordinates.
+            var relative = ua.zentix.almighty.policy.ContentLimits.command(h.getLevel().getServer().getCommands().getDispatcher(),
+                    h.getLevel().getServer(), h.getLevel().getServer().createCommandSourceStack(), "execute as @e[type=minecraft:armor_stand,x="
+                            + at.getX() + ",y=" + at.getY() + ",z=" + at.getZ() + ",distance=..2] at @s run summon minecraft:armor_stand ~ ~ ~");
+            check(relative.summons() == 2, "at @s per fork: " + relative);
+            // Passengers are summons too, and an item entity carries its count.
+            var riders = ua.zentix.almighty.policy.ContentLimits.command(h.getLevel().getServer().getCommands().getDispatcher(),
+                    h.getLevel().getServer(), h.getLevel().getServer().createCommandSourceStack(), "summon minecraft:armor_stand " + xyz(at)
+                            + " {Passengers:[{id:\"minecraft:armor_stand\"},{id:\"minecraft:armor_stand\",Passengers:[{id:\"minecraft:pig\"}]}]}");
+            check(riders.summons() == 4, "three passengers and the stand: " + riders);
+            var diamonds = ua.zentix.almighty.policy.ContentLimits.command(h.getLevel().getServer().getCommands().getDispatcher(),
+                    h.getLevel().getServer(), h.getLevel().getServer().createCommandSourceStack(), "summon minecraft:item " + xyz(at)
+                            + " {Item:{id:\"minecraft:diamond\",count:99}}");
+            check(diamonds.items() == 99 && diamonds.summons() == 1, "99 diamonds on the ground are 99 items: " + diamonds);
             RpcException over = refused(agent, gm, "command", commands(null,
                     "execute as @e[type=minecraft:armor_stand,x=" + at.getX() + ",y=" + at.getY() + ",z=" + at.getZ() + ",distance=..2] run summon minecraft:armor_stand "
                             + xyz(at)));

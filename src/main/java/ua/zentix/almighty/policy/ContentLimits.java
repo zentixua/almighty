@@ -158,7 +158,7 @@ public final class ContentLimits {
         Tag saved = DataComponentPatch.CODEC.encodeStart(server.registryAccess().createSerializationContext(NbtOps.INSTANCE), patch)
                 .result().orElse(null);
         if (saved == null) throw new RpcException(403, "policy", text + ": its components cannot be checked: needs the owner");
-        nbt(server, saved, depth + 1);
+        nbt(server, saved, depth + 1, new long[2], false);
     }
     /** An entity type below owner: refused if it is in {@code #almighty:never_summon}. */
     public static void entity(Holder<EntityType<?>> type) throws RpcException {
@@ -168,27 +168,40 @@ public final class ContentLimits {
         }
     }
 
+    /** NBT keys of an entity's held, worn, carried or traded items: a data write there needs the owner (item duplication). */
+    static final Set<String> ITEM_KEYS = Set.of("Item", "item", "Items", "Inventory", "EnderItems", "Offers", "HandItems", "ArmorItems",
+            "equipment", "body_armor_item", "SaddleItem", "DecorItem", "FireworksItem", "Book", "RecordItem", "drop_chances");
+
     /**
      * NBT written into the world by a command below owner (summon data, {@code data merge|modify} values): refused if
-     * it carries item components, block-entity or spawner data, a never-given item or never-summoned entity id
-     * (passengers, held items, minecart contents), or a never-built block state.
+     * it carries item components beyond survival, block-entity or spawner data, a never-given item or never-summoned
+     * entity id (passengers, held items, minecart contents), or a never-built block state. Returns what it carries:
+     * passengers (each one summon) and item counts.
      */
-    public static void nbt(MinecraftServer server, Tag tag) throws RpcException {
-        nbt(server, tag, 0);
+    public static Amounts nbt(MinecraftServer server, Tag tag) throws RpcException {
+        long[] carried = new long[2];
+        nbt(server, tag, 0, carried, false);
+        return new Amounts(carried[0], 0, carried[1]);
     }
 
-    private static void nbt(MinecraftServer server, Tag tag, int depth) throws RpcException {
+    private static void nbt(MinecraftServer server, Tag tag, int depth, long[] carried, boolean passenger) throws RpcException {
         if (depth > 32) throw new RpcException(403, "policy", "NBT nested too deep to check: needs the owner");
         if (tag instanceof CompoundTag c) {
             String id = Mc.text(c.get("id"));
-            if (id != null && c.contains("components") && itemId(server, id) != null) {
-                // An item with components (a held sword, a firework's rocket, a minecart's contents): read it as the game
-                // will and check it as an item; its components are not walked again as raw NBT.
-                ItemStack stack = ItemStack.CODEC.parse(server.registryAccess().createSerializationContext(NbtOps.INSTANCE), c).result().orElse(null);
-                if (stack == null) throw new RpcException(403, "policy", "item " + id + ": its data cannot be read: needs the owner");
-                item(server, id, stack, depth + 1);
-                for (String k : Mc.keys(c)) if (!k.equals("components")) nbt(server, c.get(k), depth + 1);
-                return;
+            if (passenger) carried[1]++;
+            if (id != null && itemId(server, id) != null && !passenger) {
+                Integer count = Mc.intValue(c.get("count"));
+                if (count == null) count = Mc.intValue(c.get("Count"));
+                carried[0] += count == null ? 1 : Math.max(0, count);
+                if (c.contains("components")) {
+                    // An item with components (a held sword, a firework's rocket, a minecart's contents): read it as the
+                    // game will and check it as an item; its components are not walked again as raw NBT.
+                    ItemStack stack = ItemStack.CODEC.parse(server.registryAccess().createSerializationContext(NbtOps.INSTANCE), c).result().orElse(null);
+                    if (stack == null) throw new RpcException(403, "policy", "item " + id + ": its data cannot be read: needs the owner");
+                    item(server, id, stack, depth + 1);
+                    for (String k : Mc.keys(c)) if (!k.equals("components")) nbt(server, c.get(k), depth + 1, carried, false);
+                    return;
+                }
             }
             for (String k : Mc.keys(c)) {
                 Tag v = c.get(k);
@@ -200,13 +213,14 @@ public final class ContentLimits {
                 }
                 if (k.equals("id") && Mc.text(v) != null) id(server, Mc.text(v));
                 if (BLOCK_STATE_KEYS.contains(k) && v instanceof CompoundTag state) blockName(server, Mc.blockStateName(state.copy()));
-                nbt(server, v, depth + 1);
+                nbt(server, v, depth + 1, carried, k.equals("Passengers"));
             }
         } else if (tag instanceof net.minecraft.nbt.ListTag list) {
-            for (Tag t : list) nbt(server, t, depth + 1);
+            for (Tag t : list) nbt(server, t, depth + 1, carried, passenger);
         }
     }
 
+    /** Item quota for items inside the patch of a given stack (a bundle of 64 diamonds is 64 more items). */
     private static Holder<Item> itemId(MinecraftServer server, String text) {
         ResourceLocation id = ResourceLocation.tryParse(text);
         if (id == null) return null;
@@ -234,41 +248,32 @@ public final class ContentLimits {
 
     /**
      * One command below owner (with or without {@code /}; server thread): refused if anything it names is beyond the
-     * content limits, else what it takes from the quotas. {@code source} is the source it will run with. A command
-     * that does not parse even at level 4 takes nothing: vanilla refuses it when it runs.
+     * content limits, else what it takes from the quotas, counted once per fork of its {@code execute}
+     * ({@link CommandWalk}). {@code source} is the source it will run with. A command that does not parse even at
+     * level 4 takes nothing: vanilla refuses it when it runs; nor does one its own source cannot run.
      */
     public static Amounts command(CommandDispatcher<CommandSourceStack> dispatcher, MinecraftServer server, CommandSourceStack source,
                                   String command) throws RpcException {
-        String text = command.startsWith("/") ? command.substring(1) : command;
-        CommandSourceStack full = Mc.withLevel(source, 4);
-        ParseResults<CommandSourceStack> parsed = dispatcher.parse(text, full);
-        if (!complete(parsed)) return Amounts.NONE;
         HolderLookup<Block> blocks = server.registryAccess().lookupOrThrow(Registries.BLOCK);
-        List<String> literals = new ArrayList<>();
-        boolean inExecute = false;
-        long fan = 1, items = 0, blocksWritten = 0, summons = 0;
-        String last = null;
-        CommandContextBuilder<CommandSourceStack> lastContext = null;
-        for (CommandContextBuilder<CommandSourceStack> c = parsed.getContext(); c != null; c = c.getChild()) {
-            lastContext = c;
-            for (ParsedCommandNode<CommandSourceStack> n : c.getNodes()) {
-                if (n.getNode() instanceof LiteralCommandNode<CommandSourceStack> l) {
-                    String lit = l.getLiteral();
-                    if (lit.equals("execute")) inExecute = true;
-                    else if (lit.equals("run")) inExecute = false;
-                    if (inExecute && lit.equals("passengers") && "on".equals(last)) {
-                        throw new RpcException(403, "policy", "execute on passengers repeats the command for an unknown number of entities;"
-                                + " below the owner, name one target instead");
-                    }
-                    last = lit;
-                    literals.add(lit);
-                    continue;
+        long[] taken = new long[3];
+        CommandWalk.Walked w = CommandWalk.walk(dispatcher, CommandWalk.full(source), command, new CommandWalk.Visitor() {
+            @Override
+            public void literal(String lit, CommandWalk.Step at) throws RpcException {
+                if (at.inExecute() && lit.equals("passengers") && "on".equals(at.beforeLast())) {
+                    throw new RpcException(403, "policy", "execute on passengers repeats the command for an unknown number of entities;"
+                            + " below the owner, name one target instead");
                 }
-                ParsedArgument<CommandSourceStack, ?> a = c.getArguments().get(n.getNode().getName());
-                if (a == null) continue;
-                Object v = a.getResult();
+                // place puts down features and structures (dungeons with spawners, trial chambers): nothing to check first.
+                if (lit.equals("place") && (!at.inExecute() || at.literals().size() == 1 || "run".equals(at.beforeLast()))) {
+                    throw new RpcException(403, "policy", "place (features, structures, jigsaws) can put down spawners and"
+                            + " chests that cannot be checked first: needs the owner; build it instead");
+                }
+            }
+
+            @Override
+            public void argument(String name, Object v, com.mojang.brigadier.context.StringRange range, CommandWalk.Step at) throws RpcException {
+                String raw = range.get(w0(command));
                 if (v instanceof BlockInput b) {
-                    String raw = n.getRange().get(text);
                     boolean nbt;
                     try {
                         nbt = BlockStateParser.parseForBlock(blocks, raw, true).nbt() != null;
@@ -277,7 +282,6 @@ public final class ContentLimits {
                     }
                     block(raw, b.getState(), nbt);
                 } else if (v instanceof ItemInput i) {
-                    String raw = n.getRange().get(text);
                     try {
                         item(server, raw, Mc.stack(i));
                     } catch (CommandSyntaxException e) {
@@ -286,50 +290,113 @@ public final class ContentLimits {
                 } else if (v instanceof Holder<?> h && h.value() instanceof EntityType<?>) {
                     @SuppressWarnings("unchecked") Holder<EntityType<?>> type = (Holder<EntityType<?>>) h;
                     entity(type);
-                    summons += fan;
+                    taken[2] += at.sources().size();
                 } else if (v instanceof Tag t) {
-                    nbt(server, t);
-                } else if (v instanceof EntitySelector s && inExecute && last != null && FAN_OUT.contains(last)) {
-                    fan *= Math.max(0, count(s, full));
+                    Amounts carried = nbt(server, t);
+                    taken[0] += carried.items() * at.sources().size();
+                    taken[2] += carried.summons() * at.sources().size();
+                } else if (v instanceof net.minecraft.commands.arguments.NbtPathArgument.NbtPath path && touchesItems(path)) {
+                    throw new RpcException(403, "policy", "writing an entity's item data (" + path + ") needs the owner");
                 }
             }
-        }
-        blockData(literals);
-        if (literals.contains("loot") && (literals.contains("fish") || literals.lastIndexOf("loot") > literals.indexOf("loot"))) {
+        });
+        if (w == null) return Amounts.NONE;
+        blockData(w.literals());
+        List<String> lits = w.literals();
+        if (lits.contains("loot") && (lits.contains("fish") || lits.lastIndexOf("loot") > lits.indexOf("loot"))) {
             throw new RpcException(403, "policy", "loot from a loot table gives items that cannot be checked first: needs the owner");
         }
-        // A command its own source cannot run (a level it lacks) fails without taking anything: nothing to charge.
-        if (full != source) {
-            ParseResults<CommandSourceStack> own = dispatcher.parse(text, source);
-            if (!complete(own)) return Amounts.NONE;
+        String root = w.root();
+        var args = w.last().getArguments();
+        // data merge entity {…}: an entity's item data at the top of the compound.
+        if ("data".equals(root) && lits.contains("merge") && args.get("nbt") != null && args.get("nbt").getResult() instanceof CompoundTag c) {
+            for (String k : Mc.keys(c)) {
+                if (ITEM_KEYS.contains(k)) throw new RpcException(403, "policy", "writing an entity's item data (" + k + ") needs the owner");
+            }
         }
-        // The command that runs: the last context's arguments.
-        String root = rootOf(literals);
-        if (lastContext != null && root != null) {
-            var args = lastContext.getArguments();
+        if ("clone".equals(root)) cloneSource(server, w);
+        // A command its own source cannot run (a level it lacks) fails without taking anything: nothing to charge.
+        if (CommandWalk.full(source) != source && !CommandWalk.complete(dispatcher.parse(w.text(), source))) return Amounts.NONE;
+        long forks = w.sources().size();
+        if (root != null) {
             switch (root) {
-                case "give" -> items += fan * intArg(args, "count", 1) * targets(args, "targets", full);
+                case "give" -> taken[0] += intArg(args, "count", 1) * targets(args, "targets", w.sources());
                 case "item" -> {
-                    if (literals.contains("with")) items += fan * intArg(args, "count", 1) * (args.containsKey("targets") ? targets(args, "targets", full) : 1);
+                    if (lits.contains("with")) taken[0] += intArg(args, "count", 1) * (args.containsKey("targets") ? targets(args, "targets", w.sources()) : forks);
                 }
-                case "setblock" -> blocksWritten += fan;
-                case "fill" -> blocksWritten += fan * volume(args, "from", "to", full);
-                case "clone" -> blocksWritten += fan * volume(args, "begin", "end", full);
+                case "setblock" -> taken[1] += forks;
+                case "fill" -> taken[1] += volume(args, "from", "to", w.sources());
+                case "clone" -> taken[1] += volume(args, "begin", "end", w.sources());
                 default -> {}
             }
         }
-        return new Amounts(items, blocksWritten, summons);
+        return new Amounts(taken[0], taken[1], taken[2]);
+    }
+
+    /** The command text without its leading slash (argument ranges are positions in it). */
+    private static String w0(String command) {
+        return command.startsWith("/") ? command.substring(1) : command;
+    }
+
+    /** Whether an NBT path starts at an entity's item data ({@link #ITEM_KEYS}); its first name is a plain token. */
+    static boolean touchesItems(net.minecraft.commands.arguments.NbtPathArgument.NbtPath path) {
+        String t = path.toString();
+        int end = 0;
+        while (end < t.length() && ".[{".indexOf(t.charAt(end)) < 0) end++;
+        String first = t.substring(0, end);
+        if (first.startsWith("\"") && first.endsWith("\"") && first.length() > 1) first = first.substring(1, first.length() - 1);
+        return ITEM_KEYS.contains(first);
     }
 
     /**
-     * Whether a parse is a whole command that runs: no errors, nothing left over, and a command on its last context
-     * ({@code execute … run} keeps the command on the redirect's last child, not on the root).
+     * {@code clone} copies whatever its source holds: below owner the source may hold no block entity (chests full of
+     * items, spawners, command blocks: duplication) and no never-built block. Loaded chunks only (clone itself refuses
+     * an unloaded source); the box is at most vanilla's clone limit, so the scan is bounded.
      */
+    private static void cloneSource(MinecraftServer server, CommandWalk.Walked w) throws RpcException {
+        var args = w.last().getArguments();
+        if (!(args.get("begin") != null && args.get("begin").getResult() instanceof Coordinates a)
+                || !(args.get("end") != null && args.get("end").getResult() instanceof Coordinates b)) return;
+        for (CommandSourceStack src : w.sources()) {
+            net.minecraft.server.level.ServerLevel level = src.getLevel();
+            if (args.get("sourceDimension") != null && args.get("sourceDimension").getResult() instanceof ResourceLocation dim) {
+                level = server.getLevel(ResourceKey.create(Registries.DIMENSION, dim));
+                if (level == null) return;
+            }
+            BlockPos p = a.getBlockPos(src), q = b.getBlockPos(src);
+            BlockPos lo = new BlockPos(Math.min(p.getX(), q.getX()), Math.min(p.getY(), q.getY()), Math.min(p.getZ(), q.getZ()));
+            BlockPos hi = new BlockPos(Math.max(p.getX(), q.getX()), Math.max(p.getY(), q.getY()), Math.max(p.getZ(), q.getZ()));
+            long volume = (long) (hi.getX() - lo.getX() + 1) * (hi.getY() - lo.getY() + 1) * (hi.getZ() - lo.getZ() + 1);
+            if (volume > ua.zentix.almighty.act.CommandVolume.MAX_PER_CALL) return;
+            for (int cx = lo.getX() >> 4; cx <= hi.getX() >> 4; cx++) {
+                for (int cz = lo.getZ() >> 4; cz <= hi.getZ() >> 4; cz++) {
+                    net.minecraft.world.level.chunk.LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
+                    if (chunk == null) continue;
+                    for (BlockPos be : chunk.getBlockEntities().keySet()) {
+                        if (be.getX() >= lo.getX() && be.getX() <= hi.getX() && be.getY() >= lo.getY() && be.getY() <= hi.getY()
+                                && be.getZ() >= lo.getZ() && be.getZ() <= hi.getZ()) {
+                            throw new RpcException(403, "policy", "clone of blocks that hold data (a chest, a spawner at " + be.toShortString()
+                                    + ") needs the owner");
+                        }
+                    }
+                    int x0 = Math.max(lo.getX(), cx << 4), x1 = Math.min(hi.getX(), (cx << 4) + 15);
+                    int z0 = Math.max(lo.getZ(), cz << 4), z1 = Math.min(hi.getZ(), (cz << 4) + 15);
+                    BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+                    for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++) for (int y = lo.getY(); y <= hi.getY(); y++) {
+                        BlockState st = chunk.getBlockState(m.set(x, y, z));
+                        if (st.is(NEVER_BUILD)) {
+                            throw new RpcException(403, "policy", "clone of " + BuiltInRegistries.BLOCK.getKey(st.getBlock())
+                                    + " (#almighty:never_build) needs the owner");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** Whether a parse is a whole command that runs ({@link CommandWalk#complete}). */
     public static boolean complete(ParseResults<CommandSourceStack> parsed) {
-        if (!parsed.getExceptions().isEmpty() || parsed.getReader().canRead()) return false;
-        CommandContextBuilder<CommandSourceStack> c = parsed.getContext();
-        while (c.getChild() != null) c = c.getChild();
-        return c.getCommand() != null;
+        return CommandWalk.complete(parsed);
     }
 
     /** {@code data merge|modify block …} and {@code execute store … block}: block-entity data, which builds never take below owner. */
@@ -348,37 +415,34 @@ public final class ContentLimits {
         }
     }
 
-    /** The root literal of the command that finally runs (after the last {@code run}). */
-    private static String rootOf(List<String> literals) {
-        int run = literals.lastIndexOf("run");
-        int i = literals.contains("execute") ? run + 1 : 0;
-        if (literals.contains("execute") && run < 0) return null;
-        return i < literals.size() ? literals.get(i) : null;
-    }
-
     private static long intArg(java.util.Map<String, ParsedArgument<CommandSourceStack, ?>> args, String name, long fallback) {
         ParsedArgument<CommandSourceStack, ?> a = args.get(name);
         return a != null && a.getResult() instanceof Integer n ? Math.max(0, n) : fallback;
     }
 
-    private static long targets(java.util.Map<String, ParsedArgument<CommandSourceStack, ?>> args, String name, CommandSourceStack source) {
+    /** Entities a selector argument matches, summed over the command's forks; no such argument: one per fork. */
+    private static long targets(java.util.Map<String, ParsedArgument<CommandSourceStack, ?>> args, String name, List<CommandSourceStack> sources) {
         ParsedArgument<CommandSourceStack, ?> a = args.get(name);
-        return a != null && a.getResult() instanceof EntitySelector s ? count(s, source) : 1;
-    }
-
-    /** How many entities a selector matches now (from the command's own source); an error counts as none. */
-    private static long count(EntitySelector s, CommandSourceStack source) {
-        try {
-            return s.findEntities(source).size();
-        } catch (CommandSyntaxException e) {
-            return 0;
+        if (a == null || !(a.getResult() instanceof EntitySelector s)) return sources.size();
+        long n = 0;
+        for (CommandSourceStack src : sources) {
+            try {
+                n += s.findEntities(src).size();
+            } catch (CommandSyntaxException e) {
+                // A selector the source may not use matches nothing when it runs either.
+            }
         }
+        return n;
     }
 
-    private static long volume(java.util.Map<String, ParsedArgument<CommandSourceStack, ?>> args, String from, String to, CommandSourceStack source) {
+    private static long volume(java.util.Map<String, ParsedArgument<CommandSourceStack, ?>> args, String from, String to, List<CommandSourceStack> sources) {
         ParsedArgument<CommandSourceStack, ?> a = args.get(from), b = args.get(to);
         if (a == null || b == null || !(a.getResult() instanceof Coordinates ca) || !(b.getResult() instanceof Coordinates cb)) return 0;
-        BlockPos p = ca.getBlockPos(source), q = cb.getBlockPos(source);
-        return (long) (Math.abs(p.getX() - q.getX()) + 1) * (Math.abs(p.getY() - q.getY()) + 1) * (Math.abs(p.getZ() - q.getZ()) + 1);
+        long total = 0;
+        for (CommandSourceStack src : sources) {
+            BlockPos p = ca.getBlockPos(src), q = cb.getBlockPos(src);
+            total += (long) (Math.abs(p.getX() - q.getX()) + 1) * (Math.abs(p.getY() - q.getY()) + 1) * (Math.abs(p.getZ() - q.getZ()) + 1);
+        }
+        return total;
     }
 }

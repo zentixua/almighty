@@ -52,7 +52,8 @@ def options(settings, lane, system, token, worker, env, cfg_dir, resume=None, ru
 
 
 # How long a process may take to start (the SDK's initialize handshake, which it reads from this variable in the runner's
-# own environment; never passed to the model processes). The SDK's 60 s default killed starts that were only slow on a
+# own environment; the SDK passes the runner's environment on, so the CLI sees it too, where it only lengthens a wait
+# for a stream to close). The SDK's 60 s default killed starts that were only slow on a
 # loaded host, and each retry started another process (X7, 30 players: 8 starts killed, the retries killed again, the
 # third passing in 2 s once the load fell). Waiting longer for the same process is cheaper than starting another.
 START_TIMEOUT = 180

@@ -23,6 +23,11 @@ public final class Nodes {
     /** Op levels and online players, copied on the server thread once a second (bridge threads read only these). */
     private static volatile Map<UUID, Integer> ops = Map.of();
     private static volatile Map<UUID, ServerPlayer> online = Map.of();
+    /** Names of the players online now, and of every player seen since the server started (refusals name deciders). */
+    private static volatile Map<UUID, String> names = Map.of();
+    private static final Map<UUID, String> seen = new java.util.concurrent.ConcurrentHashMap<>();
+    /** False in single-player and LAN worlds (nobody but the host to ask). */
+    private static volatile boolean dedicated = true;
 
     /** Server thread: refresh the snapshots the gate reads from bridge threads. */
     public static void refresh(MinecraftServer s) {
@@ -37,6 +42,49 @@ public final class Nodes {
         }
         ops = Map.copyOf(o);
         online = Map.copyOf(p);
+        Map<UUID, String> n = new java.util.HashMap<>();
+        p.forEach((id, sp) -> n.put(id, Mc.name(sp.getGameProfile())));
+        names = Map.copyOf(n);
+        seen.putAll(n);
+        // A single-player or LAN world (the integrated server); GameTest's server stands in for a dedicated one.
+        dedicated = s.isDedicatedServer() || s instanceof net.minecraft.gametest.framework.GameTestServer;
+    }
+
+    /** Tests: the online names and op levels the snapshots would hold, and whether the server is dedicated. */
+    static void snapshot(Map<UUID, String> onlineNames, Map<UUID, Integer> opLevels, boolean isDedicated) {
+        names = Map.copyOf(onlineNames);
+        seen.putAll(onlineNames);
+        ops = Map.copyOf(opLevels);
+        dedicated = isDedicated;
+    }
+
+    /** Whether this is a dedicated server (false: single-player or LAN, the host alone decides). */
+    public static boolean dedicated() {
+        return dedicated;
+    }
+
+    /**
+     * F10: who could give a player a right whose role is {@code needed} (any thread, from the snapshots): the
+     * policy's owners (names when seen since start; null for one never seen), and, for rights an admin may grant on
+     * the ladder ({@code /almighty role}: only below admin), the admins online. Never {@code except} (the asker).
+     */
+    public static java.util.List<String> deciders(Role needed, UUID except) {
+        java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>();
+        boolean unnamedOwner = false;
+        for (UUID owner : policy.get().owners()) {
+            if (owner.equals(except)) continue;
+            String n = names.getOrDefault(owner, seen.get(owner));
+            if (n != null) out.add(n);
+            else unnamedOwner = true;
+        }
+        if (needed.compareTo(Role.ADMIN) < 0) {
+            java.util.List<Map.Entry<UUID, String>> admins = new java.util.ArrayList<>(names.entrySet());
+            admins.sort(Map.Entry.comparingByValue(String.CASE_INSENSITIVE_ORDER));
+            for (var e : admins) if (!e.getKey().equals(except) && role(e.getKey()).atLeast(Role.ADMIN)) out.add(e.getValue());
+        }
+        java.util.List<String> list = new java.util.ArrayList<>(out);
+        if (unnamedOwner) list.add(null);
+        return list;
     }
 
     /** Whether a name is an online player's (from the snapshot; any thread). */

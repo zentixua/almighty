@@ -255,10 +255,12 @@ public final class GmServer {
             if (caller.agent() == null || !(method.equals("command") || method.equals("function"))) return;
             // Only the gate's answers (asked, refused by policy): a rate-limited, paused or overloaded agent costs the
             // server thread nothing more (F4 review).
-            if (!(error instanceof RpcException e) || !(e.status() == 202 || e.status() == 403 && e.code().equals("policy"))) return;
+            // F17: and a call the game refused for every command (a member's give at level 0), which the template may run.
+            boolean gameRefused = error == null && ua.zentix.almighty.audit.Audit.gameRefused(method, result);
+            if (!gameRefused && (!(error instanceof RpcException e) || !(e.status() == 202 || e.status() == 403 && e.code().equals("policy")))) return;
             // Decided by effect already (and logged there).
             if (!profiles.active().name().equals(ua.zentix.almighty.policy.Profiles.LEGACY)) return;
-            String today = e.status() == 202 ? "asked" : "refused";
+            String today = gameRefused ? "game_refused" : ((RpcException) error).status() == 202 ? "asked" : "refused";
             Gate.Rights peeked = gate.peekRights(caller, params);
             if (peeked == null) return;
             server.execute(() -> shadow(caller, peeked, method, params, today));
@@ -470,9 +472,10 @@ public final class GmServer {
         GmServer gm = new GmServer(server);
         current = gm;
         // Decision D1: a fresh install starts as a friends' server; an existing one keeps today's behaviour (private).
-        gm.policies.load(existing ? Policy.Preset.PRIVATE : Policy.Preset.FRIENDS);
+        gm.policies.load(existing ? Policy.Preset.PRIVATE : Policy.Preset.FRIENDS, existing ? 1 : Policy.VERSION);
         Nodes.start(server, gm.policies::current);
-        gm.setupFresh(freshWorld, !existing);
+        // F17: a version 2 policy (fresh installs) starts new worlds on a template; a version 1 one keeps today's rules.
+        gm.setupFresh(freshWorld, gm.policies.current().version());
         Nodes.refresh(server);
         ua.zentix.almighty.policy.Identity.onlineMode(server.usesAuthentication());
         gm.rules.load();
@@ -714,9 +717,10 @@ public final class GmServer {
      * an answer the template stays. A single-player world gets the singleplayer profile, setup done, and its host is
      * the owner. Existing worlds and installs are left as they are (legacy until the owner chooses).
      */
-    void setupFresh(boolean freshWorld, boolean freshInstall) {
+    void setupFresh(boolean freshWorld, int policyVersion) {
         boolean integrated = !server.isDedicatedServer();
-        if (!freshWorld || (!freshInstall && !integrated) || server instanceof net.minecraft.gametest.framework.GameTestServer) {
+        if (!ua.zentix.almighty.policy.Migration.startsOnTemplate(policyVersion, integrated, freshWorld)
+                || server instanceof net.minecraft.gametest.framework.GameTestServer) {
             hostOwner();
             return;
         }
@@ -740,6 +744,97 @@ public final class GmServer {
         if (host != null && !profiles.active().name().equals(ua.zentix.almighty.policy.Profiles.LEGACY)) {
             Nodes.host(ua.zentix.almighty.platform.Mc.id(host));
         }
+    }
+
+    /**
+     * F17: whether this world may be offered the switch to rights by profile: a dedicated server, the world still on
+     * {@code legacy}, not a public preset (the friends template does not fit a public server). Server thread.
+     */
+    public boolean migrationOpen() {
+        return Nodes.dedicated() && profile().name().equals(ua.zentix.almighty.policy.Profiles.LEGACY)
+                && policies.current().preset() != Policy.Preset.PUBLIC;
+    }
+
+    /** The template the offer's numbers come from and the switch applies: the one F4's shadow decides with. */
+    public String migrationProfile() {
+        return ua.zentix.almighty.policy.effect.Effects.SHADOW_PROFILE;
+    }
+
+    /**
+     * F17: the offer from this server's own audit of the last day: files read off the server thread, counted and
+     * named on it (the future completes on the server thread).
+     */
+    public CompletableFuture<ua.zentix.almighty.policy.Migration.Offer> migrationOffer() {
+        java.time.Instant since = java.time.Instant.now().minusMillis(ua.zentix.almighty.policy.Migration.WINDOW_MS);
+        java.util.Set<java.util.UUID> owners = policies.current().owners();
+        return CompletableFuture.supplyAsync(() -> audit.since(since))
+                .thenApplyAsync(lines -> ua.zentix.almighty.policy.Migration.offer(lines, since, owners, id -> {
+                    var online = server.getPlayerList().getPlayer(id);
+                    return online != null ? Mc.name(online.getGameProfile()) : Mc.cachedName(server, id);
+                }), server);
+    }
+
+    /** Owners told this run: one line each, at most once per server run. */
+    private final java.util.Set<java.util.UUID> migrationTold = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /**
+     * F17: a policy owner joining a world still on today's rules gets the one line, once per run, when the audit has
+     * something to show (nothing refused or asked: no line).
+     */
+    public void offerMigration(net.minecraft.server.level.ServerPlayer player) {
+        java.util.UUID id = player.getUUID();
+        if (!migrationOpen() || !policies.current().owners().contains(id) || !ua.zentix.almighty.policy.Identity.verified(id)) return;
+        // Its buttons are /almighty migrate, the console's and a level-4 owner's (AlmightyCommand.isTrueOwner).
+        if (Mc.opLevel(server, player.getGameProfile()) < 4) return;
+        if (!migrationTold.add(id)) return;
+        migrationOffer().thenAccept(o -> {
+            if (o.empty() || !migrationOpen() || player.hasDisconnected()) return;
+            player.sendSystemMessage(ua.zentix.almighty.policy.Prompts.migrationOffer(o, migrationProfile(),
+                    ua.zentix.almighty.feed.GmMessages.language(player)));
+        });
+    }
+
+    /**
+     * F17: the owner's click: this world decides rights by the template from now on ({@code world.toml}, setup done,
+     * as an owner's profile choice). Returns null, or why not.
+     */
+    public String migrate(String by) {
+        synchronized (profiles) {
+            if (!migrationOpen()) return "not_open";
+            ua.zentix.almighty.policy.Setup.World w = profiles.world();
+            try {
+                ua.zentix.almighty.policy.Setup.write(profiles.worldToml(), new ua.zentix.almighty.policy.Setup.World(migrationProfile(), false, w.lanAsked()));
+            } catch (java.io.IOException e) {
+                LOG.warn("Almighty: could not write world.toml: {}", e.getMessage());
+                return "io";
+            }
+            profiles.reread();
+            // Read now: the gate decides with the last profile read.
+            profile();
+        }
+        audit.owner(by, "migrate switch", migrationProfile());
+        LOG.info("Almighty: {} switched this world to rights by the {} template (F17)", by, migrationProfile());
+        return null;
+    }
+
+    /** F17: back to today's rules ({@code legacy}), only while the world is on the template the switch applied. */
+    public boolean unmigrate(String by) {
+        synchronized (profiles) {
+            ua.zentix.almighty.policy.Setup.World w = profiles.world();
+            if (!w.profile().equals(migrationProfile())) return false;
+            try {
+                ua.zentix.almighty.policy.Setup.write(profiles.worldToml(), new ua.zentix.almighty.policy.Setup.World(
+                        ua.zentix.almighty.policy.Profiles.LEGACY, false, w.lanAsked()));
+            } catch (java.io.IOException e) {
+                LOG.warn("Almighty: could not write world.toml: {}", e.getMessage());
+                return false;
+            }
+            profiles.reread();
+            // Read now: the gate decides with the last profile read.
+            profile();
+        }
+        audit.owner(by, "migrate undo", ua.zentix.almighty.policy.Profiles.LEGACY);
+        return true;
     }
 
     /** Whether setup by conversation is still open for this world (F16): {@code {pending, profile, hint}} or null when done. */
@@ -1369,8 +1464,15 @@ public final class GmServer {
             var allowance = ua.zentix.almighty.policy.effect.Effects.allowance(ua.zentix.almighty.policy.effect.Effects.shadowProfile(profiles),
                     r.effective(), ua.zentix.almighty.policy.effect.Effects.opLevel(server, player), r.ceiling(), effects.levelNeeded(source, commands),
                     roles.effectKinds(r.effective()));
+            var decision = ua.zentix.almighty.policy.effect.Decide.decide(list, allowance);
             effects.shadow(r.ticket() == null ? "agent " + r.agent() + " (unasked)" : r.ticket().name() + " via " + r.agent(), list,
-                    ua.zentix.almighty.policy.effect.Decide.decide(list, allowance), today);
+                    decision, today);
+            // F17: a player's request goes to the audit too, for the owner's migration offer (counted there, not here).
+            if (requester != null && !today.equals("ran")) {
+                audit.shadow(requester, r.ticket().name(), method, String.join("\n", commands), today,
+                        decision.outcome().name().toLowerCase(java.util.Locale.ROOT),
+                        ua.zentix.almighty.policy.effect.Effects.shadowProfile(profiles).name());
+            }
         } catch (RpcException | RuntimeException e) {
             LOG.debug("Almighty effect: shadow skipped: {}", e.toString());
         }

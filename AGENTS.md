@@ -386,6 +386,18 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   unverified names never get them); `Effects.allowance` adds effect grants. Limits: the admin asks' (1 per player per
   10 minutes, 20 an hour, merged) and 6 lines per decider an hour (`Decisions.OWNER_ASKS_PER_HOUR`). The agent gets
   the 403 with `asked`, `asking`, `id`. Tests: `RolesTest`, GameTest `GmGrantGameTests`.
+- Migration (feedback F17, `policy/Migration`): `policy.toml` `version` 2 (`Policy.VERSION`, fresh installs; an
+  existing install writing its first file gets 1) starts a world new to Almighty on setup's template
+  (`Migration.startsOnTemplate`, `GmServer.setupFresh`); version 1 keeps every world without a profile on `legacy`.
+  Raising the version is a grant (`PolicyEdits`). While a world is `legacy`, F4's shadow also writes its verdict for
+  a player's refused, asked or game-refused command call to the audit (`Audit.shadow`, method `effect.shadow`,
+  `today`, `by_effect`). A verified level-4 policy owner joining gets one line per server run
+  (`GmServer.offerMigration`, `Prompts.migrationOffer`) when the last day has any: each player's refused and asked
+  requests and how many the `survival-friends` template would have run (`Migration.offer` over `Audit.since`, read
+  off the server thread, owners left out), with [Switch] and [Show me]. `/almighty migrate [show|switch|undo]`
+  (console or a true owner): `switch` writes `world.toml` with that template, setup done; `undo` goes back to
+  `legacy`. Never on a public preset or single-player. Tests: `PolicyTest.v1MeansTheSame`, `v1ToV2OfferUsesAudit`,
+  GameTest `GmSetupGameTests.existingInstallOfferedWithNumbers`.
 - `policy/DenyList`: built-in deny list (from `crash_guard.py`), refused for every agent and harness: `stop`, `reload`,
   `save-off`, `save-all flush`, `forceload add`, `tick rate` > 100, `almighty …` (agents and policy are the owner's),
   far commands, builds, areas and bot spawns at Sable plot coordinates (|x| or |z| ≥ 20 000 000), bot chat commands;

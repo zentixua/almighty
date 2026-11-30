@@ -228,4 +228,87 @@ public final class GmSetupGameTests {
         });
         h.succeed();
     }
+    /** A call's answer: the result, or the refusal or question (202) it ended with. */
+    private static Object answer(GmServer gm, String method, JsonObject p) {
+        try {
+            return gm.dispatch().invoke(GM, method, p).join();
+        } catch (RpcException e) {
+            return e;
+        } catch (CompletionException e) {
+            if (e.getCause() instanceof RpcException r) return r;
+            throw e;
+        }
+    }
+
+    /**
+     * Refused or asked (202) on today's rules (a member: level 0; that night ENOT was a builder, and was asked): a
+     * question is cancelled at once, as by a player who moved on (at most 3 questions wait per player).
+     */
+    private static void askedAndCancelled(GmServer gm, ServerPlayer requester, Object answer, String what) {
+        check(answer instanceof RpcException e && (e.status() == 202 || e.status() == 403), what + " refused or asked on today's rules: " + answer);
+        if (((RpcException) answer).status() != 202) return;
+        Confirmations.Pending p = gm.decisions().confirmations().get(((RpcException) answer).details().get("id").getAsString());
+        gm.decisions().decide(p.nonce(), requester, false);
+    }
+
+    /**
+     * F17 on the live server: an existing install (policy version 1, the world on legacy) runs ENOTzRPG's and
+     * MartinFrances's requests of 29.11 as they ran that night (refused by the game, asked, refused by the policy);
+     * the owner's offer counts them from the audit, says how many the friends template would have run, and the owner's
+     * switch makes ENOT's refused give run at once; undo goes back.
+     */
+    @GameTest(template = "floor", batch = "gm_setup_migrate", timeoutTicks = 200)
+    public static void existingInstallOfferedWithNumbers(GameTestHelper h) throws Exception {
+        UUID enotId = UUID.randomUUID(), martinId = UUID.randomUUID();
+        ServerPlayer enot = player(h, "mig-ENOT", enotId), martin = player(h, "mig-Martin", martinId);
+        try {
+            withOwner(h, FRIENDS, (gm, owner, ownerTicket) -> {
+                check(gm.policies().current().version() == 1 && gm.profile().name().equals("legacy") && gm.migrationOpen(),
+                        "an existing install: version 1, legacy, the offer open");
+                java.time.Instant since = java.time.Instant.now().minusSeconds(1);
+                var at = h.absolutePos(new net.minecraft.core.BlockPos(1, 2, 1));
+                String xyz = at.getX() + " " + at.getY() + " " + at.getZ();
+                // R17: elytra and fireworks; a member runs at level 0 today, so the game refuses both.
+                Object r17 = answer(gm, "command", params("{\"commands\":[\"give mig-ENOT minecraft:elytra 1\",\"give mig-ENOT minecraft:firework_rocket 16\"],\"for\":\"%s\"}",
+                        ticket(h, gm, enot, "elytra and fireworks")));
+                check(r17 instanceof JsonElement && ua.zentix.almighty.audit.Audit.gameRefused("command", (JsonElement) r17), "R17 refused by the game: " + r17);
+                // R27, R28, R41, R42: asked today.
+                askedAndCancelled(gm, enot, answer(gm, "command", params("{\"commands\":[\"data get block " + xyz + "\"],\"for\":\"%s\"}",
+                        ticket(h, gm, enot, "what is in the command block"))), "R27");
+                askedAndCancelled(gm, enot, answer(gm, "command", params("{\"commands\":[\"spreadplayers " + at.getX() + " " + at.getZ()
+                        + " 0 4 false mig-ENOT\"],\"for\":\"%s\"}", ticket(h, gm, enot, "tp me away from town"))), "R28");
+                askedAndCancelled(gm, enot, answer(gm, "command", params("{\"commands\":[\"data get entity mig-ENOT LastDeathLocation\"],\"for\":\"%s\"}",
+                        ticket(h, gm, enot, "where did I die"))), "R41");
+                askedAndCancelled(gm, enot, answer(gm, "command", params("{\"commands\":[\"summon minecraft:villager " + xyz + "\",\"summon minecraft:villager " + xyz
+                        + "\"],\"for\":\"%s\"}", ticket(h, gm, enot, "two villagers"))), "R42");
+                // MartinFrances: another player's place, and a script: refused by nodes the template does not change.
+                String mt = ticket(h, gm, martin, "where is ENOT");
+                check(answer(gm, "player", params("{\"name\":\"mig-ENOT\",\"for\":\"%s\"}", mt)) instanceof RpcException e1 && e1.status() == 403, "player refused");
+                check(answer(gm, "script", params("{\"code\":\"1\",\"for\":\"%s\"}", mt)) instanceof RpcException e2 && e2.status() == 403, "script refused");
+
+                var offer = ua.zentix.almighty.policy.Migration.offer(gm.audit().since(since), since, gm.policies().current().owners(), id -> null);
+                var en = offer.players().stream().filter(c -> c.player().equals(enotId)).findFirst().orElseThrow(() -> new GameTestAssertException("no ENOT in " + offer));
+                var mf = offer.players().stream().filter(c -> c.player().equals(martinId)).findFirst().orElseThrow(() -> new GameTestAssertException("no Martin in " + offer));
+                check(en.refused() >= 1 && en.total() == 5 && en.wouldRun() == 5 && en.name().equals("mig-ENOT"), "ENOT: " + en);
+                check(mf.refused() == 2 && mf.asked() == 0 && mf.wouldRun() == 0, "Martin: " + mf);
+                check(offer.players().stream().noneMatch(c -> c.player().equals(owner.getUUID())), "the owner's own requests are not counted");
+                String line = ua.zentix.almighty.policy.Prompts.migrationOffer(offer, gm.migrationProfile(), "en_us").getString();
+                check(line.contains("mig-ENOT was refused " + (en.refused() == 1 ? "once" : en.refused() + " times")) && line.contains("With the survival-friends template, 5 of those would have just worked")
+                        && line.contains("[Switch]") && line.contains("[Show me]"), "the owner's line: " + line);
+                gm.audit().owner("test", "F17 offer", line);
+
+                // The owner's click: this world decides by the template; ENOT's give runs at once now.
+                check(gm.migrate("setup-owner") == null && profileOnDisk(gm).equals("survival-friends") && !gm.migrationOpen(), "switched");
+                gm.profile();
+                Object again = answer(gm, "command", params("{\"commands\":[\"give mig-ENOT minecraft:elytra 1\"],\"for\":\"%s\"}", ticket(h, gm, enot, "elytra please")));
+                check(again instanceof JsonElement && !ua.zentix.almighty.audit.Audit.gameRefused("command", (JsonElement) again)
+                        && enot.getInventory().countItem(net.minecraft.world.item.Items.ELYTRA) == 1, "runs at once after the switch: " + again);
+                check(gm.unmigrate("setup-owner") && profileOnDisk(gm).equals("legacy") && gm.migrationOpen(), "undo: back to today's rules");
+            });
+        } finally {
+            h.getLevel().getServer().getPlayerList().remove(enot);
+            h.getLevel().getServer().getPlayerList().remove(martin);
+        }
+        h.succeed();
+    }
 }

@@ -54,6 +54,11 @@ public final class AlmightyCommand {
         root.then(trueOwner("grants").executes(c -> grants(c.getSource()))
                 .then(Commands.literal("clear").then(Commands.argument("right", StringArgumentType.greedyString())
                         .executes(c -> clearGrant(c.getSource(), StringArgumentType.getString(c, "right").trim())))));
+        // F17: the switch from today's rules to rights by profile, with numbers from this server's own audit.
+        root.then(trueOwner("migrate").executes(c -> migrate(c.getSource(), "offer"))
+                .then(Commands.literal("show").executes(c -> migrate(c.getSource(), "show")))
+                .then(Commands.literal("switch").executes(c -> migrate(c.getSource(), "switch")))
+                .then(Commands.literal("undo").executes(c -> migrate(c.getSource(), "undo"))));
         // The exact call of a waiting question, written out (Bedrock players see no hover; the console).
         root.then(Commands.literal("show").then(Commands.argument("nonce", StringArgumentType.word())
                 .executes(c -> show(c.getSource(), StringArgumentType.getString(c, "nonce")))));
@@ -381,6 +386,78 @@ public final class AlmightyCommand {
         if (answer.decided()) source.sendSuccess(answer::line, false);
         else source.sendFailure(answer.line());
         return answer.decided() ? 1 : 0;
+    }
+
+    /**
+     * {@code /almighty migrate [show|switch|undo]} (F17): the owner's line again, the requests behind its numbers, the
+     * switch of this world to the template the numbers came from, and the way back.
+     */
+    private static int migrate(CommandSourceStack source, String action) {
+        GmServer gm = GmServer.of(source.getServer());
+        if (gm == null) return 0;
+        net.minecraft.server.level.ServerPlayer by = Mc.typedBy(source);
+        String lang = ua.zentix.almighty.feed.GmMessages.language(by);
+        String who = by == null ? "the console" : Mc.name(by.getGameProfile());
+        switch (action) {
+            case "switch" -> {
+                String why = gm.migrate(who);
+                if (why != null) {
+                    source.sendFailure(why.equals("not_open") ? ua.zentix.almighty.policy.Prompts.line("almighty.migrate.not_open", lang, gm.profile().name())
+                            : Component.literal("Could not write world.toml; see the server log"));
+                    return 0;
+                }
+                source.sendSuccess(() -> ua.zentix.almighty.policy.Prompts.line("almighty.migrate.switched", lang, gm.migrationProfile()), true);
+                return 1;
+            }
+            case "undo" -> {
+                if (!gm.unmigrate(who)) {
+                    source.sendFailure(Component.literal("This world is not on the " + gm.migrationProfile() + " template the switch applied"));
+                    return 0;
+                }
+                source.sendSuccess(() -> ua.zentix.almighty.policy.Prompts.line("almighty.migrate.undone", lang), true);
+                return 1;
+            }
+            default -> {
+                if (!gm.migrationOpen()) {
+                    source.sendFailure(ua.zentix.almighty.policy.Prompts.line("almighty.migrate.not_open", lang, gm.profile().name()));
+                    return 0;
+                }
+                // Read off the server thread, answered on it.
+                gm.migrationOffer().thenAccept(o -> {
+                    if (o.empty()) {
+                        source.sendSystemMessage(ua.zentix.almighty.policy.Prompts.line("almighty.migrate.nothing", lang));
+                    } else if (action.equals("offer")) {
+                        source.sendSystemMessage(ua.zentix.almighty.policy.Prompts.migrationOffer(o, gm.migrationProfile(), lang));
+                    } else {
+                        source.sendSystemMessage(Component.literal(migrationDetails(o, gm.migrationProfile())));
+                    }
+                });
+                return 1;
+            }
+        }
+    }
+
+    /** The requests behind the offer's numbers, for the owner (English, as other owner listings). */
+    static String migrationDetails(ua.zentix.almighty.policy.Migration.Offer o, String profile) {
+        StringBuilder out = new StringBuilder("Last day: refused " + o.refused() + ", asked " + o.asked() + "; with the " + profile
+                + " template " + o.wouldRun() + " would have run.");
+        for (var c : o.players()) {
+            out.append("\n").append(c.name()).append(": refused ").append(c.refused()).append(", asked ").append(c.asked())
+                    .append(", would have run ").append(c.wouldRun());
+        }
+        int shown = 0;
+        for (var e : o.examples()) {
+            if (shown++ == 10) {
+                out.append("\n… and ").append(o.examples().size() - 10).append(" more");
+                break;
+            }
+            String commands = e.has("params") ? e.get("params").getAsString().replace('\n', ';') : "";
+            if (commands.length() > 120) commands = commands.substring(0, 119) + "…";
+            out.append("\n  ").append(e.has("player") ? e.get("player").getAsString() : "?").append(": ").append(commands)
+                    .append(" (today ").append(e.has("today") ? e.get("today").getAsString() : "?").append("; ").append(profile).append(": runs)");
+        }
+        out.append("\nSwitch: /almighty migrate switch (undo: /almighty migrate undo). Other templates: the guide, Permissions.");
+        return out.toString();
     }
 
     /** {@code /almighty grants}: the rights given to whole roles by answers to asks (F10), and until when. */

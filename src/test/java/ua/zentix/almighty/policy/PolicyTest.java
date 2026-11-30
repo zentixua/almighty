@@ -5,6 +5,9 @@ import org.junit.jupiter.api.Test;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -56,6 +59,77 @@ class PolicyTest {
             assertEquals(200, status(profile, tickets, c), "by effect the gate asks nothing: " + c);
         }
         assertTrue(asked >= 5, "today's gate asks a member for others' things, summons, game rules and op: " + asked);
+        // F17: a version 1 file (the key absent, or 1) keeps today's meaning: no world of it starts on a template;
+        // a fresh install writes version 2, whose new worlds start on the template setup picks.
+        assertEquals(1, Policy.parse("preset = \"friends\"\n").version());
+        assertEquals(1, Policy.parse("version = 1\n").version());
+        assertEquals(Policy.VERSION, Policy.parse(Policy.template(Policy.Preset.FRIENDS)).version());
+        assertEquals(1, Policy.parse(Policy.template(Policy.Preset.PRIVATE, 1)).version(), "an existing install's first file");
+        assertEquals(2, Policy.VERSION);
+        assertFalse(Migration.startsOnTemplate(1, false, true), "v1: a new world on a dedicated server stays legacy");
+        assertTrue(Migration.startsOnTemplate(2, false, true), "v2: it starts on the template");
+        assertTrue(Migration.startsOnTemplate(1, true, true), "single-player always");
+        assertFalse(Migration.startsOnTemplate(2, false, false), "a world that ran before is never changed at start");
+        // Raising the version is the owner's (new worlds get a template's rights); lowering it narrows.
+        assertNotNull(PolicyEdits.grants(Policy.parse("version = 1\n"), Policy.parse("version = 2\n")));
+        assertNull(PolicyEdits.grants(Policy.parse("version = 2\n"), Policy.parse("version = 1\n")));
+    }
+
+    /**
+     * F17: the owner's offer counts this server's own audit lines of the last day: each player's refused (policy or
+     * game) and asked requests, and the shadow lines saying the template would have run them. The lines are those
+     * 29.11 wrote for ENOTzRPG and MartinFrances (the owner's own left out).
+     */
+    @Test
+    void v1ToV2OfferUsesAudit() {
+        java.time.Instant now = java.time.Instant.parse("2026-11-29T21:00:00Z");
+        java.util.UUID owner = java.util.UUID.randomUUID(), enot = java.util.UUID.randomUUID(), martin = java.util.UUID.randomUUID();
+        java.util.List<com.google.gson.JsonObject> lines = new java.util.ArrayList<>();
+        java.util.function.BiConsumer<String, String> add = (json, time) -> {
+            com.google.gson.JsonObject o = com.google.gson.JsonParser.parseString(json).getAsJsonObject();
+            o.addProperty("time", "2026-11-29T" + time + "Z");
+            lines.add(o);
+        };
+        String e = enot.toString(), m = martin.toString();
+        // R17: give elytra at level 0, refused by the game; the template runs it (self.items at a member's level 2).
+        add.accept("{\"requester\":\"" + e + "\",\"method\":\"command\",\"outcome\":\"game_refused\"}", "19:31:02");
+        add.accept("{\"requester\":\"" + e + "\",\"player\":\"ENOTzRPG\",\"method\":\"effect.shadow\",\"today\":\"game_refused\",\"by_effect\":\"run\"}", "19:31:02");
+        // R27, R28, R42: data get block, spreadplayers on himself, four villagers: asked; the template runs them.
+        for (String t : new String[]{"20:10:40", "20:12:05", "20:31:30"}) {
+            add.accept("{\"requester\":\"" + e + "\",\"method\":\"command\",\"outcome\":\"pending\",\"status\":202}", t);
+            add.accept("{\"requester\":\"" + e + "\",\"method\":\"effect.shadow\",\"today\":\"asked\",\"by_effect\":\"run\"}", t);
+        }
+        // R41: data get entity, refused by the game, then asked.
+        add.accept("{\"requester\":\"" + e + "\",\"method\":\"command\",\"outcome\":\"game_refused\"}", "20:29:10");
+        add.accept("{\"requester\":\"" + e + "\",\"method\":\"effect.shadow\",\"today\":\"game_refused\",\"by_effect\":\"run\"}", "20:29:10");
+        add.accept("{\"requester\":\"" + e + "\",\"method\":\"command\",\"outcome\":\"pending\",\"status\":202}", "20:29:20");
+        add.accept("{\"requester\":\"" + e + "\",\"method\":\"effect.shadow\",\"today\":\"asked\",\"by_effect\":\"run\"}", "20:29:20");
+        // MartinFrances: another player's place and a script, refused by nodes the template does not change.
+        for (String method : new String[]{"player", "player", "script", "script"}) {
+            add.accept("{\"requester\":\"" + m + "\",\"method\":\"" + method + "\",\"outcome\":\"policy\",\"status\":403}", "20:40:00");
+        }
+        // The owner's own refusals and anything older than a day are left out; reads that ran are not refusals.
+        add.accept("{\"requester\":\"" + owner + "\",\"method\":\"entities\",\"outcome\":\"policy\"}", "20:45:00");
+        add.accept("{\"requester\":\"" + m + "\",\"method\":\"command\",\"outcome\":\"ok\"}", "20:46:00");
+        add.accept("{\"requester\":\"" + m + "\",\"method\":\"effect.shadow\",\"today\":\"ran\",\"by_effect\":\"run\"}", "20:46:00");
+        com.google.gson.JsonObject old = com.google.gson.JsonParser.parseString("{\"requester\":\"" + e + "\",\"method\":\"command\",\"outcome\":\"policy\"}").getAsJsonObject();
+        old.addProperty("time", "2026-11-27T20:00:00Z");
+        lines.add(old);
+
+        Migration.Offer o = Migration.offer(lines, now.minusMillis(Migration.WINDOW_MS), java.util.Set.of(owner),
+                id -> id.equals(martin) ? "MartinFrances" : null);
+        assertEquals(2, o.players().size(), "the owner is not offered their own refusals");
+        Migration.Count first = o.players().get(0);
+        assertEquals("ENOTzRPG", first.name());
+        assertEquals(2, first.refused());
+        assertEquals(4, first.asked());
+        assertEquals(6, first.wouldRun(), "every refused or asked request of ENOT's would have run");
+        assertEquals(new Migration.Count(martin, "MartinFrances", 4, 0, 0), o.players().get(1));
+        assertEquals(6, o.wouldRun());
+        assertEquals(6, o.examples().size());
+        assertEquals("ENOTzRPG was refused 2 times and asked 4 times; MartinFrances was refused 4 times", Migration.who(o, "en_us"));
+        assertEquals("ENOTzRPG: отказ 2 раза, вопрос 4 раза; MartinFrances: отказ 4 раза", Migration.who(o, "ru_ru"));
+        assertTrue(Migration.offer(lines, now.plusMillis(Migration.WINDOW_MS), java.util.Set.of(), id -> null).empty(), "nothing a day later");
     }
     @Test
     void templateIsTodaysBehaviour() throws Exception {
@@ -143,7 +217,7 @@ class PolicyTest {
     void schemaVersion(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
         assertTrue(Policy.template(Policy.Preset.FRIENDS).contains("version = " + Policy.VERSION));
         Policy.parse("version = 1\n");
-        Policy.Invalid newer = assertThrows(Policy.Invalid.class, () -> Policy.parse("version = 2\npreset = \"public\"\n"));
+        Policy.Invalid newer = assertThrows(Policy.Invalid.class, () -> Policy.parse("version = 3\npreset = \"public\"\n"));
         assertTrue(newer.getMessage().contains("newer Almighty"), newer.getMessage());
         assertThrows(Policy.Invalid.class, () -> Policy.parse("version = \"one\"\n"));
         assertThrows(Policy.Invalid.class, () -> Policy.parse("version = 0\n"));

@@ -176,7 +176,8 @@ public final class Gate implements Dispatch.Check {
             Confirmations.Pending p = confirmations.ask(Confirmations.Kind.REQUESTER, caller, method, params,
                     confirmer, node, r.ticket.player(), r.ticket.name());
             prompter.prompt(p);
-            throw Confirmations.waiting(p, r.ticket.name());
+            // B1: the 202 names who is asked; for a teleport with a friend that is the friend, not the requester.
+            throw Confirmations.waiting(p, partner != null ? partner : r.ticket.name());
         }
     }
 

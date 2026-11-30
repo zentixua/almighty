@@ -112,6 +112,7 @@ public final class GmInboxGameTests {
         GmServer gm = gm(h);
         ServerPlayer p = player(h, "paused_alex", UUID.randomUUID());
         ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        java.util.Set<String> kept = gm.pause().agents();
         try {
             gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"friends\"\nidentity = \"proxy\""));
             ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
@@ -119,7 +120,7 @@ public final class GmInboxGameTests {
             gmCommand(h, p, "hello?");
             check(gm.inbox().toldAt(p.getUUID()) > 0, "the player was told the game master is paused");
         } finally {
-            gm.pause().resume(null);
+            GmGameTests.endPauseOfAll(gm, kept);
             gm.policies().set(before);
             h.getLevel().getServer().getPlayerList().remove(p);
         }

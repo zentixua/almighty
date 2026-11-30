@@ -151,6 +151,8 @@ public final class GmRuleGameTests {
         GmServer gm = gm(h);
         ServerPlayer p = player(h, "rule-watcher", UUID.randomUUID());
         BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
+        // Other tests' pauses of one agent, put back when this test ends its pause of all (26.x: batches side by side).
+        java.util.Set<String> kept = gm.pause().agents();
         try {
             call(gm, "rule.add", "{\"event\":\"" + Gt.BREAK_EVENT + "\",\"name\":\"watch-break\"}");
             long after = gm.feed().read(0, 4096, 0).get("next").getAsLong();
@@ -163,7 +165,7 @@ public final class GmRuleGameTests {
             // Pause of all stops scripts and rules made below the owner; this one is the owner's (private, unasked).
             gm.pause().pause(null);
             breaks(h, at, p);
-            gm.pause().resume(null);
+            GmGameTests.endPauseOfAll(gm, kept);
             check(emits(gm, after) == 2, "an owner-made rule stopped on pause of all: " + emits(gm, after));
             //? if neoforge {
             call(gm, "rule.add", "{\"event\":\"CommandEvent\",\"name\":\"watch-commands\"}");
@@ -182,7 +184,8 @@ public final class GmRuleGameTests {
                     // Not added (Fabric has no command event).
                 }
             }
-            gm.pause().resume(null);
+            gm.pause().resume("gm");
+            if (gm.pause().all()) GmGameTests.endPauseOfAll(gm, kept);
             h.getLevel().getServer().getPlayerList().remove(p);
         }
         h.succeed();

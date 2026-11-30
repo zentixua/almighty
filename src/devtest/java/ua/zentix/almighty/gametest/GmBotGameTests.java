@@ -621,6 +621,8 @@ public final class GmBotGameTests {
      * IA's float-computed rider position at large GameTest coordinates rounds across a chunk border before the
      * airship, so the test would pass accidentally even without seating.
      */
+    static final int[] DIAG = new int[4];
+    static final org.slf4j.Logger DLOG = com.mojang.logging.LogUtils.getLogger();
     @GameTest(template = "floor", batch = "gm_bot_flight", timeoutTicks = 12000, skyAccess = true)
     public static void botStaysOnFlyingVehicle(GameTestHelper h) {
         EntityType<?> type = BuiltInRegistries.ENTITY_TYPE.getOptional(ResourceLocation.fromNamespaceAndPath("immersive_aircraft", "airship")).orElse(null);
@@ -652,13 +654,23 @@ public final class GmBotGameTests {
                     if (!Gt.forced(level, ship.chunkPosition())) {
                         outside[0]++;
                         if (ship.tickCount != lastTick[0]) ticked[0]++;
+                        else {
+                            int cx = Mc.chunkX(ship.chunkPosition()), cz = Mc.chunkZ(ship.chunkPosition());
+                            boolean ring = true;
+                            for (int dx = -2; dx <= 2; dx++) for (int dz = -2; dz <= 2; dz++) if (level.getChunkSource().getChunkNow(cx + dx, cz + dz) == null) ring = false;
+                            if (level.getChunkSource().getChunkNow(cx, cz) == null) DIAG[0]++;
+                            else if (!ring) DIAG[3]++;
+                            else if (!level.isPositionEntityTicking(ship.blockPosition())) DIAG[1]++;
+                            else DIAG[2]++;
+                        }
                     }
                     lastTick[0] = ship.tickCount;
                     if (broken.get() == null) check(start.x - ship.getX() > 500, "airship traveled " + Math.round(start.x - ship.getX()) + " blocks");
                 })
                 .thenExecute(() -> {
                     check(broken.get() == null, broken.get());
-                    check(ticked[0] * 2 > outside[0], "world ticked the airship for " + ticked[0] + " ticks out of " + outside[0]);
+                    DLOG.info("DIAG airship: ticked {} of {} outside; not ticked: chunk unloaded {}, a chunk within 2 unloaded {}, all loaded but not entity-ticking {}, entity-ticking {}", ticked[0], outside[0], DIAG[0], DIAG[3], DIAG[1], DIAG[2]);
+                    check(ticked[0] * 2 > outside[0], "world ticked the airship for " + ticked[0] + " ticks out of " + outside[0] + " DIAG " + java.util.Arrays.toString(DIAG));
                     leave(h, "GmTestCaptain");
                     ship.discard();
                 })

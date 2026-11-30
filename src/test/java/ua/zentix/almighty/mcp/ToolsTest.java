@@ -159,4 +159,29 @@ class ToolsTest {
                 .filter(t -> t.get("name").getAsString().equals("say")).findFirst().orElseThrow();
         assertFalse(say.getAsJsonObject("annotations").get("destructiveHint").getAsBoolean(), "say is not destructive");
     }
+    /** Scaling X1/X2: requests fold into events, the memory into notes, and every tool passes lease through. */
+    @Test
+    void requestsAndMemoryFoldIntoExistingTools() throws Tools.ToolError {
+        Tools.Call take = route("events", "{\"request\":\"take\",\"lane\":\"talk\",\"wait\":25}");
+        assertEquals("requests.take", take.method());
+        assertEquals("talk", take.params().get("lane").getAsString());
+        Tools.Call beat = route("events", "{\"request\":\"heartbeat\",\"lease\":\"l1\"}");
+        assertEquals("requests.heartbeat", beat.method());
+        assertEquals("l1", beat.params().get("lease").getAsString());
+        assertEquals("requests.handoff", route("events", "{\"request\":\"handoff\",\"lease\":\"l1\",\"lane\":\"master\",\"note\":\"n\"}").method());
+        assertEquals("requests.done", route("events", "{\"request\":\"done\",\"lease\":\"l1\"}").method());
+        assertThrows(Tools.ToolError.class, () -> route("events", "{\"request\":\"handoff\",\"lease\":\"l1\"}"), "handoff needs a lane");
+        assertThrows(Tools.ToolError.class, () -> route("events", "{\"lane\":\"talk\"}"), "lane only with request");
+        Tools.Call search = route("notes", "{\"memory\":\"furnace\",\"lease\":\"l1\"}");
+        assertEquals("memory.search", search.method());
+        assertEquals("l1", search.params().get("lease").getAsString());
+        assertEquals("memory.keep_private", route("notes", "{\"keep_private\":\"prank\"}").method());
+        assertEquals("memory.project", route("notes", "{\"project\":\"harbour\",\"text\":\"t\"}").method());
+        assertThrows(Tools.ToolError.class, () -> route("notes", "{\"memory\":\"x\",\"keep_private\":\"secret\"}"));
+        assertEquals("l1", route("command", "{\"commands\":[\"time set day\"],\"lease\":\"l1\"}").params().get("lease").getAsString());
+        for (var t : Tools.list(Profile.FULL)) {
+            assertTrue(t.getAsJsonObject().getAsJsonObject("inputSchema").getAsJsonObject("properties").has("lease"), t.toString());
+        }
+        assertTrue(ua.zentix.almighty.Api.readOnly("requests.take", new com.google.gson.JsonObject()), "events stays read-only");
+    }
 }

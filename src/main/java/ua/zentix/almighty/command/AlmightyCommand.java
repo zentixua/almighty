@@ -119,11 +119,29 @@ public final class AlmightyCommand {
                         .then(Commands.argument("count", IntegerArgumentType.integer(1, 100))
                                 .executes(c -> log(c.getSource(), StringArgumentType.getString(c, "who"),
                                         IntegerArgumentType.getInteger(c, "count"))))));
+        // Scaling X1: the open requests, queued and leased, and the GM's memory.
+        root.then(owner("requests").executes(c -> requests(c.getSource())));
         // F12: what the GM's players met in the last hours (questions, refusals, messages not passed on, latencies).
         root.then(owner("friction").executes(c -> friction(c.getSource(), 24))
                 .then(Commands.argument("hours", IntegerArgumentType.integer(1, 24))
                         .executes(c -> friction(c.getSource(), IntegerArgumentType.getInteger(c, "hours")))));
         dispatcher.register(root);
+    }
+
+    /** {@code /almighty requests}: counts, then one line per open request, oldest first (at most 20). */
+    private static int requests(CommandSourceStack source) {
+        GmServer gm = GmServer.of(source.getServer());
+        if (gm == null) return 0;
+        com.google.gson.JsonObject d = gm.requests().describe();
+        List<String> lines = gm.requests().lines();
+        StringBuilder out = new StringBuilder(String.format(java.util.Locale.ROOT,
+                "Almighty requests: %d queued, %d leased; this run %d taken, %d closed, %d back after a lost lease. Memory: %s",
+                d.get("queued").getAsInt(), d.get("leased").getAsInt(), d.get("taken").getAsLong(), d.get("closed").getAsLong(),
+                d.get("requeued").getAsLong(), gm.memory().describe()));
+        for (String l : lines.subList(0, Math.min(20, lines.size()))) out.append("\n").append(l);
+        if (lines.size() > 20) out.append("\n… and ").append(lines.size() - 20).append(" more");
+        source.sendSuccess(() -> Component.literal(out.toString()), false);
+        return lines.size();
     }
 
     /** {@code /almighty friction [hours]}: one line per player (since the server started, at most 24 hours). */

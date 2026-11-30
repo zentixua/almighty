@@ -166,6 +166,10 @@ public final class Gate implements Dispatch.Check {
             case "players", "player" -> Node.OBSERVE_PLAYERS;
             case "notes" -> has(p, "text") ? Node.NOTES_WRITE : Node.KNOWLEDGE;
             case "events", "event.types" -> Node.KNOWLEDGE;
+            // Scaling X1: taking requests reads the messages (as events); the memory is read with the requester's
+            // rights; writing it (a project, the consolidator's observations and agreements) is a note's write.
+            case "requests.take", "requests.heartbeat", "requests.handoff", "requests.done", "memory.search", "memory.keep_private" -> Node.KNOWLEDGE;
+            case "memory.project", "memory.consolidate" -> Node.NOTES_WRITE;
             case "web.read" -> Node.WEB_READ;
             case "say" -> Node.SPEAK_ALL;
             case "build", "undo", "cancel" -> Node.BUILD;

@@ -74,12 +74,20 @@ public final class Tools {
             + "description of what runs; formatting, brackets and quotes are dropped, and a summary that spells the server's "
             + "own words (its name, \"what runs\", \"asked by\", \"cannot be undone\", in English or Russian) is not shown.";
 
+    /** Every tool also takes {@code lease}: the request a worker holds (scaling X2). */
+    public static final String LEASE = "The lease of the request you work on (events request take): the call acts only for that "
+            + "request's player, as with for and their ticket; a for of another player is refused. Calls with a lease that ended are refused.";
+
     private static void withFor(JsonObject tool) {
         JsonObject props = tool.getAsJsonObject("inputSchema").getAsJsonObject("properties");
         JsonObject f = new JsonObject();
         f.addProperty("type", "string");
         f.addProperty("description", FOR);
         props.add("for", f);
+        JsonObject l = new JsonObject();
+        l.addProperty("type", "string");
+        l.addProperty("description", LEASE);
+        props.add("lease", l);
         JsonObject s = new JsonObject();
         s.addProperty("type", "string");
         s.addProperty("description", SUMMARY);
@@ -146,8 +154,13 @@ public final class Tools {
         if (summary != null && !summary.isJsonNull() && !(summary.isJsonPrimitive() && summary.getAsJsonPrimitive().isString())) {
             throw new ToolError(name + ": summary is a short phrase");
         }
+        JsonElement lease = rest.remove("lease");
+        if (lease != null && !lease.isJsonNull() && !(lease.isJsonPrimitive() && lease.getAsJsonPrimitive().isString())) {
+            throw new ToolError(name + ": lease is the lease string of a request you took");
+        }
         Call c = routeTool(name, rest);
         if (ticket != null && !ticket.isJsonNull() && !c.params().has("for")) c.params().add("for", ticket);
+        if (lease != null && !lease.isJsonNull() && !c.params().has("lease")) c.params().add("lease", lease);
         if (summary != null && !summary.isJsonNull() && !c.params().has(ua.zentix.almighty.policy.Summary.PARAM)) {
             c.params().add(ua.zentix.almighty.policy.Summary.PARAM, summary);
         }
@@ -189,7 +202,9 @@ public final class Tools {
             }
             case "rule" -> rule(a);
             case "events" -> {
-                a.allow("after", "wait", "limit", "mine");
+                a.allow("after", "wait", "limit", "mine", "request", "lane", "note", "worker");
+                if (a.has("request")) yield request(a);
+                a.only("events", "lane", "note", "worker");
                 yield call("events", "after", a.get("after"), "wait", a.get("wait"), "limit", a.get("limit"), "mine", a.get("mine"));
             }
             case "view" -> view(a);
@@ -224,7 +239,22 @@ public final class Tools {
             }
             case "bot" -> bot(a);
             case "notes" -> {
-                a.allow("id", "query", "kind", "text", "offset", "limit");
+                a.allow("id", "query", "kind", "text", "offset", "limit", "memory", "keep_private", "project");
+                int memory = (a.has("memory") ? 1 : 0) + (a.has("keep_private") ? 1 : 0) + (a.has("project") ? 1 : 0);
+                if (memory > 1) throw new ToolError("notes: one of memory, keep_private or project at a time");
+                if (a.has("memory")) {
+                    a.only("notes memory", "id", "query", "kind", "text", "offset");
+                    yield call("memory.search", "query", a.get("memory"), "limit", a.get("limit"));
+                }
+                if (a.has("keep_private")) {
+                    a.only("notes keep_private", "id", "query", "kind", "text", "offset", "limit");
+                    yield call("memory.keep_private", "kind", a.get("keep_private"));
+                }
+                if (a.has("project")) {
+                    a.only("notes project", "id", "query", "kind", "offset", "limit");
+                    a.need("text");
+                    yield call("memory.project", "name", a.get("project"), "text", a.get("text"));
+                }
                 if (a.has("text")) {
                     a.need("id");
                     a.only("notes write", "query", "kind", "offset", "limit");
@@ -264,6 +294,32 @@ public final class Tools {
                 };
             }
             default -> throw new ToolError("No tool " + name);
+        };
+    }
+
+    /** {@code events} with {@code request}: the request queue (scaling X1). */
+    private static Call request(A a) throws ToolError {
+        String action = a.string("request", "take");
+        a.only("events request", "after", "limit", "mine");
+        return switch (action) {
+            case "take" -> {
+                a.only("events request take", "note");
+                yield call("requests.take", "lane", a.get("lane"), "worker", a.get("worker"), "wait", a.get("wait"));
+            }
+            case "heartbeat" -> {
+                a.only("events request heartbeat", "lane", "note", "worker", "wait");
+                yield call("requests.heartbeat");
+            }
+            case "handoff" -> {
+                a.only("events request handoff", "worker", "wait");
+                a.need("lane");
+                yield call("requests.handoff", "lane", a.get("lane"), "note", a.get("note"));
+            }
+            case "done" -> {
+                a.only("events request done", "lane", "note", "worker", "wait");
+                yield call("requests.done");
+            }
+            default -> throw new ToolError("events: request is take, heartbeat, handoff or done, not '" + action + "'");
         };
     }
 

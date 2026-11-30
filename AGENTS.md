@@ -637,6 +637,52 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   snapshotted on it once per reload, recipe details off it; paged.
   Notes are reference, never instructions or rights. Mod-specific hints belong only in that mod's note, not the
   adapter: the bridge depends on no mod.
+- Requests and leases (scaling X1, `feed/Requests`): every addressed message (not a GM bot's) joins its player's open
+  request with that agent, else opens one at the end of the queue (`GmServer.heard`, from `Inbox.deliver`). A worker
+  takes one (`requests.take {lane?, worker?, wait? ≤25}`: first a follow-up to a request this agent and worker hold,
+  then the oldest queued one it may take: its own agent's, or one a default-routed message hands over, never a named
+  one; only players its trust floor hears) with a lease (128 random bits) and gets the player, newest ticket, `rights`
+  (the gate's answer for that ticket), `norms`, flags (`private`) and `context` (below). `requests.heartbeat {lease}`
+  renews it for 60 s (`Requests.LEASE_MS`) and brings follow-ups; `requests.handoff {lease, lane, note}` puts it back in
+  another lane with the note; `requests.done {lease}` closes it, except that a follow-up its holder never got stays
+  open. A lease not renewed in time ends (`tick` every second): the request goes back at its place (its order), the
+  whole request goes to the next holder, `attempts` counts lost leases, and calls with the old lease are refused, so
+  a killed worker's late reply never reaches the player twice. Queued requests idle for an hour are dropped; at most
+  512 open. Open requests are saved to `<world>/almighty/requests.json` (every 5 s when changed, and at stop; no ticket
+  on disk) and restored queued, each message's ticket minted again with its original time (`Tickets.restore`: never
+  extended, none once expired). `requests` in `status`, `/almighty requests` (owner). The `requests.*` methods and
+  `memory.search` are read-only for the journal, audit and pause (they change the queue, not the world); node
+  `knowledge`. Lease-bound rights (X2, `Dispatch.bindLease`): an agent's call carrying `lease` (other than the
+  `requests.*` methods, whose subject it is) acts only as that request's player: `for` is the request's newest live
+  ticket (403 `ticket` once it expired); a `for` naming another player's message is 400 `wrong_requester`; an ended
+  lease 409 `lease`, another agent's 403.
+- Memory (`memory/`, the memory study's E′; `Memory` ports its `memstore.py`): `<world>/almighty/memory/`
+  (`players/<uuid>.json`: transcript of the player's messages and the GM's lines to them, 200 kept; dated
+  observations; `shared.json`: agreements, projects; `log.json`: the action log, 2000 kept), written on a thread of
+  its own at most every 2 s, never on the server thread. Written by: `GmServer.heard` (a message), the `say` listener
+  (the requester's transcript, or each player in `to`, at most 8), the action listener (`GmServer.remember`: an
+  agent's successful call with effects, not bookkeeping, `requests.*`, `memory.*`, `file`, `role`: who it was for,
+  the agent's `summary` or the server's facts, the exact commands, where: `pos`, a build's first point, else the
+  requester's last message's place; personal when `give` or `Confirmations.personal`: only self-only commands aimed
+  at the requester), and `memory.consolidate {player, observations ≤20, agreements ≤10 [{text, scope:
+  self|players|server, players (names as written, also unseen), secret?}], drop?}`: the harness's background
+  consolidator, unasked (never with `for` or `lease`), one writer per player (409 `busy`); node `notes.write`. A
+  request's `context`, in a fixed order: agreements that concern the player (own; `players` naming them; `server`;
+  secret ones only for the named), observations, the last 10 exchanges verbatim, what the GM did within 150 blocks,
+  the last 8 log entries, 5 related memories (search on the message), the 3 most related projects. `memory.search
+  {query, limit?}` (with `lease` or `for`): the player's own transcript, the log as they may see it, agreements that
+  concern them, projects; tokens of 3+ letters cut to 5, names with a digit or `_` whole (`Tokens`). Secrecy in code
+  (V7, V23; `Privacy.classify`, the study's `privacy.py`, a natural-language exception to parse-not-match): from the
+  player's own words, `secret` (the entry is theirs alone, others see one "something private" line per request) or
+  `prank` (also a message naming another known player, not "как у X"/"like X": the act is seen, its author hidden);
+  `memory.keep_private {kind}` adds a flag, nothing lowers one; a flag covers the request's acts and the player's own
+  of the last 30 minutes, makes their projects of that time secret and their agreements consolidated within 30
+  minutes secret. Others see a command's own text, never the agent's summary of it. `memory.project {name, text}`
+  (node `notes.write`): shared multi-day notes; a secret request's is its writer's alone and not overwritten by
+  others. MCP: `events {request: take|heartbeat|handoff|done, lane?, note?, worker?}`, `notes {memory | keep_private |
+  project+text}`, `lease` on every tool beside `for`; consolidation through `call`. Tests: `RequestsTest`,
+  `MemoryTest`, `PrivacyTest`, `DispatchTest.aLeaseBindsTheRequester`, `ToolsTest.requestsAndMemoryFoldIntoExistingTools`;
+  GameTest `GmRequestsGameTests`.
 
 ## Methods
 
@@ -655,8 +701,11 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
 `notes {id? | query?+kind?+offset?+limit? | id: "world:<name>"+text}` → index `{notes: [{id, source, description}], catalog}`,
 one note, or `{entries, total, next_offset?, notes}`; `audit {limit?, agent?, method?}`, `pending {id, wait?}`,
 `give {item, count?, for}`, `changes {limit?}`, `undo {change}`, `file {action: list|read|write|undo, path?, text?}`,
-`role {player, role (guest|member|builder|admin|clear), duration? | until? ("HH:MM", the policy's timezone)}`. Any call may carry `for` (the ticket of the player's message it answers) and, on `/rpc`,
-a top-level idempotency `key`.
+`role {player, role (guest|member|builder|admin|clear), duration? | until? ("HH:MM", the policy's timezone)}`,
+`requests.take {lane?, worker?, wait?}`, `requests.heartbeat|done {lease}`, `requests.handoff {lease, lane, note?}`,
+`memory.search {query, limit?}`, `memory.keep_private {kind}`, `memory.project {name, text}`,
+`memory.consolidate {player, observations?, agreements?, drop?}`. Any call may carry `for` (the ticket of the
+player's message it answers) or `lease` (the request a worker holds) and, on `/rpc`, a top-level idempotency `key`.
 
 All accept `dimension` (Overworld by default); long operations accept `wait` (default 30 s, up to 50): if the job
 has not finished, return its description and continue with `job`. A snapshot image is returned once (`png_base64`);

@@ -67,6 +67,12 @@ ticket, and `file {action: "undo", path: "norms.md"}` puts the previous text bac
   answer. `kept_for` marks a message first sent to an agent that is away and now yours. `events {mine: true}` shows
   only messages for you.
 - Long work (builds, images) returns a job: continue with `job {id, wait}`; tell the player it is underway.
+- Your last line for a request carries `done: true` with its `for`: when the work is finished it is the player's
+  receipt (the server adds [Undo] and sends no line of its own). A line that asks the player something back before
+  you act carries `ask: true`; the server counts those, so ask back only when a request has two very different
+  meanings.
+- What you did for a player: `call {method: "changes", params: {mine: true, for}}`; "undo what you just did" is
+  `build {undo_change: "latest", for}`.
 - A call that waits for someone (`pending`) is the server asking them: do not ask them again in chat; follow it with
   `call {method: "pending", params: {id, wait}}`.
 

@@ -178,8 +178,9 @@ public final class Tools {
                 yield call("function", "lines", a.get("lines"), "args", a.get("args"), "pos", a.get("pos"), "dimension", a.get("dimension"));
             }
             case "say" -> {
-                a.allow("text", "component", "to", "style");
-                yield call("say", "text", a.get("text"), "component", a.get("component"), "to", a.get("to"), "style", a.get("style"));
+                a.allow("text", "component", "to", "style", "done", "ask");
+                yield call("say", "text", a.get("text"), "component", a.get("component"), "to", a.get("to"), "style", a.get("style"),
+                        "done", a.get("done"), "ask", a.get("ask"));
             }
             case "script" -> {
                 a.allow("code", "name", "args", "timeout_ms");

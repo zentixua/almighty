@@ -282,6 +282,11 @@ public final class GmServer {
                 else if (params.get("to") instanceof com.google.gson.JsonPrimitive one) to.add(one.getAsString());
                 String ticket = caller.requester() != null ? ticket(params) : null;
                 if (ticket != null) inbox.friction().replied(ticket);
+                // A question back to the player before acting (say {ask: true}): counted, so needless ones show.
+                if (caller.requester() != null && params.get("ask") instanceof com.google.gson.JsonPrimitive ask
+                        && ask.isBoolean() && ask.getAsBoolean()) {
+                    inbox.friction().askedBack(caller.requester());
+                }
                 server.execute(() -> {
                     if (ticket != null) receipts.replied(ticket);
                     if (to.isEmpty()) server.getPlayerList().getPlayers().forEach(pl -> status.working(pl.getUUID(), !bar));
@@ -329,29 +334,47 @@ public final class GmServer {
     /** Tick end: requests whose work is all done hear their one receipt. */
     private void sendReceipts() {
         if (server.getTickCount() % 10 != 0) return;
-        for (var done : receipts.due(id -> {
-            ua.zentix.almighty.work.Job j = jobs.get(id);
-            if (j == null) return ua.zentix.almighty.feed.Receipts.JobState.GONE;
-            if (!j.state().finished()) return ua.zentix.almighty.feed.Receipts.JobState.GOING;
-            return j.state() == ua.zentix.almighty.work.Job.State.DONE ? ua.zentix.almighty.feed.Receipts.JobState.DONE
-                    : ua.zentix.almighty.feed.Receipts.JobState.ENDED;
-        }, id -> journal.describe(id) instanceof JsonObject m && m.has("open"))) {
+        for (var done : receipts.due(this::jobState, id -> journal.describe(id) instanceof JsonObject m && m.has("open"))) {
             inbox.friction().done(done.ticket());
             receipt(done);
         }
     }
 
-    /** "Done for you: … [Undo]" for a finished request: its last call that wrote blocks leads, with its undo. */
-    private void receipt(ua.zentix.almighty.feed.Receipts.Done done) {
-        net.minecraft.server.level.ServerPlayer p = server.getPlayerList().getPlayer(done.player());
-        if (p == null) return;
-        ua.zentix.almighty.feed.Receipts.Call lead = null;
+    /**
+     * The agent's closing reply ({@code say {done: true}}, design 4.3): when the request's work is all finished, its
+     * receipt is this reply, so the server sends no "Done for you" line; returns the change its [Undo] reverts (with
+     * the rest of the request, as the receipt's would), or null when nothing can be undone. {@code state} gets
+     * {@code closed}, {@code working} (the server's receipt still comes when the work ends) or {@code none}. Server thread.
+     */
+    public Long closeByReply(String ticket, java.util.function.Consumer<String> state) {
+        Long[] undo = {null};
+        var close = receipts.closeByReply(ticket, this::jobState,
+                id -> journal.describe(id) instanceof JsonObject m && m.has("open"), done -> {
+                    inbox.friction().done(done.ticket());
+                    if (!done.calls().isEmpty()) undo[0] = group(done);
+                });
+        state.accept(close.name().toLowerCase(java.util.Locale.ROOT));
+        return undo[0];
+    }
+
+    private ua.zentix.almighty.feed.Receipts.JobState jobState(long id) {
+        ua.zentix.almighty.work.Job j = jobs.get(id);
+        if (j == null) return ua.zentix.almighty.feed.Receipts.JobState.GONE;
+        if (!j.state().finished()) return ua.zentix.almighty.feed.Receipts.JobState.GOING;
+        return j.state() == ua.zentix.almighty.work.Job.State.DONE ? ua.zentix.almighty.feed.Receipts.JobState.DONE
+                : ua.zentix.almighty.feed.Receipts.JobState.ENDED;
+    }
+
+    /**
+     * A finished request's undoable changes, newest first, registered so one [Undo] (and /gm undo) reverts them all;
+     * returns the newest (the button's), or null.
+     */
+    private Long group(ua.zentix.almighty.feed.Receipts.Done done) {
         Long undoable = null;
         List<Long> changes = new ArrayList<>();
         for (var c : done.calls()) {
             JsonObject meta = c.change() > 0 ? journal.describe(c.change()) : null;
             if (meta != null && !meta.has("open") && !meta.has("undone_by")) {
-                lead = c;
                 undoable = c.change();
                 changes.addFirst(c.change());
             }
@@ -363,6 +386,19 @@ public final class GmServer {
             it.next();
             it.remove();
         }
+        return undoable;
+    }
+
+    /** "Done for you: … [Undo]" for a finished request: its last call that wrote blocks leads, with its undo. */
+    private void receipt(ua.zentix.almighty.feed.Receipts.Done done) {
+        net.minecraft.server.level.ServerPlayer p = server.getPlayerList().getPlayer(done.player());
+        if (p == null) return;
+        ua.zentix.almighty.feed.Receipts.Call lead = null;
+        for (var c : done.calls()) {
+            JsonObject meta = c.change() > 0 ? journal.describe(c.change()) : null;
+            if (meta != null && !meta.has("open") && !meta.has("undone_by")) lead = c;
+        }
+        Long undoable = group(done);
         if (lead == null) lead = done.calls().getLast();
         String summary = ua.zentix.almighty.policy.Summary.of(lead.params());
         StringBuilder exact = new StringBuilder();

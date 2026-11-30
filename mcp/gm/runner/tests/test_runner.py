@@ -528,6 +528,14 @@ class Settings(unittest.TestCase):
         self.assertEqual(("claude-haiku-5-5", "low"), (s.consolidator.model, s.consolidator.effort))
         self.assertEqual((90, 600), (s.idle_suspend, s.new_conversation_after))
 
+    def test_the_example_file_is_the_defaults(self):
+        here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        s = config.load(os.path.join(here, "runner.example.toml"), env={})
+        d = config.Settings()
+        for k in ("max_live", "max_workers", "max_starts", "consolidators", "urgent_consolidators", "front", "master",
+                  "consolidator", "idle_suspend", "new_conversation_after", "context_cap", "budget_per_hour"):
+            self.assertEqual(getattr(d, k), getattr(s, k), k)
+
     def test_file_and_unknown_keys(self):
         import tempfile
         with tempfile.NamedTemporaryFile("w", suffix=".toml", delete=False) as f:

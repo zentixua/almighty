@@ -621,7 +621,8 @@ public final class GmBotGameTests {
      * IA's float-computed rider position at large GameTest coordinates rounds across a chunk border before the
      * airship, so the test would pass accidentally even without seating.
      */
-    static final int[] DIAG = new int[4];
+    static final int[] DIAG = new int[8];
+    static final int[] BOTTICK = new int[1];
     static final org.slf4j.Logger DLOG = com.mojang.logging.LogUtils.getLogger();
     @GameTest(template = "floor", batch = "gm_bot_flight", timeoutTicks = 12000, skyAccess = true)
     public static void botStaysOnFlyingVehicle(GameTestHelper h) {
@@ -633,12 +634,15 @@ public final class GmBotGameTests {
         // needs two more ready chunks around it): background generation cannot keep up with GameTest ticks, so the world
         // would not tick the airship for a long time, and IA's engine spins up in the world tick. Platform x is 0..63, its chunks end at most at 79;
         // no platforms farther east yet (placed eastward and southward in order).
-        ChunkPos path = Gt.chunk(h.absolutePos(new BlockPos(80, GROUND, 10)));
+        String o = System.getenv("DIAG_ORIGIN");
+        BlockPos origin = o == null ? h.absolutePos(BlockPos.ZERO) : new BlockPos(Integer.parseInt(o.split(",")[0]), h.absolutePos(BlockPos.ZERO).getY(), Integer.parseInt(o.split(",")[1]));
+        ChunkPos path = Gt.chunk(origin.offset(80, GROUND, 10));
         int px = Mc.chunkX(path), pz = Mc.chunkZ(path);
         for (int x = px; x <= px + 40; x++) for (int z = pz - 4; z <= pz + 4; z++) level.getChunk(x, z);
         // The airship is centered in a chunk: IA seats the pilot half a block to the side; if the bot were in a neighboring chunk,
         // it would never world-tick the airship (and the engine would not spin up); climb first, then fly straight west.
-        BlockPos base = h.absolutePos(BlockPos.ZERO), at = h.absolutePos(new BlockPos(680, GROUND, 10));
+        BlockPos base = h.absolutePos(BlockPos.ZERO), at = origin.offset(680, GROUND, 10);
+        DLOG.info("DIAG flight origin {}", origin);
         Entity ship = h.spawn(type, new Vec3((at.getX() & ~15) + 8.5 - base.getX(), GROUND + 14, (at.getZ() & ~15) + 8.5 - base.getZ()));
         ship.setYRot(90);
         check(Gt.ride(bot.player(), ship) && ship.getControllingPassenger() == bot.player(), "did not board the airship as pilot");
@@ -655,6 +659,11 @@ public final class GmBotGameTests {
                         outside[0]++;
                         if (ship.tickCount != lastTick[0]) ticked[0]++;
                         else {
+                            if (bot.player().tickCount == BOTTICK[0]) DIAG[4]++;
+                            if (!bot.player().getLastSectionPos().chunk().equals(ship.chunkPosition())) DIAG[5]++;
+                            if (ship.getDeltaMovement().horizontalDistance() < 0.05) DIAG[6]++;
+                            if (DIAG[7]++ < 5) DLOG.info("DIAG unticked at tick {}: ship {} chunk {} bot {} ticket {} botTicked {} v {}", level.getGameTime(), ship.position(), ship.chunkPosition(),
+                                    bot.player().position(), bot.player().getLastSectionPos().chunk(), bot.player().tickCount != BOTTICK[0], ship.getDeltaMovement());
                             int cx = Mc.chunkX(ship.chunkPosition()), cz = Mc.chunkZ(ship.chunkPosition());
                             boolean ring = true;
                             for (int dx = -2; dx <= 2; dx++) for (int dz = -2; dz <= 2; dz++) if (level.getChunkSource().getChunkNow(cx + dx, cz + dz) == null) ring = false;
@@ -665,11 +674,12 @@ public final class GmBotGameTests {
                         }
                     }
                     lastTick[0] = ship.tickCount;
+                    BOTTICK[0] = bot.player().tickCount;
                     if (broken.get() == null) check(start.x - ship.getX() > 500, "airship traveled " + Math.round(start.x - ship.getX()) + " blocks");
                 })
                 .thenExecute(() -> {
                     check(broken.get() == null, broken.get());
-                    DLOG.info("DIAG airship: ticked {} of {} outside; not ticked: chunk unloaded {}, a chunk within 2 unloaded {}, all loaded but not entity-ticking {}, entity-ticking {}", ticked[0], outside[0], DIAG[0], DIAG[3], DIAG[1], DIAG[2]);
+                    DLOG.info("DIAG airship: ticked {} of {} outside; not ticked: chunk unloaded {}, a chunk within 2 unloaded {}, all loaded but not entity-ticking {}, entity-ticking {}; bot not ticked {}, bot ticket elsewhere {}, ship slow {}", ticked[0], outside[0], DIAG[0], DIAG[3], DIAG[1], DIAG[2], DIAG[4], DIAG[5], DIAG[6]);
                     check(ticked[0] * 2 > outside[0], "world ticked the airship for " + ticked[0] + " ticks out of " + outside[0] + " DIAG " + java.util.Arrays.toString(DIAG));
                     leave(h, "GmTestCaptain");
                     ship.discard();

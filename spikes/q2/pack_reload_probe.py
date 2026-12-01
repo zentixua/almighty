@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """SPIKE Q2 on a dedicated server: write the spike datapack, enable/disable it through the console, and measure how long
-the server thread stops answering (bridge `status` latency, polled every 20 ms) and until the pack is live.
+the server thread stops answering (bridge `status` latency, polled every 70 ms) and until the pack is live.
 
   pack_reload_probe.py <server_dir> <bridge_port> [rounds]
 """
@@ -11,9 +11,10 @@ rounds = int(sys.argv[3]) if len(sys.argv) > 3 else 3
 token = (srv / "config/almighty/token").read_text().strip()
 
 
-def rpc(method, params=None, timeout=60):
+def rpc(method, params=None, timeout=60, worker="control"):
+    # Two workers: the bridge limits calls per worker (calls_per_minute, 1200).
     req = urllib.request.Request(f"http://127.0.0.1:{port}/rpc", json.dumps({"method": method, "params": params or {}}).encode(),
-                                 {"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
+                                 {"Authorization": f"Bearer {token}", "Content-Type": "application/json", "X-Almighty-Worker": worker})
     return json.loads(urllib.request.urlopen(req, timeout=timeout).read())
 
 
@@ -44,38 +45,44 @@ def console(cmd):
         c.write(cmd + "\n")
 
 
-def measure(cmd, want):
+def measure(cmd, want, script=None):
     lat, stop = [], threading.Event()
 
     def probe():
         while not stop.is_set():
             t = time.monotonic()
             try:
-                rpc("status", timeout=120)
+                rpc("status", timeout=120, worker="probe")
             except Exception:
                 pass
             lat.append((t, time.monotonic() - t))
-            time.sleep(0.02)
+            time.sleep(0.07)
 
     th = threading.Thread(target=probe)
     th.start()
     time.sleep(2)
     base = max(l for _, l in lat)
     t0 = time.monotonic()
-    console(cmd)
+    if cmd:
+        console(cmd)
+    else:
+        rpc("script", {"code": script})
     while live() != want:
-        time.sleep(0.05)
+        time.sleep(0.1)
     t1 = time.monotonic()
     time.sleep(2)
     stop.set()
     th.join()
     during = [l for t, l in lat if t >= t0 - 0.5]
-    return {"cmd": cmd, "live_after_ms": round((t1 - t0) * 1000), "status_max_ms_base": round(base * 1000), "status_max_ms_reload": round(max(during) * 1000)}
+    return {"cmd": cmd or "off-thread " + ("enable" if want else "disable"), "live_after_ms": round((t1 - t0) * 1000), "status_max_ms_base": round(base * 1000), "status_max_ms_reload": round(max(during) * 1000)}
 
 
 write_pack()
 console("datapack list")
 time.sleep(3)
+ASYNC = "ua.zentix.almighty.spike.Packs.reloadAsync(server, 'file/almighty-spike', %s)"
 for i in range(rounds):
-    print(json.dumps(measure('datapack enable "file/almighty-spike"', True)))
-    print(json.dumps(measure('datapack disable "file/almighty-spike"', False)))
+    print(json.dumps(measure('datapack enable "file/almighty-spike"', True)), flush=True)
+    print(json.dumps(measure('datapack disable "file/almighty-spike"', False)), flush=True)
+    print(json.dumps(measure(None, True, ASYNC % "true")), flush=True)
+    print(json.dumps(measure(None, False, ASYNC % "false")), flush=True)

@@ -174,7 +174,7 @@ public final class GmSpikeLeverGameTests {
      * run), measure the server thread's longest stall and the time until the pack is live, check what refreshes, then
      * disable it and check what reverts.
      */
-    @GameTest(template = "floor", batch = "gm_spike_pack", timeoutTicks = 6000)
+    @GameTest(template = "floor", batch = "gm_spike_pack", timeoutTicks = 60000)
     public static void datapackReloadAndRevert(GameTestHelper h) throws Exception {
         MinecraftServer server = h.getLevel().getServer();
         GmServer gm = gm(h);

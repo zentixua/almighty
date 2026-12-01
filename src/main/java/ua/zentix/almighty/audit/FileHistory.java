@@ -23,6 +23,9 @@ import java.util.Map;
 public final class FileHistory {
     private FileHistory() {}
 
+    /** SPIKE: everything of this spike off (baseline runs): the flag file /tmp/almighty-spike-off. */
+    static final boolean OFF = java.nio.file.Files.exists(java.nio.file.Path.of("/tmp/almighty-spike-off"));
+
     /** Roots by name ({@code config} = config/almighty, {@code world} = &lt;world&gt;/almighty), set at server start. */
     private static final Map<String, Path> ROOTS = new LinkedHashMap<>();
     /** Reloaders by "root:path prefix", run after a restore touched a file under it. */
@@ -59,7 +62,7 @@ public final class FileHistory {
      */
     public static boolean recorded(String root, String path, String before, String after) {
         Journal.Change c = Journal.current();
-        if (c == null || java.util.Objects.equals(before, after)) return false;
+        if (OFF || c == null || java.util.Objects.equals(before, after)) return false;
         c.file(root, path, store(c.journal(), before), store(c.journal(), after));
         return true;
     }

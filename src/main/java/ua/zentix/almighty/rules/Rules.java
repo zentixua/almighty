@@ -134,9 +134,9 @@ public final class Rules {
     }
 
     /** SPIKE Q3b: script rules run as a declarative {@code script} action (default on; -Dalmighty.rules.unified=false: old path). */
-    public static final boolean UNIFIED = !"false".equals(System.getProperty("almighty.rules.unified"));
+    public static final boolean UNIFIED = !java.nio.file.Files.exists(java.nio.file.Path.of("/tmp/almighty-spike-off"));
     /** SPIKE Q3b: journal a script action's writes into the rule's change (-Dalmighty.rules.journal=false: off). */
-    public static volatile boolean JOURNAL_SCRIPTS = !"false".equals(System.getProperty("almighty.rules.journal"));
+    public static volatile boolean JOURNAL_SCRIPTS = UNIFIED;
     /** SPIKE Q3b: nanoseconds spent in script actions, and fires counted (for the tick-cost measurement). */
     public static final java.util.concurrent.atomic.AtomicLong SCRIPT_NANOS = new java.util.concurrent.atomic.AtomicLong(), SCRIPT_FIRES = new java.util.concurrent.atomic.AtomicLong();
 

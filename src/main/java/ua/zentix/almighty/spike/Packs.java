@@ -25,6 +25,19 @@ public final class Packs {
         return uuid.toString();
     }
 
+    /** SPIKE Q2: enable or disable a pack with vanilla's reload started off the server thread (no managedBlock). */
+    public static String reloadAsync(MinecraftServer server, String packId, boolean enable) {
+        server.getPackRepository().reload();
+        java.util.List<String> ids = new java.util.ArrayList<>(server.getPackRepository().getSelectedIds());
+        if (enable) ids.add(packId);
+        else ids.remove(packId);
+        long t0 = System.nanoTime();
+        java.util.concurrent.CompletableFuture.runAsync(() -> server.reloadResources(ids).whenComplete((v, e) ->
+                org.slf4j.LoggerFactory.getLogger("almighty-spike").info("SPIKE Q2 reloadAsync {} {} done in {} ms, error {}", enable ? "enable" : "disable", packId,
+                        (System.nanoTime() - t0) / 1_000_000, String.valueOf(e))));
+        return "started";
+    }
+
     public static String pop(MinecraftServer server, String player, String id) {
         ServerPlayer p = server.getPlayerList().getPlayerByName(player);
         if (p == null) return "no player " + player;

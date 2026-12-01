@@ -613,8 +613,11 @@ class Runner:
 
     def describe(self):
         live = sum(1 for c in self.convs.values() if c.session and c.session.alive)
-        return dict(self.stats, live=live, conversations=len(self.convs), held=len(self.held),
-                    spent_last_hour=round(self.budget.last_hour(), 4), spent=round(self.budget.total, 4))
+        out = dict(self.stats, live=live, conversations=len(self.convs), held=len(self.held),
+                   spent_last_hour=round(self.budget.last_hour(), 4), spent=round(self.budget.total, 4))
+        if hasattr(self.factory, "describe"):
+            out.update(self.factory.describe())   # the api backend: live message lists and their bytes
+        return out
 
 
 def queued(item, t0):

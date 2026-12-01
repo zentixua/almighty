@@ -2,6 +2,7 @@
 # /// script
 # requires-python = ">=3.11"
 # dependencies = [
+#     "anthropic>=2.15,<3",
 #     "claude-agent-sdk>=0.2.172",
 #     "httpx>=0.27",
 # ]
@@ -13,7 +14,8 @@
 
 The bridge address and token: `url`/`token_file` in runner.toml, or ALMIGHTY_URL and ALMIGHTY_TOKEN /
 ALMIGHTY_TOKEN_FILE. The model key: ANTHROPIC_API_KEY or `api_key_file` (auth = "api_key"), or the owner's own Claude
-login (auth = "subscription", the owner's own server only)."""
+login (auth = "subscription", the owner's own server only, backend = "cli"). backend = "api" calls the Messages API
+from this process (api.py); "cli" runs one Claude Code process per conversation (sessions.py)."""
 import argparse
 import asyncio
 import json
@@ -30,6 +32,8 @@ from budget import Budget  # noqa: E402
 from consolidator import Consolidator  # noqa: E402
 from runtime import Runner  # noqa: E402
 from sessions import Factory, Starts  # noqa: E402
+
+ApiFactory = None   # api.ApiFactory, imported when backend = "api" (tests and the load rig's stub swap it)
 
 CHARACTER_NOTE = "almighty:game_master"
 
@@ -64,7 +68,10 @@ async def main(argv=None):
     a = ap.parse_args(argv)
     s = config.load(a.config)
     token = config.token(s)
-    env = config.model_env(s)
+    if s.backend == "api":
+        key, env = config.api_key(s), None
+    else:
+        key, env = None, config.model_env(s)
     os.makedirs(s.state_dir, exist_ok=True)
     if config.check_state_dir(s):
         log(f"state_dir {s.state_dir} is on a network filesystem (allowed by allow_network_state_dir)")
@@ -77,17 +84,24 @@ async def main(argv=None):
             print(json.dumps({"bridge": s.url, "server": (status or {}).get("version"), "requests": (status or {}).get("requests"),
                               "character_chars": len(text), "front": vars(s.front), "master": vars(s.master),
                               "consolidator": vars(s.consolidator), "max_live": s.max_live, "max_workers": s.max_workers,
-                              "budget_per_hour": s.budget_per_hour, "auth": s.auth}, indent=1))
+                              "budget_per_hour": s.budget_per_hour, "auth": s.auth, "backend": s.backend}, indent=1))
             return 0
         budget = Budget(s.budget_per_hour, ledger=s.ledger or None)
-        factory = Factory(s, token, env, Starts(s.max_starts))
+        if s.backend == "api":
+            global ApiFactory
+            if ApiFactory is None:
+                from api import ApiFactory
+            factory = ApiFactory(s, token, key, Starts(s.max_starts))
+            await factory.prepare()
+        else:
+            factory = Factory(s, token, env, Starts(s.max_starts))
         cons = Consolidator(s, bridge, factory, budget, log=log)
         runner = Runner(s, bridge, factory, budget, cons, text, log=log)
         stop = asyncio.Event()
         loop = asyncio.get_running_loop()
         for sig in (signal.SIGTERM, signal.SIGINT):
             loop.add_signal_handler(sig, stop.set)
-        log(f"runner on {s.url}: front {s.front.model} {s.front.effort}, master {s.master.model} {s.master.effort}, "
+        log(f"runner on {s.url} ({s.backend}): front {s.front.model} {s.front.effort}, master {s.master.model} {s.master.effort}, "
             f"max_live {s.max_live}, max_workers {s.max_workers}, budget {s.budget_per_hour or 'none'}/h")
         await cons.start_backlog()
         tasks = [asyncio.create_task(t) for t in (runner.dispatch(), runner.heartbeats(), runner.reap())]
@@ -106,6 +120,8 @@ async def main(argv=None):
             t.cancel()
         await cons.drain()
         log("stopped " + json.dumps(runner.describe()))
+        if hasattr(factory, "close"):
+            await factory.close()
         return 0
     finally:
         await bridge.close()

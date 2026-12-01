@@ -36,7 +36,10 @@ jobs:
       - name: GM toolkit (mcp/gm)
         run: python3 -m unittest discover -s mcp/gm/tests
       - name: GM runner (mcp/gm/runner)
-        run: python3 -m unittest discover -s mcp/gm/runner/tests
+        run: |
+          python3 -m venv "$RUNNER_TEMP/runner-venv"   # the api backend's SDK and MCP client (pinned)
+          "$RUNNER_TEMP/runner-venv/bin/pip" install --quiet "anthropic==2.15.0" "httpx==0.28.1"
+          "$RUNNER_TEMP/runner-venv/bin/python" -m unittest discover -s mcp/gm/runner/tests
       - name: Load test analysis (tools/loadtest)
         run: python3 -m unittest discover -s tools/loadtest/tests
 

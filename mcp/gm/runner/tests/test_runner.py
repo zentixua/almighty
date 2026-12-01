@@ -27,12 +27,33 @@ except ImportError:   # CI runs these tests without httpx: the same shape, not a
         pass
 
 
+def cli_only(test):
+    """A test of the CLI backend's own mechanism (processes, their start limiter, the SDK's start timeout)."""
+    if asyncio.iscoroutinefunction(test):
+        async def wrapped(self, *a, **kw):
+            if self.backend != "cli":
+                self.skipTest("cli backend only")
+            return await test(self, *a, **kw)
+    else:
+        def wrapped(self, *a, **kw):
+            if self.backend != "cli":
+                self.skipTest("cli backend only")
+            return test(self, *a, **kw)
+    wrapped.__name__, wrapped.__doc__ = test.__name__, test.__doc__
+    return wrapped
+
+
 class Base(unittest.IsolatedAsyncioTestCase):
+    backend = "cli"   # the *Api subclasses at the end run every test here on the api backend (stub transport)
+
     def make(self, **kw):
         self.settings = config.Settings(**kw)
         self.bridge = fakes.FakeBridge()
         self.clock = fakes.Clock()
-        self.factory = fakes.FakeFactory(Starts(self.settings.max_starts))
+        if self.backend == "api":
+            self.factory = fakes.ApiFakeFactory(self.settings, Starts(self.settings.max_starts), self.bridge)
+        else:
+            self.factory = fakes.FakeFactory(Starts(self.settings.max_starts))
         self.budget = Budget(self.settings.budget_per_hour, clock=self.clock)
         self.cons = Consolidator(self.settings, self.bridge, self.factory, self.budget, log=lambda m: None)
         self.runner = runtime.Runner(self.settings, self.bridge, self.factory, self.budget, self.cons, "CHARACTER\n",
@@ -131,6 +152,7 @@ class Cap(Base):
         self.assertEqual(6, len(self.bridge.of("requests.done")))
         self.assertLessEqual(peak[0], 2)
 
+    @cli_only
     def test_start_timeout_for_the_sdk(self):
         self.assertEqual(str(sessions.START_TIMEOUT * 1000), os.environ.get("CLAUDE_CODE_STREAM_CLOSE_TIMEOUT"))
         self.assertGreaterEqual(sessions.START_TIMEOUT, 120)
@@ -193,6 +215,7 @@ class Retry(Base):
 
 
 class StartLimiter(Base):
+    @cli_only
     async def test_at_most_max_starts_at_once(self):
         r = self.make(max_starts=4, max_live=50)
         self.factory.start_delay = 0.01
@@ -842,6 +865,13 @@ class SuspendOrder(Base):
         await self.settle()
         self.assertTrue(first.closed)
         self.assertEqual(first.session_id, r.convs["Ann"].session.resumed_from, "resumed, not started anew")
+
+
+# Every test above that applies to both backends, again on the api backend (api.py on a stub transport, fakes.py).
+for _cls in (Cap, Retry, StartLimiter, SuspendResume, Messages, Master, Limits, Consolidation, TransportErrors,
+             LateErrors, SuspendOrder):
+    globals()[_cls.__name__ + "Api"] = type(_cls.__name__ + "Api", (_cls,), {"backend": "api"})
+del _cls
 
 
 if __name__ == "__main__":

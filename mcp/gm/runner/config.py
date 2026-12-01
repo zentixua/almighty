@@ -23,7 +23,11 @@ class Settings:
     front: Lane = Lane("claude-sonnet-5-5", "low")
     master: Lane = Lane("claude-opus-5-5", "medium")
     consolidator: Lane = Lane("claude-haiku-5-5", "low")
-    # Live front processes at once (≈ 250 MB each); past it the least recently used idle one is suspended.
+    # cli: one Claude Code process per conversation (the Agent SDK); api: the Messages API from this process, a
+    # conversation is its message list (api.py). A subscription needs cli.
+    backend: str = "cli"
+    # Live conversations at once; past it the least recently used idle one is suspended. cli: processes (≈ 200 MB
+    # each, X7); api: message lists in memory (kilobytes; `api_bytes` in the state line). Default by backend (API_DEFAULTS).
     max_live: int = 24
     # Model turns at once (front and master); past it the runner takes no new request and the server says so.
     max_workers: int = 32
@@ -55,6 +59,14 @@ class Settings:
     ledger: str = ""
     # Allow state_dir on a network or FUSE filesystem (refused by default: see network_fs).
     allow_network_state_dir: bool = False
+    # api backend: the SDK's retries of 429, 529, other 5xx, connection errors and timeouts (exponential backoff), and
+    # the seconds one API request may take.
+    api_retries: int = 4
+    api_timeout: int = 120
+    # api backend: a policy decline on Sonnet 5.5 or Opus 5.5 is re-run on a fallback model inside the same call.
+    fallbacks: bool = True
+    # api backend: prices of models not in api.PRICES, {model = [input, output, cache read]} in USD per million tokens.
+    prices: dict = dataclasses.field(default_factory=dict)
 
     @property
     def rpc(self):
@@ -66,6 +78,9 @@ class Settings:
 
 
 LANES = ("front", "master", "consolidator")
+# Defaults that differ by backend (used when runner.toml leaves them out). api: a conversation costs kilobytes, not a
+# process, so every player talking at once stays live (M7), and a turn holds no process, so more run at once.
+API_DEFAULTS = {"max_live": 400, "max_workers": 64}
 
 
 def load(path=None, env=None):
@@ -87,11 +102,22 @@ def load(path=None, env=None):
                 raise ValueError(f"runner.toml: [{k}] takes model and effort")
             base = getattr(Settings, k)
             kw[k] = Lane(v.get("model", base.model), v.get("effort", base.effort))
+        elif k == "prices":
+            if not isinstance(v, dict) or any(not isinstance(p, list) or len(p) != 3 for p in v.values()):
+                raise ValueError("runner.toml: [prices] takes model = [input, output, cache read] (USD per million tokens)")
+            kw[k] = {m: tuple(float(x) for x in p) for m, p in v.items()}
         else:
             kw[k] = v
+    if kw.get("backend") == "api":
+        for k, v in API_DEFAULTS.items():
+            kw.setdefault(k, v)
     s = Settings(**kw)
     if s.auth not in ("api_key", "subscription"):
         raise ValueError("runner.toml: auth is api_key or subscription")
+    if s.backend not in ("cli", "api"):
+        raise ValueError("runner.toml: backend is cli or api")
+    if s.backend == "api" and s.auth == "subscription":
+        raise ValueError("runner.toml: a Claude subscription needs backend = \"cli\"; the api backend takes an API key")
     for lane in LANES:
         if getattr(s, lane).effort not in ("low", "medium", "high", "xhigh", "max"):
             raise ValueError(f"runner.toml: [{lane}] effort is low, medium, high, xhigh or max")
@@ -150,6 +176,24 @@ def token(s, env=None):
         raise ValueError("no token: set ALMIGHTY_TOKEN, ALMIGHTY_TOKEN_FILE or token_file (the server's config/almighty/token)")
     with open(path) as f:
         return f.read().strip()
+
+
+def api_key(s, env=None):
+    """The api backend's key: ANTHROPIC_API_KEY, else api_key_file, which must be the owner's alone (mode 600 or
+    stricter). Never logged."""
+    env = os.environ if env is None else env
+    if env.get("ANTHROPIC_API_KEY"):
+        return env["ANTHROPIC_API_KEY"].strip()
+    if not s.api_key_file:
+        raise ValueError("backend = api: set ANTHROPIC_API_KEY or api_key_file")
+    mode = os.stat(s.api_key_file).st_mode & 0o777
+    if mode & 0o077:
+        raise ValueError(f"runner.toml: api_key_file is readable by others (mode {mode:o}); chmod 600 it")
+    with open(s.api_key_file) as f:
+        key = f.read().strip()
+    if not key:
+        raise ValueError("runner.toml: api_key_file is empty")
+    return key
 
 
 def model_env(s, env=None):

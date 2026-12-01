@@ -4,15 +4,20 @@
 url = "http://127.0.0.1:25650"
 token_file = "/srv/minecraft/config/almighty/token"   # example path
 
-# api_key: ANTHROPIC_API_KEY or api_key_file. subscription: the owner's own Claude login, the owner's own server only.
+# cli: one Claude Code process per conversation (an API key or the owner's subscription; about 20 players talking at
+# once per 16 GB host). api: the Messages API from the runner itself (an API key only; hundreds of conversations).
+backend = "cli"
+
+# api_key: ANTHROPIC_API_KEY or api_key_file (mode 600). subscription: the owner's own Claude login, the owner's own server only.
 auth = "api_key"
 # api_key_file = "/etc/almighty/anthropic.key"
 
 # US dollars per sliding hour; 0 = no cap. Reached: no model turn runs, the server tells the players.
 budget_per_hour = 0.0
 
-max_live = 24
-max_workers = 32
+# Defaults by backend: cli 24 and 32, api 400 and 64 (left out here, so each backend gets its own).
+# max_live = 24
+# max_workers = 32
 max_starts = 4
 consolidators = 3
 urgent_consolidators = 2
@@ -26,6 +31,13 @@ oom_score_adj = 1000
 worker = "runner"
 # ledger = "/var/lib/almighty-runner/spend.jsonl"   # one JSON line per model call: lane, player, request, $, tokens
 # state_dir = "/var/lib/almighty-runner"   # local disk: a network or FUSE mount is refused (allow_network_state_dir)
+
+# api backend only: the SDK's retries (429, 529, 5xx, timeouts) and seconds per API request; refusal fallbacks.
+api_retries = 4
+api_timeout = 120
+fallbacks = true
+# [prices]   # models api.py does not price: USD per million tokens [input, output, cache read]
+# "claude-sonnet-4-6" = [3.0, 15.0, 0.30]
 
 [front]
 model = "claude-sonnet-5-5"

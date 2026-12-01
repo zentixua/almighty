@@ -12,9 +12,9 @@ import java.util.function.LongSupplier;
 /**
  * Request tickets (plan 4.6): minted by the server only for a message a player addressed to the game master, bound to
  * (player UUID, agent, feed event, time). A ticket of a message in an open request ({@code feed/Requests}) lives as
- * long as that request (ADR-6: the request is the authority for a reply; {@link #hold}) and ends when the request
- * closes or is dropped ({@link #end}); any other ticket (a chat button's) lives {@value #TTL_MS} ms and is never
- * extended. A ticket says who asked; it never raises rights (the gate evaluates the requester's rights live at each
+ * long as that request (ADR-6: the request is the authority for a reply; {@link #hold}); once the request closes or is
+ * dropped it falls back to its own life, as any other ticket (a chat button's): {@value #TTL_MS} ms from its message,
+ * never extended (so a confirmation asked during the request can still run after it closes). A ticket says who asked; it never raises rights (the gate evaluates the requester's rights live at each
  * call, so an old ticket never widens anything). Unguessable: 128 random bits. Thread-safe: minted on the server
  * thread, checked on bridge threads.
  */
@@ -96,14 +96,9 @@ public final class Tickets {
         if (id != null && byId.containsKey(id)) held.add(id);
     }
 
-    /** The ticket's message left its request but the request goes on: back to the ticket's own life. */
+    /** The ticket's message left its request, or the request ended: back to the ticket's own life. */
     public void release(String id) {
         if (id != null) held.remove(id);
-    }
-
-    /** The ticket's request closed or was dropped: the ticket ends with it. */
-    public void end(String id) {
-        if (id != null) forget(id);
     }
 
     private boolean alive(Ticket t, long now) {
@@ -135,10 +130,10 @@ public final class Tickets {
      */
     public Ticket check(String id, String agent) throws RpcException {
         Ticket t = byId.get(id);
-        if (t == null) throw new RpcException(403, "ticket", "Unknown ticket (a ticket ends when its request closes): ask the player to repeat");
+        if (t == null) throw new RpcException(403, "ticket", "Unknown ticket (tickets end with a server restart unless their request is open): ask the player to repeat");
         if (!alive(t, clockMillis.getAsLong())) {
             byId.remove(id);
-            throw new RpcException(403, "ticket", "The ticket expired (its request is closed and 10 minutes passed): ask the player to repeat");
+            throw new RpcException(403, "ticket", "The ticket expired (its request is closed and its message is over 10 minutes old): ask the player to repeat");
         }
         if (!t.agent().equals(agent)) {
             Handover h = handover;

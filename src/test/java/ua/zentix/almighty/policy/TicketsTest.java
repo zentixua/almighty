@@ -101,8 +101,12 @@ class TicketsTest {
         assertEquals(403, assertThrows(RpcException.class, () -> tickets.check(id, "gm")).status(), "a closed request's ticket is refused");
     }
 
+    /**
+     * A closed request's ticket falls back to its own 10 minutes: a confirmation asked during the request still runs
+     * when the player allows it after done; after that it is refused.
+     */
     @Test
-    void aClosedRequestsTicketIsRefusedAtOnce() throws Exception {
+    void aClosedRequestsTicketKeepsOnlyItsOwnLife() throws Exception {
         ua.zentix.almighty.feed.Requests rq = new ua.zentix.almighty.feed.Requests(now::get, null);
         rq.tickets(tickets);
         String id = Tickets.newId();
@@ -110,7 +114,10 @@ class TicketsTest {
         rq.message(alex, "Alex", "gm", message(id, "hi", now.get()), true, false, ua.zentix.almighty.memory.Privacy.Flags.NONE);
         String lease = rq.take("gm", null, null, 0, (a, p) -> true).get("lease").getAsString();
         rq.done(lease, "gm");
-        assertThrows(RpcException.class, () -> tickets.check(id, "gm"), "within its 10 minutes too");
+        now.addAndGet(2 * 60_000);
+        assertEquals(alex, tickets.check(id, "gm").player(), "a confirmation answered after done still runs");
+        now.addAndGet(Tickets.TTL_MS);
+        assertThrows(RpcException.class, () -> tickets.check(id, "gm"));
         assertTrue(tickets.peek(id) == null);
     }
 

@@ -65,6 +65,59 @@ and the request queue every 5 s), `host.jsonl`, `runner.log`, `server.out`, `rep
 - **host**: GM and server cores (average and peak), GM core-seconds per request, GM processes, GM RSS, RSS per live
   model session, RAM free, MSPT and TPS.
 
+## Running against a server you do not own the process of (lab)
+
+A lab server (scaling X8: a test server under Crafty with a real modpack) is started, stopped and reset by its panel,
+not by the rig. `--external` measures it as it is: the rig never deletes or writes its world directory, never starts
+or stops it, has no console (setup goes through the bridge as `driver`, whose floor is owner), and only charges its
+JVM in `host.jsonl` (found as the java process running in the server directory, or `--server-pid`). The rig runs on
+the same host: it reads `server.properties`, `config/almighty-common.toml` (bridge host, port, TLS), the agent tokens
+and `logs/almighty/audit-*.jsonl` from the server directory. Never point it at the live server: a game port of 25565
+is refused unless `--i-know`.
+
+```sh
+cd tools/loadtest && npm ci && cd ../..                  # mineflayer; Python 3.11+, uv, Node 18+ on the host
+# the lab server runs the same Almighty jar as the one measured (Crafty: upload it to mods/, restart)
+python3 tools/loadtest/loadtest.py prepare --external --server /path/to/lab/server
+#   writes config/almighty/agents/driver.token and observer.token (mode 600) if missing, and prints what the owner
+#   adds by hand: identity = "offline" (and preset = "friends") at the top of config/almighty/policy.toml,
+#   [agents.driver] (owner) and [agents.observer] (guest) at its end, online-mode=false in server.properties
+#   (restart after that one), world.toml profile survival-friends, setup done; then at Crafty's console:
+#   /almighty reload        (reloads policy.toml and the agent tokens)
+python3 tools/loadtest/loadtest.py check --server /path/to/lab/server --players 10   # every line PASS, exit 0
+python3 tools/loadtest/loadtest.py run --external --server /path/to/lab/server --players 10 --tag lab-stub-10 --model stub
+export CLAUDE_CODE_OAUTH_TOKEN=...   # from `claude setup-token`, or ANTHROPIC_API_KEY: as Claude Code takes them
+python3 tools/loadtest/loadtest.py run --external --server /path/to/lab/server --players 10 --tag lab-real-10 --model real   # paid
+python3 tools/loadtest/analyze.py ~/loadtest-runs/real-10 ~/loadtest-runs/lab-real-10 --md lab.md
+```
+
+`check` (no model) lists PASS, FAIL or WARN per item: the game port is not 25565; online-mode is false (the bots are
+offline-mode players); the bridge answers the driver's token; the driver's floor is owner and the observer's guest; the
+runner's `gm` hears the bots (on friends with identity offline they are verified members, as in X7); world setup done;
+the profile (X7 measured `survival-friends`); TPS before the run; no open requests (another runner on this server would
+split the players: stop it); free RAM (1 GB plus 250 MB per player) and cores; node, uv and mineflayer; and one bot
+logging in (`--no-probe` skips it): a modpack whose mods the vanilla client lacks refuses mineflayer, and the kick
+reason is printed.
+
+What `run --external` does differently: the players' plots are at z 100000 (`--x0`, `--z0`), 40 blocks apart, at
+y 200 (`--y0`): each player waits as a spectator while the driver clears its 21×13×21 plot and lays a grass floor
+under it (whatever the terrain, or the void), then stands there in survival. Plots within 50 000 blocks of the origin
+(both `|x0|` and `|z0|` below it), where the owner's builds may be, are refused unless `--force-near`. The chunks out
+there are generated for the run and stay in the world with the plots and the GM's builds (a few hundred chunks per
+run); the next run's clear wipes each plot again, so the same `--z0` can be reused. The run sets `doDaylightCycle`,
+`doWeatherCycle` and `doMobSpawning` to false, time to day and weather clear; the three rules are read first and given
+back at the end (time and weather are not), and when they cannot be read they are left as they are. The server is not
+pinned; `--server-cpus` pins its JVM's threads with `taskset -a` once the bridge has answered, and gives its CPUs back
+at the end, whatever happens. Keep `--gm-cpus` on cores the server does not use. TPS and MSPT in the report come from
+`status`, as on a local run: the modpack's own load counts. If Crafty runs the server in a container, its directory
+inside differs from the host's: pass `--server-pid` (a pid running elsewhere than the server directory is warned
+about) and make sure the bridge port is reachable from the host. With a TLS bridge the runner verifies its certificate:
+the name must match the address in the run's `runner.toml` (`check` warns).
+
+The local `prepare` and a local run's fresh world write only in the rig's own directories: a new or empty one, or one
+an earlier `prepare` marked with `loadtest.json`. Pointed at any other server directory they stop and say to use
+`--external`.
+
 ## Notes
 
 - One run at a time, alone on the box: the numbers are the host's as much as the runner's. Keep the server and the

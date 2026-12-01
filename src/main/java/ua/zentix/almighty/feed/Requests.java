@@ -123,6 +123,8 @@ public final class Requests {
     private final Map<String, Long> dropped = new LinkedHashMap<>();
     /** Agent → when it last took, renewed or reported its limits: it works through requests (V2's status follows them). */
     private final Map<String, Long> served = new java.util.HashMap<>();
+    /** Agent → worker (its {@code X-Almighty-Worker}; "" unnamed) → when it last took, renewed or reported limits. */
+    private final Map<String, Map<String, Long>> servedBy = new java.util.HashMap<>();
     private final Limits limits = new Limits();
     /** An agent that took, renewed or reported nothing for this long no longer counts as working through requests. */
     static final long SERVED_MS = 2 * LEASE_MS;
@@ -544,20 +546,43 @@ public final class Requests {
         }
     }
 
-    /**
-     * The harness's word on its owner's limits ({@code requests.limit}): {@code reached} with a reason ({@code workers}
-     * or {@code budget}) for {@code lane} (null: every lane) holds for {@value Limits#TTL_MS} ms unless repeated; not
-     * reached clears it. Returns how many of this agent's requests wait behind it.
-     */
-    public JsonObject limit(String agent, String lane, String reason, boolean reached) throws RpcException {
-        if (reached && (reason == null || !Limits.REASONS.contains(reason))) {
-            throw RpcException.badRequest("reason: workers (all of the owner's workers are busy) or budget (the owner's budget is spent for now)");
-        }
+    /** A worker of {@code agent} took, renewed or reported: it works through requests (E8.4: limits count per worker). */
+    public void alive(String agent, String worker) {
         lock.lock();
         try {
             long now = clock.getAsLong();
             served.put(agent, now);
-            limits.set(agent, lane, reason, reached, now);
+            servedBy.computeIfAbsent(agent, a -> new java.util.HashMap<>()).put(worker == null ? "" : worker, now);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** The workers of {@code agent} seen within {@link #SERVED_MS}. */
+    private java.util.Set<String> live(String agent, long now) {
+        Map<String, Long> by = servedBy.get(agent);
+        if (by == null) return java.util.Set.of();
+        by.values().removeIf(t -> now - t > SERVED_MS);
+        return new java.util.HashSet<>(by.keySet());
+    }
+
+    /**
+     * A worker's word on its owner's limits ({@code requests.limit}): {@code reached} with a reason
+     * ({@link Limits#REASONS}) for {@code lane} (null: every lane) holds for {@value Limits#TTL_MS} ms unless repeated;
+     * not reached clears it. The agent's requests wait behind limits only while every live worker reports one.
+     * Returns how many of this agent's requests wait.
+     */
+    public JsonObject limit(String agent, String worker, String lane, String reason, boolean reached) throws RpcException {
+        if (reached && (reason == null || !Limits.REASONS.contains(reason))) {
+            throw RpcException.badRequest("reason: workers (all of the owner's workers are busy), budget (the owner's budget is spent "
+                    + "for now), model_limit (the model's provider limits it), tps (the server's tick rate), or capacity (no room "
+                    + "for another live session)");
+        }
+        alive(agent, worker);
+        lock.lock();
+        try {
+            long now = clock.getAsLong();
+            limits.set(agent, worker, lane, reason, reached, now);
             int waiting = 0;
             for (Request r : open.values()) if (r.lease == null && r.agent.equals(agent) && (lane == null || lane.equals(r.lane))) waiting++;
             JsonObject out = new JsonObject();
@@ -592,13 +617,14 @@ public final class Requests {
             Long seen = served.get(mine.agent);
             boolean serving = seen != null && now - seen <= SERVED_MS;
             if (mine.lease != null) return new View(serving, true, 0, 0, null);
-            Limits.Limit l = serving ? limits.of(mine.agent, mine.lane, now) : null;
+            java.util.Set<String> workers = live(mine.agent, now);
+            Limits.Limit l = serving ? limits.of(mine.agent, mine.lane, now, workers) : null;
             int position = 0;
             if (l != null) {
                 position = 1;
                 for (Request r : open.values()) {
                     if (r != mine && r.lease == null && r.agent.equals(mine.agent) && r.order < mine.order
-                            && limits.of(r.agent, r.lane, now) == l) position++;
+                            && limits.of(r.agent, r.lane, now, workers) == l) position++;
                 }
             }
             return new View(serving, false, mine.lostAt, position, l == null ? null : l.reason());

@@ -460,8 +460,10 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   request is no answer), `requests.done` (closed), `/gm stop`, logout or stop. It turns to "Almighty is on it…" at once
   on `requests.handoff` or when work for them starts (a job, a script, any call with effects), and to "Almighty is
   busy · you are #2 in line" (or "has used its budget") only while the harness reports its owner's limits with
-  `requests.limit {reached, reason: workers|budget, lane?}` (`feed/Limits`, 60 s unless repeated; the place among
-  that agent's waiting requests). While a worker holds the lease the line stays; otherwise it lasts 60 s from its
+  `requests.limit {reached, reason: workers|budget|model_limit|tps|capacity, lane?}` (`feed/Limits`, 60 s unless
+  repeated; per worker, E8.4: shown only while every live worker of the agent reports a limit, with the most binding
+  reason and its own line; the place among that agent's waiting requests). A harness whose every attempt failed closes
+  with `requests.done {failed: true}` and the server tells the player in their language (`almighty.request.failed`). While a worker holds the lease the line stays; otherwise it lasts 60 s from its
   last change. Where the agent works through requests (it took, renewed or reported limits within 2 minutes,
   `Requests.View.served`) the end is never silent: a lease lost with no new holder within 5 s (`lost`) or a request
   nobody took in time (`waiting`) is told in plain words (chat once per 5 minutes, else the actionbar); a request
@@ -782,7 +784,7 @@ one note, or `{entries, total, next_offset?, notes}`; `audit {limit?, agent?, me
 `give {item, count?, for}`, `changes {limit?}`, `undo {change}`, `file {action: list|read|write|undo, path?, text?}`,
 `role {player, role (guest|member|builder|admin|clear), duration? | until? ("HH:MM", the policy's timezone)}`,
 `requests.take {lane?, worker?, wait?}`, `requests.heartbeat {lease}`, `requests.done {lease, seen?}`, `requests.handoff {lease, lane, note?}`,
-`requests.limit {reached?, reason (workers|budget), lane?}`,
+`requests.limit {reached?, reason (workers|budget|model_limit|tps|capacity), lane?}`, `requests.done {…, failed?}`,
 `memory.search {query, limit?}`, `memory.keep_private {kind}`, `memory.project {name, text}`,
 `memory.share {text, players? | everyone?}`, `memory.consolidate {player, observations?, agreements?, drop?, upto?}`,
 `memory.backlog {player?}`. Any call may carry `for` (the ticket of the

@@ -21,11 +21,9 @@ from sessions import TurnResult
 
 ATTEMPTS = 3
 HEARTBEAT = 20.0
-# A request whose attempts all failed goes back to the queue this many times before the runner tells the player.
+# A request whose attempts all failed goes back to the queue this many times before the server tells the player
+# (`requests.done {failed: true}`: the server's own words in the player's language, E8.4).
 RELEASES = 2
-FAILED = {"Russian": "Не получилось ответить: что-то сломалось у меня. Попробуй ещё раз чуть позже.",
-          "Ukrainian": "Не вийшло відповісти: щось зламалося в мене. Спробуй ще раз трохи згодом.",
-          "English": "I could not answer: something broke on my side. Please try again in a bit."}
 
 
 @dataclasses.dataclass
@@ -55,6 +53,7 @@ class Held:
     extra: list = dataclasses.field(default_factory=list)
     running: bool = False
     answered: int = 0            # messages of the request, from the first, its turns answered (requests.done seen)
+    failed: bool = False         # every attempt failed, every release used: the server tells the player on done
     base: int = 0                # of those, the ones an earlier holder answered (the server's `answered` at take)
     front_pending: int = 0       # follow-ups the conversation is answering while the master holds it
 
@@ -240,15 +239,16 @@ class Runner:
         await self.done(item.lease, h)
 
     async def failed(self, item):
-        """A request whose every attempt failed: back to the queue (False), or, after RELEASES of those, the player is
-        told plainly and it may close (True)."""
+        """A request whose every attempt failed: back to the queue (False), or, after RELEASES of those, it may close
+        (True) and its done tells the server it failed: the server tells the player plainly, in their language."""
         n = self.failures[item.request] = self.failures.get(item.request, 0) + 1
         if n <= RELEASES:
             await self.release(item)
             return False
         self.failures.pop(item.request, None)
-        await self.safe("say", {"text": FAILED.get(item.language or "", FAILED["English"]), "to": [item.player],
-                                "lease": item.lease})
+        h = self.held.get(item.lease)
+        if h:
+            h.failed = True
         return True
 
     async def done(self, lease, h):
@@ -256,7 +256,7 @@ class Runner:
         heartbeat delivered it after the last turn) stays open on the server and comes back through take."""
         self.held.pop(lease, None)
         try:
-            await self.bridge.call("requests.done", {"lease": lease, "seen": h.answered})
+            await self.bridge.call("requests.done", dict({"lease": lease, "seen": h.answered}, **({"failed": True} if h.failed else {})))
         except Exception as e:   # not closed: the lease runs out on the server and the request comes back
             self.log(f"done {h.item.player}: {e}")
 
@@ -577,6 +577,12 @@ class Runner:
             return None
         if self.load() >= self.s.max_workers:
             await self.report_limit("workers")
+            await asyncio.sleep(1)
+            return None
+        if self.cap_waiting > 0:
+            # Conversations wait for a live process (max_live): a new request would wait too, holding a lease and
+            # showing "thinking". It stays queued, and the server shows its player the place in line (E8.4).
+            await self.report_limit("capacity")
             await asyncio.sleep(1)
             return None
         await self.report_limit(None)

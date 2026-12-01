@@ -75,4 +75,17 @@ class StatusTest {
         assertEquals(Status.Outcome.KEEP, Status.step(s, queued(0, 0, null), T + Status.HOLD_MS - 1));
         assertEquals(Status.Outcome.WAITING, Status.step(s, queued(0, 0, null), T + Status.HOLD_MS));
     }
+
+    /** E8.4: the player reads which limit holds them: one line per reason. */
+    @Test
+    void eachLimitHasItsOwnLine() {
+        assertEquals(Status.Line.QUEUED, Status.Line.queued("workers"));
+        assertEquals(Status.Line.QUEUED_BUDGET, Status.Line.queued("budget"));
+        assertEquals(Status.Line.QUEUED_MODEL, Status.Line.queued("model_limit"));
+        assertEquals(Status.Line.QUEUED_TPS, Status.Line.queued("tps"));
+        assertEquals(Status.Line.QUEUED_CAPACITY, Status.Line.queued("capacity"));
+        for (Status.Line l : Status.Line.values()) {
+            if (l.queued()) assertTrue(l.key.startsWith("almighty.status.queued"), l.key);
+        }
+    }
 }

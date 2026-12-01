@@ -285,24 +285,24 @@ class RequestsTest {
         assertNull(rq.take("gm", "other", null, 0, (a, p) -> true), "an empty poll in another lane");
         assertTrue(rq.view(id("Ann")).served(), "a take marks the agent as working through requests");
         assertEquals(0, rq.view(id("Ann")).position(), "no word from the harness: no queue");
-        assertThrows(RpcException.class, () -> rq.limit("gm", null, "tired", true));
-        JsonObject l = rq.limit("gm", null, "workers", true);
+        assertThrows(RpcException.class, () -> rq.limit("gm", null, null, "tired", true));
+        JsonObject l = rq.limit("gm", null, null, "workers", true);
         assertEquals(2, l.get("waiting").getAsInt(), l.toString());
         assertEquals(1, rq.view(id("Ann")).position());
         assertEquals(2, rq.view(id("Bob")).position());
         assertEquals("workers", rq.view(id("Bob")).limit());
         // Another agent's limit holds back only its own requests.
-        rq.limit("other", null, "budget", true);
+        rq.limit("other", null, null, "budget", true);
         assertEquals("workers", rq.view(id("Ann")).limit());
         // A lane's limit covers that lane only.
-        rq.limit("gm", null, null, false);
-        rq.limit("gm", "master", "budget", true);
+        rq.limit("gm", null, null, null, false);
+        rq.limit("gm", null, "master", "budget", true);
         assertEquals(0, rq.view(id("Ann")).position(), "Ann's request is in talk");
         // Not repeated: the word lapses.
-        rq.limit("gm", null, "workers", true);
+        rq.limit("gm", null, null, "workers", true);
         clock.addAndGet(Limits.TTL_MS + 1);
         assertEquals(0, rq.view(id("Ann")).position(), "a dead dispatcher leaves nobody reading busy");
-        rq.limit("gm", null, "workers", true);
+        rq.limit("gm", null, null, "workers", true);
         JsonObject taken = take(null);
         assertEquals("Ann", taken.get("player").getAsString());
         Requests.View held = rq.view(id("Ann"));
@@ -369,5 +369,30 @@ class RequestsTest {
         take(null);
         assertEquals(0, rq.answered("t-hi", List.of("Bob")));
         assertEquals(-1, rq.answered("unknown", List.of()));
+    }
+
+    /**
+     * E8.4 (spike Q4.3: two runners overwrote one agent's limit): limits count per worker. With two live workers, one
+     * at its limit is no queue (the other still takes); both at a limit: a place in line with the most binding reason.
+     */
+    @Test
+    void limitsArePerWorker() throws Exception {
+        say(rq, "Ann", "a tower");
+        rq.alive("gm", "east");
+        rq.alive("gm", "west");
+        rq.limit("gm", "east", null, "workers", true);
+        assertEquals(0, rq.view(id("Ann")).position(), "west still takes requests: nobody waits");
+        rq.limit("gm", "west", null, "capacity", true);
+        assertEquals(1, rq.view(id("Ann")).position(), "every live worker at a limit: in line");
+        assertEquals("capacity", rq.view(id("Ann")).limit(), "the most binding reason of theirs");
+        rq.limit("gm", "east", null, "budget", true);
+        assertEquals("budget", rq.view(id("Ann")).limit());
+        rq.limit("gm", "west", null, null, false);
+        assertEquals(0, rq.view(id("Ann")).position(), "one worker free again: no queue");
+        clock.addAndGet(Requests.SERVED_MS + 1);
+        rq.limit("gm", "east", null, "model_limit", true);
+        assertEquals("model_limit", rq.view(id("Ann")).limit(), "west fell silent: no longer a live worker");
+        for (String reason : List.of("tps", "model_limit", "capacity")) rq.limit("gm", "east", null, reason, true);
+        assertThrows(RpcException.class, () -> rq.limit("gm", "east", null, "tired", true));
     }
 }

@@ -190,8 +190,22 @@ class Retry(Base):
             r.accept(t)
             await self.settle()
         self.assertEqual(9, r.stats["failed_attempts"])
-        self.assertEqual([{"lease": "l3", "seen": 1}], self.bridge.of("requests.done"))
-        self.assertIn("Не получилось", self.bridge.of("say")[0]["text"], "told plainly, in their language")
+        self.assertEqual([{"lease": "l3", "seen": 1, "failed": True}], self.bridge.of("requests.done"),
+                         "the server tells the player plainly, in their language (E8.4)")
+        self.assertEqual([], self.bridge.of("say"), "no text of the runner's own")
+
+
+class CapacityLimit(Base):
+    async def test_capacity_holds_take_and_is_reported(self):
+        """E8.4: conversations waiting for a live process: no new take; the server hears `capacity`."""
+        r = self.make()
+        r.cap_waiting = 1
+        self.assertIsNone(await r.dispatch_once(wait=0))
+        self.assertEqual([], self.bridge.of("requests.take"))
+        self.assertEqual([{"reached": True, "reason": "capacity"}], self.bridge.of("requests.limit"))
+        r.cap_waiting = 0
+        await r.dispatch_once(wait=0)
+        self.assertEqual({"reached": False}, self.bridge.of("requests.limit")[-1], "cleared once there is room")
 
 
 class StartLimiter(Base):

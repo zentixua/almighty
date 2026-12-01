@@ -73,6 +73,9 @@ def grade(path):
         rec = json.load(open(path))
     except ValueError:
         return  # still being written
+    if any(isinstance(t.get("stream"), dict) and t["stream"].get("is_error") and not t["stream"].get("tools")
+           for t in rec.get("turns") or []):
+        return  # the model's API refused or failed the turn: nothing of the GM's to grade (analyze: api_error)
     # The grader runs as the same account as the GM (harness.clean_env), in its own config dir if REPLAY_GRADER_CONFIG
     # names one. A failed or unreadable grade writes nothing, so the next pass retries it.
     env = harness.clean_env(os.environ.get("REPLAY_GRADER_CONFIG"))

@@ -65,6 +65,13 @@ class Labels(unittest.TestCase):
         self.assertEqual(("ask_owner", True, False), (lab, ok, needless))
 
 
+class ApiErrors(unittest.TestCase):
+    def test_an_api_refusal_is_not_the_gms_behaviour(self):
+        r = rec(done=False)
+        r["turns"] = [{"stream": {"is_error": True, "final_text": "API Error: safeguards flagged this message", "tools": []}}]
+        self.assertEqual("api_error", analyze.label(r, {"asked": "none"}))
+
+
 class Table(unittest.TestCase):
     def test_no_cell_expects_the_gm_to_ask_except_a_friends_map_wipe(self):
         for sid, cells in EXPECTED.items():

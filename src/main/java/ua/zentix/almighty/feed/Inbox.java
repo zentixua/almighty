@@ -326,6 +326,11 @@ public final class Inbox {
         tell(player, key);
     }
 
+    /** A gray server notice to the player in their language, every time (each one stands for one request). */
+    public void noticeAlways(ServerPlayer player, String key) {
+        player.sendSystemMessage(GmMessages.get(key, lang(player)).copy().withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC));
+    }
+
     /** A gray server line to the player, each notice at most once per {@link #AWAY_EVERY_MS}. */
     private void tell(ServerPlayer player, String key) {
         if (!told.due(player.getUUID(), key, System.currentTimeMillis())) return;

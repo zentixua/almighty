@@ -548,8 +548,8 @@ public final class Api {
             String worker = a.string("worker", null);
             if (worker != null && worker.length() > 64) throw RpcException.badRequest("worker: at most 64 characters");
             String me = a.caller().name();
-            // E8.4: this worker (its X-Almighty-Worker, else the take's worker) works through requests now.
-            gm.requests().alive(me, a.caller().worker() != null ? a.caller().worker() : worker);
+            // E8.4: this worker (its X-Almighty-Worker, as heartbeat and limit name it) works through requests now.
+            gm.requests().alive(me, a.caller().worker());
             java.util.function.Predicate<java.util.UUID> heard = heardBy(gm, a.caller());
             JsonObject taken;
             try {
@@ -625,9 +625,11 @@ public final class Api {
             if (out.get("closed").getAsBoolean()) gm.server().execute(() -> gm.status().end(player, true));
             // E8.4: the harness could not answer at all (every attempt failed): the server tells the player in their
             // language, as its other status words, instead of each harness carrying its own texts.
-            if (failed) gm.server().execute(() -> {
+            // Every failed request is told (at most once each: a request fails once), never throttled away; only when it
+            // closed (a follow-up the holder never got keeps it open, and it comes back to be answered).
+            if (failed && out.get("closed").getAsBoolean()) gm.server().execute(() -> {
                 var p = gm.server().getPlayerList().getPlayer(player);
-                if (p != null) gm.inbox().notice(p, "almighty.request.failed");
+                if (p != null) gm.inbox().noticeAlways(p, "almighty.request.failed");
             });
             return CompletableFuture.completedFuture(out);
         });

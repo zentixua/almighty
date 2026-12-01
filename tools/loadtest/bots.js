@@ -1,6 +1,6 @@
 // Simulated players for tools/loadtest (mineflayer, offline mode). Ported from the memory study's bots.js.
 //
-//   node bots.js            (env: MC_PORT 25565, BOTS_PORT 25700, GM_NAME Almighty, BOT_LOCALE en_us)
+//   node bots.js            (env: MC_HOST 127.0.0.1, MC_PORT 25565, BOTS_PORT 25700, GM_NAME Almighty, BOT_LOCALE en_us)
 //
 // Control API on 127.0.0.1:BOTS_PORT:
 //   POST /spawn {names}        log these players in (400 ms apart)
@@ -13,6 +13,7 @@
 // and every 10 s while it stays, and connection events. Other players' public chat is left out (with 50 players it is most of the traffic).
 const mineflayer = require('mineflayer');
 const http = require('http');
+const MC_HOST = process.env.MC_HOST || '127.0.0.1';
 const MC_PORT = Number(process.env.MC_PORT || 25565);
 const BOTS_PORT = Number(process.env.BOTS_PORT || 25700);
 const GM = process.env.GM_NAME || 'Almighty';
@@ -26,7 +27,7 @@ const lastBar = {};
 function push(e) { log.push(e); if (log.length > 200000) log.splice(0, 50000); }
 
 function connect(name) {
-  const b = mineflayer.createBot({ host: '127.0.0.1', port: MC_PORT, username: name, version: '1.21.1', auth: 'offline',
+  const b = mineflayer.createBot({ host: MC_HOST, port: MC_PORT, username: name, version: '1.21.1', auth: 'offline',
     viewDistance: 'tiny' });
   bots[name] = b;
   b.once('login', () => b.setSettings({ locale: LOCALE, viewDistance: 'tiny' }));

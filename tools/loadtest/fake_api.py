@@ -36,8 +36,8 @@ OUT = {"truth": None, "log": None}
 FAIL = {"every": 0, "n": 0}   # --fail-every N: every Nth request answers 529 (the SDK's retry, end to end)
 
 
-def record(kind, **rec):
-    path = OUT[kind]
+def record(stream, **rec):
+    path = OUT[stream]
     if path:
         with LOCK, open(path, "a") as f:
             f.write(json.dumps(dict(rec, t=round(time.time(), 3)), ensure_ascii=False) + "\n")

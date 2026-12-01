@@ -22,14 +22,14 @@ public record Lanes(Set<String> polls, Set<String> waits) {
          * Calls that answer at once or after one world call. E1: never more than 8 busy at 275 calls a second, its
          * queue never past 19 of 64; a call takes milliseconds, so 8 threads serve hundreds of workers.
          */
-        CALL(8),
+        CALL(8, 64),
         /**
          * Waits for a job, a player's answer or a web page ({@code build}, {@code map}, {@code job {wait}},
          * {@code pending {wait}}, {@code web.read} …).
          * A worker makes one call at a time, so it holds at most one of these: 64 covers 50 workers waiting at once
          * plus the dispatcher, with room.
          */
-        WAIT(64),
+        WAIT(64, 64),
         /**
          * Parked polls ({@code events {wait}} on the feed, {@code requests.take {wait}} for work), up to 25 s each.
          * 128 covers 100 workers that each keep a standing poll (the design has one dispatcher poll; this is the margin for harnesses that do not).
@@ -38,22 +38,26 @@ public record Lanes(Set<String> polls, Set<String> waits) {
          * code; on Java 21 a virtual thread blocking inside that code's {@code synchronized} pins one of only as many
          * carriers as there are cores, and a few such polls would stall every lane. 128 parked platform threads
          * cost a little memory and nothing else.
+         *
+         * <p>Its queue is as large as its threads: an event answers every standing poll at once and each poller sends
+         * the next one at once, while the answered polls' threads are still finishing; with a queue of 64, 100 such
+         * pollers got a few 503s on each event (X4's E1 rerun: 15 in 60 s).
          */
-        POLL(128);
+        POLL(128, 128);
 
         public final int threads;
+        /** Requests that may wait for a thread; past it, 503 at once rather than piling up without bound. */
+        public final int queue;
 
-        Lane(int threads) {
+        Lane(int threads, int queue) {
             this.threads = threads;
+            this.queue = queue;
         }
 
         public String id() {
             return name().toLowerCase(java.util.Locale.ROOT);
         }
     }
-
-    /** Queue per lane: a full one answers 503 at once rather than piling requests up without bound. */
-    public static final int QUEUE = 64;
 
     public Lane of(String method) {
         return polls.contains(method) ? Lane.POLL : waits.contains(method) ? Lane.WAIT : Lane.CALL;

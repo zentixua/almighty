@@ -38,28 +38,55 @@ public final class Jobs {
         this.paused = paused;
     }
 
-    /** The most jobs one agent may have waiting or running (stability audit M5: a map loop queued images unbounded). */
-    public static final int MAX_PER_AGENT = 32;
+    /**
+     * The most jobs one worker of an agent may have waiting or running (stability audit M5: a map loop queued images
+     * unbounded). Counted per worker, as the call rate is ({@code bridge/CallRate}): many workers share one token
+     * (VISION V21), and each holds one job while it waits; at 32 per token, 50 workers building at once got 429 (X4's
+     * E1 rerun). Calls that name no worker share one count, as before.
+     */
+    public static final int MAX_PER_WORKER = 32;
+    /** The most jobs all of one agent's workers may have together: 8 × the per-worker bound, still bounded memory. */
+    public static final int MAX_PER_AGENT = 256;
 
-    /** Before making a job for the calling agent: 429 when it already has {@value #MAX_PER_AGENT} in the queue. */
+    /**
+     * Before making a job for the calling agent: 429 when its worker already has {@value #MAX_PER_WORKER} in the
+     * queue, or the agent {@value #MAX_PER_AGENT}.
+     */
     public void admit() throws ua.zentix.almighty.bridge.RpcException {
         ua.zentix.almighty.bridge.Caller by = ua.zentix.almighty.bridge.Dispatch.current();
         if (by.agent() == null) return;
-        int own = 0;
-        for (Job j : active) if (j.agent().equals(by.name())) own++;
-        if (own >= MAX_PER_AGENT) {
-            throw new ua.zentix.almighty.bridge.RpcException(429, "jobs", "Agent " + by.name() + " has " + own
+        admit(by.name(), by.worker());
+    }
+
+    void admit(String agent, String worker) throws ua.zentix.almighty.bridge.RpcException {
+        int own = 0, mine = 0;
+        for (Job j : active) {
+            if (!j.agent().equals(agent)) continue;
+            own++;
+            if (java.util.Objects.equals(j.worker(), worker)) mine++;
+        }
+        if (mine >= MAX_PER_WORKER) {
+            throw new ua.zentix.almighty.bridge.RpcException(429, "jobs", "Agent " + agent
+                    + (worker == null ? "" : " worker " + worker) + " has " + mine
                     + " jobs waiting or running: wait for them (job {id, wait}) or cancel some");
+        }
+        if (own >= MAX_PER_AGENT) {
+            throw new ua.zentix.almighty.bridge.RpcException(429, "jobs", "Agent " + agent + " has " + own
+                    + " jobs waiting or running across all its workers: wait for them (job {id, wait}) or cancel some");
         }
     }
 
     public <J extends Job> J submit(J job) {
         ua.zentix.almighty.bridge.Caller by = ua.zentix.almighty.bridge.Dispatch.current();
-        return submit(job, by.name(), by.requester());
+        return submit(job, by.name(), by.requester(), by.worker());
     }
 
     <J extends Job> J submit(J job, String agent, java.util.UUID requester) {
-        job.assign(nextId++, agent, requester);
+        return submit(job, agent, requester, null);
+    }
+
+    <J extends Job> J submit(J job, String agent, java.util.UUID requester, String worker) {
+        job.assign(nextId++, agent, requester, worker);
         ua.zentix.almighty.audit.Journal.Change c = ua.zentix.almighty.audit.Journal.current();
         if (c != null && job.effects()) job.change = c.retain();
         active.add(job);

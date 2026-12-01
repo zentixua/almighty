@@ -185,7 +185,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   of three bounded pools (`bridge/Lanes`, `Api.LANES`; VISION V21, E1): calls (8 threads), waits for jobs and answers
   (64: `build`, `map`, `look`, `see`, `undo`, `area.prepare`, `bot.act`, `bot.spawn`, `job`, `pending`, `web.read`)
   and parked polls (128: `events`, `requests.take`), so standing polls never starve a build's wait (`BridgeTest.pollersCannotStarveJobWaits`);
-  threads start on demand; a full queue (64 each) → 503 `busy`; `status` has `bridge` (`Bridge.saturation`: per pool
+  threads start on demand; a full queue (64; feed polls 128, so an event re-sending every standing poll at once fits) → 503 `busy`; jobs waiting or running are bounded per worker (32, `Jobs.MAX_PER_WORKER`) and per agent (256); `status` has `bridge` (`Bridge.saturation`: per pool
   busy, queued, and 503/504/429 since start); at stop, queued requests are answered 503 `stopping` without running
   (stop runs on the server thread). A client names its worker with `X-Almighty-Worker` (on `/mcp` also `?worker=`;
   `Caller.worker`, 1–64 of `[A-Za-z0-9._:-]`, else 400): it only keys the call rate.

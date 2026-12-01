@@ -42,15 +42,18 @@ public abstract class Job {
     /** The change its writes belong to (the call's), or null. */
     ua.zentix.almighty.audit.Journal.Change change;
     private java.util.UUID requester;
+    /** The worker the submitting client named ({@code X-Almighty-Worker}), or null. */
+    private String worker;
 
     protected Job(String kind) {
         this.kind = kind;
     }
 
-    void assign(long id, String agent, java.util.UUID requester) {
+    void assign(long id, String agent, java.util.UUID requester, String worker) {
         this.id = id;
         this.agent = agent;
         this.requester = requester;
+        this.worker = worker;
         submitted();
     }
 
@@ -67,6 +70,11 @@ public abstract class Job {
     /** The agent whose call submitted the job ({@code internal} for scripts, rules and tests). */
     public String agent() {
         return agent;
+    }
+
+    /** The worker of its agent that submitted it (the client's {@code X-Almighty-Worker}); null when unnamed. */
+    public String worker() {
+        return worker;
     }
 
     /** The job has received an id and entered the queue (server thread). */

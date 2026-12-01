@@ -141,7 +141,7 @@ public final class Bridge {
 
         Pool(Lanes.Lane lane) {
             this.lane = lane;
-            this.executor = pool(lane.id(), lane.threads, Lanes.QUEUE, this);
+            this.executor = pool(lane.id(), lane.threads, lane.queue, this);
         }
 
         void count(int status) {
@@ -187,7 +187,7 @@ public final class Bridge {
             o.addProperty("busy", p.executor.getActiveCount());
             o.addProperty("threads", p.lane.threads);
             o.addProperty("queued", p.executor.getQueue().size());
-            o.addProperty("queue", Lanes.QUEUE);
+            o.addProperty("queue", p.lane.queue);
             o.addProperty("rejected_503", p.unavailable.get());
             o.addProperty("timeouts_504", p.timeouts.get());
             o.addProperty("limited_429", p.limited.get());

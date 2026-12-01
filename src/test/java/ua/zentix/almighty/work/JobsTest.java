@@ -43,6 +43,34 @@ class JobsTest {
         protected void details(JsonObject out) {}
     }
 
+    /**
+     * VISION V21 (X4's E1 rerun): many workers share one token, so the job bound counts per worker, under a bound for
+     * the whole agent; calls naming no worker share one count, as before.
+     */
+    @Test
+    void jobBoundCountsPerWorkerUnderTheAgentBound() throws Exception {
+        AtomicLong t = new AtomicLong();
+        Jobs jobs = new Jobs(new Feed(), t::get);
+        for (int i = 0; i < Jobs.MAX_PER_WORKER; i++) jobs.submit(new Units(t, 1), "gm", null, "w1");
+        ua.zentix.almighty.bridge.RpcException full = org.junit.jupiter.api.Assertions.assertThrows(
+                ua.zentix.almighty.bridge.RpcException.class, () -> jobs.admit("gm", "w1"));
+        assertEquals(429, full.status());
+        jobs.admit("gm", "w2");
+        jobs.admit("gm", null);
+        jobs.admit("other", "w1");
+        for (int w = 2; jobs.active().size() < Jobs.MAX_PER_AGENT; w++) {
+            for (int i = 0; i < Jobs.MAX_PER_WORKER && jobs.active().size() < Jobs.MAX_PER_AGENT; i++) {
+                jobs.submit(new Units(t, 1), "gm", null, "w" + w);
+            }
+        }
+        org.junit.jupiter.api.Assertions.assertThrows(ua.zentix.almighty.bridge.RpcException.class,
+                () -> jobs.admit("gm", "fresh"));
+        jobs.admit("other", "fresh");
+        for (int i = 0; i < Jobs.MAX_PER_WORKER; i++) jobs.submit(new Units(t, 1), "solo", null, null);
+        org.junit.jupiter.api.Assertions.assertThrows(ua.zentix.almighty.bridge.RpcException.class,
+                () -> jobs.admit("solo", null));
+    }
+
     @Test
     void oneAgentKeepsSubmissionOrder() {
         AtomicLong t = new AtomicLong();

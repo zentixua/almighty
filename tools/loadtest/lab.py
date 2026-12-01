@@ -76,13 +76,43 @@ def port_guard(mc_port, i_know=False):
     return None
 
 
+FAR = 50000   # --external plots nearer the origin than this need --force-near: the owner's builds may be there
+MARKER = "loadtest.json"
+
+
+def not_ours(d):
+    """Why the non-external prepare and the fresh world may not write in d (None when they may): it must be new, empty,
+    or carry the marker an earlier prepare wrote. A server someone else runs is never overwritten or reset."""
+    if not os.path.exists(d) or not os.listdir(d) or os.path.exists(os.path.join(d, MARKER)):
+        return None
+    return (f"{d} is not a load-test server directory (no {MARKER} from an earlier prepare): prepare would overwrite "
+            "its server.properties, policy and mods, and a run would delete its world. For a server someone else "
+            "runs, use --external.")
+
+
+def pid_mismatch(pid, server_dir, ps):
+    """A warning when a given --server-pid does not run in the server directory (None when it does, or is unknown)."""
+    if pid not in ps:
+        return f"--server-pid {pid} is not a process this user can see"
+    cwd = ps[pid][1]
+    if cwd and os.path.realpath(cwd) != os.path.realpath(server_dir):
+        return (f"--server-pid {pid} runs in {cwd}, not in {os.path.realpath(server_dir)} "
+                "(fine in a container; otherwise the host monitor charges the wrong process)")
+    return None
+
+
 def token_path(server_dir, agent):
     return os.path.join(server_dir, "config", "almighty", "agents", f"{agent}.token")
 
 
 def write_tokens(server_dir):
-    """The driver's and observer's tokens (32 bytes in hex, mode 600), each only if missing: [(agent, path, created)]."""
-    os.makedirs(os.path.dirname(token_path(server_dir, "driver")), exist_ok=True)
+    """The driver's and observer's tokens (32 bytes in hex, mode 600), each only if missing: [(agent, path, created)].
+    A kept token is made 600 too, and the agents directory 700 when this makes it (an existing one is the mod's and the
+    owner's: the rig may run as another user than the server, and the server must still read it)."""
+    agents = os.path.dirname(token_path(server_dir, "driver"))
+    if not os.path.isdir(agents):
+        os.makedirs(agents, mode=0o700)
+        os.chmod(agents, 0o700)   # makedirs' mode is masked by the umask
     out = []
     for agent in AGENTS:
         tok = token_path(server_dir, agent)
@@ -93,7 +123,10 @@ def write_tokens(server_dir):
             os.close(fd)
             created = True
         except FileExistsError:
-            pass
+            try:
+                os.chmod(tok, 0o600)
+            except PermissionError:
+                pass   # not this user's file: the owner keeps it as it is
         out.append((agent, tok, created))
     return out
 
@@ -215,6 +248,13 @@ def judge(f):
     say(f.get("online_mode") is False, "online-mode=false", "server.properties" if f.get("online_mode") is False
         else "set online-mode=false in server.properties and restart: the bots are offline-mode players")
     st = f.get("driver_status")
+    if f.get("tls"):
+        say(False, "bridge over TLS", "the runner verifies the bridge's certificate: its name must match the bridge "
+            "address the runner uses (runner.toml url), or the runner's calls fail", warn=True)
+    if "audit_dir" in f:
+        say(f["audit_dir"], "audit files", "logs/almighty/" if f["audit_dir"] else
+            "no logs/almighty yet (the mod makes it at the first call with effects; the run warns if setup does not "
+            "make it): the run reads first replies from the audit there", warn=True)
     say(bool(st), "bridge reachable with the driver's token",
         f.get("bridge_url", "") + ("" if st else f": {f.get('driver_error')}"))
     drv = ((st or {}).get("rights") or {}).get("floor")
@@ -266,6 +306,22 @@ def report(verdicts):
 # ---- game rules a run sets, given back after it ------------------------------------------------------------------
 
 RULES = ("doDaylightCycle", "doWeatherCycle", "doMobSpawning")
+
+
+SETUP = ["time set day", "weather clear"]
+
+
+def rule_setup(query, external):
+    """(rules to give back, the setup commands, a warning or None). Rules are set only where they can be given back:
+    on an external server whose rules could not be read, they stay as the owner has them."""
+    rules = [f"gamerule {r} false" for r in RULES]
+    if not external:
+        return [], rules[:1] + SETUP + rules[1:], None
+    back = restore_commands((query or {}).get("result"))
+    if len(back) < len(RULES):
+        why = (query or {}).get("error") or (query or {}).get("result")
+        return [], list(SETUP), f"game rules not read ({why}): left as the owner has them"
+    return back, rules[:1] + SETUP + rules[1:], None
 
 
 def restore_commands(results):

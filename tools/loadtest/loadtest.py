@@ -82,7 +82,12 @@ setup = "done"
 
 def prepare(a):
     d = os.path.expanduser(a.server)
+    why = lab.not_ours(d)
+    if why:
+        sys.exit(why)
     os.makedirs(d, exist_ok=True)
+    if not os.path.exists(os.path.join(d, lab.MARKER)):
+        json.dump({}, open(os.path.join(d, lab.MARKER), "w"))   # the rig's own directory from now on (ports at the end)
     if a.install_from:
         src = os.path.expanduser(a.install_from)
         for f in ("libraries", "run.sh", "user_jvm_args.txt"):
@@ -366,6 +371,9 @@ class Run:
     def fresh_world(self):
         """Every run on a new world, as a new server: no memory, requests or builds of an earlier run (a real runner
         consolidates every player the world still holds unconsolidated lines for, at start)."""
+        why = lab.not_ours(self.server_dir)
+        if why:
+            raise RuntimeError(why)
         w = os.path.join(self.server_dir, "world")
         shutil.rmtree(w, ignore_errors=True)
         os.makedirs(os.path.join(w, "almighty"))
@@ -383,17 +391,21 @@ class Run:
             pid, why = lab.find_server_pid(self.server_dir, lab.proc_table())
             if not pid:
                 raise RuntimeError(why)
+        else:
+            why = lab.pid_mismatch(pid, self.server_dir, lab.proc_table())
+            if why:
+                log("warning: " + why)
         self.pids["server"] = pid
         self.write_pids()
         log(f"external server: pid {pid}, game {self.mc_host}:{self.mc_port}, bridge {self.bridge_url}")
-        if self.a.server_cpus:
-            self.affinity_back = ",".join(map(str, sorted(os.sched_getaffinity(pid))))
-            subprocess.run(["taskset", "-a", "-cp", self.a.server_cpus, str(pid)], check=True, capture_output=True)
-            log(f"server pinned to {self.a.server_cpus} (was {self.affinity_back})")
         self.connect_bridge()
         r = self.rpc.call("status", timeout=10)
         if not r.get("ok"):
             raise RuntimeError(f"the bridge refused the driver: {r.get('error')} (run loadtest.py check)")
+        if self.a.server_cpus:   # only when asked, and only once the server is known to answer
+            self.affinity_back = ",".join(map(str, sorted(os.sched_getaffinity(pid))))
+            subprocess.run(["taskset", "-a", "-cp", self.a.server_cpus, str(pid)], check=True, capture_output=True)
+            log(f"server pinned to {self.a.server_cpus} (was {self.affinity_back})")
 
     def detach_server(self):
         if self.rules_back:
@@ -456,12 +468,14 @@ class Run:
         raise RuntimeError(f"players not online: {missing[:10]}; last kicks: {self.bots.kicks(set(missing))}")
 
     def setup_world(self):
+        query = None
         if self.external:
             # The owner's game rules, read first and given back at the end (time and weather are not).
-            q = self.rpc.call("command", {"commands": [f"gamerule {r}" for r in lab.RULES]}, 20)
-            self.rules_back = lab.restore_commands(q.get("result"))
-        self.rpc.ok("command", {"commands": ["gamerule doDaylightCycle false", "time set day", "weather clear",
-                                             "gamerule doWeatherCycle false", "gamerule doMobSpawning false"]})
+            query = self.rpc.call("command", {"commands": [f"gamerule {r}" for r in lab.RULES]}, 20)
+        self.rules_back, setup, warning = lab.rule_setup(query, self.external)
+        if warning:
+            log("warning: " + warning)
+        self.rpc.ok("command", {"commands": setup})
         cmds = []
         for p, (x, y, z) in self.homes.items():
             # On a real world the spot is the air at y0 (any terrain, or the void): the players wait as spectators,
@@ -621,11 +635,14 @@ class Run:
         json.dump(meta, open(os.path.join(self.dir, "meta.json"), "w"), indent=1)
         self.start_hostmon()
         log(f"run {a.tag}: {a.players} players, model {a.model}, server cpus {a.server_cpus}, gm cpus {a.gm_cpus}")
-        await asyncio.to_thread(self.start_server)
-        meta["server_pid"] = self.pids.get("server")
         try:
+            await asyncio.to_thread(self.start_server)
+            meta["server_pid"] = self.pids.get("server")
             await asyncio.to_thread(self.start_bots)
             await asyncio.to_thread(self.setup_world)
+            if not os.path.isdir(os.path.join(self.server_dir, "logs", "almighty")):
+                # setup's commands are audited: no directory now means the audit is written elsewhere
+                log(f"warning: no {self.server_dir}/logs/almighty after setup: first replies (the audit) will be empty")
             self.audit = AuditTail(self.server_dir, time.time(), os.path.join(self.dir, "audit.jsonl"))
             await asyncio.to_thread(self.start_runner)
             before = await asyncio.to_thread(self.snapshot)
@@ -663,8 +680,9 @@ class Run:
             json.dump(meta, open(os.path.join(self.dir, "meta.json"), "w"), indent=1)
             self.stop("runner", signal.SIGTERM, 60)
             try:
-                self.bots.req("/quit", {"names": self.players})
-                time.sleep(2)
+                if hasattr(self, "bots"):
+                    self.bots.req("/quit", {"names": self.players})
+                    time.sleep(2)
             except Exception:
                 pass
             self.stop("bots")
@@ -735,7 +753,8 @@ def check(a):
     d = os.path.expanduser(a.server)
     ends = lab.endpoints(d)
     f = {"mc_port": ends["mc_port"], "i_know": a.i_know, "players": a.players, "bridge_url": ends["bridge_url"],
-         "online_mode": ends["online_mode"] if ends["properties"] else None}
+         "online_mode": ends["online_mode"] if ends["properties"] else None, "tls": ends["tls"],
+         "audit_dir": os.path.isdir(os.path.join(d, "logs", "almighty"))}
     f["driver_status"], f["driver_error"] = status_as(ends["bridge_url"], lab.token_path(d, "driver"))
     f["observer_status"], _ = status_as(ends["bridge_url"], lab.token_path(d, "observer"))
     gm, _ = status_as(ends["bridge_url"], os.path.join(d, "config", "almighty", "token"))
@@ -769,6 +788,9 @@ def defaults(a):
             a.z0 = 100000 if ext else 2000
         if a.y0 is None:
             a.y0 = 200 if ext else -60
+        if ext and abs(a.z0) < lab.FAR and abs(a.x0) < lab.FAR and not a.force_near:
+            raise SystemExit(f"--external plays at x0 {a.x0}, z0 {a.z0}: closer than {lab.FAR} blocks to the origin, where the "
+                             "owner's builds may be (the run clears its plots). Use a far --z0, or --force-near.")
         if not ext and (a.server_pid or a.i_know):
             raise SystemExit("--server-pid and --i-know are for --external")
     if a.cmd == "prepare" and not ext and not a.jar:
@@ -817,6 +839,7 @@ def parser():
     r.add_argument("--x0", type=int, default=0)
     r.add_argument("--y0", type=int, help="the players' standing height (default -60, the flat world; --external 200)")
     r.add_argument("--z0", type=int, help="default 2000; with --external 100000")
+    r.add_argument("--force-near", action="store_true", help="with --external: allow plots within 50000 blocks of the origin")
     r.add_argument("--keep-world", action="store_true", help="play on the world the last run left (default: a new one)")
     r.add_argument("--seed", type=int, default=7)
     r.add_argument("--start-spread", type=float, default=1.0, help="players start within this many seconds")

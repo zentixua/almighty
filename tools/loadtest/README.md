@@ -86,7 +86,8 @@ python3 tools/loadtest/loadtest.py prepare --external --server /path/to/lab/serv
 #   /almighty reload        (reloads policy.toml and the agent tokens)
 python3 tools/loadtest/loadtest.py check --server /path/to/lab/server --players 10   # every line PASS, exit 0
 python3 tools/loadtest/loadtest.py run --external --server /path/to/lab/server --players 10 --tag lab-stub-10 --model stub
-python3 tools/loadtest/loadtest.py run --external --server /path/to/lab/server --players 10 --tag lab-real-10 --model real
+export CLAUDE_CODE_OAUTH_TOKEN=...   # from `claude setup-token`, or ANTHROPIC_API_KEY: as Claude Code takes them
+python3 tools/loadtest/loadtest.py run --external --server /path/to/lab/server --players 10 --tag lab-real-10 --model real   # paid
 python3 tools/loadtest/analyze.py ~/loadtest-runs/real-10 ~/loadtest-runs/lab-real-10 --md lab.md
 ```
 
@@ -100,13 +101,22 @@ reason is printed.
 
 What `run --external` does differently: the players' plots are at z 100000 (`--x0`, `--z0`), 40 blocks apart, at
 y 200 (`--y0`): each player waits as a spectator while the driver clears its 21×13×21 plot and lays a grass floor
-under it (whatever the terrain, or the void), then stands there in survival. The run sets `doDaylightCycle`,
+under it (whatever the terrain, or the void), then stands there in survival. Plots within 50 000 blocks of the origin
+(both `|x0|` and `|z0|` below it), where the owner's builds may be, are refused unless `--force-near`. The chunks out
+there are generated for the run and stay in the world with the plots and the GM's builds (a few hundred chunks per
+run); the next run's clear wipes each plot again, so the same `--z0` can be reused. The run sets `doDaylightCycle`,
 `doWeatherCycle` and `doMobSpawning` to false, time to day and weather clear; the three rules are read first and given
-back at the end (time and weather are not). The server is not pinned; `--server-cpus` pins its JVM's threads with
-`taskset -a` and gives its CPUs back at the end. Keep `--gm-cpus` on cores the server does not use. Plots and the GM's
-builds stay in the world after a run; the next run's clear wipes each plot again, so the same `--z0` can be reused. TPS and MSPT in the report come from `status`, as on a local run: the modpack's own load
-counts. If Crafty runs the server in a container, its directory inside differs from the host's: pass `--server-pid`,
-and make sure the bridge port is reachable from the host.
+back at the end (time and weather are not), and when they cannot be read they are left as they are. The server is not
+pinned; `--server-cpus` pins its JVM's threads with `taskset -a` once the bridge has answered, and gives its CPUs back
+at the end, whatever happens. Keep `--gm-cpus` on cores the server does not use. TPS and MSPT in the report come from
+`status`, as on a local run: the modpack's own load counts. If Crafty runs the server in a container, its directory
+inside differs from the host's: pass `--server-pid` (a pid running elsewhere than the server directory is warned
+about) and make sure the bridge port is reachable from the host. With a TLS bridge the runner verifies its certificate:
+the name must match the address in the run's `runner.toml` (`check` warns).
+
+The local `prepare` and a local run's fresh world write only in the rig's own directories: a new or empty one, or one
+an earlier `prepare` marked with `loadtest.json`. Pointed at any other server directory they stop and say to use
+`--external`.
 
 ## Notes
 

@@ -143,6 +143,42 @@ class TokensTest(unittest.TestCase):
         again = lab.write_tokens(d)
         self.assertEqual([c for _, _, c in again], [False, False])
         self.assertEqual(get(lab.token_path(d, "driver")), tok)
+        self.assertEqual(stat.S_IMODE(os.stat(os.path.dirname(lab.token_path(d, "driver"))).st_mode), 0o700)
+
+    def test_kept_token_made_private(self):
+        d = server_dir()
+        os.makedirs(os.path.dirname(lab.token_path(d, "driver")))
+        put(lab.token_path(d, "driver"), "x" * 64)
+        os.chmod(lab.token_path(d, "driver"), 0o644)
+        lab.write_tokens(d)
+        self.assertEqual(stat.S_IMODE(os.stat(lab.token_path(d, "driver")).st_mode), 0o600)
+        self.assertEqual(get(lab.token_path(d, "driver")), "x" * 64)
+
+
+class OwnDirectoryTest(unittest.TestCase):
+    def test_only_new_empty_or_marked_directories(self):
+        self.assertIsNone(lab.not_ours("/nonexistent/lt-x8"))
+        self.assertIsNone(lab.not_ours(tempfile.mkdtemp()))
+        d = server_dir("server-port=25565\n")
+        self.assertIn("--external", lab.not_ours(d))
+        put(os.path.join(d, lab.MARKER), "{}")
+        self.assertIsNone(lab.not_ours(d))
+
+    def test_prepare_refuses_someone_elses_server(self):
+        d = server_dir("server-port=25565\n", policy='preset = "private"\n')
+        with self.assertRaises(SystemExit) as e:
+            loadtest.main(["prepare", "--server", d, "--jar", "x.jar"])
+        self.assertIn("--external", str(e.exception))
+        self.assertEqual(get(os.path.join(d, "server.properties")), "server-port=25565\n")
+
+    def test_fresh_world_refuses_someone_elses_server(self):
+        d = server_dir("server-port=25595\n")
+        os.makedirs(os.path.join(d, "world"))
+        run = loadtest.Run.__new__(loadtest.Run)
+        run.server_dir = d
+        with self.assertRaises(RuntimeError):
+            run.fresh_world()
+        self.assertTrue(os.path.isdir(os.path.join(d, "world")))
 
 
 class PidTest(unittest.TestCase):
@@ -161,6 +197,13 @@ class PidTest(unittest.TestCase):
         pid, why = lab.find_server_pid(d, {5: (1, d, "/usr/lib/jvm/bin/java a"), 6: (1, d, "java b")})
         self.assertIsNone(pid)
         self.assertIn("5, 6", why)
+
+    def test_a_given_pid_checked_against_the_directory(self):
+        d = tempfile.mkdtemp()
+        ps = {7: (1, d, "java"), 8: (1, "/elsewhere", "java")}
+        self.assertIsNone(lab.pid_mismatch(7, d, ps))
+        self.assertIn("/elsewhere", lab.pid_mismatch(8, d, ps))
+        self.assertIn("not a process", lab.pid_mismatch(9, d, ps))
 
     def test_this_process_is_found_by_its_directory(self):
         d = tempfile.mkdtemp()
@@ -196,6 +239,12 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual(v["world setup done"], "FAIL")
         self.assertEqual(v["profile"], "WARN")
 
+    def test_tls_and_missing_audit_warn(self):
+        v = verdicts(tls=True, audit_dir=False)
+        self.assertEqual((v["bridge over TLS"], v["audit files"]), ("WARN", "WARN"))
+        self.assertEqual(verdicts(audit_dir=True)["audit files"], "PASS")
+        self.assertNotIn("bridge over TLS", verdicts())
+
     def test_ram_cores_and_probe(self):
         v = verdicts(mem_avail_mb=1000, cpus=2, probe={"ok": False, "detail": "kicked"})
         self.assertEqual((v["free RAM"], v["cores"], v["a bot logs in"]), ("FAIL", "FAIL", "FAIL"))
@@ -209,8 +258,15 @@ class RunDefaultsTest(unittest.TestCase):
     def test_external_defaults(self):
         a = self.args("--external")
         self.assertEqual((a.server_cpus, a.z0, a.y0), (None, 100000, 200))
-        a = self.args("--external", "--server-cpus", "0-1", "--z0", "5", "--server-pid", "42")
-        self.assertEqual((a.server_cpus, a.z0, a.server_pid), ("0-1", 5, 42))
+        a = self.args("--external", "--server-cpus", "0-1", "--z0", "-60000", "--server-pid", "42")
+        self.assertEqual((a.server_cpus, a.z0, a.server_pid), ("0-1", -60000, 42))
+
+    def test_external_near_the_origin_needs_force(self):
+        with self.assertRaises(SystemExit) as e:
+            self.args("--external", "--z0", "5")
+        self.assertIn("--force-near", str(e.exception))
+        self.assertEqual(self.args("--external", "--z0", "5", "--force-near").z0, 5)
+        self.assertEqual(self.args("--external", "--z0", "5", "--x0", "70000").x0, 70000)
 
     def test_local_defaults_as_in_x7(self):
         a = self.args()
@@ -231,6 +287,21 @@ class RunDefaultsTest(unittest.TestCase):
         self.assertTrue(callable(loadtest.Bots.req))
         env = loadtest.bots_env("10.0.0.2", 25595, 25715, None)
         self.assertEqual((env["MC_HOST"], env["MC_PORT"], env["BOTS_PORT"]), ("10.0.0.2", "25595", "25715"))
+
+    def test_rules_set_only_where_given_back(self):
+        ok = {"ok": True, "result": [{"ok": True, "result": 1}] * 3}
+        back, setup, warn = lab.rule_setup(ok, True)
+        self.assertEqual(len(back), 3)
+        self.assertIn("gamerule doMobSpawning false", setup)
+        self.assertIsNone(warn)
+        back, setup, warn = lab.rule_setup({"ok": False, "error": {"code": "busy"}}, True)
+        self.assertEqual((back, setup), ([], ["time set day", "weather clear"]))
+        self.assertIn("busy", warn)
+        back, setup, warn = lab.rule_setup({"ok": True, "result": [{"ok": True, "result": 1}, {"ok": False}]}, True)
+        self.assertFalse(any("gamerule" in c for c in setup))
+        back, setup, warn = lab.rule_setup(None, False)
+        self.assertEqual(setup, ["gamerule doDaylightCycle false", "time set day", "weather clear",
+                                 "gamerule doWeatherCycle false", "gamerule doMobSpawning false"])
 
     def test_rules_given_back(self):
         res = [{"ok": True, "result": 1}, {"ok": True, "result": 0}, {"ok": False}]

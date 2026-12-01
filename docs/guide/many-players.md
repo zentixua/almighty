@@ -46,14 +46,29 @@ Measured with the load test (`tools/loadtest`): real players (bots) on a NeoForg
 within a second and sending five requests (a burst: the worst case), the runner's default models, 4 cores, 16 GB,
 the server on 2 cores and the runner on the other 2.
 
-{{SIZING}}
+| Players talking at once | Live sessions (`max_live`) | First reply p50 / p90 | GM memory used | Verdict |
+|---|---|---|---|---|
+| 1 | 1 | 3.6 s / 4.2 s | 0.5 GB | fine on any host |
+| 10 | 10 | 3.4 s / 6.6 s | 2.8 GB | fine on 2 GM cores |
+| 20 | 20 | 3.6 s / 9.3 s | 4.9 GB | fine on 2 GM cores |
+| 30 | 21 | 8.6 s / 15.1 s | 4.7 GB | too few live sessions: give it ~7 GB and `max_live` 30 |
+| 50 | 21 | 17.8 s / 29.2 s | 4.7 GB | too few live sessions: give it ~11 GB, `max_live` 50, 4–6 cores |
+
+No request was lost or left unanswered in any of these runs, every request was done, and the server stayed at TPS 20.
+The 30 and 50 rows were held back by the test box's memory, not by the runner: with a live session per talking player
+they need the memory in the last column.
+
+Estimate (not measured), 100 active players arriving as on a real evening: the runner about 8 cores and 16 GB, the
+server apart on 2–3 cores.
 
 What sets the speed is memory: each live player conversation is one process of about 170–210 MB. While every player
 who talks has a live session, replies take 2–4 s plus the work. With fewer live sessions than talking players, each
 message restarts a session (about 2–3 s more, and CPU) and messages queue. So:
 
 - **GM memory ≈ 200 MB × players who talk at once, plus 0.5 GB.** Set `max_live` to that number of players.
-- **GM CPU**: 2 cores were enough for {{CPU}}.
+- **GM CPU**: 2 cores were enough for 20 players talking at once with every conversation live. What needs cores is
+  many first messages in the same second (each starts a session, about 1.2 core-seconds): 50 players starting at once
+  need 4–6 cores to answer within about 10 s; arrivals spread over a minute need 2–3.
 - **The Minecraft server**: unchanged by the runner (TPS stayed 20 in every run); keep it on its own cores
   (`CPUAffinity=` in the unit, or `taskset`), so the GM never takes its CPU. The runner's processes are first for the
   out-of-memory killer (`oom_score_adj`), never the server.

@@ -524,9 +524,10 @@ public final class GmServer {
 
     /**
      * A message addressed to the GM (server thread): its secrecy flags from the player's own words, its request (a
-     * follow-up joins the open one), and the player's transcript. Not for a GM bot's messages.
+     * follow-up joins the open one), and the player's transcript. Not for a GM bot's messages. False when the message
+     * was dropped (every open request is being worked on: told to the player at once, nothing else should follow).
      */
-    public void heard(net.minecraft.server.level.ServerPlayer player, JsonObject d, String ticket, String agent, String via, boolean named, boolean verified) {
+    public boolean heard(net.minecraft.server.level.ServerPlayer player, JsonObject d, String ticket, String agent, String via, boolean named, boolean verified) {
         String text = d.get("text") instanceof com.google.gson.JsonPrimitive t ? t.getAsString() : "";
         String name = Mc.name(player.getGameProfile());
         long now = System.currentTimeMillis();
@@ -544,6 +545,7 @@ public final class GmServer {
         if (flags.any() && request != null) memory.flag(player.getUUID(), request, flags, now);
         // A capacity drop of this very message: told at once.
         if (request == null) tellDrops();
+        return request != null;
     }
 
     /**

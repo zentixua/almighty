@@ -801,10 +801,20 @@ while a reply waits for a slot) through `memory.backlog`/`memory.consolidate`; b
 Almighty's MCP tools (`tools=[]`, `ENABLE_TOOL_SEARCH=false`), the `game_master` note as the byte-stable prefix;
 `oom_score_adj` 1000; settings `runner.toml` (`ledger`: one JSON line per model call, with the first reply's parts, and
 per budget crossing);
-systemd example. Tests (no model, no server): `python3 -m unittest discover -s mcp/gm/runner/tests`.
+systemd example. Two backends (`backend`, scaling M7): `cli` as above (an API key or the owner's subscription), and `api`
+(`api.py`): the Messages API from the runner process through the `anthropic` SDK, a plain tool-use loop, no process per
+conversation: a conversation is its message list (suspended to `state_dir/api/<id>.json`, resumed from it), the tools
+the mod's own from `/mcp` (`tools/list` once, `tools/call` per use, the session's worker name) plus `handoff`, one cached
+prefix per lane (tools, the character with the lane's words and the server's MCP instructions) and breakpoints on the
+last two user turns, cost from usage at list prices (`api.PRICES`, `prices` for others), the SDK's retries of
+429/529/5xx/timeouts (`api_retries`), refusal fallbacks on Sonnet/Opus; API key only (a subscription needs `cli`),
+`max_live` 400 and `max_workers` 64 by default there. Tests (no model, no server; `anthropic` and `httpx` for the SDK
+ones): `python3 -m unittest discover -s mcp/gm/runner/tests`; every runner test that applies to both runs on both
+(`fakes.ApiFakeFactory`: the real api code on a stub transport).
 `tools/loadtest/` (README, scaling X7): the runner on a real dedicated server with mineflayer players (a fresh flat
 world per run, server and GM pinned apart, host sampled by ancestry), a synthetic five-request scenario graded without
-a model, stub sessions that log their own reply times (the rig's self-check), and `analyze.py` (first reply from the
+a model, stub sessions that log their own reply times (the rig's self-check; `--model api-stub`: the api backend
+against `fake_api.py`, a stand-in Messages API giving the same answers), and `analyze.py` (first reply from the
 audit and the client, done, silent, lost, recall, $ by request type from the ledger, host figures). Tests:
 `python3 -m unittest discover -s tools/loadtest/tests`.
 

@@ -5,11 +5,29 @@ the server's mod and an Anthropic API key (or the owner's own Claude login, see 
 public methods: any other harness can do the same through `requests.*` and `memory.*` (AGENTS.md, "Methods").
 
 ```sh
-cp mcp/gm/runner/runner.example.toml runner.toml   # edit: token_file, budget_per_hour
+cp mcp/gm/runner/runner.example.toml runner.toml   # edit: token_file, budget_per_hour, backend
 export ANTHROPIC_API_KEY=…
 uv run mcp/gm/runner/runner.py --config runner.toml --check   # bridge, character, settings; no model call
 uv run mcp/gm/runner/runner.py --config runner.toml
 ```
+
+## Two backends
+
+| | `backend = "cli"` (default) | `backend = "api"` |
+|---|---|---|
+| How | one Claude Code process per live conversation (the Claude Agent SDK) | the Messages API called from the runner process itself (Anthropic's Python SDK, `api.py`); a conversation is its message list |
+| Auth | an API key, or the owner's own Claude subscription | **an API key only** (`ANTHROPIC_API_KEY` or `api_key_file`, mode 600). **A subscription needs the CLI backend.** |
+| Memory per live conversation | about 200 MB (X7: 167–212 MB measured) | API_CAPACITY_BYTES |
+| Players talking at once, 16 GB host | **about 20** (X7: every gate met at 20 with every conversation live; at 30 and 50 only 21 sessions fit, first reply p50 8.6 and 17.8 s) | API_CAPACITY_PLAYERS |
+| Resume after an idle suspend | a new process (start slot + about 2–3 s start under load) | a file read |
+
+Both do the same job on the same leases, memory, tools, character, budget and ledger; only how a model turn runs
+differs. The api backend's message list is cached at the API: one byte-stable prefix per lane (the mod's tools, then
+the character with the lane's words and the server's MCP instructions) and each conversation's history at its last
+two user turns, so a follow-up within 5 minutes re-reads it at the cache price. Errors: the SDK retries 429, 529, other
+5xx, connection errors and timeouts with exponential backoff (`api_retries`, honouring `retry-after`); a turn still
+failing is a failed attempt as on the CLI (retried fresh, then requeued, then the player is told). A refused request
+on Sonnet 5.5 or Opus 5.5 is re-run by the API on a fallback model (`fallbacks`, server-side; off with `false`).
 
 ## How it works
 
@@ -67,7 +85,8 @@ All optional; `runner.example.toml` lists them with their defaults. An unknown k
 
 **API key or subscription.** Run with an API key for any server you host for others. A Claude subscription (Max) may
 power the game master only on the owner's own server, played by the owner and their friends: `auth = "subscription"`
-uses the Claude login of the user the runner runs as (`claude` signed in once) and passes no key.
+uses the Claude login of the user the runner runs as (`claude` signed in once) and passes no key. **A subscription
+works only with `backend = "cli"`**; the api backend refuses it at start. The key is never logged.
 
 ## Host
 
@@ -90,4 +109,7 @@ model process whose config directory is on a network or FUSE mount can hang on e
 
 `python3 -m unittest discover -s mcp/gm/runner/tests` (no model, no server): live cap, retry, start limiter,
 suspend and resume, new sessions, consolidator queue, reply language, lease on every turn, rescue, follow-ups, master
-lane, budget and max workers, tools.
+lane, budget and max workers, tools; every one of them that applies to both backends runs on both (the api backend's
+real code on a stub transport). `test_api.py`: the tool loop, cache breakpoints and the byte-stable prefix, the disk
+store, cost from usage, lanes, the MCP client, and the SDK's retries of 529/429/timeouts on a mock HTTP transport
+(needs `anthropic` and `httpx`).

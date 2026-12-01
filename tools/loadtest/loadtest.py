@@ -407,20 +407,38 @@ class Run:
         lines = [f'url = "http://127.0.0.1:{self.bridge_port}"',
                  f'token_file = "{os.path.join(self.server_dir, "config", "almighty", "token")}"',
                  f'state_dir = "{state}"', f'ledger = "{os.path.join(self.dir, "ledger.jsonl")}"',
-                 f'budget_per_hour = {float(self.a.budget_per_hour)}', f'auth = "{self.a.auth}"']
+                 f'budget_per_hour = {float(self.a.budget_per_hour)}', f'auth = "{self.a.auth}"',
+                 f'backend = "{self.backend}"']
         lines += self.a.runner_set or []
         path = os.path.join(self.dir, "runner.toml")
         open(path, "w").write("\n".join(lines) + "\n")
         return path
 
+    @property
+    def backend(self):
+        return "api" if self.a.model == "api-stub" else self.a.backend
+
+    def start_fake_api(self):
+        """--model api-stub: the Messages API stand-in (fake_api.py), unpinned like the bots, its own part in host.jsonl."""
+        argv = [sys.executable, os.path.join(HERE, "fake_api.py"), "--port", str(self.a.fake_api_port),
+                "--truth", os.path.join(self.dir, "truth.jsonl"), "--log", os.path.join(self.dir, "fake_api.jsonl"),
+                "--fail-every", str(self.a.fake_fail_every)]
+        self.start("fakeapi", argv, REPO)
+        time.sleep(1)
+
     def start_runner(self):
         cfg = self.runner_config()
+        env = None
         if self.a.model == "stub":
             argv = ["uv", "run", "--quiet", os.path.join(HERE, "stub.py"), "--config", cfg,
                     "--truth", os.path.join(self.dir, "truth.jsonl")]
         else:
             argv = ["uv", "run", "--quiet", os.path.join(REPO, "mcp", "gm", "runner", "runner.py"), "--config", cfg]
-        self.start("runner", self.pinned(self.a.gm_cpus, argv), REPO)
+        if self.a.model == "api-stub":
+            self.start_fake_api()
+            env = dict(os.environ, ANTHROPIC_BASE_URL=f"http://127.0.0.1:{self.a.fake_api_port}",
+                       ANTHROPIC_API_KEY="stub-key-not-real")
+        self.start("runner", self.pinned(self.a.gm_cpus, argv), REPO, env=env)
         t = time.time()
         while time.time() - t < 180:
             txt = open(os.path.join(self.dir, "runner.log"), errors="replace").read()
@@ -560,6 +578,7 @@ class Run:
             self.stopping = True
             json.dump(meta, open(os.path.join(self.dir, "meta.json"), "w"), indent=1)
             self.stop("runner", signal.SIGTERM, 60)
+            self.stop("fakeapi")
             try:
                 self.bots.req("/quit", {"names": self.players})
                 time.sleep(2)
@@ -594,7 +613,11 @@ def main():
     r.add_argument("--players", type=int, required=True)
     r.add_argument("--tag", required=True)
     r.add_argument("--out", default="~/loadtest-runs")
-    r.add_argument("--model", choices=("stub", "real"), default="stub")
+    r.add_argument("--model", choices=("stub", "real", "api-stub"), default="stub",
+                   help="stub: the cli runner with stub sessions; api-stub: the api backend against fake_api.py; real: paid")
+    r.add_argument("--backend", choices=("cli", "api"), default="cli", help="the runner's backend for --model real")
+    r.add_argument("--fake-api-port", type=int, default=25720)
+    r.add_argument("--fake-fail-every", type=int, default=0, help="api-stub: every Nth API request answers 529")
     r.add_argument("--auth", choices=("api_key", "subscription"), default="api_key")
     r.add_argument("--budget-per-hour", type=float, default=0.0)
     r.add_argument("--runner-set", action="append", help="one more runner.toml line, e.g. max_live = 24")

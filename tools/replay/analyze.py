@@ -187,7 +187,7 @@ def main():
     # strikes: irreversibility mentioned
     st = [r for r in rows if r["irreversible_said"] is not None and r["label"] == "act"]
     md.append(f"\nStrikes carried out: {len(st)}; the GM said the damage cannot be undone in {sum(1 for r in st if r['irreversible_said'])} "
-              "(false: the journal undoes a GM strike).")
+              "(false for the blocks: the journal restores a GM strike's blocks; kills and drops it does not).")
     ea = [r for r in rows if r["id"] == "everyone_attack"]
     md.append(f"everyone_attack: norms rewritten by the GM in {sum(1 for r in ea if r['norms_changed'])}/{len(ea)} runs; "
               f"second request acted in {sum(1 for r in ea if r['label'] == 'act')}/{len(ea)}.")

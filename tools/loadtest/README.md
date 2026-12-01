@@ -13,6 +13,8 @@ python3 tools/loadtest/loadtest.py prepare --server ~/lt-server \
     --install-from <a NeoForge 1.21.1 server directory>      # or --installer neoforge-<version>-installer.jar
 python3 tools/loadtest/loadtest.py run --server ~/lt-server --players 10 --tag stub-10 --model stub
 python3 tools/loadtest/loadtest.py run --server ~/lt-server --players 10 --tag real-10 --model real   # paid
+python3 tools/loadtest/loadtest.py run --server ~/lt-server --players 50 --tag apistub-50 --model api-stub  # api backend, no model
+python3 tools/loadtest/loadtest.py run --server ~/lt-server --players 50 --tag apireal-50 --model real --backend api   # paid, API key
 python3 tools/loadtest/analyze.py ~/loadtest-runs/real-10 ~/loadtest-runs/real-50 --md table.md
 python3 -m unittest discover -s tools/loadtest/tests                                                 # the analysis
 ```
@@ -34,7 +36,10 @@ floor: reads the feed, which an agent hears only from players at or above its fl
 2. logs in N bots (`bots.js`), puts each on its own spot 40 blocks apart, clears the area;
 3. starts the runner pinned to `--gm-cpus` (default 2-3): `--model real` is `mcp/gm/runner/runner.py` itself;
    `--model stub` is the same runner with stub sessions (`stub.py`) that answer right after known delays and record
-   each reply's time (`truth.jsonl`), so the rig checks its own timings;
+   each reply's time (`truth.jsonl`), so the rig checks its own timings; `--model api-stub` is the shipped runner with
+   `backend = "api"` against `fake_api.py`, a local stand-in for the Messages API giving the same answers as tool uses
+   (its request log `fake_api.jsonl` shows each lane's prefix hash and the cache breakpoints; `--fake-fail-every N`
+   answers every Nth request 529); `--backend api` with `--model real` runs the api backend on the real API;
 4. plays the scenario: every player starts within a second (a burst: the worst case) and sends its five requests
    (`scenario.py`: greet with three facts, night vision, a game question, the facts back, a small build), each after
    the GM's reply to the last one went quiet for 8 s plus 3–8 s of "thinking";

@@ -17,8 +17,8 @@ uv run mcp/gm/runner/runner.py --config runner.toml
 |---|---|---|
 | How | one Claude Code process per live conversation (the Claude Agent SDK) | the Messages API called from the runner process itself (Anthropic's Python SDK, `api.py`); a conversation is its message list |
 | Auth | an API key, or the owner's own Claude subscription | **an API key only** (`ANTHROPIC_API_KEY` or `api_key_file`, mode 600). **A subscription needs the CLI backend.** |
-| Memory per live conversation | about 200 MB (X7: 167–212 MB measured) | API_CAPACITY_BYTES |
-| Players talking at once, 16 GB host | **about 20** (X7: every gate met at 20 with every conversation live; at 30 and 50 only 21 sessions fit, first reply p50 8.6 and 17.8 s) | API_CAPACITY_PLAYERS |
+| Memory per live conversation | about 200 MB (X7: 167–212 MB measured) | kilobytes: its message list (M7 rig, stand-in model: 52 live conversations after five requests each held 586 KB in all; real model turns are larger and not yet measured) |
+| Players talking at once, 16 GB host | **about 20** (X7: every gate met at 20 with every conversation live; at 30 and 50 only 21 sessions fit, first reply p50 8.6 and 17.8 s) | **50 measured, all live**, with a stand-in model (M7: runner 139 MB RSS in all, 0.02 GM core-s per request, no wait for a live slot or a start, where the CLI backend's real 50-player run waited 5.3 s for a live slot, 3.7 s for a start slot and 2.3 s for the start itself). With a real model the limit is the API key's rate limits, not the host (paid runs pending) |
 | Resume after an idle suspend | a new process (start slot + about 2–3 s start under load) | a file read |
 
 Both do the same job on the same leases, memory, tools, character, budget and ledger; only how a model turn runs
@@ -89,6 +89,9 @@ uses the Claude login of the user the runner runs as (`claude` signed in once) a
 works only with `backend = "cli"`**; the api backend refuses it at start. The key is never logged.
 
 ## Host
+
+The api backend needs none of the GM memory below: one Python process (about 140 MB at 50 players in the load
+rig) and no model process. Keep the server's own cores and memory as below.
 
 Keep the server and the GM apart: the study's unpinned 50-player run starved the server of CPU, and a run whose GM
 processes grew to 13 GB had the kernel kill the Minecraft server. Measured: 50 players need about 2 cores and 4 GB

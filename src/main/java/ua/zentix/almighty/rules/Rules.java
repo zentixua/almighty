@@ -71,6 +71,9 @@ public final class Rules {
     private java.util.function.BooleanSupplier paused = () -> false;
 
     private Guard guard = Guard.OPEN;
+    /** SPIKE (Q5b): script rule fires inside a journal change; fires and their nanoseconds (all script rules). */
+    public static volatile boolean SPIKE_JOURNAL = false;
+    public static long SPIKE_FIRES, SPIKE_NANOS;
     private java.util.function.LongSupplier clockMillis = System::currentTimeMillis;
 
     /** Who rules act for, asked at every fire (GmServer: the gate, zones and claims). */
@@ -479,7 +482,15 @@ public final class Rules {
                     Set<Bot> outer = Bot.driving(driven);
                     Scripts.Result r;
                     try {
-                        r = Scripts.run(spec.script(), Map.of("event", event, "server", server, "gm", api, "state", state, "rule", id));
+                        long s0 = System.nanoTime();
+                        if (SPIKE_JOURNAL) {
+                            r = guard.journaled(spec.creator(), spec.name() != null ? spec.name() : "#" + id,
+                                    () -> Scripts.run(spec.script(), Map.of("event", event, "server", server, "gm", api, "state", state, "rule", id)));
+                        } else {
+                            r = Scripts.run(spec.script(), Map.of("event", event, "server", server, "gm", api, "state", state, "rule", id));
+                        }
+                        SPIKE_FIRES++;
+                        SPIKE_NANOS += System.nanoTime() - s0;
                     } finally {
                         Bot.driving(outer);
                         // If disabled mid-run (feed overflow), also stop bots the script began controlling afterward.

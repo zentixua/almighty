@@ -10,7 +10,11 @@
     "LevelChunkMixin",
     "LevelMixin",
     "PlayerListMixin",
-    "ServerLevelMixin"
+    "ServerLevelMixin",
+    "SpikeBlockEntityMixin",
+    "SpikeContainerMixin",
+    "SpikeHopperMixin",
+    "SpikeKillMixin"
   ],
   "injectors": {
     "defaultRequire": 1

@@ -88,7 +88,10 @@ public final class Jobs {
     <J extends Job> J submit(J job, String agent, java.util.UUID requester, String worker) {
         job.assign(nextId++, agent, requester, worker);
         ua.zentix.almighty.audit.Journal.Change c = ua.zentix.almighty.audit.Journal.current();
-        if (c != null && job.effects()) job.change = c.retain();
+        if (c != null && job.effects()) {
+            job.change = c.retain();
+            job.changeId = c.id;
+        }
         active.add(job);
         return job;
     }

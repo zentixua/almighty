@@ -295,6 +295,28 @@ public final class Api {
             }
             if (a.has("change")) return gm.revert(a.longValue("change", 0, 1, Long.MAX_VALUE), a.caller(), a.raw(), waitSeconds(a));
             long id = a.integer("job", 1, Integer.MAX_VALUE);
+            if (BuildJob.ONE_UNDO) {
+                // SPIKE (Q5b): the job's journal change, reverted; the answer keeps the job undo's shape (the first
+                // piece's job description, plus undo_of).
+                long change = gm.onMain(() -> {
+                    Job of = gm.jobs().get(id);
+                    if (!(of instanceof BuildJob)) throw RpcException.notFound("No build #" + id + " (the history keeps the last 50 jobs)");
+                    if (of.changeId == 0) throw RpcException.conflict("Job #" + id + " has no journal change");
+                    return of.changeId;
+                }).join();
+                return gm.revert(change, a.caller(), a.raw(), waitSeconds(a)).thenCompose(el -> {
+                    JsonObject o = el.getAsJsonObject();
+                    CompletableFuture<JsonObject> base = o.has("job") ? CompletableFuture.completedFuture(o.getAsJsonObject("job"))
+                            : o.getAsJsonArray("jobs").isEmpty() ? CompletableFuture.completedFuture(new JsonObject())
+                            : gm.onMain(() -> gm.jobs().get(o.getAsJsonArray("jobs").get(0).getAsLong()).describe());
+                    return base.thenApply(b -> {
+                        JsonObject out = b.deepCopy();
+                        out.addProperty("undo_of", id);
+                        out.addProperty("reverted_change", change);
+                        return (JsonElement) out;
+                    });
+                });
+            }
             return gm.submit(() -> {
                 Job of = gm.jobs().get(id);
                 if (!(of instanceof BuildJob build)) throw RpcException.notFound("No build #" + id + " (the history keeps the last 50 jobs)");

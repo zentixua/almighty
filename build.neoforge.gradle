@@ -68,6 +68,8 @@ neoForge {
             sourceSet = sourceSets.devtest
             gameDirectory = rootProject.file("run/${project.name}/gametest")
             systemProperty 'neoforge.enabledGameTestNamespaces', 'almighty'
+            // SPIKE (Q5b): -PspikeOneUndo=true routes undo {job} to the journal change.
+            if (project.findProperty('spikeOneUndo')) systemProperty 'almighty.spike.oneUndo', project.findProperty('spikeOneUndo')
         }
         configureEach {
             logLevel = org.slf4j.event.Level.INFO

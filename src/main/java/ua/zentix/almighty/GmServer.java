@@ -1153,6 +1153,12 @@ public final class GmServer {
                 return c.agent() == null || gate.role(c.agent(), c.player()) == ua.zentix.almighty.policy.Role.OWNER;
             }
 
+            @Override
+            public <T, E extends Exception> T journaled(ua.zentix.almighty.rules.Declarative.Creator c, String rule,
+                                                        ua.zentix.almighty.bridge.Dispatch.ThrowingSupplier<T, E> work) throws E {
+                return Journal.with(ruleChange(c, rule), work);
+            }
+
             public String lacks(ua.zentix.almighty.rules.Declarative.Creator c, ua.zentix.almighty.policy.Node node) {
                 return gate.holds(c.agent(), c.player(), node) ? null : "no " + node.key() + " any more";
             }
@@ -2022,7 +2028,23 @@ public final class GmServer {
                 var blocks = server.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.BLOCK);
                 r = journal.read(id, tag -> net.minecraft.nbt.NbtUtils.readBlockState(blocks, tag));
             } catch (java.io.IOException e) {
-                throw RpcException.notFound("Change " + id + " cannot be read: " + e.getMessage());
+                if (!ua.zentix.almighty.audit.SpikeUndo.has(id)) throw RpcException.notFound("Change " + id + " cannot be read: " + e.getMessage());
+                r = new Journal.Records(List.of(), new int[0], new long[0], new net.minecraft.world.level.block.state.BlockState[0],
+                        new net.minecraft.world.level.block.state.BlockState[0], new net.minecraft.nbt.CompoundTag[0], 0, List.of(), List.of());
+            }
+            if (r.empty() && only == null && ua.zentix.almighty.audit.SpikeUndo.has(id)) {
+                // SPIKE (Q5): a change with only globals, block-entity edits or kills.
+                reverting.remove(id);
+                journal.reverting(id, false);
+                return onMain(() -> {
+                    JsonObject o = new JsonObject();
+                    o.addProperty("change", id);
+                    o.add("jobs", new JsonArray());
+                    JsonObject sp = ua.zentix.almighty.audit.SpikeUndo.revert(server, id, java.util.Set.of());
+                    if (sp != null) for (String k : sp.keySet()) o.add(k, sp.get(k));
+                    journal.undone(id, Journal.current() == null ? 0 : Journal.current().id);
+                    return (JsonElement) o;
+                });
             }
             if (r.empty()) throw RpcException.conflict("Change " + id + " changed nothing that can be undone");
             rec = r;
@@ -2122,6 +2144,12 @@ public final class GmServer {
             }
             // Entities and players at once, once the block pieces are queued (newest record first).
             JsonObject others = only == null ? revertOthers(rec, id) : restoreFor(rec, id, only);
+            if (only == null && ua.zentix.almighty.audit.SpikeUndo.has(id)) {
+                java.util.Set<String> written = new java.util.HashSet<>();
+                for (int i = 0; i < rec.size(); i++) written.add(rec.dims().get(rec.dim()[i]) + "|" + rec.pos()[i]);
+                JsonObject sp = ua.zentix.almighty.audit.SpikeUndo.revert(server, id, written);
+                if (sp != null) for (String k : sp.keySet()) others.add(k, sp.get(k));
+            }
             boolean whole = only == null && !others.has("incomplete");
             Journal.Change now = Journal.current();
             long by = now == null ? 0 : now.id;
@@ -2435,8 +2463,8 @@ public final class GmServer {
                 // Completed inside the caller's scope: continuations that run here (thenCompose on the server thread)
                 // still act as this caller, so a job they submit is tagged with the right agent.
                 // Players are watched around calls that can touch them: what it did to each goes into its change (F6).
-                Dispatch.as(caller, () -> Journal.with(change, () -> ua.zentix.almighty.audit.PlayerSnapshot.around(server, change,
-                        () -> out.complete(call.run()))));
+                Dispatch.as(caller, () -> Journal.with(change, () -> ua.zentix.almighty.audit.SpikeUndo.around(server, change,
+                        () -> ua.zentix.almighty.audit.PlayerSnapshot.around(server, change, () -> out.complete(call.run())))));
             } catch (VirtualMachineError e) {
                 if (!(e instanceof StackOverflowError)) throw e;
                 out.completeExceptionally(e);

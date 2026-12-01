@@ -165,13 +165,24 @@ public final class BuildJob extends Job {
      * Revert a journal change in {@code level} (plan 4.9): positions in reverse write order; each goes back to its
      * earlier state only if it still holds what the change put there, otherwise it is counted as a conflict and left.
      */
+    /**
+     * SPIKE (Q5b, {@code -Dalmighty.spike.oneUndo=true}): one undo. {@code undo {job}} reverts the job's journal
+     * change; journal reverts use the job undo's rule ("same block, any state") and the container hash of what each
+     * write left (kept here per change in memory; a real version is one more record type in the change file).
+     */
+    public static final boolean ONE_UNDO = Boolean.getBoolean("almighty.spike.oneUndo");
+    public static final java.util.Map<Long, it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap> CONTENTS = new java.util.concurrent.ConcurrentHashMap<>();
+
     public static BuildJob revert(ServerLevel level, Areas areas, long change, long[] pos, BlockState[] before, BlockState[] after,
                                   CompoundTag[] tags, int n, long timeoutTicks) throws RpcException {
         Snapshot s = new Snapshot();
+        s.blockOnly = ONE_UNDO;
+        it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap hashes = ONE_UNDO ? CONTENTS.get(change) : null;
         int[] b = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
         BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
         for (int i = 0; i < n; i++) {
             p.set(pos[i]);
+            if (hashes != null && hashes.containsKey(pos[i])) s.contents.put(s.size, hashes.get(pos[i]));
             s.add(p, before[i], tags[i], Block.getId(after[i]));
             int[] c = {p.getX(), p.getY(), p.getZ()};
             for (int a = 0; a < 3; a++) {
@@ -364,8 +375,12 @@ public final class BuildJob extends Job {
         if (changed || oldTag != null) {
             // What this write left in a container (an undo of it brought a chest back full, an owner's chest with
             // items): undoing it later is not "someone filled it since".
+            ua.zentix.almighty.audit.Journal.Change jc = ONE_UNDO ? ua.zentix.almighty.audit.Journal.current() : null;
             if (level.getBlockEntity(pos) instanceof net.minecraft.world.Container left && !left.isEmpty()) {
                 snapshot.contents.put(snapshot.size, contents(left));
+                if (jc != null) CONTENTS.computeIfAbsent(jc.id, k -> new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap()).put(pos.asLong(), contents(left));
+            } else if (jc != null && CONTENTS.get(jc.id) != null) {
+                CONTENTS.get(jc.id).remove(pos.asLong());
             }
             snapshot.add(pos, old, oldTag, Block.getId(level.getBlockState(pos)));
             placed++;

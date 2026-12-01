@@ -23,6 +23,11 @@ public interface Guard {
      */
     void command(Declarative.Creator c, Object event, String command, String rule) throws RpcException;
 
+    /** SPIKE (Q5b): run a script rule's fire inside its rule's journal change; default: as is. */
+    default <T, E extends Exception> T journaled(Declarative.Creator c, String rule, ua.zentix.almighty.bridge.Dispatch.ThrowingSupplier<T, E> work) throws E {
+        return work.get();
+    }
+
     /** Whether the creator is the owner (no TTL, no re-checks). */
     boolean owner(Declarative.Creator c);
 

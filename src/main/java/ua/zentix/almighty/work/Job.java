@@ -41,6 +41,8 @@ public abstract class Job {
     private String agent = "internal";
     /** The change its writes belong to (the call's), or null. */
     ua.zentix.almighty.audit.Journal.Change change;
+    /** SPIKE (Q5b): the change id, kept after the job ends. */
+    public long changeId;
     private java.util.UUID requester;
     /** The worker the submitting client named ({@code X-Almighty-Worker}), or null. */
     private String worker;

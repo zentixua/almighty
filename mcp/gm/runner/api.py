@@ -165,8 +165,8 @@ class Mcp:
         """-> (tool_result content, is_error). A transport failure is the tool's error, which the model sees."""
         try:
             r = await self.rpc("tools/call", {"name": name, "arguments": args}, worker)
-        except McpError as e:
-            return [{"type": "text", "text": f"tool call failed: {e}"}], True
+        except Exception as e:   # McpError or the transport's own (a timeout, a reset): the model reads it and decides
+            return [{"type": "text", "text": f"tool call failed: {type(e).__name__}: {e}"[:500]}], True
         return mcp_to_api(r.get("content")), bool(r.get("isError"))
 
     async def close(self):
@@ -291,18 +291,16 @@ class ApiSession:
                 usage = plain(r.usage) or {}
                 for k in USAGE_KEYS:
                     res.usage[k] = res.usage.get(k, 0) + int(usage.get(k) or 0)
-                try:
-                    res.cost += cost(r.model, usage, self.f.s.prices)
-                except KeyError:
-                    res.cost += cost(getattr(self.f.s, self.lane).model, usage, self.f.s.prices)
+                res.cost += self.f.price(r.model, getattr(self.f.s, self.lane).model, usage)
                 self.context_tokens = sum(int(usage.get(k) or 0) for k in USAGE_KEYS)
                 content = [plain(c) for c in r.content]
                 self.messages.append({"role": "assistant", "content": content})
                 for c in content:
                     if c.get("type") == "text" and c.get("text"):
                         res.final = c["text"]
-                if r.stop_reason == "refusal":
-                    raise RuntimeError("refusal")
+                if r.stop_reason in ("refusal", "max_tokens"):
+                    # Declined, or cut off (a truncated tool use would never run): a failed attempt, retried fresh.
+                    raise RuntimeError(r.stop_reason)
                 uses = [c for c in content if c.get("type") == "tool_use"]
                 if r.stop_reason != "tool_use" or not uses:
                     return
@@ -338,6 +336,9 @@ class ApiSession:
 
     async def close(self):
         """Suspend: the message list goes to disk and leaves memory; the session id stays for a resume."""
+        while self.messages and self.messages[-1]["role"] == "assistant" and any(
+                c.get("type") == "tool_use" for c in self.messages[-1]["content"]):
+            self.messages.pop()   # a turn cut short (stop, cancel): never keep a tool use without its result (a 400)
         if self.alive and self.messages is not None and self.lane == "front":   # a master task is never resumed
             try:
                 # On the loop itself: a conversation is kilobytes (measured: api_bytes), its write well under a millisecond.
@@ -351,7 +352,7 @@ class ApiSession:
 class ApiFactory:
     """runtime.py's Factory on the Messages API. `client`: an AsyncAnthropic (tests pass a stub transport); `mcp`: Mcp."""
 
-    def __init__(self, settings, token, api_key, starts, client=None, mcp=None):
+    def __init__(self, settings, token, api_key, starts, client=None, mcp=None, log=print):
         self.s, self.token, self.starts = settings, token, starts
         if client is None:
             import anthropic
@@ -363,6 +364,8 @@ class ApiFactory:
         self.tools = self.instructions = None
         self.prefixes = {}
         self.live = []   # sessions made (weakly bounded: describe counts the alive ones)
+        self.unpriced = set()
+        self.log = log
 
     async def prepare(self):
         """Once at start: the mod's tool list and MCP instructions, and stale conversation files dropped."""
@@ -393,13 +396,20 @@ class ApiFactory:
         r = await self.client.beta.messages.create(model=lane_cfg.model, max_tokens=4000, system=system,
                                                    messages=[{"role": "user", "content": prompt}],
                                                    output_config={"effort": lane_cfg.effort})
-        usage = plain(r.usage) or {}
-        try:
-            dollars = cost(r.model, usage, self.s.prices)
-        except KeyError:
-            dollars = cost(lane_cfg.model, usage, self.s.prices)
+        dollars = self.price(r.model, lane_cfg.model, plain(r.usage) or {})
         text = "".join(plain(c).get("text", "") for c in r.content if plain(c).get("type") == "text")
         return text, dollars
+
+    def price(self, served, asked, usage):
+        """Dollars of a response by the model that served it; one api.PRICES does not know (a fallback model) is priced
+        as the lane's model and logged once, so the owner can add it to `prices`."""
+        try:
+            return cost(served, usage, self.s.prices)
+        except KeyError:
+            if served not in self.unpriced:
+                self.unpriced.add(served)
+                self.log(f"no price for {served}: counted at {asked}'s; add it to [prices] in runner.toml")
+            return cost(asked, usage, self.s.prices)
 
     def describe(self):
         alive = [x for x in self.live if x.alive and x.messages is not None]

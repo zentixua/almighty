@@ -186,7 +186,10 @@ def api_key(s, env=None):
         return env["ANTHROPIC_API_KEY"].strip()
     if not s.api_key_file:
         raise ValueError("backend = api: set ANTHROPIC_API_KEY or api_key_file")
-    mode = os.stat(s.api_key_file).st_mode & 0o777
+    try:
+        mode = os.stat(s.api_key_file).st_mode & 0o777
+    except OSError as e:
+        raise ValueError(f"runner.toml: api_key_file {s.api_key_file}: {e.strerror}")
     if mode & 0o077:
         raise ValueError(f"runner.toml: api_key_file is readable by others (mode {mode:o}); chmod 600 it")
     with open(s.api_key_file) as f:

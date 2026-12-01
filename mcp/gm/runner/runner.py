@@ -91,7 +91,7 @@ async def main(argv=None):
             global ApiFactory
             if ApiFactory is None:
                 from api import ApiFactory
-            factory = ApiFactory(s, token, key, Starts(s.max_starts))
+            factory = ApiFactory(s, token, key, Starts(s.max_starts), log=log)
             await factory.prepare()
         else:
             factory = Factory(s, token, env, Starts(s.max_starts))

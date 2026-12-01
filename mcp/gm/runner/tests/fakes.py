@@ -253,7 +253,7 @@ class ApiFakeFactory(api.ApiFactory):
     def __init__(self, settings, starts, bridge=None):
         s = dataclasses.replace(settings, state_dir=tempfile.mkdtemp(prefix="runner-api-"), prices=STUB_PRICE)
         self.model = None
-        super().__init__(s, "tok", "key", starts, client=True, mcp=StubMcp(bridge))   # client: the property below
+        super().__init__(s, "tok", "key", starts, client=True, mcp=StubMcp(bridge), log=lambda m: None)   # client: the property below
         self.made, self.turn_texts, self.one_shots = [], [], []
         self.started = self.fail_starts = 0
         self.start_delay = self.turn_delay = self.one_shot_delay = 0

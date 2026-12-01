@@ -8,8 +8,8 @@ the mod's MCP tools through the bridge, the disk store, the ledger. Only the mod
 stub.py gives the CLI backend, as tool uses: a front turn's first response comes after TURN_S (later steps after
 STEP_S), `command` for night vision, then `say` to the player (the greeting, the question's answer, the facts back),
 or for a build `say` "On its way!" then `handoff`; the master builds a 5x5 floor and says so; the consolidator
-answers one observation. Each `say` it asks for is written to --truth with the time, as stub.py does, so the
-analysis is checked against it.
+answers one observation. Each `say` is written to --truth when the next request shows it ran (as stub.py stamps a say
+once the bridge answered), so the analysis is checked against it.
 
 Every request is checked and logged (--log): the lane's prefix (tools and system) as a hash, where the cache
 breakpoints sit, the messages' size. Usage is made up in the API's shape (cache reads for the prefix and history
@@ -96,11 +96,13 @@ def front(messages, n):
         if effect:
             plan.append(("command", {"commands": [f"effect give {player} {effect} 600"], "lease": lease}, None))
         plan.append(("say", {"text": out, "to": [player], "lease": lease}, {}))
+    if 0 < step <= len(plan) and plan[step - 1][2] is not None:
+        # The say asked for last time has run (its result is in this request): stamped now, as stub.py stamps a say
+        # once the bridge answered it.
+        record("truth", kind="say", lane="front", player=player, **plan[step - 1][2])
     time.sleep(TURN_S if step == 0 else STEP_S)
     if step < len(plan):
-        name, inp, truth = plan[step]
-        if truth is not None:
-            record("truth", kind="say", lane="front", player=player, **truth)
+        name, inp, _ = plan[step]
         return [tool(name, inp, n)], "tool_use"
     return [{"type": "text", "text": ""}], "end_turn"
 
@@ -114,8 +116,9 @@ def master(messages, n):
     if step == 0:
         return [tool("command", {"commands": [f"execute at {player} run fill ~2 ~ ~2 ~6 ~ ~6 cobblestone"],
                                  "lease": lease, "summary": "floor"}, n)], "tool_use"
-    if step == 1:
+    if step == 2:
         record("truth", kind="say", lane="master", player=player)
+    if step == 1:
         return [tool("say", {"text": "Your floor is done.", "to": [player], "lease": lease}, n)], "tool_use"
     return [{"type": "text", "text": "Built a 5x5 cobblestone floor."}], "end_turn"
 

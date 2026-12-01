@@ -107,6 +107,33 @@ class ToolLoop(unittest.IsolatedAsyncioTestCase):
         self.assertIn("refusal", res.err)
         self.assertFalse(s.alive)
 
+    async def test_max_tokens_is_a_failed_attempt(self):
+        cut = {"type": "tool_use", "id": "c", "name": "build", "input": {}}
+        self.f.client.answers = [msg([cut], "max_tokens")]
+        s = self.f.session("front", "CHAR", "front-Ann", player="Ann")
+        await s.start()
+        res = await s.turn("x", 30)
+        self.assertIn("max_tokens", res.err)
+        self.assertEqual([], self.f.mcp.calls, "a truncated tool use never runs")
+
+    async def test_a_cut_turn_is_never_saved_with_a_dangling_tool_use(self):
+        s = self.f.session("front", "CHAR", "front-Ann", player="Ann")
+        await s.start()
+        s.messages += [{"role": "user", "content": [{"type": "text", "text": "x"}]},
+                       {"role": "assistant", "content": [SAY]}]
+        await s.close()
+        self.assertEqual(["user"], [m["role"] for m in self.f.store.load(s.session_id)])
+
+    async def test_a_fallback_model_without_a_price_is_counted_and_logged(self):
+        logged = []
+        self.f.log = logged.append
+        self.f.client.answers = [msg([{"type": "text", "text": "x"}], model="claude-future-1")]
+        s = self.f.session("front", "CHAR", "front-Ann", player="Ann")
+        await s.start()
+        res = await s.turn("x", 30)
+        self.assertAlmostEqual((10 * 2 + 5 * 10) / 1e6, res.cost, msg="at the lane model's price")
+        self.assertEqual(1, len(logged))
+
     async def test_an_api_error_after_the_say_is_late(self):
         self.f.client.answers = [msg([SAY], "tool_use"), RuntimeError("overloaded")]
         s = self.f.session("front", "CHAR", "front-Ann", player="Ann")
@@ -356,6 +383,13 @@ class McpClient(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([{"name": "say", "description": "Say.", "input_schema": {"type": "object", "properties": {}}}], tools)
         out, err = await m.call("x", {}, "w")
         self.assertTrue(err, "a protocol error is the tool's error, which the model reads")
+
+        def broken(request):
+            raise httpx.ReadTimeout("lost")
+        m2 = api.Mcp("http://b/mcp", "tok", client=httpx.AsyncClient(transport=httpx.MockTransport(broken)))
+        out, err = await m2.call("build", {}, "w")
+        self.assertTrue(err)
+        self.assertIn("ReadTimeout", out[0]["text"], "a transport failure too: the turn goes on, never replayed whole")
         await m.close()
 
 
@@ -387,6 +421,8 @@ class Settings(unittest.TestCase):
         self.assertEqual("sk-env", config.api_key(s, {"ANTHROPIC_API_KEY": "sk-env\n"}))
         with self.assertRaises(ValueError):
             config.api_key(s, {})
+        with self.assertRaises(ValueError):
+            config.api_key(config.Settings(backend="api", api_key_file="/nonexistent/key"), {})
         path = self.write("sk-file\n")
         os.chmod(path, 0o644)
         with self.assertRaises(ValueError) as e:

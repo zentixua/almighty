@@ -82,8 +82,8 @@ does where the runner runs: the owner chooses there whether API credits or a Cla
 
 When several are set, Claude Code's order decides (a cloud provider, then a gateway token, then an API key, then a
 subscription token). A browser login (`claude login`) is **not** seen by the sessions: each player's session has its own
-Claude config directory, and Claude Code keeps a login inside the config directory; use `claude setup-token` for a
-subscription. Check Anthropic's terms for what a subscription may serve: API credits are the safe choice for a server
+Claude config directory, and Claude Code keeps a login inside the config directory (an `apiKeyHelper` in your user
+settings is not read either; one in managed settings is); use `claude setup-token` for a subscription. Check Anthropic's terms for what a subscription may serve: API credits are the safe choice for a server
 whose players are not the owner's friends.
 
 ## Host

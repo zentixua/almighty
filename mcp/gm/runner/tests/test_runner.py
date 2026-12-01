@@ -709,6 +709,9 @@ class Tools(unittest.TestCase):
         self.assertIn("API credits", config.auth_source({"CLAUDE_CODE_OAUTH_TOKEN": "t", "ANTHROPIC_API_KEY": "k"}))
         self.assertIn("gateway", config.auth_source({"ANTHROPIC_AUTH_TOKEN": "g", "ANTHROPIC_API_KEY": "k"}))
         self.assertIn("Bedrock", config.auth_source({"CLAUDE_CODE_USE_BEDROCK": "1", "ANTHROPIC_API_KEY": "k"}))
+        self.assertIn("API credits", config.auth_source({"CLAUDE_CODE_USE_BEDROCK": "0", "ANTHROPIC_API_KEY": "k"}))
+        self.assertIn("CLAUDE_CODE_USE_MANTLE", config.auth_source({"CLAUDE_CODE_USE_MANTLE": "1"}))
+        self.assertEqual("1", config.model_env(self.s, {"CLAUDE_CODE_USE_MANTLE": "1"})["CLAUDE_CODE_USE_MANTLE"])
         for env in ({"ANTHROPIC_API_KEY": "secret-k"}, {"CLAUDE_CODE_OAUTH_TOKEN": "secret-t"}):
             self.assertNotIn("secret", config.auth_source(env))
 
@@ -728,6 +731,14 @@ class Tools(unittest.TestCase):
             os.chmod(key, 0o644)
             with self.assertRaises(ValueError):
                 config.model_env(config.Settings(api_key_file=key), {})
+
+    def test_removed_auth_setting_says_what_to_do(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "runner.toml")
+            with open(path, "w") as f:
+                f.write('auth = "api_key"\n')
+            with self.assertRaisesRegex(ValueError, "auth is gone"):
+                config.load(path)
 
     def test_no_credentials_is_not_refused(self):
         # A host may authenticate the CLI some other way (an apiKeyHelper in managed settings, a gateway): the runner

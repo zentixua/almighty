@@ -78,6 +78,10 @@ def load(path=None, env=None):
         with open(path, "rb") as f:
             data = tomllib.load(f)
     fields = {f.name for f in dataclasses.fields(Settings)}
+    if "auth" in data:
+        raise ValueError("runner.toml: auth is gone (01.12.2026): delete the line; the sessions use Claude Code's own "
+                         "credentials (ANTHROPIC_API_KEY, CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token`, or "
+                         "api_key_file / oauth_token_file); README, \"Credentials\"")
     unknown = sorted(set(data) - fields)
     if unknown:
         raise ValueError(f"runner.toml: unknown setting(s) {', '.join(unknown)}")
@@ -156,8 +160,18 @@ def token(s, env=None):
 # Claude Code's own credential and provider variables (its authentication docs): every model session authenticates
 # exactly as Claude Code would where the runner runs, so the owner chooses there whether API credits or a Claude
 # subscription serve the GM (Artem, 01.12.2026). ANTHROPIC_* (API key, gateway token, base URL) pass as they are.
-AUTH_VARS = ("CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
-             "CLAUDE_CODE_SKIP_BEDROCK_AUTH", "CLAUDE_CODE_SKIP_VERTEX_AUTH", "CLAUDE_CODE_SKIP_FOUNDRY_AUTH")
+AUTH_VARS = ("CLAUDE_CODE_OAUTH_TOKEN",)
+# Provider selection and its auth switches, whatever providers a Claude Code version adds (CLAUDE_CODE_USE_<P>,
+# CLAUDE_CODE_SKIP_<P>_AUTH).
+AUTH_PREFIXES = ("CLAUDE_CODE_USE_", "CLAUDE_CODE_SKIP_")
+
+
+def _auth_var(k):
+    return k in AUTH_VARS or k.startswith(AUTH_PREFIXES)
+
+
+def _on(v):
+    return bool(v) and v.strip().lower() not in ("0", "false", "no", "off")
 
 
 def _secret_file(path, what):
@@ -179,7 +193,7 @@ def model_env(s, env=None):
     subscription reaches the sessions as a `claude setup-token` token."""
     env = dict(os.environ if env is None else env)
     clean = {k: v for k, v in env.items()
-             if k in AUTH_VARS or (not k.startswith("CLAUDE") and k != "CLAUDECODE")}
+             if _auth_var(k) or (not k.startswith("CLAUDE") and k != "CLAUDECODE")}
     # Every MCP tool upfront, never deferred behind tool search: the GM has 14 tools and uses most of them.
     clean["ENABLE_TOOL_SEARCH"] = "false"
     if s.api_key_file:
@@ -197,8 +211,11 @@ def auth_source(env):
     the environment, so the sessions find no login of their own unless the host provides one some other way."""
     for var, name in (("CLAUDE_CODE_USE_BEDROCK", "Amazon Bedrock"), ("CLAUDE_CODE_USE_VERTEX", "Google Vertex AI"),
                       ("CLAUDE_CODE_USE_FOUNDRY", "Microsoft Foundry")):
-        if env.get(var):
+        if _on(env.get(var)):
             return name
+    other = sorted(k for k in env if k.startswith("CLAUDE_CODE_USE_") and _on(env[k]))
+    if other:
+        return f"cloud provider ({other[0]})"
     if env.get("ANTHROPIC_AUTH_TOKEN"):
         return "gateway token (ANTHROPIC_AUTH_TOKEN)"
     if env.get("ANTHROPIC_API_KEY"):

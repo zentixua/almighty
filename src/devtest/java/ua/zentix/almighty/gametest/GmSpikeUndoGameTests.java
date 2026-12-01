@@ -98,7 +98,8 @@ public final class GmSpikeUndoGameTests {
         MinecraftServer s = h.getLevel().getServer();
         SpikeUndo.GLOBALS = true;
         var level = s.overworld();
-        boolean rain = level.isRaining(), thunder = level.isThundering();
+        var data = (net.minecraft.world.level.storage.ServerLevelData) level.getLevelData();
+        boolean rain = data.isRaining(), thunder = data.isThundering();
         String cycle = rule(s, "doDaylightCycle"), tick = rule(s, "randomTickSpeed"), mob = rule(s, "mobGriefing");
         Difficulty diff = s.getWorldData().getDifficulty();
         double border = level.getWorldBorder().getSize();
@@ -111,22 +112,23 @@ public final class GmSpikeUndoGameTests {
                 "gamerule randomTickSpeed " + newTick, "gamerule mobGriefing " + !Boolean.parseBoolean(mob),
                 "difficulty " + other.getKey(), "worldborder set 12345", "scoreboard objectives add spikeq5 dummy"));
         h.startSequence()
-                .thenWaitUntil(() -> check(call.get().isDone(), "command not done"))
+                .thenWaitUntil(() -> check(call.get() != null && call.get().isDone(), "command not done"))
                 .thenExecute(() -> {
                     JsonArray r = call.get().join().getAsJsonArray();
+                    LOG.info("SPIKE Q5a command result: {}", r);
                     for (var e : r) check(e.getAsJsonObject().get("ok").getAsBoolean(), "ran: " + r);
-                    check(level.isThundering() && s.getWorldData().getDifficulty() == other && level.getWorldBorder().getSize() == 12345
+                    check(((net.minecraft.world.level.storage.ServerLevelData) level.getLevelData()).isThundering() && s.getWorldData().getDifficulty() == other && level.getWorldBorder().getSize() == 12345
                             && rule(s, "randomTickSpeed").equals(String.valueOf(newTick)), "changed");
                     id[0] = newest(gm);
                     LOG.info("SPIKE Q5a change {}: {}", id[0], gm.journal().describe(id[0]));
                     undo.set(invoke(gm, "undo", params("{\"change\":%d,\"wait\":0}", id[0])));
                 })
-                .thenWaitUntil(() -> check(undo.get().isDone(), "undo not done"))
+                .thenWaitUntil(() -> check(undo.get() != null && undo.get().isDone(), "undo not done"))
                 .thenExecute(() -> {
                     JsonObject r = undo.get().join().getAsJsonObject();
                     LOG.info("SPIKE Q5a undo: {}", r);
                     List<String> wrong = new java.util.ArrayList<>();
-                    if (level.isRaining() != rain || level.isThundering() != thunder) wrong.add("weather");
+                    if (data.isRaining() != rain || data.isThundering() != thunder) wrong.add("weather");
                     if (!rule(s, "doDaylightCycle").equals(cycle)) wrong.add("doDaylightCycle");
                     if (!rule(s, "randomTickSpeed").equals(tick)) wrong.add("randomTickSpeed");
                     if (!rule(s, "mobGriefing").equals(mob)) wrong.add("mobGriefing");
@@ -240,6 +242,7 @@ public final class GmSpikeUndoGameTests {
         // Cost: setItem on one chest, 1M times, in four modes.
         int n = 1_000_000;
         ItemStack s1 = new ItemStack(Items.DIRT), s2 = new ItemStack(Items.STONE);
+        for (int i = 0; i < n; i++) b.setItem(1, i % 2 == 0 ? s1 : s2);
         long off = time(() -> { for (int i = 0; i < n; i++) b.setItem(1, i % 2 == 0 ? s1 : s2); }) / n;
         SpikeUndo.BLOCK_ENTITIES = true;
         long noChange = time(() -> { for (int i = 0; i < n; i++) b.setItem(1, i % 2 == 0 ? s1 : s2); }) / n;
@@ -248,6 +251,9 @@ public final class GmSpikeUndoGameTests {
         LOG.info("SPIKE Q5c setItem: hook off {} ns, on without change {} ns, in a change (one position, snapshot once) {} ns", off, noChange, inChange);
         LOG.info("SPIKE Q5c snapshots {} avg {} ns each (a chest with 2 stacks)", SpikeUndo.beSnapshots,
                 SpikeUndo.beSnapshots == 0 ? 0 : SpikeUndo.beSnapshotNanos / SpikeUndo.beSnapshots);
+        for (int i = 0; i < 2000; i++) b.saveWithFullMetadata(h.getLevel().registryAccess());
+        long snap = time(() -> { for (int i = 0; i < 10000; i++) b.saveWithFullMetadata(h.getLevel().registryAccess()); }) / 10000;
+        LOG.info("SPIKE Q5c warm snapshot of a chest with 2 stacks: {} ns", snap);
         c.release();
         BlockPos at = h.absolutePos(c1);
         CompletableFuture<JsonElement> call = commands(gm,
@@ -265,7 +271,7 @@ public final class GmSpikeUndoGameTests {
                     LOG.info("SPIKE Q5c change {} uncovered setChanged edits {}", gm.journal().describe(id[0]), SpikeUndo.UNCOVERED.get(id[0]));
                     undo.set(invoke(gm, "undo", params("{\"change\":%d,\"wait\":0}", id[0])));
                 })
-                .thenWaitUntil(() -> check(undo.get().isDone(), "undo"))
+                .thenWaitUntil(() -> check(undo.get() != null && undo.get().isDone(), "undo"))
                 .thenExecute(() -> {
                     JsonObject r = undo.get().join().getAsJsonObject();
                     LOG.info("SPIKE Q5c undo {}", r);
@@ -297,6 +303,9 @@ public final class GmSpikeUndoGameTests {
         wolf.setOwnerUUID(owner);
         wolf.addTag("spikekill");
         AABB box = new AABB(h.absolutePos(new BlockPos(0, 0, 0))).inflate(12);
+        for (int i = 0; i < 2000; i++) wolf.saveWithoutId(new net.minecraft.nbt.CompoundTag());
+        long save = time(() -> { for (int i = 0; i < 10000; i++) wolf.saveWithoutId(new net.minecraft.nbt.CompoundTag()); }) / 10000;
+        LOG.info("SPIKE Q5d warm full NBT of a tamed wolf: {} ns", save);
         CompletableFuture<JsonElement> call = commands(gm, "kill @e[tag=spikekill]");
         AtomicReference<CompletableFuture<JsonElement>> undo = new AtomicReference<>();
         int[] drops = new int[1];
@@ -311,7 +320,7 @@ public final class GmSpikeUndoGameTests {
                             SpikeUndo.killSaves == 0 ? 0 : SpikeUndo.killSaveNanos / SpikeUndo.killSaves, drops[0]);
                     undo.set(invoke(gm, "undo", params("{\"change\":%d,\"wait\":0}", id)));
                 })
-                .thenWaitUntil(() -> check(undo.get().isDone(), "undo"))
+                .thenWaitUntil(() -> check(undo.get() != null && undo.get().isDone(), "undo"))
                 .thenExecute(() -> {
                     JsonObject r = undo.get().join().getAsJsonObject();
                     LOG.info("SPIKE Q5d undo {}", r);

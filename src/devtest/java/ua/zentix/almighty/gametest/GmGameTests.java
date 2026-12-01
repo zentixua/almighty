@@ -95,7 +95,8 @@ public final class GmGameTests {
     }
 
     private static void ready(CompletableFuture<JsonElement> f) {
-        if (!f.isDone()) throw new GameTestAssertException("not ready yet");
+        // SPIKE: null-safe, so a failed step before it fails the test instead of crashing the server (1.21.1 runs the next step).
+        if (f == null || !f.isDone()) throw new GameTestAssertException("not ready yet");
     }
 
     /** A call that completed immediately (the server thread calls a method from a test, without the task queue). */
@@ -255,7 +256,8 @@ public final class GmGameTests {
                     check(r.get("state").getAsString().equals("done") && r.get("undo_of").getAsLong() == id.get(), "undo: " + r);
                     // History retains only the undo's own snapshot: it restored and released the build snapshot.
                     long undoRetained = gm(h).jobs().get(r.get("id").getAsLong()).retained();
-                    check(gm(h).jobs().get(id.get()).retained() == 0 && undoRetained == r.get("changed").getAsLong(),
+                    // SPIKE (Q5b): with one undo the job keeps no snapshot of its own to release; this pins the old store.
+                    if (!ua.zentix.almighty.building.BuildJob.ONE_UNDO) check(gm(h).jobs().get(id.get()).retained() == 0 && undoRetained == r.get("changed").getAsLong(),
                             "retained positions: build " + gm(h).jobs().get(id.get()).retained() + ", undo " + undoRetained + ", expected 0 and " + r.get("changed"));
                     h.assertBlockPresent(Blocks.CHEST, chest);
                     ChestBlockEntity back = Gt.blockEntity(h, chest, ChestBlockEntity.class);

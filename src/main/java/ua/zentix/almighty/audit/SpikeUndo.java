@@ -216,8 +216,15 @@ public final class SpikeUndo {
                 skipped++;
                 continue;
             }
-            Mc.loadBlockEntity(be, e.getValue(), level.registryAccess());
-            be.setChanged();
+            // Loading into the live entity merges (a name added since stays): a fresh entity from the saved data replaces it.
+            BlockEntity fresh = BlockEntity.loadStatic(pos, be.getBlockState(), e.getValue(), level.registryAccess());
+            if (fresh == null) {
+                skipped++;
+                continue;
+            }
+            level.setBlockEntity(fresh);
+            fresh.setChanged();
+            be = fresh;
             level.sendBlockUpdated(pos, be.getBlockState(), be.getBlockState(), 3);
             restored++;
         }

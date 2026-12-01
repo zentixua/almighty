@@ -298,13 +298,24 @@ public final class Api {
             if (BuildJob.ONE_UNDO) {
                 // SPIKE (Q5b): the job's journal change, reverted; the answer keeps the job undo's shape (the first
                 // piece's job description, plus undo_of).
-                long change = gm.onMain(() -> {
-                    Job of = gm.jobs().get(id);
-                    if (!(of instanceof BuildJob)) throw RpcException.notFound("No build #" + id + " (the history keeps the last 50 jobs)");
-                    if (of.changeId == 0) throw RpcException.conflict("Job #" + id + " has no journal change");
-                    return of.changeId;
-                }).join();
-                return gm.revert(change, a.caller(), a.raw(), waitSeconds(a)).thenCompose(el -> {
+                // As the job undo, a refusal is a failed future, never a throw from the call.
+                long change;
+                CompletableFuture<JsonElement> reverted;
+                try {
+                    change = gm.onMain(() -> {
+                        Job of = gm.jobs().get(id);
+                        if (!(of instanceof BuildJob)) throw RpcException.notFound("No build #" + id + " (the history keeps the last 50 jobs)");
+                        if (of.changeId == 0) throw RpcException.conflict("Job #" + id + " has no journal change");
+                        return of.changeId;
+                    }).join();
+                    reverted = gm.revert(change, a.caller(), a.raw(), waitSeconds(a));
+                } catch (java.util.concurrent.CompletionException e) {
+                    return CompletableFuture.failedFuture(e.getCause());
+                } catch (RpcException e) {
+                    return CompletableFuture.failedFuture(e);
+                }
+                final long revertedChange = change;
+                return reverted.thenCompose(el -> {
                     JsonObject o = el.getAsJsonObject();
                     CompletableFuture<JsonObject> base = o.has("job") ? CompletableFuture.completedFuture(o.getAsJsonObject("job"))
                             : o.getAsJsonArray("jobs").isEmpty() ? CompletableFuture.completedFuture(new JsonObject())
@@ -312,7 +323,7 @@ public final class Api {
                     return base.thenApply(b -> {
                         JsonObject out = b.deepCopy();
                         out.addProperty("undo_of", id);
-                        out.addProperty("reverted_change", change);
+                        out.addProperty("reverted_change", revertedChange);
                         return (JsonElement) out;
                     });
                 });

@@ -243,6 +243,8 @@ public final class GmConsistencyGameTests {
                     for (JsonElement e : events) {
                         JsonObject o = e.getAsJsonObject();
                         if (o.get("type").getAsString().equals("global") && o.has("overrides")
+                                // SPIKE: another test's unasked worldborder change in the window has no player.
+                                && o.getAsJsonArray("overrides").get(0).getAsJsonObject().has("player")
                                 && o.getAsJsonArray("overrides").get(0).getAsJsonObject().get("player").getAsString().equals("cons-day")) {
                             overrides = true;
                         }

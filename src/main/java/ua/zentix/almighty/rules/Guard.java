@@ -23,6 +23,12 @@ public interface Guard {
      */
     void command(Declarative.Creator c, Object event, String command, String rule) throws RpcException;
 
+    /**
+     * Spike Q3: wake the creator's agent with a system request keyed by the rule (note filled from the event), so a
+     * worker thinks about it; bursts merge into one open request.
+     */
+    default void wake(Declarative.Creator c, String rule, String note, com.google.gson.JsonObject fields) throws RpcException {}
+
     /** Whether the creator is the owner (no TTL, no re-checks). */
     boolean owner(Declarative.Creator c);
 

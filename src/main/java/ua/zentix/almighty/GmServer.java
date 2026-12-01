@@ -433,7 +433,8 @@ public final class GmServer {
                 () -> policies.current().timezone());
         dispatch.leases((caller, lease) -> {
             var b = requests.bound(lease, caller.name());
-            return new Dispatch.Binding(b.player(), b.name(), b.ticket() != null && tickets.peek(b.ticket()) != null ? b.ticket() : null);
+            return new Dispatch.Binding(b.player(), b.name(), b.ticket() != null && tickets.peek(b.ticket()) != null ? b.ticket() : null,
+                    b.system() && b.creator() == null);
         });
         dispatch.listen(this::remember);
     }
@@ -1149,6 +1150,19 @@ public final class GmServer {
      */
     private ua.zentix.almighty.rules.Guard ruleGuard() {
         return new ua.zentix.almighty.rules.Guard() {
+            /** Spike Q3: a wake becomes a system request of the creator's agent; a player's rule carries a ticket of the creator. */
+            public void wake(ua.zentix.almighty.rules.Declarative.Creator c, String rule, String note, JsonObject fields) {
+                String agent = c.agent() != null ? c.agent() : GmConfig.FEED_DEFAULT_AGENT.get();
+                String ticket = null;
+                if (c.player() != null) {
+                    ticket = ua.zentix.almighty.policy.Tickets.newId();
+                    tickets.mint(ticket, c.player(), c.name(), agent, 0, true, true);
+                }
+                String text = note + "\nEvent: " + fields;
+                requests.system(rule, agent, c.player(), c.name(), ticket, text.length() > 1900 ? text.substring(0, 1900) : text,
+                        System.currentTimeMillis());
+            }
+
             public boolean owner(ua.zentix.almighty.rules.Declarative.Creator c) {
                 return c.agent() == null || gate.role(c.agent(), c.player()) == ua.zentix.almighty.policy.Role.OWNER;
             }

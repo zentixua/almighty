@@ -54,6 +54,10 @@ class Settings:
     worker: str = "runner"
     # A JSON-lines file of every model call's cost, tokens and time (lane, player, request); empty: none.
     ledger: str = ""
+    # Spike Q4.2: "kept" (a session per conversation, today) or "stateless" (a fresh session per request from the mod's
+    # context, on one of `pool` warm processes that are cleared between requests: processes = pool, not players).
+    session_mode: str = "kept"
+    pool: int = 6
     # Allow state_dir on a network or FUSE filesystem (refused by default: see network_fs).
     allow_network_state_dir: bool = False
 

@@ -588,8 +588,18 @@ public final class Api {
             if (a.caller().agent() != null && taken.get("ticket") instanceof com.google.gson.JsonPrimitive t) {
                 JsonObject asked = new JsonObject();
                 asked.add("for", t);
+                // Spike Q3: a wake's rights are its creator's (the ticket minted for them), never the event's player.
+                java.util.UUID who = taken.has("creator") ? java.util.UUID.fromString(taken.get("creator").getAsString()) : player;
                 try {
-                    taken.add("rights", gm.gate().describe(a.caller().withRequester(player), asked));
+                    taken.add("rights", gm.gate().describe(a.caller().withRequester(who), asked));
+                } catch (RpcException e) {
+                    taken.addProperty("rights", e.getMessage());
+                }
+            }
+            if (taken.has("system") && !taken.has("rights") && a.caller().agent() != null) {
+                // Spike Q3: the agent's (or the owner's) own rule: the agent acts unasked, at its floor.
+                try {
+                    taken.add("rights", gm.gate().describe(a.caller(), new JsonObject()));
                 } catch (RpcException e) {
                     taken.addProperty("rights", e.getMessage());
                 }

@@ -159,4 +159,18 @@ class DispatchTest {
         assertEquals("ticket", e.code());
         System.out.println("SPIKE-Q0 ticket after 11 min in queue: " + e.status() + " " + e.code() + ": " + e.getMessage());
     }
+
+    /** Spike Q3: a wake of the agent's own rule has no ticket; its lease acts unasked (no `for`), not 403. */
+    @Test
+    void spikeQ3aSystemLeaseActsUnasked() throws Exception {
+        java.util.concurrent.atomic.AtomicReference<Caller> seen = new java.util.concurrent.atomic.AtomicReference<>();
+        Dispatch d = new Dispatch(Map.of("say", a -> {
+            seen.set(a.caller());
+            return CompletableFuture.completedFuture(a.raw());
+        }), List.of(), (m, p) -> false, clock::get);
+        d.leases((caller, lease) -> new Dispatch.Binding(java.util.UUID.randomUUID(), "rule:greet", null, true));
+        JsonObject out = d.invoke(gm, "say", json("{\"text\":\"welcome\",\"lease\":\"l1\"}")).get().getAsJsonObject();
+        assertEquals(false, out.has("for"), "no ticket: the call is the agent's own");
+        assertEquals(null, seen.get().requester());
+    }
 }

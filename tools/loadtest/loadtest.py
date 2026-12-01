@@ -515,33 +515,42 @@ class Run:
         except Exception as e:
             return {"error": str(e)[:200]}
 
-    def runner_config(self):
-        state = os.path.join(self.dir, "state")
+    def runner_config(self, k=0):
+        sfx = "" if k == 0 else str(k + 1)   # spike Q4.3: several runners on one agent, each its own worker and state
+        state = os.path.join(self.dir, "state" + sfx)
         os.makedirs(state, exist_ok=True)
         lines = [f'url = "{self.bridge_url}"',
                  f'token_file = "{os.path.join(self.server_dir, "config", "almighty", "token")}"',
-                 f'state_dir = "{state}"', f'ledger = "{os.path.join(self.dir, "ledger.jsonl")}"',
+                 f'state_dir = "{state}"', f'ledger = "{os.path.join(self.dir, "ledger" + sfx + ".jsonl")}"',
                  f'budget_per_hour = {float(self.a.budget_per_hour)}']
+        if self.a.runners > 1:
+            lines.append(f'worker = "host{k + 1}"')
         lines += self.a.runner_set or []
-        path = os.path.join(self.dir, "runner.toml")
+        path = os.path.join(self.dir, "runner" + sfx + ".toml")
         open(path, "w").write("\n".join(lines) + "\n")
         return path
 
     def start_runner(self):
-        cfg = self.runner_config()
+        for k in range(self.a.runners):
+            self.start_one_runner(k)
+
+    def start_one_runner(self, k):
+        name = "runner" if k == 0 else f"runner{k + 1}"
+        cfg = self.runner_config(k)
         if self.a.model == "stub":
             argv = ["uv", "run", "--quiet", os.path.join(HERE, "stub.py"), "--config", cfg,
                     "--truth", os.path.join(self.dir, "truth.jsonl")]
         else:
             argv = ["uv", "run", "--quiet", os.path.join(REPO, "mcp", "gm", "runner", "runner.py"), "--config", cfg]
-        self.start("runner", self.pinned(self.a.gm_cpus, argv), REPO)
+        self.start(name, self.pinned(self.a.gm_cpus, argv), REPO)
         t = time.time()
+        logf = os.path.join(self.dir, "runner.log" if k == 0 else f"{name}.out")
         while time.time() - t < 180:
-            txt = open(os.path.join(self.dir, "runner.log"), errors="replace").read()
+            txt = open(logf, errors="replace").read()
             if "runner on " in txt:
-                log("runner up")
+                log(f"{name} up")
                 return
-            if self.procs["runner"].poll() is not None:
+            if self.procs[name].poll() is not None:
                 raise RuntimeError("the runner exited: " + txt[-500:])
             time.sleep(1)
         raise RuntimeError("the runner did not start in 180 s")
@@ -668,6 +677,8 @@ class Run:
             json.dump(final.get("result"), open(os.path.join(self.dir, "status_end.json"), "w"), indent=1)
             meta["t_end"] = time.time()
             log("stopping the runner")
+            for k in range(1, a.runners):
+                await asyncio.to_thread(self.stop, f"runner{k + 1}", signal.SIGTERM, 180)
             await asyncio.to_thread(self.stop, "runner", signal.SIGTERM, 180)
             meta["survivors"] = await asyncio.to_thread(self.survivors, "runner")
             if meta["survivors"]:
@@ -678,6 +689,8 @@ class Run:
         finally:
             self.stopping = True
             json.dump(meta, open(os.path.join(self.dir, "meta.json"), "w"), indent=1)
+            for k in range(1, a.runners):
+                self.stop(f"runner{k + 1}", signal.SIGTERM, 60)
             self.stop("runner", signal.SIGTERM, 60)
             try:
                 if hasattr(self, "bots"):
@@ -830,6 +843,7 @@ def parser():
     r.add_argument("--out", default="~/loadtest-runs")
     r.add_argument("--model", choices=("stub", "real"), default="stub")
     r.add_argument("--budget-per-hour", type=float, default=0.0)
+    r.add_argument("--runners", type=int, default=1, help="spike Q4.3: runner processes on the one agent")
     r.add_argument("--runner-set", action="append", help="one more runner.toml line, e.g. max_live = 24")
     r.add_argument("--server-cpus", help="pin the server (default 0-1; with --external: not pinned unless given)")
     r.add_argument("--gm-cpus", default="2-3")

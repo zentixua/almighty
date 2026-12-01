@@ -102,6 +102,9 @@ class StubSession:
         truth(kind="say", lane="front", player=d["player"], resumed=self.resumed)
         return TurnResult(said=True, cost=COST)
 
+    async def clear(self):
+        await asyncio.sleep(0.1)   # measured 0.03-0.16 s (tools/spike/clearprobe.py)
+
     def kill(self):
         self.alive = False
 
@@ -133,6 +136,22 @@ def main():
     a = ap.parse_args()
     TRUTH = a.truth
     runner.Factory = StubFactory
+    # Spike Q4.3: every requests.limit word a runner sends, with its worker, so two runners' words can be compared.
+    import runtime
+    orig = runtime.Runner.safe
+
+    async def safe(self, method, params):
+        if method == "requests.limit":
+            truth(kind="limit", worker=self.s.worker, **params)
+        return await orig(self, method, params)
+    runtime.Runner.safe = safe
+    orig_accept = runtime.Runner.accept
+
+    def accept(self, r):
+        truth(kind="take", worker=self.s.worker, player=r.get("player"), follow_up=bool(r.get("follow_up")),
+              request=r.get("request"), attempts=r.get("attempts"))
+        return orig_accept(self, r)
+    runtime.Runner.accept = accept
     runner.config.model_env = lambda s, env=None: {}
     return asyncio.run(runner.main(["--config", a.config]))
 

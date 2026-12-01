@@ -291,4 +291,40 @@ class RequestsTest {
         take(null);
         assertEquals(0, rq.view(id("Ann")).lostAt(), "taken again: no longer lost");
     }
+
+    /**
+     * Spike Q3: a rule's wakes become one system request keyed by the rule. A burst of 100 events in one second is one
+     * request with one message (the rest counted); later wakes while it is leased reach the holder as follow-ups; the
+     * lease binds calls to the creator (a player's rule: the creator's ticket; the agent's own: unasked).
+     */
+    @Test
+    void spikeQ3WakesMergeAndBindToTheCreator() throws Exception {
+        for (int i = 0; i < 100; i++) {
+            clock.addAndGet(5);
+            rq.system("greet", "gm", null, null, null, "player joined: P" + i, clock.get());
+        }
+        assertEquals(100, rq.wakes("greet"));
+        JsonObject r = rq.take("gm", null, "w1", 0, (a, p) -> false);   // mayTake would refuse any player: not asked for a wake
+        assertEquals("rule:greet", r.get("player").getAsString());
+        assertTrue(r.get("system").getAsBoolean());
+        assertEquals(1, r.getAsJsonArray("messages").size(), "100 events in 0.5 s: one message");
+        assertEquals(99, r.get("merged").getAsInt(), "the rest counted");
+        String lease = r.get("lease").getAsString();
+        Requests.Bound b = rq.bound(lease, "gm");
+        assertTrue(b.system());
+        assertNull(b.creator(), "the agent's own rule: no creator player, the agent acts unasked");
+        clock.addAndGet(2000);
+        rq.system("greet", "gm", null, null, null, "player joined: Q", clock.get());
+        JsonObject beat = rq.heartbeat(lease, "gm");
+        assertEquals(1, beat.getAsJsonArray("messages").size(), "a later wake is a follow-up of the held request");
+        assertTrue(texts(beat).get(0).contains("99 more events"), texts(beat).toString());
+        assertNull(rq.take("builder", null, "w9", 0, (a, p) -> true), "another agent never takes a rule's wake");
+        // A player's rule: the wake carries the creator's ticket, so the lease acts with the creator's rights.
+        UUID ann = id("Ann");
+        rq.system("door", "gm", ann, "Ann", "t-ann-wake", "door opened by Bob", clock.get());
+        JsonObject d = rq.take("gm", null, "w2", 0, (a, p) -> false);
+        Requests.Bound db = rq.bound(d.get("lease").getAsString(), "gm");
+        assertEquals(ann, db.creator());
+        assertEquals("t-ann-wake", db.ticket(), "rights from the creator's ticket, not the event's player (Bob)");
+    }
 }

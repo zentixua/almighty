@@ -141,6 +141,9 @@ public final class Declarative {
                 actions.add(new Action("say", text, o.has("to") ? string(o, "to") : null, style));
             } else if (o.has("command")) {
                 actions.add(new Action("command", string(o, "command"), null, null));
+            } else if (o.has("wake")) {
+                // Spike Q3: wake the agent to think (a system request keyed by the rule, rights of the creator).
+                actions.add(new Action("wake", string(o, "wake"), null, null));
             } else {
                 throw RpcException.badRequest("then: \"cancel\", \"emit\", {\"say\": text}, {\"command\": text}");
             }

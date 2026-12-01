@@ -98,7 +98,11 @@ public final class Dispatch {
         Binding bind(Caller caller, String lease) throws RpcException;
     }
 
-    public record Binding(java.util.UUID player, String name, String ticket) {}
+    public record Binding(java.util.UUID player, String name, String ticket, boolean system) {
+        public Binding(java.util.UUID player, String name, String ticket) {
+            this(player, name, ticket, false);
+        }
+    }
 
     private volatile Leases leases;
 
@@ -131,6 +135,7 @@ public final class Dispatch {
             }
             return bound;
         }
+        if (b.ticket() == null && b.system()) return bound;   // spike Q3: a wake of the agent's own rule acts unasked
         if (b.ticket() == null) {
             throw new RpcException(403, "ticket", "The request's newest ticket expired (10 minutes): ask " + b.name() + " to repeat");
         }

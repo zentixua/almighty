@@ -629,7 +629,9 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   call queued before it always lands first, whatever the tick speed) with the state then and `then` (a later change of the same kind by another
   owner within `consistency.global_window_seconds`, 60); a feed event `global` names what it `overrides`; the earlier
   requester's receipt is followed by "After your request, Bob's request ran /time set midnight 0.1 s later: that is
-  what holds now" (`almighty.global.overridden`), at once if the receipt has gone. The same value again or the same
+  what holds now" (`almighty.global.overridden`), at once if the request was already answered: whether or not it
+  makes a receipt (`GlobalLane.answered`, by ticket: its receipt, the agent's closing reply, a call returning with no
+  receipt waiting, or a request dropped without one; `timeOnlyRequestHearsWhatHoldsWithoutAReceipt`). The same value again or the same
   owner's newer change is no override. Rules and `policy.toml` are not in the lane: rules are per name and bound to
   their creator, and policy edits already compare-and-swap (409). The recent changes view is not a second mechanism:
   workers read what the GM did, where and for whom from the memory action log (a request's `context`,

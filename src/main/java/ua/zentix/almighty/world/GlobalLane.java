@@ -14,8 +14,9 @@ import java.util.function.LongSupplier;
  * The global lane (VISION V22, brief X3): changes to settings the whole server shares — the time, the weather, a game
  * rule, the difficulty, the world border, a rule by name — run one at a time on the server thread, each numbered here
  * in the order it ran. When a later change of the same kind by another request lands within {@code window} ms of an
- * earlier one, the earlier one is {@link Entry#overriddenBy overridden}: its call's result (after the settle), its
- * receipt, or a notice if the receipt has already gone tell that player what holds now. Without this, two players
+ * earlier one, the earlier one is {@link Entry#overriddenBy overridden}: its call's result (after the settle) tells the
+ * agent, and the server tells that player what holds now beside the request's receipt, or at once once the request has
+ * been answered ({@link #answered}: its receipt went, the agent's closing reply, or a call that left no receipt waiting). Without this, two players
  * asking for day and night at once were each told their own wish (measured: 3 of 3).
  *
  * <p>Prior art: vanilla applies such commands in order and keeps only the last; nothing tells the earlier requester.
@@ -29,20 +30,23 @@ public final class GlobalLane {
         public final String command;
         public final String owner;
         public final UUID requester;
+        /** The ticket of the request it was made for ({@code for}), or null (unasked). */
+        public final String ticket;
         public final String player;
         public final String agent;
         public final long time;
         /** The latest later change of the same kind by another owner within the window; null while none. */
         public Entry overriddenBy;
-        /** Whether this request's player has been told (its receipt has gone): a later override is a notice then. */
+        /** Whether this request has been answered ({@link #answered}): a later override is a notice at once then. */
         public boolean told;
 
-        Entry(long seq, String kind, String command, String owner, UUID requester, String player, String agent, long time) {
+        Entry(long seq, String kind, String command, String owner, UUID requester, String ticket, String player, String agent, long time) {
             this.seq = seq;
             this.kind = kind;
             this.command = command;
             this.owner = owner;
             this.requester = requester;
+            this.ticket = ticket;
             this.player = player;
             this.agent = agent;
             this.time = time;
@@ -76,9 +80,10 @@ public final class GlobalLane {
      * A global change has run. Returns it, and marks earlier changes of the same kind by other owners within the
      * window as overridden by it; those the caller must tell ({@link #overridden}) are returned through {@code tell}.
      */
-    public Entry changed(String kind, String command, String owner, UUID requester, String player, String agent, List<Entry> tell) {
+    public Entry changed(String kind, String command, String owner, UUID requester, String ticket, String player, String agent,
+                         List<Entry> tell) {
         long now = clock.getAsLong();
-        Entry e = new Entry(next++, kind, command, owner, requester, player, agent, now);
+        Entry e = new Entry(next++, kind, command, owner, requester, ticket, player, agent, now);
         long window = windowMs.getAsLong();
         for (Entry before : entries) {
             if (!before.kind.equals(kind) || now - before.time > window) continue;
@@ -98,6 +103,22 @@ public final class GlobalLane {
         entries.addLast(e);
         while (entries.size() > KEPT) entries.removeFirst();
         return e;
+    }
+
+    /**
+     * The request with {@code ticket} has been answered: its receipt went, the agent's closing reply went, or one of its
+     * calls returned with no receipt left waiting (a request whose only effect was a setting makes none once the agent
+     * closes it). Its changes are told from now on; returns those already overridden, to tell now. Each once.
+     */
+    public List<Entry> answered(String ticket) {
+        List<Entry> out = new ArrayList<>();
+        if (ticket == null) return out;
+        for (Entry e : entries) {
+            if (e.told || !ticket.equals(e.ticket)) continue;
+            e.told = true;
+            if (e.overriddenBy != null) out.add(e);
+        }
+        return out;
     }
 
     public Entry get(long seq) {

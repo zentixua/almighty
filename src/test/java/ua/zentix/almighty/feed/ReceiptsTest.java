@@ -86,9 +86,27 @@ class ReceiptsTest {
         assertEquals(List.of(9L), Receipts.jobs(job(9, "running")));
         assertEquals(List.of(4L, 5L), Receipts.jobs(JsonParser.parseString("{\"jobs\":[4,5]}")));
         assertTrue(Receipts.jobs(JsonParser.parseString("[{\"ok\":true}]")).isEmpty());
-        // A command call's global changes carry their lane numbers (a receipt tells what holds now).
-        assertEquals(List.of(12L), Receipts.lanes(JsonParser.parseString("[{\"ok\":true},{\"ok\":true,\"global\":{\"kind\":\"time\",\"lane\":12}}]")));
-        assertTrue(Receipts.lanes(job(9, "running")).isEmpty());
+    }
+
+    /** A request that leaves without a receipt is named, so a setting it changed is told without one (VISION V22). */
+    @Test
+    void droppedRequestsAreNamed() {
+        List<String> dropped = new java.util.ArrayList<>();
+        receipts.onDropped(dropped::add);
+        receipts.call("stopped", alex, "command", new JsonObject(), JsonParser.parseString("[{\"ok\":true}]"), 0);
+        receipts.forget(alex);
+        assertEquals(List.of("stopped"), dropped, "the player stopped their requests");
+        jobs.put(3L, Receipts.JobState.ENDED);
+        receipts.call("failed", alex, "build", new JsonObject(), job(3, "failed"), 0);
+        now.addAndGet(Receipts.QUIET_MS);
+        assertTrue(due().isEmpty());
+        assertEquals(List.of("stopped", "failed"), dropped, "nothing left to receipt");
+        receipts.call("old", alex, "command", new JsonObject(), JsonParser.parseString("[{\"ok\":true}]"), 0);
+        jobs.put(4L, Receipts.JobState.GOING);
+        receipts.call("old", alex, "build", new JsonObject(), job(4, "running"), 0);
+        now.addAndGet(Receipts.MAX_MS);
+        assertTrue(due().isEmpty());
+        assertEquals(List.of("stopped", "failed", "old"), dropped, "expired");
     }
 
     /**

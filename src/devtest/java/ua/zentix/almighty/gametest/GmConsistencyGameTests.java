@@ -267,6 +267,74 @@ public final class GmConsistencyGameTests {
     }
 
     /**
+     * A request whose only effect is a time setting makes no receipt of its own once the agent closes it with its reply
+     * ({@code say {done: true}}, as the runner's agents do): the live rerun of 01.12 left the overridden player untold.
+     * Alex asks for one time, Bob for another right after; the agent's closing line to Alex is followed by the server's
+     * own "After your request, Bob's request ran /time set …" line; Bob, whose change holds, hears none. Both times are
+     * daytime: tests beside this one on 26.x read the light. Another test's later time set may be the one named.
+     */
+    @GameTest(template = "floor", batch = "gm_consistency_time_only", timeoutTicks = 6000, skyAccess = true)
+    public static void timeOnlyRequestHearsWhatHoldsWithoutAReceipt(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        GmRestoreGameTests.Heard alex = GmRestoreGameTests.heard(h, "cons-morning"), bob = GmRestoreGameTests.heard(h, "cons-noon");
+        gm.policies().set(owners(alex.id(), bob.id()));
+        ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+        String ta = ticket(h, gm, alex.player(), "make it morning"), tb = ticket(h, gm, bob.player(), "make it noon");
+        var morning = new CompletableFuture<JsonElement>();
+        var noon = new CompletableFuture<JsonElement>();
+        // As two workers over the bridge (the settle applies): Alex's queued first, Bob's right after.
+        CompletableFuture.runAsync(() -> {
+            call(gm, "command", params("{\"commands\":[\"time set 1000\"],\"for\":\"%s\"}", ta)).whenComplete((v, e) -> {
+                if (e != null) morning.completeExceptionally(e);
+                else morning.complete(v);
+            });
+            call(gm, "command", params("{\"commands\":[\"time set 6000\"],\"for\":\"%s\"}", tb)).whenComplete((v, e) -> {
+                if (e != null) noon.completeExceptionally(e);
+                else noon.complete(v);
+            });
+        });
+        AtomicReference<CompletableFuture<JsonElement>> closed = new AtomicReference<>();
+        h.startSequence()
+                .thenWaitUntil(() -> check(morning.isDone() && noon.isDone(), "both answer after the settle"))
+                .thenExecute(() -> {
+                    check(!morning.isCompletedExceptionally() && !noon.isCompletedExceptionally(), "both ran: " + morning + " " + noon);
+                    JsonObject g = morning.join().getAsJsonArray().get(0).getAsJsonObject().getAsJsonObject("global");
+                    check(g != null && g.has("then"), "Alex's result names the later change: " + morning.join());
+                    check(alex.lines().stream().noneMatch(c -> c.getString().contains("After your request")), "not told before the request is answered");
+                    // The agent closes each request with its reply: no "Done for you" of the server's own.
+                    closed.set(call(gm, "say", params("{\"text\":\"It is morning now.\",\"to\":[\"cons-morning\"],\"for\":\"%s\",\"done\":true}", ta)));
+                    call(gm, "say", params("{\"text\":\"It is noon now.\",\"to\":[\"cons-noon\"],\"for\":\"%s\",\"done\":true}", tb));
+                })
+                .thenWaitUntil(() -> check(alex.lines().stream().anyMatch(c -> c.getString().contains("After your request")),
+                        "Alex hears what holds now: " + alex.lines().stream().map(c -> c.getString()).toList()))
+                .thenExecute(() -> {
+                    JsonElement reply0 = closed.get().join();
+                    check(reply0.getAsJsonObject().get("request").getAsString().equals("closed"), "the reply closed Alex's request: " + reply0);
+                    check(alex.lines().stream().noneMatch(c -> c.getString().contains("Done for you")), "no receipt of the server's own: the reply was it");
+                    String told = alex.lines().stream().map(c -> c.getString()).filter(s -> s.contains("After your request")).findFirst().orElseThrow();
+                    long lane = morning.join().getAsJsonArray().get(0).getAsJsonObject().getAsJsonObject("global").get("lane").getAsLong();
+                    GlobalLane.Entry e = gm.consistency().lane().get(lane);
+                    check(e.told && e.overriddenBy != null && told.contains(e.overriddenBy.command), "the line names the change that holds: " + told);
+                    int reply = -1, notice = -1;
+                    for (int i = 0; i < alex.lines().size(); i++) {
+                        String s = alex.lines().get(i).getString();
+                        if (reply < 0 && s.contains("It is morning now.")) reply = i;
+                        if (notice < 0 && s.contains("After your request")) notice = i;
+                    }
+                    check(reply >= 0 && notice > reply, "the notice follows the agent's reply: " + alex.lines().stream().map(c -> c.getString()).toList());
+                    long laneB = noon.join().getAsJsonArray().get(0).getAsJsonObject().getAsJsonObject("global").get("lane").getAsLong();
+                    if (gm.consistency().lane().get(laneB).overriddenBy == null) {
+                        check(bob.lines().stream().noneMatch(c -> c.getString().contains("After your request")), "Bob's change holds: no notice to him");
+                    }
+                    gm.policies().set(before);
+                    h.getLevel().getServer().getPlayerList().remove(alex.player());
+                    h.getLevel().getServer().getPlayerList().remove(bob.player());
+                })
+                .thenSucceed();
+    }
+
+    /**
      * The agent's own unasked work and the owner's override: the same agent unasked never blocks itself; a player's
      * request meets it as busy; the owner's own request passes with override.
      */

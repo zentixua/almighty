@@ -21,10 +21,10 @@ class GlobalLaneTest {
 
     @Test
     void dayThenNightByAnotherRequestOverridesTheDay() {
-        GlobalLane.Entry day = lane.changed("time", "time set day", a, alex, "Alex", "gm", null);
+        GlobalLane.Entry day = lane.changed("time", "time set day", a, alex, null, "Alex", "gm", null);
         now.addAndGet(50);
         List<GlobalLane.Entry> tell = new ArrayList<>();
-        GlobalLane.Entry night = lane.changed("time", "time set midnight", b, bob, "Bob", "gm", tell);
+        GlobalLane.Entry night = lane.changed("time", "time set midnight", b, bob, null, "Bob", "gm", tell);
         assertSame(night, day.overriddenBy);
         assertNull(night.overriddenBy, "the latest holds");
         assertTrue(tell.isEmpty(), "Alex's receipt has not gone yet: the receipt tells it");
@@ -36,35 +36,53 @@ class GlobalLaneTest {
 
     @Test
     void aToldPlayerIsToldAgainAtOnce() {
-        GlobalLane.Entry day = lane.changed("time", "time set day", a, alex, "Alex", "gm", null);
+        GlobalLane.Entry day = lane.changed("time", "time set day", a, alex, null, "Alex", "gm", null);
         day.told = true;
         now.addAndGet(20_000);
         List<GlobalLane.Entry> tell = new ArrayList<>();
-        lane.changed("time", "time set night", b, bob, "Bob", "gm", tell);
+        lane.changed("time", "time set night", b, bob, null, "Bob", "gm", tell);
         assertEquals(List.of(day), tell);
+    }
+
+    /**
+     * A request whose only effect is a setting makes no receipt once its agent closes it: answering it tells an override
+     * that already happened at once, and a later one as it lands; the later player is never told, nor twice.
+     */
+    @Test
+    void anAnsweredRequestIsToldWithoutAReceipt() {
+        GlobalLane.Entry day = lane.changed("time", "time set day", a, alex, "t-alex", "Alex", "gm", null);
+        GlobalLane.Entry night = lane.changed("time", "time set midnight", b, bob, "t-bob", "Bob", "gm", new ArrayList<>());
+        assertEquals(List.of(day), lane.answered("t-alex"), "overridden before it was answered: told now");
+        assertTrue(lane.answered("t-alex").isEmpty(), "once");
+        assertTrue(lane.answered("t-bob").isEmpty(), "the later change holds: nothing to tell its player");
+        assertTrue(night.told);
+        List<GlobalLane.Entry> tell = new ArrayList<>();
+        lane.changed("time", "time set noon", Holds.owner(UUID.randomUUID(), "gm"), null, null, "Cleo", "gm", tell);
+        assertEquals(List.of(day, night), tell, "both answered requests hear the later override as it lands");
+        assertTrue(lane.answered(null).isEmpty());
     }
 
     @Test
     void otherSettingsSameValueSameOwnerAndOldChangesAreNotOverrides() {
-        GlobalLane.Entry day = lane.changed("time", "time set day", a, alex, "Alex", "gm", null);
-        lane.changed("weather", "weather rain", b, bob, "Bob", "gm", null);
+        GlobalLane.Entry day = lane.changed("time", "time set day", a, alex, null, "Alex", "gm", null);
+        lane.changed("weather", "weather rain", b, bob, null, "Bob", "gm", null);
         assertNull(day.overriddenBy, "another setting");
-        lane.changed("time", "/minecraft:time  set DAY", b, bob, "Bob", "gm", null);
+        lane.changed("time", "/minecraft:time  set DAY", b, bob, null, "Bob", "gm", null);
         assertNull(day.overriddenBy, "the same value: nothing Alex heard became false");
-        GlobalLane.Entry rule = lane.changed("gamerule keepInventory", "gamerule keepInventory true", a, alex, "Alex", "gm", null);
-        lane.changed("gamerule keepInventory", "gamerule keepInventory false", a, alex, "Alex", "gm", null);
+        GlobalLane.Entry rule = lane.changed("gamerule keepInventory", "gamerule keepInventory true", a, alex, null, "Alex", "gm", null);
+        lane.changed("gamerule keepInventory", "gamerule keepInventory false", a, alex, null, "Alex", "gm", null);
         assertNull(rule.overriddenBy, "the same requester's own later change");
-        GlobalLane.Entry clear = lane.changed("weather", "weather clear", a, alex, "Alex", "gm", null);
+        GlobalLane.Entry clear = lane.changed("weather", "weather clear", a, alex, null, "Alex", "gm", null);
         now.addAndGet(61_000);
-        lane.changed("weather", "weather thunder", b, bob, "Bob", "gm", null);
+        lane.changed("weather", "weather thunder", b, bob, null, "Bob", "gm", null);
         assertNull(clear.overriddenBy, "outside the window");
     }
 
     @Test
     void settingBackRestoresTheEarlierPlayersWord() {
-        GlobalLane.Entry day = lane.changed("time", "time set day", a, alex, "Alex", "gm", null);
-        lane.changed("time", "time set night", b, bob, "Bob", "gm", null);
-        GlobalLane.Entry again = lane.changed("time", "time set day", Holds.owner(UUID.randomUUID(), "gm"), null, "Cleo", "gm", null);
+        GlobalLane.Entry day = lane.changed("time", "time set day", a, alex, null, "Alex", "gm", null);
+        lane.changed("time", "time set night", b, bob, null, "Bob", "gm", null);
+        GlobalLane.Entry again = lane.changed("time", "time set day", Holds.owner(UUID.randomUUID(), "gm"), null, null, "Cleo", "gm", null);
         assertNull(day.overriddenBy, "day holds again, as Alex was told");
         assertEquals("time", again.kind);
         assertEquals(3, lane.describe(10).size());

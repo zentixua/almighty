@@ -369,8 +369,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   (`Gate.BY_EFFECT`, dropped from incoming parameters; the method follows the mark), and asks no requester anything
   but what the owner listed in `[safety] confirm_first` (`Confirmations.SAFE`/`SELF_ONLY`, the teleport partner and
   the level pre-check retire there); a `command` call is decided by `GmServer.decide` in the server task that then
-  runs it (selectors resolved once), as the requester's own source at `Decision.level` (a chat button's own tp keeps
-  its click level); a `function` below the owner runs line by line (at most `CommandRunner.MAX_LINES`), each line
+  runs it (selectors resolved once), as the requester's own source at `Decision.level` (a chat button's own tp too:
+  the clicker's request, kind `self.move`, E0.7); a `function` below the owner runs line by line (at most `CommandRunner.MAX_LINES`), each line
   decided at its turn: a refused first line refuses the call, a later one stops the rest and the call answers with
   what ran (`ok: false`, `stopped` with `ran_lines`); a map reset asks an owner once (only the owner's yes to that
   call passes), never after other lines of a function (409). Refusals are 403
@@ -448,8 +448,10 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   minutes; `/almighty act <id>` accepts only the player's own click (`Mc.typedBy`) and runs a `command` call through
   `Dispatch` with a ticket minted for the click (gate, deny list, confirmations, receipt, journal), undo through
   `/almighty undo` (`MarkupTest`, `GmMarkupGameTests`). A tp button's own command, bound to its click's ticket
-  (`Tickets.clickCommand`), runs at vanilla's `/tp` level 2 for its clicker (`GmServer.commandAs`): members and guests
-  have level 0, so without it the button fails for every non-operator. Markup over 8192 characters, a tag over 512
+  (`Tickets.clickCommand`), runs at vanilla's `/tp` level 2 for its clicker (`GmServer.commandAs`) on a legacy world: members and
+  guests have level 0, so without it the button fails for every non-operator. By effect the click is decided as the
+  clicker's own command (`self.move` at the role's level; refused, the clicker is told who can allow it;
+  `GmMarkupGameTests.aTeleportButtonIsDecidedByEffect`). Markup over 8192 characters, a tag over 512
   and more than 32 open tags stay literal: the parse runs on the server thread once per recipient. `feed/`: event feed and a player's
   private channel to the GM: `/gm <text>` (any player) emits `gm` in the feed, invisible to others, and echoes "You → Almighty: <text>"
   ("Вы → Almighty: …") to the sender alone (`GmCommand.echo`, both loaders) before any away or paused notice

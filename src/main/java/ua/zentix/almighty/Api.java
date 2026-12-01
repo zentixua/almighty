@@ -172,8 +172,9 @@ public final class Api {
             boolean settles = !server.isSameThread();
             return gm.onMain(() -> {
                 java.util.List<String> cmds = ua.zentix.almighty.policy.Confirmations.commands("command", a.raw());
-                // A chat button's own tp (minted by the server, bound to its click) keeps its click level on any profile.
-                if (r != null && a.raw().has(ua.zentix.almighty.policy.Gate.BY_EFFECT) && !gm.clickCommand(r, cmds)) {
+                // A chat button's own tp is decided here too, as the clicker's own request (kind self.move, E0.7): the
+                // click carries no level of its own on a by-effect world.
+                if (r != null && a.raw().has(ua.zentix.almighty.policy.Gate.BY_EFFECT)) {
                     // F5: decided by effect in this task, then run; no question but a map reset's.
                     var decided = gm.decide(a.caller(), r, "command", a.raw(), cmds, true);
                     gm.commandZone(a, decided.as(), false);

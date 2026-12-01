@@ -395,4 +395,20 @@ class RequestsTest {
         for (String reason : List.of("tps", "model_limit", "capacity")) rq.limit("gm", "east", null, reason, true);
         assertThrows(RpcException.class, () -> rq.limit("gm", "east", null, "tired", true));
     }
+
+    /** E8.5: the owner's ceilings replace the defaults (a lower one drops sooner, told as any drop). */
+    @Test
+    void theOwnersCeilings() {
+        Requests small = new Requests(clock::get, null);
+        small.ceilings(16, 5 * 60_000L);
+        String first = say(small, "q0", "x");
+        for (int i = 1; i < 16; i++) say(small, "q" + i, "x");
+        say(small, "q16", "x");
+        assertEquals(16, small.size());
+        assertEquals(List.of(new Requests.Drop(id("q0"), "q0", first, "capacity")), small.drops());
+        clock.addAndGet(5 * 60_000L + 1);
+        small.tick(clock.get() + 60_000);
+        assertEquals(0, small.size(), "idle after the owner's 5 minutes");
+        assertThrows(IllegalArgumentException.class, () -> small.ceilings(0, 60_000));
+    }
 }

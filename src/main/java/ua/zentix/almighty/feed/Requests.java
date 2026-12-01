@@ -48,10 +48,16 @@ public final class Requests {
     private static final Logger LOG = LogUtils.getLogger();
     /** A lease ends when not renewed for this long: heartbeat at least every 20 s. */
     public static final long LEASE_MS = 60_000;
-    /** A queued request nobody took, with no message for this long, is dropped (and its player told). */
+    /** A queued request nobody took, with no message for this long, is dropped (and its player told): the default. */
     public static final long IDLE_MS = 60 * 60_000L;
     public static final String DEFAULT_LANE = "talk";
-    static final int MAX_OPEN = 512, MAX_MESSAGES = 50, TEXT = 2000;
+    /** The default ceiling of open requests (E8.5: the owner's {@code feed.max_open_requests}). */
+    static final int MAX_OPEN = 512;
+    public static final int MAX_MESSAGES = 50;
+    static final int TEXT = 2000;
+    /** The owner's ceilings ({@link #ceilings}); the defaults until set. */
+    private volatile int maxOpen = MAX_OPEN;
+    private volatile long idleMs = IDLE_MS;
     private static final SecureRandom RANDOM = new SecureRandom();
 
     /** One message of a request: its ticket is null after a restart until minted again. */
@@ -138,6 +144,20 @@ public final class Requests {
         this.file = file;
     }
 
+    /**
+     * The owner's ceilings (E8.5, {@code feed.max_open_requests}, {@code feed.request_idle_minutes}): how many requests
+     * may be open at once (bounded: every one is memory and a line in requests.json) and how long a queued one waits.
+     */
+    public void ceilings(int maxOpen, long idleMs) {
+        if (maxOpen < 1 || idleMs < 60_000) throw new IllegalArgumentException("at least one request and one minute");
+        this.maxOpen = maxOpen;
+        this.idleMs = idleMs;
+    }
+
+    public int maxOpen() {
+        return maxOpen;
+    }
+
     /** Hold the tickets of open requests' messages in {@code t} (set before {@link #load}). */
     public void tickets(Tickets t) {
         this.tickets = t;
@@ -161,7 +181,7 @@ public final class Requests {
 
     /**
      * An addressed message: joins the player's open request with that agent (a follow-up, delivered to its holder),
-     * else opens a request at the end of the queue. Returns the request's id; null when {@value #MAX_OPEN} requests
+     * else opens a request at the end of the queue. Returns the request's id; null when the ceiling of requests
      * are open and every one is leased (the message is then dropped, and told, as a capacity drop).
      */
     public String message(UUID player, String name, String agent, Message m, boolean verified, boolean named, Privacy.Flags flags) {
@@ -169,11 +189,11 @@ public final class Requests {
         try {
             Request r = find(player, agent);
             if (r == null) {
-                while (open.size() >= MAX_OPEN) {
+                while (open.size() >= maxOpen) {
                     if (!dropOldestQueued()) {
                         // Every open request is being worked on: a leased one is never dropped, so this one is.
                         drop(new Drop(player, name, null, "capacity"));
-                        LOG.info("Almighty: a message of {} dropped: {} requests open, all being worked on", name, MAX_OPEN);
+                        LOG.info("Almighty: a message of {} dropped: {} requests open, all being worked on", name, maxOpen);
                         Tickets t = tickets;
                         if (t != null && m.ticket() != null) t.release(m.ticket());
                         return null;
@@ -215,14 +235,14 @@ public final class Requests {
         if (oldest == null) return false;
         remove(oldest);
         drop(new Drop(oldest.player, oldest.name, oldest.id, "capacity"));
-        LOG.info("Almighty: request {} of {} dropped: {} requests open", oldest.id, oldest.name, MAX_OPEN);
+        LOG.info("Almighty: request {} of {} dropped: {} requests open", oldest.id, oldest.name, maxOpen);
         return true;
     }
 
     private void drop(Drop d) {
         drops.add(d);
         // Bounded: the server tells them every second; a backlog beyond this is counted, not kept.
-        while (drops.size() > MAX_OPEN) drops.removeFirst();
+        while (drops.size() > maxOpen) drops.removeFirst();
         dropped.merge(d.reason(), 1L, Long::sum);
     }
 
@@ -244,7 +264,7 @@ public final class Requests {
         // when the player allows it after done; a message older than a ticket's own life ends at once.
         r.messages.forEach(this::release);
         recentlyClosed.addLast(new Closed(r.id, r.player, r.secret, r.prank, clock.getAsLong()));
-        while (recentlyClosed.size() > MAX_OPEN) recentlyClosed.removeFirst();
+        while (recentlyClosed.size() > maxOpen) recentlyClosed.removeFirst();
         if (r.lease != null) byLease.remove(r.lease);
         dirty = true;
     }
@@ -653,11 +673,11 @@ public final class Requests {
                 r.attempts++;
                 requeued++;
                 back = true;
-            } else if (r.lease == null && now - r.last() > IDLE_MS) {
+            } else if (r.lease == null && now - r.last() > idleMs) {
                 // Only a queued request: a leased one is never dropped (its lease ending puts it back in the queue).
                 remove(r);
                 drop(new Drop(r.player, r.name, r.id, "idle"));
-                LOG.info("Almighty: request {} of {} dropped: nobody took it within {} minutes", r.id, r.name, IDLE_MS / 60_000);
+                LOG.info("Almighty: request {} of {} dropped: nobody took it within {} minutes", r.id, r.name, idleMs / 60_000);
             }
         }
         if (back) arrived.signalAll();

@@ -22,6 +22,13 @@ public final class Tickets {
     public static final long TTL_MS = 10 * 60_000;
     /** Above every open request's tickets ({@code Requests.MAX_OPEN} × {@code MAX_MESSAGES}) plus a flood of others. */
     static final int MAX = 32_768;
+    /** The table's bound: {@link #MAX}, or more for an owner's higher request ceiling ({@link #capacity}). */
+    private volatile int max = MAX;
+
+    /** At least {@code n} tickets fit (the owner raised the request ceiling: every open request's tickets stay held). */
+    public void capacity(int n) {
+        max = Math.max(MAX, n);
+    }
     private static final SecureRandom RANDOM = new SecureRandom();
 
     /**
@@ -107,10 +114,10 @@ public final class Tickets {
 
     private Ticket mint(String id, UUID player, String name, String agent, long seq, boolean verified, boolean named, long created) {
         long now = clockMillis.getAsLong();
-        if (byId.size() >= MAX) {
+        if (byId.size() >= max) {
             byId.values().removeIf(t -> !alive(t, now));
             // Still full: drop the oldest not held by a request, then the oldest, so a flood cannot grow the table.
-            while (byId.size() >= MAX) {
+            while (byId.size() >= max) {
                 var oldest = byId.values().stream().filter(t -> !held.contains(t.id())).min(java.util.Comparator.comparingLong(Ticket::created))
                         .or(() -> byId.values().stream().min(java.util.Comparator.comparingLong(Ticket::created)));
                 oldest.ifPresent(t -> {

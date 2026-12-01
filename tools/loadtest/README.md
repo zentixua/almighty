@@ -1,0 +1,75 @@
+# Load test: the GM runner with many players
+
+Measures the shipped runner (`mcp/gm/runner/`) on a real dedicated server with real players (mineflayer bots), at
+any number of players, against the gates in VISION V2 (speed), V4 (done), V15 (cost and the owner's cap) and V21
+(nothing lost, TPS 20). Ported from the memory study's load harness (bots, host monitor, pinning); the scenario is
+synthetic and graded without a model.
+
+```sh
+cd tools/loadtest && npm ci && cd ../..        # mineflayer for the bots
+./gradlew :1.21.1-neoforge:assemble             # the mod jar
+python3 tools/loadtest/loadtest.py prepare --server ~/lt-server \
+    --jar versions/1.21.1-neoforge/build/libs/almighty-<version>+1.21.1-neoforge.jar \
+    --install-from <a NeoForge 1.21.1 server directory>      # or --installer neoforge-<version>-installer.jar
+python3 tools/loadtest/loadtest.py run --server ~/lt-server --players 10 --tag stub-10 --model stub
+python3 tools/loadtest/loadtest.py run --server ~/lt-server --players 10 --tag real-10 --model real   # paid
+python3 tools/loadtest/analyze.py ~/loadtest-runs/real-10 ~/loadtest-runs/real-50 --md table.md
+python3 -m unittest discover -s tools/loadtest/tests                                                 # the analysis
+```
+
+Needs Python 3.11+, `uv` (the runner's own dependencies), Node 18+ and Java 21. `--model real` needs what the
+runner needs (`ANTHROPIC_API_KEY`, or `--auth subscription` for the owner's own login).
+
+## What a run does
+
+`prepare` makes a server directory: NeoForge's libraries, the jar, a flat offline-mode world on port 25665, the
+bridge on 25690, `policy.toml` (preset friends, identity offline: the bots count as verified members) and
+`world.toml` (profile `survival-friends`, setup done: the shipped defaults for a friends' server, no setup questions).
+Two agents beside the runner's `gm`: `driver` (owner floor: setup commands, world snapshots) and `observer` (guest
+floor: reads the feed, which an agent hears only from players at or above its floor).
+
+`run`:
+1. starts the server pinned to `--server-cpus` (default 0-1) and the host monitor (`hostmon.py`, every 2 s: CPU and
+   RSS of the server, the runner with every model process it starts, the bots, and the rest of the host apart);
+2. logs in N bots (`bots.js`), puts each on its own spot 40 blocks apart, clears the area;
+3. starts the runner pinned to `--gm-cpus` (default 2-3): `--model real` is `mcp/gm/runner/runner.py` itself;
+   `--model stub` is the same runner with stub sessions (`stub.py`) that answer right after known delays and record
+   each reply's time (`truth.jsonl`), so the rig checks its own timings;
+4. plays the scenario: every player starts within a second (a burst: the worst case) and sends its five requests
+   (`scenario.py`: greet with three facts, night vision, a game question, the facts back, a small build), each after
+   the GM's reply to the last one went quiet for 8 s plus 3–8 s of "thinking";
+5. waits until the server holds no open request, stops the runner, the bots and the server, and writes the report.
+
+The run directory (`~/loadtest-runs/<tag>/`) keeps every raw record: `steps.jsonl` (what each player sent and when),
+`audit.jsonl` (the mod's audit: every `say` with its requester and time), `events.jsonl` (the mod's feed: the
+`gm` event proves a message reached the server), `botlog.jsonl` (what each player's client showed, the action bar
+included), `ledger.jsonl` (the runner's model calls: lane, player, request, session new/resumed/live, $, tokens, start
+and turn time, and each crossing of the owner's budget; the runner's `ledger` setting), `samples.jsonl` (TPS, MSPT
+and the request queue every 5 s), `host.jsonl`, `runner.log`, `server.out`, `report.json` and `report.md`.
+
+## What the report says
+
+`analyze.py` (its docstring has the exact rules; `tests/test_analyze.py` checks them):
+- **first reply**: from the bot's sending to the first `say` the audit records for that player (server side), and to
+  when the player's client showed it (`seen`); by message (the first message starts a new session; the build's first
+  line is its acknowledgement when the master does the work) and by session kind (new process, resumed, live);
+- **done**: greet answered; night vision on the player; the answer in the GM's lines; at least 9 blocks more around the
+  player's spot at the end; recall: all three facts named (recall is the share named);
+- **no reply / told / silent / lost**: a request that reached the server (its `gm` event) and got no `say`; of those,
+  told = the action bar showed the GM's budget, busy or failure notice; silent = neither; lost = never reached the
+  server, or silent; `open_at_end` = still queued or leased on the server at the end;
+- **cost**: the ledger by lane and by request type (a front call belongs to the request whose window holds its start,
+  a master call to the request it was handed off from, consolidations are their own row); $ per active player-hour =
+  $ per request × 22.3 (the replay set's requests per active player-hour, the memory study's convention);
+- **host**: GM and server cores (average and peak), GM core-seconds per request, GM processes, GM RSS, RSS per live
+  model session, RAM free, MSPT and TPS.
+
+## Notes
+
+- One run at a time, alone on the box: the numbers are the host's as much as the runner's. Keep the server and the
+  GM on separate cores, as on a real host (`mcp/gm/runner/README.md`, "Host"). The bots are not pinned.
+- Player names are `<prefix>_NN` (from the tag): each run's players are new to the GM's memory.
+- The budget cap: `--budget-per-hour 0.5` passes the runner's `budget_per_hour`; the report lists each crossing with
+  the spend at that moment, and requests held back count as told (the server's "has used its budget" line) or silent.
+- More runner settings: `--runner-set 'max_live = 24'` (one TOML line each).
+- Real players type slower and spread out: this burst is a worst case, not a typical evening.

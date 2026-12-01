@@ -24,7 +24,8 @@ front_timeout = 240
 master_timeout = 600
 oom_score_adj = 1000
 worker = "runner"
-# state_dir = "/var/lib/almighty-runner"
+# ledger = "/var/lib/almighty-runner/spend.jsonl"   # one JSON line per model call: lane, player, request, $, tokens
+# state_dir = "/var/lib/almighty-runner"   # local disk: a network or FUSE mount is refused (allow_network_state_dir)
 
 [front]
 model = "claude-sonnet-5-5"

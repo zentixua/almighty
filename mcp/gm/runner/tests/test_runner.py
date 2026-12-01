@@ -86,12 +86,54 @@ class Cap(Base):
         self.assertIsNotNone(r.convs["p0"].session)
         self.assertIsNone(r.convs["p1"].session)
 
-    async def test_all_busy_goes_over_cap(self):
+    async def test_all_busy_waits_for_a_slot(self):
+        """X7: in a burst every conversation is busy; a new one waits for a turn to end instead of going over the cap."""
+        asyncio.sleep = self._sleep
         r = self.conversations(2, 2)
         for c in r.convs.values():
             c.busy = True
-        await r.cap(None)
+        new = r.convs["p9"] = runtime.Conversation("p9")
+        waiting = asyncio.create_task(r.cap(new))
+        await self._sleep(0.05)
+        self.assertFalse(waiting.done(), "no third process while both are busy")
         self.assertEqual(2, sum(1 for c in r.convs.values() if c.session))
+        r.convs["p1"].busy = False
+        r.freed.set()
+        await asyncio.wait_for(waiting, 1)
+        self.assertIsNone(r.convs["p1"].session, "the one whose turn ended is suspended for it")
+        self.assertIsNotNone(r.convs["p0"].session)
+        self.assertGreaterEqual(r.stats["cap_waits"], 1)
+
+    async def test_burst_never_exceeds_live_cap(self):
+        """Six players at once with max_live 2: never more than two front processes alive, every request answered."""
+        asyncio.sleep = self._sleep
+        r = self.make(max_live=2)
+        self.factory.turn_delay = 0.01
+        peak = [0]
+        orig = self.factory.session
+
+        def counting(*a, **kw):
+            s = orig(*a, **kw)
+            start = s.start
+
+            async def tracked():
+                await start()
+                peak[0] = max(peak[0], sum(1 for x in self.factory.made if x.lane == "front" and x.alive))
+            s.start = tracked
+            return s
+        self.factory.session = counting
+        for i in range(6):
+            r.accept(fakes.take(f"P{i}", f"l{i}"))
+        for _ in range(400):
+            await self._sleep(0.01)
+            if len(self.bridge.of("requests.done")) == 6:
+                break
+        self.assertEqual(6, len(self.bridge.of("requests.done")))
+        self.assertLessEqual(peak[0], 2)
+
+    def test_start_timeout_for_the_sdk(self):
+        self.assertEqual(str(sessions.START_TIMEOUT * 1000), os.environ.get("CLAUDE_CODE_STREAM_CLOSE_TIMEOUT"))
+        self.assertGreaterEqual(sessions.START_TIMEOUT, 120)
 
     async def test_under_cap_nothing(self):
         r = self.conversations(2, 24)
@@ -182,6 +224,21 @@ class SuspendResume(Base):
         self.assertEqual(first.session_id, again.resumed_from)
         self.assertNotIn("Last messages with this player", again.texts[0], "a resumed session gets only what changed")
         self.assertEqual(1, r.stats["resumed"])
+
+    async def test_resume_keeps_the_cost_already_counted(self):
+        """X7: the CLI reports a resumed session's total from the session's start; the runner counts only the new part."""
+        r = self.make(idle_suspend=90)
+        r.accept(fakes.take("Ann", "l1"))
+        await self.settle()
+        r.convs["Ann"].session.cost_seen = 0.048
+        self.clock.t += 91
+        await r.reap_once()
+        r.accept(fakes.take("Ann", "l2", text="and a pier"))
+        await self.settle()
+        self.assertEqual(0.048, r.convs["Ann"].session.cost_seen)
+        self.assertEqual((0.016, 0.064), tuple(round(x, 6) for x in sessions.turn_cost(0.064, 0.048)))
+        self.assertEqual((0.02, 0.02), sessions.turn_cost(0.02, 0.048), "a per-process total counts as is")
+        self.assertEqual((0.0, 0.0), sessions.turn_cost(None, 0.0))
 
     async def test_new_session_after_ten_minutes(self):
         r = self.make()
@@ -372,6 +429,26 @@ class Master(Base):
         self.assertEqual([{"lease": "l1", "seen": 2}], self.bridge.of("requests.done"), "the master closes; both lines answered")
 
 
+class StateDir(unittest.TestCase):
+    MOUNTS = ("/dev/vda / ext4 rw 0 0\n"
+              "rclone-filestore:x:/mnt/attach/project-files /mnt/attach/project-files fuse.rclone rw 0 0\n"
+              "srv:/export /srv/nfs nfs4 rw 0 0\n")
+
+    def test_network_and_fuse_state_dirs_refused(self):
+        """X7: model processes whose config sat on an rclone mount hung on exit and kept 5.7 GB."""
+        self.assertEqual("fuse.rclone", config.network_fs("/mnt/attach/project-files/runs/cfg", self.MOUNTS))
+        self.assertEqual("nfs4", config.network_fs("/srv/nfs/runner", self.MOUNTS))
+        self.assertIsNone(config.network_fs("/var/lib/almighty-runner", self.MOUNTS))
+        self.assertIsNone(config.network_fs("/mnt/attach/project-filesX", self.MOUNTS), "a prefix is not a mount")
+        s = config.Settings(state_dir="/mnt/attach/project-files/state")
+        with self.assertRaises(ValueError):
+            config.check_state_dir(s, self.MOUNTS)
+        import dataclasses
+        allowed = dataclasses.replace(s, allow_network_state_dir=True)
+        self.assertEqual("fuse.rclone", config.check_state_dir(allowed, self.MOUNTS))
+        self.assertIsNone(config.check_state_dir(config.Settings(state_dir="/var/lib/r"), self.MOUNTS))
+
+
 class Limits(Base):
     async def test_budget_reached_no_turn_request_released(self):
         r = self.make(budget_per_hour=1.0)
@@ -391,6 +468,53 @@ class Limits(Base):
         await r.dispatch_once()
         self.assertEqual([{"reached": False}], self.bridge.of("requests.limit")[1:], "cleared once the hour passed")
         self.assertEqual(1, len(self.bridge.of("requests.take")))
+
+    async def test_ledger_records_each_call_and_the_trip(self):
+        """X7: one ledger line per model call (lane, player, request, session, cost) and each crossing of the cap, with
+        the spend at that moment (V15: the spend at the trip is recorded)."""
+        import json
+        import tempfile
+        path = os.path.join(tempfile.mkdtemp(), "spend.jsonl")
+        r = self.make(budget_per_hour=0.025)
+        self.budget.ledger = path
+        self.factory.cost = 0.01
+        for i in range(3):
+            r.accept(fakes.take(f"P{i}", f"l{i}"))
+            await self.settle()
+        self.cons.counted("P0", 8)
+        await self.settle()
+        for _ in range(20):
+            await asyncio.sleep(0)
+        r.accept(fakes.take("P9", "l9"))
+        await self.settle()
+        with open(path) as f:
+            lines = [json.loads(x) for x in f]
+        front = [x for x in lines if x.get("lane") == "front"]
+        self.assertEqual(["P0", "P1", "P2"], [x["player"] for x in front], "no turn once the cap is reached")
+        self.assertEqual({"r-l0", "r-l1", "r-l2"}, {x["request"] for x in front})
+        self.assertEqual(["new"] * 3, [x["session"] for x in front])
+        self.assertEqual([0.01] * 3, [x["cost"] for x in front])
+        for k in ("cap_s", "slot_s", "spawn_s", "queue_s", "tool_s", "say_s"):
+            self.assertIn(k, front[0], "X7's split of a first reply")
+        self.assertIsNone(runtime.queued(runtime.Item("l", "r", "p", messages=[{"time": 1}]), 5.0), "no server time")
+        self.assertEqual(2.5, runtime.queued(runtime.Item("l", "r", "p", messages=[{"time": 1_800_000_000_000}]),
+                                             1_800_000_002.5))
+        trip = [x for x in lines if x.get("event") == "budget_reached"]
+        self.assertEqual(1, len(trip))
+        self.assertGreaterEqual(trip[0]["spent_last_hour"], 0.025)
+        self.assertEqual(trip[0]["spent_last_hour"], round(self.budget.tripped_at[1], 4))
+        self.clock.t += 3601
+        self.assertFalse(self.budget.reached())
+        with open(path) as f:
+            self.assertEqual("budget_free", json.loads(f.read().splitlines()[-1])["event"])
+
+    async def test_no_ledger_no_file(self):
+        r = self.make()
+        self.factory.cost = 0.01
+        r.accept(fakes.take("Ann", "l1"))
+        await self.settle()
+        self.assertIsNone(self.budget.ledger)
+        self.assertAlmostEqual(0.01, self.budget.total)
 
     async def test_max_workers_holds_take(self):
         r = self.make(max_workers=2)
@@ -473,6 +597,40 @@ class Consolidation(Base):
         self.bridge.answers["memory.backlog"] = {"player": "Ann", "lines": []}
         await self.cons.once("Ann")
         self.assertEqual([], self.factory.one_shots)
+
+    async def test_routine_consolidation_yields_to_waiting_replies(self):
+        """X7: while a player's turn waits for a slot, routine consolidation waits; an urgent one runs at once."""
+        self.make()
+        asyncio.sleep = self._sleep
+        self.bridge.answers["memory.backlog"] = {"player": "Ann", "lines": ["x"], "upto": 3}
+        self.runner.cap_waiting = 1
+        self.assertTrue(self.runner.pressure())
+        self.cons.soon("Ann")
+        self.cons.soon("Bob", hurry=True)
+        await self._sleep(0.05)
+        self.assertEqual(["cons-Bob"], [k for _, k, _ in self.factory.one_shots], "the urgent one ran, the routine waits")
+        self.runner.cap_waiting = 0
+        for _ in range(50):
+            await self._sleep(0.1)
+            if len(self.factory.one_shots) == 2:
+                break
+        self.assertEqual({"cons-Ann", "cons-Bob"}, {k for _, k, _ in self.factory.one_shots})
+        self.assertGreaterEqual(self.cons.yielded, 1)
+
+    async def test_an_urgent_line_stops_a_yielding_pass(self):
+        self.make()
+        asyncio.sleep = self._sleep
+        self.bridge.answers["memory.backlog"] = {"player": "Ann", "lines": ["x"], "upto": 3}
+        self.runner.cap_waiting = 1
+        self.cons.soon("Ann")
+        await self._sleep(0.05)
+        self.assertEqual([], self.factory.one_shots)
+        self.cons.soon("Ann", hurry=True)   # "Bob may use my chest" while her routine pass waits
+        for _ in range(40):
+            await self._sleep(0.1)
+            if self.factory.one_shots:
+                break
+        self.assertEqual(["cons-Ann"], [k for _, k, _ in self.factory.one_shots], "ran though replies still wait")
 
     async def test_busy_writer_retried(self):
         self.make()

@@ -62,7 +62,7 @@ class Conversation:
     def __init__(self, player):
         self.player = player
         self.session = None            # a live session (a process)
-        self.suspended = None          # (session id, context tokens) of the last suspended session
+        self.suspended = None          # (session id, context tokens, cost seen) of the last suspended session
         self.queue = []
         self.task = None
         self.busy = False
@@ -73,6 +73,9 @@ class Conversation:
         self.rights_sent = None
         self.current = None            # the item whose turn runs now (the handoff tool acts on it)
         self.closing = None            # a suspend's close still running
+        self.started = None            # how the last turn's session came: live, resumed or new (for the ledger)
+        self.starting = False          # its process is starting (counts as live for the cap)
+        self.cap_s = 0.0               # this turn's wait for a live slot (for the ledger)
 
 
 def sections(context):
@@ -98,7 +101,10 @@ class Runner:
         self.limit_said = None         # the limit last reported to the server
         self.failures = {}             # request -> times its attempts all failed
         self.stats = {"turns": 0, "failed_attempts": 0, "rescued": 0, "handoffs": 0, "master": 0, "suspended": 0,
-                      "resumed": 0, "new_sessions": 0, "lost_leases": 0, "budget_holds": 0}
+                      "resumed": 0, "new_sessions": 0, "lost_leases": 0, "budget_holds": 0, "cap_waits": 0}
+        self.freed = asyncio.Event()
+        self.cap_waiting = 0
+        consolidator.pressure = self.pressure
 
     # ---- intake ----------------------------------------------------------------------------------------------
 
@@ -166,6 +172,7 @@ class Runner:
                     await self.release(item)
             finally:
                 c.busy = False
+                self.freed.set()   # a conversation waiting for a live slot may take this one's
 
     async def answer(self, c, item):
         h = None if item.master_holds else self.held.get(item.lease)
@@ -242,14 +249,26 @@ class Runner:
     async def turn(self, c, item):
         res = TurnResult(err="no attempt")
         for attempt in range(ATTEMPTS):
+            t0, started, fresh, spawned = self.clock(), None, None, None
             try:
+                c.started, c.cap_s = "live", 0.0
                 fresh = await self.session_for(c, item, retry=attempt > 0)
+                started = c.started
+                spawned = c.session if started != "live" else None
+                t1 = self.clock()
                 text = self.message(c, item, fresh)
                 c.session.player = item.player
                 res = await c.session.turn(text, self.s.front_timeout)
             except Exception as e:   # a start that throws ("initialize" timeout) is a failed attempt too
                 res = TurnResult(err=f"{type(e).__name__}: {e}"[:300])
-            self.budget.add(res.cost)
+                t1 = self.clock()
+            self.budget.add(res.cost, lane="front", player=item.player, request=item.request, attempt=attempt,
+                            session=started, start_s=round(t1 - t0, 3), turn_s=round(self.clock() - t1, 3),
+                            api_ms=res.api_ms, tools=res.tools, said=res.said, err=res.err, usage=res.usage,
+                            messages=len(item.messages), cost_basis="turn", queue_s=queued(item, t0),
+                            cap_s=round(c.cap_s, 3), slot_s=getattr(spawned, "slot_s", 0.0),
+                            spawn_s=getattr(spawned, "spawn_s", 0.0), tool_s=round(res.tool_s, 3), say_s=res.say_s,
+                            tool_say_s=res.tool_say_s)
             if res.handed_off:
                 item.handed_off = True
             if not res.err or item.handed_off:
@@ -297,9 +316,13 @@ class Runner:
             c.session = self.factory.session("front", self.front_system, "front-" + key(c.player), player=c.player,
                                              resume=c.suspended[0], handoff=self.handoff_for(c))
             c.session.context_tokens = c.suspended[1]
+            # The CLI reports a resumed session's cost from its start, not this process's: what was already counted
+            # stays counted (X7: without it every resume charged the whole conversation again, 2-5x at 30 players).
+            c.session.cost_seen = c.suspended[2]
             c.suspended = None
-            await c.session.start()
+            await self.start(c)
             self.stats["resumed"] += 1
+            c.started = "resumed"
             return False
         if c.suspended:
             self.cons.soon(c.player)
@@ -308,27 +331,57 @@ class Runner:
         c.session = self.factory.session("front", self.front_system, "front-" + key(c.player), player=c.player,
                                          handoff=self.handoff_for(c))
         c.sent, c.rights_sent = {}, None
-        await c.session.start()
+        await self.start(c)
         self.stats["new_sessions"] += 1
+        c.started = "new"
         return True
 
+    def pressure(self):
+        """A player's turn is waiting for a live slot or a start slot: routine consolidation waits (X7, 50 players:
+        92 of 114 consolidations ran during the burst, each a process start and a model turn on the same cores and
+        memory as the replies)."""
+        return self.cap_waiting > 0 or getattr(self.factory.starts, "waiting", 0) > 0
+
+    async def start(self, c):
+        """Start the conversation's process; while it starts it counts against max_live (cap)."""
+        c.starting = True
+        try:
+            await c.session.start()
+        finally:
+            c.starting = False
+
     async def cap(self, keep):
-        """At most max_live live processes: the least recently used idle conversation is suspended; a busy one never
-        (all busy: over the cap for a moment rather than a player cut off mid-turn)."""
-        live = [c for c in self.convs.values() if c is not keep and c.session and c.session.alive]
-        while len(live) >= self.s.max_live:
+        """At most max_live live processes: the least recently used idle conversation is suspended; a busy one never.
+        All busy: this conversation waits for the first turn to end (its lease is renewed meanwhile) instead of starting
+        one more process: in a burst every conversation is busy, and going over the cap there let 26 processes run with
+        max_live 16 (X7, 30 players), the memory growth the cap exists to bound (the study's D-50 lost the server)."""
+        t0 = self.clock()
+        while True:
+            live = [c for c in self.convs.values() if c is not keep and c.session and (c.session.alive or c.starting)]
+            if len(live) < self.s.max_live:
+                if keep is not None:
+                    keep.cap_s = getattr(keep, "cap_s", 0.0) + self.clock() - t0
+                return
             idle = sorted((c for c in live if not c.busy), key=lambda c: c.last_used)
-            if not idle:
-                break
-            await self.suspend(idle[0])
-            live.remove(idle[0])
+            if idle:
+                await self.suspend(idle[0])
+                continue
+            self.stats["cap_waits"] += 1
+            self.freed.clear()
+            self.cap_waiting += 1
+            try:
+                await asyncio.wait_for(self.freed.wait(), 1.0)
+            except asyncio.TimeoutError:
+                pass
+            finally:
+                self.cap_waiting -= 1
 
     async def suspend(self, c):
         s = c.session
         if s:
             # The id is kept before the session is let go, and a message arriving meanwhile waits for the process to
             # end (session_for awaits `closing`) before resuming it: never a new session, never two processes on one id.
-            c.suspended = (s.session_id, s.context_tokens) if s.session_id else None
+            c.suspended = (s.session_id, s.context_tokens, getattr(s, "cost_seen", 0.0)) if s.session_id else None
             c.session = None
             c.closing = asyncio.ensure_future(s.close())
             try:
@@ -443,12 +496,16 @@ class Runner:
             for attempt in range(ATTEMPTS):
                 s = self.factory.session("master", self.master_system, f"master-{key(item.player)}-{attempt}",
                                          player=item.player)
+                t0 = t1 = self.clock()
                 try:
                     await s.start()
+                    t1 = self.clock()
                     res = await s.turn(msg, self.s.master_timeout)
                 except Exception as e:
                     res = TurnResult(err=f"{type(e).__name__}: {e}"[:300])
-                self.budget.add(res.cost)
+                self.budget.add(res.cost, lane="master", player=item.player, request=item.request, attempt=attempt,
+                                session="new", start_s=round(t1 - t0, 3), turn_s=round(self.clock() - t1, 3),
+                                api_ms=res.api_ms, tools=res.tools, said=res.said, err=res.err, usage=res.usage)
                 if not res.err:
                     await s.close()
                     break
@@ -530,8 +587,8 @@ class Runner:
             try:
                 r = await self.bridge.call("requests.heartbeat", {"lease": lease})
             except BridgeError as e:
-                if e.status in (403, 409):
-                    self.held.pop(lease, None)
+                # A lease closed by done or a handoff while this call was on its way is not lost (X7 counted 3 so).
+                if e.status in (403, 409) and self.held.pop(lease, None) is not None:
                     self.stats["lost_leases"] += 1
                 continue
             except Exception:
@@ -558,6 +615,12 @@ class Runner:
         live = sum(1 for c in self.convs.values() if c.session and c.session.alive)
         return dict(self.stats, live=live, conversations=len(self.convs), held=len(self.held),
                     spent_last_hour=round(self.budget.last_hour(), 4), spent=round(self.budget.total, 4))
+
+
+def queued(item, t0):
+    """Seconds from the request's oldest message reaching the server (its time, ms) to this turn's start; None without."""
+    times = [m.get("time") for m in item.messages if isinstance(m.get("time"), (int, float)) and m.get("time") > 1e12]
+    return round(t0 - min(times) / 1000, 3) if times else None
 
 
 def key(player):

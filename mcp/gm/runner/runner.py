@@ -66,6 +66,8 @@ async def main(argv=None):
     token = config.token(s)
     env = config.model_env(s)
     os.makedirs(s.state_dir, exist_ok=True)
+    if config.check_state_dir(s):
+        log(f"state_dir {s.state_dir} is on a network filesystem (allowed by allow_network_state_dir)")
     first_for_oom(s.oom_score_adj)
     bridge = Bridge(s.rpc, token, s.worker)
     try:
@@ -77,7 +79,7 @@ async def main(argv=None):
                               "consolidator": vars(s.consolidator), "max_live": s.max_live, "max_workers": s.max_workers,
                               "budget_per_hour": s.budget_per_hour, "auth": s.auth}, indent=1))
             return 0
-        budget = Budget(s.budget_per_hour)
+        budget = Budget(s.budget_per_hour, ledger=s.ledger or None)
         factory = Factory(s, token, env, Starts(s.max_starts))
         cons = Consolidator(s, bridge, factory, budget, log=log)
         runner = Runner(s, bridge, factory, budget, cons, text, log=log)

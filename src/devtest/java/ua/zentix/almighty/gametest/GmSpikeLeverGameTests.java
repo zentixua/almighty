@@ -101,7 +101,8 @@ public final class GmSpikeLeverGameTests {
     }
 
     private static boolean hasLoot(MinecraftServer s) {
-        return s.reloadableRegistries().getKeys(Registries.LOOT_TABLE).stream().anyMatch(k -> k.toString().equals("spike:chests/spike"));
+        return s.reloadableRegistries().getLootTable(net.minecraft.resources.ResourceKey.create(Registries.LOOT_TABLE, ResourceLocation.parse("spike:chests/spike")))
+                != net.minecraft.world.level.storage.loot.LootTable.EMPTY;
     }
 
     private static int score(MinecraftServer s) {

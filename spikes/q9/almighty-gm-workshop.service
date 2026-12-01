@@ -1,0 +1,58 @@
+# Hardened GM runner unit (Q9 spike). The runner and every Claude Code session it starts run inside this boundary;
+# each session's own Bash additionally runs in Claude Code's sandbox (settings: sandbox_settings_ws.json).
+# System unit (one-time root to install). Without root, see systemd-run-user.sh (the same properties on the user manager).
+[Unit]
+Description=Almighty GM runner (isolated workshop)
+After=network-online.target almighty-gm-egress.service
+Wants=network-online.target almighty-gm-egress.service
+
+[Service]
+# Separate identity: a transient UID that owns nothing of the Minecraft server.
+DynamicUser=yes
+StateDirectory=almighty-gm
+CacheDirectory=almighty-gm
+WorkingDirectory=/var/lib/almighty-gm
+Environment=HOME=/var/lib/almighty-gm CLAUDE_CONFIG_DIR=/var/lib/almighty-gm/claude
+# Only the agent's own bridge token and the model credential, handed over by systemd, never by a readable file.
+LoadCredential=bridge-token:/etc/almighty/gm-agent.token
+LoadCredential=model-key:/etc/almighty/model.key
+ExecStart=/usr/local/bin/uv run /opt/almighty/mcp/gm/runner/runner.py --config /etc/almighty/runner.toml
+# Filesystem: everything read-only, the server's directory and owners' homes invisible, private /tmp and /dev.
+ProtectSystem=strict
+ProtectHome=yes
+InaccessiblePaths=-/srv/minecraft
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+NoNewPrivileges=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+# Claude Code's own sandbox (bubblewrap) needs user, mount, pid and net namespaces inside this unit.
+RestrictNamespaces=user mnt pid net
+# Network: loopback only (the bridge and the egress proxy); the internet only through the allow-list proxy.
+IPAddressDeny=any
+IPAddressAllow=localhost
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+Environment=HTTPS_PROXY=http://127.0.0.1:3128 HTTP_PROXY=http://127.0.0.1:3128 NO_PROXY=127.0.0.1,localhost
+# Resources: the fork bomb and memory runaway stop here, not on the Minecraft server.
+TasksMax=512
+MemoryHigh=10G
+MemoryMax=12G
+CPUQuota=300%
+OOMScoreAdjust=1000
+KillSignal=SIGTERM
+TimeoutStopSec=90
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

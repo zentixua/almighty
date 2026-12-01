@@ -1,53 +1,87 @@
-# What Almighty must be (product goal and definition of done)
+# Almighty product vision
 
-Fixed by Artem on 30.11.2026 as the binding goal. Every feature, architecture choice and release is judged against
-this list. A design that cannot meet an item is wrong, however good it looks otherwise. Measurable gates for the GM
-live with each study or PR; each gate names the item it proves.
+Agreed with Artem on 01.12.2026. It replaces the 25-item checklist of 30.11.2026, which is kept in
+[archive/VISION-2026-11-30.md](archive/VISION-2026-11-30.md) because code comments and evidence still cite its items
+as "VISION V<n>". Judge every feature, design and release against this page. It describes the target, not today's mod.
 
-This is the target, not a description of today's mod. Where the mod still falls short (for example, confirmations
-within rights, undo of entities and explosions, a spend cap in the shipped runner), that gap is planned work, never a
-reason to weaken an item.
+## Idea
 
-Concept in one sentence: the mod gives an AI agent absolute power over the game from the ground up, and the owner
-decides, through one flexible system of rights, how much of that power the agent uses, for whom and where. The power
-is unlimited; its use is governed.
+Almighty is an AI game master for any Minecraft world. People decide in their own words who it should be and what it
+should do.
 
-## For the player
-1. The game master (GM) feels like one being talking to you personally.
-2. It answers within seconds, whatever the number of players. For long work it says "on it" at once.
-3. It remembers what you talked about, today and yesterday. It does not invent: when unsure, it checks or asks.
-4. It finishes what it starts and always says honestly what did not work.
-5. It does not re-ask or lecture: within your rights it simply does it. Above your rights it says who can allow it or
-   offers something within them.
-6. You can talk to it in text and by voice, in your own language. The interface is simple and clear.
-7. A prank on you is not spoiled, but you can always see what was done to you and put it back.
+## Design: four layers
 
-## Character
-8. By default it is a normal, sensible person with godlike power: gets jokes, does not moralise, knows when to stop.
-9. One character, however many players.
-10. The owner makes it strict or reckless in a couple of sentences.
+1. **Core.** A few levers that reach all the way down: a player's body (a real player at the packet level, works with
+   any mod), commands, code inside the server, reactions to any event ("when X, do Y or wake me to think"), datapacks
+   and resource packs. Code written for a specific mod only opens a lever onto that mod's content (driving its vehicle,
+   reading its state). It never encodes a behaviour or a scenario.
+2. **Boundaries.** One rights table: who asks, what, over whom, where, how much, and whether it can be undone. Plus
+   the journal and undo. This is code, enforced on the server; no text can get around it.
+3. **Base.** One instruction for every GM and every world: within rights, act at once; do not nag, re-ask or invent
+   bans; do not deceive about real things (rights, what was done, what undo can restore, costs, its own nature when
+   asked in earnest). Fiction inside an agreed role is not deception. The base outranks everything below it.
+4. **People's words.** Each GM's role (from a template such as Companion, Chaos, Server helper, Story master, Game host,
+   edited in words or written from scratch), agreements, memory, the server's norms, notes from mods. A server may run
+   several GMs, each with its own role and rights. Words never grant rights.
 
-## For the owner
-11. Setup in your own words: what the server is and what its house norms are.
-12. Rights are granted once, ahead of time: who, what, where and when, with a hierarchy, zones and quotas. Nobody grants
-    more than they have.
-13. Safe defaults: a fresh install does nothing risky before the owner says so.
-14. Everything is journaled and undone in one step.
-15. Spend is justified by the work, a quiet server costs almost nothing, and the budget cap holds.
-16. It works with the AI app the owner already uses (any harness speaking MCP: Claude Code, Codex, others).
+## Principles
 
-## Power
-17. The agent can do everything a player, an admin and more can, with any mod, as a player would; a per-mod module
-    exists only where the common paths cannot reach.
-18. It sees and hears the world itself: vision, events, notes from mods.
-19. Few levers, each reaching all the way down.
+1. **Universal.** No mechanism built for a scenario. A strong modern model assembles any behaviour (a nightly omen,
+   help for one player, a war, a minigame, an escort squadron) from the general levers, on people's words. Code exists
+   only for what the model cannot guarantee (rights, undo, server stability) or cannot reach with existing levers. A new
+   lever only when nothing else works or it prevents errors.
+2. **No hard-wired bans.** Every limit (bot labels, others' property, explosions, lag tolerance, restarts) is a default
+   in the rights table, and the owner lifts it in words or in the config. Only two things are hard-wired: the server
+   does not crash or corrupt the world, and the owner can always stop the GM and undo its work.
+3. **Rights come from who speaks.** The code verifies identity; nobody grants more than they hold; the GM never widens
+   its own rights or anyone else's. What the code cannot verify counts as a guest.
+4. **Within rights, at once.** Rights are granted once, up front. Above them, the GM says in one line who can allow it
+   or offers what fits.
+5. **Undo is the safety net, not questions.** That is why the GM behaves like a normal person, not a nag; a needless
+   question is a bug. What undo cannot restore is decided by the owner by default.
+6. **Everything is files and words.** Settings, roles, rights and everything the GM creates change in words at any
+   time, keep their history, can be undone and moved to another server. Who may change what is decided by the same
+   rights table.
+7. **Rules are visible to those they concern.** Defaults are honest (bots are labelled, others' things are closed),
+   and a lifted default can be seen by the players it affects.
+8. **One being at any scale.** See Scalability below.
+9. **Depends on no one.** One jar, any AI harness with all of its own tools.
 
-## Scale and reliability
-20. Equally good from singleplayer to a 100-player server, in any genre.
-21. It never breaks the server or drops TPS, and never loses a request: when it cannot serve one, the player is told.
-22. The world stays consistent: players do not break each other's work through the GM.
-23. It never reveals a player's private requests to other players.
-24. It needs no other mod; anything beyond the model the owner chose (voice) is optional.
+## Scalability
 
-## Honesty
-25. Bots are marked; dangerous acts on people go through the owner.
+**Goal.** The GM feels like one and the same being and answers equally well however many people play: one, five or a
+hundred.
+
+1. **One being: shared state.** Everything that makes the GM itself (the base, its role, memory, agreements, what was
+   done, where and for whom) lives in the mod. No worker keeps it to itself.
+2. **Many hands: parallel workers.** Each conversation is carried by its own worker with that conversation's full
+   context and the shared state. How many run at once is decided only by budget and hardware.
+3. **One world: the mod settles conflicts.** Parallel actions do not break each other: the mod orders what overlaps and
+   tells each person what really happened.
+4. **Nothing is lost.** A request lives in the mod until it is answered. If a worker fails, another picks it up, and
+   the player never gets two answers.
+
+There is no ceiling on players from our side: any number in the mod or the runner is either an owner's default or
+protection of the server from crashing. The real limits are the owner's budget, the model API's limits, hardware and the
+server's TPS; when one is reached, the player sees which and their place in line, never silence. A load test with bot
+players on every release measures the scale axis of the radar (time to first answer, no lost request, TPS) against the last
+release; "handles N" is a measured figure in the README, not a promise.
+
+## Limits
+
+- What Minecraft itself sets: new block, item and entity types exist only from startup, and code on a player's
+  computer is reachable only through the optional client part.
+- The mod guarantees rights for actions through its own bridge. A harness's built-in tools (shell, files, web) are
+  isolated by the environment it runs in: our runner does this by default; whoever runs another harness owns that
+  choice, and the docs say so. The right to run code inside the server equals access to the host as the server's user,
+  so by default only the owner holds it.
+- Actions in the outside world through the harness are not in the journal.
+
+## How we prove it
+
+- What code holds (rights, undo, stability, bot labels, no lost requests) is guaranteed by tests in CI.
+- AI quality is measured, not promised: a radar chart over scale, role, kind of request, who asks, mods and time span,
+  with repeated runs, a judge checked against people, and the gate "no worse than the last release".
+- The main signal is live games.
+- Not promised: keeping secrets told to an AI, that a prank is never spoiled, a player count beyond what was measured,
+  that the GM always notices the right moment by itself.

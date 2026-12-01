@@ -65,6 +65,26 @@ and the request queue every 5 s), `host.jsonl`, `runner.log`, `server.out`, `rep
 - **host**: GM and server cores (average and peak), GM core-seconds per request, GM processes, GM RSS, RSS per live
   model session, RAM free, MSPT and TPS.
 
+## Release
+
+Every release runs this as a gate (`.github/workflows/build.yml`, job "Нагрузочный тест", only with `release=true`):
+`prepare` on a fresh runner with the release's own 1.21.1 jar, then stub runs with 10, 50 and 100 players, then
+`analyze.py … --gate --baseline <the last release's loadtest.json>`. The gate fails the release when a run lost a
+request, left one in silence, did not send one, when the stub's own record disagrees with the analysis, when TPS
+fell below 18, or, against the last release's same run, when the first reply's p90 grew past 1.5× plus a second or
+TPS fell by more than one (`analyze.gate`, `tests/test_analyze.py`). The release carries `loadtest.json` (the next
+release's baseline) and the table at the end of its notes.
+
+The stub measures the server, the bridge, the queue and the runner, not the model. Before a release, the owner also
+runs one real-model run by hand (paid) and puts its row in `docs/releases/<version>.md`:
+
+```sh
+python3 tools/loadtest/loadtest.py run --server ~/lt-server --players 50 --tag real-50 --model real --budget-per-hour 10
+python3 tools/loadtest/analyze.py ~/loadtest-runs/real-50 --md real-50.md   # its first table row goes into the notes
+```
+
+The README's player figure comes from such a run.
+
 ## Running against a server you do not own the process of (lab)
 
 A lab server (scaling X8: a test server under Crafty with a real modpack) is started, stopped and reset by its panel,

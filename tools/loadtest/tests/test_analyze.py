@@ -188,5 +188,31 @@ class Scenario(unittest.TestCase):
         self.assertEqual([s["type"] for s in scenario.script(3)], list(scenario.TYPES))
 
 
+class Gate(unittest.TestCase):
+    """E9.2: the release gate: nothing lost or silent, the stub's record agrees, TPS held, no worse than last time."""
+
+    def rep(self, **kw):
+        r = {"tag": "stub-10", "lost": 0, "silent": 0, "not_sent": 0, "truth": {"mismatched": 0}, "tps_min": 20.0,
+             "first_p90": 4.0}
+        r.update(kw)
+        return r
+
+    def test_a_clean_run_passes(self):
+        self.assertEqual([], analyze.gate(self.rep()))
+        self.assertEqual([], analyze.gate(self.rep(first_p90=6.9), {"first_p90": 4.0, "tps_min": 20.0}))
+
+    def test_lost_silent_and_unsent_fail(self):
+        self.assertEqual(3, len(analyze.gate(self.rep(lost=1, silent=1, not_sent=2))))
+
+    def test_the_stubs_record_must_agree(self):
+        self.assertTrue(analyze.gate(self.rep(truth={"mismatched": 1})))
+
+    def test_tps_and_the_last_release(self):
+        self.assertTrue(analyze.gate(self.rep(tps_min=15.0)))
+        self.assertTrue(analyze.gate(self.rep(first_p90=7.1), {"first_p90": 4.0}), "p90 over 1.5x + 1 s of the last")
+        self.assertTrue(analyze.gate(self.rep(tps_min=18.5), {"tps_min": 20.0}), "TPS down by more than one")
+        self.assertEqual([], analyze.gate(self.rep(first_p90=None), {"first_p90": 4.0}))
+
+
 if __name__ == "__main__":
     unittest.main()

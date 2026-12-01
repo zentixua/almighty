@@ -407,6 +407,14 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   code of the server's own line (`GmServer.switchCode`, 30 minutes, once: an owner-ceiling agent can plant any click);
   `undo` goes back to `legacy`. Never on a public preset or single-player. Tests: `PolicyTest.v1MeansTheSame`, `v1ToV2OfferUsesAudit`,
   GameTest `GmSetupGameTests.existingInstallOfferedWithNumbers`.
+- `policy/rights/` (E2.1, ADR-1; landed, not yet wired into any decision): `RightsTable`, one table of rows `who × kind ×
+  where × how_much × grant × ask × source × until` with one precedence (owner short-circuit on the ceiling-capped role,
+  most specific `where`, refusal beats grant, no grant = refused, ceiling cap), indexed by kind, its `trace` built only
+  when asked; `RightsCompiler` builds it from today's sources (Node defaults, policy zones and quotas, the profile, kind
+  grants, a permission plugin's values), each row naming its `source`. `RightsTableDiffTest` is the zero-diff gate
+  against Gate, zones, Effects.allowance, Decide and Gate.charge over 1.29 million cases; the one intended difference
+  (576 cases) is that a kind grant to a role reaches an agent whose ceiling is that role, which today's method path
+  ignores. It also prints the cost per evaluation (about 0.6 µs).
 - `policy/DenyList`: built-in deny list (from `crash_guard.py`), refused for every agent and harness: `stop`, `reload`,
   `save-off`, `save-all flush`, `forceload add`, `tick rate` > 100, `almighty …` (agents and policy are the owner's),
   far commands, builds, areas and bot spawns at Sable plot coordinates (|x| or |z| ≥ 20 000 000), bot chat commands;

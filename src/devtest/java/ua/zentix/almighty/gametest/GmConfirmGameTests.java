@@ -73,6 +73,8 @@ public final class GmConfirmGameTests {
     public static void requestsRunAsTheRequester(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
+        // Legacy-only (E1.1): legacy's role-level ladder for a request's commands (by effect: GmDecideGameTests); deleted in E1.5.
+        GmGameTests.legacyProfile(h, gm);
         ServerPlayer alex = player(h, "confirm-alex", UUID.randomUUID());
         try {
             gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\""));
@@ -93,6 +95,7 @@ public final class GmConfirmGameTests {
             check(!typo.get(0).getAsJsonObject().has("needs_level"), "a real typo gets no level hint: " + typo);
         } finally {
             deop(h, alex);
+            GmGameTests.restoreProfile(h, gm);
             gm.policies().set(before);
             h.getLevel().getServer().getPlayerList().remove(alex);
         }
@@ -299,6 +302,8 @@ public final class GmConfirmGameTests {
     public static void aCommandAboveTheRequestersLevelIsNotAsked(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
+        // Legacy-only (E1.1): legacy's level pre-check before a requester question; deleted in E1.5.
+        GmGameTests.legacyProfile(h, gm);
         ServerPlayer alex = player(h, "level_alex", UUID.randomUUID());
         ServerPlayer admin = null;
         try {
@@ -327,6 +332,7 @@ public final class GmConfirmGameTests {
                 gm.decisions().decide(p.nonce(), null, false);
             }
         } finally {
+            GmGameTests.restoreProfile(h, gm);
             gm.policies().set(before);
             h.getLevel().getServer().getPlayerList().remove(alex);
             if (admin != null) {
@@ -342,6 +348,8 @@ public final class GmConfirmGameTests {
     public static void aTeleportToAFriendAsksTheFriend(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
+        // Legacy-only (E1.1): legacy's teleport-partner question; deleted in E1.5.
+        GmGameTests.legacyProfile(h, gm);
         ServerPlayer alex = player(h, "tp_alex", UUID.randomUUID()), bea = player(h, "tp_bea", UUID.randomUUID());
         try {
             gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\""));
@@ -369,6 +377,7 @@ public final class GmConfirmGameTests {
             check(own.get(0).getAsJsonObject().get("ok").getAsBoolean(), "a teleport of oneself to a place runs: " + own);
         } finally {
             deop(h, alex);
+            GmGameTests.restoreProfile(h, gm);
             gm.policies().set(before);
             h.getLevel().getServer().getPlayerList().remove(alex);
             h.getLevel().getServer().getPlayerList().remove(bea);
@@ -381,6 +390,8 @@ public final class GmConfirmGameTests {
     public static void partnerQuestionNamesPartner(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
+        // Legacy-only (E1.1): legacy's teleport-partner question; deleted in E1.5.
+        GmGameTests.legacyProfile(h, gm);
         ServerPlayer alex = player(h, "tpn_alex", UUID.randomUUID()), bea = player(h, "tpn_bea", UUID.randomUUID());
         try {
             gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\""));
@@ -407,6 +418,7 @@ public final class GmConfirmGameTests {
             }
         } finally {
             deop(h, alex);
+            GmGameTests.restoreProfile(h, gm);
             gm.policies().set(before);
             h.getLevel().getServer().getPlayerList().remove(alex);
             h.getLevel().getServer().getPlayerList().remove(bea);
@@ -418,6 +430,8 @@ public final class GmConfirmGameTests {
     public static void irreversibleWaitsForTheRequester(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
+        // Legacy-only (E1.1): legacy's requester question; deleted in E1.5.
+        GmGameTests.legacyProfile(h, gm);
         ServerPlayer alex = player(h, "confirm-bea", UUID.randomUUID());
         try {
             gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\""));
@@ -469,6 +483,7 @@ public final class GmConfirmGameTests {
             check(state.get("state").getAsString().equals("done"), "ran after confirmation: " + state);
         } finally {
             deop(h, alex);
+            GmGameTests.restoreProfile(h, gm);
             gm.policies().set(before);
             h.getLevel().getServer().getPlayerList().remove(alex);
         }
@@ -504,6 +519,8 @@ public final class GmConfirmGameTests {
     public static void askAdminOnlyForListedKinds(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
+        // Legacy-only (E1.1): legacy's askAdmin; deleted in E1.6.
+        GmGameTests.legacyProfile(h, gm);
         ServerPlayer guest = player(h, "confirm-guest", UUID.randomUUID());
         ServerPlayer admin = player(h, "confirm-admin", UUID.randomUUID());
         ServerPlayer second = player(h, "confirm-guest2", UUID.randomUUID());
@@ -581,6 +598,7 @@ public final class GmConfirmGameTests {
             });
         } finally {
             deop(h, admin);
+            GmGameTests.restoreProfile(h, gm);
             gm.policies().set(before);
             h.getLevel().getServer().getPlayerList().remove(guest);
             h.getLevel().getServer().getPlayerList().remove(admin);
@@ -598,6 +616,8 @@ public final class GmConfirmGameTests {
     public static void adminRequestsAreAskedDirectlyWithinLimits(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
+        // Legacy-only (E1.1): legacy's askAdmin; deleted in E1.6.
+        GmGameTests.legacyProfile(h, gm);
         ServerPlayer admin = player(h, "direct-admin", UUID.randomUUID());
         java.util.List<ServerPlayer> guests = new java.util.ArrayList<>();
         try {
@@ -657,6 +677,7 @@ public final class GmConfirmGameTests {
             h.succeed();
         } finally {
             deop(h, admin);
+            GmGameTests.restoreProfile(h, gm);
             gm.policies().set(before);
             h.getLevel().getServer().getPlayerList().remove(admin);
             for (ServerPlayer g : guests) h.getLevel().getServer().getPlayerList().remove(g);

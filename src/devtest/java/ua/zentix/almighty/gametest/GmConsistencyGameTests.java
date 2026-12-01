@@ -419,7 +419,7 @@ public final class GmConsistencyGameTests {
             gm.consistency().testHolds(false, held);
             for (var stood : h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.decoration.ArmorStand.class,
                     new net.minecraft.world.phys.AABB(abs(h, 0, 0, 0)).inflate(16))) stood.discard();
-            GmDecideGameTests.legacy(h, gm, before);
+            GmDecideGameTests.restore(h, gm, before);
             h.getLevel().getServer().getPlayerList().remove(alex);
             h.getLevel().getServer().getPlayerList().remove(bob);
         }

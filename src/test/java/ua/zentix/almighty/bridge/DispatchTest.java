@@ -116,6 +116,7 @@ class DispatchTest {
         });
         JsonObject out = d.invoke(gm, "echo", json("{\"lease\":\"live\"}")).get().getAsJsonObject();
         assertEquals("t-ann", out.get("for").getAsString(), "for derived from the lease");
+        assertEquals(false, out.has("lease"), "bound: a call kept for a confirmation runs again after the lease ended");
         assertEquals(ann, seen.get().requester());
         d.invoke(gm, "echo", json("{\"lease\":\"live\",\"for\":\"t-ann\"}")).get();
         assertEquals(ann, seen.get().requester(), "the same player's own ticket is fine");

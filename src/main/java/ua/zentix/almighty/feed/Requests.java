@@ -37,7 +37,7 @@ import java.util.function.LongSupplier;
  * queue at its place (its first message's order), so a killed worker loses nothing and its late calls are refused
  * (the lease is gone): the player gets one reply. A request's tickets live as long as it is open (ADR-6,
  * {@link Tickets#hold}): a request taken an hour after its message can still be answered with the player's live rights;
- * they end when it closes or is dropped. Open requests survive a restart in {@code <world>/almighty/requests.json}
+ * when it closes or is dropped they fall back to their own 10 minutes. Open requests survive a restart in {@code <world>/almighty/requests.json}
  * (without tickets: they are minted again and held).
  *
  * <p>Prior art: a work queue with visibility timeouts (SQS, Kubernetes leases); no library fits a few hundred items
@@ -191,8 +191,9 @@ public final class Requests {
 
     private void remove(Request r) {
         open.remove(r.id);
-        Tickets t = tickets;
-        if (t != null) for (Message m : r.messages) t.end(m.ticket());
+        // Its tickets fall back to their own life: a confirmation asked during the request (2 minutes) still runs
+        // when the player allows it after done; a message older than a ticket's own life ends at once.
+        r.messages.forEach(this::release);
         recentlyClosed.addLast(new Closed(r.id, r.player, r.secret, r.prank, clock.getAsLong()));
         while (recentlyClosed.size() > MAX_OPEN) recentlyClosed.removeFirst();
         if (r.lease != null) byLease.remove(r.lease);

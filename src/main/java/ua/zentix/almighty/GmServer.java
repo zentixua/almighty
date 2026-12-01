@@ -541,7 +541,20 @@ public final class GmServer {
                 new ua.zentix.almighty.feed.Requests.Message(ticket, text, now, via, input, Mc.id(player.level().dimension()).toString(), pos),
                 verified, named, flags);
         memory.heard(player.getUUID(), name, text, now);
-        if (flags.any()) memory.flag(player.getUUID(), request, flags, now);
+        if (flags.any() && request != null) memory.flag(player.getUUID(), request, flags, now);
+        // A capacity drop of this very message: told at once.
+        if (request == null) tellDrops();
+    }
+
+    /**
+     * Tell each player whose request was dropped without an answer, in their language (ADR-6): once per drop, through
+     * the notices' throttle; an offline player's drop is only logged (by {@code Requests}).
+     */
+    public void tellDrops() {
+        for (var d : requests.drops()) {
+            var p = server.getPlayerList().getPlayer(d.player());
+            if (p != null) inbox.notice(p, "almighty.request.dropped." + d.reason());
+        }
     }
 
     /** A call's ticket ({@code for}), or null. */
@@ -800,7 +813,10 @@ public final class GmServer {
         }
         journal.flush();
         inbox.tick(server.getTickCount());
-        if (server.getTickCount() % 20 == 0) requests.tick(System.currentTimeMillis());
+        if (server.getTickCount() % 20 == 0) {
+            requests.tick(System.currentTimeMillis());
+            tellDrops();
+        }
         if (server.getTickCount() % 100 == 0) requests.saveSoon();
         status.tick(server.getTickCount(), jobs.active());
         // Settled global changes answer before receipts are due (VISION V22).

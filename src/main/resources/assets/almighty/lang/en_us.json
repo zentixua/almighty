@@ -2,6 +2,8 @@
   "almighty.gm.unavailable": "{name} is not running on this server.",
   "almighty.gm.paused": "{name} is paused by the server owner; it will read your message when it is back.",
   "almighty.gm.away": "{name} is away right now; it will read your message when it is back.",
+  "almighty.request.dropped.capacity": "{name} has too many requests open right now and could not keep yours: please ask again in a little while.",
+  "almighty.request.dropped.idle": "{name} could not get to your request within an hour, so it was dropped: please ask again if you still need it.",
   "almighty.gm.not_heard": "{name} takes requests here only from trusted players. An admin can give you access.",
   "almighty.gm.slow_down": "{name} is not taking messages from you right now; try again later.",
   "almighty.gm.slow_down_for": "You have sent {name} a lot of messages this hour; you can write again in %s min.",

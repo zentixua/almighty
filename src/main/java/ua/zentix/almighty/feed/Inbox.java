@@ -319,6 +319,11 @@ public final class Inbox {
         return told.at(player, key);
     }
 
+    /** A gray server notice to the player in their language ({@code key} in the lang files), throttled as away. */
+    public void notice(ServerPlayer player, String key) {
+        tell(player, key);
+    }
+
     /** A gray server line to the player, each notice at most once per {@link #AWAY_EVERY_MS}. */
     private void tell(ServerPlayer player, String key) {
         if (!told.due(player.getUUID(), key, System.currentTimeMillis())) return;

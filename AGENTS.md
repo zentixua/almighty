@@ -708,7 +708,9 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   got (or, with `seen`, the count of messages from the first it answered: one never answered) stays open. A lease not renewed in time ends (`tick` every second): the request goes back at its place (its order), the
   whole request goes to the next holder, `attempts` counts lost leases, and calls with the old lease are refused, so
   a killed worker's late reply never reaches the player twice. Queued requests idle for an hour are dropped; at most
-  512 open. Open requests are saved to `<world>/almighty/requests.json` (every 5 s when changed, and at stop; no ticket
+  512 open (the oldest queued one dropped for a new one; with all 512 leased the new message is); a leased request is
+  never dropped, and every drop is told to its player in their language (`almighty.request.dropped.capacity|idle`,
+  `GmServer.tellDrops`, through the notices' throttle; `dropped` by reason in `status.requests`). Open requests are saved to `<world>/almighty/requests.json` (every 5 s when changed, and at stop; no ticket
   on disk) and restored queued, each message's ticket minted again with its original time and held
   while the request is open (`Tickets.restore`). `requests` in `status`, `/almighty requests` (owner). The `requests.*` methods and
   `memory.search` are read-only for the journal, audit and pause (they change the queue, not the world); node

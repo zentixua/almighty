@@ -186,11 +186,45 @@ class RequestsTest {
     }
 
     @Test
-    void anIdleQueuedRequestIsDropped() {
-        say(rq, "Ann", "one");
+    void anIdleQueuedRequestIsDroppedAndTold() {
+        String r = say(rq, "Ann", "one");
         clock.addAndGet(Requests.IDLE_MS + 1);
         rq.tick(clock.get());
         assertEquals(0, rq.size());
+        assertEquals(List.of(new Requests.Drop(id("Ann"), "Ann", r, "idle")), rq.drops(), "one told drop naming the player and reason");
+        assertEquals(List.of(), rq.drops(), "told once");
+        rq.tick(clock.get() + 1000);
+        assertEquals(List.of(), rq.drops());
+        assertEquals(1, rq.describe().getAsJsonObject("dropped").get("idle").getAsLong(), "counted in status");
+    }
+
+    /** ADR-6: a leased request is never dropped by the idle sweep; only its lease ending puts it back. */
+    @Test
+    void aLeasedRequestSurvivesTheIdleSweep() throws Exception {
+        say(rq, "Ann", "one");
+        String lease = take(null).get("lease").getAsString();
+        for (int i = 0; i < 70; i++) {
+            clock.addAndGet(60_000);
+            rq.heartbeat(lease, "gm");
+            rq.tick(clock.get());
+        }
+        assertEquals(1, rq.size(), "70 minutes held, never dropped");
+        assertEquals(List.of(), rq.drops());
+    }
+
+    /** The cap drops the oldest queued request, told; with every open request leased, the new message is the drop. */
+    @Test
+    void theCapDropIsTold() throws Exception {
+        String first = say(rq, "p0", "x");
+        for (int i = 1; i < Requests.MAX_OPEN; i++) say(rq, "p" + i, "x");
+        assertEquals(List.of(), rq.drops());
+        say(rq, "late", "x");
+        assertEquals(List.of(new Requests.Drop(id("p0"), "p0", first, "capacity")), rq.drops(), "the oldest queued one, told once");
+        assertEquals(Requests.MAX_OPEN, rq.size());
+        for (int i = 0; i < Requests.MAX_OPEN; i++) take(null);
+        assertNull(say(rq, "later", "x"), "all leased: the new message is not kept");
+        assertEquals(List.of(new Requests.Drop(id("later"), "later", null, "capacity")), rq.drops());
+        assertEquals(2, rq.describe().getAsJsonObject("dropped").get("capacity").getAsLong());
     }
 
     @Test

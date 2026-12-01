@@ -48,7 +48,7 @@ public final class Requests {
     private static final Logger LOG = LogUtils.getLogger();
     /** A lease ends when not renewed for this long: heartbeat at least every 20 s. */
     public static final long LEASE_MS = 60_000;
-    /** A queued request nobody took, with no message for this long, is dropped. */
+    /** A queued request nobody took, with no message for this long, is dropped (and its player told). */
     public static final long IDLE_MS = 60 * 60_000L;
     public static final String DEFAULT_LANE = "talk";
     static final int MAX_OPEN = 512, MAX_MESSAGES = 50, TEXT = 2000;
@@ -56,6 +56,9 @@ public final class Requests {
 
     /** One message of a request: its ticket is null after a restart until minted again. */
     public record Message(String ticket, String text, long time, String via, String input, String dim, int[] pos) {}
+
+    /** A request dropped without an answer ({@code capacity}: too many open; {@code idle}: nobody took it in time). */
+    public record Drop(UUID player, String name, String request, String reason) {}
 
     /** What a lease binds a call to: the request's player, their newest ticket (null: none alive), the request. */
     public record Bound(UUID player, String name, String ticket, String request) {}
@@ -108,6 +111,9 @@ public final class Requests {
     private long nextOrder = 1;
     private boolean dirty;
     private long taken, closed, requeued;
+    /** Drops not told to their players yet ({@link #drops}), and how many of each reason this run. */
+    private final List<Drop> drops = new ArrayList<>();
+    private final Map<String, Long> dropped = new LinkedHashMap<>();
     /** Agent → when it last took, renewed or reported its limits: it works through requests (V2's status follows them). */
     private final Map<String, Long> served = new java.util.HashMap<>();
     private final Limits limits = new Limits();
@@ -146,14 +152,24 @@ public final class Requests {
 
     /**
      * An addressed message: joins the player's open request with that agent (a follow-up, delivered to its holder),
-     * else opens a request at the end of the queue. Returns the request's id.
+     * else opens a request at the end of the queue. Returns the request's id; null when {@value #MAX_OPEN} requests
+     * are open and every one is leased (the message is then dropped, and told, as a capacity drop).
      */
     public String message(UUID player, String name, String agent, Message m, boolean verified, boolean named, Privacy.Flags flags) {
         lock.lock();
         try {
             Request r = find(player, agent);
             if (r == null) {
-                while (open.size() >= MAX_OPEN) dropOldestQueued();
+                while (open.size() >= MAX_OPEN) {
+                    if (!dropOldestQueued()) {
+                        // Every open request is being worked on: a leased one is never dropped, so this one is.
+                        drop(new Drop(player, name, null, "capacity"));
+                        LOG.info("Almighty: a message of {} dropped: {} requests open, all being worked on", name, MAX_OPEN);
+                        Tickets t = tickets;
+                        if (t != null && m.ticket() != null) t.release(m.ticket());
+                        return null;
+                    }
+                }
                 r = new Request("r" + newId(6), nextOrder++, player, name, agent, m.time());
                 open.put(r.id, r);
             }
@@ -181,12 +197,34 @@ public final class Requests {
         return null;
     }
 
-    private void dropOldestQueued() {
+    /** Drop the oldest queued request to make room; false when every open request is leased (none is dropped). */
+    private boolean dropOldestQueued() {
         Request oldest = null;
         for (Request r : open.values()) if (r.lease == null && (oldest == null || r.order < oldest.order)) oldest = r;
-        if (oldest == null) oldest = open.values().iterator().next();
+        if (oldest == null) return false;
         remove(oldest);
+        drop(new Drop(oldest.player, oldest.name, oldest.id, "capacity"));
         LOG.info("Almighty: request {} of {} dropped: {} requests open", oldest.id, oldest.name, MAX_OPEN);
+        return true;
+    }
+
+    private void drop(Drop d) {
+        drops.add(d);
+        // Bounded: the server tells them every second; a backlog beyond this is counted, not kept.
+        while (drops.size() > MAX_OPEN) drops.removeFirst();
+        dropped.merge(d.reason(), 1L, Long::sum);
+    }
+
+    /** The drops since the last call, each once, to tell their players (ADR-6: no request vanishes silently). */
+    public List<Drop> drops() {
+        lock.lock();
+        try {
+            List<Drop> out = List.copyOf(drops);
+            drops.clear();
+            return out;
+        } finally {
+            lock.unlock();
+        }
     }
 
     private void remove(Request r) {
@@ -548,7 +586,10 @@ public final class Requests {
                 requeued++;
                 back = true;
             } else if (r.lease == null && now - r.last() > IDLE_MS) {
+                // Only a queued request: a leased one is never dropped (its lease ending puts it back in the queue).
                 remove(r);
+                drop(new Drop(r.player, r.name, r.id, "idle"));
+                LOG.info("Almighty: request {} of {} dropped: nobody took it within {} minutes", r.id, r.name, IDLE_MS / 60_000);
             }
         }
         if (back) arrived.signalAll();
@@ -635,6 +676,9 @@ public final class Requests {
             o.addProperty("taken", taken);
             o.addProperty("closed", closed);
             o.addProperty("requeued", requeued);
+            JsonObject d = new JsonObject();
+            dropped.forEach(d::addProperty);
+            o.add("dropped", d);
             return o;
         } finally {
             lock.unlock();

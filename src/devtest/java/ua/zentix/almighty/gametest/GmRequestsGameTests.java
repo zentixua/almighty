@@ -121,6 +121,30 @@ public final class GmRequestsGameTests {
         h.succeed();
     }
 
+    /** ADR-6 (E0.4): a request nobody took within the idle time is dropped, and its player is told in their language. */
+    @GameTest(template = "floor", batch = "gm_requests_idle_drop", timeoutTicks = 100)
+    public static void anIdleDropIsToldToThePlayer(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = friends(h, gm);
+        ServerPlayer ann = player(h, "e04-ann", UUID.randomUUID());
+        try {
+            // A request whose message is older than the idle time (the server's clock is not moved: tests run side by
+            // side on 26.x and their requests must not drop).
+            long now = System.currentTimeMillis();
+            gm.requests().message(ann.getUUID(), "e04-ann", "gm", new Requests.Message(null, "build me a mill", now - Requests.IDLE_MS - 1,
+                    "gm", null, "minecraft:overworld", new int[] {0, 64, 0}), true, false, Privacy.Flags.NONE);
+            check(gm.requests().openFor(ann.getUUID()) != null, "the request is open");
+            gm.requests().tick(now);
+            check(gm.requests().openFor(ann.getUUID()) == null, "dropped after the idle time");
+            gm.tellDrops();
+            check(gm.inbox().toldAt(ann.getUUID(), "almighty.request.dropped.idle") > 0, "the player was told");
+            check(gm.requests().describe().getAsJsonObject("dropped").get("idle").getAsLong() >= 1, "counted in status");
+        } finally {
+            restore(h, gm, before, ann);
+        }
+        h.succeed();
+    }
+
     /** X2: a lease acts only for its own player: another player's ticket is 400 wrong_requester, the lease alone is its player. */
     @GameTest(template = "floor", batch = "gm_requests_lease_binds", timeoutTicks = 100)
     public static void aLeaseCannotActForAnotherPlayer(GameTestHelper h) throws Exception {

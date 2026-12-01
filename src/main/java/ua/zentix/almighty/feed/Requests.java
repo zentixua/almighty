@@ -186,6 +186,17 @@ public final class Requests {
         }
     }
 
+    /** The open request one of whose messages carries {@code ticket}: its id, or null. */
+    public String holding(String ticket) {
+        lock.lock();
+        try {
+            for (Request r : open.values()) for (Message m : r.messages) if (ticket.equals(m.ticket())) return r.id;
+            return null;
+        } finally {
+            lock.unlock();
+        }
+    }
+
     /** The newest open request of this player with any agent: its id, or null. */
     public String openFor(UUID player) {
         lock.lock();

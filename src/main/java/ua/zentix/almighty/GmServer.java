@@ -1426,7 +1426,9 @@ public final class GmServer {
      * coordinates the button carries, a command the server built from checked numbers and bound to the click's own
      * ticket) runs at least at {@link #TELEPORT_LEVEL}, capped by the ceiling: vanilla's {@code /tp} needs level 2,
      * which members and guests lack, and the click is that player's own wish to go there. The gate, deny list,
-     * zones and confirmations still check the call as any other.
+     * zones and confirmations still check the call as any other. Legacy worlds only: by effect the click is decided as
+     * the clicker's own request ({@code self.move} at the role's level, E0.7); legacy keeps this until it compiles into
+     * a by-effect template (E1.3), the one intended difference there.
      */
     public ua.zentix.almighty.act.CommandRunner.As commandAs(Gate.Rights r, java.util.List<String> commands) throws RpcException {
         ua.zentix.almighty.act.CommandRunner.As as = commandAs(r);
@@ -1727,11 +1729,6 @@ public final class GmServer {
             if (k != null && k.maxLevel() >= level) return r;
         }
         return ua.zentix.almighty.policy.Role.OWNER;
-    }
-
-    /** Whether {@code commands} are the server's own button command bound to this ticket's click (a tp button). */
-    public boolean clickCommand(Gate.Rights r, java.util.List<String> commands) {
-        return r.ticket() != null && tickets.isClickCommand(r.ticket().id(), commands);
     }
 
     /** The lowest role that holds {@code kind} in {@code profile}; the owner when none does. */

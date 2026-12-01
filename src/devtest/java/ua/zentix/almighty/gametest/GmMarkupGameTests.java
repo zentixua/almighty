@@ -182,4 +182,65 @@ public final class GmMarkupGameTests {
         }
         h.succeed();
     }
+
+    /**
+     * E0.7: on a by-effect world a tp button is the clicker's own request, decided by effect (kind {@code self.move} at
+     * the role's level), not run at vanilla's tp level for anyone. On {@code public} a guest lacks self.move and stays;
+     * a builder holds it and goes. On {@code survival-friends} a member holds it.
+     */
+    @GameTest(template = "floor", batch = "gm_markup_tp_effect")
+    public static void aTeleportButtonIsDecidedByEffect(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        UUID guestId = UUID.randomUUID(), builderId = UUID.randomUUID();
+        ServerPlayer guest = player(h, "tp-guest", guestId), builder = player(h, "tp-builder", builderId);
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        BlockPos start = h.absolutePos(new BlockPos(1, 2, 1)), target = h.absolutePos(new BlockPos(3, 2, 3));
+        try {
+            // The buttons are minted first, by an agent that may speak to anyone (private: its floor is the owner).
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\nidentity = \"proxy\""));
+            String line = String.format(java.util.Locale.ROOT, "{\"text\": \"<action:tp %d %d %d>here</action>\", \"to\": [\"tp-guest\", \"tp-builder\"]}",
+                    target.getX(), target.getY(), target.getZ());
+            gm.dispatch().invoke(GM, "say", params(line)).join();
+            String onPublic = ChatActions.newest().id();
+            gm.dispatch().invoke(GM, "say", params(line)).join();
+            String onFriends = ChatActions.newest().id();
+            check(!onPublic.equals(onFriends), "two buttons");
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"public\"\nidentity = \"proxy\"\nowners = [\""
+                    + UUID.randomUUID() + "\"]"));
+            java.nio.file.Files.createDirectories(gm.profiles().worldToml().getParent());
+            java.nio.file.Files.writeString(gm.profiles().worldToml(), "profile = \"public\"\n");
+            gm.profiles().refresh(server.getResourceManager(), Long.MAX_VALUE / 2);
+            check(gm.profile().name().equals("public"), "the world is on public: " + gm.profile().name());
+            gm.roles().set(builderId, "tp-builder", ua.zentix.almighty.policy.Role.BUILDER, null, ua.zentix.almighty.policy.Role.OWNER, "test");
+            Nodes.refresh(server);
+            for (ServerPlayer p : List.of(guest, builder)) p.teleportTo(start.getX() + 0.5, start.getY(), start.getZ() + 0.5);
+            click(h, guest, onPublic);
+            check(at(guest, start), "a guest's click on public does not move them: " + guest.position());
+            var refusal = gm.audit().recent(1, e -> e.get("method").getAsString().equals("command"));
+            check(!refusal.isEmpty() && refusal.get(0).getAsJsonObject().get("outcome").getAsString().equals("policy")
+                    && refusal.get(0).getAsJsonObject().get("error").getAsString().contains("self.move")
+                    && refusal.get(0).getAsJsonObject().get("requester").getAsString().equals(guestId.toString()),
+                    "refused by effect for missing self.move: " + refusal);
+            click(h, builder, onPublic);
+            check(at(builder, target), "a builder holds self.move on public: " + builder.position());
+            // survival-friends: a member (no role, verified, friends preset) holds self.move at level 2.
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\""
+                    + UUID.randomUUID() + "\"]"));
+            java.nio.file.Files.writeString(gm.profiles().worldToml(), "profile = \"survival-friends\"\n");
+            gm.profiles().refresh(server.getResourceManager(), Long.MAX_VALUE / 2 + 1);
+            check(gm.profile().name().equals("survival-friends"), "the world is on survival-friends: " + gm.profile().name());
+            Nodes.refresh(server);
+            click(h, guest, onFriends);
+            check(at(guest, target), "a member's click teleports on survival-friends: " + guest.position());
+        } finally {
+            gm.roles().set(builderId, "tp-builder", null, null, ua.zentix.almighty.policy.Role.OWNER, "test");
+            java.nio.file.Files.deleteIfExists(gm.profiles().worldToml());
+            gm.profiles().refresh(server.getResourceManager(), Long.MAX_VALUE - 1);
+            gm.policies().set(before);
+            server.getPlayerList().remove(guest);
+            server.getPlayerList().remove(builder);
+        }
+        h.succeed();
+    }
 }

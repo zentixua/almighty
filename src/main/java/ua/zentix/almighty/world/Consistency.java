@@ -179,8 +179,8 @@ public final class Consistency {
 
     /**
      * After one command ran (server thread): if it changed a global setting, it goes into the lane and its result gets
-     * {@code global}: the setting, its lane number and the state after. Earlier requests it overrides whose players
-     * already heard their receipt are told now. A command that failed, or an {@code execute} whose condition ran no
+     * {@code global}: the setting, its lane number and the state after. Earlier requests it overrides that were already
+     * answered ({@link #answered}) are told now. A command that failed, or an {@code execute} whose condition ran no
      * branch ({@code ran: false}), changed nothing.
      */
     public void global(Caller caller, JsonObject params, CommandZones.Shape s, String line, JsonObject r) {
@@ -192,7 +192,8 @@ public final class Consistency {
         String command = line.strip();
         if (command.startsWith("/")) command = command.substring(1);
         List<GlobalLane.Entry> tell = new ArrayList<>();
-        GlobalLane.Entry e = lane.changed(s.global(), command, key, caller.requester(), player, caller.name(), tell);
+        String ticket = caller.requester() != null && params.get("for") instanceof com.google.gson.JsonPrimitive t ? t.getAsString() : null;
+        GlobalLane.Entry e = lane.changed(s.global(), command, key, caller.requester(), ticket, player, caller.name(), tell);
         JsonObject g = new JsonObject();
         g.addProperty("kind", e.kind);
         g.addProperty("lane", e.seq);
@@ -298,16 +299,12 @@ public final class Consistency {
     }
 
     /**
-     * A receipt went to its player: its global changes are told from now on; one another request has already
-     * overridden is told at once, beside the receipt.
+     * The request with {@code ticket} has been answered (its receipt went, the agent's closing reply went, or a call
+     * of it returned with no receipt waiting): its global changes are told from now on, and one another request has
+     * already overridden is told at once, after that answer.
      */
-    public void receipted(List<Long> seqs) {
-        for (long seq : seqs) {
-            GlobalLane.Entry e = lane.get(seq);
-            if (e == null || e.told) continue;
-            e.told = true;
-            if (e.overriddenBy != null) notice(e);
-        }
+    public void answered(String ticket) {
+        for (GlobalLane.Entry e : lane.answered(ticket)) notice(e);
     }
 
     /** Tell the earlier requester what holds now: whose request ran what, how long after theirs. */

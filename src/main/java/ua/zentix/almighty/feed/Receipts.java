@@ -38,11 +38,8 @@ public final class Receipts {
     /** What a job looks like to the receipts: unknown (gone from history), still going, done, or ended otherwise. */
     public enum JobState { GONE, GOING, DONE, ENDED }
 
-    /**
-     * A call with effects: its method and parameters (facts and the exact call), its change, its jobs and the global
-     * lane numbers of the settings it changed ({@code ua.zentix.almighty.world.GlobalLane}).
-     */
-    public record Call(String method, JsonObject params, long change, List<Long> jobs, List<Long> lanes) {}
+    /** A call with effects: its method and parameters (facts and the exact call), its change and its jobs. */
+    public record Call(String method, JsonObject params, long change, List<Long> jobs) {}
 
     /** A finished request: the player, its calls that did their work, in order. */
     public record Done(UUID player, String ticket, List<Call> calls) {}
@@ -62,9 +59,18 @@ public final class Receipts {
 
     private final LongSupplier clock;
     private final Map<String, Request> requests = new LinkedHashMap<>();
+    private java.util.function.Consumer<String> dropped = t -> {};
 
     public Receipts(LongSupplier clock) {
         this.clock = clock;
+    }
+
+    /**
+     * Told the ticket of each request that leaves without a receipt or a closing reply (forgotten, expired, nothing
+     * left), so a setting it changed is told without one ({@code ua.zentix.almighty.world.GlobalLane#answered}).
+     */
+    public void onDropped(java.util.function.Consumer<String> dropped) {
+        this.dropped = dropped;
     }
 
     /** A call with effects made with {@code ticket} for {@code player} has returned; {@code result} its result. */
@@ -73,7 +79,7 @@ public final class Receipts {
         Request r = requests.computeIfAbsent(ticket, t -> new Request(player, now));
         // A reply stays a reply: calls after it join the same receipt if they come before its jobs are done.
         r.last = now;
-        r.calls.add(new Call(method, params, change, jobs(result), lanes(result)));
+        r.calls.add(new Call(method, params, change, jobs(result)));
     }
 
     /** The agent replied to the request's player with this ticket: its receipt goes as soon as its jobs are done. */
@@ -99,6 +105,7 @@ public final class Receipts {
             Request r = e.getValue();
             if (now - r.started >= MAX_MS) {
                 it.remove();
+                dropped.accept(e.getKey());
                 continue;
             }
             if (!r.replied && now - r.last < QUIET_MS) continue;
@@ -106,6 +113,7 @@ public final class Receipts {
             if (kept == null) continue;
             it.remove();
             if (!kept.isEmpty()) out.add(new Done(r.player, e.getKey(), kept));
+            else dropped.accept(e.getKey());
         }
         return out;
     }
@@ -152,22 +160,12 @@ public final class Receipts {
 
     /** The player left or stopped their requests: what waited for them gives no receipt. */
     public void forget(UUID player) {
-        requests.values().removeIf(r -> r.player.equals(player));
-    }
-
-    /** Global lane numbers a command call's result carries: {@code global.lane} of each command's result (a by-effect function's {@code results}). */
-    static List<Long> lanes(JsonElement result) {
-        List<Long> out = new ArrayList<>();
-        com.google.gson.JsonArray a = result instanceof com.google.gson.JsonArray arr ? arr
-                : result instanceof JsonObject o && o.get("results") instanceof com.google.gson.JsonArray r ? r : null;
-        if (a == null) return out;
-        for (JsonElement el : a) {
-            if (el instanceof JsonObject r && r.get("global") instanceof JsonObject g && g.get("lane") instanceof com.google.gson.JsonPrimitive n
-                    && n.isNumber()) {
-                out.add(n.getAsLong());
-            }
+        for (var it = requests.entrySet().iterator(); it.hasNext(); ) {
+            var e = it.next();
+            if (!e.getValue().player.equals(player)) continue;
+            it.remove();
+            dropped.accept(e.getKey());
         }
-        return out;
     }
 
     /** Job ids a call's result names: a job's description ({@code id}, {@code kind}, {@code state}) or {@code jobs}. */

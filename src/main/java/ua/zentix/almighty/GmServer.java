@@ -173,6 +173,8 @@ public final class GmServer {
             return level != null && claims.claimed(level, Mc.chunkX(cp), Mc.chunkZ(cp));
         });
         this.consistency = new ua.zentix.almighty.world.Consistency(this);
+        // A request that leaves without a receipt (stopped, expired, nothing left) is answered all the same (V22).
+        receipts.onDropped(consistency::answered);
         // GameTest keeps the audit in memory: no files in the test run directory.
         this.audit = new Audit(server instanceof net.minecraft.gametest.framework.GameTestServer ? null
                 : server.getServerDirectory().resolve("logs").resolve("almighty"),
@@ -380,35 +382,46 @@ public final class GmServer {
                 });
             }
             if (caller.requester() == null) return;
-            if (error instanceof RpcException r && r.status() == 403 && r.code().equals("policy")) {
-                // F3: only refusals of what the GM tried to do for the player count toward their /gm cool-down; the
-                // GM's own lookups (reads) never shut a player out (29.11: 5 cool-downs in 40 normal requests).
-                // A request the owner was asked about (F10, asked: true) is not the player misbehaving either.
-                boolean asked = r.details().get("asked") instanceof com.google.gson.JsonPrimitive a && a.isBoolean() && a.getAsBoolean();
-                if (!Api.readOnly(method, params) && !asked) {
-                    inbox.friction().refused(caller.requester());
-                    server.execute(() -> inbox.refused(caller.requester()));
+            // A request is answered when one of its calls returns with no receipt left waiting (its agent closed it
+            // with a reply, or nothing of it makes a receipt): a global setting of it that another request overrode,
+            // or overrides later, is told to its player then (VISION V22), after the reply. Queued after the receipt
+            // bookkeeping below, so a call that starts a receipt is not taken for an answered request.
+            String answers = Api.readOnly(method, params) ? null : ticket(params);
+            try {
+                if (error instanceof RpcException r && r.status() == 403 && r.code().equals("policy")) {
+                    // F3: only refusals of what the GM tried to do for the player count toward their /gm cool-down; the
+                    // GM's own lookups (reads) never shut a player out (29.11: 5 cool-downs in 40 normal requests).
+                    // A request the owner was asked about (F10, asked: true) is not the player misbehaving either.
+                    boolean asked = r.details().get("asked") instanceof com.google.gson.JsonPrimitive a && a.isBoolean() && a.getAsBoolean();
+                    if (!Api.readOnly(method, params) && !asked) {
+                        inbox.friction().refused(caller.requester());
+                        server.execute(() -> inbox.refused(caller.requester()));
+                    }
+                    return;
                 }
-                return;
+                // A question put to the player about their own request (F12 friction).
+                if (error instanceof RpcException r && r.status() == 202 && r.details().get("kind") instanceof com.google.gson.JsonPrimitive k
+                        && k.getAsString().equals("requester")) {
+                    inbox.friction().question(caller.requester());
+                }
+                if (error != null || Api.readOnly(method, params)) return;
+                java.util.UUID player = caller.requester();
+                if (ua.zentix.almighty.feed.Receipts.bookkeeping(method)) return;
+                // Work for the player: a line still showing says "on it" (brief X5); only their reply or done ends it.
+                server.execute(() -> status.onIt(player));
+                // Commands report per command; a receipt only for what actually happened.
+                if (ua.zentix.almighty.policy.Decisions.failed(result)) return;
+                String ticket = ticket(params);
+                if (ticket == null) return;
+                JsonObject kept = params.deepCopy();
+                JsonElement res = result instanceof JsonElement e ? e.deepCopy() : null;
+                long recorded = change;
+                server.execute(() -> receipts.call(ticket, player, method, kept, res, recorded));
+            } finally {
+                if (answers != null) server.execute(() -> {
+                    if (!receipts.waiting(answers)) consistency.answered(answers);
+                });
             }
-            // A question put to the player about their own request (F12 friction).
-            if (error instanceof RpcException r && r.status() == 202 && r.details().get("kind") instanceof com.google.gson.JsonPrimitive k
-                    && k.getAsString().equals("requester")) {
-                inbox.friction().question(caller.requester());
-            }
-            if (error != null || Api.readOnly(method, params)) return;
-            java.util.UUID player = caller.requester();
-            if (ua.zentix.almighty.feed.Receipts.bookkeeping(method)) return;
-            // Work for the player: a line still showing says "on it" (brief X5); only their reply or done ends it.
-            server.execute(() -> status.onIt(player));
-            // Commands report per command; a receipt only for what actually happened.
-            if (ua.zentix.almighty.policy.Decisions.failed(result)) return;
-            String ticket = ticket(params);
-            if (ticket == null) return;
-            JsonObject kept = params.deepCopy();
-            JsonElement res = result instanceof JsonElement e ? e.deepCopy() : null;
-            long recorded = change;
-            server.execute(() -> receipts.call(ticket, player, method, kept, res, recorded));
         });
         // Requests and memory (scaling X1): GameTest keeps them in memory, as the audit.
         boolean test = server instanceof net.minecraft.gametest.framework.GameTestServer;
@@ -619,9 +632,7 @@ public final class GmServer {
         status.end(p.getUUID(), true);
         receiptsSent++;
         // A global setting another request changed after this one: the player hears what holds now, beside the receipt.
-        List<Long> lanes = new ArrayList<>();
-        for (var c : done.calls()) lanes.addAll(c.lanes());
-        consistency.receipted(lanes);
+        consistency.answered(done.ticket());
     }
 
     /** Each change of a receipt's request → all of that request's undoable changes, newest first (bounded). */

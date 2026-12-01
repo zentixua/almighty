@@ -44,10 +44,28 @@ should do.
    rights table.
 7. **Rules are visible to those they concern.** Defaults are honest (bots are labelled, others' things are closed),
    and a lifted default can be seen by the players it affects.
-8. **Scale.** Every request is handled in parallel and independently; shared state lives in the mod, not in one
-   agent's context, and the mod resolves conflicts in the world. The only limits are the owner's budget and the
-   server's capacity, and the player sees them ("you are #2"), never silence.
+8. **One being at any scale.** See Scale below.
 9. **Depends on no one.** One jar, any AI harness with all of its own tools.
+
+## Scale
+
+**Goal.** The GM feels like one and the same being and answers equally well however many people play: one, five or a
+hundred.
+
+1. **One being: shared state.** Everything that makes the GM itself (the base, its role, memory, agreements, what was
+   done, where and for whom) lives in the mod. No worker keeps it to itself.
+2. **Many hands: parallel workers.** Each conversation is carried by its own worker with that conversation's full
+   context and the shared state. How many run at once is decided only by budget and hardware.
+3. **One world: the mod settles conflicts.** Parallel actions do not break each other: the mod orders what overlaps and
+   tells each person what really happened.
+4. **Nothing is lost.** A request lives in the mod until it is answered. If a worker fails, another picks it up, and
+   the player never gets two answers.
+
+There is no ceiling on players from our side: any number in the mod or the runner is either an owner's default or
+protection of the server from crashing. The real limits are the owner's budget, the model API's limits, hardware and the
+server's TPS; when one is reached, the player sees which and their place in line, never silence. A load test with bot
+players on every release measures the scale axis (time to first answer, no lost request, TPS) against the last
+release; "handles N" is a measured figure in the README, not a promise.
 
 ## Limits
 

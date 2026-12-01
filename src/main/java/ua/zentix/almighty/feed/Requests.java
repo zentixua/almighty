@@ -8,6 +8,7 @@ import com.mojang.logging.LogUtils;
 import org.slf4j.Logger;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.memory.Privacy;
+import ua.zentix.almighty.policy.Tickets;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -34,8 +35,10 @@ import java.util.function.LongSupplier;
  * ({@code requests.handoff}) or closes it ({@code requests.done}). Follow-ups reach the worker holding the request on
  * its next heartbeat or take. A lease not renewed within {@value #LEASE_MS} ms ends and the request goes back to the
  * queue at its place (its first message's order), so a killed worker loses nothing and its late calls are refused
- * (the lease is gone): the player gets one reply. Open requests survive a restart in
- * {@code <world>/almighty/requests.json} (without tickets: they are minted again, keeping their age, never extended).
+ * (the lease is gone): the player gets one reply. A request's tickets live as long as it is open (ADR-6,
+ * {@link Tickets#hold}): a request taken an hour after its message can still be answered with the player's live rights;
+ * they end when it closes or is dropped. Open requests survive a restart in {@code <world>/almighty/requests.json}
+ * (without tickets: they are minted again and held).
  *
  * <p>Prior art: a work queue with visibility timeouts (SQS, Kubernetes leases); no library fits a few hundred items
  * held beside the server's own tickets, so it is plain Java. Thread-safe: messages arrive on the server thread, takes
@@ -111,10 +114,28 @@ public final class Requests {
     /** An agent that took, renewed or reported nothing for this long no longer counts as working through requests. */
     static final long SERVED_MS = 2 * LEASE_MS;
 
+    /** The server's tickets: a request holds its messages' tickets while it is open (null: nothing held, unit tests). */
+    private volatile Tickets tickets;
+
     /** {@code file} null: nothing is saved (GameTest). */
     public Requests(LongSupplier clock, Path file) {
         this.clock = clock;
         this.file = file;
+    }
+
+    /** Hold the tickets of open requests' messages in {@code t} (set before {@link #load}). */
+    public void tickets(Tickets t) {
+        this.tickets = t;
+    }
+
+    private void hold(Message m) {
+        Tickets t = tickets;
+        if (t != null && m.ticket() != null) t.hold(m.ticket());
+    }
+
+    private void release(Message m) {
+        Tickets t = tickets;
+        if (t != null && m.ticket() != null) t.release(m.ticket());
     }
 
     private static String newId(int bytes) {
@@ -138,8 +159,9 @@ public final class Requests {
             }
             r.name = name;
             r.messages.add(new Message(m.ticket(), clip(m.text()), m.time(), m.via(), m.input(), m.dim(), m.pos()));
+            hold(m);
             while (r.messages.size() > MAX_MESSAGES) {
-                r.messages.removeFirst();
+                release(r.messages.removeFirst());
                 r.delivered = Math.max(0, r.delivered - 1);
             }
             r.verified = verified;
@@ -169,6 +191,8 @@ public final class Requests {
 
     private void remove(Request r) {
         open.remove(r.id);
+        Tickets t = tickets;
+        if (t != null) for (Message m : r.messages) t.end(m.ticket());
         recentlyClosed.addLast(new Closed(r.id, r.player, r.secret, r.prank, clock.getAsLong()));
         while (recentlyClosed.size() > MAX_OPEN) recentlyClosed.removeFirst();
         if (r.lease != null) byLease.remove(r.lease);
@@ -388,6 +412,7 @@ public final class Requests {
             if (unseen > 0) {
                 // The follow-ups alone stay open: what the holder answered is done.
                 List<Message> rest = new ArrayList<>(r.messages.subList(answered, r.messages.size()));
+                r.messages.subList(0, answered).forEach(this::release);
                 r.messages.clear();
                 r.messages.addAll(rest);
                 release(r);
@@ -415,11 +440,23 @@ public final class Requests {
         dirty = true;
     }
 
-    /** What a lease binds a call to; 409 when the lease has ended, 403 when it is another agent's. */
+    /**
+     * What a lease binds a call to; 409 when the lease has ended, 403 when it is another agent's. A lease may always
+     * answer its own player (ADR-6): if the newest message has no live ticket (none was minted, or the table lost it),
+     * one is minted for it now with the message's time and held, so the call carries the player's live rights.
+     */
     public Bound bound(String lease, String agent) throws RpcException {
         lock.lock();
         try {
             Request r = leased(lease, agent);
+            Tickets t = tickets;
+            if (t != null && !r.messages.isEmpty()) {
+                Message last = r.messages.getLast();
+                if (last.ticket() == null || t.peek(last.ticket()) == null) {
+                    String id = t.restore(r.player, r.name, r.agent, last.time(), r.verified, r.named);
+                    r.messages.set(r.messages.size() - 1, new Message(id, last.text(), last.time(), last.via(), last.input(), last.dim(), last.pos()));
+                }
+            }
             return new Bound(r.player, r.name, r.ticket(), r.id);
         } finally {
             lock.unlock();
@@ -731,7 +768,7 @@ public final class Requests {
 
     /**
      * Load the open requests a previous run saved: all queued (leases end with the server), each message's ticket
-     * minted again with its original time, so it ends when it would have ended.
+     * minted again with its original time and held while the request stays open.
      */
     public int load(Minter minter) {
         if (file == null || !Files.isRegularFile(file)) return 0;
@@ -754,8 +791,10 @@ public final class Requests {
                     if (j.get("pos") instanceof JsonArray p) pos = new int[]{p.get(0).getAsInt(), p.get(1).getAsInt(), p.get(2).getAsInt()};
                     long time = j.get("time").getAsLong();
                     String ticket = minter.mint(r.player, r.name, r.agent, time, r.verified, r.named);
-                    r.messages.add(new Message(ticket, j.get("text").getAsString(), time, j.has("via") ? j.get("via").getAsString() : null,
-                            j.has("input") ? j.get("input").getAsString() : null, j.has("dimension") ? j.get("dimension").getAsString() : null, pos));
+                    Message m = new Message(ticket, j.get("text").getAsString(), time, j.has("via") ? j.get("via").getAsString() : null,
+                            j.has("input") ? j.get("input").getAsString() : null, j.has("dimension") ? j.get("dimension").getAsString() : null, pos);
+                    r.messages.add(m);
+                    hold(m);
                 }
                 o.getAsJsonArray("notes").forEach(n -> r.notes.add(n.getAsString()));
                 open.put(r.id, r);

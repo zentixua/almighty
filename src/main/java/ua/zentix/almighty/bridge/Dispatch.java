@@ -132,7 +132,7 @@ public final class Dispatch {
             return bound;
         }
         if (b.ticket() == null) {
-            throw new RpcException(403, "ticket", "The request's newest ticket expired (10 minutes): ask " + b.name() + " to repeat");
+            throw new RpcException(403, "ticket", "The request has no live ticket: ask " + b.name() + " to repeat");
         }
         bound.addProperty("for", b.ticket());
         return bound;

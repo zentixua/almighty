@@ -11,13 +11,17 @@ import java.util.function.LongSupplier;
 
 /**
  * Request tickets (plan 4.6): minted by the server only for a message a player addressed to the game master, bound to
- * (player UUID, agent, feed event, time), valid {@value #TTL_MS} ms and never extended. A ticket says who asked; it
- * never raises rights (step 5 runs a ticketed call with at most the requester's rights). Unguessable: 128 random
- * bits. Thread-safe: minted on the server thread, checked on bridge threads.
+ * (player UUID, agent, feed event, time). A ticket of a message in an open request ({@code feed/Requests}) lives as
+ * long as that request (ADR-6: the request is the authority for a reply; {@link #hold}) and ends when the request
+ * closes or is dropped ({@link #end}); any other ticket (a chat button's) lives {@value #TTL_MS} ms and is never
+ * extended. A ticket says who asked; it never raises rights (the gate evaluates the requester's rights live at each
+ * call, so an old ticket never widens anything). Unguessable: 128 random bits. Thread-safe: minted on the server
+ * thread, checked on bridge threads.
  */
 public final class Tickets {
     public static final long TTL_MS = 10 * 60_000;
-    static final int MAX = 4096;
+    /** Above every open request's tickets ({@code Requests.MAX_OPEN} × {@code MAX_MESSAGES}) plus a flood of others. */
+    static final int MAX = 32_768;
     private static final SecureRandom RANDOM = new SecureRandom();
 
     /**
@@ -51,6 +55,8 @@ public final class Tickets {
 
     private final LongSupplier clockMillis;
     private final Map<String, Ticket> byId = new ConcurrentHashMap<>();
+    /** Tickets of messages in open requests: they live while the request does, whatever their age. */
+    private final java.util.Set<String> held = ConcurrentHashMap.newKeySet();
     /** A chat button's ticket and the one command the server built for it (see {@link #clickCommand}). */
     private final Map<String, String> clicks = new ConcurrentHashMap<>();
 
@@ -75,23 +81,47 @@ public final class Tickets {
 
     /**
      * A ticket minted again after a restart for a request that was open ({@code feed/Requests}): a fresh id, its
-     * original time, so it ends when the first one would have (never extended); null when that time has passed.
+     * original time, held at once, so it lives as long as the restored request (and, once released, no longer than
+     * the first one would have).
      */
     public String restore(UUID player, String name, String agent, long created, boolean verified, boolean named) {
-        if (created + TTL_MS < clockMillis.getAsLong()) return null;
         String id = newId();
         mint(id, player, name, agent, 0, verified, named, created);
+        held.add(id);
         return id;
+    }
+
+    /** The ticket's message joined an open request: it lives while the request does. */
+    public void hold(String id) {
+        if (id != null && byId.containsKey(id)) held.add(id);
+    }
+
+    /** The ticket's message left its request but the request goes on: back to the ticket's own life. */
+    public void release(String id) {
+        if (id != null) held.remove(id);
+    }
+
+    /** The ticket's request closed or was dropped: the ticket ends with it. */
+    public void end(String id) {
+        if (id != null) forget(id);
+    }
+
+    private boolean alive(Ticket t, long now) {
+        return t.expires() >= now || held.contains(t.id());
     }
 
     private Ticket mint(String id, UUID player, String name, String agent, long seq, boolean verified, boolean named, long created) {
         long now = clockMillis.getAsLong();
         if (byId.size() >= MAX) {
-            byId.values().removeIf(t -> t.expires() < now);
-            // Still full: drop the oldest, so a flood cannot grow the table.
+            byId.values().removeIf(t -> !alive(t, now));
+            // Still full: drop the oldest not held by a request, then the oldest, so a flood cannot grow the table.
             while (byId.size() >= MAX) {
-                byId.values().stream().min(java.util.Comparator.comparingLong(Ticket::created))
-                        .ifPresent(t -> byId.remove(t.id()));
+                var oldest = byId.values().stream().filter(t -> !held.contains(t.id())).min(java.util.Comparator.comparingLong(Ticket::created))
+                        .or(() -> byId.values().stream().min(java.util.Comparator.comparingLong(Ticket::created)));
+                oldest.ifPresent(t -> {
+                    byId.remove(t.id());
+                    held.remove(t.id());
+                });
             }
         }
         Ticket t = new Ticket(id, player, name, agent, seq, created, verified, named);
@@ -105,10 +135,10 @@ public final class Tickets {
      */
     public Ticket check(String id, String agent) throws RpcException {
         Ticket t = byId.get(id);
-        if (t == null) throw new RpcException(403, "ticket", "Unknown ticket (tickets end with a server restart): ask the player to repeat");
-        if (t.expires() < clockMillis.getAsLong()) {
+        if (t == null) throw new RpcException(403, "ticket", "Unknown ticket (a ticket ends when its request closes): ask the player to repeat");
+        if (!alive(t, clockMillis.getAsLong())) {
             byId.remove(id);
-            throw new RpcException(403, "ticket", "The ticket expired (10 minutes): ask the player to repeat");
+            throw new RpcException(403, "ticket", "The ticket expired (its request is closed and 10 minutes passed): ask the player to repeat");
         }
         if (!t.agent().equals(agent)) {
             Handover h = handover;
@@ -125,12 +155,13 @@ public final class Tickets {
     /** The ticket while it lives (no agent check, nothing changes); null once unknown or expired. */
     public Ticket peek(String id) {
         Ticket t = byId.get(id);
-        return t == null || t.expires() < clockMillis.getAsLong() ? null : t;
+        return t == null || !alive(t, clockMillis.getAsLong()) ? null : t;
     }
 
     /** End a ticket before its time (a chat button's ticket lives only for its one call). */
     public void forget(String id) {
         byId.remove(id);
+        held.remove(id);
         clicks.remove(id);
     }
 

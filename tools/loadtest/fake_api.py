@@ -161,7 +161,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         t0 = time.time()
         body = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))))
-        if not self.path.startswith("/v1/messages") or not self.headers.get("x-api-key"):
+        if not self.path.startswith("/v1/messages") or not (self.headers.get("x-api-key") or self.headers.get("authorization")):
             return self.send(401, {"type": "error", "error": {"type": "authentication_error", "message": "no key"}})
         with LOCK:
             FAIL["n"] += 1

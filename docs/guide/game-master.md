@@ -55,6 +55,9 @@ that names you) with say {to}; keep next as the next after. Keep going until I s
 | Codex, ChatGPT desktop app (Codex mode) | Run the prompt in a session, or `codex exec "<prompt>"` from a script or service for an unattended game master. |
 | Others | Run the prompt; most apps keep a long-running task while it calls tools. |
 
+One session answers one message at a time. For many players talking at once, run the GM runner instead:
+[Many players at once](many-players.md).
+
 ## Memory
 
 Things the game master keeps between sessions belong in world notes (`notes {id: "world:<name>", text}`): they stay

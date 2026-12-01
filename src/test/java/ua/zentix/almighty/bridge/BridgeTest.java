@@ -205,7 +205,7 @@ class BridgeTest {
      */
     @Test
     void pollersCannotStarveJobWaits() throws Exception {
-        List<CompletableFuture<HttpResponse<String>>> held = holds("hold", Lanes.Lane.POLL.threads + Lanes.QUEUE + 8);
+        List<CompletableFuture<HttpResponse<String>>> held = holds("hold", Lanes.Lane.POLL.threads + Lanes.Lane.POLL.queue + 8);
         int busy = 0;
         for (int i = 0; i < 400 && busy < 8; i++) {
             Thread.sleep(25);
@@ -213,18 +213,18 @@ class BridgeTest {
             for (CompletableFuture<HttpResponse<String>> f : held) if (f.isDone() && f.get().statusCode() == 503) busy++;
         }
         assertEquals(8, busy, "only the polls beyond threads and queue are refused");
-        assertEquals(Lanes.QUEUE, bridge.queued(Lanes.Lane.POLL));
+        assertEquals(Lanes.Lane.POLL.queue, bridge.queued(Lanes.Lane.POLL));
         for (int i = 0; i < 20; i++) {
             long start = System.nanoTime();
             HttpResponse<String> r = post("secret-abc", "{\"method\":\"jobwait\"}");
             assertEquals(200, r.statusCode());
             assertEquals("job done", json(r).get("result").getAsString());
-            assertTrue(System.nanoTime() - start < TimeUnit.SECONDS.toNanos(2), "a job wait answers at once beside 200 polls");
+            assertTrue(System.nanoTime() - start < TimeUnit.SECONDS.toNanos(2), "a job wait answers at once beside a full poll lane");
         }
         JsonObject lanes = bridge.saturation();
         assertEquals(8, lanes.getAsJsonObject("poll").get("rejected_503").getAsLong());
         assertEquals(Lanes.Lane.POLL.threads, lanes.getAsJsonObject("poll").get("busy").getAsInt());
-        assertEquals(Lanes.QUEUE, lanes.getAsJsonObject("poll").get("queued").getAsInt());
+        assertEquals(Lanes.Lane.POLL.queue, lanes.getAsJsonObject("poll").get("queued").getAsInt());
         assertEquals(0, lanes.getAsJsonObject("wait").get("rejected_503").getAsLong());
         assertEquals(0, lanes.getAsJsonObject("call").get("rejected_503").getAsLong());
         release.countDown();
@@ -268,7 +268,7 @@ class BridgeTest {
 
     @Test
     void fullPoolAnswersBusy() throws Exception {
-        List<CompletableFuture<HttpResponse<String>>> held = holds("hold", Lanes.Lane.POLL.threads + Lanes.QUEUE + 8);
+        List<CompletableFuture<HttpResponse<String>>> held = holds("hold", Lanes.Lane.POLL.threads + Lanes.Lane.POLL.queue + 8);
         boolean busy = false;
         for (int i = 0; i < 200 && !busy; i++) {
             Thread.sleep(25);

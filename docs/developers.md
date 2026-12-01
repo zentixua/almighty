@@ -47,9 +47,10 @@ and how often it calls (`[quotas] calls_per_minute`, 1200 by default per worker,
 that for all its workers together: 429). One token may serve many workers (one per conversation): each names itself
 with the header `X-Almighty-Worker: <name>` (on `/mcp` also `?worker=<name>`; letters, digits, `. _ : -`, up to 64)
 and is counted apart. A standing feed poll (`events` with `wait` and the newest `after`, so it waits) is not counted; one that returns at once is. The bridge serves calls,
-waits for jobs and feed polls from three separate pools (8, 64 and 128 threads, each with a queue of 64; a full queue
-answers 503 `busy`), so standing feed polls never hold back a build; `status` shows each pool's load and its 503, 504
-and 429 counts under `bridge`. Best practice for many workers is still one feed poll in a dispatcher that hands
+waits for jobs and feed polls from three separate pools (8, 64 and 128 threads, with queues of 64, 64 and 128; a full
+queue answers 503 `busy`), so standing feed polls never hold back a build; `status` shows each pool's load and its 503, 504
+and 429 counts under `bridge`. Jobs (builds, views) waiting or running are bounded per worker (32) and per
+token (256); past either, the call gets 429 `jobs`. Best practice for many workers is still one feed poll in a dispatcher that hands
 messages out.
 A token for your own code: `/almighty agent add <name>` in the console writes it to
 `config/almighty/agents/<name>.token` ([headless](guide/connect/headless.md)).

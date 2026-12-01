@@ -1,12 +1,12 @@
 # GM runner: one game master for many players
 
 Almighty's own harness for running the game master when many players talk to it at once. It needs nothing beside
-the server's mod and an Anthropic API key (or the owner's own Claude login, see below), and it uses only the mod's
+the server's mod and Claude credentials (API credits or a Claude subscription, see "Credentials"), and it uses only the mod's
 public methods: any other harness can do the same through `requests.*` and `memory.*` (AGENTS.md, "Methods").
 
 ```sh
 cp mcp/gm/runner/runner.example.toml runner.toml   # edit: token_file, budget_per_hour
-export ANTHROPIC_API_KEY=…
+export ANTHROPIC_API_KEY=…          # API credits; or CLAUDE_CODE_OAUTH_TOKEN=… from `claude setup-token` (a subscription)
 uv run mcp/gm/runner/runner.py --config runner.toml --check   # bridge, character, settings; no model call
 uv run mcp/gm/runner/runner.py --config runner.toml
 ```
@@ -58,7 +58,7 @@ All optional; `runner.example.toml` lists them with their defaults. An unknown k
 | `max_starts` | 4 | Process starts at once |
 | `consolidators`, `urgent_consolidators` | 3, 2 | Consolidations at once |
 | `budget_per_hour` | 0 (none) | US dollars per sliding hour; reached, no model turn runs and players see that the GM has used its budget |
-| `auth`, `api_key_file` | `api_key` | `api_key`: `ANTHROPIC_API_KEY` or the file; `subscription`: the owner's own Claude login |
+| `api_key_file`, `oauth_token_file` | none | A file (mode 600) holding an API key or a `claude setup-token` token; otherwise the environment (below) |
 | `idle_suspend`, `new_conversation_after`, `context_cap` | 90 s, 600 s, 150 000 tokens | Session keeping |
 | `front_timeout`, `master_timeout` | 240 s, 600 s | Longest turn |
 | `state_dir` | `~/.local/state/almighty-runner` | Session files (one Claude config directory per player) |
@@ -67,9 +67,24 @@ All optional; `runner.example.toml` lists them with their defaults. An unknown k
 | `ledger` | none | A JSON-lines file: one line per model call (lane, player, request, dollars, tokens, start and turn time) and each crossing of the budget; `tools/loadtest` reads it |
 | `allow_network_state_dir` | false | `state_dir` on a network or FUSE filesystem is refused: a model process can hang on exit there and keep its memory |
 
-**API key or subscription.** Run with an API key for any server you host for others. A Claude subscription (Max) may
-power the game master only on the owner's own server, played by the owner and their friends: `auth = "subscription"`
-uses the Claude login of the user the runner runs as (`claude` signed in once) and passes no key.
+## Credentials
+
+The model sessions are Claude Code processes (the Claude Agent SDK), and they authenticate exactly as Claude Code
+does where the runner runs: the owner chooses there whether API credits or a Claude subscription pay for the GM.
+`--check` and the start line say which one the sessions will use (never the secret).
+
+| Pay with | Set (environment, or the file setting) |
+|---|---|
+| API credits (Claude Console) | `ANTHROPIC_API_KEY`, or `api_key_file` |
+| A Claude subscription (Pro, Max, Team, Enterprise) | `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token` (a one-year token), or `oauth_token_file` |
+| Amazon Bedrock, Google Vertex AI, Microsoft Foundry | Claude Code's own variables (`CLAUDE_CODE_USE_BEDROCK=1` …) |
+| An LLM gateway | `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL` |
+
+When several are set, Claude Code's order decides (a cloud provider, then a gateway token, then an API key, then a
+subscription token). A browser login (`claude login`) is **not** seen by the sessions: each player's session has its own
+Claude config directory, and Claude Code keeps a login inside the config directory; use `claude setup-token` for a
+subscription. Check Anthropic's terms for what a subscription may serve: API credits are the safe choice for a server
+whose players are not the owner's friends.
 
 ## Host
 

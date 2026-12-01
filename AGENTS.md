@@ -836,11 +836,15 @@ an agent whose floor is owner) have no TTL and no re-checks. Below owner the TTL
 fire asks `Guard` (`GmServer.ruleGuard`) again: no `almighty.rules` any more → the rule turns off; a cancel only
 where the creator may build (`build`, zones, claims; an event without a block or entity place needs the owner at
 add time); say with `speak.reply` or `speak.all`; commands as the creator (their own source and level under the
-ceiling, the agent at its floor's level at the event's place), through the deny list and `CommandZones`. Below
+ceiling, the agent at its floor's level at the event's place), through the deny list and `CommandZones`; on a
+by-effect world the filled command is decided by effect as the creator (`GmServer.decideRule`: kinds in the profile
+with the owner's grants, the role's level, content limits, amounts read at that level; a map reset is refused), and a
+refusal for rights turns the rule off at that fire (`Guard.TURNS_OFF`; E1.2, `GmRuleGameTests.ruleCommandsAreDecidedByEffect`). Below
 admin, `rule.remove` (and a same-named `rule.add`) touches only rules made for you. The creator's rights are
 cached per rule for a second or until the policy or a role changes (`Policies.CHANGES`); a script rule needs
 `engine` again, a rule with commands `command`. A rule's command template gets a command call's checks at add time
-(no `run_command`/`suggest_command`/`[Almighty]`, nothing that would need a player's confirmation); a say is a
+(no `run_command`/`suggest_command`/`[Almighty]`; on legacy nothing that would need a player's confirmation; by effect
+a template without `{fields}` is decided as the creator, so a kind they lack is refused at add); a say is a
 reply only as a chat line to the creator themself. Pause stops rules made below the owner. A rule is never made
 through an admin's one-call approval. Saved rules keep their file's `expires` verbatim; any rule's `ttl_hours`
 expires. Time counts toward `budget_ms` from the rights check on, a non-matching `when` included. Owner-approved scripts: `script {name, args}` (node

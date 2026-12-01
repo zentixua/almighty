@@ -96,9 +96,9 @@ class NotesTest {
     /** The shipped mod notes sit where their mod's id says (the compat modules' own ids). */
     @Test
     void shippedModNotesNameTheirMods() {
-        Path dir = Path.of("src/main/resources/data/almighty/almighty/notes/mods");
-        if (!Files.isDirectory(dir)) dir = Path.of("../../src/main/resources/data/almighty/almighty/notes/mods");
-        assertTrue(Files.isDirectory(dir.resolve("immersive_aircraft")) && Files.isDirectory(dir.resolve("sable")), dir.toAbsolutePath().toString());
+        for (String note : List.of("immersive_aircraft/flying", "sable/ships")) {
+            assertTrue(NotesTest.class.getResource("/data/almighty/almighty/notes/mods/" + note + ".md") != null, note);
+        }
     }
 
     @Test

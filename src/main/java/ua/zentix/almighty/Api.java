@@ -93,6 +93,30 @@ public final class Api {
                 && after != null && after.isJsonPrimitive() && after.getAsJsonPrimitive().isNumber() && feed.caughtUp(after.getAsLong());
     }
 
+    /**
+     * {@code keep_private} on {@code say} and {@code requests.done} (ADR-11, E7.6): any harness tells the server its
+     * request is a secret or a prank, as {@code memory.keep_private} does. {@code none} or absent: the server's own
+     * default (its classifier of the player's words) stands. A flag only rises; rule 0 (a secret request's agreements
+     * are never shared) is the memory's. Needs the request's player: a lease, or for.
+     */
+    static void keepPrivate(GmServer gm, ua.zentix.almighty.bridge.Args a, java.util.UUID player) throws RpcException {
+        if (!a.has("keep_private")) return;
+        String kind = a.string("keep_private");
+        if (kind.equals("none")) return;
+        if (!kind.equals("secret") && !kind.equals("prank")) throw RpcException.badRequest("keep_private: none, secret or prank");
+        if (player == null) throw RpcException.badRequest("keep_private: for the request's player, with lease (or for)");
+        flagPrivate(gm, player, kind);
+    }
+
+    /** Raise the player's current request (and the memory's view of it) to {@code kind}; returns the request id or null. */
+    static String flagPrivate(GmServer gm, java.util.UUID player, String kind) {
+        var flags = new ua.zentix.almighty.memory.Privacy.Flags(kind.equals("secret"), kind.equals("prank"), false);
+        String request = gm.requests().currentFor(player);
+        if (request != null) gm.requests().flag(request, flags);
+        gm.memory().flag(player, request, flags, System.currentTimeMillis());
+        return request;
+    }
+
     /** Whether a call has no effects: idempotency keys are ignored for it. {@code notes} with {@code text} writes a note. */
     public static boolean readOnly(String method, JsonObject params) {
         return READ_ONLY.contains(method) || (method.equals("notes") && !params.has("text"))
@@ -257,7 +281,11 @@ public final class Api {
         });
         m.put("pending", a -> gm.decisions().pending(a.caller().name(), a.string("id"), a.integer("wait", 0, 0, MAX_WAIT))
                 .thenApply(o -> (JsonElement) o));
-        m.put("say", a -> gm.onMain(() -> Chat.say(server, a)));
+        m.put("say", a -> {
+            // ADR-11: the harness's own privacy word for the request this line answers (raises the flag, never lowers).
+            keepPrivate(gm, a, a.caller().requester());
+            return gm.onMain(() -> Chat.say(server, a));
+        });
         m.put("blocks", a -> gm.onMain(() -> BlockText.read(Dims.level(server, a), a.ints("from", 3), a.ints("to", 3), a.bool("properties", true))));
         m.put("map", a -> {
             // Player markers show where players are: observe.players (rights audit M4), else bots only.
@@ -616,6 +644,8 @@ public final class Api {
         });
         m.put("requests.done", a -> {
             java.util.UUID player = gm.requests().bound(a.string("lease"), a.caller().name()).player();
+            // ADR-11: the privacy word for the request, raised before it closes (its acts and agreements look back).
+            keepPrivate(gm, a, player);
             JsonObject out = gm.requests().done(a.string("lease"), a.caller().name(), a.integer("seen", -1, -1, Integer.MAX_VALUE));
             // Closed: the player's line ends (a follow-up the holder never got keeps it open, and the line with it).
             if (out.get("closed").getAsBoolean()) gm.server().execute(() -> gm.status().end(player, true));
@@ -642,10 +672,7 @@ public final class Api {
             if (player == null) throw RpcException.badRequest("memory.keep_private: for the request's player, with lease (or for)");
             String kind = a.string("kind");
             if (!kind.equals("secret") && !kind.equals("prank")) throw RpcException.badRequest("kind: secret or prank");
-            var flags = new ua.zentix.almighty.memory.Privacy.Flags(kind.equals("secret"), kind.equals("prank"), false);
-            String request = gm.requests().currentFor(player);
-            if (request != null) gm.requests().flag(request, flags);
-            gm.memory().flag(player, request, flags, System.currentTimeMillis());
+            String request = flagPrivate(gm, player, kind);
             JsonObject out = new JsonObject();
             out.addProperty("private", kind);
             if (request != null) out.addProperty("request", request);

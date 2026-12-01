@@ -193,9 +193,9 @@ public final class Tools {
                         "override", a.get("override"));
             }
             case "say" -> {
-                a.allow("text", "component", "to", "style", "done", "ask");
+                a.allow("text", "component", "to", "style", "done", "ask", "keep_private");
                 yield call("say", "text", a.get("text"), "component", a.get("component"), "to", a.get("to"), "style", a.get("style"),
-                        "done", a.get("done"), "ask", a.get("ask"));
+                        "done", a.get("done"), "ask", a.get("ask"), "keep_private", a.get("keep_private"));
             }
             case "script" -> {
                 a.allow("code", "name", "args", "timeout_ms");
@@ -204,9 +204,9 @@ public final class Tools {
             }
             case "rule" -> rule(a);
             case "events" -> {
-                a.allow("after", "wait", "limit", "mine", "request", "lane", "note", "worker");
+                a.allow("after", "wait", "limit", "mine", "request", "lane", "note", "worker", "keep_private");
                 if (a.has("request")) yield request(a);
-                a.only("events", "lane", "note", "worker");
+                a.only("events", "lane", "note", "worker", "keep_private");
                 yield call("events", "after", a.get("after"), "wait", a.get("wait"), "limit", a.get("limit"), "mine", a.get("mine"));
             }
             case "view" -> view(a);
@@ -310,21 +310,21 @@ public final class Tools {
         a.only("events request", "after", "limit", "mine");
         return switch (action) {
             case "take" -> {
-                a.only("events request take", "note");
+                a.only("events request take", "note", "keep_private");
                 yield call("requests.take", "lane", a.get("lane"), "worker", a.get("worker"), "wait", a.get("wait"));
             }
             case "heartbeat" -> {
-                a.only("events request heartbeat", "lane", "note", "worker", "wait");
+                a.only("events request heartbeat", "lane", "note", "worker", "wait", "keep_private");
                 yield call("requests.heartbeat");
             }
             case "handoff" -> {
-                a.only("events request handoff", "worker", "wait");
+                a.only("events request handoff", "worker", "wait", "keep_private");
                 a.need("lane");
                 yield call("requests.handoff", "lane", a.get("lane"), "note", a.get("note"));
             }
             case "done" -> {
                 a.only("events request done", "lane", "note", "worker", "wait");
-                yield call("requests.done");
+                yield call("requests.done", "keep_private", a.get("keep_private"));
             }
             default -> throw new ToolError("events: request is take, heartbeat, handoff or done, not '" + action + "'");
         };

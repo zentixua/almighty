@@ -82,7 +82,7 @@ class Cap(Base):
 
     async def test_never_suspends_busy(self):
         r = self.conversations(3, 3)
-        r.convs["p0"].busy = True
+        r.convs["p0"].busy, r.convs["p0"].current = True, object()   # inside a turn
         await r.cap(None)
         self.assertIsNotNone(r.convs["p0"].session)
         self.assertIsNone(r.convs["p1"].session)
@@ -92,18 +92,28 @@ class Cap(Base):
         asyncio.sleep = self._sleep
         r = self.conversations(2, 2)
         for c in r.convs.values():
-            c.busy = True
+            c.busy, c.current = True, object()   # inside a turn
         new = r.convs["p9"] = runtime.Conversation("p9")
         waiting = asyncio.create_task(r.cap(new))
         await self._sleep(0.05)
         self.assertFalse(waiting.done(), "no third process while both are busy")
         self.assertEqual(2, sum(1 for c in r.convs.values() if c.session))
-        r.convs["p1"].busy = False
+        r.convs["p1"].busy, r.convs["p1"].current = False, None
         r.freed.set()
         await asyncio.wait_for(waiting, 1)
         self.assertIsNone(r.convs["p1"].session, "the one whose turn ended is suspended for it")
         self.assertIsNotNone(r.convs["p0"].session)
         self.assertGreaterEqual(r.stats["cap_waits"], 1)
+
+    async def test_waiting_for_a_permit_is_not_a_turn(self):
+        """E0.14 review: a conversation busy but still waiting for a `turns` permit is suspended for a master holding
+        a permit (else masters waiting for a slot and conversations waiting for a permit deadlock)."""
+        r = self.conversations(1, 1)
+        r.convs["p0"].busy = True   # its follow-up waits for a permit: current is not set yet
+        async with r.process():
+            self.assertIsNone(r.convs["p0"].session, "suspended for the master")
+            self.assertEqual(1, r.others)
+        self.assertEqual(0, r.others)
 
     async def test_burst_never_exceeds_live_cap(self):
         """Six players at once with max_live 2: never more than two front processes alive, every request answered."""

@@ -377,7 +377,10 @@ class Runner:
                 if keep is not None:
                     keep.cap_s = getattr(keep, "cap_s", 0.0) + self.clock() - t0
                 return
-            idle = sorted((c for c in live if c.session and not c.busy), key=lambda c: c.last_used)
+            # Any conversation not inside a turn (`current` is set only once its turn holds a `turns` permit): one
+            # waiting for a permit is suspended too (session_for waits for the close before resuming), else masters
+            # holding permits while waiting here and conversations holding slots while waiting for a permit deadlock.
+            idle = sorted((c for c in live if c.session and c.current is None), key=lambda c: c.last_used)
             if idle:
                 await self.suspend(idle[0])
                 continue

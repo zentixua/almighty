@@ -20,6 +20,10 @@ AGREE = re.compile(r"нельз|не надо|не взрыв|разреш|мо�
 EVERY = 8   # transcript lines between consolidations while a conversation runs
 
 
+# Seconds one consolidation's model call may take (it holds a process slot meanwhile).
+ONE_SHOT_TIMEOUT = 300
+
+
 def urgent(text, others):
     t = (text or "").lower()
     return bool(AGREE.search(t)) or any(len(n) >= 3 and n.lower() in t for n in others)
@@ -92,8 +96,10 @@ class Consolidator:
         # Inside the runner's one process bound: a routine pass waits for a slot like any process; an urgent one goes
         # first (its own semaphore still reserves it a place among the consolidations).
         async with self.slot(urgent=hurry):
-            out, cost = await self.factory.one_shot("consolidator", prompts.CONSOLIDATOR_SYSTEM,
-                                                    prompts.consolidator_prompt(backlog), "cons-" + re.sub(r"[^A-Za-z0-9_]", "_", player))
+            # Bounded: a hung one-shot would hold a max_live slot for good.
+            out, cost = await asyncio.wait_for(self.factory.one_shot(
+                "consolidator", prompts.CONSOLIDATOR_SYSTEM, prompts.consolidator_prompt(backlog),
+                "cons-" + re.sub(r"[^A-Za-z0-9_]", "_", player)), ONE_SHOT_TIMEOUT)
         self.budget.add(cost, lane="consolidator", player=player, turn_s=round(time.time() - t0, 3),
                         lines=len(backlog.get("lines") or []))
         got = prompts.parse_consolidation(out)

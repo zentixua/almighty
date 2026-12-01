@@ -248,7 +248,7 @@ public final class GmRequestsGameTests {
             check(gm.requests().flags(request).secret(), "say's keep_private raised it to secret");
             call(gm, "say", params("{\"text\":\"Still on it\",\"keep_private\":\"none\",\"lease\":\"%s\"}", lease));
             check(gm.requests().flags(request).secret(), "none never lowers it");
-            JsonObject shared = call(gm, "memory.share", params("{\"text\":\"e76-eve may use the shed\",\"players\":[\"e76-eve\"],"
+            JsonObject shared = call(gm, "memory.share", params("{\"text\":\"e76_eve may use the shed\",\"players\":[\"e76_eve\"],"
                     + "\"lease\":\"%s\"}", lease));
             check(shared.has("result") && shared.get("result").getAsString().contains("not shared"), "rule 0: a secret request shares nothing: " + shared);
             try {

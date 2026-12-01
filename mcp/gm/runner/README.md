@@ -63,6 +63,7 @@ All optional; `runner.example.toml` lists them with their defaults. An unknown k
 | `oom_score_adj` | 1000 | The kernel's OOM killer takes GM processes first, never the server |
 | `worker` | `runner` | The name the bridge counts this runner's calls under |
 | `ledger` | none | A JSON-lines file: one line per model call (lane, player, request, dollars, tokens, start and turn time) and each crossing of the budget; `tools/loadtest` reads it |
+| `allow_network_state_dir` | false | `state_dir` on a network or FUSE filesystem is refused: a model process can hang on exit there and keep its memory |
 
 **API key or subscription.** Run with an API key for any server you host for others. A Claude subscription (Max) may
 power the game master only on the owner's own server, played by the owner and their friends: `auth = "subscription"`

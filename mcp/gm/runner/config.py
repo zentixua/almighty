@@ -53,6 +53,8 @@ class Settings:
     worker: str = "runner"
     # A JSON-lines file of every model call's cost, tokens and time (lane, player, request); empty: none.
     ledger: str = ""
+    # Allow state_dir on a network or FUSE filesystem (refused by default: see network_fs).
+    allow_network_state_dir: bool = False
 
     @property
     def rpc(self):
@@ -100,6 +102,42 @@ def load(path=None, env=None):
     if not s.state_dir:
         s = dataclasses.replace(s, state_dir=os.path.join(os.path.expanduser("~"), ".local", "state", "almighty-runner"))
     return s
+
+
+NETWORK_FS = ("fuse", "nfs", "cifs", "smb", "9p", "sshfs", "afs", "ceph", "glusterfs")
+
+
+def network_fs(path, mounts=None):
+    """The filesystem type when `path` lies on a network or FUSE mount, else None (from /proc/mounts; the longest
+    mount point that holds the path). Every model process keeps its Claude config there: on such a mount a process
+    can hang in its exit flush and keep its memory for good (X7: 53 processes, 5.7 GB, config dirs on an rclone
+    mount; neither SIGKILL nor reaping frees them)."""
+    if mounts is None:
+        try:
+            with open("/proc/mounts") as f:
+                mounts = f.read()
+        except OSError:
+            return None
+    path = os.path.realpath(path)
+    best, kind = "", None
+    for line in mounts.splitlines():
+        parts = line.split()
+        if len(parts) < 3:
+            continue
+        point = parts[1].replace("\\040", " ")
+        if (path == point or path.startswith(point.rstrip("/") + "/")) and len(point) > len(best):
+            best, kind = point, parts[2]
+    return kind if kind and any(kind == t or kind.startswith(t + ".") or kind.startswith(t) for t in NETWORK_FS) else None
+
+
+def check_state_dir(s, mounts=None):
+    """Refuse a state_dir on a network or FUSE filesystem unless the owner allows it."""
+    kind = network_fs(s.state_dir, mounts)
+    if kind and not s.allow_network_state_dir:
+        raise ValueError(f"runner.toml: state_dir {s.state_dir} is on a {kind} filesystem; model processes keep their "
+                         "config there and can hang on exit holding their memory. Use a local disk "
+                         "(or allow_network_state_dir = true)")
+    return kind
 
 
 def token(s, env=None):

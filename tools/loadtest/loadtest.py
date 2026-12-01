@@ -277,6 +277,38 @@ class Run:
             os.killpg(p.pid, signal.SIGKILL)
             p.wait(10)
 
+    def survivors(self, name, wait=10):
+        """Processes still in a stopped part's process group (a model process the runner left behind), stopped by their
+        exact pids and listed in meta.json: a run never leaves anything on the box."""
+        p = self.procs.get(name)
+        if not p:
+            return []
+        left = []
+        for _ in range(wait):
+            left = []
+            for d in os.listdir("/proc"):
+                if d.isdigit():
+                    try:
+                        if os.getpgid(int(d)) == p.pid and int(d) != os.getpid():
+                            st = open(f"/proc/{d}/stat").read()
+                            if st[st.rfind(")") + 2] != "Z":
+                                left.append(int(d))
+                    except (OSError, ValueError):
+                        pass
+            if not left:
+                return []
+            time.sleep(1)
+        out = []
+        for pid in left:
+            cmd = open(f"/proc/{pid}/cmdline", "rb").read().replace(b"\0", b" ").decode(errors="replace")[:120] \
+                if os.path.exists(f"/proc/{pid}/cmdline") else ""
+            out.append({"pid": pid, "cmd": cmd})
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except OSError:
+                pass
+        return out
+
     def pinned(self, cpus, argv):
         return (["taskset", "-c", cpus] if cpus else []) + argv
 
@@ -518,6 +550,9 @@ class Run:
             meta["t_end"] = time.time()
             log("stopping the runner")
             await asyncio.to_thread(self.stop, "runner", signal.SIGTERM, 180)
+            meta["survivors"] = await asyncio.to_thread(self.survivors, "runner")
+            if meta["survivors"]:
+                log(f"runner left {len(meta['survivors'])} processes: {meta['survivors']}")
             self.stopping = True
             await collector
             await asyncio.to_thread(self.audit.poll)

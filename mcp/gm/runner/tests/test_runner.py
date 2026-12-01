@@ -429,6 +429,26 @@ class Master(Base):
         self.assertEqual([{"lease": "l1", "seen": 2}], self.bridge.of("requests.done"), "the master closes; both lines answered")
 
 
+class StateDir(unittest.TestCase):
+    MOUNTS = ("/dev/vda / ext4 rw 0 0\n"
+              "rclone-filestore:x:/mnt/attach/project-files /mnt/attach/project-files fuse.rclone rw 0 0\n"
+              "srv:/export /srv/nfs nfs4 rw 0 0\n")
+
+    def test_network_and_fuse_state_dirs_refused(self):
+        """X7: model processes whose config sat on an rclone mount hung on exit and kept 5.7 GB."""
+        self.assertEqual("fuse.rclone", config.network_fs("/mnt/attach/project-files/runs/cfg", self.MOUNTS))
+        self.assertEqual("nfs4", config.network_fs("/srv/nfs/runner", self.MOUNTS))
+        self.assertIsNone(config.network_fs("/var/lib/almighty-runner", self.MOUNTS))
+        self.assertIsNone(config.network_fs("/mnt/attach/project-filesX", self.MOUNTS), "a prefix is not a mount")
+        s = config.Settings(state_dir="/mnt/attach/project-files/state")
+        with self.assertRaises(ValueError):
+            config.check_state_dir(s, self.MOUNTS)
+        import dataclasses
+        allowed = dataclasses.replace(s, allow_network_state_dir=True)
+        self.assertEqual("fuse.rclone", config.check_state_dir(allowed, self.MOUNTS))
+        self.assertIsNone(config.check_state_dir(config.Settings(state_dir="/var/lib/r"), self.MOUNTS))
+
+
 class Limits(Base):
     async def test_budget_reached_no_turn_request_released(self):
         r = self.make(budget_per_hour=1.0)

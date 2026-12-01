@@ -66,6 +66,8 @@ async def main(argv=None):
     token = config.token(s)
     env = config.model_env(s)
     os.makedirs(s.state_dir, exist_ok=True)
+    if config.check_state_dir(s):
+        log(f"state_dir {s.state_dir} is on a network filesystem (allowed by allow_network_state_dir)")
     first_for_oom(s.oom_score_adj)
     bridge = Bridge(s.rpc, token, s.worker)
     try:

@@ -106,7 +106,7 @@ ticket, and `file {action: "undo", path: "norms.md"}` puts the previous text bac
 - A distant place is loaded with `area prepare`; a script that loads chunks stalls the server, and teleporting
   someone there just to load it is not needed.
 - The bridge refuses what can stop or corrupt the server (`stop`, `reload`, `save-off`, `save-all flush`,
-  `forceload add`, `tick rate` above 100, anything at coordinates beyond 20 000 000): when a call is refused
+  `forceload add`, `tick rate` above 100, building, areas, bots or teleports beyond 20 000 000): when a call is refused
   as `denied`, find another way rather than rewording it.
 - Watch `mspt` in `status` (above 50 the server lags); if it climbs, stop what you started (`job {id, cancel}`,
   `rule remove`).

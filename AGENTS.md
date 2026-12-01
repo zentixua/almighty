@@ -796,10 +796,11 @@ id; new from the request's `context` after 10 minutes, a kill or the context cap
 a hard bound in bursts too (a new conversation waits for a turn to end); 4 process starts at once, 180 s each; a
 resumed session's earlier cost never charged again; any exception a failed attempt retried on a fresh process, a request that keeps failing
 requeued twice then told; text without `say` is sent); `handoff` → `requests.handoff` lane `master` (Opus 5.5 medium,
-a fresh session that tells the player); the consolidator (Haiku 5.5 low, 3 at once plus 2 urgent) through
-`memory.backlog`/`memory.consolidate`; budget per hour and max workers → `requests.limit`, no model turn; only
+a fresh session that tells the player); the consolidator (Haiku 5.5 low, 3 at once plus 2 urgent; routine ones wait
+while a reply waits for a slot) through `memory.backlog`/`memory.consolidate`; budget per hour and max workers → `requests.limit`, no model turn; only
 Almighty's MCP tools (`tools=[]`, `ENABLE_TOOL_SEARCH=false`), the `game_master` note as the byte-stable prefix;
-`oom_score_adj` 1000; settings `runner.toml` (`ledger`: one JSON line per model call and per budget crossing);
+`oom_score_adj` 1000; settings `runner.toml` (`ledger`: one JSON line per model call, with the first reply's parts, and
+per budget crossing);
 systemd example. Tests (no model, no server): `python3 -m unittest discover -s mcp/gm/runner/tests`.
 `tools/loadtest/` (README, scaling X7): the runner on a real dedicated server with mineflayer players (a fresh flat
 world per run, server and GM pinned apart, host sampled by ancestry), a synthetic five-request scenario graded without

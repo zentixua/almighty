@@ -143,7 +143,7 @@ public final class Dispatch {
         }
         if (b.ticket() == null && b.system()) return bound;   // a wake of the agent's own rule: the agent acts unasked
         if (b.ticket() == null) {
-            throw new RpcException(403, "ticket", "The request's newest ticket expired (10 minutes): ask " + b.name() + " to repeat");
+            throw new RpcException(403, "ticket", "The request has no live ticket: ask " + b.name() + " to repeat");
         }
         bound.addProperty("for", b.ticket());
         return bound;

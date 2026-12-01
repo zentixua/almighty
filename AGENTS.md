@@ -516,8 +516,9 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `feed.typo_names`, a 3-minute conversation after addressing or a `say` reply, a player alone), limits each player
   (`feed.gm_messages` per hour for `/gm` and named lines, "slow down" from the server, no event; a solo player's or
   open conversation's lines have a silent 5× limit; the policy's owners have none), never treats a GM bot's chat as addressed (a bot's `/gm` reaches the agent without a ticket), routes to one agent
-  (`/gm @<agent> …` when that agent exists, else `feed.default_agent`) and mints a ticket (`policy/Tickets`: 128 random bits, bound to player UUID, agent and event,
-  10 minutes, never extended). Addressed events: `addressed`, `via` (gm, name, conversation, alone), `agent`,
+  (`/gm @<agent> …` when that agent exists, else `feed.default_agent`) and mints a ticket (`policy/Tickets`: 128 random bits, bound to player UUID, agent and event;
+  ADR-6: alive while its message's request is open, `Tickets.hold`, and ended when the request closes or is dropped;
+  a ticket no request holds, as a chat button's, lives 10 minutes, never extended; rights are evaluated live at each call). Addressed events: `addressed`, `via` (gm, name, conversation, alone), `agent`,
   `ticket`; other chat has `addressed: false`. `events {mine: true}` leaves out messages routed to other agents; a
   read records the agent's cursor. Away: the target agent made no call for 60 s, or has neither read the message (`events`) nor taken its request (`requests.take`, `requests.heartbeat`; `feed/AwayTimer`; an agent serving requests within 2 minutes is never away: its queue is its limits, which `feed/Status` tells) after
   `feed.away_seconds` (30) → the server tells the player (translated; only for `/gm` and named lines, at most once
@@ -807,12 +808,13 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   whole request goes to the next holder, `attempts` counts lost leases, and calls with the old lease are refused, so
   a killed worker's late reply never reaches the player twice. Queued requests idle for an hour are dropped; at most
   512 open. Open requests are saved to `<world>/almighty/requests.json` (every 5 s when changed, and at stop; no ticket
-  on disk) and restored queued, each message's ticket minted again with its original time (`Tickets.restore`: never
-  extended, none once expired). `requests` in `status`, `/almighty requests` (owner). The `requests.*` methods and
+  on disk) and restored queued, each message's ticket minted again with its original time and held
+  while the request is open (`Tickets.restore`). `requests` in `status`, `/almighty requests` (owner). The `requests.*` methods and
   `memory.search` are read-only for the journal, audit and pause (they change the queue, not the world); node
   `knowledge`. Lease-bound rights (X2, `Dispatch.bindLease`): an agent's call carrying `lease` (other than the
-  `requests.*` methods, whose subject it is) acts only as that request's player: `for` is the request's newest live
-  ticket (403 `ticket` once it expired); a `for` naming another player's message is 400 `wrong_requester`; an ended
+  `requests.*` methods, whose subject it is) acts only as that request's player: `for` is the request's newest
+  ticket, which lives as long as the request (a lease may always answer its player with their live rights;
+  `Requests.bound` mints one if none lives); a `for` naming another player's message is 400 `wrong_requester`; an ended
   lease 409 `lease`, another agent's 403.
 - Memory (`memory/`, the memory study's E′; `Memory` ports its `memstore.py`): `<world>/almighty/memory/`
   (`players/<uuid>.json`: transcript of the player's messages and the GM's lines to them, 200 kept; dated

@@ -163,4 +163,47 @@ class DispatchTest {
         why.set(null);
         assertFalse(d.invoke(gm, "fill", json("{}")).get().getAsJsonObject().has("undo"), "a whole change says nothing");
     }
+
+    /**
+     * ADR-6 (spike Q0): a request taken 11 or 59 minutes after its message, longer than a ticket's own life, can still
+     * answer its player with that player's live rights. Wires the real Requests and Tickets as GmServer does.
+     */
+    @Test
+    void aLeaseOnARequestOlderThanItsTicketStillAnswers() throws Exception {
+        for (long minutes : new long[] {11, 59}) {
+            AtomicLong now = new AtomicLong(1_000_000);
+            ua.zentix.almighty.policy.Tickets tickets = new ua.zentix.almighty.policy.Tickets(now::get);
+            ua.zentix.almighty.feed.Requests rq = new ua.zentix.almighty.feed.Requests(now::get, null);
+            rq.tickets(tickets);
+            java.util.UUID ann = java.util.UUID.randomUUID();
+            String id = ua.zentix.almighty.policy.Tickets.newId();
+            tickets.mint(id, ann, "Ann", "gm", 1, true);
+            rq.message(ann, "Ann", "gm", new ua.zentix.almighty.feed.Requests.Message(id, "hi, build me a hut", now.get(), "gm", null,
+                    "minecraft:overworld", new int[] {0, 64, 0}), true, false, ua.zentix.almighty.memory.Privacy.Flags.NONE);
+            java.util.concurrent.atomic.AtomicReference<Caller> seen = new java.util.concurrent.atomic.AtomicReference<>();
+            Dispatch d = new Dispatch(Map.of("say", a -> {
+                seen.set(a.caller());
+                return CompletableFuture.completedFuture(a.raw());
+            }), List.of(), (m, p) -> false, now::get);
+            d.requester((caller, params) -> {
+                try {
+                    return tickets.check(params.get("for").getAsString(), caller.name()).player();
+                } catch (RpcException e) {
+                    return null;
+                }
+            });
+            d.leases((caller, lease) -> {
+                var b = rq.bound(lease, caller.name());
+                return new Dispatch.Binding(b.player(), b.name(), b.ticket() != null && tickets.peek(b.ticket()) != null ? b.ticket() : null);
+            });
+            now.addAndGet(minutes * 60_000);
+            JsonObject taken = rq.take("gm", null, "w1", 0, (a, p) -> true);
+            String lease = taken.get("lease").getAsString();
+            JsonObject out = d.invoke(gm, "say", json("{\"text\":\"sorry for the wait\",\"lease\":\"" + lease + "\"}")).get().getAsJsonObject();
+            assertEquals(id, out.get("for").getAsString(), minutes + " min: the lease carries the request's ticket");
+            assertEquals(ann, seen.get().requester(), minutes + " min: the call acts as Ann (rights evaluated live)");
+            rq.done(lease, "gm");
+            assertEquals(null, tickets.peek(id), "the ticket ends with its request");
+        }
+    }
 }

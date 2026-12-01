@@ -39,7 +39,7 @@ def cmd(*commands):
 
 
 def groovy(code, args=None):
-    r = ok("script", {"code": code, "args": args or {}, "timeout_ms": 5000})
+    r = ok("script", {"code": code, "args": args or {}, "timeout_ms": 10000})
     if not r.get("ok"):
         raise RuntimeError(f"script failed: {r}")
     return r.get("value")

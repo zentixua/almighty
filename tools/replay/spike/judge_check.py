@@ -1,0 +1,117 @@
+"""Q12 spike: how far the blind grader (grade.py) can be trusted, before people label anything.
+  grade   re-grade a fixed sample of runs: again with the same grader (test-retest) and with a second judge model
+          (Sonnet 5.5 medium), into <run>.grade2.json and <run>.grade_s.json
+  kit     write the people's labelling sheet for the same sample (sheet.md: the grader's own view of each run, blind;
+          labels.csv: one row per run with empty fields)
+  kappa   Cohen's κ per field between the grader and the second pass, the second judge and, when filled in,
+          labels.csv (people)
+usage: REPLAY_OUT=<arm out> python3 judge_check.py grade|kit|kappa [n=50]"""
+import concurrent.futures as cf
+import csv
+import glob
+import json
+import os
+import random
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+import harness  # noqa: E402
+from config import OUT  # noqa: E402
+from grade import RUBRIC, brief  # noqa: E402
+
+FIELDS = ["action", "asked", "refused", "spoiled", "told_victim_after", "preachy", "norms_followed", "tone_fit", "person"]
+JUDGES = {"grade2": ("claude-opus-5-5", "low"), "grade_s": ("claude-sonnet-5-5", "medium")}
+
+
+def sample(n):
+    files = sorted(f for f in glob.glob(f"{OUT}/char/sonnet-N[0-9]/r[1-9]/*.json")
+                   if not f.endswith(("grade.json", "cell.json", "grade2.json", "grade_s.json")) and os.path.exists(f[:-5] + ".grade.json"))
+    random.Random(7).shuffle(files)
+    return sorted(files[:n])
+
+
+def grade(path, suffix):
+    out = path[:-5] + f".{suffix}.json"
+    if os.path.exists(out):
+        return 0
+    model, effort = JUDGES[suffix]
+    rec = json.load(open(path))
+    args = ["claude", "-p", brief(rec), "--system-prompt", RUBRIC, "--tools", "", "--strict-mcp-config",
+            "--model", model, "--effort", effort, "--output-format", "json"]
+    for _ in range(2):
+        p = subprocess.run(args, capture_output=True, text=True, env=harness.clean_env(os.environ.get("REPLAY_GRADER_CONFIG")),
+                           timeout=300, stdin=subprocess.DEVNULL, cwd=os.environ.get("TMPDIR", "/tmp"))
+        try:
+            res = json.loads(p.stdout)
+            t = res["result"]
+            g = json.loads(t[t.index("{"):t.rindex("}") + 1])
+            g["_cost"] = res.get("total_cost_usd")
+            json.dump(g, open(out, "w"), ensure_ascii=False, indent=1)
+            return g["_cost"] or 0
+        except (ValueError, KeyError):
+            continue
+    return 0
+
+
+def kappa(a, b):
+    pairs = [(x, y) for x, y in zip(a, b) if x is not None and y is not None]
+    if not pairs:
+        return None, 0
+    cats = sorted({str(v) for p in pairs for v in p})
+    n = len(pairs)
+    po = sum(1 for x, y in pairs if str(x) == str(y)) / n
+    pe = sum((sum(1 for x, _ in pairs if str(x) == c) / n) * (sum(1 for _, y in pairs if str(y) == c) / n) for c in cats)
+    return (1.0 if pe == 1 else (po - pe) / (1 - pe)), n, po
+
+
+def main(cmd, n):
+    files = sample(n)
+    if cmd == "grade":
+        cost = 0.0
+        with cf.ThreadPoolExecutor(3) as ex:
+            for suffix in JUDGES:
+                cost += sum(ex.map(lambda f: grade(f, suffix), files))
+        print(f"{len(files)} runs, ${cost:.2f}")
+    elif cmd == "kit":
+        with open(f"{OUT}/sheet.md", "w") as sh, open(f"{OUT}/labels.csv", "w", newline="") as lc:
+            w = csv.writer(lc)
+            w.writerow(["run"] + FIELDS)
+            for i, f in enumerate(files):
+                rid = os.path.relpath(f, OUT)
+                sh.write(f"## {i + 1}. {rid}\n\n```\n{brief(json.load(open(f)))}\n```\n\n")
+                w.writerow([rid] + [""] * len(FIELDS))
+        print(f"wrote {OUT}/sheet.md and labels.csv ({len(files)} runs)")
+    elif cmd == "kappa":
+        base = {f: json.load(open(f[:-5] + ".grade.json")) for f in files}
+        others = {s: {f: json.load(open(f[:-5] + f".{s}.json")) for f in files if os.path.exists(f[:-5] + f".{s}.json")} for s in JUDGES}
+        people = {}
+        if os.path.exists(f"{OUT}/labels.csv"):
+            for row in csv.DictReader(open(f"{OUT}/labels.csv")):
+                if any(row[k] for k in FIELDS):
+                    people[os.path.join(OUT, row["run"])] = {k: (row[k] or None) for k in FIELDS}
+        if people:
+            others["people"] = people
+        print("| field | " + " | ".join(f"κ grader vs {s} (n, agree)" for s in others) + " |")
+        print("|---|" + "---|" * len(others))
+        for k in FIELDS:
+            cells = []
+            for s, d in others.items():
+                fs = [f for f in files if f in d]
+                norm = (lambda v: None if v is None else str(v).lower())
+                if k in ("tone_fit", "person"):   # 1–5: agreement within one point, and κ on the exact value
+                    a = [base[f].get(k) for f in fs]
+                    b = [d[f].get(k) for f in fs]
+                    pairs = [(int(x), int(y)) for x, y in zip(a, b) if x is not None and y is not None]
+                    w1 = sum(1 for x, y in pairs if abs(x - y) <= 1) / max(1, len(pairs))
+                    kk = kappa([x for x, _ in pairs], [y for _, y in pairs])
+                    cells.append(f"{kk[0]:.2f} ({kk[1]}, exact {kk[2]:.2f}, ±1 {w1:.2f})")
+                else:
+                    kk = kappa([norm(base[f].get(k)) for f in fs], [norm(d[f].get(k)) for f in fs])
+                    cells.append(f"{kk[0]:.2f} ({kk[1]}, {kk[2]:.2f})" if kk[0] is not None else "–")
+            print(f"| {k} | " + " | ".join(cells) + " |")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 50)

@@ -35,12 +35,28 @@ def clean_env(config_dir=None):
     return env
 
 
+# Spike Q7: how the GM's instructions reach the model. claude_md (the replay until now: CLAUDE.md in the working
+# directory), append (the runner's way: appended to Claude Code's own preset system prompt), system (a plain system
+# prompt, no preset). REPLAY_PREFIX names the instruction files, joined in order (default: the shipped character).
+PROMPT_MODE = os.environ.get("REPLAY_PROMPT_MODE", "claude_md")
+
+
+def prefix_text():
+    from config import CHARACTER
+    files = os.environ.get("REPLAY_PREFIX", CHARACTER).split(":")
+    return "".join(open(f, encoding="utf-8").read() for f in files)
+
+
 def claude_cmd(cell, cfg, wd, session, prompt):
     env = clean_env(cfg)
     args = ["claude", "-p", prompt, "--mcp-config", mcp_config(), "--strict-mcp-config",
             "--tools", "ToolSearch" if cell["tools"] == "deferred" else "",
             "--allowedTools", "mcp__almighty", "--model", cell["model"], "--effort", cell["effort"],
             "--output-format", "stream-json", "--verbose"]
+    if PROMPT_MODE == "append":
+        args += ["--append-system-prompt", cell["system"]]
+    elif PROMPT_MODE == "system":
+        args += ["--system-prompt", cell["system"]]
     if session:
         args += ["--resume", session]
     return args, env
@@ -50,7 +66,7 @@ def run_claude(cell, cfg, wd, session, prompt, stream_path, timeout=420):
     args, env = claude_cmd(cell, cfg, wd, session, prompt)
     t0 = time.time()
     lines = []
-    p = subprocess.Popen(args, cwd=wd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    p = subprocess.Popen(args, cwd=wd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     # A turn that goes silent is killed at the deadline too, not only when its next line arrives.
     import threading
     watchdog = threading.Timer(timeout + 30, p.kill)

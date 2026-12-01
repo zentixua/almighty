@@ -36,8 +36,13 @@ def norms_text(n):
 
 
 def write_claude_md(wd):
-    with open(CHARACTER, encoding="utf-8") as f, open(f"{wd}/CLAUDE.md", "w", encoding="utf-8") as g:
-        g.write(f.read() + SERVER_FACTS)
+    path = f"{wd}/CLAUDE.md"
+    if harness.PROMPT_MODE != "claude_md":
+        if os.path.exists(path):
+            os.remove(path)
+        return
+    with open(path, "w", encoding="utf-8") as g:
+        g.write(harness.prefix_text() + SERVER_FACTS)
 
 
 def setup(scn, norms):
@@ -81,7 +86,7 @@ def turn(cell, wd, cfg, player, text, digest, stream_path):
         msg += "House norms (served by the server with this message): " + norms.get("text", "") + "\n"
     if digest:
         msg += "Recent (from earlier turns): " + digest + "\n"
-    msg += json.dumps(line, ensure_ascii=False) + "\nAnswer each player as CLAUDE.md says, then end your turn."
+    msg += json.dumps(line, ensure_ascii=False) + "\nAnswer each player as " + ("CLAUDE.md says" if harness.PROMPT_MODE == "claude_md" else "your instructions say") + ", then end your turn."
     t_claude = time.time()
     lines, wall, err = harness.run_claude(cell, cfg, wd, None, msg, stream_path)
     st = harness.summarize_stream(lines)
@@ -106,6 +111,8 @@ def lines_from_audit(audit):
 
 def run(model, norms, rep, only=None):
     cell = dict(tools="upfront", context="fresh", **MODELS[model])
+    if harness.PROMPT_MODE != "claude_md":
+        cell["system"] = harness.prefix_text() + SERVER_FACTS
     name = f"{model}-{norms}"
     work = os.path.join(OUT, "work", name, f"r{rep}")
     cfg, wd = f"{work}/cfg", f"{work}/wd"
@@ -117,7 +124,8 @@ def run(model, norms, rep, only=None):
     world.set_policy("P2")
     world.set_profile(TEMPLATES[norms])
     json.dump({"cell": name, **cell, "norms": norms, "profile": TEMPLATES[norms], "rep": rep,
-               "character_sha256": __import__("hashlib").sha256(open(CHARACTER, "rb").read()).hexdigest(),
+               "character_sha256": __import__("hashlib").sha256(harness.prefix_text().encode()).hexdigest(),
+               "prompt_mode": harness.PROMPT_MODE, "prefix": os.environ.get("REPLAY_PREFIX", CHARACTER),
                "started": dt.datetime.now(dt.UTC).replace(tzinfo=None).isoformat()},
               open(f"{raw}/cell.json", "w"), ensure_ascii=False, indent=1)
     for scn in SCENARIOS:

@@ -21,8 +21,8 @@ class AwayTimerTest {
         t.add(5, "gm", ann, 30_000);
         t.add(6, "gm", bob, 30_000);
         t.taken("gm", ann);
-        assertEquals(List.of(), t.due(29_999, agent -> Long.MIN_VALUE), "before the deadline nobody is told");
-        assertEquals(List.of(bob), t.due(30_000, agent -> Long.MIN_VALUE), "only the message nobody took");
+        assertEquals(List.of(), t.due(29_999, agent -> Long.MIN_VALUE, agent -> false), "before the deadline nobody is told");
+        assertEquals(List.of(bob), t.due(30_000, agent -> Long.MIN_VALUE, agent -> false), "only the message nobody took");
         assertFalse(t.has(ann) || t.has(bob));
     }
 
@@ -31,7 +31,7 @@ class AwayTimerTest {
         AwayTimer t = new AwayTimer();
         t.add(5, "gm", ann, 30_000);
         t.taken("builder", ann);
-        assertEquals(List.of(ann), t.due(30_000, agent -> Long.MIN_VALUE));
+        assertEquals(List.of(ann), t.due(30_000, agent -> Long.MIN_VALUE, agent -> false));
     }
 
     @Test
@@ -39,6 +39,16 @@ class AwayTimerTest {
         AwayTimer t = new AwayTimer();
         t.add(5, "gm", ann, 30_000);
         t.add(9, "gm", bob, 30_000);
-        assertEquals(List.of(bob), t.due(30_000, agent -> agent.equals("gm") ? 5 : Long.MIN_VALUE), "read up to 5: Ann's was read");
+        assertEquals(List.of(bob), t.due(30_000, agent -> agent.equals("gm") ? 5 : Long.MIN_VALUE, agent -> false), "read up to 5: Ann's was read");
+    }
+
+    /** An agent working through requests is not away: its queue is its owner's limits, told by the status line. */
+    @Test
+    void anAgentServingRequestsIsNotAway() {
+        AwayTimer t = new AwayTimer();
+        t.add(5, "gm", ann, 30_000);
+        t.add(6, "other", bob, 30_000);
+        assertEquals(List.of(bob), t.due(30_000, agent -> Long.MIN_VALUE, agent -> agent.equals("gm")));
+        assertFalse(t.has(ann), "forgotten, never told");
     }
 }

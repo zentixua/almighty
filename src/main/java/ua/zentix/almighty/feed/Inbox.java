@@ -35,7 +35,7 @@ public final class Inbox {
     private final Feed feed;
     private final Tickets tickets;
     /** The agents; null when the bridge is not running (any agent name routes, presence unknown: no away replies). */
-    private volatile Supplier<Agents> agents;
+    private final Supplier<Agents> agents;
     private final Addressing addressing;
     private final AwayTimer awaiting = new AwayTimer();
     /** Players whose messages reached the GM and await a reply (a reply to everyone answers them). */
@@ -335,11 +335,14 @@ public final class Inbox {
         if (tickCount % 20 != 0 || awaiting.isEmpty()) return;
         long now = System.currentTimeMillis();
         Agents known = agents.get();
+        // An agent that works through requests (it took, renewed or reported its limits lately) is not away: a request
+        // still queued is its owner's limits, which the status line tells the player (feed/Status), not "away".
+        ua.zentix.almighty.feed.Requests requests = ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm ? gm.requests() : null;
         // Looked up again: a rotated token makes a new Agent object.
         for (UUID id : awaiting.due(now, name -> {
             Agent agent = known == null ? null : known.get(name);
             return agent == null ? Long.MIN_VALUE : agent.readUpTo();
-        })) {
+        }, name -> requests != null && requests.serving(name))) {
             ServerPlayer p = server.getPlayerList().getPlayer(id);
             if (p != null) away(p);
         }
@@ -358,11 +361,12 @@ public final class Inbox {
         return awaiting.has(player);
     }
 
-    /** GameTest: stand in for the bridge's agents table (there is no bridge); returns the one it replaced. */
-    public Supplier<Agents> agents(Supplier<Agents> replacement) {
-        Supplier<Agents> before = agents;
-        agents = replacement;
-        return before;
+    /**
+     * GameTest: start the away timer for a message as a present agent's would (there is no bridge, so messages never
+     * start it there).
+     */
+    public void awaitPickup(String agent, UUID player, long deadline) {
+        awaiting.add(Long.MAX_VALUE, agent, player, deadline);
     }
 
     /** The GM replied: {@code to} null means everyone, answering every waiting player. */

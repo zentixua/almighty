@@ -123,7 +123,9 @@ public final class GmRequestsGameTests {
 
     /**
      * E0.3: a harness that works through requests and never reads events is not reported away: /gm, then
-     * requests.take, and no away notice is pending for the player; a message nobody takes still awaits one.
+     * requests.take, and no away notice is pending for the player; a message nobody takes still awaits one. GameTest
+     * has no bridge, so the test starts each message's away timer itself (no server-wide agents table is swapped:
+     * tests run side by side on 26.x).
      */
     @GameTest(template = "floor", batch = "gm_requests_away", timeoutTicks = 100)
     public static void aTakenRequestGetsNoAwayNotice(GameTestHelper h) throws Exception {
@@ -131,26 +133,24 @@ public final class GmRequestsGameTests {
         Policy before = friends(h, gm);
         ServerPlayer ann = player(h, "e03-ann", UUID.randomUUID());
         ServerPlayer bob = player(h, "e03-bob", UUID.randomUUID());
-        // A bridge's agents table (GameTest has none): gm is present, so the away timer runs.
-        Agents present = Agents.of(Map.of("gm", "g".repeat(32)));
-        present.get("gm").seen("test");
-        var bridge = gm.inbox().agents(() -> present);
+        long later = System.currentTimeMillis() + 600_000;
         try {
             drain(gm);
             gmCommand(h, ann, "build me a well");
-            check(gm.inbox().awaitsPickup(ann.getUUID()), "the message waits for the agent");
+            gm.inbox().awaitPickup("gm", ann.getUUID(), later);
             JsonObject r = call(gm, "requests.take", new JsonObject());
             check(r.get("player").getAsString().equals("e03-ann"), "taken: " + r);
             check(!gm.inbox().awaitsPickup(ann.getUUID()), "taken: no away notice can follow");
-            gmCommand(h, bob, "and a gate");
+            gm.inbox().awaitPickup("gm", bob.getUUID(), later);
             check(gm.inbox().awaitsPickup(bob.getUUID()), "a message nobody took still awaits one");
             gmCommand(h, ann, "with a roof");
+            gm.inbox().awaitPickup("gm", ann.getUUID(), later);
             call(gm, "requests.heartbeat", params("{\"lease\":\"%s\"}", r.get("lease").getAsString()));
             check(!gm.inbox().awaitsPickup(ann.getUUID()), "a follow-up delivered by a heartbeat counts as taken");
             call(gm, "requests.done", params("{\"lease\":\"%s\"}", r.get("lease").getAsString()));
+            gm.inbox().taken("gm", bob.getUUID());
             drain(gm);
         } finally {
-            gm.inbox().agents(bridge);
             restore(h, gm, before, ann, bob);
         }
         h.succeed();

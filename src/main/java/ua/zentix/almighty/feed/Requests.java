@@ -463,6 +463,17 @@ public final class Requests {
      */
     public record View(boolean served, boolean leased, long lostAt, int position, String limit) {}
 
+    /** Whether {@code agent} works through requests now (took, renewed or reported its limits lately). */
+    public boolean serving(String agent) {
+        lock.lock();
+        try {
+            Long seen = served.get(agent);
+            return seen != null && clock.getAsLong() - seen <= SERVED_MS;
+        } finally {
+            lock.unlock();
+        }
+    }
+
     /** The player's newest open request as {@link View}; null when they have none. */
     public View view(UUID player) {
         lock.lock();

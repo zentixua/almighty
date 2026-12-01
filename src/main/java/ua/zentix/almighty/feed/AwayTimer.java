@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Predicate;
 import java.util.function.ToLongFunction;
 
 /**
@@ -38,13 +39,17 @@ final class AwayTimer {
 
     /**
      * The players to tell their agent is away now: messages past their deadline that the agent has not read
-     * ({@code readUpTo}: the feed position the agent read up to, {@code Long.MIN_VALUE} when unknown). Read ones are forgotten too.
+     * ({@code readUpTo}: the feed position the agent read up to, {@code Long.MIN_VALUE} when unknown), unless the
+     * agent works through requests ({@code serving}: its queue is then its owner's limits, told by the status line).
+     * Read ones are forgotten too.
      */
-    List<UUID> due(long now, ToLongFunction<String> readUpTo) {
+    List<UUID> due(long now, ToLongFunction<String> readUpTo, Predicate<String> serving) {
         List<UUID> out = new ArrayList<>();
         for (Iterator<Waiting> it = waiting.iterator(); it.hasNext(); ) {
             Waiting w = it.next();
             if (readUpTo.applyAsLong(w.agent) >= w.seq) {
+                it.remove();
+            } else if (now >= w.deadline && serving.test(w.agent)) {
                 it.remove();
             } else if (now >= w.deadline) {
                 it.remove();

@@ -79,6 +79,8 @@ public final class Mcp {
         bridge.context("/mcp", endpoint);
         bridge.context("/.well-known/", endpoints);
         bridge.context("/oauth/", endpoints);
+        // SPIKE Q2b: resource packs from the world's almighty/packs/.
+        bridge.context("/pack/", new ua.zentix.almighty.pack.PackServer(server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).resolve("almighty").resolve("packs")));
         String base = publicUrl != null && !publicUrl.isBlank() ? stripSlash(publicUrl.strip())
                 : (bridge.tls() ? "https://" : "http://") + (host.equals("0.0.0.0") || host.equals("::") ? "127.0.0.1" : host.contains(":") ? "[" + host + "]" : host) + ":" + port;
         Mcp mcp = new Mcp(signIn, base + "/mcp", base.startsWith("https://"));

@@ -99,6 +99,11 @@ public final class AlmightyCommand {
         root.then(trueOwner("revoke").then(Commands.argument("name", StringArgumentType.word()).suggests(AGENTS)
                 .executes(c -> change(c, "revoke"))));
         root.then(owner("reload").executes(c -> reload(c.getSource())));
+        // SPIKE Q10: a controlled restart (countdown, vanilla stop, exit code for the supervisor).
+        root.then(owner("restart").then(Commands.argument("seconds", IntegerArgumentType.integer(0, 600))
+                .executes(c -> spikeRestart(c.getSource(), IntegerArgumentType.getInteger(c, "seconds"), 0))
+                .then(Commands.argument("exit", IntegerArgumentType.integer(0, 255))
+                        .executes(c -> spikeRestart(c.getSource(), IntegerArgumentType.getInteger(c, "seconds"), IntegerArgumentType.getInteger(c, "exit"))))));
         // Feedback F4: what a command would do and how it is decided, today and by effect.
         root.then(owner("check").then(Commands.literal("recent").executes(c -> checkRecent(c.getSource())))
                 .then(Commands.argument("player", net.minecraft.commands.arguments.EntityArgument.player())
@@ -215,6 +220,13 @@ public final class AlmightyCommand {
     }
 
     /** An owner subcommand: permission level 4. */
+    private static int spikeRestart(CommandSourceStack source, int seconds, int exit) {
+        var sup = ua.zentix.almighty.spike.Restart.supervisor();
+        source.sendSuccess(() -> Component.literal("Restart in " + seconds + " s (exit " + exit + "); supervisor: " + sup), true);
+        ua.zentix.almighty.spike.Restart.schedule(source.getServer(), seconds, exit);
+        return 1;
+    }
+
     private static LiteralArgumentBuilder<CommandSourceStack> owner(String name) {
         return Commands.literal(name).requires(s -> Mc.has(s, 4));
     }

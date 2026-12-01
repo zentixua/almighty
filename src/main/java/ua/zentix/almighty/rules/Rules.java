@@ -133,6 +133,13 @@ public final class Rules {
         }
     }
 
+    /** SPIKE Q3b: script rules run as a declarative {@code script} action (default on; -Dalmighty.rules.unified=false: old path). */
+    public static final boolean UNIFIED = !"false".equals(System.getProperty("almighty.rules.unified"));
+    /** SPIKE Q3b: journal a script action's writes into the rule's change (-Dalmighty.rules.journal=false: off). */
+    public static volatile boolean JOURNAL_SCRIPTS = !"false".equals(System.getProperty("almighty.rules.journal"));
+    /** SPIKE Q3b: nanoseconds spent in script actions, and fires counted (for the tick-cost measurement). */
+    public static final java.util.concurrent.atomic.AtomicLong SCRIPT_NANOS = new java.util.concurrent.atomic.AtomicLong(), SCRIPT_FIRES = new java.util.concurrent.atomic.AtomicLong();
+
     /** TTL of a rule made below owner (plan 4.12): 7 days at most. */
     public static final long TTL_MAX_MS = 7L * 24 * 3_600_000;
 
@@ -164,8 +171,16 @@ public final class Rules {
                 "when", "then", "ttl_hours")) {
             if (a.has(key)) params.add(key, a.raw().get(key));
         }
-        Declarative.Decl decl = Declarative.parse(a.raw().get("when"), a.raw().get("then"));
-        if (decl != null && a.has("script")) throw RpcException.badRequest("A rule has either a script or when/then, not both");
+        Declarative.Decl decl;
+        if (UNIFIED && a.has("script")) {
+            // SPIKE Q3b: a script rule is a declarative rule whose then is one script action ({@code when} allowed).
+            if (a.has("then")) throw RpcException.badRequest("A rule has either a script or then, not both");
+            Declarative.Decl w = Declarative.parse(a.raw().get("when"), null);
+            decl = new Declarative.Decl(w == null ? new JsonObject() : w.when(), List.of(new Declarative.Action("script", null, null, null)));
+        } else {
+            decl = Declarative.parse(a.raw().get("when"), a.raw().get("then"));
+            if (decl != null && a.has("script")) throw RpcException.badRequest("A rule has either a script or when/then, not both");
+        }
         double ttlHours = a.number("ttl_hours", owner ? 0 : TTL_MAX_MS / 3_600_000.0, 0, owner ? 1e6 : TTL_MAX_MS / 3_600_000.0);
         if (!owner && ttlHours <= 0) ttlHours = TTL_MAX_MS / 3_600_000.0;
         long expires = ttlHours > 0 ? now + (long) (ttlHours * 3_600_000) : 0;
@@ -356,8 +371,28 @@ public final class Rules {
         return name != null && name.isJsonPrimitive() ? name.getAsString() : null;
     }
 
+    /** SPIKE Q8: after rules.json was restored, the persisted rules are read again (rules not persisted stay). */
+    public void reloadPersisted() {
+        server.execute(() -> {
+            for (Rule r : List.copyOf(rules.values())) {
+                if (r.spec.persist()) drop(r);
+            }
+            unloaded.clear();
+            load();
+        });
+    }
+
     private void save() {
         if (loading) return;
+        String before = ua.zentix.almighty.audit.FileHistory.read(store);
+        try {
+            save0();
+        } finally {
+            ua.zentix.almighty.audit.FileHistory.recorded("world", store.getFileName().toString(), before, ua.zentix.almighty.audit.FileHistory.read(store));
+        }
+    }
+
+    private void save0() {
         JsonArray list = new JsonArray();
         for (Rule r : rules.values()) {
             if (r.spec.persist()) list.add(r.spec.params());
@@ -470,23 +505,11 @@ public final class Rules {
             running = true;
             try {
                 if (spec.decl() != null) {
-                    act(event, fields != null ? fields : Json.fields(event), tick);
+                    act(event, fields != null || spec.script() != null ? fields : Json.fields(event), tick);
                 } else if (spec.script() == null) {
                     emit(Json.fields(event));
                 } else {
-                    // Do not retain a departed bot (a new login is a different object) until the rule ends.
-                    driven.removeIf(b -> !b.online());
-                    Set<Bot> outer = Bot.driving(driven);
-                    Scripts.Result r;
-                    try {
-                        r = Scripts.run(spec.script(), Map.of("event", event, "server", server, "gm", api, "state", state, "rule", id));
-                    } finally {
-                        Bot.driving(outer);
-                        // If disabled mid-run (feed overflow), also stop bots the script began controlling afterward.
-                        if (off != null) stopDriven(off);
-                    }
-                    if (r.ok()) errorsInRow = 0;
-                    else error(r.message(), r.line(), r.timedOut(), tick);
+                    if (runScript(event, tick)) errorsInRow = 0;
                 }
             } finally {
                 running = false;
@@ -500,6 +523,24 @@ public final class Rules {
             } else if (spec.limit() > 0 && fired >= spec.limit()) {
                 end("limit = " + spec.limit() + " reached");
             }
+        }
+
+        /** The script's run (old path and the unified {@code script} action): false after an error (reported). */
+        boolean runScript(Object event, long tick) {
+            // Do not retain a departed bot (a new login is a different object) until the rule ends.
+            driven.removeIf(b -> !b.online());
+            Set<Bot> outer = Bot.driving(driven);
+            Scripts.Result r;
+            try {
+                r = Scripts.run(spec.script(), Map.of("event", event, "server", server, "gm", api, "state", state, "rule", id));
+            } finally {
+                Bot.driving(outer);
+                // If disabled mid-run (feed overflow), also stop bots the script began controlling afterward.
+                if (off != null) stopDriven(off);
+            }
+            if (r.ok()) return true;
+            error(r.message(), r.line(), r.timedOut(), tick);
+            return false;
         }
 
         long checkedTick = -WINDOW, checkedChanges = -1;
@@ -556,6 +597,15 @@ public final class Rules {
                         case "emit" -> emit(fields);
                         case "say" -> guard.say(c, Declarative.fill(a.text(), fields, false), a.to() == null ? null : Declarative.fill(a.to(), fields, true), a.style());
                         case "command" -> guard.command(c, event, Declarative.fill(a.text(), fields, true), spec.name() != null ? spec.name() : "#" + id);
+                        case "script" -> {
+                            long t0 = System.nanoTime();
+                            boolean ok = JOURNAL_SCRIPTS
+                                    ? guard.journaled(c, spec.name() != null ? spec.name() : "#" + id, () -> runScript(event, tick))
+                                    : runScript(event, tick);
+                            SCRIPT_NANOS.addAndGet(System.nanoTime() - t0);
+                            SCRIPT_FIRES.incrementAndGet();
+                            if (!ok) return;
+                        }
                         default -> throw new IllegalStateException("unknown action " + a.kind());
                     }
                     if (off != null) return;

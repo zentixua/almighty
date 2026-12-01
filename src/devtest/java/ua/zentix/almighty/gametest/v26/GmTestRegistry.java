@@ -40,6 +40,7 @@ import ua.zentix.almighty.gametest.GmRestoreGameTests;
 import ua.zentix.almighty.gametest.GmGrantGameTests;
 import ua.zentix.almighty.gametest.GmUndoGameTests;
 import ua.zentix.almighty.gametest.GmVoiceGameTests;
+import ua.zentix.almighty.gametest.GmSpikeLeverGameTests;
 import ua.zentix.almighty.gametest.GmRequestsGameTests;
 
 import java.lang.reflect.InvocationTargetException;
@@ -69,7 +70,7 @@ public final class GmTestRegistry {
     private static final List<Class<?>> CLASSES = List.of(GmGameTests.class, GmAuditGameTests.class, GmBotGameTests.class,
             GmConfirmGameTests.class, GmConsistencyGameTests.class, GmGateGameTests.class, GmGrantGameTests.class, GmInboxGameTests.class, GmJournalGameTests.class, GmUndoGameTests.class, GmRestoreGameTests.class, GmBlastGameTests.class,
             GmLadderGameTests.class, GmLimitsGameTests.class, GmMarkupGameTests.class, GmRuleGameTests.class, GmSafetyGameTests.class,
-            GmScriptGameTests.class, GmSetupGameTests.class, GmStatusGameTests.class, GmEffectsGameTests.class, GmDecideGameTests.class, GmCapsGameTests.class, GmVoiceGameTests.class,
+            GmScriptGameTests.class, GmSetupGameTests.class, GmStatusGameTests.class, GmEffectsGameTests.class, GmDecideGameTests.class, GmCapsGameTests.class, GmVoiceGameTests.class, GmSpikeLeverGameTests.class,
             GmRequestsGameTests.class);
 
     // One test: its id, method, 1.21.1 attributes and namespace.

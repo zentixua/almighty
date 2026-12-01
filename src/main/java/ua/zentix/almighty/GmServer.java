@@ -293,6 +293,11 @@ public final class GmServer {
         this.profiles = new ua.zentix.almighty.policy.Profiles.Loaded(almightyConfig.resolve("profiles"), worldAlmighty.resolve("world.toml"));
         this.files = new ua.zentix.almighty.policy.ConfigFiles(almightyConfig, policies, gate, ua.zentix.almighty.policy.ConfigFiles.digest(decisions))
                 .world(norms, profiles);
+        // SPIKE Q8: one file history in the journal; restores reload what the file feeds.
+        ua.zentix.almighty.audit.FileHistory.root("config", almightyConfig);
+        ua.zentix.almighty.audit.FileHistory.root("world", worldAlmighty);
+        ua.zentix.almighty.audit.FileHistory.reloader("config:policy.toml", policies::reload);
+        ua.zentix.almighty.audit.FileHistory.reloader("world:rules.json", rules::reloadPersisted);
         // Read the profiles once now (server thread), so a profile can be chosen before anything asks for one.
         profiles.refresh(server.getResourceManager(), System.currentTimeMillis());
         // F10: what a request beyond the player's rights does on this world's profile (the active one is volatile).
@@ -1271,6 +1276,12 @@ public final class GmServer {
                     return null;
                 });
             }
+
+            /** SPIKE Q3b: a script action records into the rule's change, as a declarative command does. */
+            @Override
+            public <T> T journaled(ua.zentix.almighty.rules.Declarative.Creator c, String rule, java.util.function.Supplier<T> work) {
+                return Journal.with(ruleChange(c, rule), work::get);
+            }
         };
     }
 
@@ -2024,7 +2035,7 @@ public final class GmServer {
             } catch (java.io.IOException e) {
                 throw RpcException.notFound("Change " + id + " cannot be read: " + e.getMessage());
             }
-            if (r.empty()) throw RpcException.conflict("Change " + id + " changed nothing that can be undone");
+            if (r.empty() && !meta.has("files")) throw RpcException.conflict("Change " + id + " changed nothing that can be undone");
             rec = r;
 
             // Pieces of consecutive writes, each within one dimension and 128×128 blocks: a change spread over the map is
@@ -2122,6 +2133,8 @@ public final class GmServer {
             }
             // Entities and players at once, once the block pieces are queued (newest record first).
             JsonObject others = only == null ? revertOthers(rec, id) : restoreFor(rec, id, only);
+            // SPIKE Q8: the change's file writes go back too (conflict-aware), then what they feed reloads.
+            if (only == null && meta.has("files")) others.add("files", ua.zentix.almighty.audit.FileHistory.restore(journal, meta.getAsJsonArray("files")));
             boolean whole = only == null && !others.has("incomplete");
             Journal.Change now = Journal.current();
             long by = now == null ? 0 : now.id;

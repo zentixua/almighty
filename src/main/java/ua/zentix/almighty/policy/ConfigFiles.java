@@ -357,6 +357,18 @@ public final class ConfigFiles {
     }
 
     private JsonObject write(Args a, String path, String text, String what) throws IOException, RpcException {
+        if (path.equals("policy.toml")) return write0(a, path, text, what);
+        // SPIKE Q8: notes and scripts had no history at all; their writes become records of the call's change.
+        Path f = resolve(path);
+        String before = ua.zentix.almighty.audit.FileHistory.read(f);
+        try {
+            return write0(a, path, text, what);
+        } finally {
+            ua.zentix.almighty.audit.FileHistory.recorded("config", dir.relativize(f).toString(), before, ua.zentix.almighty.audit.FileHistory.read(f));
+        }
+    }
+
+    private JsonObject write0(Args a, String path, String text, String what) throws IOException, RpcException {
         Path p = resolve(path);
         boolean owner = owner(a);
         if (!owner && a.caller().requester() != null && !approved()) {
@@ -461,11 +473,14 @@ public final class ConfigFiles {
         }
         List<Path> all = history();
         for (int i = 0; i + HISTORY < all.size(); i++) Files.deleteIfExists(all.get(i));
+        String before = ua.zentix.almighty.audit.FileHistory.read(p);
         String why = PolicyFile.write(p, text);
         if (why != null) {
             if (copy != null) Files.deleteIfExists(copy);
             throw RpcException.badRequest(why);
         }
+        // SPIKE Q8: the write is a record of the call's journal change.
+        ua.zentix.almighty.audit.FileHistory.recorded("config", dir.relativize(p).toString(), before, ua.zentix.almighty.audit.FileHistory.read(p));
         String reloaded = policies.reload();
         if (reloaded != null) throw new RpcException(500, "reload", reloaded);
         return copy;

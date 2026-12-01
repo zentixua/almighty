@@ -139,6 +139,24 @@ public final class Journal {
             keep = true;
         }
 
+        /** SPIKE Q8: file records ({@link FileHistory}), in write order. */
+        private final JsonArray files = new JsonArray();
+
+        /** SPIKE Q8: record a file write (hashes of the texts before and after; null = absent). */
+        synchronized void file(String root, String path, String before, String after) {
+            JsonObject r = new JsonObject();
+            r.addProperty("root", root);
+            r.addProperty("path", path);
+            if (before != null) r.addProperty("before", before);
+            if (after != null) r.addProperty("after", after);
+            files.add(r);
+            keep = true;
+        }
+
+        Journal journal() {
+            return Journal.this;
+        }
+
         Change(long id, String agent, String method, UUID requester) {
             this(id, agent, method, requester, dir.resolve(id + ".bin"), false);
         }
@@ -520,6 +538,11 @@ public final class Journal {
     private long next = 1;
     private long total;
 
+    /** SPIKE Q8: the journal's directory (file blobs live in {@code files/}). */
+    public Path dir() {
+        return dir;
+    }
+
     public Journal(Path dir) {
         this.dir = dir;
         load();
@@ -622,6 +645,7 @@ public final class Journal {
         }
         e.remove("open");
         e.addProperty("positions", c.blocks);
+        if (!c.files.isEmpty()) e.add("files", c.files.deepCopy());
         if (c.entities > 0) e.addProperty("entities", c.entities);
         if (!c.near.isEmpty()) {
             JsonArray ns = new JsonArray();

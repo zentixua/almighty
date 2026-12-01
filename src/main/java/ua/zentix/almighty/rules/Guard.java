@@ -26,6 +26,14 @@ public interface Guard {
     /** Whether the creator is the owner (no TTL, no re-checks). */
     boolean owner(Declarative.Creator c);
 
+    /**
+     * SPIKE Q3b: run {@code work} (a rule's script action) with that rule's journal change recording, as
+     * {@link #command} does for a declarative command. Default: unrecorded.
+     */
+    default <T> T journaled(Declarative.Creator c, String rule, java.util.function.Supplier<T> work) {
+        return work.get();
+    }
+
     Guard OPEN = new Guard() {
         public String lacks(Declarative.Creator c, ua.zentix.almighty.policy.Node node) {
             return null;

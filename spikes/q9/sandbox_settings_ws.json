@@ -1,0 +1,12 @@
+{
+  "sandbox": {
+    "enabled": true,
+    "autoAllowBashIfSandboxed": true,
+    "allowUnsandboxedCommands": false,
+    "enableWeakerNestedSandbox": true,
+    "network": { "allowedDomains": ["example.com"] }
+  },
+  "permissions": {
+    "deny": ["Read(//tmp/home/**)", "Edit(//tmp/home/**)", "Read(//tmp/run/**)"]
+  }
+}

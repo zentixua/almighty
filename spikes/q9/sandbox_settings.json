@@ -1,0 +1,15 @@
+{
+  "sandbox": {
+    "enabled": true,
+    "autoAllowBashIfSandboxed": true,
+    "allowUnsandboxedCommands": false,
+    "network": { "allowedDomains": ["example.com"] }
+  },
+  "permissions": {
+    "deny": [
+      "Read(//tmp/q9/srv/**)", "Edit(//tmp/q9/srv/**)",
+      "Read(//root/.claude/**)", "Read(//root/.claude.json)",
+      "Read(//root/.local/state/executor/config/**)"
+    ]
+  }
+}

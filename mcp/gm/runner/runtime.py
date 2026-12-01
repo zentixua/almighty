@@ -55,6 +55,7 @@ class Held:
     extra: list = dataclasses.field(default_factory=list)
     running: bool = False
     answered: int = 0            # messages of the request, from the first, its turns answered (requests.done seen)
+    base: int = 0                # of those, the ones an earlier holder answered (the server's `answered` at take)
     front_pending: int = 0       # follow-ups the conversation is answering while the master holds it
 
 
@@ -96,6 +97,7 @@ class Runner:
         self.convs = {}
         self.held = {}                 # lease -> Held
         self.masters = set()
+        self.closes = set()            # requests.done of requests with nothing new (E0.5)
         self.turns = asyncio.Semaphore(settings.max_workers)
         self.stopping = False
         self.limit_said = None         # the limit last reported to the server
@@ -117,17 +119,29 @@ class Runner:
         if r.get("follow_up"):
             self.follow_up(r["lease"], r.get("messages") or [], r.get("language"))
             return
-        item = Item(lease=r["lease"], request=r["request"], player=r["player"], lane=r.get("lane") or "talk",
-                    messages=r.get("messages") or [], context=r.get("context"), norms=r.get("norms"),
+        messages = r.get("messages") or []
+        lane = r.get("lane") or "talk"
+        # E0.5: messages an earlier holder already answered (a lost lease, a restart) are not answered again. The master
+        # lane gets them all: its task is the handoff's note, whatever the front already said.
+        base = min(int(r.get("answered") or 0), len(messages)) if lane != "master" else 0
+        item = Item(lease=r["lease"], request=r["request"], player=r["player"], lane=lane,
+                    messages=messages[base:], context=r.get("context"), norms=r.get("norms"),
                     rights=r.get("rights"), language=r.get("language"), ticket=r.get("ticket"),
                     notes=r.get("notes") or [], private=r.get("private"))
+        if base and not item.messages:
+            # Every message was answered before: close it with no model turn and no second reply.
+            h = self.held[item.lease] = Held(item, "front", answered=base, base=base)
+            t = asyncio.create_task(self.done(item.lease, h))
+            self.closes.add(t)
+            t.add_done_callback(self.closes.discard)
+            return
         if item.lane == "master":
             self.held[item.lease] = Held(item, "master")
             t = asyncio.create_task(self.master(item))
             self.masters.add(t)
             t.add_done_callback(self.masters.discard)
         else:
-            self.held[item.lease] = Held(item, "front")
+            self.held[item.lease] = Held(item, "front", answered=base, base=base)
             self.enqueue(item)
 
     def follow_up(self, lease, messages, language=None):
@@ -207,7 +221,7 @@ class Runner:
                 c.current = None
                 if h:
                     h.running = False
-                    h.answered = answered if not res.err else h.answered
+                    h.answered = h.base + answered if not res.err else h.answered
                 if mh and not res.err:
                     mh.answered += len(item.messages)
         finally:
@@ -222,7 +236,7 @@ class Runner:
             # of those the player hears plainly that it failed (V4), and the request closes.
             if not await self.failed(item):
                 return
-            h.answered = answered
+            h.answered = h.base + answered
         await self.done(item.lease, h)
 
     async def failed(self, item):
@@ -604,7 +618,7 @@ class Runner:
         """Stop taking; let running turns end; suspend every session. Leases not done run out and their requests go
         back to the queue: nothing is lost."""
         self.stopping = True
-        tasks = [c.task for c in self.convs.values() if c.task and not c.task.done()] + list(self.masters)
+        tasks = [c.task for c in self.convs.values() if c.task and not c.task.done()] + list(self.masters) + list(self.closes)
         if tasks:
             await asyncio.wait(tasks, timeout=timeout)
         for c in self.convs.values():

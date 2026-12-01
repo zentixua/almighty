@@ -325,4 +325,46 @@ class RequestsTest {
         take(null);
         assertEquals(0, rq.view(id("Ann")).lostAt(), "taken again: no longer lost");
     }
+
+    /**
+     * ADR-6 (E0.5): lease A answers message 1 and dies; lease B gets the whole request with answered: 1, and only
+     * message 2 is new; the count survives a restart; a holder that finds nothing new closes it.
+     */
+    @Test
+    void aNewHolderNeverRepeatsAnAnswer(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("requests.json");
+        Requests one = new Requests(clock::get, file);
+        say(one, "Ann", "build me a tower");
+        JsonObject a = one.take("gm", null, "a", 0, (x, p) -> true);
+        assertEquals(1, one.answered("t-build me a tower", List.of()), "A answers message 1");
+        say(one, "Ann", "make it taller");
+        assertEquals(1, one.answered("t-make it taller", List.of()), "a follow-up A was never given is not answered");
+        one.tick(clock.get() + Requests.LEASE_MS + 1);
+        clock.addAndGet(Requests.LEASE_MS + 1);
+        JsonObject b = one.take("gm", null, "b", 0, (x, p) -> true);
+        assertEquals(2, b.getAsJsonArray("messages").size(), "B gets the whole request");
+        assertEquals(1, b.get("answered").getAsInt());
+        assertTrue(b.getAsJsonArray("messages").get(0).getAsJsonObject().get("answered").getAsBoolean());
+        assertFalse(b.getAsJsonArray("messages").get(1).getAsJsonObject().has("answered"), "only message 2 is new");
+        one.save(true);
+        Requests two = new Requests(clock::get, file);
+        two.load((player, name, agent, created, verified, named) -> "new-" + created);
+        JsonObject c = two.take("gm", null, "c", 0, (x, p) -> true);
+        assertEquals(1, c.get("answered").getAsInt(), "survives a restart");
+        assertEquals(2, two.answered(c.getAsJsonArray("messages").get(1).getAsJsonObject().get("ticket").getAsString(), List.of("ann")),
+                "a reply naming the player answers message 2");
+        two.tick(clock.get() + Requests.LEASE_MS + 1);
+        clock.addAndGet(Requests.LEASE_MS + 1);
+        JsonObject d = two.take("gm", null, "d", 0, (x, p) -> true);
+        assertEquals(2, d.get("answered").getAsInt());
+        assertTrue(two.done(d.get("lease").getAsString(), "gm", 0).get("closed").getAsBoolean(), "nothing new: done closes");
+    }
+
+    @Test
+    void aReplyToSomeoneElseAnswersNothing() throws Exception {
+        say(rq, "Ann", "hi");
+        take(null);
+        assertEquals(0, rq.answered("t-hi", List.of("Bob")));
+        assertEquals(-1, rq.answered("unknown", List.of()));
+    }
 }

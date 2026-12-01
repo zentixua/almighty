@@ -706,7 +706,9 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   renews it for 60 s (`Requests.LEASE_MS`) and brings follow-ups; `requests.handoff {lease, lane, note}` puts it back in
   another lane with the note; `requests.done {lease, seen?}` closes it, except that a follow-up its holder never
   got (or, with `seen`, the count of messages from the first it answered: one never answered) stays open. A lease not renewed in time ends (`tick` every second): the request goes back at its place (its order), the
-  whole request goes to the next holder, `attempts` counts lost leases, and calls with the old lease are refused, so
+  whole request goes to the next holder with `answered` (E0.5: messages from the first that a `say` with the request's
+  ticket to its player or a `done` answered, each marked `answered: true`, saved with the request; the runner answers
+  only the rest, and closes at once when nothing is new), `attempts` counts lost leases, and calls with the old lease are refused, so
   a killed worker's late reply never reaches the player twice. Queued requests idle for an hour are dropped; at most
   512 open (the oldest queued one dropped for a new one; with all 512 leased the new message is); a leased request is
   never dropped, and every drop is told to its player in their language (`almighty.request.dropped.capacity|idle`,

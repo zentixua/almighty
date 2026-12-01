@@ -75,6 +75,11 @@ public final class Requests {
         final List<String> notes = new ArrayList<>();
         /** Messages the lease holder has been given. */
         int delivered;
+        /**
+         * Messages, from the first, some holder answered (a {@code say} with this request's ticket to its player, or
+         * {@code requests.done}): kept across lost leases and restarts, so a new holder never answers them again.
+         */
+        int answered;
         String lease, worker, leaseAgent;
         long expires;
         int attempts;
@@ -179,6 +184,7 @@ public final class Requests {
             while (r.messages.size() > MAX_MESSAGES) {
                 release(r.messages.removeFirst());
                 r.delivered = Math.max(0, r.delivered - 1);
+                r.answered = Math.max(0, r.answered - 1);
             }
             r.verified = verified;
             r.named |= named;
@@ -446,7 +452,8 @@ public final class Requests {
             Request r = leased(lease, agent);
             JsonObject out = new JsonObject();
             out.addProperty("request", r.id);
-            int answered = seen < 0 ? r.delivered : Math.min(r.delivered, seen);
+            // What an earlier holder answered counts too: a new holder that finds nothing new closes the request.
+            int answered = Math.max(Math.min(r.answered, r.messages.size()), seen < 0 ? r.delivered : Math.min(r.delivered, seen));
             int unseen = r.messages.size() - answered;
             if (unseen > 0) {
                 // The follow-ups alone stay open: what the holder answered is done.
@@ -454,6 +461,7 @@ public final class Requests {
                 r.messages.subList(0, answered).forEach(this::release);
                 r.messages.clear();
                 r.messages.addAll(rest);
+                r.answered = 0;
                 release(r);
                 arrived.signalAll();
                 out.addProperty("closed", false);
@@ -477,6 +485,34 @@ public final class Requests {
         // The next holder gets the whole request.
         r.delivered = 0;
         dirty = true;
+    }
+
+    /**
+     * A {@code say} carrying {@code ticket} reached the request's player ({@code to} empty, or naming them): every
+     * message up to that ticket's counts as answered, but never one its holder has not been given yet (a lease binds
+     * a call to the newest ticket, which may be a follow-up still on its way). Returns the request's answered count,
+     * or -1 when no open request holds the ticket.
+     */
+    public int answered(String ticket, List<String> to) {
+        if (ticket == null) return -1;
+        lock.lock();
+        try {
+            for (Request r : open.values()) {
+                for (int i = 0; i < r.messages.size(); i++) {
+                    if (!ticket.equals(r.messages.get(i).ticket())) continue;
+                    if (!to.isEmpty() && to.stream().noneMatch(n -> n.equalsIgnoreCase(r.name))) return r.answered;
+                    int k = r.lease != null ? Math.min(i + 1, r.delivered) : i + 1;
+                    if (k > r.answered) {
+                        r.answered = k;
+                        dirty = true;
+                    }
+                    return r.answered;
+                }
+            }
+            return -1;
+        } finally {
+            lock.unlock();
+        }
     }
 
     /**
@@ -608,6 +644,8 @@ public final class Requests {
         o.addProperty("ticket", r.ticket());
         o.addProperty("created", r.created);
         if (r.attempts > 0) o.addProperty("attempts", r.attempts);
+        // Messages an earlier holder already answered (each marked answered: true): reply only to the rest.
+        if (r.answered > 0) o.addProperty("answered", Math.min(r.answered, r.messages.size()));
         if (r.secret || r.prank) o.addProperty("private", r.secret ? "secret" : "prank");
         o.add("messages", messages(r, followUp ? r.delivered : 0));
         if (!followUp && !r.notes.isEmpty()) {
@@ -622,9 +660,11 @@ public final class Requests {
 
     private static JsonArray messages(Request r, int from) {
         JsonArray a = new JsonArray();
-        for (Message m : r.messages.subList(Math.min(from, r.messages.size()), r.messages.size())) {
+        for (int i = Math.min(from, r.messages.size()); i < r.messages.size(); i++) {
+            Message m = r.messages.get(i);
             JsonObject j = new JsonObject();
             j.addProperty("text", m.text());
+            if (i < r.answered) j.addProperty("answered", true);
             j.addProperty("time", m.time());
             if (m.via() != null) j.addProperty("via", m.via());
             if (m.input() != null) j.addProperty("input", m.input());
@@ -764,6 +804,7 @@ public final class Requests {
                 o.addProperty("lane", r.lane);
                 o.addProperty("created", r.created);
                 o.addProperty("attempts", r.attempts + (r.lease != null ? 1 : 0));
+                if (r.answered > 0) o.addProperty("answered", r.answered);
                 if (r.secret) o.addProperty("secret", true);
                 if (r.prank) o.addProperty("prank", true);
                 if (r.verified) o.addProperty("verified", true);
@@ -826,6 +867,7 @@ public final class Requests {
                         o.get("name").getAsString(), o.get("agent").getAsString(), o.get("created").getAsLong());
                 r.lane = o.get("lane").getAsString();
                 r.attempts = o.get("attempts").getAsInt();
+                r.answered = o.has("answered") ? o.get("answered").getAsInt() : 0;
                 r.secret = o.has("secret");
                 r.prank = o.has("prank");
                 r.verified = o.has("verified");

@@ -350,7 +350,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   shared with the effect reader. The gate refuses such a request before any question (`Gate.contentCheck`).
   Quotas (`build_blocks`, `give_items`, `summons` = 300) are charged by `Gate.charge` whatever the path (methods,
   `setblock`/`fill`/`clone`, `give`/`item replace`, `summon`), times the entities an `execute as|at` runs it for,
-  all or nothing (`Quotas.chargeAll`), and only for a command its own source can run.
+  all or nothing (`Quotas.chargeAll`), and only for a command its own source can run (by effect: the source at the decided level,
+  `GmServer.decide`; `GmDecideGameTests.memberQuotasChargedByEffect`).
 - Effects (feedback F4, `policy/effect/`; deciding since F5 on a world with a profile): every command call is read into `Effect`s from
   vanilla's parse (`EffectReader` over `CommandWalk`, with the source it runs with): the literal path of the command
   that runs (aliases resolved: tp → teleport), its kind from the data tables `data/<ns>/almighty/effects/*.json`

@@ -5,6 +5,7 @@ Run: python3 -m unittest discover -s mcp/gm/runner/tests"""
 import asyncio
 import os
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -694,13 +695,55 @@ class Tools(unittest.TestCase):
         self.assertNotIn("CLAUDE_CODE_ENTRYPOINT", env)
         self.assertEqual("k", env["ANTHROPIC_API_KEY"])
 
-    def test_subscription_passes_no_key(self):
-        s = config.Settings(auth="subscription")
-        self.assertNotIn("ANTHROPIC_API_KEY", config.model_env(s, {"ANTHROPIC_API_KEY": "k"}))
+    def test_claude_code_credentials_pass_runner_session_does_not(self):
+        env = config.model_env(self.s, {"CLAUDE_CODE_OAUTH_TOKEN": "t", "CLAUDE_CODE_USE_BEDROCK": "1",
+                                        "CLAUDE_CONFIG_DIR": "/home/me/.claude", "CLAUDE_CODE_SESSION_ID": "s"})
+        self.assertEqual("t", env["CLAUDE_CODE_OAUTH_TOKEN"])
+        self.assertEqual("1", env["CLAUDE_CODE_USE_BEDROCK"])
+        self.assertNotIn("CLAUDE_CONFIG_DIR", env)
+        self.assertNotIn("CLAUDE_CODE_SESSION_ID", env)
 
-    def test_api_key_needed(self):
-        with self.assertRaises(ValueError):
-            config.model_env(self.s, {})
+    def test_auth_source_follows_claude_codes_precedence(self):
+        self.assertIsNone(config.auth_source({}))
+        self.assertIn("subscription", config.auth_source({"CLAUDE_CODE_OAUTH_TOKEN": "t"}))
+        self.assertIn("API credits", config.auth_source({"CLAUDE_CODE_OAUTH_TOKEN": "t", "ANTHROPIC_API_KEY": "k"}))
+        self.assertIn("gateway", config.auth_source({"ANTHROPIC_AUTH_TOKEN": "g", "ANTHROPIC_API_KEY": "k"}))
+        self.assertIn("Bedrock", config.auth_source({"CLAUDE_CODE_USE_BEDROCK": "1", "ANTHROPIC_API_KEY": "k"}))
+        self.assertIn("API credits", config.auth_source({"CLAUDE_CODE_USE_BEDROCK": "0", "ANTHROPIC_API_KEY": "k"}))
+        self.assertIn("CLAUDE_CODE_USE_MANTLE", config.auth_source({"CLAUDE_CODE_USE_MANTLE": "1"}))
+        self.assertEqual("1", config.model_env(self.s, {"CLAUDE_CODE_USE_MANTLE": "1"})["CLAUDE_CODE_USE_MANTLE"])
+        for env in ({"ANTHROPIC_API_KEY": "secret-k"}, {"CLAUDE_CODE_OAUTH_TOKEN": "secret-t"}):
+            self.assertNotIn("secret", config.auth_source(env))
+
+    def test_credential_files(self):
+        with tempfile.TemporaryDirectory() as d:
+            key, tok = os.path.join(d, "key"), os.path.join(d, "tok")
+            for path, value in ((key, "k1\n"), (tok, "t1\n")):
+                with open(path, "w") as f:
+                    f.write(value)
+                os.chmod(path, 0o600)
+            env = config.model_env(config.Settings(api_key_file=key), {"CLAUDE_CODE_OAUTH_TOKEN": "t0"})
+            self.assertEqual("k1", env["ANTHROPIC_API_KEY"])
+            self.assertNotIn("CLAUDE_CODE_OAUTH_TOKEN", env)
+            env = config.model_env(config.Settings(oauth_token_file=tok), {"ANTHROPIC_API_KEY": "k0"})
+            self.assertEqual("t1", env["CLAUDE_CODE_OAUTH_TOKEN"])
+            self.assertNotIn("ANTHROPIC_API_KEY", env)
+            os.chmod(key, 0o644)
+            with self.assertRaises(ValueError):
+                config.model_env(config.Settings(api_key_file=key), {})
+
+    def test_removed_auth_setting_says_what_to_do(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "runner.toml")
+            with open(path, "w") as f:
+                f.write('auth = "api_key"\n')
+            with self.assertRaisesRegex(ValueError, "auth is gone"):
+                config.load(path)
+
+    def test_no_credentials_is_not_refused(self):
+        # A host may authenticate the CLI some other way (an apiKeyHelper in managed settings, a gateway): the runner
+        # warns at start and leaves the choice to Claude Code.
+        self.assertNotIn("ANTHROPIC_API_KEY", config.model_env(self.s, {"PATH": "/bin"}))
 
     def test_said_counts_say_to_the_player(self):
         self.assertTrue(sessions._said("mcp__almighty__say", {"text": "hi", "to": ["Ann"]}, "ann"))

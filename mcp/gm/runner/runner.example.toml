@@ -4,9 +4,11 @@
 url = "http://127.0.0.1:25650"
 token_file = "/srv/minecraft/config/almighty/token"   # example path
 
-# api_key: ANTHROPIC_API_KEY or api_key_file. subscription: the owner's own Claude login, the owner's own server only.
-auth = "api_key"
+# Model credentials, as Claude Code takes them: the environment (ANTHROPIC_API_KEY for API credits,
+# CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token` for a Claude subscription, CLAUDE_CODE_USE_BEDROCK/VERTEX/FOUNDRY
+# for a cloud provider), or one of these files (mode 600). A `claude login` in ~/.claude is not seen by the sessions.
 # api_key_file = "/etc/almighty/anthropic.key"
+# oauth_token_file = "/etc/almighty/claude-oauth.token"
 
 # US dollars per sliding hour; 0 = no cap. Reached: no model turn runs, the server tells the players.
 budget_per_hour = 0.0

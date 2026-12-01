@@ -8,7 +8,8 @@ Wants=network-online.target
 [Service]
 User=minecraft
 WorkingDirectory=/srv/almighty
-# The key (auth = "api_key"); or set api_key_file in runner.toml.
+# Credentials: ANTHROPIC_API_KEY=… (API credits) or CLAUDE_CODE_OAUTH_TOKEN=… from `claude setup-token` (a Claude
+# subscription); or api_key_file / oauth_token_file in runner.toml.
 EnvironmentFile=-/etc/almighty/runner.env
 ExecStart=/usr/local/bin/uv run /srv/almighty/mcp/gm/runner/runner.py --config /srv/almighty/runner.toml
 # SIGTERM: no new requests, running turns end (up to a minute), sessions are suspended; unfinished requests go back

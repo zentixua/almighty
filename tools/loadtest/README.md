@@ -18,7 +18,8 @@ python3 -m unittest discover -s tools/loadtest/tests                            
 ```
 
 Needs Python 3.11+, `uv` (the runner's own dependencies), Node 18+ and Java 21. `--model real` needs what the
-runner needs (`ANTHROPIC_API_KEY`, or `--auth subscription` for the owner's own login).
+runner needs: model credentials as Claude Code takes them (`ANTHROPIC_API_KEY`, or `CLAUDE_CODE_OAUTH_TOKEN` from
+`claude setup-token`; the runner's README, "Credentials").
 
 ## What a run does
 

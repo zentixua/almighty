@@ -12,8 +12,9 @@
   uv run mcp/gm/runner/runner.py --config runner.toml --check  settings, bridge and character, no model call
 
 The bridge address and token: `url`/`token_file` in runner.toml, or ALMIGHTY_URL and ALMIGHTY_TOKEN /
-ALMIGHTY_TOKEN_FILE. The model key: ANTHROPIC_API_KEY or `api_key_file` (auth = "api_key"), or the owner's own Claude
-login (auth = "subscription", the owner's own server only)."""
+ALMIGHTY_TOKEN_FILE. The model sessions authenticate as Claude Code does: API credits (ANTHROPIC_API_KEY or
+`api_key_file`), a Claude subscription (CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token`, or `oauth_token_file`), or a
+cloud provider (CLAUDE_CODE_USE_BEDROCK, …): the owner's choice where the runner runs."""
 import argparse
 import asyncio
 import json
@@ -65,6 +66,11 @@ async def main(argv=None):
     s = config.load(a.config)
     token = config.token(s)
     env = config.model_env(s)
+    auth = config.auth_source(env)
+    if not auth:
+        log("no model credentials in the environment: every player's session has its own Claude config directory, so "
+            "a `claude login` stored in ~/.claude is not seen there. Set ANTHROPIC_API_KEY (API credits) or "
+            "CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token` (a Claude subscription), or api_key_file / oauth_token_file")
     os.makedirs(s.state_dir, exist_ok=True)
     if config.check_state_dir(s):
         log(f"state_dir {s.state_dir} is on a network filesystem (allowed by allow_network_state_dir)")
@@ -77,7 +83,7 @@ async def main(argv=None):
             print(json.dumps({"bridge": s.url, "server": (status or {}).get("version"), "requests": (status or {}).get("requests"),
                               "character_chars": len(text), "front": vars(s.front), "master": vars(s.master),
                               "consolidator": vars(s.consolidator), "max_live": s.max_live, "max_workers": s.max_workers,
-                              "budget_per_hour": s.budget_per_hour, "auth": s.auth}, indent=1))
+                              "budget_per_hour": s.budget_per_hour, "auth": auth or "none found in the environment"}, indent=1))
             return 0
         budget = Budget(s.budget_per_hour, ledger=s.ledger or None)
         factory = Factory(s, token, env, Starts(s.max_starts))
@@ -88,7 +94,8 @@ async def main(argv=None):
         for sig in (signal.SIGTERM, signal.SIGINT):
             loop.add_signal_handler(sig, stop.set)
         log(f"runner on {s.url}: front {s.front.model} {s.front.effort}, master {s.master.model} {s.master.effort}, "
-            f"max_live {s.max_live}, max_workers {s.max_workers}, budget {s.budget_per_hour or 'none'}/h")
+            f"max_live {s.max_live}, max_workers {s.max_workers}, budget {s.budget_per_hour or 'none'}/h, "
+            f"auth {auth or 'none in the environment'}")
         await cons.start_backlog()
         tasks = [asyncio.create_task(t) for t in (runner.dispatch(), runner.heartbeats(), runner.reap())]
 

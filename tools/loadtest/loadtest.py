@@ -407,7 +407,7 @@ class Run:
         lines = [f'url = "http://127.0.0.1:{self.bridge_port}"',
                  f'token_file = "{os.path.join(self.server_dir, "config", "almighty", "token")}"',
                  f'state_dir = "{state}"', f'ledger = "{os.path.join(self.dir, "ledger.jsonl")}"',
-                 f'budget_per_hour = {float(self.a.budget_per_hour)}', f'auth = "{self.a.auth}"']
+                 f'budget_per_hour = {float(self.a.budget_per_hour)}']
         lines += self.a.runner_set or []
         path = os.path.join(self.dir, "runner.toml")
         open(path, "w").write("\n".join(lines) + "\n")
@@ -595,7 +595,6 @@ def main():
     r.add_argument("--tag", required=True)
     r.add_argument("--out", default="~/loadtest-runs")
     r.add_argument("--model", choices=("stub", "real"), default="stub")
-    r.add_argument("--auth", choices=("api_key", "subscription"), default="api_key")
     r.add_argument("--budget-per-hour", type=float, default=0.0)
     r.add_argument("--runner-set", action="append", help="one more runner.toml line, e.g. max_live = 24")
     r.add_argument("--server-cpus", default="0-1")

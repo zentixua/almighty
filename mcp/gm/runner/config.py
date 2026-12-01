@@ -34,9 +34,10 @@ class Settings:
     urgent_consolidators: int = 2
     # The owner's spend cap in US dollars per sliding hour (0: none). Reached: no model turn, the server answers.
     budget_per_hour: float = 0.0
-    # api_key (ANTHROPIC_API_KEY or api_key_file) or subscription (the owner's own Claude login: their own server only).
-    auth: str = "api_key"
+    # Credentials come as Claude Code takes them (model_env): the environment, or one of these files (mode 600):
+    # an API key (API credits) or a token from `claude setup-token` (the owner's Claude subscription).
     api_key_file: str = ""
+    oauth_token_file: str = ""
     # Seconds: a live session idle this long is suspended (no process; resumed by id); a gap this long starts anew.
     idle_suspend: int = 90
     new_conversation_after: int = 600
@@ -77,6 +78,10 @@ def load(path=None, env=None):
         with open(path, "rb") as f:
             data = tomllib.load(f)
     fields = {f.name for f in dataclasses.fields(Settings)}
+    if "auth" in data:
+        raise ValueError("runner.toml: auth is gone (01.12.2026): delete the line; the sessions use Claude Code's own "
+                         "credentials (ANTHROPIC_API_KEY, CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token`, or "
+                         "api_key_file / oauth_token_file); README, \"Credentials\"")
     unknown = sorted(set(data) - fields)
     if unknown:
         raise ValueError(f"runner.toml: unknown setting(s) {', '.join(unknown)}")
@@ -90,8 +95,8 @@ def load(path=None, env=None):
         else:
             kw[k] = v
     s = Settings(**kw)
-    if s.auth not in ("api_key", "subscription"):
-        raise ValueError("runner.toml: auth is api_key or subscription")
+    if s.api_key_file and s.oauth_token_file:
+        raise ValueError("runner.toml: api_key_file or oauth_token_file, not both")
     for lane in LANES:
         if getattr(s, lane).effort not in ("low", "medium", "high", "xhigh", "max"):
             raise ValueError(f"runner.toml: [{lane}] effort is low, medium, high, xhigh or max")
@@ -152,19 +157,71 @@ def token(s, env=None):
         return f.read().strip()
 
 
+# Claude Code's own credential and provider variables (its authentication docs): every model session authenticates
+# exactly as Claude Code would where the runner runs, so the owner chooses there whether API credits or a Claude
+# subscription serve the GM (Artem, 01.12.2026). ANTHROPIC_* (API key, gateway token, base URL) pass as they are.
+AUTH_VARS = ("CLAUDE_CODE_OAUTH_TOKEN",)
+# Provider selection and its auth switches, whatever providers a Claude Code version adds (CLAUDE_CODE_USE_<P>,
+# CLAUDE_CODE_SKIP_<P>_AUTH).
+AUTH_PREFIXES = ("CLAUDE_CODE_USE_", "CLAUDE_CODE_SKIP_")
+
+
+def _auth_var(k):
+    return k in AUTH_VARS or k.startswith(AUTH_PREFIXES)
+
+
+def _on(v):
+    return bool(v) and v.strip().lower() not in ("0", "false", "no", "off")
+
+
+def _secret_file(path, what):
+    st = os.stat(path)
+    if st.st_mode & 0o077:
+        raise ValueError(f"runner.toml: {what} {path} is readable by others: chmod 600 it")
+    with open(path) as f:
+        value = f.read().strip()
+    if not value:
+        raise ValueError(f"runner.toml: {what} {path} is empty")
+    return value
+
+
 def model_env(s, env=None):
-    """The environment for model processes: the runner's own Claude Code variables never leak into them; with
-    api_key the key comes from the environment or api_key_file; with subscription no key is passed, so the CLI uses
-    the owner's own login (Anthropic's terms: a Max subscription only for the owner's own server)."""
+    """The environment for model processes. The runner's own Claude Code variables (a session it runs inside, its
+    config directory) never leak into them; Claude Code's credential and provider variables do (AUTH_VARS), and
+    api_key_file or oauth_token_file sets ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN. Each player's session has its
+    own config directory (sessions.cfg), so a `claude login` stored in the user's ~/.claude is not seen there: a
+    subscription reaches the sessions as a `claude setup-token` token."""
     env = dict(os.environ if env is None else env)
-    clean = {k: v for k, v in env.items() if not k.startswith("CLAUDE") and k != "CLAUDECODE"}
+    clean = {k: v for k, v in env.items()
+             if _auth_var(k) or (not k.startswith("CLAUDE") and k != "CLAUDECODE")}
     # Every MCP tool upfront, never deferred behind tool search: the GM has 14 tools and uses most of them.
     clean["ENABLE_TOOL_SEARCH"] = "false"
-    if s.auth == "subscription":
+    if s.api_key_file:
+        clean["ANTHROPIC_API_KEY"] = _secret_file(s.api_key_file, "api_key_file")
+        clean.pop("CLAUDE_CODE_OAUTH_TOKEN", None)
+    elif s.oauth_token_file:
+        clean["CLAUDE_CODE_OAUTH_TOKEN"] = _secret_file(s.oauth_token_file, "oauth_token_file")
         clean.pop("ANTHROPIC_API_KEY", None)
-    elif not clean.get("ANTHROPIC_API_KEY"):
-        if not s.api_key_file:
-            raise ValueError("auth = api_key: set ANTHROPIC_API_KEY or api_key_file")
-        with open(s.api_key_file) as f:
-            clean["ANTHROPIC_API_KEY"] = f.read().strip()
     return clean
+
+
+def auth_source(env):
+    """Which credential Claude Code will use in the sessions, in its own order of precedence (cloud providers, then
+    ANTHROPIC_AUTH_TOKEN, ANTHROPIC_API_KEY, CLAUDE_CODE_OAUTH_TOKEN, a named Anthropic profile); never the secret itself. None: nothing in
+    the environment, so the sessions find no login of their own unless the host provides one some other way."""
+    for var, name in (("CLAUDE_CODE_USE_BEDROCK", "Amazon Bedrock"), ("CLAUDE_CODE_USE_VERTEX", "Google Vertex AI"),
+                      ("CLAUDE_CODE_USE_FOUNDRY", "Microsoft Foundry")):
+        if _on(env.get(var)):
+            return name
+    other = sorted(k for k in env if k.startswith("CLAUDE_CODE_USE_") and _on(env[k]))
+    if other:
+        return f"cloud provider ({other[0]})"
+    if env.get("ANTHROPIC_AUTH_TOKEN"):
+        return "gateway token (ANTHROPIC_AUTH_TOKEN)"
+    if env.get("ANTHROPIC_API_KEY"):
+        return "API credits (ANTHROPIC_API_KEY)"
+    if env.get("CLAUDE_CODE_OAUTH_TOKEN"):
+        return "Claude subscription (CLAUDE_CODE_OAUTH_TOKEN)"
+    if env.get("ANTHROPIC_PROFILE"):
+        return "Anthropic profile (ANTHROPIC_PROFILE)"
+    return None

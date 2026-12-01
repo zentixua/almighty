@@ -17,14 +17,17 @@ DynamicUser=yes
 StateDirectory=almighty-gm-runner
 CacheDirectory=almighty-gm-runner
 Environment=HOME=%S/almighty-gm-runner UV_CACHE_DIR=%C/almighty-gm-runner
-# The checkout of this repository (read-only is enough) and the runner's settings; set state_dir in runner.toml to
-# /var/lib/almighty-gm-runner.
+# The checkout of this repository (read-only is enough) and the runner's settings (runner.toml holds no secret: mode
+# 644, so the dynamic user can read it); state_dir and ledger go under /var/lib/almighty-gm-runner, the only place
+# it may write besides its cache (the default state_dir already lands there, under HOME).
 WorkingDirectory=/srv/almighty
 # The agent token, read by systemd as root and handed over read-only: the server's directory stays out of reach.
 LoadCredential=token:/srv/minecraft/config/almighty/token
 Environment=ALMIGHTY_TOKEN_FILE=%d/token
 # Model credentials: ANTHROPIC_API_KEY=… (API credits) or CLAUDE_CODE_OAUTH_TOKEN=… from `claude setup-token` (a Claude
-# subscription). systemd reads this file as root; keep it mode 600.
+# subscription). systemd reads this file as root; keep it mode 600. A key file named in runner.toml must come in as a
+# credential too (LoadCredential=anthropic.key:/etc/almighty/anthropic.key; runner.example.toml): the dynamic user
+# cannot read a root-owned file.
 EnvironmentFile=-/etc/almighty/runner.env
 ExecStart=/usr/local/bin/uv run /srv/almighty/mcp/gm/runner/runner.py --config /etc/almighty/runner.toml
 # SIGTERM: no new requests, running turns end (up to a minute), sessions are suspended; unfinished requests go back

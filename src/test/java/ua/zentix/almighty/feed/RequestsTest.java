@@ -339,6 +339,9 @@ class RequestsTest {
         assertEquals(1, one.answered("t-build me a tower", List.of()), "A answers message 1");
         say(one, "Ann", "make it taller");
         assertEquals(1, one.answered("t-make it taller", List.of()), "a follow-up A was never given is not answered");
+        one.heartbeat(a.get("lease").getAsString(), "gm");
+        assertEquals(1, one.answered("t-make it taller", List.of()),
+                "nor one its heartbeat brought (the model may not have seen it): only done's seen counts it");
         one.tick(clock.get() + Requests.LEASE_MS + 1);
         clock.addAndGet(Requests.LEASE_MS + 1);
         JsonObject b = one.take("gm", null, "b", 0, (x, p) -> true);

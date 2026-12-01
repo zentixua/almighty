@@ -80,6 +80,8 @@ public final class Requests {
          * {@code requests.done}): kept across lost leases and restarts, so a new holder never answers them again.
          */
         int answered;
+        /** Messages the current holder's take gave it (what its first turn saw); 0 while queued. */
+        int given;
         String lease, worker, leaseAgent;
         long expires;
         int attempts;
@@ -185,6 +187,7 @@ public final class Requests {
                 release(r.messages.removeFirst());
                 r.delivered = Math.max(0, r.delivered - 1);
                 r.answered = Math.max(0, r.answered - 1);
+                r.given = Math.max(0, r.given - 1);
             }
             r.verified = verified;
             r.named |= named;
@@ -371,6 +374,7 @@ public final class Requests {
                     dirty = true;
                     JsonObject out = describe(next, false);
                     next.delivered = next.messages.size();
+                    next.given = next.delivered;
                     return out;
                 }
                 if (left <= 0) return null;
@@ -484,14 +488,16 @@ public final class Requests {
         r.leaseAgent = null;
         // The next holder gets the whole request.
         r.delivered = 0;
+        r.given = 0;
         dirty = true;
     }
 
     /**
      * A {@code say} carrying {@code ticket} reached the request's player ({@code to} empty, or naming them): every
-     * message up to that ticket's counts as answered, but never one its holder has not been given yet (a lease binds
-     * a call to the newest ticket, which may be a follow-up still on its way). Returns the request's answered count,
-     * or -1 when no open request holds the ticket.
+     * message up to that ticket's counts as answered, but while leased never beyond what the holder's take gave it: a
+     * lease binds a call to the newest ticket, which may be a follow-up the holder received by heartbeat but its model
+     * has not seen yet. Follow-ups count through {@code requests.done {seen}} (a lost lease may then repeat an answer
+     * to a follow-up, never lose one). Returns the request's answered count, or -1 when no open request holds it.
      */
     public int answered(String ticket, List<String> to) {
         if (ticket == null) return -1;
@@ -501,7 +507,7 @@ public final class Requests {
                 for (int i = 0; i < r.messages.size(); i++) {
                     if (!ticket.equals(r.messages.get(i).ticket())) continue;
                     if (!to.isEmpty() && to.stream().noneMatch(n -> n.equalsIgnoreCase(r.name))) return r.answered;
-                    int k = r.lease != null ? Math.min(i + 1, r.delivered) : i + 1;
+                    int k = r.lease != null ? Math.min(i + 1, r.given) : i + 1;
                     if (k > r.answered) {
                         r.answered = k;
                         dirty = true;

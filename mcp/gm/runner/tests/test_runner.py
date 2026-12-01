@@ -3,6 +3,7 @@ brief's list: start limiter, suspend/resume, new session after a gap or the cont
 language, lease on every turn, rescue, follow-ups, handoff to the master, budget and max workers, tools.
 Run: python3 -m unittest discover -s mcp/gm/runner/tests"""
 import asyncio
+import dataclasses
 import os
 import sys
 import tempfile
@@ -30,6 +31,7 @@ except ImportError:   # CI runs these tests without httpx: the same shape, not a
 
 class Base(unittest.IsolatedAsyncioTestCase):
     def make(self, **kw):
+        kw.setdefault("spares", 0)   # the tests below that are not about spares see no pool (class Spares turns it on)
         self.settings = config.Settings(**kw)
         self.bridge = fakes.FakeBridge()
         self.clock = fakes.Clock()
@@ -789,7 +791,7 @@ class Settings(unittest.TestCase):
         here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         s = config.load(os.path.join(here, "runner.example.toml"), env={})
         d = config.Settings()
-        for k in ("max_live", "max_workers", "max_starts", "consolidators", "urgent_consolidators", "front", "master",
+        for k in ("max_live", "spares", "max_workers", "max_starts", "consolidators", "urgent_consolidators", "front", "master",
                   "consolidator", "idle_suspend", "new_conversation_after", "context_cap", "budget_per_hour"):
             self.assertEqual(getattr(d, k), getattr(s, k), k)
 
@@ -903,6 +905,324 @@ class SuspendOrder(Base):
         await self.settle()
         self.assertTrue(first.closed)
         self.assertEqual(first.session_id, r.convs["Ann"].session.resumed_from, "resumed, not started anew")
+
+
+class Spares(Base):
+    """Warm spares (the memory study's M8): a new conversation claims a front process started ahead, so no process
+    start lies on its first reply's path; the pool refills in the background within max_live, max_starts and the
+    budget; resumes never use one; each process has a config directory of its own."""
+
+    async def filled(self):
+        for _ in range(200):
+            await asyncio.sleep(0)
+            t = self.runner.refilling
+            if t is None or t.done():
+                return
+        self.fail("refill did not end")
+
+    async def settle_all(self):
+        await self.settle()
+        await self.filled()
+
+    def live_dirs(self):
+        """Config directories of every process alive now, spares included: never one shared."""
+        dirs = [s.cfg for s in self.factory.made if s.lane == "front" and s.alive]
+        self.assertEqual(len(dirs), len(set(dirs)), f"two live processes on one config directory: {dirs}")
+        return dirs
+
+    async def test_a_new_conversation_claims_a_spare(self):
+        import json
+        path = os.path.join(tempfile.mkdtemp(), "spend.jsonl")
+        r = self.make(spares=2)
+        self.budget.ledger = path
+        r.refill_soon()
+        await self.filled()
+        self.assertEqual(2, len(r.spares))
+        self.assertEqual(2, self.factory.started)
+        pool = list(r.spares)
+        r.accept(fakes.take("Ann", "l1"))
+        await self.settle()
+        s = r.convs["Ann"].session
+        self.assertIs(pool[0], s, "the conversation runs on a process started before its request came")
+        self.assertEqual(["spare-1", "spare-2", "spare-3"], [x.key for x in self.factory.made],
+                         "no process started for Ann: the third is the pool's refill")
+        self.assertIn("Last messages with this player", s.texts[0], "a claimed spare gets the whole memory")
+        self.assertIn('"lease": "l1"', s.texts[0])
+        self.assertEqual("Ann", s.player)
+        self.assertEqual([{"lease": "l1", "seen": 1}], self.bridge.of("requests.done"))
+        with open(path) as f:
+            line = json.loads(f.readline())
+        self.assertEqual(("spare", 0.0, 0.0), (line["session"], line["slot_s"], line["spawn_s"]))
+        self.assertEqual(1, r.stats["spares_claimed"])
+        self.assertEqual(1, r.stats["new_sessions"])
+        await self.filled()
+        self.assertEqual(2, len(r.spares), "refilled in the background")
+        self.assertEqual(2, r.describe()["spares"])
+
+    async def test_the_spare_handoff_is_the_claiming_conversations(self):
+        r = self.make(spares=1)
+        r.refill_soon()
+        await self.filled()
+        spare = r.spares[0]
+        self.assertTrue((await spare.handoff("castle")).startswith("nothing handed off"), "no request before a claim")
+        r.accept(fakes.take("Ann", "l1"))
+        await self.settle_all()
+        conv = r.convs["Ann"]
+        conv.current = runtime.Item(lease="l2", request="r2", player="Ann")
+        r.held["l2"] = runtime.Held(conv.current, "front")
+        self.assertTrue((await spare.handoff("a castle")).startswith("handed off"))
+        self.assertEqual([{"lease": "l2", "lane": "master", "note": "a castle"}], self.bridge.of("requests.handoff"))
+
+    async def test_pool_refills_up_to_spares(self):
+        r = self.make(spares=3)
+        r.refill_soon()
+        await self.filled()
+        self.assertEqual(3, len(r.spares))
+        r.refill_soon()
+        await self.filled()
+        self.assertEqual(3, self.factory.started, "a full pool starts nothing")
+        for i in range(2):
+            r.accept(fakes.take(f"P{i}", f"l{i}"))
+            await self.settle_all()
+        self.assertEqual(3, len(r.spares))
+        self.assertEqual(5, self.factory.started)
+
+    async def test_refill_stays_within_max_live(self):
+        r = self.make(spares=2, max_live=3)
+        for p in ("A", "B"):
+            r.accept(fakes.take(p, "l" + p))
+            await self.settle_all()
+        self.assertEqual(1, len(r.spares), "two live + one spare = max_live")
+        r.accept(fakes.take("C", "lC"))
+        await self.settle_all()
+        self.assertEqual("spare-2", r.convs["C"].session.key, "B claimed spare-1, C the refill")
+        self.assertEqual([], r.spares, "a full house: no refill, nobody suspended for one")
+        self.assertTrue(all(r.convs[p].session.alive for p in "ABC"))
+        self.assertEqual(0, r.stats["suspended"])
+
+    async def test_a_conversation_needing_a_slot_drops_a_spare_first(self):
+        r = self.make(spares=2, max_live=3, idle_suspend=90)
+        r.accept(fakes.take("A", "lA"))
+        await self.settle_all()
+        r.accept(fakes.take("B", "lB"))
+        await self.settle_all()
+        self.assertEqual(1, len(r.spares))
+        self.clock.t += 91
+        r.convs["B"].last_used = self.clock.t   # only A is idle long enough
+        await r.reap_once()   # A is suspended; the slot it freed goes to a spare
+        await self.filled()
+        self.assertEqual(2, len(r.spares))
+        self.clock.t += 10
+        r.accept(fakes.take("A", "lA2"))   # a resume: cannot use a spare, needs a slot of its own
+        await self.settle_all()
+        self.assertIsNotNone(r.convs["A"].session.resumed_from)
+        self.assertTrue(r.convs["B"].session.alive, "the idle conversation keeps its process")
+        self.assertEqual(1, r.stats["spares_dropped"])
+        self.assertEqual(1, len(r.spares))
+        self.assertLessEqual(len(self.live_dirs()), 3)
+
+    async def test_refill_waits_for_a_free_start_slot_and_no_pressure(self):
+        r = self.make(spares=2, max_starts=1)
+        await self.factory.starts.__aenter__()   # a player's start holds the only slot
+        r.refill_soon()
+        self.assertIsNone(r.refilling, "never queued behind a player's start")
+        await self.factory.starts.__aexit__(None, None, None)
+        r.cap_waiting = 1   # a player's turn waits for a live slot
+        r.refill_soon()
+        self.assertIsNone(r.refilling)
+        r.cap_waiting = 0
+        r.refill_soon()
+        await self.filled()
+        self.assertEqual(2, len(r.spares))
+        self.assertEqual(1, self.factory.starts.peak, "through the start limiter")
+
+    async def test_refill_stops_at_the_budget(self):
+        r = self.make(spares=2, budget_per_hour=1.0)
+        self.budget.add(1.5)
+        r.refill_soon()
+        await r.reap_once()
+        await self.filled()
+        self.assertEqual([], self.factory.made, "no spare while the budget is reached")
+        self.clock.t += 3601
+        await r.reap_once()
+        await self.filled()
+        self.assertEqual(2, len(r.spares))
+
+    async def test_resumes_never_use_a_spare(self):
+        r = self.make(spares=1, idle_suspend=90)
+        r.refill_soon()
+        await self.filled()
+        r.accept(fakes.take("Ann", "l1"))
+        await self.settle_all()
+        first = r.convs["Ann"].session
+        spare = r.spares[0]
+        self.clock.t += 91
+        await r.reap_once()
+        r.accept(fakes.take("Ann", "l2", text="and a pier"))
+        await self.settle_all()
+        again = r.convs["Ann"].session
+        self.assertEqual(first.session_id, again.resumed_from)
+        self.assertIsNot(spare, again)
+        self.assertIn(spare, r.spares, "the spare waits for a new conversation")
+        self.assertEqual(1, r.stats["resumed"])
+
+    async def test_a_dead_spare_is_skipped(self):
+        r = self.make(spares=2)
+        r.refill_soon()
+        await self.filled()
+        dead, good = r.spares
+        dead.alive = False   # exited by itself while it waited
+        r.accept(fakes.take("Ann", "l1"))
+        await self.settle_all()
+        self.assertIs(good, r.convs["Ann"].session)
+        self.assertTrue(dead.closed)
+        self.assertEqual([], dead.texts, "no turn on a dead process")
+        self.assertEqual(1, r.stats["spares_dropped"])
+        self.assertEqual(2, len(r.spares))
+        self.assertIn(dead.cfg, [s.cfg for s in r.spares], "its directory serves the next spare")
+        self.live_dirs()
+
+    async def test_shutdown_closes_spares(self):
+        r = self.make(spares=2)
+        r.refill_soon()
+        await self.filled()
+        pool = list(r.spares)
+        # one more spare is starting when the stop comes
+        gate = asyncio.Event()
+        orig = self.factory.session
+
+        def session(*a, **k):
+            s = orig(*a, **k)
+            inner = s.start
+
+            async def start():
+                await gate.wait()
+                await inner()
+            s.start = start
+            return s
+        self.factory.session = session
+        r.accept(fakes.take("Ann", "l1"))
+        await self.settle()
+        self.assertEqual(1, r.spares_starting)
+        stopping = asyncio.ensure_future(r.stop())
+        for _ in range(5):
+            await asyncio.sleep(0)
+        gate.set()
+        await stopping
+        self.assertEqual([], r.spares)
+        self.assertTrue(pool[1].closed)
+        late = self.factory.made[-1]
+        self.assertEqual("spare-3", late.key)
+        self.assertFalse(late.alive, "a spare that finished starting during the stop is closed too")
+        self.assertEqual([], [s for s in self.factory.made if s.alive])
+        r.refill_soon()
+        self.assertTrue(r.refilling is None or r.refilling.done(), "no refill after the stop")
+
+    async def test_config_dir_of_a_claimed_spare_is_its_resumes_and_never_shared(self):
+        r = self.make(spares=1, idle_suspend=90)
+        r.refill_soon()
+        await self.filled()
+        r.accept(fakes.take("Ann", "l1"))
+        await self.settle_all()
+        ann = r.convs["Ann"]
+        claimed = ann.session.cfg
+        self.assertEqual("/state/cfg/spare-1", claimed)
+        self.assertNotEqual(claimed, r.spares[0].cfg, "the next spare has its own")
+        self.live_dirs()
+        self.clock.t += 91
+        await r.reap_once()
+        r.accept(fakes.take("Ann", "l2"))
+        await self.settle_all()
+        self.assertIsNotNone(ann.session.resumed_from)
+        self.assertEqual(claimed, ann.session.cfg, "the resume runs where the session's files are")
+        r.accept(fakes.take("Bob", "l3"))
+        await self.settle_all()
+        self.assertNotEqual(claimed, r.convs["Bob"].session.cfg)
+        self.live_dirs()
+        # A retry on a fresh process with no spare left keeps the conversation's directory.
+        while r.spares:
+            await r.drop_spare(r.spares.pop())
+        r.s = dataclasses.replace(r.s, spares=0)
+        calls = []
+
+        def script(s, text):
+            calls.append(s)
+            return RuntimeError("API 529") if len(calls) == 1 else None
+        self.factory.script = script
+        r.accept(fakes.take("Ann", "l4"))
+        await self.settle_all()
+        self.assertEqual(2, len(calls))
+        self.assertEqual(claimed, calls[1].cfg)
+        self.assertIsNone(calls[1].resumed_from)
+        # After ten minutes Ann's new conversation claims a new spare; her old directory is free for later spares only
+        # once her old process has ended.
+        r.s = dataclasses.replace(r.s, spares=1)
+        r.refill_soon()
+        await self.filled()
+        old = ann.session
+        self.clock.t += 700
+        r.accept(fakes.take("Ann", "l5"))
+        await self.settle_all()
+        self.assertTrue(old.closed)
+        self.assertNotEqual(claimed, ann.session.cfg)
+        self.assertEqual([claimed], [s.cfg for s in r.spares], "the freed directory serves the next spare")
+        self.live_dirs()
+
+    async def test_burst_with_spares_never_exceeds_max_live(self):
+        asyncio.sleep = self._sleep
+        r = self.make(max_live=3, spares=2)
+        self.factory.turn_delay = 0.01
+        r.refill_soon()
+        peak = [0]
+
+        async def watch():
+            while True:
+                peak[0] = max(peak[0], sum(1 for x in self.factory.made if x.lane == "front" and x.alive))
+                self.live_dirs()
+                await self._sleep(0.001)
+        w = asyncio.ensure_future(watch())
+        await self._sleep(0.02)
+        for i in range(8):
+            r.accept(fakes.take(f"P{i}", f"l{i}"))
+        for _ in range(400):
+            await self._sleep(0.01)
+            if len(self.bridge.of("requests.done")) == 8:
+                break
+        w.cancel()
+        self.assertEqual(8, len(self.bridge.of("requests.done")))
+        self.assertLessEqual(peak[0], 3, "spares count against max_live")
+        self.assertGreaterEqual(r.stats["spares_claimed"], 2)
+
+    def test_a_spare_gets_a_new_front_sessions_options(self):
+        """The byte-stable prefix: model, effort, system prompt, tools and MCP server as a new front session's; only
+        the per-process names differ (its config directory and the worker name, which keys the call rate)."""
+        s = config.Settings(state_dir="/tmp/st")
+        f = sessions.Factory(s, "tok", {"A": "1"}, Starts(1))
+        spare = f.session("front", "SYS", "spare-4", handoff=runtime.unclaimed).opts
+        new = f.session("front", "SYS", "front-Ann", player="Ann", handoff=lambda t: None).opts
+        self.assertEqual("/tmp/st/cfg/spare-4", spare["cwd"])
+        self.assertEqual("/tmp/st/cfg/spare-4", spare["env"]["CLAUDE_CONFIG_DIR"])
+        self.assertEqual("runner-spare-4", spare["mcp_servers"]["almighty"]["headers"]["X-Almighty-Worker"])
+
+        def same(o):
+            o = dict(o, cwd=None, env=dict(o["env"], CLAUDE_CONFIG_DIR=None))
+            o["mcp_servers"] = {k: dict(v, headers=dict(v["headers"], **{"X-Almighty-Worker": None}))
+                                for k, v in o["mcp_servers"].items()}
+            return o
+        self.assertEqual(same(new), same(spare))
+        resumed = f.session("front", "SYS", "front-Ann", resume="sid", handoff=lambda t: None, cfg="/tmp/st/cfg/spare-4")
+        self.assertEqual("/tmp/st/cfg/spare-4", resumed.opts["cwd"])
+        self.assertEqual("/tmp/st/cfg/spare-4", resumed.opts["env"]["CLAUDE_CONFIG_DIR"])
+        self.assertEqual("/tmp/st/cfg/spare-4", resumed.cfg)
+
+    def test_setting(self):
+        self.assertEqual(2, config.load(None, env={}).spares)
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "runner.toml")
+            with open(path, "w") as f:
+                f.write("spares = -1\n")
+            with self.assertRaisesRegex(ValueError, "spares"):
+                config.load(path, env={})
 
 
 if __name__ == "__main__":

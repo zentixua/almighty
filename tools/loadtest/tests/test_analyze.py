@@ -134,6 +134,9 @@ class ResumeCosts(unittest.TestCase):
                {"t": 5, "lane": "consolidator", "player": "a", "cost": 0.001}]
         fixed = analyze.resume_costs_fixed(old)
         self.assertEqual([0.048, 0.0165, 0.015, 0.015, 0.001], [round(e["cost"], 4) for e in fixed])
+        spare = [dict(old[0], t=6, session="spare", cost=0.03), dict(old[1], t=7, cost=0.05)]
+        self.assertEqual([0.03, 0.02], [round(e["cost"], 4) for e in analyze.resume_costs_fixed(spare)],
+                         "a claimed spare starts a new chain, as a new session")
         new = [dict(e, cost_basis="turn") for e in old[:2]]
         self.assertEqual([0.048, 0.0645], [e["cost"] for e in analyze.resume_costs_fixed(new)])
 
@@ -150,6 +153,16 @@ class Split(unittest.TestCase):
         self.assertEqual(sp["model"]["p50"], 2.6)
         self.assertEqual(sp["bridge"]["p50"], 0.4)
         self.assertEqual(sp["first"]["p50"], 9.0)          # 0.5 + 6.0 + 3.0 minus the say's own landing: close to it
+
+    def test_a_claimed_spare_has_no_start_on_the_reply_path(self):
+        d = run(steps=[step(0, T0)], audit=[say(T0 + 3.0, "Hi")], events=[gm(T0)],
+                ledger=[{"t": T0 + 3.5, "lane": "front", "player": "p1", "request": "r1", "cost": 0.01, "attempt": 0,
+                         "session": "spare", "start_s": 0.0, "turn_s": 3.0, "cap_s": 0.0, "slot_s": 0.0,
+                         "spawn_s": 0.0, "say_s": 2.5, "tool_say_s": 0.3, "cost_basis": "turn"}])
+        r = analyze.analyze("x", d)
+        self.assertEqual(0.0, r["split"]["spawn"]["p50"])
+        self.assertEqual(1, r["turns"]["sessions"]["spare"])
+        self.assertEqual(1, r["by_session"]["spare"]["n"])
 
     def test_old_ledgers_have_no_split(self):
         d = run(steps=[step(0, T0)], ledger=[{"t": T0 + 3, "lane": "front", "player": "p1", "cost": 0.01, "say_s": 1}])

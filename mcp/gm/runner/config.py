@@ -29,6 +29,9 @@ class Settings:
     max_workers: int = 32
     # Process starts at once (the study's E-50: 50 starts together timed out "initialize" on two cores).
     max_starts: int = 4
+    # Front processes started ahead, before any player needs them (warm spares, the memory study's M8): a new
+    # conversation claims one instead of starting a process on its reply path. They count against max_live; 0: none.
+    spares: int = 2
     # Consolidations at once, and a lane of their own for ones that may carry an agreement for someone else.
     consolidators: int = 3
     urgent_consolidators: int = 2
@@ -102,6 +105,8 @@ def load(path=None, env=None):
             raise ValueError(f"runner.toml: [{lane}] effort is low, medium, high, xhigh or max")
     if s.max_live < 1 or s.max_workers < 1 or s.max_starts < 1 or s.consolidators < 1:
         raise ValueError("runner.toml: max_live, max_workers, max_starts and consolidators are at least 1")
+    if s.spares < 0:
+        raise ValueError("runner.toml: spares is 0 (none) or more")
     if env.get("ALMIGHTY_URL"):
         s = dataclasses.replace(s, url=env["ALMIGHTY_URL"])
     if not s.state_dir:

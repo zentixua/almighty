@@ -16,6 +16,7 @@ budget_per_hour = 0.0
 max_live = 24
 max_workers = 32
 max_starts = 4
+spares = 2          # front processes started ahead for new conversations (count against max_live)
 consolidators = 3
 urgent_consolidators = 2
 

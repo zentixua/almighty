@@ -82,7 +82,7 @@ async def main(argv=None):
         if a.check:
             print(json.dumps({"bridge": s.url, "server": (status or {}).get("version"), "requests": (status or {}).get("requests"),
                               "character_chars": len(text), "front": vars(s.front), "master": vars(s.master),
-                              "consolidator": vars(s.consolidator), "max_live": s.max_live, "max_workers": s.max_workers,
+                              "consolidator": vars(s.consolidator), "max_live": s.max_live, "spares": s.spares, "max_workers": s.max_workers,
                               "budget_per_hour": s.budget_per_hour, "auth": auth or "none found in the environment"}, indent=1))
             return 0
         budget = Budget(s.budget_per_hour, ledger=s.ledger or None)
@@ -94,10 +94,11 @@ async def main(argv=None):
         for sig in (signal.SIGTERM, signal.SIGINT):
             loop.add_signal_handler(sig, stop.set)
         log(f"runner on {s.url}: front {s.front.model} {s.front.effort}, master {s.master.model} {s.master.effort}, "
-            f"max_live {s.max_live}, max_workers {s.max_workers}, budget {s.budget_per_hour or 'none'}/h, "
+            f"max_live {s.max_live}, spares {s.spares}, max_workers {s.max_workers}, budget {s.budget_per_hour or 'none'}/h, "
             f"auth {auth or 'none in the environment'}")
         await cons.start_backlog()
         tasks = [asyncio.create_task(t) for t in (runner.dispatch(), runner.heartbeats(), runner.reap())]
+        runner.refill_soon()   # the first spares start before the first player speaks
 
         async def report():
             while True:
@@ -105,7 +106,7 @@ async def main(argv=None):
                 log("state " + json.dumps(runner.describe()))
         tasks.append(asyncio.create_task(report()))
         await stop.wait()
-        log("stopping: no new requests; running turns end, then every session is suspended")
+        log("stopping: no new requests; running turns end, then every session is suspended and every spare closed")
         runner.stopping = True
         tasks[0].cancel()   # the take loop first: nothing new is taken while the rest ends
         await runner.stop()

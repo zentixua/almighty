@@ -67,6 +67,7 @@ class Starts:
     """At most `n` process starts at once (the study's E-50: 50 CLI starts on two cores timed out "initialize")."""
 
     def __init__(self, n):
+        self.n = n
         self.sem = asyncio.Semaphore(n)
         self.now = self.peak = 0
         self.waiting = 0   # starts queued for a slot (the consolidator yields while any wait)
@@ -115,6 +116,7 @@ class Session:
         self.client = None
         self.alive = False
         self.session_id = opts.get("resume")
+        self.cfg = opts.get("cwd")    # the Claude config directory (and cwd) its session files live in
         self.context_tokens = 0
         self.cost_seen = 0.0
         self.last_used = time.time()
@@ -205,6 +207,16 @@ class Session:
         self.last_used = time.time()
         return res
 
+    def poll(self):
+        """False once the process has exited by itself (a spare that died while it waited): `alive` only turns false
+        on the runner's own kill, close or a failed turn."""
+        try:
+            if self.client._transport._process.returncode is not None:   # the SDK's child (as kill below)
+                self.alive = False
+        except Exception:
+            pass
+        return self.alive
+
     def kill(self):
         try:
             proc = self.client._transport._process  # the SDK keeps the child here; no public kill
@@ -232,8 +244,10 @@ class Factory:
     def cfg(self, key):
         return os.path.join(self.s.state_dir, "cfg", key)
 
-    def session(self, lane, system, key, player=None, resume=None, handoff=None, worker=None):
-        opts = options(self.s, lane, system, self.token, worker or f"{self.s.worker}-{key}", self.env, self.cfg(key),
+    def session(self, lane, system, key, player=None, resume=None, handoff=None, worker=None, cfg=None):
+        """`cfg`: the config directory to use instead of the key's own (a conversation that claimed a spare keeps
+        the spare's directory, where its session files are, for every later resume)."""
+        opts = options(self.s, lane, system, self.token, worker or f"{self.s.worker}-{key}", self.env, cfg or self.cfg(key),
                        resume=resume, runner_tools=handoff is not None)
         return Session(opts, self.starts, key, player=player, handoff=handoff)
 

@@ -6,6 +6,9 @@
   restart or the context cap a new session starts from the mod's memory (the request's `context`); at most `max_live`
   live processes (the least recently used idle conversation is suspended past it); any exception in a turn is a failed
   attempt, retried on a fresh process; a turn that ends with text and no `say` sends that text;
+- warm spares (the memory study's M8): `spares` front processes started ahead, before their player is known; a new
+  conversation claims one instead of starting a process on its reply path, and the pool refills in the background
+  (Spares below);
 - the master lane: the front's `handoff` passes the request to lane `master` (`requests.handoff`); the dispatcher takes
   it back and a fresh master session does the work and tells the player itself;
 - the consolidator writes memory off the reply path (consolidator.py); the owner's budget and max workers hold new
@@ -73,9 +76,11 @@ class Conversation:
         self.rights_sent = None
         self.current = None            # the item whose turn runs now (the handoff tool acts on it)
         self.closing = None            # a suspend's close still running
-        self.started = None            # how the last turn's session came: live, resumed or new (for the ledger)
+        self.started = None            # how the last turn's session came: live, resumed, new or spare (ledger)
         self.starting = False          # its process is starting (counts as live for the cap)
         self.cap_s = 0.0               # this turn's wait for a live slot (for the ledger)
+        self.cfg = None                # the config directory of a claimed spare: every later session of it uses it
+        self.spare_n = None            # that spare's number (its directory goes back to the pool for the next spare)
 
 
 def sections(context):
@@ -101,9 +106,15 @@ class Runner:
         self.limit_said = None         # the limit last reported to the server
         self.failures = {}             # request -> times its attempts all failed
         self.stats = {"turns": 0, "failed_attempts": 0, "rescued": 0, "handoffs": 0, "master": 0, "suspended": 0,
-                      "resumed": 0, "new_sessions": 0, "lost_leases": 0, "budget_holds": 0, "cap_waits": 0}
+                      "resumed": 0, "new_sessions": 0, "lost_leases": 0, "budget_holds": 0, "cap_waits": 0,
+                      "spares_started": 0, "spares_claimed": 0, "spares_dropped": 0}
         self.freed = asyncio.Event()
         self.cap_waiting = 0
+        self.spares = []               # started front processes no conversation has claimed yet
+        self.spares_starting = 0
+        self.spare_numbers = []        # numbers (directories) free for the next spare
+        self.spare_next = 0
+        self.refilling = None          # the one refill task
         consolidator.pressure = self.pressure
 
     # ---- intake ----------------------------------------------------------------------------------------------
@@ -254,7 +265,8 @@ class Runner:
                 c.started, c.cap_s = "live", 0.0
                 fresh = await self.session_for(c, item, retry=attempt > 0)
                 started = c.started
-                spawned = c.session if started != "live" else None
+                # A claimed spare started before the request came: no start slot and no spawn on this reply's path.
+                spawned = c.session if started in ("resumed", "new") else None
                 t1 = self.clock()
                 text = self.message(c, item, fresh)
                 c.session.player = item.player
@@ -314,7 +326,7 @@ class Runner:
         elif c.suspended and gap < self.s.new_conversation_after and c.suspended[1] <= self.s.context_cap and not retry:
             await self.cap(c)
             c.session = self.factory.session("front", self.front_system, "front-" + key(c.player), player=c.player,
-                                             resume=c.suspended[0], handoff=self.handoff_for(c))
+                                             resume=c.suspended[0], handoff=self.handoff_for(c), cfg=c.cfg)
             c.session.context_tokens = c.suspended[1]
             # The CLI reports a resumed session's cost from its start, not this process's: what was already counted
             # stays counted (X7: without it every resume charged the whole conversation again, 2-5x at 30 players).
@@ -327,13 +339,17 @@ class Runner:
         if c.suspended:
             self.cons.soon(c.player)
         c.suspended = None
-        await self.cap(c)
-        c.session = self.factory.session("front", self.front_system, "front-" + key(c.player), player=c.player,
-                                         handoff=self.handoff_for(c))
         c.sent, c.rights_sent = {}, None
-        await self.start(c)
+        if self.claim(c) is None:
+            await self.cap(c)
+            c.session = self.factory.session("front", self.front_system, "front-" + key(c.player), player=c.player,
+                                             handoff=self.handoff_for(c), cfg=c.cfg)
+            await self.start(c)
+            c.started = "new"
+        else:
+            c.started = "spare"
         self.stats["new_sessions"] += 1
-        c.started = "new"
+        self.refill_soon()
         return True
 
     def pressure(self):
@@ -358,10 +374,14 @@ class Runner:
         t0 = self.clock()
         while True:
             live = [c for c in self.convs.values() if c is not keep and c.session and (c.session.alive or c.starting)]
-            if len(live) < self.s.max_live:
+            if len(live) + len(self.spares) + self.spares_starting < self.s.max_live:
                 if keep is not None:
                     keep.cap_s = getattr(keep, "cap_s", 0.0) + self.clock() - t0
                 return
+            if self.spares:
+                # A spare goes before any conversation: suspending an idle one costs its player a resume later.
+                await self.drop_spare(self.spares.pop(0))
+                continue
             idle = sorted((c for c in live if not c.busy), key=lambda c: c.last_used)
             if idle:
                 await self.suspend(idle[0])
@@ -402,6 +422,99 @@ class Runner:
         for c in list(self.convs.values()):
             if c.session and c.session.alive and not c.busy and not c.queue and now - c.last_used > self.s.idle_suspend:
                 await self.suspend(c)
+        self.refill_soon()   # slots a suspend freed, a budget that came free, pressure that passed
+
+    # ---- spares ----------------------------------------------------------------------------------------------
+    #
+    # The memory study's warm spares (archs.py `take`/`refill`, M8; p50 4.6 s at 50 players): a front process started
+    # and connected, no prompt sent (CPU and memory, no model call, no dollars). Decisions (scaling X7 follow-up):
+    # - The front lane only. A master is a fresh session per handoff too, but its player already has the front's "on
+    #   its way" line and its turn takes minutes, so a start there is a few percent of the wait, while a spare master
+    #   would hold a process's memory all day for a lane used a few times an hour; the consolidator is off the reply
+    #   path (a one-shot call).
+    # - A resume cannot use one: the session id is fixed when its process starts.
+    # - Spares count against max_live with the live conversations. Conversations come first: a conversation that
+    #   needs a slot drops a spare before it suspends anyone (cap), and a refill never suspends a conversation: it
+    #   starts only while live + spares stay below max_live. Under full load there are no spares, as before.
+    # - A refill starts through the start limiter, one at a time, and only while a start slot is free, no player's
+    #   start or turn waits for a slot (pressure), the budget is not reached and the runner is not stopping.
+    # - Each spare has its own config directory (`spare-<n>`): it is started before its player is known. The claiming
+    #   conversation keeps that directory (Conversation.cfg) for every later session, so its resumes find the
+    #   session files there (Claude Code keeps them under <config dir>/projects/<cwd>/, and the cwd is that
+    #   directory too; a directory cannot be renamed under a running process). A number (directory) goes back to the
+    #   pool only when its spare is dropped, or when the conversation holding it claims another spare after its old
+    #   process ended: never two live processes on one directory (their concurrent writes of .claude.json).
+    # - The process options are a new front session's, byte for byte, except two per-process names a new session has
+    #   too: the directory (above) and the worker name `<worker>-spare-<n>` (X-Almighty-Worker only keys the bridge's
+    #   call rate, and one spare serves one conversation). The player, lease and ticket come with the first message.
+
+    def claim(self, c):
+        """A live spare for conversation `c` (a dead one is discarded), or None."""
+        while self.spares:
+            s = self.spares.pop(0)
+            if not alive(s):
+                self.log(f"spare {s.spare_n} died while it waited")
+                asyncio.ensure_future(self.drop_spare(s))
+                continue
+            if c.spare_n is not None:
+                self.spare_numbers.append(c.spare_n)   # its old process ended before a new session was asked for
+            c.session, c.cfg, c.spare_n = s, getattr(s, "cfg", None), s.spare_n
+            s.player, s.label, s.handoff = c.player, "front-" + key(c.player), self.handoff_for(c)
+            s.last_used = self.clock()
+            self.stats["spares_claimed"] += 1
+            return s
+        return None
+
+    async def drop_spare(self, s):
+        try:
+            await s.close()
+        finally:
+            self.spare_numbers.append(s.spare_n)
+            self.stats["spares_dropped"] += 1
+
+    def live_count(self):
+        return sum(1 for c in self.convs.values() if c.session and (c.session.alive or c.starting))
+
+    def may_refill(self):
+        starts = self.factory.starts
+        return (not self.stopping and len(self.spares) + self.spares_starting < self.s.spares
+                and self.live_count() + len(self.spares) + self.spares_starting < self.s.max_live
+                and not self.budget.reached() and not self.pressure()
+                and getattr(starts, "now", 0) < getattr(starts, "n", 1))
+
+    def refill_soon(self):
+        """Refill the pool in the background (one refill task at a time)."""
+        if self.s.spares > 0 and (self.refilling is None or self.refilling.done()) and self.may_refill():
+            self.refilling = asyncio.ensure_future(self.refill())
+
+    async def refill(self):
+        """Start spares one at a time until the pool is full or a condition above stops it. A start that fails ends
+        this refill (the next trigger tries again: no tight loop of failing starts)."""
+        while self.may_refill():
+            if self.spare_numbers:
+                n = self.spare_numbers.pop(0)
+            else:
+                self.spare_next += 1
+                n = self.spare_next
+            s = self.factory.session("front", self.front_system, f"spare-{n}", handoff=unclaimed)
+            s.spare_n = n
+            self.spares_starting += 1
+            try:
+                await s.start()
+            except BaseException as e:   # a cancel at stop included: no process stays behind
+                s.kill()
+                self.spare_numbers.append(n)
+                if not isinstance(e, Exception):
+                    raise
+                self.log(f"spare {n} start: {type(e).__name__}: {e}")
+                return
+            finally:
+                self.spares_starting -= 1
+            self.stats["spares_started"] += 1
+            if self.stopping:
+                await self.drop_spare(s)
+                return
+            self.spares.append(s)
 
     def message(self, c, item, fresh):
         """The turn's text: the request as JSON (player text is data), the reply language, the norms when they
@@ -610,10 +723,17 @@ class Runner:
         for c in self.convs.values():
             if c.session:
                 await c.session.close()
+        if self.refilling and not self.refilling.done():
+            done, _ = await asyncio.wait([self.refilling], timeout=30)
+            if not done:
+                self.refilling.cancel()
+                await asyncio.wait([self.refilling])
+        while self.spares:
+            await self.drop_spare(self.spares.pop(0))
 
     def describe(self):
         live = sum(1 for c in self.convs.values() if c.session and c.session.alive)
-        return dict(self.stats, live=live, conversations=len(self.convs), held=len(self.held),
+        return dict(self.stats, live=live, spares=len(self.spares), conversations=len(self.convs), held=len(self.held),
                     spent_last_hour=round(self.budget.last_hour(), 4), spent=round(self.budget.total, 4))
 
 
@@ -621,6 +741,18 @@ def queued(item, t0):
     """Seconds from the request's oldest message reaching the server (its time, ms) to this turn's start; None without."""
     times = [m.get("time") for m in item.messages if isinstance(m.get("time"), (int, float)) and m.get("time") > 1e12]
     return round(t0 - min(times) / 1000, 3) if times else None
+
+
+def alive(s):
+    """A session's process is up: `poll` (the real session) also notices one that exited by itself."""
+    poll = getattr(s, "poll", None)
+    return poll() if poll else s.alive
+
+
+async def unclaimed(task):
+    """A spare's handoff before a conversation claims it (never called: a spare gets no turn unclaimed). The tool is
+    there from the start, so a spare's tool list is a new front session's."""
+    return "nothing handed off: no request yet"
 
 
 def key(player):

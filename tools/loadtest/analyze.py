@@ -175,7 +175,7 @@ def resume_costs_fixed(ledger):
             out.append(e)
             continue
         p = e.get("player")
-        if e.get("session") == "new" or p not in chain:
+        if e.get("session") in ("new", "spare") or p not in chain:
             chain[p] = 0.0
         if e.get("session") == "resumed":
             e = dict(e, cost=max(0.0, e.get("cost", 0) - chain[p]), cost_reported=e.get("cost", 0))
@@ -361,7 +361,7 @@ def analyze(d, data=None):
         "turns": {"front": sum(1 for e in ledger if e.get("lane") == "front"),
                   "failed_attempts": sum(1 for e in ledger if e.get("err")),
                   "sessions": dict(sorted(((k, sum(1 for e in ledger if e.get("lane") == "front" and e.get("session") == k))
-                                           for k in ("new", "resumed", "live")))),
+                                           for k in ("new", "spare", "resumed", "live")))),
                   "start_s_p90": pct([e.get("start_s") for e in ledger if e.get("lane") == "front"], .9)},
         "budget": [{"event": e["event"], "t_run_s": round(e["t"] - t_play, 1), "spent_last_hour": e.get("spent_last_hour"),
                     "per_hour": e.get("per_hour")} for e in budget],

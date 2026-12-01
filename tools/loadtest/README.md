@@ -44,7 +44,7 @@ floor: reads the feed, which an agent hears only from players at or above its fl
 The run directory (`~/loadtest-runs/<tag>/`) keeps every raw record: `steps.jsonl` (what each player sent and when),
 `audit.jsonl` (the mod's audit: every `say` with its requester and time), `events.jsonl` (the mod's feed: the
 `gm` event proves a message reached the server), `botlog.jsonl` (what each player's client showed, the action bar
-included), `ledger.jsonl` (the runner's model calls: lane, player, request, session new/resumed/live, $, tokens, start
+included), `ledger.jsonl` (the runner's model calls: lane, player, request, session new/spare/resumed/live, $, tokens, start
 and turn time, and each crossing of the owner's budget; the runner's `ledger` setting), `samples.jsonl` (TPS, MSPT
 and the request queue every 5 s), `host.jsonl`, `runner.log`, `server.out`, `report.json` and `report.md`.
 
@@ -53,7 +53,7 @@ and the request queue every 5 s), `host.jsonl`, `runner.log`, `server.out`, `rep
 `analyze.py` (its docstring has the exact rules; `tests/test_analyze.py` checks them):
 - **first reply**: from the bot's sending to the first `say` the audit records for that player (server side), and to
   when the player's client showed it (`seen`); by message (the first message starts a new session; the build's first
-  line is its acknowledgement when the master does the work) and by session kind (new process, resumed, live);
+  line is its acknowledgement when the master does the work) and by session kind (new process, a claimed spare, resumed, live);
 - **done**: greet answered; night vision on the player; the answer in the GM's lines; at least 9 blocks more around the
   player's spot at the end; recall: all three facts named (recall is the share named);
 - **no reply / told / silent / lost**: a request that reached the server (its `gm` event) and got no `say`; of those,

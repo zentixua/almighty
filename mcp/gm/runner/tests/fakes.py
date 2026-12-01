@@ -46,8 +46,9 @@ class FakeBridge:
 
 
 class FakeSession:
-    def __init__(self, factory, lane, key, player, resume, handoff):
+    def __init__(self, factory, lane, key, player, resume, handoff, cfg=None):
         self.f, self.lane, self.key, self.player, self.handoff = factory, lane, key, player, handoff
+        self.cfg = cfg or f"/state/cfg/{key}"   # as Factory.cfg(key), or the conversation's own
         self.session_id = resume or f"sid-{key}-{len(factory.made)}"
         self.resumed_from = resume
         self.alive = False
@@ -101,9 +102,9 @@ class FakeFactory:
         self.one_shot_answer = '{"observations": ["likes oak"], "agreements": [], "drop": []}'
         self.one_shot_delay = 0
 
-    def session(self, lane, system, key, player=None, resume=None, handoff=None, worker=None):
-        s = FakeSession(self, lane, key, player, resume, handoff)
-        s.system = system
+    def session(self, lane, system, key, player=None, resume=None, handoff=None, worker=None, cfg=None):
+        s = FakeSession(self, lane, key, player, resume, handoff, cfg)
+        s.system, s.worker = system, worker
         self.made.append(s)
         return s
 

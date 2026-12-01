@@ -53,8 +53,8 @@ def reply_for(text, remembered):
 
 
 class StubSession:
-    def __init__(self, f, lane, key, player, resume, handoff):
-        self.f, self.lane, self.key, self.player, self.handoff = f, lane, key, player, handoff
+    def __init__(self, f, lane, key, player, resume, handoff, cfg=None):
+        self.f, self.lane, self.key, self.player, self.handoff, self.cfg = f, lane, key, player, handoff, cfg or key
         self.session_id, self.resumed = resume or f"stub-{key}-{time.time():.0f}", bool(resume)
         self.alive, self.context_tokens = False, 0
 
@@ -117,8 +117,8 @@ class StubFactory:
         self.bridge = Bridge(settings.rpc, token, settings.worker + "-stub")
         self.memory = {}
 
-    def session(self, lane, system, key, player=None, resume=None, handoff=None, worker=None):
-        return StubSession(self, lane, key, player, resume, handoff)
+    def session(self, lane, system, key, player=None, resume=None, handoff=None, worker=None, cfg=None):
+        return StubSession(self, lane, key, player, resume, handoff, cfg)
 
     async def one_shot(self, lane, system, prompt, key):
         await asyncio.sleep(1.0)

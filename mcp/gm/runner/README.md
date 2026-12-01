@@ -31,6 +31,15 @@ TPS 20; about 1 GM core-second per request).
   given up to 180 s on a loaded host before it counts as failed. Any failure in a turn is retried on a fresh process (three attempts; a request that still
   fails goes back to the queue, and after two such rounds the player is told plainly). A turn that ends with text but
   no `say` sends that text.
+- **Warm spares** (the study's M8): `spares` front processes are started ahead, before any player needs them (process
+  up and connected, no prompt sent: memory and one start's CPU, no model call, no dollars). A new conversation claims
+  one, so its first reply waits for no process start; the pool refills in the background through the start limiter,
+  one at a time, only while a start slot is free, no player waits for a slot and the budget is not reached. Spares
+  count against `max_live`, and conversations come first: a conversation that needs a slot closes a spare before it
+  suspends anyone, and a refill never suspends a conversation (under full load there are no spares). A resume cannot
+  use one (its session id is fixed when its process starts); the master and the consolidator have none (a master's
+  player already has the front's "on its way" and its turn takes minutes; the consolidator is off the reply path). A
+  spare has its own config directory, which the claiming conversation keeps for all its later sessions and resumes.
 - **Master lane** (default Opus 5.5, effort medium): the front's `handoff {task}` passes a big build or multi-step
   work to lane `master` (`requests.handoff`); a fresh master session does it, checks it and tells the player itself.
 - **Consolidator** (default Haiku 5.5, effort low): off the reply path, at most 3 at once plus 2 for lines that may
@@ -56,12 +65,13 @@ All optional; `runner.example.toml` lists them with their defaults. An unknown k
 | `max_live` | 24 | Live front processes (about 200–250 MB each): the GM's memory bound, also in a burst |
 | `max_workers` | 32 | Requests held at once; past it new ones wait and players see "busy, you are #2" |
 | `max_starts` | 4 | Process starts at once |
+| `spares` | 2 | Front processes started ahead for new conversations (0: none); they count against `max_live` |
 | `consolidators`, `urgent_consolidators` | 3, 2 | Consolidations at once |
 | `budget_per_hour` | 0 (none) | US dollars per sliding hour; reached, no model turn runs and players see that the GM has used its budget |
 | `api_key_file`, `oauth_token_file` | none | A file (mode 600) holding an API key or a `claude setup-token` token; otherwise the environment (below) |
 | `idle_suspend`, `new_conversation_after`, `context_cap` | 90 s, 600 s, 150 000 tokens | Session keeping |
 | `front_timeout`, `master_timeout` | 240 s, 600 s | Longest turn |
-| `state_dir` | `~/.local/state/almighty-runner` | Session files (one Claude config directory per player) |
+| `state_dir` | `~/.local/state/almighty-runner` | Session files (one Claude config directory per player or spare) |
 | `oom_score_adj` | 1000 | The kernel's OOM killer takes GM processes first, never the server |
 | `worker` | `runner` | The name the bridge counts this runner's calls under |
 | `ledger` | none | A JSON-lines file: one line per model call (lane, player, request, dollars, tokens, start and turn time) and each crossing of the budget; `tools/loadtest` reads it |
@@ -99,12 +109,18 @@ The load test of this runner (`tools/loadtest`, X7) measured one live session at
 GM's memory holds (it bounds the processes, bursts included); below the number of players talking at once, every
 message is a resume (a process start), so replies slow down but nothing is lost: on two GM cores, 20 players with every
 conversation live answered at p50 3.6 s / p90 9.3 s, while 50 players on 21 live sessions took p50 17.8 s. For the
-speed the owner wants, give the GM about 200 MB per player who talks at once. Routine consolidation waits while
+speed the owner wants, give the GM about 200 MB per player who talks at once. Spares (`spares`, default 2) take
+their memory from `max_live`, not on top of it: the memory bound stays `max_live` × about 200 MB, and while fewer
+conversations are live than that, up to `spares` of the free slots hold a started process (about 200 MB each, idle).
+They move a new conversation's process start (X7: 2.3 s plus up to 3.7 s waiting for a start slot at 50 players) off
+its reply path onto the idle time before it; the CPU per start is the same, plus a start for a spare closed unused
+(at a stop, or when a conversation needs its slot). Leave `max_live` a few above the conversations that are live at
+once, or the pool stays empty and new conversations start their own process as before. Routine consolidation waits while
 replies wait for a slot. Keep `state_dir` on local disk: a
 model process whose config directory is on a network or FUSE mount can hang on exit and keep its memory.
 
 ## Tests
 
 `python3 -m unittest discover -s mcp/gm/runner/tests` (no model, no server): live cap, retry, start limiter,
-suspend and resume, new sessions, consolidator queue, reply language, lease on every turn, rescue, follow-ups, master
+suspend and resume, new sessions, warm spares, consolidator queue, reply language, lease on every turn, rescue, follow-ups, master
 lane, budget and max workers, tools.

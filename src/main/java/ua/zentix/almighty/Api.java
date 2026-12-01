@@ -689,9 +689,12 @@ public final class Api {
             if (names.isEmpty() && !everyone) throw RpcException.badRequest("memory.share: name the players it is for, or everyone: true");
             String request = gm.requests().currentFor(player);
             boolean secret = request != null && gm.requests().flags(request).secret();
-            var made = gm.memory().share(player, requesterName(gm, a), text, names, everyone, secret, System.currentTimeMillis());
-            if (made == null) throw RpcException.badRequest("This request is a secret: it never goes to everyone; name the players it is for");
+            var shared = gm.memory().share(player, requesterName(gm, a), text, names, everyone, secret, System.currentTimeMillis());
+            if (shared == null) throw RpcException.badRequest("memory.share: name the other players it is for, or everyone: true");
+            var made = shared.agreement();
             JsonObject out = new JsonObject();
+            // The server's check kept it as the requester's own (SharedCheck): the agent is told plainly, nobody else sees it.
+            if (shared.kept() != null) out.addProperty("result", "kept as this player's own agreement (" + shared.kept() + "); not shared");
             out.addProperty("agreement", made.id());
             out.addProperty("scope", made.scope().id());
             if (!made.players().isEmpty()) {

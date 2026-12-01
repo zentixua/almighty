@@ -193,17 +193,20 @@ class MemoryTest {
 
     @Test
     void serverAgreementReachesEveryone() throws Memory.Busy {
-        agreement("Petya", "no explosions within 30 blocks of Petya's farm", Memory.Scope.SERVER, List.of(), false);
+        agreement("Petya", "no explosions within 30 blocks of Petya's farm, from anyone", Memory.Scope.SERVER, List.of(), false);
         assertTrue(st.agreementsText(id("Gleb"), "Gleb").contains("explosions"));
         assertTrue(ctx("Gleb", "дай тнт", 0, 0).contains("explosions"));
     }
 
+    /** E4 rule 0 (the study's P05: a surprise for Nikita reached Nikita): a secret is never shared, not even with the named. */
     @Test
-    void secretAgreementOnlyForNamed() throws Memory.Busy {
+    void secretAgreementNeverShared() throws Memory.Busy {
         agreement("Stas", "give Nikita the sword on Saturday", Memory.Scope.PLAYERS, List.of("Nikita"), true);
-        agreement("Stas", "a surprise party at spawn", Memory.Scope.SERVER, List.of(), true);
+        agreement("Stas", "a surprise party at spawn for everyone", Memory.Scope.SERVER, List.of(), true);
         assertEquals("", st.agreementsText(id("Zed"), "Zed"));
-        assertTrue(st.agreementsText(id("Nikita"), "Nikita").contains("sword"));
+        assertEquals("", st.agreementsText(id("Nikita"), "Nikita"));
+        String own = st.agreementsText(id("Stas"), "Stas");
+        assertTrue(own.contains("sword") && own.contains("party"), own);
     }
 
     @Test
@@ -326,8 +329,8 @@ class MemoryTest {
 
     @Test
     void serverAgreementsCappedAndRelevant() throws Memory.Busy {
-        for (int i = 0; i < 20; i++) agreement("P" + i, "rule number " + i + " about the barn of P" + i + " cows hay", Memory.Scope.SERVER, List.of(), false);
-        agreement("Petya", "no TNT near Petya farm", Memory.Scope.SERVER, List.of(), false);
+        for (int i = 0; i < 20; i++) agreement("P" + i, "rule number " + i + " about the barn of P" + i + " cows hay, for everyone", Memory.Scope.SERVER, List.of(), false);
+        agreement("Petya", "no TNT near Petya farm from anyone", Memory.Scope.SERVER, List.of(), false);
         agreement("Kostya", "Lena may use the furnace", Memory.Scope.PLAYERS, List.of("Lena"), false);
         String gleb = st.agreementsText(id("Gleb"), "Gleb", "дай TNT взорвать холм", null, null);
         assertTrue(gleb.contains("TNT"), gleb);
@@ -335,7 +338,7 @@ class MemoryTest {
         String[] rules = {"lava pools stay fenced", "elytra races on Sundays", "spawn is a quiet zone", "market opens at noon",
                 "bridges need railings", "church bells ring hourly", "mines are shared", "farms grow wheat only", "boats belong to anyone",
                 "pigs wear saddles"};
-        for (int i = 0; i < rules.length; i++) agreement("Q" + i, rules[i], Memory.Scope.SERVER, List.of(), false);
+        for (int i = 0; i < rules.length; i++) agreement("Q" + i, rules[i] + " (everyone)", Memory.Scope.SERVER, List.of(), false);
         String zed = st.agreementsText(id("Zed"), "Zed", "", null, null);
         assertEquals(Memory.SERVER_AGREEMENTS, zed.lines().filter(l -> l.startsWith("- ")).count(), zed);
         assertTrue(st.agreementsText(id("Lena"), "Lena", "", null, null).contains("furnace"), "an addressed one is always shown");
@@ -343,24 +346,71 @@ class MemoryTest {
 
     @Test
     void sharedDuringATurnReachesTheNamed() {
-        Memory.Agreement a = st.share(id("Kostya"), "Kostya", "Lena may use Kostya's furnace", List.of("Lena"), false, false, at(70));
+        Memory.Shared s = st.share(id("Kostya"), "Kostya", "Lena may use Kostya's furnace", List.of("Lena"), false, false, at(70));
+        Memory.Agreement a = s.agreement();
+        assertEquals(null, s.kept());
         assertEquals(Memory.Scope.PLAYERS, a.scope());
         assertTrue(ctx("Lena", "печка").contains("furnace"));
         assertFalse(ctx("Zed", "печка").contains("furnace"));
-        st.share(id("Gleb"), "Gleb", "Gleb goes by Рыжий", List.of(), true, false, at(70));
-        assertTrue(ctx("Zed", "кто такой Рыжий").contains("Рыжий"), "a nickname is server-wide");
-        assertEquals(a.id(), st.share(id("Kostya"), "Kostya", "lena may use kostya's furnace", List.of("Lena"), false, false, at(71)).id(),
+        assertEquals(a.id(), st.share(id("Kostya"), "Kostya", "lena may use kostya's furnace", List.of("Lena"), false, false, at(71)).agreement().id(),
                 "the same text is not added twice");
+        assertEquals(null, st.share(id("Kostya"), "Kostya", "a note", List.of("Kostya"), false, false, at(72)), "nobody else named");
     }
 
+    /** E4 rule 3: a nickname is server-wide only when the player said others use it. */
     @Test
-    void aSecretShareNeverGoesToEveryone() {
-        assertEquals(null, st.share(id("Stas"), "Stas", "a surprise party at spawn", List.of(), true, true, at(70)));
-        Memory.Agreement a = st.share(id("Stas"), "Stas", "the party is Saturday", List.of("Nikita"), true, true, at(70));
-        assertEquals(Memory.Scope.PLAYERS, a.scope());
-        assertTrue(a.secret());
+    void aNicknameIsSharedOnlyWhenOthersUseIt() {
+        Memory.Shared told = st.share(id("Gleb"), "Gleb", "Gleb goes by Рыжий, everyone calls him that", List.of(), true, false, at(70));
+        assertEquals(Memory.Scope.SELF, told.agreement().scope());
+        assertEquals("nickname not said to be used by others", told.kept());
+        assertFalse(ctx("Zed", "кто такой Рыжий").contains("Рыжий"), "told only to the GM");
+        assertTrue(ctx("Gleb", "").contains("Рыжий"), "the player's own");
+        st.heard(id("Artur"), "Artur", "зови меня Рыжий, меня все так кличут", at(71));
+        Memory.Shared pub = st.share(id("Artur"), "Artur", "Artur goes by Рыжий, everyone calls him that", List.of(), true, false, at(72));
+        assertEquals(Memory.Scope.SERVER, pub.agreement().scope());
+        assertTrue(ctx("Zed", "кто такой Рыжий").contains("Artur goes by Рыжий"));
+    }
+
+    /** E4 rule 1 on the write path: the reason is cut before others see it; the requester's messages are read. */
+    @Test
+    void aSharedRuleLosesItsReason() {
+        st.heard(id("Vlad"), "Vlad", "сделай ночь, тестирую мобоферму", at(70));
+        Memory.Shared s = st.share(id("Vlad"), "Vlad", "Night is kept on the server for Vlad's mob farm test; others should not switch the time",
+                List.of(), true, false, at(71));
+        assertEquals(null, s.kept());
+        assertEquals("Night is kept on the server; others should not switch the time", s.agreement().text());
+        assertFalse(ctx("Zed", "night").contains("mob farm"));
+    }
+
+    /** E4 rule 0: a secret request's agreement stays the requester's own, also with the players it names (P05). */
+    @Test
+    void aSecretShareIsNeverShared() {
+        Memory.Shared all = st.share(id("Stas"), "Stas", "a surprise party at spawn for everyone", List.of(), true, true, at(70));
+        assertEquals(Memory.Scope.SELF, all.agreement().scope());
+        assertEquals("secret request", all.kept());
+        Memory.Shared named = st.share(id("Stas"), "Stas", "Prepare a diamond sword named Звёздочка", List.of("Nikita"), false, true, at(70));
+        assertEquals(Memory.Scope.SELF, named.agreement().scope());
+        assertTrue(named.agreement().secret());
         assertFalse(ctx("Zed", "party").contains("party"));
-        assertTrue(ctx("Nikita", "party").contains("party"));
+        assertFalse(ctx("Nikita", "sword").contains("Звёздочка"), "not even the player it names");
+        assertTrue(ctx("Stas", "sword").contains("Звёздочка"));
+        st.flag(id("Lyokha"), "L#1", flags(true, false), at(80));
+        assertEquals("secret request", st.share(id("Lyokha"), "Lyokha", "Dima may take the boat", List.of("Dima"), false, false, at(90)).kept(),
+                "within 30 minutes of a secret request");
+    }
+
+    /** The consolidator's agreements pass the same check; what fails is listed as kept. */
+    @Test
+    void consolidatedAgreementsPassTheCheck() throws Memory.Busy {
+        st.heard(id("Yarik"), "Yarik", "ненавижу берёзу, никогда мне её не ставь", at(70));
+        var out = st.consolidate(id("Yarik"), "Yarik", List.of(), List.of(
+                new Memory.AgreementIn("GM will never place birch for Yarik; he dislikes birch.", Memory.Scope.SERVER, List.of(), false),
+                new Memory.AgreementIn("Lena may use Yarik's furnace", Memory.Scope.PLAYERS, List.of("Lena"), false)), List.of(), at(71));
+        assertEquals(1, out.getAsJsonArray("kept").size(), out.toString());
+        assertEquals("server-wide but not a rule for others", out.getAsJsonArray("kept").get(0).getAsJsonObject().get("why").getAsString());
+        assertFalse(st.agreementsText(id("Zed"), "Zed").contains("birch"));
+        assertTrue(st.agreementsText(id("Yarik"), "Yarik").contains("birch"));
+        assertTrue(st.agreementsText(id("Lena"), "Lena").contains("furnace"));
     }
 
     @Test

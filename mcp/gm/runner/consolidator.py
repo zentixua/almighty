@@ -10,8 +10,9 @@ import time
 import prompts
 from bridge import BridgeError
 
-# A message that may bind someone else: a rule, permission, promise, announcement, relay or nickname (the study's
-# AGREE_RE; plain stems, as the mod's Privacy: a known exception to "parse, do not pattern-match", natural language).
+# A message that may bind someone else: a rule, permission, promise, announcement, relay, or a nickname others use
+# (the study's AGREE_RE; plain stems, as the mod's Privacy: a known exception to "parse, do not pattern-match", natural
+# language). It only hurries a consolidation; what may be shared is the prompt's rule and the mod's check (E4).
 AGREE = re.compile(r"нельз|не надо|не взрыв|разреш|можно|правил|договор|обещ|анонс|объяв|передай|скажи (ему|ей)|"
                    r"зови(те)? меня|называй|все зовут|запрет|только (мне|я)|дозвол|не можна|скажи йому|передай|"
                    r"allow|rule|promise|announce|tell (him|her|them)|call me|may use|can use", re.I)

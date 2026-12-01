@@ -32,6 +32,7 @@ class Consolidator:
         self.running = self.peak = 0
         self.pressure = lambda: False   # the runner sets its own (Runner.pressure)
         self.yielded = 0
+        self.urgent = set()
 
     def counted(self, player, n, text="", others=()):
         """After a turn: `n` transcript lines more; consolidates every EVERY lines, at once when urgent."""
@@ -42,13 +43,15 @@ class Consolidator:
 
     def soon(self, player, hurry=False):
         self.dirty.add(player)
+        if hurry:
+            self.urgent.add(player)   # a pass already yielding for this player stops yielding (review of X7)
         t = self.tasks.get(player)
         if not t or t.done():
             self.tasks[player] = asyncio.create_task(self._run(player, hurry))
 
     async def _run(self, player, hurry):
         if not hurry:
-            await self.yield_to_replies()
+            await self.yield_to_replies(player)
         async with (self.fast if hurry else self.normal):
             self.running += 1
             self.peak = max(self.peak, self.running)
@@ -59,7 +62,8 @@ class Consolidator:
                     if self.budget.reached():
                         return   # a consolidation is a model call too; the backlog stays in the mod for later
                     if not hurry:
-                        await self.yield_to_replies()
+                        await self.yield_to_replies(player)
+                    self.urgent.discard(player)
                     try:
                         await self.once(player)
                     except Exception as e:   # never fatal: the lines stay in the mod's backlog for the next pass
@@ -67,10 +71,11 @@ class Consolidator:
             finally:
                 self.running -= 1
 
-    async def yield_to_replies(self):
+    async def yield_to_replies(self, player):
         """Routine consolidation waits while players' turns wait for a slot (the runner's `pressure`); one that may bind
-        someone else (the urgent lane) never waits. Its lines stay in the mod's backlog meanwhile: nothing is lost."""
-        while self.pressure():
+        someone else (the urgent lane, or a pass whose player since said such a line) never waits. Its lines stay in
+        the mod's backlog meanwhile: nothing is lost."""
+        while self.pressure() and player not in self.urgent:
             self.yielded += 1
             await asyncio.sleep(2)
 

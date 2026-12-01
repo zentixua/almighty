@@ -597,6 +597,21 @@ class Consolidation(Base):
         self.assertEqual({"cons-Ann", "cons-Bob"}, {k for _, k, _ in self.factory.one_shots})
         self.assertGreaterEqual(self.cons.yielded, 1)
 
+    async def test_an_urgent_line_stops_a_yielding_pass(self):
+        self.make()
+        asyncio.sleep = self._sleep
+        self.bridge.answers["memory.backlog"] = {"player": "Ann", "lines": ["x"], "upto": 3}
+        self.runner.cap_waiting = 1
+        self.cons.soon("Ann")
+        await self._sleep(0.05)
+        self.assertEqual([], self.factory.one_shots)
+        self.cons.soon("Ann", hurry=True)   # "Bob may use my chest" while her routine pass waits
+        for _ in range(40):
+            await self._sleep(0.1)
+            if self.factory.one_shots:
+                break
+        self.assertEqual(["cons-Ann"], [k for _, k, _ in self.factory.one_shots], "ran though replies still wait")
+
     async def test_busy_writer_retried(self):
         self.make()
         asyncio.sleep = self._sleep

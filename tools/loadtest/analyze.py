@@ -270,7 +270,8 @@ def split(per, ledger):
     out = {"n": len(rows)}
     for k in SPLIT:
         xs = [x[k] for x in rows]
-        out[k] = {"p50": pct(xs, .5), "p90": pct(xs, .9), "mean": round(statistics.mean(x for x in xs if x is not None), 2)}
+        known = [x for x in xs if x is not None]
+        out[k] = {"p50": pct(xs, .5), "p90": pct(xs, .9), "mean": round(statistics.mean(known), 2) if known else None}
     return out
 
 

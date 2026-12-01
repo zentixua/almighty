@@ -16,7 +16,6 @@ import ua.zentix.almighty.policy.Tickets;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -36,13 +35,11 @@ public final class Inbox {
     private final Feed feed;
     private final Tickets tickets;
     /** The agents; null when the bridge is not running (any agent name routes, presence unknown: no away replies). */
-    private final Supplier<Agents> agents;
+    private volatile Supplier<Agents> agents;
     private final Addressing addressing;
-    private final List<Awaiting> awaiting = new ArrayList<>();
+    private final AwayTimer awaiting = new AwayTimer();
     /** Players whose messages reached the GM and await a reply (a reply to everyone answers them). */
     private final Set<UUID> waiting = new HashSet<>();
-
-    private record Awaiting(long seq, String agent, UUID player, long deadline) {}
 
     /** At most one "away" line, and one "paused" line, per player in this many ms. */
     static final long AWAY_EVERY_MS = 300_000;
@@ -228,7 +225,7 @@ public final class Inbox {
         }
         // Taken: "Almighty heard you · thinking…" until the agent answers or starts work (P4, P19).
         if (!bot) status(s -> s.heard(player));
-        awaiting.add(new Awaiting(seq, agentName, player.getUUID(), System.currentTimeMillis() + GmConfig.FEED_AWAY_SECONDS.get() * 1000L));
+        awaiting.add(seq, agentName, player.getUUID(), System.currentTimeMillis() + GmConfig.FEED_AWAY_SECONDS.get() * 1000L);
     }
 
     /** Whether the agent can answer now; no bridge (GameTest): presence unknown, counted as present. */
@@ -325,7 +322,7 @@ public final class Inbox {
         player.sendSystemMessage(GmMessages.get(key, lang(player)).copy().withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC));
     }
 
-    /** Once a second: tell players whose message their agent has not read in time that it is away. */
+    /** Once a second: tell players whose message their agent has neither read nor taken in time that it is away. */
     public void tick(int tickCount) {
         if (tickCount % 1200 == 0) {
             addressing.prune();
@@ -338,18 +335,34 @@ public final class Inbox {
         if (tickCount % 20 != 0 || awaiting.isEmpty()) return;
         long now = System.currentTimeMillis();
         Agents known = agents.get();
-        for (Iterator<Awaiting> it = awaiting.iterator(); it.hasNext(); ) {
-            Awaiting a = it.next();
-            // Looked up again: a rotated token makes a new Agent object.
-            Agent agent = known == null ? null : known.get(a.agent);
-            if (agent != null && agent.readUpTo() >= a.seq) {
-                it.remove();
-            } else if (now >= a.deadline) {
-                it.remove();
-                ServerPlayer p = server.getPlayerList().getPlayer(a.player);
-                if (p != null) away(p);
-            }
+        // Looked up again: a rotated token makes a new Agent object.
+        for (UUID id : awaiting.due(now, name -> {
+            Agent agent = known == null ? null : known.get(name);
+            return agent == null ? Long.MIN_VALUE : agent.readUpTo();
+        })) {
+            ServerPlayer p = server.getPlayerList().getPlayer(id);
+            if (p != null) away(p);
         }
+    }
+
+    /**
+     * A worker of {@code agent} took or renewed {@code player}'s request ({@code requests.take},
+     * {@code requests.heartbeat}): their messages reached the agent, so no away notice for them (E0.3).
+     */
+    public void taken(String agent, UUID player) {
+        awaiting.taken(agent, player);
+    }
+
+    /** Whether a message of this player still waits for its agent to read or take it (an away notice may follow). */
+    public boolean awaitsPickup(UUID player) {
+        return awaiting.has(player);
+    }
+
+    /** GameTest: stand in for the bridge's agents table (there is no bridge); returns the one it replaced. */
+    public Supplier<Agents> agents(Supplier<Agents> replacement) {
+        Supplier<Agents> before = agents;
+        agents = replacement;
+        return before;
     }
 
     /** The GM replied: {@code to} null means everyone, answering every waiting player. */

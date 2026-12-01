@@ -334,6 +334,7 @@ public final class Requests {
             out.addProperty("request", r.id);
             out.addProperty("lease", r.lease);
             out.addProperty("uuid", r.player.toString());
+            out.addProperty("agent", r.agent);
             out.addProperty("expires_in", LEASE_MS / 1000);
             out.add("messages", messages(r, r.delivered));
             out.addProperty("ticket", r.ticket());

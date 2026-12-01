@@ -566,6 +566,9 @@ public final class Api {
             }
             java.util.UUID player = java.util.UUID.fromString(taken.get("uuid").getAsString());
             language(gm, taken, player);
+            // Taken: the player's messages reached the agent, so no "away" notice for them (E0.3).
+            String requestAgent = taken.get("agent").getAsString();
+            gm.server().execute(() -> gm.inbox().taken(requestAgent, player));
             if (taken.has("follow_up")) return CompletableFuture.completedFuture(taken);
             // A request back from the queue (a lost lease) shows its player "thinking" again (brief X5).
             gm.server().execute(() -> gm.status().taken(player));
@@ -600,7 +603,13 @@ public final class Api {
         m.put("requests.heartbeat", a -> {
             JsonObject out = gm.requests().heartbeat(a.string("lease"), a.caller().name());
             // The player from the heartbeat's own answer: a done racing it must not lose the messages it delivered.
-            if (!out.getAsJsonArray("messages").isEmpty()) language(gm, out, java.util.UUID.fromString(out.get("uuid").getAsString()));
+            java.util.UUID player = java.util.UUID.fromString(out.get("uuid").getAsString());
+            if (!out.getAsJsonArray("messages").isEmpty()) {
+                language(gm, out, player);
+                // Follow-ups delivered: no "away" notice for them (E0.3).
+                String requestAgent = out.get("agent").getAsString();
+                gm.server().execute(() -> gm.inbox().taken(requestAgent, player));
+            }
             return CompletableFuture.completedFuture(out);
         });
         m.put("requests.handoff", a -> {

@@ -92,7 +92,12 @@ Keep the server and the GM apart: the study's unpinned 50-player run starved the
 processes grew to 13 GB had the kernel kill the Minecraft server. Measured: 50 players need about 2 cores and 4 GB
 for the server and about 4 cores and 12 GB for the GM (24 live sessions); pin them to separate cores
 (`CPUAffinity=` in the units, or `taskset`) and keep `oom_score_adj = 1000` (the default). `almighty-gm-runner.service`
-is an example systemd unit.
+is an example systemd unit, hardened by default (`systemd-analyze security`: 1.2, "OK"): a user of its own, the
+system read-only, no home directories, the server's directory out of reach (the token comes in as a systemd
+credential, `ALMIGHTY_TOKEN_FILE=%d/token`), no privileges, memory and tasks bounded. Set `state_dir` in runner.toml
+to `/var/lib/almighty-gm-runner`. The sessions have no built-in tools; what the GM does in the outside world is not
+in the server's journal, and this unit is what keeps that small. Another harness's tools are its owner's choice
+([Safety and security](../../../docs/guide/security.md#your-apps-own-tools)).
 
 The load test of this runner (`tools/loadtest`, X7) measured one live session at 170–210 MB and the GM's CPU at about
 0.3 core-seconds per model turn plus 0.9 per process start (a new or resumed session). Set `max_live` to what the

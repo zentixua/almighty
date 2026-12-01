@@ -234,9 +234,10 @@ public final class SignInCommand {
         String error = refused == null ? gm.policies().reload() : null;
         if (refused != null) return " " + refused + ".";
         if (error != null) return " The policy did not reload: " + error + ".";
-        return firstApp ? " As this server's first app it has your rights (ceiling owner in policy.toml) and players' /gm goes to it."
-                + " Not your own app? End it with /almighty agent remove " + agent + "."
-                : " It has your rights (ceiling owner in policy.toml).";
+        // Honest about what owner means (VISION limits: code inside the server equals access to the host).
+        return firstApp ? " As this server's first app it has your rights, including running code on this machine (ceiling owner in"
+                + " policy.toml), and players' /gm goes to it. Not your own app? End it with /almighty agent remove " + agent + "."
+                : " It has your rights, including running code on this machine (ceiling owner in policy.toml).";
     }
 
     /** A sign-in code as the login page shows it (4 digits); a confirmation nonce never looks like one. */

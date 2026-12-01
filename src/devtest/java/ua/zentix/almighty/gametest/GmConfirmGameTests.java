@@ -119,6 +119,7 @@ public final class GmConfirmGameTests {
             String said = ua.zentix.almighty.mcp.signin.SignInCommand.rights(gm, "claude-code", true, true);
             check(gm.policies().current().ceiling("claude-code") == ua.zentix.almighty.policy.Role.OWNER, "owner ceiling: " + said);
             check(said.contains("your rights") && said.contains("/almighty agent remove claude-code"), "the decision is shown: " + said);
+            check(said.contains("including running code on this machine"), "owner means code on the host, said plainly: " + said);
             // Signed in again: the file lists it now, so nothing is rewritten and the approval command sees it as listed.
             check(ua.zentix.almighty.mcp.signin.OwnerApp.listed(file, "claude-code") != null, "listed after the grant");
             // A second plain approval from the console (still no owner listed) keeps the default: only the first app.

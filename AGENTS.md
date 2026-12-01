@@ -808,7 +808,7 @@ while a reply waits for a slot) through `memory.backlog`/`memory.consolidate`; b
 Almighty's MCP tools (`tools=[]`, `ENABLE_TOOL_SEARCH=false`), the `game_master` note as the byte-stable prefix;
 `oom_score_adj` 1000; settings `runner.toml` (`ledger`: one JSON line per model call, with the first reply's parts, and
 per budget crossing);
-systemd example. Tests (no model, no server): `python3 -m unittest discover -s mcp/gm/runner/tests`.
+a hardened systemd example (its own user, the server's files out of reach, the token as a credential). Tests (no model, no server): `python3 -m unittest discover -s mcp/gm/runner/tests`.
 `tools/loadtest/` (README, scaling X7): the runner on a real dedicated server with mineflayer players (a fresh flat
 world per run, server and GM pinned apart, host sampled by ancestry), a synthetic five-request scenario graded without
 a model, stub sessions that log their own reply times (the rig's self-check), and `analyze.py` (first reply from the

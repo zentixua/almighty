@@ -22,3 +22,12 @@ Address for these apps: `http://127.0.0.1:25650/mcp?profile=compact&images=false
 
 Sign-in is the same: the app opens the page, you type `/almighty approve <code>` on the server. Apps that cannot
 sign in can use an agent token instead ([headless.md](headless.md)).
+
+## Your app's own tools
+
+Almighty decides only what the app may do **in the game**. The app's own tools, such as running shell commands,
+reading and writing files or fetching web pages, are outside Almighty: the app and the machine it runs on decide
+them. Actions in the outside world are not in Almighty's change journal and cannot be undone with it. Run the app
+where those tools can do no harm (its own user or container, its sandbox on, no access to the server's files), or turn
+them off. The [GM runner](../../../mcp/gm/runner/README.md) does this by default: its model sessions have no built-in tools, and its systemd
+unit runs as its own user with the server's files out of reach.

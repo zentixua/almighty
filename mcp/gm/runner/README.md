@@ -36,7 +36,9 @@ TPS 20; about 1 GM core-second per request).
 - **Consolidator** (default Haiku 5.5, effort low): off the reply path, at most 3 at once plus 2 for lines that may
   bind someone else, it turns a player's new lines into dated observations and agreements (`memory.backlog` →
   `memory.consolidate`), one writer per player. During a turn the front records an agreement for others at once
-  (`notes {share}`: a permission, a relay, a promise, a rule about one's own place, an announcement, a nickname).
+  (`notes {share}`: a permission, a relay, a promise, a rule about one's own place, an announcement, a nickname others
+  use). The server's check (`memory/SharedCheck`, the study's E4) keeps a secret request's agreement, reasons,
+  personal facts and private nicknames from other players whatever the model writes.
 - **The reply language** is read from the player's own words by the server and comes with every message.
 - **Tools**: only Almighty's MCP tools (the server's `web.read` through `call`, allowed by the server's policy) and the
   runner's `handoff`. No Bash, no file access, no web fetch of its own, no subagents, no settings files; every tool

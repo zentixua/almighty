@@ -716,6 +716,24 @@ class Tools(unittest.TestCase):
         self.assertIn("notes {share", prompts.FRONT)
         self.assertIn("nickname", prompts.FRONT)
 
+    def test_e4_share_rules(self):
+        """The memory study's E4 texts (its port spec §2.1, §2.2): a shared agreement is the act or rule alone, a
+        nickname only when others use it; the broad nickname rule of E″ is gone from both prompts."""
+        flat = " ".join(prompts.FRONT.split())
+        self.assertIn("Write it as the act or rule alone: never the player's reasons, feelings or personal facts (age, "
+                      "city, school, family, birthday), never their words quoted. A nickname only when the player says "
+                      "others call them that; a name told only to you stays theirs. The server checks this and keeps "
+                      "anything else as the player's own.", flat)
+        self.assertNotIn("a nickname they go by", flat)
+        cons = prompts.consolidator_prompt({"player": "Ann"})
+        self.assertIn("scope server for this player's rule about their own place or things that everyone must respect, "
+                      "an announcement to all, or a nickname this player says others use for them. Write a shared "
+                      "agreement as the act or rule alone: never this player's reasons, feelings or personal facts (age, "
+                      "city, school, family, birthday), never their own words quoted. A name or nickname told only to "
+                      "you is self.", cons)
+        self.assertNotIn("goes by", cons)
+        self.assertNotIn("others will ask who that is", cons)
+
 
 class Settings(unittest.TestCase):
     def test_defaults_are_the_measured_design(self):

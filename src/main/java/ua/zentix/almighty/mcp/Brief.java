@@ -32,6 +32,7 @@ final class Brief {
                 case "entities" -> entities(result.getAsJsonObject());
                 case "job", "build", "undo", "cancel", "area.prepare", "map", "look", "see" -> job(result);
                 case "jobs", "rules", "bots", "areas", "changes" -> count(method, result);
+                case "memory.share" -> result.getAsJsonObject().has("result") ? str(result.getAsJsonObject(), "result") : null;
                 default -> null;
             };
         } catch (RuntimeException e) {

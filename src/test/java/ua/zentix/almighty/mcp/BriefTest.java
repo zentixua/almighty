@@ -27,4 +27,12 @@ class BriefTest {
         assertEquals("The command ran.", line);
         assertFalse(line.contains("xplosion"));
     }
+
+    /** The memory study's E4: a share the server kept as the player's own says so first; a shared one has no line. */
+    @Test
+    void aShareKeptOwnSaysSo() {
+        assertEquals("kept as this player's own agreement (personal fact); not shared", Brief.of("memory.share", JsonParser.parseString(
+                "{\"agreement\":\"a1\",\"scope\":\"self\",\"result\":\"kept as this player's own agreement (personal fact); not shared\"}")));
+        assertEquals(null, Brief.of("memory.share", JsonParser.parseString("{\"agreement\":\"a2\",\"scope\":\"players\"}")));
+    }
 }

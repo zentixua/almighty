@@ -728,12 +728,16 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `memory.consolidate`, the log, own agreements with ids, the GM's acts, other known names). During a turn
   `memory.share {text, players | everyone}` (with `lease` or `for`, node `notes.write`; the study's `remember_for`)
   records the requester's agreement for others at once: a permission, relay or promise to named players, or a rule
-  about their own place, an announcement or a nickname for everyone; a secret request's goes only to the players it
-  names, never to everyone. A request's `context`, in a fixed order: the reply language ("This player writes in X:
-  reply in X", `Privacy.language` from the player's own words, Ukrainian also by words only it has, kept once seen;
+  about their own place or things or an announcement for everyone. Every agreement for others, from `memory.share` or
+  `memory.consolidate`, passes `memory/SharedCheck` (the study's E4; plain stems, its reason in the class comment):
+  a secret request's is never shared, not even with the players it names (rule 0, by the request's flag); reasons
+  are cut; personal facts, a nickname the requester never said others use, a server-wide quote of the requester and
+  a server-wide line that is no rule for others stay the requester's own (share answers "kept as this player's own
+  agreement (<why>); not shared"; `SharedCheckTest`). A request's `context`, in a fixed order: the reply language ("This player writes in X:
+  reply in X", `Privacy.language` from the player's own words and their last language, Ukrainian also by words only it has, kept once seen;
   also `language` beside take, follow-ups and heartbeats), agreements that concern the player (own; `players` naming
   them; of others' `server` ones the 6 most relevant: naming the player, made by a player whose last act was near
-  them, sharing words with the message, near-duplicates dropped; secret ones only for the named), observations, the last 10 exchanges verbatim, what the GM did within 150 blocks,
+  them, sharing words with the message, near-duplicates dropped; secret ones only for their owner), observations, the last 10 exchanges verbatim, what the GM did within 150 blocks,
   the last 8 log entries, 5 related memories (search on the message), the 3 most related projects. `memory.search
   {query, limit?}` (with `lease` or `for`): the player's own transcript, the log as they may see it, agreements that
   concern them, projects; tokens of 3+ letters cut to 5, names with a digit or `_` whole (`Tokens`). Secrecy in code

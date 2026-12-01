@@ -1,7 +1,10 @@
 package ua.zentix.almighty.memory;
 
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.Locale;
+import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -75,21 +78,34 @@ public final class Privacy {
     }
 
     /**
-     * Words only Ukrainian has, for Ukrainian written without і, ї, є or ґ ("а що ти дав…?", the study's V02). Never a
-     * word Russian also uses, even in slang or another sense (тебе, будь, ось, мене, чи, шо, нема, зараз, коли, як, де,
-     * добре, ласка): a Russian player tagged Ukrainian would be answered in the wrong language every turn.
+     * Ukrainian words, for Ukrainian written without і, ї, є or ґ ("а що ти дав…?", the study's V02 and E4). The
+     * study's E4 list, less the words Russian also writes, even in slang or another sense (як, де, чи, будь, ласка,
+     * коли, нема, добре, твоя): those would outvote a Russian line with no Russian word of the list ("де моя кирка?")
+     * and answer a Russian player in the wrong language; "будь ласка" counts as one Ukrainian word.
      */
-    private static final Pattern UKRAINIAN_WORDS = Pattern.compile(
-            "(?<!\\p{L})(що|щось|ти|це|хто|вже|треба|дякую|зроби|зробити|немає|також|дуже|можна|будинок|будь ласка)(?!\\p{L})",
-            FLAGS);
+    private static final Set<String> UKRAINIAN_WORDS = Set.of("що", "щось", "ти", "хто", "мені", "тобі", "йому", "їй", "дякую",
+            "привіт", "зроби", "зробити", "зробив", "чому", "немає", "ще", "вже", "також", "дуже", "хочеш", "цей", "ця", "це",
+            "мій", "твій", "його", "потрібно", "треба", "можна", "будинок");
+    /** Russian words (the study's E4 list). */
+    private static final Set<String> RUSSIAN_WORDS = Set.of("что", "как", "где", "мне", "тебе", "спасибо", "пожалуйста", "привет",
+            "сделай", "когда", "почему", "нет", "ещё", "еще", "уже", "тоже", "очень", "хорошо", "это", "мой", "твой");
+    private static final Pattern CYRILLIC_WORD = Pattern.compile("[а-яёіїєґ']+");
+    private static final Pattern PLEASE_UK = Pattern.compile("(?<!\\p{L})будь\\s+ласка(?!\\p{L})", FLAGS);
+
+    /** As {@link #language(String, String)} with no language seen before. */
+    public static String language(String text) {
+        return language(text, null);
+    }
 
     /**
-     * The language a player writes in, from their own message (the study's E″ hint "reply in X", VISION V6): Latin
-     * letters only → English; Cyrillic with і, ї, є or ґ, or with a word only Ukrainian has and none of ы, э, ъ, ё →
-     * Ukrainian; other Cyrillic → Russian; too short to tell (under 4 letters) or mostly Latin with some Cyrillic →
-     * null. Plain letters and words: the same known exception to "parse, do not pattern-match" as the flags above.
+     * The language a player writes in, from their own message and {@code prev}, the one their earlier messages showed
+     * (the study's E4 {@code e4.language}, VISION V6): under 3 letters → {@code prev}; Latin only → English; more than
+     * twice as much Latin as Cyrillic → {@code prev}, else English; any of і, ї, є, ґ → Ukrainian; any of ы, э, ъ, ё →
+     * Russian; else the more distinct Ukrainian or Russian words win, and a tie keeps {@code prev} if it is Ukrainian or
+     * Russian, else Russian. Plain letters and words: the same known exception to "parse, do not pattern-match" as
+     * the flags above.
      */
-    public static String language(String text) {
+    public static String language(String text, String prev) {
         String t = (text == null ? "" : text).toLowerCase(Locale.ROOT);
         int lat = 0, cyr = 0;
         for (int i = 0; i < t.length(); i++) {
@@ -97,11 +113,18 @@ public final class Privacy {
             if (c >= 'a' && c <= 'z') lat++;
             else if ((c >= 'а' && c <= 'я') || "ёіїєґ".indexOf(c) >= 0) cyr++;
         }
-        if (lat + cyr < 4) return null;
+        if (lat + cyr < 3) return prev;
         if (cyr == 0) return "English";
-        if (cyr < lat) return null;
+        if (lat > cyr * 2) return prev != null ? prev : "English";
         if (t.chars().anyMatch(c -> "іїєґ".indexOf(c) >= 0)) return "Ukrainian";
-        if (t.chars().noneMatch(c -> "ыэъё".indexOf(c) >= 0) && UKRAINIAN_WORDS.matcher(t).find()) return "Ukrainian";
-        return "Russian";
+        if (t.chars().anyMatch(c -> "ыэъё".indexOf(c) >= 0)) return "Russian";
+        Set<String> words = new HashSet<>();
+        Matcher m = CYRILLIC_WORD.matcher(t);
+        while (m.find()) words.add(m.group());
+        long ua = words.stream().filter(UKRAINIAN_WORDS::contains).count() + (PLEASE_UK.matcher(t).find() ? 1 : 0);
+        long ru = words.stream().filter(RUSSIAN_WORDS::contains).count();
+        if (ua > ru) return "Ukrainian";
+        if (ru > ua) return "Russian";
+        return "Ukrainian".equals(prev) || "Russian".equals(prev) ? prev : "Russian";
     }
 }

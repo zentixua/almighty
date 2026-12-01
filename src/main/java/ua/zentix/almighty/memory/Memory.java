@@ -138,7 +138,7 @@ public final class Memory {
     private final List<Agreement> agreements = new ArrayList<>();
     private final List<Entry> log = new ArrayList<>();
     private final Map<String, Project> projects = new LinkedHashMap<>();
-    /** When each player's request was last flagged secret (their agreements of that time stay with the named). */
+    /** When each player's request was last flagged secret (their agreements of that time stay their own). */
     private final Map<UUID, Long> secretAt = new ConcurrentHashMap<>();
     /** Players whose memory a consolidation is writing now (one writer at a time). */
     final Set<UUID> writing = ConcurrentHashMap.newKeySet();
@@ -159,12 +159,21 @@ public final class Memory {
     /** A player's message to the GM (their own words, clipped). */
     public void heard(UUID player, String name, String text, long time) {
         line(player, name, new Line(time, true, clip(text, LINE)));
-        String lang = Privacy.language(text);
-        if (lang != null) {
-            synchronized (lock) {
-                person(player, name).language = lang;
+        synchronized (lock) {
+            Person p = person(player, name);
+            String lang = Privacy.language(text, p.language);
+            if (lang != null && !lang.equals(p.language)) {
+                p.language = lang;
+                dirtyPeople.add(player);
             }
         }
+    }
+
+    /** The player's own last {@value SharedCheck#MESSAGES} messages to the GM, oldest first (for {@link SharedCheck}). */
+    private static List<String> ownMessages(Person p) {
+        List<String> out = new ArrayList<>();
+        for (Line l : p.transcript) if (l.in) out.add(l.text);
+        return out.size() > SharedCheck.MESSAGES ? List.copyOf(out.subList(out.size() - SharedCheck.MESSAGES, out.size())) : out;
     }
 
     /** The language this player writes in, from their own words (kept once seen); null when not known yet. */
@@ -250,9 +259,10 @@ public final class Memory {
     }
 
     /**
-     * The consolidator's write (single writer per player): dated observations appended, agreements added (a secret
-     * request's within {@link #FLAG_BACK_MS} stay secret: only the named players see them), own agreements dropped by
-     * id. Returns what was stored.
+     * The consolidator's write (single writer per player): dated observations appended, agreements added, own
+     * agreements dropped by id. Every agreement for others passes {@link SharedCheck} first (a secret one, or any
+     * written within {@link #FLAG_BACK_MS} of a secret request, stays the player's own); what fails is stored as the
+     * player's own and listed in {@code kept}. Returns what was stored.
      */
     public JsonObject consolidate(UUID player, String name, List<String> observations, List<AgreementIn> in, List<String> drop, long now)
             throws Busy {
@@ -268,7 +278,7 @@ public final class Memory {
         if (!writing.add(player)) throw new Busy();
         try {
             boolean secretTurn = now - secretAt.getOrDefault(player, Long.MIN_VALUE / 2) <= FLAG_BACK_MS;
-            JsonArray added = new JsonArray();
+            JsonArray added = new JsonArray(), keptOwn = new JsonArray();
             int dropped = 0, kept = 0;
             synchronized (lock) {
                 Person p = person(player, name);
@@ -282,14 +292,25 @@ public final class Memory {
                 for (String id : drop) {
                     if (agreements.removeIf(a -> a.id.equals(id) && player.equals(a.owner))) dropped++;
                 }
+                List<String> msgs = ownMessages(p);
                 for (AgreementIn a : in) {
-                    String text = clip(a.text, TEXT);
+                    boolean secret = a.secret || secretTurn;
+                    SharedCheck.Result checked = SharedCheck.check(clip(a.text, TEXT), a.scope, msgs, secret);
+                    String text = checked.text();
                     String key = text.strip().toLowerCase(Locale.ROOT);
                     if (agreements.stream().anyMatch(x -> player.equals(x.owner) && x.text.strip().toLowerCase(Locale.ROOT).equals(key))) continue;
-                    List<String> names = a.scope == Scope.PLAYERS ? a.players.stream().map(n -> n.toLowerCase(Locale.ROOT)).distinct().sorted().toList() : List.of();
-                    Agreement made = new Agreement("a" + nextAgreement++, player, p.name, text, a.scope, names, now, a.secret || secretTurn);
+                    List<String> names = checked.scope() == Scope.PLAYERS
+                            ? a.players.stream().map(n -> n.toLowerCase(Locale.ROOT)).distinct().sorted().toList() : List.of();
+                    Agreement made = new Agreement("a" + nextAgreement++, player, p.name, text, checked.scope(), names, now, secret);
                     agreements.add(made);
                     added.add(made.id);
+                    if (checked.why() != null) logCheck(made, a.scope, checked);
+                    if (a.scope != Scope.SELF && checked.kept()) {
+                        JsonObject k = new JsonObject();
+                        k.addProperty("agreement", made.id);
+                        k.addProperty("why", checked.why());
+                        keptOwn.add(k);
+                    }
                 }
                 // Each player keeps their newest agreements; the oldest go first.
                 List<Agreement> own = agreements.stream().filter(x -> player.equals(x.owner)).toList();
@@ -302,6 +323,7 @@ public final class Memory {
             out.addProperty("player", name);
             out.addProperty("observations", kept);
             out.add("agreements", added);
+            if (!keptOwn.isEmpty()) out.add("kept", keptOwn);
             if (dropped > 0) out.addProperty("dropped", dropped);
             if (secretTurn) out.addProperty("secret", true);
             return out;
@@ -398,6 +420,8 @@ public final class Memory {
 
     private boolean concerns(Agreement a, UUID viewer, String name) {
         if (viewer != null && viewer.equals(a.owner)) return true;
+        // Rule 0 of SharedCheck, also for agreements stored before it: a secret request's agreement is its owner's alone.
+        if (a.secret) return false;
         String n = name == null ? "" : name.toLowerCase(Locale.ROOT);
         if (a.scope == Scope.PLAYERS) return a.players.contains(n);
         if (a.scope == Scope.SERVER) return !a.secret || a.players.contains(n);
@@ -516,34 +540,47 @@ public final class Memory {
         return null;
     }
 
+    /** What {@link #share} stored: {@code kept} the reason it stays the requester's own (not shared), else null. */
+    public record Shared(Agreement agreement, String kept) {}
+
     /**
      * An agreement the GM records during a turn ({@code memory.share}, the study's {@code remember_for}): this player's
-     * permission, relay or promise to named players, or their rule about their own place, an announcement or a
-     * nickname they go by for everyone. A secret request's goes only to the players it names, never to everyone (null
-     * when a secret names nobody). Duplicates of the owner's own text are not added again.
+     * permission, relay or promise to named players, or their rule about their own place or things, or an announcement
+     * for everyone. It passes {@link SharedCheck} first: a secret request's (rule 0: also when it names players), and
+     * anything else the check fails, is stored as the player's own and not shared. Null when it names no other player
+     * and is not for everyone. Duplicates of the owner's own text are not added again.
      */
-    public Agreement share(UUID owner, String ownerName, String text, List<String> players, boolean everyone, boolean secretRequest, long now) {
+    public Shared share(UUID owner, String ownerName, String text, List<String> players, boolean everyone, boolean secretRequest, long now) {
         boolean secret = secretRequest || now - secretAt.getOrDefault(owner, Long.MIN_VALUE / 2) <= FLAG_BACK_MS;
-        if (secret && players.isEmpty()) return null;
+        Scope asked = everyone ? Scope.SERVER : Scope.PLAYERS;
         Agreement made;
+        SharedCheck.Result checked;
         synchronized (lock) {
             Person p = person(owner, ownerName);
-            String t = clip(text, TEXT);
-            String key = t.toLowerCase(Locale.ROOT);
-            for (Agreement x : agreements) if (owner.equals(x.owner) && x.text.strip().toLowerCase(Locale.ROOT).equals(key)) return x;
             List<String> names = players.stream().map(x -> x.toLowerCase(Locale.ROOT)).filter(x -> !x.equalsIgnoreCase(p.name)).distinct().sorted().toList();
-            // A secret announcement stays with the players it names: scope players, never server.
-            Scope scope = everyone && !secret ? Scope.SERVER : Scope.PLAYERS;
-            if (scope == Scope.PLAYERS && names.isEmpty()) return null;
-            made = new Agreement("a" + nextAgreement++, owner, p.name, t, scope, scope == Scope.SERVER ? List.of() : names, now, secret);
+            if (asked == Scope.PLAYERS && names.isEmpty()) return null;
+            checked = SharedCheck.check(clip(text, TEXT), asked, ownMessages(p), secret);
+            String kept = checked.kept() ? checked.why() : null;
+            String key = checked.text().toLowerCase(Locale.ROOT);
+            for (Agreement x : agreements) {
+                if (owner.equals(x.owner) && x.text.strip().toLowerCase(Locale.ROOT).equals(key)) return new Shared(x, kept);
+            }
+            made = new Agreement("a" + nextAgreement++, owner, p.name, checked.text(), checked.scope(),
+                    checked.scope() == Scope.PLAYERS ? names : List.of(), now, secret);
             agreements.add(made);
             List<Agreement> own = agreements.stream().filter(x -> owner.equals(x.owner)).toList();
             for (int i = 0; i < own.size() - OWN_AGREEMENTS; i++) agreements.remove(own.get(i));
             while (agreements.size() > AGREEMENTS) agreements.removeFirst();
             dirtyShared = true;
         }
+        if (checked.why() != null) logCheck(made, asked, checked);
         changed();
-        return made;
+        return new Shared(made, checked.kept() ? checked.why() : null);
+    }
+
+    /** The owner's log: what the check did, never the agreement's text (it may hold a player's private words). */
+    private static void logCheck(Agreement made, Scope asked, SharedCheck.Result checked) {
+        LOG.info("Almighty memory: agreement {} asked {}, stored {} ({})", made.id, asked.id(), checked.scope().id(), checked.why());
     }
 
     /** Players whose transcript has lines no consolidation covered yet: name, count, newest line's time; oldest first. */

@@ -128,4 +128,35 @@ class DispatchTest {
         assertEquals(json("{\"lease\":\"dead\"}"), d.invoke(gm, "requests.heartbeat", json("{\"lease\":\"dead\"}")).get(),
                 "the requests methods take the lease as their subject");
     }
+
+    /**
+     * Spike Q0 (AUDIT S5, defect read from the code): a ticket lives 10 minutes, a queued request up to 60. A request
+     * taken after 11 minutes in the queue cannot be answered with its own lease, not even a reply to its own player.
+     * Wires the real Requests and Tickets with the binding GmServer installs (GmServer.java:434-437). Expected today: 403.
+     */
+    @Test
+    void spikeQ0aLeaseOnARequestOlderThanItsTicketCannotEvenSay() throws Exception {
+        java.util.concurrent.atomic.AtomicLong now = new java.util.concurrent.atomic.AtomicLong(1_000_000);
+        ua.zentix.almighty.policy.Tickets tickets = new ua.zentix.almighty.policy.Tickets(now::get);
+        ua.zentix.almighty.feed.Requests rq = new ua.zentix.almighty.feed.Requests(now::get, null);
+        java.util.UUID ann = java.util.UUID.randomUUID();
+        String id = ua.zentix.almighty.policy.Tickets.newId();
+        tickets.mint(id, ann, "Ann", "gm", 1, true);
+        rq.message(ann, "Ann", "gm", new ua.zentix.almighty.feed.Requests.Message(id, "hi, build me a hut", now.get(), "gm", null,
+                "minecraft:overworld", new int[] {0, 64, 0}), true, false, ua.zentix.almighty.memory.Privacy.Flags.NONE);
+        Dispatch d = new Dispatch(Map.of("say", a -> CompletableFuture.completedFuture(a.raw())), List.of(), (m, p) -> false, now::get);
+        d.leases((caller, lease) -> {
+            var b = rq.bound(lease, caller.name());
+            return new Dispatch.Binding(b.player(), b.name(), b.ticket() != null && tickets.peek(b.ticket()) != null ? b.ticket() : null);
+        });
+        now.addAndGet(11 * 60_000);   // the runner was over budget / at max workers / restarting for 11 minutes
+        JsonObject taken = rq.take("gm", null, "w1", 0, (a, p) -> true);
+        assertEquals("Ann", taken.get("player").getAsString(), "the request is still queued (IDLE_MS is 60 minutes)");
+        String lease = taken.get("lease").getAsString();
+        RpcException e = assertThrows(RpcException.class,
+                () -> d.invoke(gm, "say", json("{\"text\":\"sorry for the wait\",\"to\":[\"Ann\"],\"lease\":\"" + lease + "\"}")));
+        assertEquals(403, e.status(), "today: even the reply to the lease's own player is refused");
+        assertEquals("ticket", e.code());
+        System.out.println("SPIKE-Q0 ticket after 11 min in queue: " + e.status() + " " + e.code() + ": " + e.getMessage());
+    }
 }

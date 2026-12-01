@@ -1,0 +1,428 @@
+package ua.zentix.almighty.policy;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.Test;
+import ua.zentix.almighty.bridge.Agents;
+import ua.zentix.almighty.bridge.Caller;
+import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.policy.effect.Decide;
+import ua.zentix.almighty.policy.effect.Effect;
+import ua.zentix.almighty.policy.effect.EffectTable;
+import ua.zentix.almighty.policy.effect.Effects;
+import ua.zentix.almighty.policy.rights.RightsCompiler;
+import ua.zentix.almighty.policy.rights.RightsTable;
+
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
+
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * SPIKE (Q1): every input combination through today's path (Gate.check + Gate.zone for methods; Effects.allowance +
+ * Decide for effect kinds; Gate.charge for quotas and owner limits) and through one {@link RightsTable}, counting
+ * differences by class. Prints the report to stdout and {@code $TMPDIR/q1-diffs.txt}.
+ */
+class RightsTableDiffTest {
+    static final String[] PROFILES = {"creative-friends", "survival-friends", "public", "rp", "minigames", "skyblock", "singleplayer"};
+    static final UUID OWNER = UUID.fromString("00000000-0000-4000-8000-000000000001");
+    static final UUID OP3 = UUID.fromString("00000000-0000-4000-8000-000000000003");
+    static final UUID OP2 = UUID.fromString("00000000-0000-4000-8000-000000000002");
+    static final UUID PLAIN = UUID.fromString("00000000-0000-4000-8000-000000000004");
+    static final UUID GRANTED = UUID.fromString("00000000-0000-4000-8000-000000000005");
+    static final UUID LP = UUID.fromString("00000000-0000-4000-8000-000000000006");
+    static final UUID UNVERIFIED = UUID.nameUUIDFromBytes("OfflinePlayer:Ghost".getBytes(StandardCharsets.UTF_8));
+    static final Map<UUID, String> NAMES = Map.of(OWNER, "Owner", OP3, "Op3", OP2, "Op2", PLAIN, "Plain", GRANTED, "Granted",
+            LP, "Lp", UNVERIFIED, "Ghost");
+    static final String ZONES = """
+            [zones.spawn]
+            from = [-10, -64, -10]
+            to = [10, 320, 10]
+            deny = ["build", "command", "bots"]
+            [zones.arena]
+            from = [100, 0, 100]
+            to = [200, 100, 200]
+            agent_may = ["build", "area", "bots"]
+            """;
+    static final Map<String, int[][]> BOXES = new LinkedHashMap<>();
+
+    static {
+        BOXES.put("inside-arena", new int[][]{{110, 10, 110}, {120, 20, 120}});
+        BOXES.put("crossing-arena", new int[][]{{190, 10, 190}, {210, 20, 210}});
+        BOXES.put("meets-spawn", new int[][]{{5, 60, 5}, {30, 70, 30}});
+        BOXES.put("outside", new int[][]{{500, 60, 500}, {510, 70, 510}});
+    }
+
+    final Map<String, Integer> diffs = new TreeMap<>();
+    final Map<String, String> examples = new TreeMap<>();
+    long cases;
+
+    void diff(String cls, String example) {
+        diffs.merge(cls, 1, Integer::sum);
+        examples.putIfAbsent(cls, example);
+    }
+
+    static JsonObject json(String s) {
+        return JsonParser.parseString(s).getAsJsonObject();
+    }
+
+    static Profiles.Profile template(String name) throws Exception {
+        try (InputStream in = RightsTableDiffTest.class.getResourceAsStream("/data/almighty/almighty/profiles/" + name + ".toml")) {
+            return Profiles.parse(name, "mod:almighty", new String(in.readAllBytes(), StandardCharsets.UTF_8));
+        }
+    }
+
+    /** Method calls with the parameters that change their node. */
+    static List<String[]> calls(String ticketName) {
+        List<String[]> out = new ArrayList<>();
+        for (String m : GateTest.METHODS) out.add(new String[]{m, "{}"});
+        for (String m : List.of("requests.take", "requests.done", "memory.search", "memory.share", "memory.backlog", "role")) out.add(new String[]{m, "{}"});
+        out.add(new String[]{"entities", "{\"type\":\"minecraft:cow\"}"});
+        out.add(new String[]{"see", "{\"name\":\"Robo\"}"});
+        out.add(new String[]{"see", "{\"name\":\"Someone\"}"});
+        out.add(new String[]{"player", "{\"name\":\"" + ticketName + "\"}"});
+        out.add(new String[]{"say", "{\"text\":\"hi\",\"to\":\"" + ticketName + "\"}"});
+        out.add(new String[]{"script", "{\"code\":\"1\"}"});
+        out.add(new String[]{"script", "{\"name\":\"approved\"}"});
+        out.add(new String[]{"rule.add", "{\"script\":\"1\"}"});
+        out.add(new String[]{"bot.spawn", "{\"gamemode\":\"creative\"}"});
+        out.add(new String[]{"bot.act", "{\"actions\":[{\"payload\":\"x\"}]}"});
+        out.add(new String[]{"notes", "{\"text\":\"x\"}"});
+        return out;
+    }
+
+    static final Set<String> BOXED = Set.of("build", "area.prepare", "bot.spawn", "command");
+
+    record Scenario(String preset, Role ceiling, boolean guestFloor, boolean zones, int grants, boolean plugin) {
+        String toml() {
+            StringBuilder b = new StringBuilder("preset = \"" + preset + "\"\nowners = [\"" + OWNER + "\"]\n");
+            b.append("[agents.gm]\nceiling = \"").append(ceiling.id()).append("\"\n");
+            if (guestFloor) b.append("floor = \"guest\"\n");
+            if (zones) b.append(ZONES);
+            return b.toString();
+        }
+    }
+
+    List<Scenario> scenarios() {
+        List<Scenario> out = new ArrayList<>();
+        for (String preset : List.of("private", "friends", "public"))
+            for (Role ceiling : Role.values())
+                for (boolean guestFloor : new boolean[]{false, true})
+                    for (boolean zones : new boolean[]{false, true})
+                        for (int grants : new int[]{0, 1})
+                            for (boolean plugin : new boolean[]{false, true})
+                                out.add(new Scenario(preset, ceiling, guestFloor, zones, grants, plugin));
+        return out;
+    }
+
+    /** A permission plugin standing in for LuckPerms: explicit values for player LP only. */
+    static final RightsCompiler.Plugin LP_VALUES = new RightsCompiler.Plugin(
+            Map.of(Node.BUILD, false, Node.OBSERVE_PLAYERS, true, Node.ENGINE, true, Node.AREA, true),
+            Map.of("others.harm", true, "blocks", false, "world.rules", true),
+            Map.of("arena", Set.of(Node.BUILD, Node.BOTS)),
+            Map.of("give_items", 10, "build_blocks", 500),
+            3);
+
+    static Nodes.Handler handler(boolean on) {
+        if (!on) return null;
+        return new Nodes.Handler() {
+            public Boolean get(UUID p, Node n) {
+                return p.equals(LP) ? LP_VALUES.nodes().get(n) : null;
+            }
+
+            public Boolean getIn(UUID p, Node n, String zone) {
+                return p.equals(LP) && LP_VALUES.zoneNodes().getOrDefault(zone, Set.of()).contains(n) ? Boolean.TRUE : null;
+            }
+
+            public Integer quota(UUID p, String c) {
+                return p.equals(LP) ? LP_VALUES.quotas().get(c) : null;
+            }
+
+            public Integer maxLevel(UUID p) {
+                return p.equals(LP) ? LP_VALUES.maxLevel() : null;
+            }
+
+            public Boolean kind(UUID p, String k) {
+                return p.equals(LP) ? LP_VALUES.kinds().get(k) : null;
+            }
+        };
+    }
+
+    Roles roles(int grants, AtomicLong clock) throws Exception {
+        Path dir = Files.createTempDirectory("q1roles");
+        Roles r = new Roles(dir.resolve("roles.json"), clock::get);
+        r.setUntil(GRANTED, "Granted", Role.BUILDER, 0, Role.OWNER, "test");
+        if (grants == 1) {
+            r.grantKind(Node.AREA, Role.MEMBER, 0, "owner");
+            r.grantKind(Node.RULES, Role.MEMBER, clock.get() - 1, "owner (expired)");
+            r.grantKind(Node.SCRIPTS_RUN, Role.MEMBER, clock.get() + 3_600_000, "owner (tonight)");
+            r.grantEffect("others.take", Role.MEMBER, 0, "owner");
+            r.grantEffect("world.explosive", Role.MEMBER, clock.get() - 1, "owner (expired)");
+        }
+        return r;
+    }
+
+    void setup(Policy policy, Roles roles, boolean plugin) {
+        Nodes.start(null, () -> policy);
+        Map<UUID, Integer> ops = Map.of(OP3, 3, OP2, 2);
+        Nodes.snapshot(NAMES, ops, true);
+        Nodes.granted(roles::of);
+        Nodes.kindGrants(roles::kindHeld);
+        Nodes.handler(handler(plugin));
+        Nodes.byEffect(() -> true);
+    }
+
+    @AfterAll
+    static void reset() {
+        Nodes.handler(null);
+        Nodes.kindGrants((n, r) -> false);
+        Nodes.granted(id -> null);
+        Nodes.byEffect(() -> false);
+        Nodes.snapshot(Map.of(), Map.of(), true);
+    }
+
+    static int op(UUID id) {
+        return id == null || !Identity.verified(id) ? 0 : id.equals(OP3) ? 3 : id.equals(OP2) ? 2 : 0;
+    }
+
+    @Test
+    void oneTableReproducesTodaysDecisions() throws Exception {
+        StringBuilder all = new StringBuilder();
+        for (boolean quirk : new boolean[]{false, true}) {
+            RightsTable.CAP_IGNORES_GRANTS = quirk;
+            diffs.clear();
+            examples.clear();
+            all.append("=== ceiling ignores grants (today's quirk reproduced): ").append(quirk).append(" ===\n").append(pass());
+        }
+        RightsTable.CAP_IGNORES_GRANTS = false;
+        all.append(optionB());
+        System.out.println(all);
+        Files.writeString(Path.of(System.getProperty("java.io.tmpdir"), "q1-diffs.txt"), all.toString());
+    }
+
+    String pass() throws Exception {
+        Agents agents = Agents.of(Map.of("gm", "g".repeat(32)));
+        Caller gm = new Caller(agents.get("gm"), "127.0.0.1");
+        List<UUID> players = new ArrayList<>(List.of(OWNER, OP3, OP2, PLAIN, GRANTED, LP, UNVERIFIED));
+        players.add(null);
+        long methodCases = 0, effectCases = 0, quotaCases = 0;
+        for (Scenario sc : scenarios()) {
+            AtomicLong clock = new AtomicLong(1_000_000_000L);
+            Policy policy = Policy.parse(sc.toml());
+            Roles roles = roles(sc.grants(), clock);
+            setup(policy, roles, sc.plugin());
+            Map<UUID, RightsCompiler.Plugin> plugin = sc.plugin() ? Map.of(LP, LP_VALUES) : Map.of();
+            Tickets tickets = new Tickets(clock::get);
+            Gate gate = new Gate(Policies.of(policy), tickets, Nodes::holds, n -> n.equals("Robo"));
+            RightsTable nodeTable = RightsCompiler.compile(policy, null, roles.kindGrants(), plugin);
+            Role ceiling = policy.ceiling("gm");
+            for (UUID p : players) {
+                String name = p == null ? "nobody" : NAMES.get(p);
+                RightsTable.Subject s = p == null ? new RightsTable.Subject(policy.floor("gm"), null, true, "gm", ceiling, 0)
+                        : new RightsTable.Subject(Role.min(Nodes.role(p), ceiling), p, Identity.verified(p), "gm", ceiling, op(p));
+                // ---- Methods (nodes) ----
+                for (String[] call : calls(name)) {
+                    List<String> boxes = new ArrayList<>();
+                    if (BOXED.contains(call[0]) && sc.zones()) boxes.addAll(BOXES.keySet());
+                    else boxes.add(null);
+                    for (String box : boxes) {
+                        methodCases++;
+                        JsonObject params = json(call[1]);
+                        Tickets.Ticket t = null;
+                        if (p != null) {
+                            String id = Tickets.newId();
+                            t = tickets.mint(id, p, name, "gm", 1, Identity.verified(p));
+                            params.addProperty("for", id);
+                        }
+                        boolean old;
+                        try {
+                            gate.check(gm, call[0], params);
+                            if (box != null) {
+                                int[][] b = BOXES.get(box);
+                                gate.zone(gm, params, gate.nodeOf(call[0], params), "minecraft:overworld", b[0], b[1]);
+                            } else if (params.has(Gate.ZONE_ONLY) || params.has(Gate.ZONE_GRANT)) {
+                                throw new IllegalStateException("zone marker without a box");
+                            }
+                            old = true;
+                        } catch (RpcException e) {
+                            old = false;
+                        }
+                        Node node = Gate.node(call[0], params, n -> n.equals("Robo"));
+                        if (call[0].equals("say") && Gate.replyToRequester(params, t)) node = Node.SPEAK_REPLY;
+                        node = Gate.selfScoped(call[0], params, t, node);
+                        RightsTable.Place place = box == null ? null
+                                : new RightsTable.Place("minecraft:overworld", BOXES.get(box)[0], BOXES.get(box)[1]);
+                        boolean neu = nodeTable.evaluate(s, Set.of(RightsCompiler.node(node)), place, clock.get()).allowed();
+                        if (old != neu) {
+                            diff("method " + (old ? "old allows, table refuses" : "old refuses, table allows") + ": " + node.id()
+                                            + (box == null ? "" : " @" + box),
+                                    sc + " who=" + (p == null ? "unasked" : name) + " " + call[0] + call[1]);
+                        }
+                    }
+                }
+                // ---- Effect kinds (Decide), per profile ----
+                for (String prof : PROFILES) {
+                    Profiles.Profile profile = template(prof);
+                    RightsTable table = RightsCompiler.compile(policy, profile, roles.kindGrants(), plugin);
+                    Role effective = p == null ? policy.floor("gm") : Role.min(Nodes.role(p), ceiling);
+                    for (String kind : EffectTable.KINDS) {
+                        for (int needed : new int[]{0, 2, 3, 4}) {
+                            effectCases++;
+                            Effect e = new Effect("x", true, List.of("x"), kind.equals(Effect.MODS) ? null : "x", kind, Set.of(),
+                                    EffectTable.Target.NONE, Map.of(), false, "minecraft:overworld", List.of(), ContentLimits.Amounts.NONE, 0, 1, null);
+                            Decide.Decision d = Decide.decide(List.of(e), Effects.allowance(profile, effective, op(p), ceiling, needed,
+                                    roles.effectKinds(effective), p));
+                            RightsTable.Verdict v = table.evaluate(s, Set.of(kind), null, clock.get());
+                            Decide.Outcome neu;
+                            if (!v.allowed()) neu = Decide.Outcome.REFUSE;
+                            else if (needed > v.level()) neu = Decide.Outcome.REFUSE;
+                            else if (v.questions().contains("owner")) neu = Decide.Outcome.ASK_RESET;
+                            else neu = Decide.Outcome.RUN;
+                            boolean levelDiff = d.outcome() == Decide.Outcome.RUN && neu == Decide.Outcome.RUN && d.level() != v.level();
+                            if (d.outcome() != neu || levelDiff) {
+                                diff("effect " + d.outcome() + "→" + neu + (levelDiff ? " level " + d.level() + "→" + v.level() : "")
+                                                + " [" + d.layer() + "]: " + kind + " profile=" + prof,
+                                        sc + " who=" + (p == null ? "unasked" : name) + " needed=" + needed + " " + d.trace() + " | " + v.trace());
+                            }
+                        }
+                    }
+                    // ---- Quotas and owner limits: the same 6 charges in a row, old vs table ----
+                    if (effective != Role.OWNER && !prof.equals("rp") && !prof.equals("minigames") && !prof.equals("skyblock")) {
+                        quotaCases += quotas(gate, table, s, p, profile, sc);
+                    }
+                }
+            }
+        }
+        cases = methodCases + effectCases + quotaCases;
+        StringBuilder r = new StringBuilder("Q1 differential: " + methodCases + " method cases, " + effectCases + " effect cases, "
+                + quotaCases + " quota steps; " + diffs.values().stream().mapToInt(Integer::intValue).sum() + " differences in "
+                + diffs.size() + " classes\n");
+        diffs.forEach((k, n) -> r.append(String.format(java.util.Locale.ROOT, "%6d  %s%n        e.g. %s%n", n, k, examples.get(k))));
+        assertTrue(cases > 0);
+        return r.toString();
+    }
+
+    /** Six calls charging blocks, items, summons and explosives: accepted or 429, old (Gate.charge) vs table limits. */
+    long quotas(Gate gate, RightsTable table, RightsTable.Subject s, UUID p, Profiles.Profile profile, Scenario sc) {
+        AtomicLong clock = new AtomicLong(2_000_000_000L);
+        Quotas oldQ = new Quotas(clock::get), newQ = new Quotas(clock::get);
+        gate.quotas(oldQ);
+        gate.ownerLimits(profile::limits);
+        long[][] steps = {{100, 30_000, 50, 5}, {20, 30_000, 40, 10}, {20, 50_000, 30, 10}, {0, 10, 300, 0}, {5, 0, 0, 1}, {200, 0, 0, 0}};
+        long n = 0;
+        for (long[] st : steps) {
+            n++;
+            ContentLimits.Amounts a = new ContentLimits.Amounts(st[0], st[1], st[2]);
+            boolean old, neu;
+            try {
+                gate.charge("gm", p, a, st[3], 0);
+                old = true;
+            } catch (RpcException e) {
+                old = false;
+            }
+            List<Quotas.Charge> charges = new ArrayList<>();
+            for (var lim : table.limits(s, Set.of("*"), null, clock.get()).values()) {
+                if (!lim.type().equals("rate")) continue;
+                long amount = switch (lim.counter()) {
+                    case "give.items" -> a.items();
+                    case "build.blocks", "blocks" -> a.blocks();
+                    case "summons" -> a.summons();
+                    case "explosives" -> st[3];
+                    default -> 0;
+                };
+                boolean ownerLimit = lim.windowMs() != 3_600_000L;
+                if (ownerLimit && amount <= 0) continue;
+                charges.add(new Quotas.Charge(lim.counter(), amount, lim.n(), lim.windowMs(), ownerLimit));
+            }
+            try {
+                newQ.chargeAll(p != null ? p.toString() : "agent:gm", charges);
+                neu = true;
+            } catch (RpcException e) {
+                neu = false;
+            }
+            if (old != neu) diff("quota " + (old ? "old accepts, table refuses" : "old refuses, table accepts") + " profile=" + profile.name(),
+                    sc + " who=" + p + " step " + n);
+            clock.addAndGet(60_000);
+        }
+        return n;
+    }
+
+    /** Option B: fold method nodes into effect kinds; cells (profile × role) where holding changes. */
+    String optionB() throws Exception {
+        Map<Node, String> fold = new LinkedHashMap<>();
+        fold.put(Node.KNOWLEDGE, "read");
+        fold.put(Node.OBSERVE_WORLD, "read");
+        fold.put(Node.OBSERVE_SELF, "read");
+        fold.put(Node.SPEAK_REPLY, "chat.reply");
+        fold.put(Node.SPEAK_ALL, "chat.all");
+        fold.put(Node.BUILD, "blocks");
+        fold.put(Node.GIVE_SELF, "self.items");
+        fold.put(Node.BOTS, "spawn");
+        fold.put(Node.RULES, "world.rules");
+        fold.put(Node.SCRIPTS_RUN, "code");
+        fold.put(Node.ENGINE, "code");
+        fold.put(Node.UNDO_ANY, "others.take");
+        fold.put(Node.BOTS_ADMIN, "self.creative");
+        StringBuilder out = new StringBuilder("\nOption B (fold nodes into effect kinds), cells that change (profile role node→kind: node default vs profile):\n");
+        int changed = 0, cells = 0;
+        for (String prof : PROFILES) {
+            Profiles.Profile profile = template(prof);
+            for (Role r : Role.values()) {
+                if (r == Role.OWNER) continue;
+                Set<String> held = profile.kinds(r.id());
+                for (var f : fold.entrySet()) {
+                    cells++;
+                    boolean node = r.atLeast(f.getKey().defaultRole());
+                    boolean kind = held.contains(f.getValue()) || held.contains("*");
+                    if (node != kind) {
+                        changed++;
+                        out.append("  ").append(prof).append(' ').append(r.id()).append(' ').append(f.getKey().id()).append("→").append(f.getValue())
+                                .append(": ").append(node ? "loses" : "gains").append('\n');
+                    }
+                }
+            }
+        }
+        List<String> unmapped = new ArrayList<>();
+        for (Node n : Node.values()) if (!fold.containsKey(n)) unmapped.add(n.id());
+        out.append("  ").append(changed).append(" of ").append(cells).append(" cells change; nodes with no effect kind at all: ").append(unmapped).append('\n');
+        return out.toString();
+    }
+
+    /** A zone keyed by effect kind ("no explosives at spawn"), which node zones cannot say; and the cost of one evaluation. */
+    @Test
+    void kindZoneAndCost() throws Exception {
+        Policy policy = Policy.parse("preset = \"friends\"\n" + ZONES);
+        Profiles.Profile profile = template("creative-friends");
+        RightsTable base = RightsCompiler.compile(policy, profile, List.of(), Map.of());
+        List<RightsTable.Row> rows = new ArrayList<>(base.rows());
+        RightsTable.Zone spawn = new RightsTable.Zone("spawn", "minecraft:overworld", new int[]{-10, -64, -10}, new int[]{10, 320, 10});
+        rows.add(new RightsTable.Row(new RightsTable.Below(Role.OWNER), "world.explosive", new RightsTable.Meets(spawn), null,
+                RightsTable.Grant.REFUSE, null, "zone spawn (by kind)", 0, false));
+        RightsTable t = new RightsTable(rows);
+        RightsTable.Subject member = new RightsTable.Subject(Role.MEMBER, PLAIN, true, "gm", Role.OWNER, 0);
+        RightsTable.Place atSpawn = new RightsTable.Place("minecraft:overworld", new int[]{0, 64, 0}, new int[]{0, 64, 0});
+        RightsTable.Place far = new RightsTable.Place("minecraft:overworld", new int[]{900, 64, 0}, new int[]{900, 64, 0});
+        assertTrue(!t.evaluate(member, Set.of("world.explosive"), atSpawn, 0).allowed(), "no explosives at spawn");
+        assertTrue(t.evaluate(member, Set.of("world.explosive"), far, 0).allowed(), "creative-friends members may elsewhere");
+        assertTrue(t.evaluate(member, Set.of("blocks"), atSpawn, 0).allowed(), "building by kind is untouched there");
+        long n = 200_000, start = System.nanoTime();
+        int ok = 0;
+        for (int i = 0; i < n; i++) if (t.evaluate(member, Set.of("blocks", "others.prank"), i % 2 == 0 ? atSpawn : far, 0).allowed()) ok++;
+        double ns = (System.nanoTime() - start) / (double) n;
+        String line = String.format(java.util.Locale.ROOT, "kind zone ok; %d rows; evaluate(2 kinds, place) %.0f ns per call (linear scan, %d allowed)%n",
+                rows.size(), ns, ok);
+        System.out.println(line);
+        Files.writeString(Path.of(System.getProperty("java.io.tmpdir"), "q1-cost.txt"), line);
+    }
+}

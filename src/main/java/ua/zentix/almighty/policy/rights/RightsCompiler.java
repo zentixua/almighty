@@ -1,0 +1,120 @@
+package ua.zentix.almighty.policy.rights;
+
+import ua.zentix.almighty.policy.Node;
+import ua.zentix.almighty.policy.Policy;
+import ua.zentix.almighty.policy.Profiles;
+import ua.zentix.almighty.policy.Role;
+import ua.zentix.almighty.policy.Roles;
+import ua.zentix.almighty.policy.rights.RightsTable.AtLeast;
+import ua.zentix.almighty.policy.rights.RightsTable.Below;
+import ua.zentix.almighty.policy.rights.RightsTable.HowMuch;
+import ua.zentix.almighty.policy.rights.RightsTable.Row;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * SPIKE (Q1): today's sources compiled into rows of one {@link RightsTable}, nothing wired. Sources: the {@link Node}
+ * enum's default roles, {@code policy.toml} (zones, quotas), the world's profile (kinds and {@code max_level} per role,
+ * {@code reset_question}, {@code [limits]}), {@code kind-grants.json} (node and effect grants to roles) and a
+ * permission plugin's explicit values per player (LuckPerms). What stays outside: who has which role (owners, op
+ * levels, presets, {@code roles.json}, verification: the identity layer), content limits, the deny list, forgery,
+ * pause, and the agent's per-worker call rate.
+ * <p>
+ * Methods are kinds {@code node:<id>} beside the effect kinds (option A: lossless by construction; the test measures
+ * option B, nodes folded into effect kinds).
+ */
+public final class RightsCompiler {
+    private RightsCompiler() {}
+
+    public static final String NODE = "node:";
+    static final long HOUR = 3_600_000, TEN_MIN = 600_000;
+
+    /** A permission plugin's explicit values for one player (null: unset). */
+    public record Plugin(Map<Node, Boolean> nodes, Map<String, Boolean> kinds, Map<String, Set<Node>> zoneNodes,
+                         Map<String, Integer> quotas, Integer maxLevel) {
+        public static final Plugin NONE = new Plugin(Map.of(), Map.of(), Map.of(), Map.of(), null);
+    }
+
+    public static String node(Node n) {
+        return NODE + n.id();
+    }
+
+    public static RightsTable compile(Policy policy, Profiles.Profile profile, List<Roles.KindGrant> grants, Map<UUID, Plugin> plugin) {
+        List<Row> rows = new ArrayList<>();
+        // 1. Node defaults: the enum's role per method family.
+        for (Node n : Node.values()) rows.add(Row.allow(new AtLeast(n.defaultRole()), node(n), "node default"));
+        // 2. Kind grants (owner's [Tonight]/[Always]): a node or an effect kind to a role and up, with an expiry.
+        for (Roles.KindGrant g : grants) {
+            String kind = g.node().startsWith(Roles.EFFECT) ? g.node().substring(Roles.EFFECT.length()) : NODE + g.node();
+            rows.add(new Row(new AtLeast(g.role()), kind, new RightsTable.Anywhere(), null, RightsTable.Grant.ALLOW, null,
+                    "grant by " + g.by(), g.until(), true));
+        }
+        // 3. Zones: deny below owner where a box meets the zone; agent_may for the agent unasked, wholly inside.
+        for (Policy.Zone z : policy.zones().values()) {
+            RightsTable.Zone zone = new RightsTable.Zone(z.name(), z.dim(), z.from(), z.to());
+            for (Node n : Node.values()) {
+                if (z.denies(n)) rows.add(new Row(new Below(Role.OWNER), node(n), new RightsTable.Meets(zone), null,
+                        RightsTable.Grant.REFUSE, null, "zone " + z.name(), 0, false));
+                if (z.agentMay().contains(n.id())) rows.add(new Row(new RightsTable.Unasked(null), node(n), new RightsTable.Inside(zone), null,
+                        RightsTable.Grant.ALLOW, null, "zone " + z.name() + " agent_may", 0, false));
+            }
+        }
+        // 4. The profile: kinds per role (cumulative), the command level per role, the reset question, owner limits.
+        if (profile != null) {
+            int max = 0;
+            for (Role r : Role.values()) {
+                Profiles.RoleKinds k = profile.roles().get(r.id());
+                if (k == null) continue;
+                for (String kind : k.kinds()) rows.add(Row.allow(new AtLeast(r), kind, "profile " + profile.name()));
+                max = Math.max(max, k.maxLevel());
+                rows.add(new Row(new AtLeast(r), "*", new RightsTable.Anywhere(), new HowMuch("max", "level", max, 0), null, null,
+                        "profile " + profile.name(), 0, false));
+            }
+            // An unclassified mod command is never refused by kind: it runs at the player's own level (design 2.5).
+            rows.add(Row.allow(new AtLeast(Role.GUEST), "mods", "design 2.5"));
+            if (profile.resetQuestion()) rows.add(new Row(new AtLeast(Role.GUEST), "world.reset", new RightsTable.Anywhere(), null, null,
+                    new RightsTable.Ask(RightsTable.Ask.ON_ALLOW, "owner"), "profile " + profile.name(), 0, false));
+            for (var e : profile.limits().entrySet()) {
+                boolean live = e.getKey().startsWith("live_mobs");
+                rows.add(new Row(new Below(Role.OWNER), "*", new RightsTable.Anywhere(),
+                        new HowMuch(live ? "live" : "rate", e.getKey(), e.getValue(), live ? 0 : TEN_MIN), null, null,
+                        "profile limits", 0, false));
+            }
+        }
+        // 5. policy.toml [quotas]: per player per hour below owner.
+        Policy.Limits l = policy.limits();
+        rows.add(quota("give.items", l.giveItems()));
+        rows.add(quota("build.blocks", l.buildBlocks()));
+        rows.add(quota("summons", l.summons()));
+        // 6. A permission plugin's explicit values: the most specific who.
+        plugin.forEach((id, p) -> {
+            RightsTable.Player who = new RightsTable.Player(id);
+            p.nodes().forEach((n, v) -> rows.add(new Row(who, node(n), new RightsTable.Anywhere(), null,
+                    v ? RightsTable.Grant.ALLOW : RightsTable.Grant.REFUSE, null, "plugin", 0, true)));
+            p.kinds().forEach((k, v) -> rows.add(new Row(who, k, new RightsTable.Anywhere(), null,
+                    v ? RightsTable.Grant.ALLOW : RightsTable.Grant.REFUSE, null, "plugin", 0, true)));
+            p.zoneNodes().forEach((zn, nodes) -> {
+                Policy.Zone z = policy.zones().get(zn);
+                if (z == null) return;
+                RightsTable.Zone zone = new RightsTable.Zone(z.name(), z.dim(), z.from(), z.to());
+                for (Node n : nodes) rows.add(new Row(who, node(n), new RightsTable.Inside(zone), null, RightsTable.Grant.ALLOW, null,
+                        "plugin almighty:zone=" + zn, 0, true));
+            });
+            p.quotas().forEach((c, v) -> rows.add(new Row(who, "*", new RightsTable.Anywhere(),
+                    new HowMuch("rate", c.replace("give_items", "give.items").replace("build_blocks", "build.blocks"), Math.max(0, v), HOUR),
+                    null, null, "plugin", 0, true)));
+            if (p.maxLevel() != null) rows.add(new Row(who, "*", new RightsTable.Anywhere(),
+                    new HowMuch("max", "level", Math.min(3, Math.max(0, p.maxLevel())), 0), null, null, "plugin", 0, true));
+        });
+        return new RightsTable(List.copyOf(rows));
+    }
+
+    private static Row quota(String counter, long n) {
+        return new Row(new Below(Role.OWNER), "*", new RightsTable.Anywhere(), new HowMuch("rate", counter, n, HOUR), null, null,
+                "policy.toml quotas", 0, false);
+    }
+}

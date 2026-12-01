@@ -198,6 +198,7 @@ public final class GmSpikeLeverGameTests {
         new Thread(probe[0], "spike-probe-base").start();
         long[] probeMax = new long[4];
         int[] waitTicks = {0};
+        long[] offGap = new long[2];
         h.onEachTick(() -> {
             long now = System.nanoTime();
             long gap = now - last[0];
@@ -272,7 +273,34 @@ public final class GmSpikeLeverGameTests {
                                 Blocks.BEDROCK.defaultBlockState().is(ContentLimits.NEVER_BUILD), noteAfter.equals(noteBefore), clip(note(gm, h, "spike:hello")),
                                 fired(gm, "spike-survivor"));
                         gm.rules().remove(new Args(params("{\"name\": \"spike-survivor\"}")));
+                        // Off the server thread: reloadResources only blocks (managedBlock) when called on it.
+                        offGap[0] = 0;
+                        List<String> ids = new ArrayList<>(server.getPackRepository().getSelectedIds());
+                        ids.add("file/" + PACK);
+                        t[0] = System.nanoTime();
+                        new Thread(() -> server.reloadResources(ids).whenComplete((v, e) -> LOG.info("SPIKE Q2 off-thread reload of {} packs done, error {}", ids.size(), String.valueOf(e))), "spike-reload").start();
                         phase[0] = 6;
+                        waitTicks[0] = 0;
+                    }
+                    case 6 -> {
+                        offGap[0] = Math.max(offGap[0], gap);
+                        if (!hasFunction(server, "spike:tick")) return;
+                        t[1] = System.nanoTime();
+                        offGap[1] = offGap[0];
+                        offGap[0] = 0;
+                        List<String> ids = new ArrayList<>(server.getPackRepository().getSelectedIds());
+                        ids.remove("file/" + PACK);
+                        t[2] = System.nanoTime();
+                        new Thread(() -> server.reloadResources(ids).whenComplete((v, e) -> LOG.info("SPIKE Q2 off-thread reload of {} packs done, error {}", ids.size(), String.valueOf(e))), "spike-reload").start();
+                        phase[0] = 7;
+                    }
+                    case 7 -> {
+                        offGap[0] = Math.max(offGap[0], gap);
+                        if (hasFunction(server, "spike:tick")) return;
+                        t[3] = System.nanoTime();
+                        LOG.info("SPIKE Q2 off-thread: enable liveAfterMs={} maxTickGapMs={} | disable goneAfterMs={} maxTickGapMs={}",
+                                ms(t[1] - t[0]), ms(offGap[1]), ms(t[3] - t[2]), ms(offGap[0]));
+                        phase[0] = 8;
                         h.succeed();
                     }
                     default -> {}

@@ -800,7 +800,7 @@ plugin), `crash_guard.py` crash-prevention hook (PreToolUse; the bridge now enfo
 methods (Python, Claude Agent SDK, uv-runnable): one dispatcher holds the only `requests.take` loop and renews every
 lease; one kept SDK session per active conversation (front lane, Sonnet 5.5 low; suspended after 90 s idle, resumed by
 id; new from the request's `context` after 10 minutes, a kill or the context cap; `max_live` 24 with LRU suspension,
-a hard bound in bursts too (a new conversation waits for a turn to end); 4 process starts at once, 180 s each; a
+a hard bound in bursts too, counting masters and consolidations (a new conversation waits for a turn to end); 4 process starts at once, 180 s each; a
 resumed session's earlier cost never charged again; any exception a failed attempt retried on a fresh process, a request that keeps failing
 requeued twice then told; text without `say` is sent); `handoff` → `requests.handoff` lane `master` (Opus 5.5 medium,
 a fresh session that tells the player); the consolidator (Haiku 5.5 low, 3 at once plus 2 urgent; routine ones wait

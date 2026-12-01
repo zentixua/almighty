@@ -132,6 +132,55 @@ class Cap(Base):
         self.assertEqual(6, len(self.bridge.of("requests.done")))
         self.assertLessEqual(peak[0], 2)
 
+    async def test_burst_of_every_lane_never_exceeds_live_cap(self):
+        """E0.14: fronts, masters and consolidations (routine and urgent) together never run more than max_live
+        processes; every request is answered and every consolidation runs."""
+        asyncio.sleep = self._sleep
+        r = self.make(max_live=3, max_workers=32)
+        self.factory.turn_delay = 0.02
+        self.factory.one_shot_delay = 0.02
+        peak, running = [0], [0]
+
+        def live():
+            return sum(1 for x in self.factory.made if x.alive) + running[0]
+        orig_session, orig_one_shot = self.factory.session, self.factory.one_shot
+
+        def counting(*a, **kw):
+            s = orig_session(*a, **kw)
+            start = s.start
+
+            async def tracked():
+                await start()
+                peak[0] = max(peak[0], live())
+            s.start = tracked
+            return s
+
+        async def one_shot(*a, **kw):
+            running[0] += 1
+            peak[0] = max(peak[0], live())
+            try:
+                return await orig_one_shot(*a, **kw)
+            finally:
+                running[0] -= 1
+        self.factory.session = counting
+        self.factory.one_shot = one_shot
+        self.bridge.answers["memory.backlog"] = {"lines": ["[t] player: hi"], "upto": 1}
+        for i in range(5):
+            r.accept(fakes.take(f"P{i}", f"l{i}"))
+            r.accept(fakes.take(f"M{i}", f"m{i}", lane="master", notes=["a tower"]))
+            self.cons.soon(f"C{i}", hurry=i % 2 == 0)
+        for _ in range(800):
+            await self._sleep(0.01)
+            consolidated = {p["player"] for p in self.bridge.of("memory.consolidate")}
+            if len(self.bridge.of("requests.done")) == 10 and {f"C{i}" for i in range(5)} <= consolidated:
+                break
+        self.assertEqual(10, len(self.bridge.of("requests.done")), "every front and master request answered")
+        self.assertLessEqual({f"C{i}" for i in range(5)}, {p["player"] for p in self.bridge.of("memory.consolidate")},
+                             "every consolidation ran")
+        await self.cons.drain(5)
+        self.assertLessEqual(peak[0], 3, "one process bound for every lane")
+        self.assertEqual(0, r.others, "every slot given back")
+
     def test_start_timeout_for_the_sdk(self):
         self.assertEqual(str(sessions.START_TIMEOUT * 1000), os.environ.get("CLAUDE_CODE_STREAM_CLOSE_TIMEOUT"))
         self.assertGreaterEqual(sessions.START_TIMEOUT, 120)

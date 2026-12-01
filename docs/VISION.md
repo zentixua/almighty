@@ -44,10 +44,10 @@ should do.
    rights table.
 7. **Rules are visible to those they concern.** Defaults are honest (bots are labelled, others' things are closed),
    and a lifted default can be seen by the players it affects.
-8. **One being at any scale.** See Scale below.
+8. **One being at any scale.** See Scalability below.
 9. **Depends on no one.** One jar, any AI harness with all of its own tools.
 
-## Scale
+## Scalability
 
 **Goal.** The GM feels like one and the same being and answers equally well however many people play: one, five or a
 hundred.
@@ -64,7 +64,7 @@ hundred.
 There is no ceiling on players from our side: any number in the mod or the runner is either an owner's default or
 protection of the server from crashing. The real limits are the owner's budget, the model API's limits, hardware and the
 server's TPS; when one is reached, the player sees which and their place in line, never silence. A load test with bot
-players on every release measures the scale axis (time to first answer, no lost request, TPS) against the last
+players on every release measures the scale axis of the radar (time to first answer, no lost request, TPS) against the last
 release; "handles N" is a measured figure in the README, not a promise.
 
 ## Limits

@@ -234,6 +234,25 @@ class Retry(Base):
         self.assertIn("Agreements that concern", calls[1].texts[0], "the fresh process gets the memory again")
         self.assertEqual(1, len(self.bridge.of("requests.done")))
 
+    async def test_a_rules_wake_is_one_turn_with_the_wake_prompt_and_no_consolidation(self):
+        """E5.5 (ADR-5): a system request (a rule woke the GM) gets the wake prompt, never a player's; it is not
+        consolidated (its subject is a rule, not a player) and a turn without say sends nothing to anyone."""
+        r = self.make()
+        texts = []
+        self.factory.script = lambda s, text: texts.append(text)
+        t = fakes.take("rule:door_watch", "l1", text="A block was broken\nEvents (who, where):\n- player Ann 1234")
+        t["system"] = True
+        t["creator_name"] = "Ann"
+        r.accept(t)
+        await self.settle()
+        self.assertEqual(1, len(texts), "one turn")
+        self.assertTrue(texts[0].startswith("A rule woke you (the rule was made for Ann)"), texts[0][:80])
+        self.assertNotIn("New message from the game", texts[0])
+        self.assertEqual([], self.bridge.of("memory.backlog"), "no consolidation of a rule")
+        self.assertEqual([], self.factory.one_shots)
+        self.assertEqual([], self.bridge.of("say"), "nothing said for a turn that decided nothing was needed")
+        self.assertEqual(1, len(self.bridge.of("requests.done")), "closed")
+
     async def test_a_request_that_keeps_failing_is_requeued_then_told(self):
         r = self.make()
         self.factory.script = lambda s, t: RuntimeError("down")

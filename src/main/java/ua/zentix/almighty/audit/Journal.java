@@ -54,6 +54,13 @@ public final class Journal {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
     /** Positions kept over all changes; the oldest changes are dropped beyond it (like build snapshots). */
     public static final long MAX_POSITIONS = 4_000_000;
+    /** The position budget of this journal ({@link #MAX_POSITIONS}; smaller only in tests, on a journal of their own). */
+    private volatile long budget = MAX_POSITIONS;
+
+    /** Tests: a smaller position budget for this journal (never the server's own: other tests share it). */
+    public void budget(long positions) {
+        this.budget = positions;
+    }
 
     /** Any change open on any thread: the hook's fast path. */
     private static final java.util.concurrent.atomic.AtomicInteger open = new java.util.concurrent.atomic.AtomicInteger();
@@ -117,8 +124,18 @@ public final class Journal {
         private final java.util.LinkedHashSet<UUID> near = new java.util.LinkedHashSet<>();
         private int refs = 1;
         private boolean closed;
-        /** A write to disk failed: nothing more is recorded, but the change still closes normally. */
+        /** A write to disk failed: nothing more is recorded, but the change still closes normally (index: {@code failed}). */
         private boolean failed;
+        /**
+         * It reached the journal's whole position budget alone: later writes are not recorded, so its undo reverts only
+         * the first positions up to the budget (index: {@code truncated}; E0.11, never deleted silently).
+         */
+        private boolean truncated;
+
+        /** Why this change is not fully undoable ({@code failed}, {@code truncated}), or null. */
+        public String partial() {
+            return failed ? "failed" : truncated ? "truncated" : null;
+        }
         /**
          * Block entity data saved just before its contents were cleared for a write at that position ({@link #cleared}):
          * the write's record takes it instead of the emptied entity, so an undo brings the chest back full.
@@ -255,6 +272,13 @@ public final class Journal {
         /** The hook: one block write of this change. */
         public void record(String dim, BlockPos pos, BlockState before, BlockState after, CompoundTag tagBefore) {
             if (closed || failed) return;
+            // Half the budget: a truncated change still leaves room for the changes after it, so it is not the first one
+            // the next small change evicts.
+            if (blocks >= budget / 2) {
+                if (!truncated) LOG.warn("Almighty journal: change {} wrote over {} positions; the rest is not recorded and its undo is partial", id, budget / 2);
+                truncated = true;
+                return;
+            }
             try {
                 open();
                 int d = dim(dim);
@@ -596,21 +620,24 @@ public final class Journal {
             e.addProperty("positions", (e.has("positions") ? e.get("positions").getAsLong() : 0) + c.blocks);
             if (c.entities > 0) e.addProperty("entities", (e.has("entities") ? e.get("entities").getAsLong() : 0) + c.entities);
             e.addProperty("afterwards", e.has("afterwards") ? e.get("afterwards").getAsInt() + 1 : 1);
+            flagPartial(e, c);
             // Who the blast or fire touched counts as the change's (F7's victim list and restore read these).
             JsonArray more = area(c);
             if (more != null) e.add("area", mergeAreas(e.has("area") ? e.getAsJsonArray("area") : new JsonArray(), more));
             union(e, "near", c.near);
             union(e, "players", c.players);
-            trim();
+            trim(c.id);
             dirty = true;
             return;
         }
-        if (c.count == 0 && !c.keep) {
+        if (c.count == 0 && !c.keep && !c.failed) {
             // Nothing written: nothing on disk either (the index never saved it as open with records).
             index.remove(c.id);
             return;
         }
-        if (c.count == 0) {
+        // A change whose first write already failed recorded nothing, yet its call wrote: it stays listed as failed
+        // (E0.11: an undo lost without a word is the one thing the journal must not do).
+        if (c.count == 0 && !c.failed) {
             // A strike window points at it: its (empty) file must exist, as later files are read after it.
             try {
                 c.open();
@@ -622,6 +649,7 @@ public final class Journal {
         }
         e.remove("open");
         e.addProperty("positions", c.blocks);
+        flagPartial(e, c);
         if (c.entities > 0) e.addProperty("entities", c.entities);
         if (!c.near.isEmpty()) {
             JsonArray ns = new JsonArray();
@@ -635,8 +663,35 @@ public final class Journal {
             for (UUID u : c.players) ps.add(u.toString());
             e.add("players", ps);
         }
-        trim();
+        trim(c.id);
         dirty = true;
+    }
+
+    /** A change that is not fully undoable says so in the index ({@code failed}, {@code truncated}; E0.11). */
+    private static void flagPartial(JsonObject e, Change c) {
+        if (c.failed) e.addProperty("failed", true);
+        if (c.truncated) e.addProperty("truncated", true);
+        if (c.partial() != null) e.addProperty("undo", "partial");
+    }
+
+    /** What {@code failed} or {@code truncated} means for an undo, in plain words (call results and job descriptions). */
+    public static String partialWords(String why) {
+        return why.equals("truncated")
+                ? "it wrote more positions than the journal keeps for one change: undo puts back only the first ones it recorded"
+                : "its journal could not be written to disk: undo puts back only what was written before that";
+    }
+
+    /** Positions kept in all, the budget, changes listed and changes still open: the journal's pressure ({@code status}). */
+    public synchronized JsonObject pressure() {
+        JsonObject o = new JsonObject();
+        o.addProperty("positions", total);
+        o.addProperty("max_positions", budget);
+        o.addProperty("changes", index.size());
+        o.addProperty("max_changes", MAX_CHANGES);
+        o.addProperty("open", open.get());
+        long partial = index.values().stream().filter(e -> e.has("undo")).count();
+        if (partial > 0) o.addProperty("partial", partial);
+        return o;
     }
 
     /** The chunks (or, beyond {@link #AREA_CHUNKS}, the chunk box) a change wrote in, per dimension; null if none. */
@@ -1145,7 +1200,8 @@ public final class Journal {
         return new Records(dims, dim, pos, before, after, tag, n, players, entities);
     }
 
-    private void trim() {
+    /** Drop the oldest changes beyond the budgets; never {@code ending} (the change ending now) nor the newest (E0.11). */
+    private void trim(long ending) {
         long kept = 0;
         List<Long> ids = new ArrayList<>(index.keySet());
         for (int i = ids.size() - 1; i >= 0; i--) {
@@ -1153,7 +1209,9 @@ public final class Journal {
             kept += e.has("positions") ? e.get("positions").getAsLong() : 0;
             kept += e.has("entities") ? e.get("entities").getAsLong() : 0;
             kept += e.has("players") ? e.getAsJsonArray("players").size() : 0;
-            if ((kept > MAX_POSITIONS || ids.size() - i > MAX_CHANGES) && !e.has("open")) {
+            // The newest change is never dropped (E0.11): older ones go first, and one that alone exceeds the budget was
+            // truncated while it recorded (and says so).
+            if ((kept > budget || ids.size() - i > MAX_CHANGES) && !e.has("open") && i < ids.size() - 1 && ids.get(i) != ending) {
                 index.remove(ids.get(i));
                 try {
                     Files.deleteIfExists(dir.resolve(ids.get(i) + ".bin"));
@@ -1165,7 +1223,7 @@ public final class Journal {
                 }
             }
         }
-        total = Math.min(kept, MAX_POSITIONS);
+        total = Math.min(kept, budget);
     }
 
     private void load() {

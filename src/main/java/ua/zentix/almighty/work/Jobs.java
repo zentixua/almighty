@@ -157,6 +157,7 @@ public final class Jobs {
     /** A job left the queue: its share of the change ends. */
     private static void releaseChange(Job job) {
         if (job.change != null) {
+            job.partial = job.change.partial();
             job.change.release();
             job.change = null;
         }

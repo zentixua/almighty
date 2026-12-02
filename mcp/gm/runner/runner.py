@@ -39,12 +39,19 @@ CHARACTER_EVERY = 300                         # seconds between checks that the 
 
 
 async def guide(bridge):
-    """The mod's note on working through requests, or None on a mod before E7.4 (the runner's own words then)."""
-    try:
-        note = await bridge.call("notes", {"id": GUIDE_NOTE})
-    except BridgeError:
-        return None
-    return (note or {}).get("text") or None
+    """The mod's note on working through requests, or None on a mod before E7.4 (the runner's own words then). A busy
+    bridge is asked again a few times; only "no such note" means an older mod."""
+    for attempt in range(5):
+        try:
+            note = await bridge.call("notes", {"id": GUIDE_NOTE})
+            return (note or {}).get("text") or None
+        except BridgeError as e:
+            if e.status == 404:
+                return None
+        except Exception:
+            pass   # the transport a moment: asked again
+        await asyncio.sleep(1 + attempt)
+    return None
 
 
 async def watch_character(bridge, runner, current, log):

@@ -133,6 +133,8 @@ class Runner:
             self.master_system = character + prompts.MASTER
             self.front_guide = self.master_guide = None
         self.character = character
+        if getattr(self, "pool", None) is not None:
+            self.pool.system = self.front_system   # warm processes started from now on (and replacements) take it
 
     def accept(self, r):
         """A `requests.take` answer: a new request, or follow-ups to one the runner holds."""

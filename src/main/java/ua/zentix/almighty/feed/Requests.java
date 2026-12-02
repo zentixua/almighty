@@ -366,6 +366,23 @@ public final class Requests {
         }
     }
 
+    /**
+     * Close this player's open request with {@code agent} if no worker holds it (E2.7: an ask that found nobody online
+     * ends it, the player having been told); true if one was closed. A held request is left to its holder's done.
+     */
+    public boolean closeQueued(UUID player, String agent) {
+        lock.lock();
+        try {
+            Request r = find(player, agent);
+            if (r == null || r.lease != null) return false;
+            remove(r);
+            closed++;
+            return true;
+        } finally {
+            lock.unlock();
+        }
+    }
+
     /** The open request one of whose messages carries {@code ticket}: its id, or null. */
     public String holding(String ticket) {
         lock.lock();

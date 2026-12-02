@@ -40,6 +40,9 @@ public final class RightsCompiler {
         public static final Plugin NONE = new Plugin(Map.of(), Map.of(), Map.of(), Map.of(), null);
     }
 
+    /** Whom an ask row asks: the requester, an admin who holds the right, the owners (and admins holding it) at once (not the map reset's "owner"). */
+    public static final String ASK_REQUESTER = "requester", ASK_ADMIN = "admin", ASK_OWNER = "owner_now";
+
     public static String node(Node n) {
         return NODE + n.id();
     }
@@ -100,6 +103,18 @@ public final class RightsCompiler {
                         new HowMuch(isLive ? "live" : "rate", e.getKey(), e.getValue(), isLive ? 0 : TEN_MIN), null, null,
                         "profile limits", 0, false));
             }
+        }
+        // 4b. The ask column (E2.7, ADR-2): the owner's [safety] confirm_first (the requester confirms what runs),
+        // ask_admin (an admin decides what is refused) and the profile's above_rights = "ask_owner_now" (the owners and
+        // admins holding the right decide anything refused). Keys as written: effect kinds, methods, or command names
+        // from before kinds (matched by Effects.listed); the readers take their lists from here (askKeys).
+        for (String k : policy.safety().confirmFirst()) rows.add(new Row(new Below(Role.OWNER), k, new RightsTable.Anywhere(), null, null,
+                new RightsTable.Ask(RightsTable.Ask.ON_ALLOW, ASK_REQUESTER), "policy.toml confirm_first", 0, false));
+        for (String k : policy.safety().askAdmin()) rows.add(new Row(new Below(Role.OWNER), k, new RightsTable.Anywhere(), null, null,
+                new RightsTable.Ask(RightsTable.Ask.ON_REFUSE, ASK_ADMIN), "policy.toml ask_admin", 0, false));
+        if (profile != null && "ask_owner_now".equals(profile.aboveRights())) {
+            rows.add(new Row(new Below(Role.OWNER), "*", new RightsTable.Anywhere(), null, null,
+                    new RightsTable.Ask(RightsTable.Ask.ON_REFUSE, ASK_OWNER), "profile " + profile.name() + " above_rights", 0, false));
         }
         // 5. policy.toml [quotas]: per player per hour below owner.
         Policy.Limits l = policy.limits();

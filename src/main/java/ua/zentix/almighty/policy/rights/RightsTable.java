@@ -40,7 +40,7 @@ public final class RightsTable {
     /** Grant or refuse rows by kind ({@code *} under its own key). */
     private final Map<String, List<Row>> grants = new HashMap<>();
     /** Question rows (no grant) by kind. */
-    private final Map<String, List<Row>> asks = new HashMap<>();
+    private final Map<String, List<Row>> asks = new LinkedHashMap<>();
     /** Amount rows by kind, each with its counter key (built once here, not per evaluation). */
     private final Map<String, List<Amount>> amounts = new HashMap<>();
 
@@ -345,6 +345,18 @@ public final class RightsTable {
             // As evaluation reads them: "*" never reaches a method (node:) kind.
             if (kind != null && !r.kind().equals(kind) && !(r.kind().equals("*") && !kind.startsWith(NODE_PREFIX))) continue;
             out.add(r);
+        }
+        return out;
+    }
+
+    /**
+     * The keys of every ask row with this {@code when} and {@code whom}, whoever they are for (E2.7: the owner's
+     * {@code confirm_first} and {@code ask_admin} lists, read back from the column; {@code *} for every kind).
+     */
+    public Set<String> askKeys(String when, String whom) {
+        Set<String> out = new LinkedHashSet<>();
+        for (var e : asks.entrySet()) {
+            for (Row r : e.getValue()) if (r.ask().when().equals(when) && r.ask().whom().equals(whom)) out.add(e.getKey());
         }
         return out;
     }

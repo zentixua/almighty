@@ -151,9 +151,10 @@ public final class GmCapsGameTests {
         ServerPlayer bea = player(h, "cap-bea", id);
         BlockPos at = h.absolutePos(new BlockPos(3, 2, 3)), mark = h.absolutePos(new BlockPos(6, 2, 6));
         long now = System.currentTimeMillis();
+        UUID owner = UUID.randomUUID();
         try {
             // On a world deciding by effect (legacy keeps its rules running under lag, as before).
-            GmDecideGameTests.byEffect(h, gm, "survival-friends", UUID.randomUUID());
+            GmDecideGameTests.byEffect(h, gm, "survival-friends", owner);
             gm.roles().set(id, "cap-bea", Role.BUILDER, null, Role.OWNER, "test");
             String t = GmDecideGameTests.ticket(h, gm, bea, "a rule");
             JsonObject p = com.google.gson.JsonParser.parseString(String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"cap-lag-rule\","
@@ -176,10 +177,17 @@ public final class GmCapsGameTests {
             gm.lagUpdate(10, 50, now + 30_003);
             Gt.breaks(h.getLevel(), at, Blocks.STONE.defaultBlockState(), bea);
             check(h.getLevel().getBlockState(mark).is(Blocks.GOLD_BLOCK), "runs again after the lag");
+            // G3: the owner's default lag_pauses_rules = false keeps rules below the owner firing through lag.
+            h.getLevel().setBlockAndUpdate(mark, Blocks.AIR.defaultBlockState());
+            GmDecideGameTests.byEffect(h, gm, "survival-friends", owner, "[defaults]\nlag_pauses_rules = false\n");
+            gm.lagUpdate(500, 50, now + 31_000);
+            gm.lagUpdate(500, 50, now + 41_001);
+            Gt.breaks(h.getLevel(), at, Blocks.STONE.defaultBlockState(), bea);
+            check(h.getLevel().getBlockState(mark).is(Blocks.GOLD_BLOCK), "the owner's default lets the rule run through lag");
         } finally {
             // Off whatever happened (twice, 10 s apart: the guard's hold), so no other test runs in a lag.
-            gm.lagUpdate(10, 50, now + 40_004);
-            gm.lagUpdate(10, 50, now + 50_005);
+            gm.lagUpdate(10, 50, now + 60_004);
+            gm.lagUpdate(10, 50, now + 70_005);
             try {
                 gm.rules().remove(new ua.zentix.almighty.bridge.Args(com.google.gson.JsonParser.parseString("{\"name\":\"cap-lag-rule\"}").getAsJsonObject()),
                         c -> true);

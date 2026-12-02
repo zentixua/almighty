@@ -65,6 +65,9 @@ game master proposes the change, so it waits for you.
 | `direct_asks_per_admin` | `3` | Direct chat questions to one admin in `admin_ask_minutes`; the rest wait in `/almighty inbox`. |
 | `owner_asks_per_hour` | `6` | The one-line questions to an owner per hour. |
 | `digest_minutes` | `10` | The admins' quiet summary line of waiting requests, at most this often. |
+| `lag_margin_ms` | `0` | The lag guard turns on when the average tick runs this many ms longer than its target (50 ms at 20 ticks a second). A modpack server that always runs a little slow can raise it. |
+| `lag_hold_seconds` | `10` | How long the average must stay over (or back under) that line before the guard turns on (or off). |
+| `lag_pauses_rules` | `true` | While the guard is on, rules made below the owner pause and the bots they drive stop. The game master's own work is always cut to a quarter while it is on. |
 
 ## Stability caps
 

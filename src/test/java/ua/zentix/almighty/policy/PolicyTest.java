@@ -162,9 +162,16 @@ class PolicyTest {
         assertTrue(d.wider(Policy.Defaults.DEFAULT), "longer scripts are wider");
         assertFalse(Policy.parse("[defaults]\nmax_rules = 10").numbers().wider(Policy.Defaults.DEFAULT), "fewer rules narrow");
         assertTrue(Policy.parse("[defaults]\ndigest_minutes = 1").numbers().wider(Policy.Defaults.DEFAULT), "a more frequent digest asks more");
+        // G3: the lag guard's defaults; tripping later or never pausing rules lets rules made below the owner run on.
+        Policy.Defaults lag = Policy.parse("[defaults]\nlag_margin_ms = 15\nlag_hold_seconds = 30\nlag_pauses_rules = false").numbers();
+        assertEquals(15.0, lag.lagMarginMs());
+        assertEquals(30, lag.lagHoldSeconds());
+        assertFalse(lag.lagPausesRules());
+        assertTrue(lag.wider(Policy.Defaults.DEFAULT), "a laxer lag guard is wider");
+        assertTrue(Policy.parse("[defaults]\nlag_pauses_rules = false").numbers().wider(Policy.Defaults.DEFAULT), "rules running through lag is wider");
         for (String[] bad : new String[][]{{"[defaults]\nscript_ms_below_owner = 20000", "script_ms_below_owner"},
                 {"[defaults]\nmax_rules = 1.5", "max_rules"}, {"[defaults]\nrule_budget_ms_below_owner = \"x\"", "rule_budget_ms_below_owner"},
-                {"[defaults]\ncooldown = 3", "unknown key cooldown"}, {"defaults = 3", "a table [defaults]"}}) {
+                {"[defaults]\ncooldown = 3", "unknown key cooldown"}, {"[defaults]\nlag_pauses_rules = 1", "lag_pauses_rules"}, {"defaults = 3", "a table [defaults]"}}) {
             Policy.Invalid e = assertThrows(Policy.Invalid.class, () -> Policy.parse(bad[0]), bad[0]);
             assertTrue(e.getMessage().contains(bad[1]), e.getMessage());
         }

@@ -184,8 +184,8 @@ public final class GmServer {
         this.rules = new Rules(server, ua.zentix.almighty.platform.Platform.get().events(), feed, state,
                 server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("rules.json"));
         this.bots = new Bots(this);
-        // F9: rules made below the owner pause under lag.
-        rules.lagging(lagGuard::lagging);
+        // F9: rules made below the owner pause under lag, unless the owner's default says they run on (G3).
+        rules.lagging(() -> lagGuard.lagging() && ua.zentix.almighty.policy.Policy.Defaults.live().lagPausesRules());
         this.reloads = new ua.zentix.almighty.act.Reloads(server, lagGuard::lagging, r -> feed.add("reload", r));
         this.effects = new ua.zentix.almighty.policy.effect.Effects(server, bots::isBotName,
                 (GmServer.configDir == null ? server.getServerDirectory().resolve("config").resolve("almighty") : GmServer.configDir).resolve("effects"));
@@ -818,11 +818,12 @@ public final class GmServer {
      * tell who to ask. Server thread.
      */
     public void lagUpdate(double mspt, double targetMspt, long now) {
-        if (!lagGuard.update(mspt, targetMspt, now)) return;
+        var defaults = ua.zentix.almighty.policy.Policy.Defaults.live();
+        if (!lagGuard.update(mspt, targetMspt, now, defaults.lagMarginMs(), defaults.lagHoldSeconds() * 1000L)) return;
         JsonObject d = new JsonObject();
         d.addProperty("on", lagGuard.lagging());
         d.addProperty("mspt", Math.round(mspt * 100) / 100.0);
-        if (lagGuard.lagging()) {
+        if (lagGuard.lagging() && defaults.lagPausesRules()) {
             JsonObject paused = rules.pauseForLag();
             paused.entrySet().forEach(e -> d.add(e.getKey(), e.getValue()));
             long mobs = 0;
@@ -834,7 +835,8 @@ public final class GmServer {
             d.addProperty("gm_mobs", mobs);
         }
         feed.add("lag_guard", d);
-        LOG.info("Almighty: lag guard {} (average tick {} ms)", lagGuard.lagging() ? "on: GM work at its minimum, rules made below the owner paused" : "off",
+        LOG.info("Almighty: lag guard {} (average tick {} ms)", lagGuard.lagging()
+                        ? "on: GM work at its minimum" + (defaults.lagPausesRules() ? ", rules made below the owner paused" : "") : "off",
                 d.get("mspt"));
     }
 

@@ -46,6 +46,13 @@ final class Gt {
     static final EntityType<net.minecraft.world.entity.Marker> MARKER = EntityType.MARKER;
     //?}
 
+    /** Three game rules by their command names, a boolean and two integers (26.x renamed them). */
+    //? if >=26.1 {
+    /*static final String[] RULES = {"keep_inventory", "random_tick_speed", "max_entity_cramming"};
+    *///?} else {
+    static final String[] RULES = {"keepInventory", "randomTickSpeed", "maxEntityCramming"};
+    //?}
+
     /** An entity's scoreboard tags as a Groovy script reads them ({@code entity.tags}; 26.x: {@code entityTags()}). */
     //? if >=26.1 {
     /*static final String SCRIPT_TAGS = "entityTags()";

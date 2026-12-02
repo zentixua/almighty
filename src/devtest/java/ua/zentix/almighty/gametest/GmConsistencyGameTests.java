@@ -242,9 +242,13 @@ public final class GmConsistencyGameTests {
                     }
                     for (JsonElement e : events) {
                         JsonObject o = e.getAsJsonObject();
-                        if (o.get("type").getAsString().equals("global") && o.has("overrides")
-                                && o.getAsJsonArray("overrides").get(0).getAsJsonObject().get("player").getAsString().equals("cons-day")) {
-                            overrides = true;
+                        // Any of the overridden entries: other tests' global changes (no player) can sit in the lane too.
+                        if (o.get("type").getAsString().equals("global") && o.has("overrides")) {
+                            for (JsonElement over : o.getAsJsonArray("overrides")) {
+                                if (over.getAsJsonObject().get("player") instanceof com.google.gson.JsonPrimitive who && who.getAsString().equals("cons-day")) {
+                                    overrides = true;
+                                }
+                            }
                         }
                     }
                     check(overrides, "the feed shows Bob's size overriding Alex's");

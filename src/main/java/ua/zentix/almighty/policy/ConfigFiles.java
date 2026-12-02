@@ -32,6 +32,8 @@ public final class ConfigFiles {
     private static final Pattern SCRIPT = Pattern.compile("scripts/[a-z0-9_-]{1,40}\\.groovy");
     /** The owner's server-wide notes ({@code server:<name>} in {@code notes}), plan 4.10. */
     private static final Pattern NOTE = Pattern.compile("notes/[a-z0-9_-]{1,40}(/[a-z0-9_-]{1,40})?\\.md");
+    /** A game master's role in the owner's words ({@code roles/<agent>.md}, E7.2; none: the Companion). */
+    private static final Pattern ROLE = Pattern.compile("roles/[a-z0-9_-]{1,40}\\.md");
 
     private final Path dir;
     private final Policies policies;
@@ -234,9 +236,11 @@ public final class ConfigFiles {
     }
 
     private Path resolve(String path) throws RpcException {
-        if (path.equals("policy.toml") || SCRIPT.matcher(path).matches() || NOTE.matcher(path).matches()) return dir.resolve(path);
-        throw RpcException.badRequest("path: policy.toml, scripts/<name>.groovy, notes/<name>.md (lowercase letters, digits, - and _), "
-                + NORMS + " or " + WORLD);
+        if (path.equals("policy.toml") || SCRIPT.matcher(path).matches() || NOTE.matcher(path).matches() || ROLE.matcher(path).matches()) {
+            return dir.resolve(path);
+        }
+        throw RpcException.badRequest("path: policy.toml, scripts/<name>.groovy, notes/<name>.md, roles/<agent>.md (lowercase letters, "
+                + "digits, - and _), " + NORMS + " or " + WORLD);
     }
 
     static final String APPROVED = "scripts/approved.json";
@@ -255,7 +259,7 @@ public final class ConfigFiles {
     private JsonObject undoDocument(Args a, String path) throws IOException, RpcException {
         if (!owner(a)) throw new RpcException(403, "policy", path + " is walked back only when the owner asks");
         try {
-            var r = store(path, NOTE.matcher(path).matches()).undo(path);
+            var r = store(path, NOTE.matcher(path).matches() || ROLE.matcher(path).matches()).undo(path);
             if (r == null) throw RpcException.notFound("No earlier " + path + " saved");
             if (r.reload() != null) throw new RpcException(500, "reload", r.reload());
             return done(path, "undo", "the earlier text is back");
@@ -296,6 +300,12 @@ public final class ConfigFiles {
         Path scripts = dir.resolve("scripts");
         if (Files.isDirectory(scripts)) {
             try (DirectoryStream<Path> s = Files.newDirectoryStream(scripts, "*.groovy")) {
+                s.forEach(paths::add);
+            }
+        }
+        Path roles = dir.resolve("roles");
+        if (Files.isDirectory(roles)) {
+            try (DirectoryStream<Path> s = Files.newDirectoryStream(roles, "*.md")) {
                 s.forEach(paths::add);
             }
         }
@@ -397,6 +407,16 @@ public final class ConfigFiles {
         boolean owner = owner(a);
         if (!owner && a.caller().requester() != null && !approved()) {
             throw new RpcException(403, "policy", "Players cannot change Almighty's files (only the owner, or restricting changes by the agent)");
+        }
+        if (ROLE.matcher(path).matches()) {
+            // A game master's role is who it is on this server: the owner's words only (E7.2). Empty: back to the template.
+            if (!owner) throw new RpcException(403, "policy", "A game master's role is written only when the owner asks");
+            if (text.isEmpty()) {
+                if (Files.exists(p)) store(path, true).write(path, "");
+                return done(path, what, "removed; this game master is the Companion again");
+            }
+            store(path, true).write(path, text);
+            return done(path, what, "written; it is that game master's role from its next request");
         }
         if (NOTE.matcher(path).matches()) {
             // The owner's server notes are served as the owner's (plan 5.4): written only when the owner asks. The

@@ -745,8 +745,14 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `NotesTest.datapackCannotShadowTheBase`), byte-stable (no dates, people or template fields; the runner's cached
   prefix; `NotesTest.basePinned` pins its hash: change it only after a character replay, `tools/replay`). Its core
   (the text before the first `## `, under 2,000 characters) is the MCP instructions verbatim; the whole base, then the
-  default role `gm/role.md` (the Companion, until per-GM roles in E7.2), is the first note `almighty:game_master`
-  (before `server:norms`) and the plugin's `game-master` skill. House norms (`knowledge/Norms`): `<world>/almighty/norms.md`, at most 1,000 characters, served as
+  asking agent's role, is the first note `almighty:game_master` (what a harness without the runner reads first); the
+  base alone is `almighty:base` (by id only: the runner's system prompt); the plugin's `game-master` skill is the base
+  and the Companion. Roles (E7.2,
+  `knowledge/GmRoles`): templates `data/almighty/almighty/roles/{companion,chaos,helper,story,host}.md`, the owner's copy
+  for one GM `config/almighty/roles/<agent>.md` (`file` path `roles/<agent>.md`, owner origin, history and undo through
+  the store, empty text: back to the Companion), none: the Companion. Never in the system prompt (one cached prefix for
+  every GM): `requests.take` returns it as `role` (trusted, beside the untrusted `context`) and the runner sends it first
+  in a new session (it falls back to `almighty:game_master` on a mod without `almighty:base`). House norms (`knowledge/Norms`): `<world>/almighty/norms.md`, at most 1,000 characters, served as
   note `server:norms`, in `status.norms` and as `norms` beside every `events` page holding an addressed message (the
   per-request digest, plan M4); written only by an owner origin (`notes {id: "server:norms", text}` with the owner's
   ticket, `file` path `norms.md`, the console), with history in `norms.history/` and `file {action: "undo", path:

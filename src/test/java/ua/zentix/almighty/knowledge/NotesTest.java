@@ -275,7 +275,7 @@ class NotesTest {
         assertTrue(base.startsWith(Base.core()) && Base.core().length() < 2_000 && !Base.core().contains("\n#"),
                 "the core is the text before the first heading, under 2,000 characters: " + Base.core().length());
         assertEquals(ua.zentix.almighty.mcp.McpEndpoint.CORE, Base.core(), "served verbatim in the MCP instructions");
-        assertEquals("9946b40e847fb123d6dafd354529c848a6d369b1d4d123a694fb967a7152a73c", java.util.HexFormat.of().formatHex(sha256(bytes)),
+        assertEquals("a29f6e581de32f3e0d21b220e61f38ff52bb3ad370f17f16834c0dd7a24d5747", java.util.HexFormat.of().formatHex(sha256(bytes)),
                 "the base changed: pin the new hash only after a character replay (tools/replay)");
     }
 

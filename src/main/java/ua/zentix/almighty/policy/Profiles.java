@@ -60,7 +60,7 @@ public final class Profiles {
     static final Pattern NAME = Pattern.compile("[a-z0-9_-]{1,40}");
     private static final Pattern UUID_TEXT = Pattern.compile("(?i)[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}");
     private static final Set<String> KEYS = Set.of("version", "description", "reach", "floor", "above_rights", "reset_question",
-            "notify_victim", "norms_example", "roles", "limits", "style");
+            "notify_victim", "norms_example", "roles", "limits", "style", "compat");
 
     private Profiles() {}
 
@@ -103,7 +103,7 @@ public final class Profiles {
     /** A parsed profile. {@code source}: mod:x, datapack:x or config (the owner's copy). */
     public record Profile(String name, String source, String description, String reach, String floor, String aboveRights,
                           boolean resetQuestion, String notifyVictim, String normsExample, Map<String, RoleKinds> roles,
-                          Map<String, Integer> limits, Style style) {
+                          Map<String, Integer> limits, Style style, Compat compat) {
         /** Every kind a role holds: its own and those of the roles below it. */
         public Set<String> kinds(String role) {
             Set<String> out = new LinkedHashSet<>();
@@ -139,7 +139,37 @@ public final class Profiles {
             out.add("style", styleJson(style));
             out.addProperty("reset_question", resetQuestion);
             out.addProperty("notify_victim", notifyVictim);
+            if (!compat.equals(Compat.DEFAULT)) out.add("compat", compat.json());
             return out;
+        }
+    }
+
+    /**
+     * What {@code policy.toml} version 1 did that is not a right, kept as template data so the one decision path never
+     * asks which template it is on (ADR-4, E1.6): {@code [compat]} in a profile; the {@code legacy} template sets v1's
+     * answers, every other template the defaults.
+     * <ul>
+     * <li>{@code lag_pauses_rules}: rules made below the owner pause under the lag guard (F9; v1: they run on);</li>
+     * <li>{@code role_option}: a permission plugin's option {@code almighty.role} is the player's role (F15; v1: ignored);</li>
+     * <li>{@code host_is_owner}: a single-player host is the owner of their game (F16; v1: not);</li>
+     * <li>{@code button_teleport_level}: the level a chat button's own teleport of its clicker runs at, at least
+     * (0: the role's; v1: 2, vanilla's /tp level, as v1 ran it);</li>
+     * <li>{@code mods_level}: {@code own} (a mod command runs at most at the player's own op level) or {@code role}
+     * (at the role's level; v1).</li>
+     * </ul>
+     */
+    public record Compat(boolean lagPausesRules, boolean roleOption, boolean hostIsOwner, int buttonTeleportLevel, boolean modsAtRoleLevel) {
+        public static final Compat DEFAULT = new Compat(true, true, true, 0, false);
+        public static final Compat V1 = new Compat(false, false, false, 2, true);
+
+        JsonObject json() {
+            JsonObject o = new JsonObject();
+            o.addProperty("lag_pauses_rules", lagPausesRules);
+            o.addProperty("role_option", roleOption);
+            o.addProperty("host_is_owner", hostIsOwner);
+            o.addProperty("button_teleport_level", buttonTeleportLevel);
+            o.addProperty("mods_level", modsAtRoleLevel ? "role" : "own");
+            return o;
         }
     }
 
@@ -224,10 +254,32 @@ public final class Profiles {
             if (!(at instanceof Number n) || n.intValue() < 0) throw new Invalid(name + ": style.public_fallback_at is 0 or more");
             style = new Style(Replies.valueOf(replies.toUpperCase(Locale.ROOT)), n.intValue());
         }
+        Compat compat = Compat.DEFAULT;
+        Object cp = c.get("compat");
+        if (cp != null) {
+            if (!(cp instanceof Config cc)) throw new Invalid(name + ": [compat] is a table");
+            for (String key : keys(cc)) {
+                if (!List.of("lag_pauses_rules", "role_option", "host_is_owner", "button_teleport_level", "mods_level").contains(key)) {
+                    throw new Invalid(name + ": compat: unknown key " + key);
+                }
+            }
+            Object btl = cc.getOrElse("button_teleport_level", 0);
+            if (!(btl instanceof Number b) || b.intValue() < 0 || b.intValue() > 4) throw new Invalid(name + ": compat.button_teleport_level is 0 to 4");
+            String mods = cc.contains("mods_level") ? oneOf(name, cc, "mods_level", List.of("own", "role")) : "own";
+            compat = new Compat(flag(name, cc, "lag_pauses_rules", true), flag(name, cc, "role_option", true),
+                    flag(name, cc, "host_is_owner", true), b.intValue(), mods.equals("role"));
+        }
         String description = c.get("description") instanceof String d ? d : "";
         String example = c.get("norms_example") instanceof String e ? e : "";
         return new Profile(name, source, description, reach, floor, above, resetQuestion, notify, example, Map.copyOf(roles),
-                Map.copyOf(limits), style);
+                Map.copyOf(limits), style, compat);
+    }
+
+    private static boolean flag(String name, Config c, String key, boolean otherwise) throws Invalid {
+        Object v = c.get(key);
+        if (v == null) return otherwise;
+        if (!(v instanceof Boolean b)) throw new Invalid(name + ": compat." + key + " = true or false");
+        return b;
     }
 
     static List<String> keys(Config c) {
@@ -292,7 +344,7 @@ public final class Profiles {
                     "guest", new RoleKinds(Set.copyOf(KINDS), 0),
                     "member", new RoleKinds(Set.of(), 0),
                     "builder", new RoleKinds(Set.of(), 2),
-                    "admin", new RoleKinds(Set.of(), 3)), Map.of(), new Style(Replies.PUBLIC, 0));
+                    "admin", new RoleKinds(Set.of(), 3)), Map.of(), new Style(Replies.PUBLIC, 0), Compat.V1);
 
     /**
      * The profiles of one server run and the world's choice: data profiles read again when {@code /reload} replaces

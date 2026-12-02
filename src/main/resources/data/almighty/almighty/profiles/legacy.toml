@@ -37,3 +37,13 @@ max_level = 3
 [style]
 replies = "public"
 public_fallback_at = 0
+
+# What policy.toml version 1 did that is not a right (E1.6): rules made below the owner run on under lag, the permission
+# plugin option almighty.role is not read, a single-player host is not the owner, a chat button's own teleport of its
+# clicker runs at vanilla's /tp level 2, and a mod command runs at the role's level.
+[compat]
+lag_pauses_rules = false
+role_option = false
+host_is_owner = false
+button_teleport_level = 2
+mods_level = "role"

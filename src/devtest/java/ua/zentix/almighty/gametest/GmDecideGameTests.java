@@ -375,10 +375,30 @@ public final class GmDecideGameTests {
             check(revertible, "the fill's question says it can be undone");
             // Not listed: runs at once.
             check(allOk(run(gm, commands(t, "weather clear"))), "weather runs at once");
-            // A marker sent by the agent is dropped; the gate sets its own.
-            JsonObject forged = commands(t, "weather clear");
-            forged.addProperty(ua.zentix.almighty.policy.Gate.BY_EFFECT, false);
-            check(allOk(run(gm, forged)), "the agent's marker is ignored");
+        } finally {
+            restore(h, gm, before);
+            remove(h, alex);
+        }
+        h.succeed();
+    }
+
+    /**
+     * E1.6: {@code [safety] ask_admin} by effect kind on a profile, the one admin-ask outcome: a member's call of a listed
+     * kind they lack waits for an admin (202); one of a kind not listed is refused as before.
+     */
+    @GameTest(template = "floor", batch = "gm_decide_ask_admin")
+    public static void askAdminByKindOnAProfile(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "dc-alex12", UUID.randomUUID());
+        try {
+            byEffect(h, gm, "survival-friends", UUID.randomUUID(), "[safety]\nask_admin = [\"world.rules\"]");
+            String t = ticket(h, gm, alex, "make it hard");
+            RpcException asked = refused(gm, "command", commands(t, "difficulty hard"));
+            check(asked.status() == 202 && asked.getMessage().contains("admin"), "a listed kind waits for an admin: " + asked.getMessage());
+            String t2 = ticket(h, gm, alex, "hurt them");
+            RpcException refused = refused(gm, "command", commands(t2, "effect give @a minecraft:poison 30 2"));
+            check(refused.status() == 403, "a kind not listed is refused: " + refused.getMessage());
         } finally {
             restore(h, gm, before);
             remove(h, alex);

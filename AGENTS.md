@@ -380,18 +380,22 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   file changes). Since E1.3 (ADR-4) every world decides by effect: a world without a profile is on the `legacy`
   template, policy.toml version 1's meaning compiled into kinds and levels (every kind for every role, `max_level`
   0/0/2/3 for guest/member/builder/admin as v1's `Role.commandLevel`, the kind `mods` so mod commands run at the role's
-  level too, no reset question; the preset, quotas, zones and `confirm_first` as before, and `[safety] ask_admin` for a
-  listed command above the requester's level still goes to an admin, `GmServer.decide` → `askAdmin`). What v1 did and
+  level too, no reset question; the preset, quotas, zones, `confirm_first` and `ask_admin` as before). What v1 did and
   the template does not: requester questions and their anti-nag 429s, and a command above the level is refused before
   it runs (403 with `needs_level`; not counted toward the `/gm` cool-down, as v1's game refusals were not) instead of
-  failing in the game (`PolicyTest.v1MeansTheSame`, the replay gate). A chat button's own teleport keeps v1's level 2
-  for its clicker there (`GmServer.decide`; `GmMarkupGameTests.aButtonIsItsRecipientsOnceUntilItExpires`). On
-  legacy a refused or asked call is still shadowed (`Effects.shadow`: logged at INFO, `Almighty effect: …`, the answer
-  beside the one in `survival-friends`, kept for `/almighty check recent` and the migration offer). Legacy keeps what is
-  not a decision: rules made below the owner run on under lag, the option `almighty.role` is ignored, a single-player
-  host is not the owner, replies stay public. The decision: the gate marks the call
-  (`Gate.BY_EFFECT`, dropped from incoming parameters; the method follows the mark), and asks no requester anything
-  but what the owner listed in `[safety] confirm_first` (the default questions are deleted, E1.5); a `command` call is decided by `GmServer.decide` in the server task that then
+  failing in the game (`PolicyTest.v1MeansTheSame`, the replay gate). What else v1 did is template data, `[compat]` in
+  the profile (`Profiles.Compat`, E1.6), so the one path never asks which template it is on: legacy's rules made below
+  the owner run on under lag (`lag_pauses_rules`), the option `almighty.role` is ignored (`role_option`), a
+  single-player host is not the owner (`host_is_owner`), a chat button's own teleport runs at v1's level 2 for its
+  clicker (`button_teleport_level`; `GmMarkupGameTests.aButtonIsItsRecipientsOnceUntilItExpires`), mod commands at the
+  role's level (`mods_level`); replies stay public (`[style]`). One path (E1.6): an agent's `command`/`function` call is
+  always decided by effect (the `BY_EFFECT` marker, `Gate.byEffect`, `askAdmin` and the shadow log are deleted; an
+  in-process call runs at level 4). `[safety] ask_admin`, keyed by effect kinds (a command name still matches,
+  warned), is the one admin-ask outcome: a call it lists that `Decide` refuses at the allowance or level layer waits
+  for an admin (`Gate.askAdmins`, 202; `GmDecideGameTests.askAdminByKindOnAProfile`), other methods by their node in
+  the gate; `/almighty check` shows the decision in the world's own profile and whether `confirm_first` or `ask_admin`
+  lists it. No requester is asked anything but what the owner listed in `[safety] confirm_first` (the default
+  questions are deleted, E1.5); a `command` call is decided by `GmServer.decide` in the server task that then
   runs it (selectors resolved once), as the requester's own source at `Decision.level` (a chat button's own tp too:
   the clicker's request, kind `self.move`, E0.7); a `function` below the owner runs line by line (at most `CommandRunner.MAX_LINES`), each line
   decided at its turn: a refused first line refuses the call, a later one stops the rest and the call answers with
@@ -419,9 +423,9 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
 - Migration (feedback F17, `policy/Migration`): `policy.toml` `version` 2 (`Policy.VERSION`, fresh installs; an
   existing install writing its first file gets 1) starts a world new to Almighty on setup's template
   (`Migration.startsOnTemplate`, `GmServer.setupFresh`); version 1 keeps every world without a profile on `legacy`.
-  Raising the version is a grant (`PolicyEdits`). While a world is `legacy`, F4's shadow also writes its verdict for
-  a player's refused, asked or game-refused command call to the audit (`Audit.shadow`, method `effect.shadow`,
-  `today`, `by_effect`). A verified level-4 policy owner joining gets one line per server run
+  Raising the version is a grant (`PolicyEdits`). While a world is `legacy`, a player's refused, asked or
+  game-refused command call is decided in the offer's template too and written to the audit, the decision line kept
+  for review (`GmServer.migrationLine`, `Audit.shadow`, method `effect.shadow`, `today`, `by_effect`). A verified level-4 policy owner joining gets one line per server run
   (`GmServer.offerMigration`, `Prompts.migrationOffer`) when the last day has any: each player's refused and asked
   requests and how many the `survival-friends` template would have run (`Migration.offer` over `Audit.since`, which
   keeps only requesters' lines in the window; read and counted off the server thread, shared for 30 s, owners left
@@ -1153,8 +1157,8 @@ Before planning or changing bot or vision behavior (including compatibility driv
 - GameTest (`src/devtest`, `almighty:floor` template from `scripts/gen_test_structures.py`): one batch per test
   (job clock and GM tickets are shared server-wide). The test world decides by effect on `survival-friends`
   (`GmGameTests.DEFAULT_PROFILE`, written by the first `gm(h)`; E1.1); a test that needs another profile sets it with
-  `GmGameTests.useProfile` and puts the default back with `restoreProfile`; tests of what only legacy does (askAdmin,
-  the level-2 click, v1's levels) start with `legacyProfile`, marked "Legacy-only" until E1.6 deletes them. `GmReplayRightsGameTests` replays the 29.11 Open Skies calls under legacy and
+  `GmGameTests.useProfile` and puts the default back with `restoreProfile`; tests of the legacy template (v1's
+  levels, its `[compat]` answers) start with `legacyProfile`. `GmReplayRightsGameTests` replays the 29.11 Open Skies calls under legacy and
   profiles and fails on any changed outcome class (the template replay gate). Hold the job clock (`GmServer.testClock(ticks)`, 1 ms per
   reading on top of real time, never backwards) for per-tick slices without wall-clock timing, and release it at the
   end; a hold also ends by itself at its end tick, so a failed test never leaves it on for later tests, and tests

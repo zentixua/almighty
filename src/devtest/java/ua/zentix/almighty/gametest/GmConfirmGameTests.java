@@ -340,7 +340,7 @@ public final class GmConfirmGameTests {
     public static void askAdminOnlyForListedKinds(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
-        // The legacy template (E1.3) keeps ask_admin's meaning for commands above the level until E1.6 maps it to the owner ask.
+        // The legacy template: v1's levels by role; ask_admin by kind or command name (E1.6: the one admin-ask outcome).
         GmGameTests.legacyProfile(h, gm);
         ServerPlayer guest = player(h, "confirm-guest", UUID.randomUUID());
         ServerPlayer admin = player(h, "confirm-admin", UUID.randomUUID());
@@ -437,7 +437,7 @@ public final class GmConfirmGameTests {
     public static void adminRequestsAreAskedDirectlyWithinLimits(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
-        // The legacy template (E1.3) keeps ask_admin's meaning for commands above the level until E1.6 maps it to the owner ask.
+        // The legacy template: v1's levels by role; ask_admin by kind or command name (E1.6: the one admin-ask outcome).
         GmGameTests.legacyProfile(h, gm);
         ServerPlayer admin = player(h, "direct-admin", UUID.randomUUID());
         java.util.List<ServerPlayer> guests = new java.util.ArrayList<>();

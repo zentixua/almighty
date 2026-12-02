@@ -472,7 +472,7 @@ public final class Gate implements Dispatch.Check {
      * the requester's role (owners only; only rights up to a builder's), [Deny] quiets that right from that player
      * for the evening. The refusal stays a 403 for the agent, with {@code asked: true}, {@code asking} and the
      * {@code id} to poll. Limits are the admin asks' (one per player per 10 minutes, 20 an hour, identical asks merged) and at most six
-     * such lines per decider an hour ({@code Decisions.OWNER_ASKS_PER_HOUR}); never on a public preset, never to guests.
+     * such lines per decider an hour ({@code [defaults] owner_asks_per_hour}, 6); never on a public preset, never to guests.
      */
     void ownerAsk(Caller caller, String method, JsonObject params, Rights r, Node node, RpcException e) {
         ownerAsk(caller, method, params, r, node, node.defaultRole(), node.id(), node.description(), null, e);

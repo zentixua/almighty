@@ -14,13 +14,16 @@ import java.util.regex.Pattern;
 /**
  * Which player messages are addressed to the game master, decided by the server (plan 4.6; the logic of the Claude
  * channel's {@code router.mjs}, now for every harness): {@code /gm} always; chat that names the GM (a word equal to a
- * name, or to a long name with one typo), chat in an open conversation (for {@value #CONVERSATION_MS} ms after the
+ * name, or to a long name with one typo), chat in an open conversation (for the owner's {@code [defaults] conversation_seconds}, 180, after the
  * player addressed the GM or got a reply), and chat from a player alone on the server. Also the per-player message
  * limit ({@code feed.gm_messages} per hour), enforced before an event is minted, so floods never reach the agent.
  * Server thread only.
  */
 public final class Addressing {
-    public static final long CONVERSATION_MS = 180_000;
+    /** How long a conversation stays open (E2.8: the owner's default, read live). */
+    static long conversationMs() {
+        return ua.zentix.almighty.policy.Policy.Defaults.live().conversationMs();
+    }
     static final long HOUR_MS = 3_600_000;
 
     public enum Via { GM, NAME, CONVERSATION, ALONE }
@@ -45,7 +48,7 @@ public final class Addressing {
     public Via chat(UUID player, String text, boolean alone) {
         if (addressed(text, names, typoNames)) return Via.NAME;
         Long since = talked.get(player);
-        if (since != null && clockMillis.getAsLong() - since < CONVERSATION_MS) return Via.CONVERSATION;
+        if (since != null && clockMillis.getAsLong() - since < conversationMs()) return Via.CONVERSATION;
         return alone ? Via.ALONE : null;
     }
 
@@ -91,7 +94,8 @@ public final class Addressing {
         long now = clockMillis.getAsLong();
         sent.values().removeIf(d -> d.isEmpty() || now - d.peekLast() >= HOUR_MS);
         implicit.values().removeIf(d -> d.isEmpty() || now - d.peekLast() >= HOUR_MS);
-        talked.values().removeIf(t -> now - t >= CONVERSATION_MS);
+        long window = conversationMs();
+        talked.values().removeIf(t -> now - t >= window);
     }
 
     int tracked() {

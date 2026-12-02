@@ -90,11 +90,6 @@ public final class Inbox {
             drop(player, NOT_HEARD, input);
             return false;
         }
-        // Cooling down after repeated refusals: answered by the server, so the attempts cost no model tokens either.
-        if (limited(player) && cooling(player.getUUID())) {
-            drop(player, COOLING, input);
-            return false;
-        }
         if (limited(player) && !addressing.allow(player.getUUID(), GmConfig.FEED_GM_MESSAGES.get())) {
             drop(player, LIMIT, input);
             return false;
@@ -245,8 +240,8 @@ public final class Inbox {
      * A message the server did not pass on: the reason in chat at most once per {@link #AWAY_EVERY_MS}, and on the
      * actionbar every time, so a repeat is answered without filling the chat.
      */
-    /** Why the server did not pass a message on (F12): below the agent's floor, the hourly limit, a cool-down. */
-    public static final String NOT_HEARD = "not_heard", LIMIT = "limit", COOLING = "cooling";
+    /** Why the server did not pass a message on (F12): below the agent's floor, the hourly limit. */
+    public static final String NOT_HEARD = "not_heard", LIMIT = "limit";
 
     /** What the server reports about a dropped message (audit line); set by the server, nothing in GameTest without it. */
     @FunctionalInterface
@@ -278,7 +273,6 @@ public final class Inbox {
      */
     void drop(ServerPlayer player, String reason, String input) {
         long retry = switch (reason) {
-            case COOLING -> cooledUntil(player.getUUID()) - System.currentTimeMillis();
             case LIMIT -> addressing.retryIn(player.getUUID(), GmConfig.FEED_GM_MESSAGES.get());
             default -> -1;
         };
@@ -297,7 +291,6 @@ public final class Inbox {
         onDrop.dropped(player, reason, input);
         String key = switch (reason) {
             case NOT_HEARD -> "almighty.gm.not_heard";
-            case COOLING -> minutes > 0 ? "almighty.gm.cooling" : "almighty.gm.slow_down";
             default -> minutes > 0 ? "almighty.gm.slow_down_for" : "almighty.gm.slow_down";
         };
         net.minecraft.network.chat.Component line = minutes > 0 ? GmMessages.get(key, lang(player), String.valueOf(minutes)) : GmMessages.get(key, lang(player));
@@ -338,9 +331,6 @@ public final class Inbox {
     public void tick(int tickCount) {
         if (tickCount % 1200 == 0) {
             addressing.prune();
-            long nowMs = System.currentTimeMillis();
-            cooled.values().removeIf(until -> until < nowMs);
-            refusals.values().removeIf(d -> d.isEmpty() || nowMs - d.peekLast() >= COOL_MS);
             long now = System.currentTimeMillis();
             told.prune(now);
         }
@@ -387,42 +377,6 @@ public final class Inbox {
         // The players' status lines end in GmServer's say listener, which knows the request the reply answers.
         addressing.replied(players);
         players.forEach(waiting::remove);
-    }
-
-    /** Refused requests per player: {@value #REFUSALS} within 10 minutes cool their /gm down (plan 4.8 rule 4). */
-    public static final int REFUSALS = 5;
-    static final long COOL_MS = 10 * 60_000;
-    private final java.util.Map<UUID, java.util.ArrayDeque<Long>> refusals = new java.util.HashMap<>();
-    private final java.util.Map<UUID, Long> cooled = new java.util.HashMap<>();
-
-    /**
-     * A request of this player was refused by the policy (server thread). Only refusals of calls with effects count
-     * (F3, {@code GmServer}): the GM looking the player up is never the player's doing.
-     */
-    public void refused(UUID player) {
-        long now = System.currentTimeMillis();
-        var times = refusals.computeIfAbsent(player, p -> new java.util.ArrayDeque<>());
-        while (!times.isEmpty() && now - times.peekFirst() >= COOL_MS) times.pollFirst();
-        times.addLast(now);
-        if (times.size() >= REFUSALS) {
-            times.clear();
-            cooled.put(player, now + COOL_MS);
-            com.mojang.logging.LogUtils.getLogger().info("Almighty: {} refusals in 10 minutes for {}; their /gm cools down for 10 minutes",
-                    REFUSALS, player);
-        }
-    }
-
-    private long cooledUntil(UUID player) {
-        Long until = cooled.get(player);
-        return until == null ? 0 : until;
-    }
-
-    private boolean cooling(UUID player) {
-        Long until = cooled.get(player);
-        if (until == null) return false;
-        if (System.currentTimeMillis() < until) return true;
-        cooled.remove(player);
-        return false;
     }
 
     public void left(ServerPlayer player) {

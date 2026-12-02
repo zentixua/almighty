@@ -313,9 +313,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   (`DenyList.logicalLines`, which the deny list reads too); an agent's function `args` must be a JSON object. `/gm` and
   `/almighty confirm|deny` accept only the player's own typing (`source.source == player`); `/gm` is on the deny
   list for GM commands (a GM bot's own `/gm` chat is allowed); `/almighty …` stays out of the feed. The agent
-  polls `pending {id, wait?}`; every state change is a `confirmation` feed event. 5 policy refusals of one player's
-  requests in 10 minutes cool
-  their `/gm` down for 10 minutes (`Inbox.refused`).
+  polls `pending {id, wait?}`; every state change is a `confirmation` feed event. Refusals never shut a player
+  out: they count as friction only (E2.8 deleted the `/gm` cool-down; `GmInboxGameTests.refusalsNeverCoolGmDown`).
 - Presets, zones, roles, quotas, claims (step 9): a fresh install writes `policy.toml` with `preset = "friends"`
   (decision D1); GameTest gets `private` (its world is on a profile, see Checks). `[zones.<name>] dim, from, to, deny, agent_may` (`Policy.Zone`): below owner, a zone meeting a
   call's box and denying its node refuses it (`Gate.zone`, called by `build` with the plan's bounds, `area.prepare`,
@@ -353,7 +352,14 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   run wholly inside that zone (`Gate.ZONE_GRANT`, set by the gate only, checked in `Gate.zone`); per worker of an agent `calls_per_minute` (1200, any agent, `bridge/CallRate`; 429), under the agent's
   `agent_calls_per_minute` (unset: 20× that), standing feed polls (`Api.standingPoll`: `events` with `wait` whose `after` is the newest event, `Feed.caughtUp`) not counted and
   `bot_minutes` (240 an hour for bots spawned below owner: spawn refused, a running bot removed). Below owner a
-  script runs at most 50 ms (`Api.SCRIPT_MS_BELOW_OWNER`). Role ladder without a plugin: `/almighty role <player> <role|clear>
+  script runs at most 50 ms. Product numbers are owner defaults (E2.8,
+  principle 2): `policy.toml [defaults]` (`Policy.Defaults`, read live through `Policy.Defaults.live()`, set with the
+  policy; larger ones are a grant in `PolicyEdits`): `script_ms_below_owner` 50, `rule_budget_ms_below_owner` 2.5,
+  `rule_ttl_days_below_owner` 7, `max_rules` 100, `max_areas_per_agent` 16, `conversation_seconds` 180,
+  `admin_asks_per_hour` 20, `admin_ask_minutes` 10, `direct_asks_per_admin` 3, `owner_asks_per_hour` 6,
+  `digest_minutes` 10 (`PolicyTest.defaultsParse`, `AddressingTest.conversationWindowIsTheOwnersDefault`,
+  `ConfirmationsTest.adminAskLimitsAreTheOwnersDefaults`); stability caps stay constants, listed in
+  docs/guide/configuration.md. Role ladder without a plugin: `/almighty role <player> <role|clear>
   [duration]` (admins and the console, only below their own role; never owner; `config/almighty/roles.json`,
   `policy/Roles`); `/almighty owner add|remove <player>` (level 4) edits `owners` in place, validated
   (`policy/PolicyFile`). `Nodes.handler` stands in for a permission handler in GameTest (the LuckPerms path).
@@ -412,8 +418,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   run). The owner's own tables `config/almighty/effects/*.json` load after the data ones and win (read again when a
   file changes). Every world decides by effect from its profile (ADR-4); a world without one gets setup's suggestion
   at start (`GmServer.setupFresh`), and an unreadable or unknown profile is the built-in `locked` one (only the owner
-  acts). A command above the decided level is refused before it runs (403 with `needs_level`; not counted toward the
-  `/gm` cool-down). The `legacy` template, policy.toml's `version`, `[compat]`, the migration offer and the v1 replay
+  acts). A command above the decided level is refused before it runs (403 with `needs_level`). The `legacy` template, policy.toml's `version`, `[compat]`, the migration offer and the v1 replay
   gate are deleted (PURGE-345: the mod is unreleased, no compatibility paths). One path (E1.6): an agent's `command`/`function` call is
   always decided by effect (the `BY_EFFECT` marker, `Gate.byEffect`, `askAdmin` and the shadow log are deleted; an
   in-process call runs at level 4). `[safety] ask_admin`, keyed by effect kinds or methods, is the one admin-ask outcome: a call it lists that `Decide` refuses at the allowance or level layer waits
@@ -443,7 +448,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   written only when the ask's own decision counted; [Deny] quiets that right from that player until 06:00
   (`Confirmations.quiet`). The ladder reads node grants in `Nodes.roleHolds` (a permission plugin's value wins,
   unverified names never get them); `Effects.allowance` adds effect grants. Limits: the admin asks' (1 per player per
-  10 minutes, 20 an hour, merged) and 6 lines per decider an hour (`Decisions.OWNER_ASKS_PER_HOUR`). The agent gets
+  10 minutes, 20 an hour, merged) and 6 lines per decider an hour (`[defaults] owner_asks_per_hour`). The agent gets
   the 403 with `asked`, `asking`, `id`. Tests: `RolesTest`, GameTest `GmGrantGameTests`.
 - `policy/rights/` (E2.1, ADR-1; E2.2: the one evaluator; E2.3: method defaults are data): `RightsTable`, one table of
   rows `who × kind × where × how_much × grant × ask × source × until` with one precedence (owner short-circuit on the
@@ -561,7 +566,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   item names in `entities`, `player`, `see`, and every line a bot's inbox holds). Without `observe.players` a free camera
   (`see {at}`: entities and the view ray) and `map` markers show no players but bots. `feed/Inbox`
   decides what is addressed (`Addressing`, the `router.mjs` logic: `/gm`, a name from `feed.names` or one typo of
-  `feed.typo_names`, a 3-minute conversation after addressing or a `say` reply, a player alone), limits each player
+  `feed.typo_names`, a conversation after addressing (`[defaults] conversation_seconds`, 180) or a `say` reply, a player alone), limits each player
   (`feed.gm_messages` per hour for `/gm` and named lines, "slow down" from the server, no event; a solo player's or
   open conversation's lines have a silent 5× limit; the policy's owners have none), never treats a GM bot's chat as addressed (a bot's `/gm` reaches the agent without a ticket), routes to one agent
   (`/gm @<agent> …` when that agent exists, else `feed.default_agent`) and mints a ticket (`policy/Tickets`: 128 random bits, bound to player UUID, agent and event;
@@ -1060,7 +1065,7 @@ event fields (`Decl.needsFields`). `{path}` fills say text with any value, but `
 commands only with plain names, ids and numbers (`Declarative.Unsafe`: chat text never becomes a command). A rule
 is bound to its creator (`creator` and `expires` in its saved spec, set by the server, never by parameters): the
 requester of the `rule.add` call, or the agent unasked; the owner's rules (console, internal, an owner's request,
-an agent whose floor is owner) have no TTL and no re-checks. Below owner the TTL is at most 7 days, and every
+an agent whose floor is owner) have no TTL and no re-checks. Below owner the TTL is at most `[defaults] rule_ttl_days_below_owner` (7) days, and every
 fire asks `Guard` (`GmServer.ruleGuard`) again: no `almighty.rules` any more → the rule turns off; a cancel only
 where the creator may build (`build`, zones, claims; an event without a block or entity place needs the owner at
 add time); say with `speak.reply` or `speak.all`; commands as the creator (their own source and level under the

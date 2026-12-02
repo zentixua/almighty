@@ -85,7 +85,7 @@ public final class GmCommand {
 
     /**
      * As {@link #submit}: null when the message was taken, else why not ({@code unavailable}, or the inbox's drop
-     * reason: {@code not_heard}, {@code limit}, {@code cooling}); the player was told in chat either way (F12).
+     * reason: {@code not_heard}, {@code limit}); the player was told in chat either way (F12).
      */
     public static String refusal(ServerPlayer player, String text, String via) {
         GmServer gm = GmServer.of(Mc.server(player));

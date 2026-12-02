@@ -234,6 +234,11 @@ public final class GmLimitsGameTests {
                     .join().getAsJsonObject();
             long ms = (System.nanoTime() - start) / 1_000_000;
             check(!out.get("ok").getAsBoolean() && out.get("timeout_ms").getAsInt() == 50 && ms < 2000, "script capped: " + out + " in " + ms + " ms");
+            // E2.8: the cap is the owner's default ([defaults] script_ms_below_owner).
+            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"owner\"\n[defaults]\nscript_ms_below_owner = 20"));
+            out = gm.dispatch().invoke(GM, "script", params("{\"code\":\"long n = 0; while (true) { n++ }\",\"timeout_ms\":5000,\"for\":\"%s\"}", t))
+                    .join().getAsJsonObject();
+            check(!out.get("ok").getAsBoolean() && out.get("timeout_ms").getAsInt() == 20, "the owner's default caps it: " + out);
         } finally {
             Nodes.handler(null);
             gm.policies().set(before);

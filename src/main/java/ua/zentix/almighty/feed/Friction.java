@@ -93,7 +93,7 @@ public final class Friction {
         add(player, new Event("refusal", clock.getAsLong(), 0, null));
     }
 
-    /** A message the server did not pass on, and why ({@code not_heard}, {@code limit}, {@code cooling}). */
+    /** A message the server did not pass on, and why ({@code not_heard}, {@code limit}). */
     public synchronized void dropped(UUID player, String name, String reason) {
         if (name != null) names.put(player, name);
         add(player, new Event("drop", clock.getAsLong(), 0, reason));

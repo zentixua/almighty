@@ -274,50 +274,21 @@ public final class GmInboxGameTests {
     }
 
     /**
-     * F3: the GM looking players up (reads refused for the request) never cools the requester's /gm down; 29.11 it
-     * fired 5 times in 40 normal requests because the GM's own lookups were counted.
+     * E2.8: refusals never shut a player out. The /gm cool-down after five refused requests is deleted: ten refused
+     * builds later the player's /gm still reaches the agent (refusals are still counted as friction).
      */
     @GameTest(template = "floor", batch = "gm_inbox_cool")
-    public static void gmSelfLookupsDoNotCoolDown(GameTestHelper h) throws Exception {
-        GmServer gm = gm(h);
-        ServerPlayer a = player(h, "cool-a", UUID.randomUUID()), b = player(h, "cool-b", UUID.randomUUID());
-        Policy before = gm.policies().current();
-        gm.policies().set(Policy.parse("preset = \"public\"\nidentity = \"proxy\""));
-        try {
-            String t = ticketOf(h, gm, a, "where is cool-b?");
-            for (int i = 0; i < Inbox.REFUSALS * 2; i++) {
-                refusedCall(gm, "player", params("{\"name\":\"cool-b\",\"for\":\"%s\"}", t));
-                refusedCall(gm, "players", params("{\"for\":\"%s\"}", t));
-            }
-            long after = end(gm);
-            gmCommand(h, a, "still there?");
-            check(of(gm, after, "cool-a").stream().anyMatch(o -> o.get("type").getAsString().equals("gm")),
-                    "20 refused lookups did not cool the requester's /gm down");
-        } finally {
-            gm.policies().set(before);
-            h.getLevel().getServer().getPlayerList().remove(a);
-            h.getLevel().getServer().getPlayerList().remove(b);
-        }
-        h.succeed();
-    }
-
-    /** F3: refusals of what the GM tried to do for the player still count: five in 10 minutes cool their /gm down. */
-    @GameTest(template = "floor", batch = "gm_inbox_cool")
-    public static void fiveEffectRefusalsStillCoolDown(GameTestHelper h) throws Exception {
+    public static void refusalsNeverCoolGmDown(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         ServerPlayer a = player(h, "cool-c", UUID.randomUUID());
         Policy before = gm.policies().current();
         gm.policies().set(Policy.parse("preset = \"public\"\nidentity = \"proxy\""));
         try {
             String t = ticketOf(h, gm, a, "build me a castle");
-            for (int i = 0; i < Inbox.REFUSALS - 1; i++) refusedCall(gm, "build", params("{\"ops\":[],\"for\":\"%s\"}", t));
+            for (int i = 0; i < 10; i++) refusedCall(gm, "build", params("{\"ops\":[],\"for\":\"%s\"}", t));
             long after = end(gm);
-            gmCommand(h, a, "please?");
-            check(of(gm, after, "cool-c").stream().anyMatch(o -> o.get("type").getAsString().equals("gm")), "four refusals: still heard");
-            refusedCall(gm, "build", params("{\"ops\":[],\"for\":\"%s\"}", t));
-            after = end(gm);
             gmCommand(h, a, "please!");
-            check(of(gm, after, "cool-c").stream().noneMatch(o -> o.get("type").getAsString().equals("gm")), "the fifth refusal cools /gm down");
+            check(of(gm, after, "cool-c").stream().anyMatch(o -> o.get("type").getAsString().equals("gm")), "ten refusals: still heard");
         } finally {
             gm.policies().set(before);
             h.getLevel().getServer().getPlayerList().remove(a);
@@ -327,7 +298,7 @@ public final class GmInboxGameTests {
 
     /**
      * F12, never silent: a /gm the server does not pass on is a gm_dropped feed event (no text), an audit line, a
-     * friction count, and a line to the player that says why and, for a cool-down, in how many minutes to try again.
+     * friction count, and a line to the player that says why.
      */
     @GameTest(template = "floor", batch = "gm_inbox_drop")
     public static void dropEmitsEventAndTellsPlayer(GameTestHelper h) throws Exception {
@@ -346,21 +317,15 @@ public final class GmInboxGameTests {
             check(gm.inbox().toldAt(a.getUUID(), "almighty.gm.not_heard") > 0, "the player was told why in chat");
             check(gm.audit().recent(5, e -> e.get("outcome").getAsString().equals("dropped")
                     && e.has("player") && e.get("player").getAsString().equals("drop-a")).size() == 1, "an audit line");
-            // Public: heard; five refused actions cool /gm down and the line says for how long.
+            // Public: heard; refused actions are friction, never a cool-down (E2.8).
             gm.policies().set(Policy.parse("preset = \"public\"\nidentity = \"proxy\""));
             String t = ticketOf(h, gm, a, "build");
-            for (int i = 0; i < Inbox.REFUSALS; i++) refusedCall(gm, "build", params("{\"ops\":[],\"for\":\"%s\"}", t));
-            after = end(gm);
-            gmCommand(h, a, "again");
-            evs = of(gm, after, "drop-a");
-            check(evs.size() == 1 && evs.get(0).get("reason").getAsString().equals(Inbox.COOLING)
-                    && evs.get(0).get("retry_minutes").getAsInt() == 10, "cooling with the minutes left: " + evs);
-            check(gm.inbox().toldAt(a.getUUID(), "almighty.gm.cooling") > 0, "the player was told for how long");
+            for (int i = 0; i < 5; i++) refusedCall(gm, "build", params("{\"ops\":[],\"for\":\"%s\"}", t));
             JsonObject mine = null;
             for (JsonElement p : gm.inbox().friction().snapshot(3_600_000L).getAsJsonArray("players")) {
                 if (p.getAsJsonObject().get("uuid").getAsString().equals(a.getUUID().toString())) mine = p.getAsJsonObject();
             }
-            check(mine != null && mine.get("drops").getAsInt() == 2 && mine.get("refusals").getAsInt() == Inbox.REFUSALS
+            check(mine != null && mine.get("drops").getAsInt() == 1 && mine.get("refusals").getAsInt() == 5
                     && mine.get("messages").getAsInt() == 1, "friction counts: " + mine);
             // status.friction for an agent that may read the audit (private: the agent is the owner).
             gm.policies().set(Policy.parse("preset = \"private\""));

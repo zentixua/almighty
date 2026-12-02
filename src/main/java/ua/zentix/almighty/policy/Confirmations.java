@@ -38,8 +38,8 @@ import java.util.function.LongSupplier;
 public final class Confirmations {
     public static final long REQUESTER_TTL_MS = 120_000;
     public static final long ADMIN_TTL_MS = 30 * 60_000;
-    static final long PER_PLAYER_MS = 10 * 60_000;
-    static final int PER_HOUR = 20;
+    /** The window of wrong nonce guesses that lock a player's lookups (a guard, not a product default). */
+    static final long GUESS_WINDOW_MS = 10 * 60_000;
     static final int MAX = 1000;
 
     public enum Kind { REQUESTER, ADMIN }
@@ -289,12 +289,14 @@ public final class Confirmations {
             UUID asker = requester != null ? requester
                     : UUID.nameUUIDFromBytes(("agent:" + caller.name()).getBytes(java.nio.charset.StandardCharsets.UTF_8));
             Long last = lastAsk.get(asker);
-            if (last != null && now - last < PER_PLAYER_MS) {
+            // E2.8: the owner's defaults (policy.toml [defaults] admin_ask_minutes, admin_asks_per_hour).
+            Policy.Defaults limits = Policy.Defaults.live();
+            if (last != null && now - last < limits.adminAskMs()) {
                 throw new RpcException(429, "ask_limit", (requester != null ? "This player" : "This agent")
-                        + " asked the admins less than 10 minutes ago; try again later");
+                        + " asked the admins less than " + limits.adminAskMinutes() + " minutes ago; try again later");
             }
             while (!asks.isEmpty() && now - asks.peekFirst() >= 3_600_000) asks.pollFirst();
-            if (asks.size() >= PER_HOUR) throw new RpcException(429, "ask_limit", "The admins are busy (too many requests this hour)");
+            if (asks.size() >= limits.adminAsksPerHour()) throw new RpcException(429, "ask_limit", "The admins are busy (too many requests this hour)");
             lastAsk.put(asker, now);
             asks.addLast(now);
         }
@@ -336,7 +338,7 @@ public final class Confirmations {
         Deque<Long> d = by == null ? null : wrong.get(by);
         if (d == null) return false;
         long now = clockMillis.getAsLong();
-        while (!d.isEmpty() && now - d.peekFirst() >= PER_PLAYER_MS) d.pollFirst();
+        while (!d.isEmpty() && now - d.peekFirst() >= GUESS_WINDOW_MS) d.pollFirst();
         if (d.isEmpty()) wrong.remove(by);
         return d.size() >= WRONG_GUESSES;
     }

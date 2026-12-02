@@ -397,7 +397,6 @@ public final class GmServer {
                             && l.getAsString().equals(ua.zentix.almighty.policy.effect.Decide.LEVEL);
                     if (!Api.readOnly(method, params) && !asked && !level) {
                         inbox.friction().refused(caller.requester());
-                        server.execute(() -> inbox.refused(caller.requester()));
                     }
                     return;
                 }

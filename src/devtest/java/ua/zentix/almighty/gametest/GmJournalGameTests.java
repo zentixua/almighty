@@ -124,6 +124,7 @@ public final class GmJournalGameTests {
         });
     }
 
+    @UndoCase(kind = "blocks", command = "fill ~ ~ ~ ~2 ~ ~2 minecraft:stone")
     @GameTest(template = "floor", batch = "gm_journal_1", timeoutTicks = 200)
     public static void commandWritesRevertConflictAware(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
@@ -625,6 +626,8 @@ public final class GmJournalGameTests {
      * objective; `undo {change}` puts every one back and reports `globals.restored`. All in this one call on the server
      * thread (the revert of globals needs no tick), so tests running beside it on 26.x never see the changed world.
      */
+    @UndoCase(kind = "world.shared", command = "time set 13000")
+    @UndoCase(kind = "world.rules", command = "difficulty hard")
     @GameTest(template = "floor", batch = "gm_journal_globals")
     public static void undoRestoresGlobalSettings(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);

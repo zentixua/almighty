@@ -93,4 +93,88 @@ class EffectTableTest {
         org.junit.jupiter.api.Assertions.assertNull(t.lookup(java.util.List.of("m", "bad")));
         org.junit.jupiter.api.Assertions.assertTrue(errors.stream().anyMatch(e -> e.contains("reach")), errors.toString());
     }
+
+    /**
+     * E3.8 (ADR-2): undoable is data. A kind's default comes from the top-level object (a later file overrides it per
+     * kind; an unnamed kind is none), an entry overrides it as one value or by target, and a kind the reader raises
+     * (a harmful effect) keeps the entry's own value.
+     */
+    @Test
+    void undoableDefaultsAndOverrides() {
+        Map<String, String> files = new LinkedHashMap<>();
+        files.put("minecraft:almighty/effects/vanilla.json", """
+                {"undoable": {"blocks": "journal", "spawn": "partial", "self.state": "journal"},
+                 "commands": {"fill": "blocks", "fillbiome": {"kind": "blocks", "undoable": "none"},
+                  "kill": {"self": "self.state", "entities": "spawn", "undoable": {"self": "none", "entities": "partial"}},
+                  "effect.give": {"self": "self.state", "others": "others.give", "undoable": {"self": "journal", "others": "journal"}}}}""");
+        files.put("mod:almighty/effects/mod.json", """
+                {"undoable": {"spawn": "journal"}, "commands": {"mod.zap": "spawn"}}""");
+        List<String> errors = new ArrayList<>();
+        EffectTable t = EffectTable.parse(files, errors);
+        assertTrue(errors.isEmpty(), errors.toString());
+        assertEquals(EffectTable.Undoable.JOURNAL, t.undoable("blocks"));
+        assertEquals(EffectTable.Undoable.JOURNAL, t.undoable("spawn"), "a later file overrides the kind's default");
+        assertEquals(EffectTable.Undoable.NONE, t.undoable("world.rules"), "a kind no file names promises nothing");
+        EffectTable.Match fill = t.lookup(List.of("fill")), biome = t.lookup(List.of("fillbiome")), kill = t.lookup(List.of("kill"));
+        assertEquals(EffectTable.Undoable.JOURNAL, t.undoable(fill, EffectTable.Target.NONE, "blocks"));
+        assertEquals(EffectTable.Undoable.NONE, t.undoable(biome, EffectTable.Target.NONE, "blocks"), "the entry's own value");
+        assertEquals(EffectTable.Undoable.NONE, t.undoable(kill, EffectTable.Target.SELF, "self.state"));
+        assertEquals(EffectTable.Undoable.PARTIAL, t.undoable(kill, EffectTable.Target.ENTITIES, "spawn"));
+        assertEquals(EffectTable.Undoable.JOURNAL, t.undoable(t.lookup(List.of("effect", "give")), EffectTable.Target.OTHERS, "others.harm"),
+                "a raised kind keeps the entry's value");
+        assertEquals(EffectTable.Undoable.NONE, t.undoable(null, EffectTable.Target.NONE, "mods"), "unclassified: the kind's default");
+        // Every kind some entry or default marks journal, with where: each needs a GameTest.
+        Map<String, java.util.SortedSet<String>> journal = t.journalKinds();
+        assertEquals(java.util.Set.of("blocks", "spawn", "self.state", "others.give"), journal.keySet(), journal.toString());
+        assertEquals(java.util.Set.of("default", "fill"), journal.get("blocks"));
+        assertEquals(java.util.Set.of("effect.give"), journal.get("others.give"));
+    }
+
+    @Test
+    void undoableMistakesAreNamed() {
+        List<String> errors = new ArrayList<>();
+        EffectTable t = EffectTable.parse(Map.of("x.json", """
+                {"undoable": {"blocks": "maybe", "nonsense": "journal"},
+                 "commands": {"a": {"kind": "blocks", "undoable": "yes"}, "b": {"self": "self.state", "undoable": {"friends": "none"}}, "c": "blocks"}}"""), errors);
+        assertEquals(4, errors.size(), errors.toString());
+        assertEquals(1, t.size(), "the good entry stays");
+        assertEquals(EffectTable.Undoable.NONE, t.undoable("blocks"), "a bad default is not taken");
+        assertEquals(EffectTable.Undoable.PARTIAL, EffectTable.Undoable.min(EffectTable.Undoable.JOURNAL, EffectTable.Undoable.PARTIAL));
+    }
+
+    /** The shipped table's values: what the journal records is journal, what it cannot is none or partial. */
+    @Test
+    void shippedUndoable() throws IOException {
+        String text;
+        try (InputStream in = EffectTableTest.class.getResourceAsStream("/data/minecraft/almighty/effects/vanilla.json")) {
+            text = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        List<String> errors = new ArrayList<>();
+        EffectTable t = EffectTable.parse(Map.of("minecraft:almighty/effects/vanilla.json", text), errors);
+        assertTrue(errors.isEmpty(), errors.toString());
+        for (String kind : EffectTable.KINDS) assertTrue(text.contains("\"" + kind + "\": \""), "every kind has a default: " + kind);
+        EffectTable.Target self = EffectTable.Target.SELF, others = EffectTable.Target.OTHERS, ent = EffectTable.Target.ENTITIES, none = EffectTable.Target.NONE;
+        assertEquals("journal", u(t, self, "setblock"));
+        assertEquals("none", u(t, none, "fillbiome"));
+        assertEquals("journal", u(t, none, "summon"));
+        assertEquals("partial", u(t, ent, "kill"));
+        assertEquals("none", u(t, others, "kill"), "a player's death is not recorded");
+        assertEquals("journal", u(t, others, "gamemode"));
+        assertEquals("journal", u(t, others, "teleport"));
+        assertEquals("none", u(t, ent, "teleport"), "moved entities are not recorded");
+        assertEquals("journal", u(t, none, "gamerule"));
+        assertEquals("journal", u(t, none, "time", "set"));
+        assertEquals("journal", u(t, none, "scoreboard", "objectives", "add"));
+        assertEquals("partial", u(t, none, "scoreboard", "players", "set"));
+        assertEquals("none", u(t, none, "say"));
+        assertEquals("none", u(t, others, "advancement"));
+        assertEquals("partial", t.undoable(Effect.MODS).id());
+        assertEquals(java.util.Set.of("read", "blocks", "self.move", "self.state", "self.creative", "self.items", "spawn", "world.shared",
+                "world.explosive", "others.give", "others.move", "others.prank", "others.take", "others.harm", "world.rules"), t.journalKinds().keySet());
+    }
+
+    private static String u(EffectTable t, EffectTable.Target target, String... path) {
+        EffectTable.Match m = t.lookup(List.of(path));
+        return t.undoable(m, target, m.entry().kind(target)).id();
+    }
 }

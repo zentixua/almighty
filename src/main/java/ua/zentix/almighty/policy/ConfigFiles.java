@@ -112,6 +112,8 @@ public final class ConfigFiles {
                     JsonObject out = new JsonObject();
                     out.addProperty("path", path);
                     out.addProperty("text", Files.readString(file, StandardCharsets.UTF_8));
+                    JsonObject kinds = dataPacks.kinds(name);
+                    if (kinds != null) out.add("classified", kinds);
                     return out;
                 }
                 case "write" -> {
@@ -122,6 +124,9 @@ public final class ConfigFiles {
                     JsonObject out = done(path, "write", "written to datapacks/" + ua.zentix.almighty.packs.DataPacks.PREFIX + name
                             + "; enable it with the command datapack enable \"" + ua.zentix.almighty.packs.DataPacks.packId(name) + "\"");
                     out.addProperty("pack", ua.zentix.almighty.packs.DataPacks.packId(name));
+                    // E6.4: the kinds of what it defines, so lifting the pack row later has kinds to decide.
+                    JsonObject kinds = dataPacks.kinds(name);
+                    if (kinds != null) out.add("classified", kinds);
                     return out;
                 }
                 case "undo" -> {

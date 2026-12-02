@@ -258,14 +258,16 @@ public final class ChatActions {
         // Waiting for a confirmation: the server's own question is already on its way.
         if (e instanceof RpcException r && r.status() == 202) return;
         boolean policy = e instanceof RpcException r && (r.status() == 403 || r.status() == 423 || r.status() == 429);
+        // A refusal without details (a deny-list or zone refusal) is told plainly, never an error of its own.
+        com.google.gson.JsonObject d = e instanceof RpcException r && r.details() != null ? r.details() : new com.google.gson.JsonObject();
         // A right the clicker lacks: who could allow it, in one line (the refusal's own who_can_allow, E0.7); when the
         // server already put it to them (F10's owner line), that they were asked.
-        if (e instanceof RpcException r && r.status() == 403 && r.details().get("asking") instanceof com.google.gson.JsonPrimitive asking
-                && r.details().get("asked") instanceof com.google.gson.JsonPrimitive asked && asked.getAsBoolean()) {
+        if (e instanceof RpcException r && r.status() == 403 && d.get("asking") instanceof com.google.gson.JsonPrimitive asking
+                && d.get("asked") instanceof com.google.gson.JsonPrimitive asked && asked.getAsBoolean()) {
             source.sendFailure(GmMessages.get("almighty.markup.refused_asked", lang, asking.getAsString()));
             return;
         }
-        if (e instanceof RpcException r && r.status() == 403 && r.details().get("who_can_allow") instanceof JsonArray who && !who.isEmpty()) {
+        if (e instanceof RpcException r && r.status() == 403 && d.get("who_can_allow") instanceof JsonArray who && !who.isEmpty()) {
             List<String> names = new java.util.ArrayList<>();
             for (var n : who) names.add(n.getAsString());
             source.sendFailure(names.equals(List.of("staff")) ? GmMessages.get("almighty.markup.refused_staff", lang)

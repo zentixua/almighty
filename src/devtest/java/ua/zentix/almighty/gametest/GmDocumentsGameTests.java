@@ -208,4 +208,46 @@ public final class GmDocumentsGameTests {
         }
         h.succeed();
     }
+
+    /**
+     * G15 (principle 6): the owner's rights, effect and profile tables are written by {@code file} through the store,
+     * validated first, listed, and walked back with history; an agent on its own initiative never writes one.
+     */
+    @GameTest(template = "floor", batch = "gm_documents_tables", timeoutTicks = 100)
+    public static void theOwnersRightsTablesAreDocuments(GameTestHelper h) throws Exception {
+        GmServer gm = GmGameTests.gm(h);
+        String path = "rights/g15test.json";
+        try {
+            boolean bad = false;
+            try {
+                gm.dispatch().invoke(Caller.INTERNAL, "file", params("{\"action\":\"write\",\"path\":\"%s\",\"text\":\"{\\\"defaults\\\":{\\\"nope\\\":\\\"member\\\"}}\"}", path)).join();
+            } catch (ua.zentix.almighty.bridge.RpcException | java.util.concurrent.CompletionException e) {
+                bad = true;
+            }
+            check(bad, "an unreadable table is refused, the current one stays");
+            gm.dispatch().invoke(Caller.INTERNAL, "file", params("{\"action\":\"write\",\"path\":\"%s\",\"text\":\"{\\\"defaults\\\":{\\\"rules\\\":\\\"admin\\\"}}\"}", path)).join();
+            check(call(gm, "file", "{\"action\":\"list\"}").toString().contains(path), "listed");
+            boolean refused = false;
+            try {
+                call(gm, "file", "{\"action\":\"write\",\"path\":\"" + path + "\",\"text\":\"\"}");
+            } catch (ua.zentix.almighty.bridge.RpcException | java.util.concurrent.CompletionException e) {
+                refused = true;
+            }
+            check(refused, "the agent unasked never writes a rights table");
+            gm.dispatch().invoke(Caller.INTERNAL, "file", params("{\"action\":\"write\",\"path\":\"%s\",\"text\":\"{\\\"defaults\\\":{\\\"rules\\\":\\\"owner\\\"}}\"}", path)).join();
+            boolean undoRefused = false;
+            try {
+                call(gm, "file", "{\"action\":\"undo\",\"path\":\"" + path + "\"}");
+            } catch (ua.zentix.almighty.bridge.RpcException | java.util.concurrent.CompletionException e) {
+                undoRefused = true;
+            }
+            check(undoRefused, "a step back may grant: never the agent's");
+            gm.dispatch().invoke(Caller.INTERNAL, "file", params("{\"action\":\"undo\",\"path\":\"%s\"}", path)).join();
+            String now = java.nio.file.Files.readString(ua.zentix.almighty.platform.Platform.get().configDir().resolve(Almighty.ID).resolve(path));
+            check(now.contains("admin"), "the undo put the earlier text back: " + now);
+        } finally {
+            java.nio.file.Files.deleteIfExists(ua.zentix.almighty.platform.Platform.get().configDir().resolve(Almighty.ID).resolve(path));
+        }
+        h.succeed();
+    }
 }

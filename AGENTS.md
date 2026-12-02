@@ -929,7 +929,11 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   for grants (a granting profile only the owner chooses; walking back approvals, roles.json and kind-grants.json stays
   the owner's); the agent unasked never holds one
   (`GmGateGameTests.fileAreasAreRows`). `file` reads and writes only `policy.toml`,
-  `scripts/<name>.groovy` and the owner's notes `notes/<name>.md` (written only by the owner origin; read by any agent).
+  `scripts/<name>.groovy`, the owner's notes `notes/<name>.md` (written only by the owner origin; read by any agent) and
+  the owner's tables `rights/<name>.json`, `effects/<name>.json`, `profiles/<name>.toml` (G15: the owner origin only,
+  validated by their own readers, history and undo through the store, read again within seconds, exported;
+  `GmDocumentsGameTests.theOwnersRightsTablesAreDocuments`). `PortableTest.everyStoreWriterIsExported` (G23) fails on a
+  writer path that does not travel unless `ConfigFiles.STAYS` names it.
   Roles by asking: `role`
   (`GmServer.role`, `policy/RoleCalls`; node `policy`): the console at once; a request with that player's rights
   (admin or owner, roles below their own); the agent's own initiative applies only clearing or narrowing an existing

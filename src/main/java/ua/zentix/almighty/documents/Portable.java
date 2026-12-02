@@ -48,7 +48,9 @@ public final class Portable {
             "config", List.of(Pattern.compile("policy\\.toml"), Pattern.compile("roles\\.json"), Pattern.compile("kind-grants\\.json"),
                     // Scripts travel, their approvals never: the owner of the new server approves the code they run there.
                     Pattern.compile("notes/.+\\.md"), Pattern.compile("scripts/[^/]+\\.groovy"),
-                    Pattern.compile("profiles/[^/]+\\.toml"), Pattern.compile("effects/[^/]+\\.json"), Pattern.compile("roles/[^/]+\\.md")),
+                    Pattern.compile("profiles/[^/]+\\.toml"), Pattern.compile("effects/[^/]+\\.json"), Pattern.compile("roles/[^/]+\\.md"),
+                    // G15: the owner's method defaults travel with the rest of the rights.
+                    Pattern.compile("rights/[^/]+\\.json")),
             "world", List.of(Pattern.compile("world\\.toml"), Pattern.compile("norms\\.md"), Pattern.compile("rules\\.json"),
                     Pattern.compile("notes/.+\\.md"), Pattern.compile("memory/.+\\.json"), Pattern.compile("mutes\\.json"),
                     // G6: the GM's datapacks (documents; written out and left disabled on the new server until its owner
@@ -58,6 +60,11 @@ public final class Portable {
     static final Pattern NEVER = Pattern.compile("(^|/)(token|voice\\.key|agents|oauth|changes)(/|$)|\\.token$|\\.key$|\\.history/|(^|/)undone/");
 
     private Portable() {}
+
+    /** Whether {@code rel} under {@code root} ({@code config} or {@code world}) goes into an export. */
+    public static boolean travels(String root, String rel) {
+        return !NEVER.matcher(rel).find() && INCLUDE.get(root).stream().anyMatch(x -> x.matcher(rel).matches());
+    }
 
     /** A refused import: nothing was written. */
     public static final class Refused extends Exception {

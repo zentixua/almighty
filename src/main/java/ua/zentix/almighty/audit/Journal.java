@@ -228,6 +228,25 @@ public final class Journal {
             clearedDims.put(key, dim);
         }
 
+        /**
+         * What a build write left in a container at {@code pos} (a hash of its contents; 0: none): record type 8 (E3.1).
+         * An undo puts such a container back only while it still holds exactly that, so a chest someone filled since
+         * stays, while one the change itself filled (an undo that brought it back full) is no conflict.
+         */
+        public void left(String dim, BlockPos pos, int contents) {
+            if (closed || failed) return;
+            try {
+                open();
+                int d = dim(dim);
+                out.writeByte(8);
+                out.writeByte(d);
+                out.writeLong(pos.asLong());
+                out.writeInt(contents);
+            } catch (IOException e) {
+                failed(e);
+            }
+        }
+
         /** The data to record for a write at {@code pos}: what {@link #cleared} kept, else the entity as it is. */
         public CompoundTag before(String dim, BlockPos pos, CompoundTag now) {
             if (clearedTags.isEmpty()) return now;
@@ -528,10 +547,13 @@ public final class Journal {
 
     /**
      * A change read back for undo: positions with their states, in write order ({@code size} of them); the player
-     * deltas ({@link PlayerSnapshot.Delta}, still encoded) and summoned entities, in record order.
+     * deltas ({@link PlayerSnapshot.Delta}, still encoded) and summoned entities, in record order; {@code contents}: per
+     * dimension, what its last build write at a position left in a container (a hash; positions it left empty are
+     * absent), for the revert's container rule (E3.1).
      */
     public record Records(List<String> dims, int[] dim, long[] pos, BlockState[] before, BlockState[] after, CompoundTag[] tag, int size,
-                          List<CompoundTag> players, List<Summoned> entities) {
+                          List<CompoundTag> players, List<Summoned> entities,
+                          Map<String, it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap> contents) {
         /** Whether anything in it can be undone. */
         public boolean empty() {
             return size == 0 && players.isEmpty() && entities.isEmpty();
@@ -1118,6 +1140,7 @@ public final class Journal {
         CompoundTag[] tag = new CompoundTag[cap];
         List<CompoundTag> players = new ArrayList<>();
         List<Summoned> entities = new ArrayList<>();
+        Map<String, it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap> contents = new java.util.HashMap<>();
         // The change's own file, then what happened afterwards ({@link #extend}: explosions, fire), each file with
         // its own palette and dimensions.
         for (int k = 0; ; k++) {
@@ -1155,6 +1178,15 @@ public final class Journal {
                             fileDims.add(g);
                         }
                         case 4 -> in.readUTF();
+                        case 8 -> {
+                            int d = in.readUnsignedByte();
+                            long at = in.readLong();
+                            int hash = in.readInt();
+                            if (d >= fileDims.size()) throw new IOException("change " + id + " is corrupt");
+                            var byPos = contents.computeIfAbsent(dims.get(fileDims.get(d)), x -> new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap());
+                            if (hash == 0) byPos.remove(at);
+                            else byPos.put(at, hash);
+                        }
                         case 5 -> players.add(NbtIo.read(in, NbtAccounter.unlimitedHeap()));
                         case 6, 7 -> {
                             int d = in.readUnsignedByte();
@@ -1197,7 +1229,7 @@ public final class Journal {
             }
         }
         }
-        return new Records(dims, dim, pos, before, after, tag, n, players, entities);
+        return new Records(dims, dim, pos, before, after, tag, n, players, entities, contents);
     }
 
     /** Drop the oldest changes beyond the budgets; never {@code ending} (the change ending now) nor the newest (E0.11). */

@@ -514,11 +514,15 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   non-strict with a resolver set per line: below owner only colours, b/i/u, br, hover show_text and open_url, copy and
   `/gm` suggestions, the owner every standard tag; a tag not in the set stays literal text; the tree is flattened to
   one level and built as vanilla components through `Mc` (`Markup.toGame`); each button tag mints once (MiniMessage resolves a tag twice, `Markup.once`); a line renders once per language; in-process lines (a rule's say, filled from players' text) are never
-  parsed; each recipient reads it in their language (`Markup.forPlayer`). Buttons (`ChatActions`: `<action:tp x y z
-  [dim]>`, `<coords:x y z>`, `<action:undo>`): minted per line, bound to its recipients (each once) and the agent, 10
+  parsed; each recipient reads it in their language (`Markup.forPlayer`). Buttons (`ChatActions`: `<action:run '<command>'>`,
+  `<action:tp x y z [dim]>` and `<coords:x y z>` as sugar for it, `<action:undo>`): minted per line, bound to its recipients (each once) and the agent, 10
   minutes; `/almighty act <id>` accepts only the player's own click (`Mc.typedBy`) and runs a `command` call through
   `Dispatch` with a ticket minted for the click (gate, deny list, confirmations, receipt, journal), undo through
-  `/almighty undo` (`MarkupTest`, `GmMarkupGameTests`). A tp button's own command, bound to its click's ticket
+  `/almighty undo` (`MarkupTest`, `GmMarkupGameTests`). A run button (E2.15, one lever instead of a button per
+  scenario) carries one command of at most 256 characters, shown exactly on hover, run as the clicker's own request and
+  decided by the table; it is never more than its sender may do: a kind the sending agent lacks when it is clicked (for
+  the player it spoke for, or unasked at its floor) refuses the click (`Gate.lacks`;
+  `GmMarkupGameTests.aRunButtonIsTheClickersRequest`). A tp button's own command, bound to its click's ticket
   (`Tickets.clickCommand`), runs at vanilla's `/tp` level 2 for its clicker (`GmServer.commandAs`, and on the legacy template in `GmServer.decide`, E1.3): members and
   guests have level 0 there, so without it the button fails for every non-operator. On a profile the click is decided
   as the clicker's own command (`self.move` at the role's level; refused, the clicker is told who can allow it;

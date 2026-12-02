@@ -263,15 +263,16 @@ public final class GmMarkupGameTests {
         ua.zentix.almighty.policy.Policy before = gm.policies().current();
         try {
             String line = "{\"text\": \"<action:run:'gamemode creative @s'>creative</action>\", \"to\": [\"run-member\", \"run-builder\"]}";
-            // Sent by an agent whose floor is the owner (private): the sender holds every kind.
-            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\nidentity = \"proxy\""));
+            // gm's floor is the owner (it may do anything); low is an agent at the friends floor (member). The sender's
+            // rights are read when the button is clicked.
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + UUID.randomUUID()
+                    + "\"]\n[agents.gm]\nceiling = \"owner\"\nfloor = \"owner\"\n"));
+            Nodes.refresh(server);
             gm.dispatch().invoke(GM, "say", params(line)).join();
             String button = ChatActions.newest().id();
             check(ChatActions.newest().spec().args().equals(List.of("gamemode creative @s")), "the command kept whole: " + ChatActions.newest().spec());
-            // Sent unasked by an agent at the member floor (friends).
-            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + UUID.randomUUID() + "\"]"));
-            Nodes.refresh(server);
-            gm.dispatch().invoke(GM, "say", params(line)).join();
+            Caller low = new Caller(ua.zentix.almighty.bridge.Agents.of(java.util.Map.of("low", "l".repeat(32))).get("low"), "test");
+            gm.dispatch().invoke(low, "say", params(line)).join();
             String fromMember = ChatActions.newest().id();
             gm.roles().set(builderId, "run-builder", ua.zentix.almighty.policy.Role.BUILDER, null, ua.zentix.almighty.policy.Role.OWNER, "test");
             Nodes.refresh(server);

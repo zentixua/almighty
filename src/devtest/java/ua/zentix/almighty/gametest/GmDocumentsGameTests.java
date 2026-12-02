@@ -73,7 +73,8 @@ public final class GmDocumentsGameTests {
 
             u = call(gm, "undo", String.format(Locale.ROOT, "{\"change\":%d,\"wait\":0}", ruleChange)).getAsJsonObject();
             check(u.getAsJsonObject("files").getAsJsonArray("restored").toString().contains("rules.json"), "rules.json restored: " + u);
-            check(!Files.readString(rules, StandardCharsets.UTF_8).contains("e43-persisted"), "the file follows");
+            // No rules.json before the rule: the undo removes it again.
+            check(!Files.exists(rules) || !Files.readString(rules, StandardCharsets.UTF_8).contains("e43-persisted"), "the file follows");
             check(!call(gm, "rules", "{}").toString().contains("e43-persisted"), "and the live rules follow: " + call(gm, "rules", "{}"));
 
             // A hand edit since: a conflict, and the edit stays.

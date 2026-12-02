@@ -563,7 +563,6 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
         return List.copyOf(out);
     }
 
-    /** A whole number from {@code lo} to {@code hi}; absent: the default. */
     /** A true/false default; anything else is named in {@code errors} and the default kept. */
     private static boolean flag(Object v, String key, boolean d, List<String> errors) {
         if (v == null) return d;
@@ -572,6 +571,7 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
         return d;
     }
 
+    /** A whole number from {@code lo} to {@code hi}; absent: the default. */
     private static int bounded(Object v, String key, int fallback, int lo, int hi, List<String> errors) {
         if (v == null) return fallback;
         if (!(v instanceof Number n) || n.doubleValue() != n.longValue() || n.longValue() < lo || n.longValue() > hi) {

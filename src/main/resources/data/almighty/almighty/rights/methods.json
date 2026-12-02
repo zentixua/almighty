@@ -1,0 +1,28 @@
+{
+  "description": "Who holds each method kind by default (rights table rows: this role and up). A datapack at data/<namespace>/almighty/rights/*.json and the owner's config/almighty/rights/*.json change a default; a node the mod gives admins or the owner only in the owner's files. A permission plugin (LuckPerms) still decides per player above these.",
+  "defaults": {
+    "knowledge": "guest",
+    "notes.write": "member",
+    "observe.world": "guest",
+    "observe.players": "admin",
+    "observe.self": "guest",
+    "web.read": "member",
+    "speak.reply": "guest",
+    "speak.all": "member",
+    "build": "member",
+    "give.self": "member",
+    "bots": "member",
+    "bots.admin": "admin",
+    "area": "builder",
+    "rules": "builder",
+    "scripts.run": "builder",
+    "undo.any": "admin",
+    "audit": "admin",
+    "approve": "admin",
+    "policy": "guest",
+    "policy.approve": "owner",
+    "command": "guest",
+    "engine": "owner",
+    "voice": "member"
+  }
+}

@@ -135,6 +135,8 @@ public final class GmServer {
     private final Gate gate;
     private final Decisions decisions;
     private ua.zentix.almighty.policy.ConfigFiles files;
+    /** Resource packs on players (E6.6): {@code <world>/almighty/packs.json}, pushed on change and on join. */
+    private ua.zentix.almighty.packs.Packs packs;
     /** The house norms of this world (feedback F11). */
     private final ua.zentix.almighty.knowledge.Norms norms;
     /** The profiles and the world's choice (feedback F11). */
@@ -288,6 +290,7 @@ public final class GmServer {
         Path almightyConfig = GmServer.configDir == null ? server.getServerDirectory().resolve("config").resolve("almighty") : GmServer.configDir;
         Path worldAlmighty = server.getWorldPath(LevelResource.ROOT).resolve("almighty");
         this.norms = new ua.zentix.almighty.knowledge.Norms(worldAlmighty);
+        this.packs = new ua.zentix.almighty.packs.Packs(server, worldAlmighty, GmConfig.PACKS_PUBLIC_URL::get, p -> bots.of(p) != null);
         this.profiles = new ua.zentix.almighty.policy.Profiles.Loaded(almightyConfig.resolve("profiles"), worldAlmighty.resolve("world.toml"));
         this.rightsDir = almightyConfig.resolve("rights");
         this.files = new ua.zentix.almighty.policy.ConfigFiles(almightyConfig, policies, gate, ua.zentix.almighty.policy.ConfigFiles.digest(decisions))
@@ -719,6 +722,8 @@ public final class GmServer {
         // GameTest never runs the bridge (Fabric API's test server calls itself dedicated).
         boolean gametest = server instanceof net.minecraft.gametest.framework.GameTestServer;
         boolean integrated = !server.isDedicatedServer();
+        // E6.6: packs are served on the game port of a dedicated server (players of a LAN world reach no such port).
+        if (!gametest && !integrated && GmConfig.PACKS_HOST.get()) ua.zentix.almighty.packs.PackHost.install(server, gm.packs.dir());
         if (gametest) {
             LOG.info("Almighty bridge: off on a GameTest server");
         } else if (integrated && GmConfig.BRIDGE_INTEGRATED.get() && !loopback(GmConfig.BRIDGE_HOST.get())) {
@@ -917,6 +922,7 @@ public final class GmServer {
      */
     void stop() {
         stopped = true;
+        ua.zentix.almighty.packs.PackHost.uninstall();
         ua.zentix.almighty.documents.DocumentStore.listen(null);
         if (bridge != null) bridge.stop();
         bridge = null;
@@ -995,6 +1001,10 @@ public final class GmServer {
         return quotas;
     }
 
+    public ua.zentix.almighty.packs.Packs packs() {
+        return packs;
+    }
+
     public ua.zentix.almighty.policy.ConfigFiles files() {
         return files;
     }
@@ -1004,6 +1014,30 @@ public final class GmServer {
     }
 
     /** The world's profile, re-read when packs reload or the files change; server thread. */
+    /**
+     * Why {@code sender} (an agent speaking for its requester, or unasked at its floor) could not run {@code command}
+     * itself, or null (E2.15: a run button is never more than its sender may do). The same layers its own call would
+     * meet, without asking anyone: the forgery guard, then the decision by effect (content limits, kinds, the command
+     * level, mod commands only at the player's own level, a map reset); the sender's rights as they are now. Server thread.
+     */
+    public String senderRefusal(ua.zentix.almighty.bridge.Caller sender, net.minecraft.commands.CommandSourceStack source, String command) {
+        var policy = policies.current();
+        String agent = sender.name();
+        java.util.UUID requester = sender.requester();
+        ua.zentix.almighty.policy.Role ceiling = policy.ceiling(agent);
+        ua.zentix.almighty.policy.Role role = requester == null ? policy.floor(agent)
+                : ua.zentix.almighty.policy.Role.min(Nodes.role(requester), ceiling);
+        if (role == ua.zentix.almighty.policy.Role.OWNER) return null;
+        String forged = ua.zentix.almighty.policy.Forgery.refusal(command);
+        if (forged != null) return forged;
+        java.util.List<String> cmds = java.util.List.of(command);
+        var list = effects.read(source, cmds, requester);
+        net.minecraft.server.level.ServerPlayer player = requester == null ? null : server.getPlayerList().getPlayer(requester);
+        int op = player == null ? 0 : Mc.opLevel(server, player.getGameProfile());
+        var d = ua.zentix.almighty.policy.effect.Decide.decide(list, allowance(profile(), role, op, ceiling, effects.levelNeeded(source, cmds), requester, agent));
+        return d.outcome() == ua.zentix.almighty.policy.effect.Decide.Outcome.RUN ? null : d.reason();
+    }
+
     /**
      * The allowance a command call runs with in {@code profile} (E2.2: from the rights table): {@code role} the requester's under the ceiling, or the agent's floor ({@code requester} null),
      * the requester's own op level, the level the commands need.

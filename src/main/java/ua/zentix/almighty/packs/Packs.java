@@ -1,0 +1,414 @@
+package ua.zentix.almighty.packs;
+
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.common.ClientboundResourcePackPopPacket;
+import net.minecraft.network.protocol.common.ClientboundResourcePackPushPacket;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.documents.DocumentStore;
+import ua.zentix.almighty.platform.Mc;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
+import java.util.regex.Pattern;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+import java.util.zip.ZipOutputStream;
+
+/**
+ * Resource packs the game master puts on players (E6.6, layer 1; the one mechanism E6 adds: vanilla has a per-pack push
+ * and pop but no command for them). The state is a document, {@code <world>/almighty/packs.json}: which pack is active
+ * for whom ({@code for}: {@code "all"} or player UUIDs), whether it is required, its prompt. It goes through the world's
+ * document store, so it has history and a call's change points at it (E4.3): {@code undo {change}} puts the earlier
+ * {@code packs.json} back, and this document's reloader pops what is no longer active and pushes what is. The pack files
+ * themselves are content-addressed and immutable ({@code packs/<sha1>.zip}, the name the client checks), so an undo
+ * never needs their bytes back.
+ *
+ * <p>Vanilla re-sends nothing on reconnect: a joining player gets every pack active for them again ({@link #joined}).
+ * Bots get none. A push names a URL each player can reach ({@link PackHost#urlFor}: the owner's {@code packs.public_url},
+ * else the game port at the host they typed); without one the push is skipped and said so. Any thread calls; packets go
+ * out on the server thread.
+ */
+public final class Packs {
+    private static final Logger LOG = LoggerFactory.getLogger("almighty");
+    public static final String DOC = "packs.json";
+    /** A pack's name: what the agent and the owner call it. */
+    private static final Pattern NAME = Pattern.compile("[a-z0-9_-]{1,40}");
+    /** A path inside a pack built from files. */
+    private static final Pattern ENTRY = Pattern.compile("[a-z0-9_./-]{1,200}");
+    /** The vanilla client accepts packs up to 250 MB; the bridge's body bounds what an agent can send far below that. */
+    static final long MAX_BYTES = 250L << 20;
+    static final int MAX_PROMPT = 200;
+    static final int MAX_PACKS = 32;
+
+    /** One pack as the document holds it. {@code players}: empty for everyone. */
+    public record Pack(String name, String sha1, Set<UUID> players, boolean required, String prompt) {
+        boolean forPlayer(UUID id) {
+            return players.isEmpty() || players.contains(id);
+        }
+
+        UUID id() {
+            return UUID.nameUUIDFromBytes(("almighty:" + sha1).getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
+    private final MinecraftServer server;
+    private final Path root;
+    private final Path dir;
+    private final DocumentStore store;
+    private final Supplier<String> publicUrl;
+    private final Predicate<ServerPlayer> bot;
+    private volatile List<Pack> active = List.of();
+    /** GameTest: a base URL standing in for {@code packs.public_url} (no game port listens there). */
+    private volatile String testBase;
+    /** What each online player was sent (pack id → sha1), to pop exactly what goes. Server thread. */
+    private final Map<UUID, Map<UUID, String>> sent = new ConcurrentHashMap<>();
+    /** Recent pushes and pops per player, for {@code pack {action: "list"}} and tests: what the server sent. */
+    private final Map<UUID, List<String>> log = new ConcurrentHashMap<>();
+
+    public Packs(MinecraftServer server, Path worldAlmighty, Supplier<String> publicUrl, Predicate<ServerPlayer> bot) {
+        this.server = server;
+        this.root = worldAlmighty;
+        this.dir = worldAlmighty.resolve("packs");
+        this.publicUrl = publicUrl;
+        this.bot = bot;
+        this.store = DocumentStore.at(worldAlmighty).register(DOC, Packs::validate, this::reload, true);
+        PackHost.dir(dir);
+        try {
+            active = parse(store.read(DOC));
+        } catch (IOException | IllegalArgumentException e) {
+            LOG.warn("Almighty packs: {} is not read ({}); no pack is active", DOC, e.getMessage());
+        }
+    }
+
+    private String base() {
+        String t = testBase;
+        if (t != null) return t;
+        String b = publicUrl.get();
+        return b == null ? "" : b;
+    }
+
+    /** GameTest only: pushes name this base instead of {@code packs.public_url}; null puts the setting back. */
+    public void testBase(String base) {
+        testBase = base;
+    }
+
+    public Path dir() {
+        return dir;
+    }
+
+    public List<Pack> active() {
+        return active;
+    }
+
+    /** The document's validator: null when good. */
+    static String validate(String text) {
+        try {
+            parse(text);
+            return null;
+        } catch (IllegalArgumentException e) {
+            return e.getMessage();
+        }
+    }
+
+    static List<Pack> parse(String text) {
+        if (text == null || text.isBlank()) return List.of();
+        JsonObject root;
+        try {
+            root = JsonParser.parseString(text).getAsJsonObject();
+        } catch (RuntimeException e) {
+            throw new IllegalArgumentException("not JSON: " + e.getMessage());
+        }
+        List<Pack> out = new ArrayList<>();
+        Set<String> names = new java.util.HashSet<>();
+        JsonArray list = root.has("packs") && root.get("packs").isJsonArray() ? root.getAsJsonArray("packs") : new JsonArray();
+        for (JsonElement e : list) {
+            JsonObject o = e.getAsJsonObject();
+            String name = o.get("name").getAsString();
+            String sha = o.get("sha1").getAsString();
+            if (!NAME.matcher(name).matches()) throw new IllegalArgumentException("name: " + name);
+            if (!sha.matches("[0-9a-f]{40}")) throw new IllegalArgumentException(name + ": sha1");
+            if (!names.add(name)) throw new IllegalArgumentException("two packs named " + name);
+            Set<UUID> players = new LinkedHashSet<>();
+            if (o.has("for") && o.get("for").isJsonArray()) {
+                for (JsonElement p : o.getAsJsonArray("for")) players.add(UUID.fromString(p.getAsString()));
+            }
+            String prompt = o.has("prompt") ? o.get("prompt").getAsString() : null;
+            out.add(new Pack(name, sha, Set.copyOf(players), o.has("required") && o.get("required").getAsBoolean(), prompt));
+        }
+        if (out.size() > MAX_PACKS) throw new IllegalArgumentException("at most " + MAX_PACKS + " packs");
+        return List.copyOf(out);
+    }
+
+    static String text(List<Pack> packs) {
+        JsonArray list = new JsonArray();
+        for (Pack p : packs) {
+            JsonObject o = new JsonObject();
+            o.addProperty("name", p.name());
+            o.addProperty("sha1", p.sha1());
+            if (p.players().isEmpty()) o.addProperty("for", "all");
+            else {
+                JsonArray f = new JsonArray();
+                p.players().stream().map(UUID::toString).sorted().forEach(f::add);
+                o.add("for", f);
+            }
+            if (p.required()) o.addProperty("required", true);
+            if (p.prompt() != null) o.addProperty("prompt", p.prompt());
+            list.add(o);
+        }
+        JsonObject root = new JsonObject();
+        root.add("packs", list);
+        return new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(root) + "\n";
+    }
+
+    /** The reloader: the live state follows the document (a write, an undo, a revert of a change), then players follow it. */
+    private String reload() {
+        try {
+            active = parse(store.read(DOC));
+        } catch (IOException | IllegalArgumentException e) {
+            return e.getMessage();
+        }
+        if (server.isSameThread()) sync();
+        else server.execute(this::sync);
+        return null;
+    }
+
+    /** Every online player gets what is active for them and loses what is not. Server thread. */
+    void sync() {
+        for (ServerPlayer p : server.getPlayerList().getPlayers()) sync(p);
+    }
+
+    private void sync(ServerPlayer p) {
+        if (bot.test(p)) return;
+        Map<UUID, String> mine = sent.computeIfAbsent(p.getUUID(), k -> new LinkedHashMap<>());
+        Map<UUID, Pack> want = new LinkedHashMap<>();
+        for (Pack k : active) if (k.forPlayer(p.getUUID())) want.put(k.id(), k);
+        for (var it = mine.entrySet().iterator(); it.hasNext(); ) {
+            var e = it.next();
+            if (want.containsKey(e.getKey())) continue;
+            p.connection.send(new ClientboundResourcePackPopPacket(Optional.of(e.getKey())));
+            note(p, "pop " + e.getValue());
+            it.remove();
+        }
+        for (Pack k : want.values()) {
+            if (mine.containsKey(k.id())) continue;
+            String url = PackHost.urlFor(p, k.sha1(), base());
+            if (url == null) {
+                note(p, "unreachable " + k.sha1());
+                continue;
+            }
+            p.connection.send(new ClientboundResourcePackPushPacket(k.id(), url, k.sha1(), k.required(),
+                    Optional.ofNullable(k.prompt()).map(Component::literal)));
+            note(p, "push " + k.sha1());
+            mine.put(k.id(), k.sha1());
+        }
+    }
+
+    private void note(ServerPlayer p, String what) {
+        List<String> l = log.computeIfAbsent(p.getUUID(), k -> java.util.Collections.synchronizedList(new ArrayList<>()));
+        l.add(what);
+        if (l.size() > 64) l.remove(0);
+    }
+
+    /** What the server sent {@code player} lately ({@code push|pop|unreachable <sha1>}), oldest first. */
+    public List<String> sentTo(UUID player) {
+        List<String> l = log.get(player);
+        if (l == null) return List.of();
+        synchronized (l) {
+            return List.copyOf(l);
+        }
+    }
+
+    /** A player joined: vanilla re-sends nothing, so every pack active for them goes again. Server thread. */
+    public void joined(ServerPlayer p) {
+        sent.remove(p.getUUID());
+        sync(p);
+    }
+
+    public void left(ServerPlayer p) {
+        sent.remove(p.getUUID());
+    }
+
+    /**
+     * {@code pack {action: "add"}}: stores the pack's bytes under their SHA-1 and makes it active for {@code players}
+     * (empty: everyone), replacing a pack of the same name. A document write: recorded in the call's change. Adds and
+     * removes run one at a time (two workers at once would each write a list without the other's pack).
+     */
+    public synchronized JsonObject add(String name, byte[] zip, Set<UUID> players, boolean required, String prompt) throws RpcException {
+        if (!NAME.matcher(name).matches()) throw RpcException.badRequest("name: 1-40 lowercase letters, digits, - and _");
+        if (prompt != null) {
+            prompt = prompt.strip();
+            if (prompt.length() > MAX_PROMPT || prompt.indexOf('§') >= 0 || prompt.codePoints().anyMatch(Character::isISOControl)) {
+                throw RpcException.badRequest("prompt: plain text, at most " + MAX_PROMPT + " characters");
+            }
+            if (prompt.isEmpty()) prompt = null;
+        }
+        checkZip(zip);
+        String sha = sha1(zip);
+        try {
+            Files.createDirectories(dir);
+            Path f = dir.resolve(sha + ".zip");
+            if (!Files.isRegularFile(f)) {
+                Path tmp = Files.createTempFile(dir, sha, ".tmp");
+                try {
+                    Files.write(tmp, zip);
+                    Files.move(tmp, f, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                } finally {
+                    Files.deleteIfExists(tmp);
+                }
+            }
+        } catch (IOException e) {
+            throw new RpcException(500, "io", "The pack could not be stored: " + e.getMessage());
+        }
+        List<Pack> next = new ArrayList<>();
+        for (Pack p : active) if (!p.name().equals(name)) next.add(p);
+        next.add(new Pack(name, sha, Set.copyOf(players), required, prompt));
+        write(next);
+        JsonObject out = describe(next.get(next.size() - 1));
+        out.addProperty("bytes", zip.length);
+        out.addProperty("hosting", PackHost.hosting() ? "game port" : base().isBlank() ? "none" : "packs.public_url");
+        if (!PackHost.hosting() && base().isBlank()) {
+            out.addProperty("warning", "nothing hosts packs on this server (not a dedicated server, or the game port could not be hooked): "
+                    + "set packs.public_url to where the owner serves config's packs folder");
+        }
+        out.addProperty("undo", "undo {change} of this call pops it again");
+        return out;
+    }
+
+    /** {@code pack {action: "remove"}}: the pack is no longer active (its file stays: an undo may push it again). */
+    public synchronized JsonObject remove(String name) throws RpcException {
+        List<Pack> next = new ArrayList<>(active);
+        if (!next.removeIf(p -> p.name().equals(name))) throw RpcException.notFound("No active pack " + name);
+        write(next);
+        JsonObject out = new JsonObject();
+        out.addProperty("name", name);
+        out.addProperty("removed", true);
+        return out;
+    }
+
+    public JsonObject list() {
+        JsonArray packs = new JsonArray();
+        for (Pack p : active) packs.add(describe(p));
+        JsonObject out = new JsonObject();
+        out.add("packs", packs);
+        out.addProperty("hosting", PackHost.hosting() ? "game port" : base().isBlank() ? "none" : "packs.public_url");
+        return out;
+    }
+
+    private JsonObject describe(Pack p) {
+        JsonObject o = new JsonObject();
+        o.addProperty("name", p.name());
+        o.addProperty("sha1", p.sha1());
+        if (p.players().isEmpty()) o.addProperty("for", "all");
+        else {
+            JsonArray f = new JsonArray();
+            for (UUID id : p.players()) {
+                ServerPlayer sp = server.getPlayerList().getPlayer(id);
+                f.add(sp != null ? Mc.name(sp.getGameProfile()) : id.toString());
+            }
+            o.add("for", f);
+        }
+        o.addProperty("required", p.required());
+        if (p.prompt() != null) o.addProperty("prompt", p.prompt());
+        return o;
+    }
+
+    private void write(List<Pack> next) throws RpcException {
+        try {
+            DocumentStore.Result r = store.write(DOC, next.isEmpty() ? "" : text(next));
+            if (r.reload() != null) throw new RpcException(500, "reload", r.reload());
+        } catch (DocumentStore.Invalid e) {
+            throw RpcException.badRequest(e.getMessage());
+        } catch (DocumentStore.Conflict e) {
+            throw RpcException.conflict(e.getMessage());
+        } catch (IOException e) {
+            throw new RpcException(500, "io", "packs.json could not be written: " + e.getMessage());
+        }
+    }
+
+    /** A resource pack: a zip with {@code pack.mcmeta} at its root, within the client's size bound. */
+    static void checkZip(byte[] zip) throws RpcException {
+        if (zip.length == 0 || zip.length > MAX_BYTES) throw RpcException.badRequest("zip: a resource pack of 1 byte to 250 MB");
+        boolean meta = false;
+        try (ZipInputStream in = new ZipInputStream(new ByteArrayInputStream(zip))) {
+            for (ZipEntry e; (e = in.getNextEntry()) != null; ) if (e.getName().equals("pack.mcmeta")) meta = true;
+        } catch (IOException | IllegalArgumentException e) {
+            throw RpcException.badRequest("zip: not a zip file (" + e.getMessage() + ")");
+        }
+        if (!meta) throw RpcException.badRequest("zip: a resource pack needs pack.mcmeta at its root");
+    }
+
+    /**
+     * A pack built from files ({@code path → text}, or {@code {base64}} for images and sounds): entries in name order
+     * with no timestamps, so the same files make the same SHA-1.
+     */
+    public static byte[] zip(JsonObject files) throws RpcException {
+        Map<String, byte[]> entries = new TreeMap<>();
+        for (Map.Entry<String, JsonElement> e : files.entrySet()) {
+            String path = e.getKey();
+            if (!ENTRY.matcher(path).matches() || path.startsWith("/") || path.contains("..") || path.endsWith("/")) {
+                throw RpcException.badRequest("files: " + path + " is not a path inside a pack (lowercase letters, digits, _ . - /)");
+            }
+            JsonElement v = e.getValue();
+            byte[] bytes;
+            if (v.isJsonPrimitive()) bytes = v.getAsString().getBytes(StandardCharsets.UTF_8);
+            else if (v.isJsonObject() && v.getAsJsonObject().has("base64")) {
+                try {
+                    bytes = java.util.Base64.getDecoder().decode(v.getAsJsonObject().get("base64").getAsString());
+                } catch (IllegalArgumentException x) {
+                    throw RpcException.badRequest("files: " + path + ": base64");
+                }
+            } else throw RpcException.badRequest("files: " + path + ": text, or {base64}");
+            entries.put(path, bytes);
+        }
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (ZipOutputStream z = new ZipOutputStream(out)) {
+            for (Map.Entry<String, byte[]> e : entries.entrySet()) {
+                ZipEntry ze = new ZipEntry(e.getKey());
+                ze.setTime(0);
+                z.putNextEntry(ze);
+                z.write(e.getValue());
+                z.closeEntry();
+            }
+        } catch (IOException e) {
+            throw new RpcException(500, "io", e.getMessage());
+        }
+        return out.toByteArray();
+    }
+
+    static String sha1(byte[] bytes) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-1").digest(bytes));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+}

@@ -15,7 +15,8 @@ as the new one covers it, in the same PR. EXECUTION.md's "keep Open Skies workin
 
 1. **Your open PRs first.** List open PRs whose head branch starts with `vision/` (`gh pr list`). For any that has a
    merge conflict, merge `origin/main` into it, fix, test, push. For any with failed checks, find the root cause, fix,
-   push. A PR with green checks and no conflict: make sure auto-merge is on (`gh pr merge <n> --auto --squash`). Do this
+   push. A PR with green checks (required check "Сборка и тесты") and no conflict: merge it (`gh pr merge <n> --squash
+   --delete-branch`; `--auto` instead when the repository allows auto-merge). Do this
    for every vision PR, whoever opened it, unless another worker pushed to it in the last 2 hours. A PR whose base is
    another `vision/*` branch that has merged: retarget it to `main` (`gh pr edit <n> --base main`), merge `origin/main`
    into it, push. A pushed `vision/*` branch without a PR whose issue is still open: test it and open its PR.
@@ -32,7 +33,7 @@ as the new one covers it, in the same PR. EXECUTION.md's "keep Open Skies workin
 5. **Review:** one fresh subagent given only the diff and surrounding code, told to report serious errors only (wrong
    behaviour, crashes, blown tick budget). Fix what it finds.
 6. **PR:** push, `gh pr create` (body: what changed and why, tests with numbers, deviations, `Closes #<n>`, ending with
-   `🤖 Generated with [Claude Code](https://claude.com/claude-code)`), then `gh pr merge --auto --squash`. Remove the
+   `🤖 Generated with [Claude Code](https://claude.com/claude-code)`), then merge it once green (step 1). Remove the
    `claimed` label only if you give the issue up.
 7. Go back to step 1. Long waits (CI) go through the mission's WAITING file, never a sleep in a turn. When nothing is
    unblocked, write WAITING `ci:zentixua/almighty#<an open vision PR>` and end the turn.

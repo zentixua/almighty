@@ -21,6 +21,12 @@
     "approve": "admin",
     "policy": "guest",
     "policy.approve": "owner",
+    "file.policy": "owner",
+    "file.world": "owner",
+    "file.norms": "owner",
+    "file.notes": "owner",
+    "file.roles": "owner",
+    "file.scripts": "owner",
     "command": "guest",
     "engine": "owner",
     "voice": "member"

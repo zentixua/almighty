@@ -23,7 +23,10 @@ import java.util.regex.Pattern;
  * <ul>
  * <li>the owner (an owner's request, the console, an owner client) — applied at once; only host-level changes
  * (an agent raised to an owner ceiling) need the console;</li>
- * <li>a player's request — never: players cannot originate policy changes;</li>
+ * <li>a player's request — only for an area whose row the player's rights hold ({@code almighty.file.<area>}, E4.5:
+ * {@link #area}; every area is the owner's by default, and the owner's {@code config/almighty/rights/} lowers one);
+ * a holder who is not the owner gets the agent's friction for grants (policy.toml asks the owner, a granting
+ * profile needs the owner's click);</li>
  * <li>the agent's own initiative — a change that only restricts applies at once; one that grants anything waits
  * for one owner's approval (the admin digest, decided by a holder of {@code almighty.policy.approve}).</li>
  * </ul>
@@ -84,8 +87,8 @@ public final class ConfigFiles {
     /** The world's files, served under {@code file} beside the config ones; the same owner-origin rule. */
     private JsonObject worldFile(Args a, String action, String path) throws IOException, RpcException {
         if (norms == null) throw RpcException.notFound("No world files on this server");
-        boolean owner = owner(a);
         if (path.equals(NORMS)) {
+            boolean may = may(a, Node.FILE_NORMS);
             return switch (action) {
                 case "read" -> {
                     JsonObject out = new JsonObject();
@@ -94,11 +97,11 @@ public final class ConfigFiles {
                     yield out;
                 }
                 case "write" -> {
-                    JsonObject done = norms.write(a.string("text"), owner);
+                    JsonObject done = norms.write(a.string("text"), may);
                     profiles.setupDone();
                     yield done;
                 }
-                case "undo" -> norms.undo(owner);
+                case "undo" -> norms.undo(may);
                 default -> throw RpcException.badRequest("action: read, write or undo");
             };
         }
@@ -111,7 +114,7 @@ public final class ConfigFiles {
                 return out;
             }
             case "write" -> {
-                return chooseProfile(a, owner, p);
+                return chooseProfile(a, may(a, Node.FILE_WORLD), owner(a), p);
             }
             default -> throw RpcException.badRequest("action: read or write (" + WORLD + ")");
         }
@@ -127,8 +130,9 @@ public final class ConfigFiles {
      * in words (the agent may have misread them). The console applies at once. On a server that verifies nobody
      * (identity offline: anyone can join with a friend's name) a granting choice needs a second click.
      */
-    private JsonObject chooseProfile(Args a, boolean owner, Path p) throws IOException, RpcException {
-        if (!owner) throw new RpcException(403, "policy", "The world's profile is chosen only when the owner asks");
+    private JsonObject chooseProfile(Args a, boolean may, boolean owner, Path p) throws IOException, RpcException {
+        if (!may) throw new RpcException(403, "policy", "The world's profile is chosen only when the owner asks (or a role holding "
+                + Node.FILE_WORLD.key() + ")");
         Setup.World asked;
         try {
             asked = Setup.world(a.string("text"));
@@ -153,6 +157,8 @@ public final class ConfigFiles {
             boolean console = a.caller().agent() == null;
             boolean clicked = applied();
             if (grants != null && !console) {
+                // A holder of file.world who is not the owner narrows at once; the owner's click is the owner's (E4.5).
+                if (!owner) throw new RpcException(403, "policy", "This profile grants " + grants + ": only the owner chooses it");
                 JsonObject proposal = a.raw().deepCopy();
                 proposal.remove(SECOND);
                 // Only the server's words reach the owner here: no agent summary beside the rendered grants.
@@ -257,7 +263,9 @@ public final class ConfigFiles {
      * (a revoked approval, an expired role) and scripts are the owner's code. Refused (409) after a hand edit since.
      */
     private JsonObject undoDocument(Args a, String path) throws IOException, RpcException {
-        if (!owner(a)) throw new RpcException(403, "policy", path + " is walked back only when the owner asks");
+        // Approvals, granted roles and grants to roles: a step back may bring a revoked grant back, so the owner's alone
+        // whatever row is lowered (E4.5 review); notes, roles and scripts follow their area's row.
+        if (OWNER_DOCUMENTS.contains(path) ? !owner(a) : !may(a, area(path))) throw new RpcException(403, "policy", path + " is walked back only when the owner asks");
         try {
             var r = store(path, NOTE.matcher(path).matches() || ROLE.matcher(path).matches()).undo(path);
             if (r == null) throw RpcException.notFound("No earlier " + path + " saved");
@@ -342,7 +350,7 @@ public final class ConfigFiles {
         Path p = resolve(path);
         // Scripts are the owner's code (they may hold anything the owner wrote): only the owner reads them here.
         // Notes are served to every agent by notes anyway.
-        if (SCRIPT.matcher(path).matches() && !owner(a)) throw new RpcException(403, "policy", "Scripts are read only when the owner asks");
+        if (SCRIPT.matcher(path).matches() && !may(a, Node.FILE_SCRIPTS)) throw new RpcException(403, "policy", "Scripts are read only when the owner asks");
         if (!Files.isRegularFile(p)) throw RpcException.notFound("No " + path);
         JsonObject out = new JsonObject();
         out.addProperty("path", path);
@@ -363,6 +371,28 @@ public final class ConfigFiles {
         if (a.caller().agent() == null) return true;
         Gate.Rights r = gate.rights(a.caller(), a.raw());
         return r.ticket() != null && r.effective() == Role.OWNER;
+    }
+
+    /**
+     * Whether this call may change the area {@code n} names (E4.5, principle 6: the same rights table decides): the
+     * console or an internal caller always; a request whose player's rights hold the node (the owner always, the
+     * table's owner short-circuit; others only where the owner's rights files lowered its row), capped by the agent's
+     * ceiling; the agent unasked never (its own initiative gets the friction instead).
+     */
+    public boolean may(Args a, Node n) throws RpcException {
+        if (a.caller().agent() == null) return true;
+        Gate.Rights r = gate.rights(a.caller(), a.raw());
+        return r.ticket() != null && gate.holds(r, n, null);
+    }
+
+    /** The area (its {@code almighty.file.<area>} row) a path of {@code file} belongs to. */
+    static Node area(String path) {
+        if (path.equals(NORMS)) return Node.FILE_NORMS;
+        if (path.equals(WORLD)) return Node.FILE_WORLD;
+        if (ROLE.matcher(path).matches()) return Node.FILE_ROLES;
+        if (NOTE.matcher(path).matches()) return Node.FILE_NOTES;
+        if (SCRIPT.matcher(path).matches()) return Node.FILE_SCRIPTS;
+        return Node.FILE_POLICY;
     }
 
     /** A setup proposal (world.toml) the owner applied with their own click (F16). */
@@ -405,12 +435,14 @@ public final class ConfigFiles {
             ua.zentix.almighty.documents.DocumentStore.Invalid, ua.zentix.almighty.documents.DocumentStore.Conflict {
         Path p = resolve(path);
         boolean owner = owner(a);
-        if (!owner && a.caller().requester() != null && !approved()) {
-            throw new RpcException(403, "policy", "Players cannot change Almighty's files (only the owner, or restricting changes by the agent)");
+        Node area = area(path);
+        if (!owner && a.caller().requester() != null && !approved() && !may(a, area)) {
+            throw new RpcException(403, "policy", "Players cannot change " + path + " (only the owner, a role holding " + area.key()
+                    + ", or restricting changes by the agent)");
         }
         if (ROLE.matcher(path).matches()) {
             // A game master's role is who it is on this server: the owner's words only (E7.2). Empty: back to the template.
-            if (!owner) throw new RpcException(403, "policy", "A game master's role is written only when the owner asks");
+            if (!may(a, Node.FILE_ROLES)) throw new RpcException(403, "policy", "A game master's role is written only when the owner asks");
             if (text.isEmpty()) {
                 if (Files.exists(p)) store(path, true).write(path, "");
                 return done(path, what, "removed; this game master is the Companion again");
@@ -421,7 +453,7 @@ public final class ConfigFiles {
         if (NOTE.matcher(path).matches()) {
             // The owner's server notes are served as the owner's (plan 5.4): written only when the owner asks. The
             // agent's own notes go to world notes (notes {id: "world:<name>", text}), with provenance.
-            if (!owner) throw new RpcException(403, "policy", "Server notes are written only when the owner asks; write a world note instead (notes {id: \"world:<name>\", text})");
+            if (!may(a, Node.FILE_NOTES)) throw new RpcException(403, "policy", "Server notes are written only when the owner asks; write a world note instead (notes {id: \"world:<name>\", text})");
             if (text.isEmpty()) {
                 if (Files.exists(p)) store(path, true).write(path, "");
                 return done(path, what, "removed");
@@ -431,7 +463,7 @@ public final class ConfigFiles {
         }
         if (!path.equals("policy.toml")) {
             // Scripts run code in the server JVM: only the owner writes them (and approves them to run, step 11).
-            if (!owner) throw new RpcException(403, "policy", "Scripts are written only when the owner asks");
+            if (!may(a, Node.FILE_SCRIPTS)) throw new RpcException(403, "policy", "Scripts are written only when the owner asks");
             store(path, false).write(path, text);
             return done(path, what, "written; it runs only after the owner approves it (/almighty script approve)");
         }
@@ -467,7 +499,8 @@ public final class ConfigFiles {
             }
             apply(p, text, a.raw().has("undo_of") ? a.raw().get("undo_of").getAsString() : null);
             if (!owner && !approved) {
-                asker.told("The agent " + a.caller().name() + " changed policy.toml on its own (only restricting; sha256 " + sha(text)
+                asker.told("The agent " + a.caller().name() + " changed policy.toml " + (a.caller().requester() != null
+                        ? "at a request holding " + Node.FILE_POLICY.key() : "on its own") + " (only restricting; sha256 " + sha(text)
                         + "). Undo: /almighty policy undo");
             }
         }

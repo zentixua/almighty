@@ -472,6 +472,69 @@ public final class GmGateGameTests {
     }
 
     /**
+     * E4.5 (principle 6): who may change which of Almighty's files is a row of the rights table, {@code almighty.file.<area>},
+     * the owner's by default. A member cannot choose the world's profile; the owner can. The owner's rights file lowers
+     * {@code file.notes} to builders: a builder then writes the owner's notes and nothing else (not the norms, the world's
+     * profile or a script), and a member still cannot.
+     */
+    @GameTest(template = "floor", batch = "gm_gate_file_rows")
+    public static void fileAreasAreRows(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        Policy before = gm.policies().current();
+        UUID ownerId = UUID.randomUUID();
+        UUID builderId = UUID.randomUUID();
+        ServerPlayer owner = player(h, "e45-owner", ownerId);
+        ServerPlayer builder = player(h, "e45-builder", builderId);
+        ServerPlayer member = player(h, "e45-member", UUID.randomUUID());
+        java.nio.file.Path rights = gm.rightsDir().resolve("gametest-e45.json");
+        java.nio.file.Path note = gm.files().dir().resolve("notes").resolve("e45.md");
+        try {
+            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + ownerId + "\"]"));
+            check(gm.roles().set(builderId, "e45-builder", ua.zentix.almighty.policy.Role.BUILDER, null, ua.zentix.almighty.policy.Role.OWNER, "test") == null, "role");
+            String ot = ticket(h, gm, owner, "keep the profile");
+            String bt = ticket(h, gm, builder, "write a note about the farm");
+            String mt = ticket(h, gm, member, "make this world creative");
+            String profile = gm.profile().name();
+            String world = "{\"action\":\"write\",\"path\":\"world.toml\",\"text\":\"profile = \\\"" + profile + "\\\"\",\"for\":\"%s\"}";
+            check(refused(gm, "file", params(world, mt)).status() == 403, "a member chose the world's profile");
+            JsonObject done = gm.dispatch().invoke(GM, "file", params(world, ot)).join().getAsJsonObject();
+            check(done.get("profile").getAsString().equals(profile), "the owner chose the world's profile: " + done);
+            String notes = "{\"action\":\"write\",\"path\":\"notes/e45.md\",\"text\":\"The farm is north.\",\"for\":\"%s\"}";
+            check(refused(gm, "file", params(notes, bt)).status() == 403, "a builder wrote the owner's notes by default");
+
+            java.nio.file.Files.createDirectories(gm.rightsDir());
+            java.nio.file.Files.writeString(rights, "{\"defaults\": {\"file.notes\": \"builder\"}}");
+            ua.zentix.almighty.policy.rights.MethodDefaults.load(server.getResourceManager(), gm.rightsDir());
+            check(ua.zentix.almighty.policy.Node.FILE_NOTES.defaultRole() == ua.zentix.almighty.policy.Role.BUILDER, "the owner's row is read");
+            gm.dispatch().invoke(GM, "file", params(notes, bt)).join();
+            check(java.nio.file.Files.readString(note).contains("The farm is north."), "the builder wrote the note");
+            check(refused(gm, "file", params(notes, mt)).status() == 403, "a member still cannot");
+            check(refused(gm, "file", params(world, bt)).status() == 403, "the builder chose the world's profile");
+            check(refused(gm, "file", params("{\"action\":\"write\",\"path\":\"norms.md\",\"text\":\"Anything goes.\",\"for\":\"%s\"}", bt)).status() == 403,
+                    "the builder wrote the norms");
+            check(refused(gm, "file", params("{\"action\":\"write\",\"path\":\"scripts/e45.groovy\",\"text\":\"1\",\"for\":\"%s\"}", bt)).status() == 403,
+                    "the builder wrote a script");
+            // Lowered for scripts too, a builder writes one, but walking an approval back stays the owner's (review).
+            java.nio.file.Files.writeString(rights, "{\"defaults\": {\"file.notes\": \"builder\", \"file.scripts\": \"builder\"}}");
+            ua.zentix.almighty.policy.rights.MethodDefaults.load(server.getResourceManager(), gm.rightsDir());
+            gm.dispatch().invoke(GM, "file", params("{\"action\":\"write\",\"path\":\"scripts/e45.groovy\",\"text\":\"1\",\"for\":\"%s\"}", bt)).join();
+            check(refused(gm, "file", params("{\"action\":\"undo\",\"path\":\"scripts/approved.json\",\"for\":\"%s\"}", bt)).status() == 403,
+                    "the builder walked an approval back");
+        } finally {
+            java.nio.file.Files.deleteIfExists(rights);
+            ua.zentix.almighty.policy.rights.MethodDefaults.load(server.getResourceManager(), gm.rightsDir());
+            java.nio.file.Files.deleteIfExists(note);
+            java.nio.file.Files.deleteIfExists(gm.files().dir().resolve("scripts").resolve("e45.groovy"));
+            gm.roles().set(builderId, "e45-builder", null, null, ua.zentix.almighty.policy.Role.OWNER, "test");
+            gm.policies().set(before);
+            for (ServerPlayer p : new ServerPlayer[] {owner, builder, member}) server.getPlayerList().remove(p);
+        }
+        check(ua.zentix.almighty.policy.Node.FILE_NOTES.defaultRole() == ua.zentix.almighty.policy.Role.OWNER, "the default is back");
+        h.succeed();
+    }
+
+    /**
      * E2.3: method defaults are rights-table rows from data. The devtest's datapack row narrows {@code web.read} to
      * builders and cannot lower {@code engine} (named in the errors); the owner's {@code config/almighty/rights/} file
      * lowers {@code web.read} to guests and wins; removing it puts the datapack's row back. The gate's table follows.

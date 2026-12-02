@@ -58,4 +58,21 @@ class MethodDefaultsTest {
         assertEquals(java.util.Set.of(Node.WEB_READ, Node.AUDIT), into.keySet(), "web.read lowered, audit raised: " + errs);
         assertEquals(3, errs.size(), "engine, policy.approve, observe.players: " + errs);
     }
+
+    /** E4.5: who may change which of Almighty's files is a row, the owner's by default; only the owner's files lower it. */
+    @Test
+    void fileAreasAreTheOwnersRows() {
+        for (Node n : Node.values()) if (n.id().startsWith("file.")) assertEquals(Role.OWNER, n.defaultRole(), n.id());
+        java.util.Map<Node, MethodDefaults.Default> into = new java.util.EnumMap<>(Node.class);
+        java.util.Map<Node, MethodDefaults.Default> mod = new java.util.EnumMap<>(Node.class);
+        for (Node n : Node.values()) mod.put(n, MethodDefaults.get(n));
+        java.util.List<String> errs = new java.util.ArrayList<>();
+        MethodDefaults.apply(into, mod, "pack:x", "{\"defaults\": {\"file.notes\": \"builder\"}}", false, errs);
+        assertTrue(into.isEmpty() && errs.size() == 1, "a datapack cannot lower file.notes: " + errs);
+        MethodDefaults.apply(into, mod, "config:x", "{\"defaults\": {\"file.notes\": \"builder\"}}", true, errs);
+        assertEquals(Role.BUILDER, into.get(Node.FILE_NOTES).role(), "the owner's file can");
+        assertEquals(Node.FILE_NOTES, ConfigFiles.area("notes/farm.md"));
+        assertEquals(Node.FILE_SCRIPTS, ConfigFiles.area("scripts/farm.groovy"));
+        assertEquals(Node.FILE_POLICY, ConfigFiles.area("policy.toml"));
+    }
 }

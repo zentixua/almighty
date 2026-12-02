@@ -34,7 +34,7 @@ class ChatShapeTest {
 
     @Test
     void publicSpeechNamesTheGameMasterOnce() {
-        Component line = Chat.speech(Component.literal("Welcome!"));
+        Component line = Chat.speech("Almighty", Component.literal("Welcome!"));
         assertEquals("Almighty: Welcome!", line.getString());
         List<Style> s = styles(line);
         assertEquals(color(Chat.NAME_COLOR), s.get(0).getColor(), "the name in its accent colour");

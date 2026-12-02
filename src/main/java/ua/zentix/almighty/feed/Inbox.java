@@ -51,7 +51,18 @@ public final class Inbox {
         this.feed = feed;
         this.tickets = tickets;
         this.agents = agents;
-        this.addressing = new Addressing(new ArrayList<>(GmConfig.addressNames()), new ArrayList<>(GmConfig.FEED_TYPO_NAMES.get()), System::currentTimeMillis);
+        this.addressing = new Addressing(List.of(), List.of(), System::currentTimeMillis);
+        this.addressing.book(GmConfig.addressBook());
+    }
+
+    /** The policy version the address book was read at: names follow policy.toml (E7.3). */
+    private long bookAt = -1;
+
+    private void refreshBook() {
+        long now = ua.zentix.almighty.policy.Policies.CHANGES.get();
+        if (now == bookAt) return;
+        bookAt = now;
+        addressing.book(GmConfig.addressBook());
     }
 
     public Addressing addressing() {
@@ -128,6 +139,7 @@ public final class Inbox {
      * the line is never addressed (no ticket).
      */
     public void chat(ServerPlayer player, JsonObject d, String text) {
+        refreshBook();
         // A GM bot's chat is the GM's own voice, never a message to it.
         Addressing.Via via = bot(player) ? null
                 : addressing.chat(player.getUUID(), text, humans().stream().allMatch(p -> p == player));
@@ -141,6 +153,18 @@ public final class Inbox {
             via = null;
         }
         String to = defaultAgent();
+        // E7.3: a line that calls another agent by its own name ("Chaos, …") is that agent's, as /gm @chaos is, and
+        // stays with it (no handover); the default agent's names route as before.
+        boolean byName = false;
+        if (via == Addressing.Via.NAME) {
+            String named = addressing.named(text);
+            Agents known = agents.get();
+            if (named != null && !named.isEmpty() && !named.equals(GmConfig.FEED_DEFAULT_AGENT.get())
+                    && (known == null || known.get(named) != null)) {
+                to = named;
+                byName = known != null;
+            }
+        }
         if (via != null && !heard(player, to)) {
             // Named, the player clearly meant the GM: told once (throttled), not left in silence (P19).
             if (via == Addressing.Via.NAME) drop(player, NOT_HEARD, "chat");
@@ -151,7 +175,8 @@ public final class Inbox {
             feed.add("chat", d);
             return;
         }
-        deliver(player, "chat", d, via, to, false);
+        if (byName) d.addProperty("named", true);
+        deliver(player, "chat", d, via, to, byName);
     }
 
     /** The agent that gets messages not addressed to one by name ({@link Agents#route}). */

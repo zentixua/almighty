@@ -20,7 +20,7 @@ player's game language.
 | `/gm restore` | What was done to you in the last 24 hours, at anyone's request: your inventory, effects or place, blocks in a claim you belong to or where your own requests built, creatures summoned next to you. Each line has `[Restore]`. The `/gm` menu's `[Done to me]` runs it. |
 | `/almighty restore <change>` | Put back your part of that change (your slots and effects, where you stood, your blocks, the creatures near you). What changed since stays. Nobody is asked, and the player who asked for the change is not told. `[Restore]` runs it. |
 
-Players can also address the game master in public chat by its name (`feed.names`); see
+Players can also address the game master in public chat by its name (`names` in its `[agents.<name>]` table of `policy.toml`); see
 [Game master mode](game-master.md).
 
 ## For admins

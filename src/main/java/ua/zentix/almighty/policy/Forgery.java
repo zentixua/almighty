@@ -68,7 +68,7 @@ public final class Forgery {
         String text = fold(decode(command));
         String flat = text.replace("\\", "");
         if (names(flat)) return "Below owner, commands may not carry [Almighty] (reserved for the server's own messages)";
-        if (speaker(flat, ua.zentix.almighty.GmConfig.name())) {
+        if (speakerAny(flat)) {
             return "Below owner, text may not write the game master's name as a speaker (" + ua.zentix.almighty.GmConfig.name()
                     + ": or " + ua.zentix.almighty.GmConfig.name() + " →): that is the shape of its own lines";
         }
@@ -83,7 +83,13 @@ public final class Forgery {
      * or "Text". A name and a colon in separate text parts are not read together.
      */
     public static boolean speaker(String shown) {
-        return speaker(fold(decode(shown)), ua.zentix.almighty.GmConfig.name());
+        return speakerAny(fold(decode(shown)));
+    }
+
+    /** Whether folded text writes any game master's display name as a speaker (E7.3: every agent's own name too). */
+    static boolean speakerAny(String folded) {
+        for (String name : ua.zentix.almighty.GmConfig.displayNames()) if (speaker(folded, name)) return true;
+        return false;
     }
 
     /** {@code folded}: text already folded; {@code name}: the display name as configured. */

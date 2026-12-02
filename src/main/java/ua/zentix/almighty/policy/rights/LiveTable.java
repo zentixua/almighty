@@ -27,7 +27,7 @@ public final class LiveTable {
     private record Built(long changes, Policy policy, Profiles.Profile profile, RightsTable table) {}
 
     private volatile Built current;
-    /** Another profile's table (the migration offer's template), kept beside the world's. */
+    /** Another profile's table (a profile asked about beside the world's), kept beside the world's. */
     private volatile Built other;
 
     public LiveTable(Supplier<Policy> policy, Supplier<Profiles.Profile> profile, Supplier<List<Roles.KindGrant>> grants, RightsTable.Live live) {

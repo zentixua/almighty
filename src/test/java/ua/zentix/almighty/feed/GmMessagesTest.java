@@ -63,14 +63,6 @@ class GmMessagesTest {
             name.set(ua.zentix.almighty.GmConfig.DEFAULT_NAME);
         }
         assertEquals(java.util.List.of("almighty", "алмайти"), ua.zentix.almighty.GmConfig.addressNames());
-        // An existing install's old name stays a word that calls it; the name shown stays the display name.
-        try {
-            ua.zentix.almighty.GmConfig.LEGACY_NAME.set("Claude");
-            assertEquals(java.util.List.of("almighty", "алмайти", "claude"), ua.zentix.almighty.GmConfig.addressNames());
-            assertEquals("Almighty", ua.zentix.almighty.GmConfig.name());
-        } finally {
-            ua.zentix.almighty.GmConfig.LEGACY_NAME.set("");
-        }
     }
 
     @Test

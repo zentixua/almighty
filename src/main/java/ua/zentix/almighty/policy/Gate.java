@@ -326,20 +326,6 @@ public final class Gate implements Dispatch.Check {
         return new Rights(agent, policy.ceiling(agent), policy.floor(agent), ticket);
     }
 
-    /**
-     * The rights a call ran with, read after it ended without touching its ticket (no handover, no agent check): the
-     * shadow's view of a refused call. Null when the ticket is gone.
-     */
-    public Rights peekRights(Caller caller, JsonObject params) {
-        Policy policy = policies.current();
-        Tickets.Ticket ticket = null;
-        if (params.get("for") instanceof com.google.gson.JsonPrimitive id) {
-            ticket = tickets.peek(id.getAsString());
-            if (ticket == null) return null;
-        }
-        return new Rights(caller.name(), policy.ceiling(caller.name()), policy.floor(caller.name()), ticket);
-    }
-
     @Override
     public void check(Caller caller, String method, JsonObject params) throws RpcException {
         if (caller.agent() == null) return;
@@ -403,9 +389,8 @@ public final class Gate implements Dispatch.Check {
         // limited as a player's are (one per 10 minutes each, the hourly total shared).
         if (!decided && confirmations != null && r.ceiling.atLeast(node.defaultRole())) {
             java.util.Set<String> ask = policies.current().safety().askAdmin();
-            boolean listed = false;
-            for (String k : Confirmations.kinds(method, params)) if (ask.contains(k)) listed = true;
-            if (listed) {
+            // A command or function is asked by its effect kinds where it is decided (GmServer.decide); a method by its name.
+            if (!method.equals("command") && !method.equals("function") && ask.contains(method)) {
                 contentFirst(caller, method, params, r);
                 askAdmins(caller, method, params, r, node);
             }
@@ -433,8 +418,8 @@ public final class Gate implements Dispatch.Check {
         throw Confirmations.waiting(p, "an admin");
     }
 
-    /** The world profile's {@code above_rights} (F11; any thread): "ask_owner_now", "refuse" or "policy" (legacy). */
-    private java.util.function.Supplier<String> aboveRights = () -> "policy";
+    /** The world profile's {@code above_rights} (F11; any thread): "ask_owner_now" or "refuse". */
+    private java.util.function.Supplier<String> aboveRights = () -> "refuse";
 
     public void aboveRights(java.util.function.Supplier<String> s) {
         this.aboveRights = s;
@@ -442,7 +427,7 @@ public final class Gate implements Dispatch.Check {
 
     /**
      * F10, the owner's one line: on a profile whose {@code above_rights} is {@code ask_owner_now} (the friends
-     * templates; never legacy v1 installs nor public), a verified player's request beyond their rights is put at once
+     * templates; never public), a verified player's request beyond their rights is put at once
      * to the owners online (and admins who hold the right and {@code approve}) as one private line: [Allow] runs this
      * call once with the decider's rights (the {@code ask_admin} path), [Tonight] and [Always] also give the right to
      * the requester's role (owners only; only rights up to a builder's), [Deny] quiets that right from that player
@@ -640,6 +625,30 @@ public final class Gate implements Dispatch.Check {
         JsonArray out = new JsonArray();
         for (Node n : Node.values()) if (!n.playerOnly() && holds(r, n, null)) out.add(n.key());
         return out;
+    }
+
+    /**
+     * ADR-15, the second decision point (E2.12): a GM-driven actor's world event (a bot's break, place, use, attack),
+     * decided with the driving subject's rights: the program's requester capped by the agent's ceiling, else the agent
+     * unasked at its floor. Null when allowed; else why. {@code kind} null: only the place's zones deny (a use).
+     */
+    public String actorRefusal(String agent, UUID requester, String kind, Node node, String dim, int[] pos) {
+        Policy pol = policies.current();
+        Role ceiling = pol.ceiling(agent);
+        Role role = requester == null ? pol.floor(agent) : Role.min(Nodes.role(requester), ceiling);
+        if (role == Role.OWNER) return null;
+        var s = new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, requester, requester == null || Identity.verified(requester), agent, ceiling, 0);
+        var place = new ua.zentix.almighty.policy.rights.RightsTable.Place(dim, pos, pos);
+        ua.zentix.almighty.policy.rights.RightsTable t = table();
+        long now = now();
+        if (kind != null && !t.evaluate(s, Set.of(kind), place, now).allowed()) {
+            return "not allowed: " + ua.zentix.almighty.policy.effect.Effect.words(kind) + " (" + kind + ") for " + (requester == null ? "agent " + agent : role.id());
+        }
+        if (node != null) {
+            String deny = zoneRefusal(t.refusedHere(s, ua.zentix.almighty.policy.rights.RightsCompiler.node(node), place, now), node);
+            if (deny != null) return deny;
+        }
+        return null;
     }
 
     /** The rows that apply to {@code s}, in words (E2.13: {@code /almighty rights}, the same view as status's rows). */

@@ -183,17 +183,6 @@ public final class Confirmations {
         return RUNNING.get();
     }
 
-    /** Kinds of a call: the command names it runs (execute chains included), else the method. */
-    public static Set<String> kinds(String method, JsonObject p) {
-        Set<String> out = new LinkedHashSet<>();
-        if (method.equals("command") || method.equals("function")) {
-            for (String c : commands(method, p)) for (String seg : segments(c)) out.add(root(seg));
-        } else {
-            out.add(method);
-        }
-        return out;
-    }
-
     /** The commands a call runs; function lines with their macro arguments filled in (what really runs). */
     public static List<String> commands(String method, JsonObject p) {
         List<String> out = new ArrayList<>();
@@ -209,16 +198,6 @@ public final class Confirmations {
             out.add(method.equals("function") && c.strip().startsWith("$") ? DenyList.expand(c.strip().substring(1), args) : c);
         }
         return out;
-    }
-
-    private static List<String> segments(String c) {
-        return DenyList.segments(c);
-    }
-
-    private static String root(String seg) {
-        String r = seg.split("\\s+", 2)[0].toLowerCase(Locale.ROOT);
-        int colon = r.indexOf(':');
-        return colon >= 0 ? r.substring(colon + 1) : r;
     }
 
     /** What a question may truthfully say of undoing a call afterwards. */

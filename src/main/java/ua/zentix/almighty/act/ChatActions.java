@@ -150,8 +150,8 @@ public final class ChatActions {
     }
 
     /**
-     * The one path of every command button: the sender's kinds bound it, then it is the clicker's request. {@code
-     * teleport}: a tp button's own command, bound to the click (its level where the template says, E0.7).
+     * The one path of every command button: the sender's own decision bounds it, then it is the clicker's request.
+     * {@code teleport}: a tp button's own command, which moves only the clicker, as before E2.15 without the sender bound.
      */
     static void runCommand(GmServer gm, Action action, ServerPlayer player, CommandSourceStack source, String command, boolean teleport) {
         String lang = GmMessages.language(player);
@@ -161,7 +161,7 @@ public final class ChatActions {
         }
         JsonObject params = new JsonObject();
         params.addProperty("commands", command);
-        request(gm, action, player, source, "command", params, teleport ? command : null);
+        request(gm, action, player, source, "command", params);
     }
 
     /** Undo the newest change made for the clicking player before the button was sent (as {@code /almighty undo}). */
@@ -280,17 +280,12 @@ public final class ChatActions {
 
     /** Call {@code method} for {@code player}, as the agent that sent the button, with a ticket for this click. */
     static void request(GmServer gm, Action action, ServerPlayer player, CommandSourceStack source, String method, JsonObject params) {
-        request(gm, action, player, source, method, params, null);
-    }
-
-    static void request(GmServer gm, Action action, ServerPlayer player, CommandSourceStack source, String method, JsonObject params, String teleport) {
         String lang = GmMessages.language(player);
         // Buttons come only from an agent's say (Markup.text): the click is that agent's call for this player. Not the
         // say's own requester: Dispatch takes the requester from this click's ticket (receipts, journal, refusals).
         Caller caller = new Caller(action.caller().agent(), action.caller().address());
         Tickets.Ticket t = gm.tickets().mint(Tickets.newId(), player.getUUID(), Mc.name(player.getGameProfile()),
                 caller.agent().name(), 0, Identity.verified(player.getUUID()));
-        if (teleport != null) gm.tickets().clickCommand(t.id(), teleport);
         params.addProperty("for", t.id());
         MinecraftServer server = source.getServer();
         try {

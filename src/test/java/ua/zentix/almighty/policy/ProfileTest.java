@@ -28,7 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Profiles (feedback F11, design 9.2): every shipped template parses, holds no people, names only known kinds; a
  * datapack overrides a template at the same path and the owner's copy overrides both; a world without a choice is
- * legacy, which keeps public replies (nothing changes for existing installs); the reply place follows the style.
+ * the default template; the reply place follows the style.
  */
 class ProfileTest {
     @TempDir
@@ -46,7 +46,7 @@ class ProfileTest {
         for (String name : Profiles.TEMPLATES) {
             Profiles.Profile p = Profiles.parse(name, "mod:almighty", template(name));
             assertFalse(p.description().isBlank(), name + " has a description");
-            if (!name.equals(Profiles.LEGACY)) assertFalse(p.normsExample().isBlank(), name + " has a norms example");
+            assertFalse(p.normsExample().isBlank(), name + " has a norms example");
             for (String role : p.roles().keySet()) {
                 for (String kind : p.roles().get(role).kinds()) assertTrue(Profiles.KINDS.contains(kind) || kind.equals("*"), name + " " + kind);
             }
@@ -59,18 +59,8 @@ class ProfileTest {
         Profiles.Profile pub = Profiles.parse("public", "mod:almighty", template("public"));
         assertTrue(pub.kinds("member").stream().noneMatch(k -> k.startsWith("others.")), "public closes others' things by rights");
         assertEquals("immediately", pub.notifyVictim());
-        Profiles.Profile legacy = Profiles.parse("legacy", "mod:almighty", template("legacy"));
-        assertEquals(Profiles.Replies.PUBLIC, legacy.style().replies(), "legacy replies stay public, as before profiles");
-        assertEquals("policy", legacy.floor());
-        // E1.6: what v1 did that is not a right is template data; every other template takes the defaults.
-        assertEquals(Profiles.Compat.V1, legacy.compat(), "legacy.toml's [compat] is v1's");
-        assertEquals(Profiles.Compat.DEFAULT, survival.compat());
-        // A legacy copy written before [compat] keeps v1's answers; a partial table fills the rest from the template's base.
-        String old = template("legacy").replaceAll("(?s)\\[compat\\].*", "");
-        assertEquals(Profiles.Compat.V1, Profiles.parse("legacy", "config", old).compat());
-        Profiles.Profile partial = Profiles.parse("legacy", "config", old + "\n[compat]\nrole_option = true\n");
-        assertTrue(partial.compat().roleOption() && !partial.compat().lagPausesRules() && partial.compat().buttonTeleportLevel() == 2);
-        assertThrows(Profiles.Invalid.class, () -> Profiles.parse("mine", "config", template("survival-friends") + "\n[compat]\nbutton_teleport_level = 9\n"));
+        // The settings v1 kept as template data ([compat]) are gone: a table naming them is refused.
+        assertThrows(Profiles.Invalid.class, () -> Profiles.parse("mine", "config", template("survival-friends") + "\n[compat]\nbutton_teleport_level = 2\n"));
     }
 
     @Test
@@ -142,21 +132,26 @@ class ProfileTest {
             assertFalse(all.containsKey("broken"));
             assertEquals(1, errors.size(), errors.toString());
 
-            // A world picks its profile in world.toml; without one it is legacy (policy.toml v1 decides).
+            // A world picks its profile in world.toml; without one it is the default template (locked when unreadable).
             Path world = tmp.resolve("world.toml");
             Profiles.Loaded loaded = new Profiles.Loaded(owner, world);
             loaded.refresh(rm, 0);
-            assertEquals(Profiles.LEGACY, loaded.active().name());
+            String none = all.containsKey(Profiles.DEFAULT) ? Profiles.DEFAULT : "locked";
+            assertEquals(none, loaded.active().name());
             Files.writeString(world, "profile = \"rp\"\n");
             loaded.refresh(rm, 1);
-            assertEquals(Profiles.LEGACY, loaded.active().name(), "files are read again only after a pause");
+            assertEquals(none, loaded.active().name(), "files are read again only after a pause");
             loaded.refresh(rm, Profiles.Loaded.REREAD_MS + 1);
             assertEquals("rp", loaded.active().name());
             assertEquals("Mine", loaded.active().description());
             Files.writeString(world, "profile = \"nope\"\n");
             loaded.refresh(rm, 3 * Profiles.Loaded.REREAD_MS);
-            assertEquals(Profiles.LEGACY, loaded.active().name(), "an unknown choice falls back to legacy");
+            assertEquals("locked", loaded.active().name(), "an unknown choice locks to the owner");
             assertTrue(loaded.errors().stream().anyMatch(s -> s.contains("nope")), loaded.errors().toString());
+            // A broken file never gives a template's rights (PURGE-345 review): locked too.
+            Files.writeString(world, "profile = 3\n");
+            loaded.refresh(rm, 5 * Profiles.Loaded.REREAD_MS);
+            assertEquals("locked", loaded.active().name(), "a broken world.toml locks to the owner");
         }
     }
 

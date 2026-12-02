@@ -8,7 +8,7 @@ Outcomes per call: ran (200, every command ok, a job done), game (200 but a comm
 rights, with who_can_allow when the server names it), denied (403 denied: the deny list), quota (429), other. Each
 label starts on a fresh server run (quotas and the /gm cool-down are in memory).
 
-usage: lab_replay.py <label> [--policy P0|P1|P2|keep] [--profile <name>|legacy]   → $REPLAY_OUT/lab/<label>.json and a table on stdout"""
+usage: lab_replay.py <label> [--policy P0|P1|P2|keep] [--profile <name>]   → $REPLAY_OUT/lab/<label>.json and a table on stdout"""
 import json
 import os
 import sys
@@ -107,7 +107,7 @@ def main(label, policy, profile=None):
     if policy != "keep":
         world.set_policy(policy)
     if profile:
-        world.set_profile(None if profile == "legacy" else profile)
+        world.set_profile(profile)
         time.sleep(6)  # the server reads world.toml again at most every 5 s
     world.reset(['setblock 0 -61 1 command_block{Command:"effect give @p minecraft:glowing 30"}'])
     rows = []

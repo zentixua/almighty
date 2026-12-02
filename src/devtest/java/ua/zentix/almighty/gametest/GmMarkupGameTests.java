@@ -116,14 +116,10 @@ public final class GmMarkupGameTests {
         var server = h.getLevel().getServer();
         ServerPlayer alex = player(h, "markup-alex", UUID.randomUUID()), bob = player(h, "markup-bob", UUID.randomUUID());
         ua.zentix.almighty.policy.Policy before = gm.policies().current();
-        // The legacy template: its [compat] button_teleport_level 2 for a tp button (by effect elsewhere: aTeleportButtonIsDecidedByEffect).
-        GmGameTests.legacyProfile(h, gm);
         try {
-            // Verified players (GameTest runs offline): their op levels count.
-            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\nidentity = \"proxy\""));
-            // Not operators: vanilla's /tp needs level 2, which a button's own teleport has for its clicker on the legacy
-            // template (policy.toml v1's meaning, kept by E1.3; on a profile it is the role's level: aTeleportButtonIsDecidedByEffect).
-            GmGameTests.legacyProfile(h, gm);
+            // Verified players (GameTest runs offline), not operators: members, whose own teleport (self.move) runs at the
+            // role's level 2 on the default template (decided by effect: aTeleportButtonIsDecidedByEffect).
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"friends\"\nidentity = \"proxy\""));
             Nodes.refresh(server);
             BlockPos start = h.absolutePos(new BlockPos(1, 2, 1)), target = h.absolutePos(new BlockPos(3, 2, 3));
             alex.teleportTo(start.getX() + 0.5, start.getY(), start.getZ() + 0.5);

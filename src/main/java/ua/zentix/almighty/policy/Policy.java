@@ -18,7 +18,7 @@ import java.util.UUID;
  * and a bad file never replaces a good policy ({@link Policies}).
  */
 public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Map<String, AgentRules> agents, Safety safety,
-                     Map<String, Zone> zones, Limits limits, java.time.ZoneId timezone, int version) {
+                     Map<String, Zone> zones, Limits limits, java.time.ZoneId timezone) {
 
     /**
      * {@code [zones.<name>]} (plan 4.7): a box in a dimension where some nodes are denied below owner ({@code deny}),
@@ -209,12 +209,12 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
      * guest. A typo must never open the server wider than the owner chose.
      */
     public static Policy lockdown() {
-        return new Policy(Preset.PUBLIC, Set.of(), Identity.Mode.AUTO, Map.of(), Safety.NONE, Map.of(), Limits.DEFAULT, java.time.ZoneId.systemDefault(), 1);
+        return new Policy(Preset.PUBLIC, Set.of(), Identity.Mode.AUTO, Map.of(), Safety.NONE, Map.of(), Limits.DEFAULT, java.time.ZoneId.systemDefault());
     }
 
     /** The policy when the file has nothing to say: private, no owners, every agent at its default ceiling. */
     public static Policy defaults() {
-        return new Policy(Preset.PRIVATE, Set.of(), Identity.Mode.AUTO, Map.of(), Safety.NONE, Map.of(), Limits.DEFAULT, java.time.ZoneId.systemDefault(), 1);
+        return new Policy(Preset.PRIVATE, Set.of(), Identity.Mode.AUTO, Map.of(), Safety.NONE, Map.of(), Limits.DEFAULT, java.time.ZoneId.systemDefault());
     }
 
     public static final class Invalid extends Exception {
@@ -232,23 +232,8 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
             throw new Invalid("not valid TOML: " + e.getMessage());
         }
         List<String> errors = new ArrayList<>();
-        Set<String> known = Set.of("preset", "owners", "identity", "timezone", "agents", "safety", "zones", "quotas", "version");
+        Set<String> known = Set.of("preset", "owners", "identity", "timezone", "agents", "safety", "zones", "quotas");
         for (Config.Entry entry : c.entrySet()) if (!known.contains(entry.getKey())) errors.add("unknown key " + entry.getKey());
-        // Schema version (plan F7): absent = 1. A file from a newer Almighty is refused with the reason, so the last
-        // good policy stays instead of a newer file being half understood. Older schemas would be migrated here,
-        // before reading; schema 1 is the first, so there is nothing to migrate yet.
-        Object version = c.get("version");
-        int schema = 1;
-        if (version instanceof Number n && n.doubleValue() == Math.floor(n.doubleValue()) && n.intValue() >= 1) schema = n.intValue();
-        if (version != null) {
-            if (!(version instanceof Number n) || n.doubleValue() != Math.floor(n.doubleValue()) || n.intValue() < 1) {
-                errors.add("version: a whole number from 1, not " + version);
-            } else if (n.intValue() > VERSION) {
-                throw new Invalid("version " + n.intValue() + " was written by a newer Almighty (this one reads version " + VERSION
-                        + "): update Almighty, or set version = " + VERSION + " and check the file");
-            }
-        }
-
         Preset preset = Preset.PRIVATE;
         Object p = c.get("preset");
         if (p != null) {
@@ -337,8 +322,6 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
             if (notice != null && !(notice instanceof Boolean)) errors.add("safety.privacy_notice: true or false");
             Set<String> confirmFirst = kinds(t.get("confirm_first"), "safety.confirm_first", errors);
             Set<String> askAdmin = kinds(t.get("ask_admin"), "safety.ask_admin", errors);
-            warnCommandNames("confirm_first", confirmFirst);
-            warnCommandNames("ask_admin", askAdmin);
             safety = new Safety(askAdmin, confirmFirst, !(notice instanceof Boolean b) || b);
         } else if (sf != null) {
             errors.add("safety: a table [safety]");
@@ -393,7 +376,7 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
             }
         }
         if (!errors.isEmpty()) throw new Invalid(String.join("; ", errors));
-        return new Policy(preset, Set.copyOf(owners), identity, Map.copyOf(agents), safety, Map.copyOf(zones), limits, zone, schema);
+        return new Policy(preset, Set.copyOf(owners), identity, Map.copyOf(agents), safety, Map.copyOf(zones), limits, zone);
     }
 
     private static int[] point(Object v, String key, List<String> errors) {
@@ -436,20 +419,6 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
         return n.longValue();
     }
 
-    /**
-     * E1.5, E1.6: {@code confirm_first} and {@code ask_admin} are keyed by effect kinds (what a command does, wherever it comes from); a command name
-     * written before kinds still matches that command, with a warning naming the kinds to write instead. Methods
-     * ({@code build}, {@code give}) stay as they are.
-     */
-    private static void warnCommandNames(String key, Set<String> listed) {
-        for (String k : listed) {
-            if (ua.zentix.almighty.policy.effect.Effect.WORDS.containsKey(k) || isMethod(k)) continue;
-            org.slf4j.LoggerFactory.getLogger(Policy.class).warn("Almighty policy: safety.{} lists \"{}\", a command name: it still"
-                    + " matches that command, but an effect kind says what it means wherever it comes from (such as others.harm, world.rules;"
-                    + " /almighty check <player> <command> shows a command's kind)", key, k);
-        }
-    }
-
     private static boolean isMethod(String k) {
         try {
             return Gate.node(k, new com.google.gson.JsonObject(), n -> false) != null;
@@ -461,15 +430,17 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
     private static Set<String> kinds(Object v, String key, List<String> errors) {
         if (v == null) return Set.of();
         if (!(v instanceof List<?> list)) {
-            errors.add(key + ": a list of effect kinds, command names or methods");
+            errors.add(key + ": a list of effect kinds or methods");
             return Set.of();
         }
         Set<String> out = new LinkedHashSet<>();
         for (Object x : list) {
             String k = String.valueOf(x).strip().toLowerCase(Locale.ROOT);
-            if (k.startsWith("/")) k = k.substring(1);
-            if (k.isEmpty() || !k.matches("[a-z0-9_.:-]+")) errors.add(key + ": not an effect kind, command name or method: " + x);
-            else out.add(k);
+            // An effect kind says what a command does wherever it comes from (/almighty check <player> <command> shows a
+            // command's kinds); a method (build, give) is the call itself. A command name is neither.
+            if (!ua.zentix.almighty.policy.effect.EffectTable.KINDS.contains(k) && !isMethod(k)) {
+                errors.add(key + ": not an effect kind or method: " + x + " (a command's kinds: /almighty check <player> <command>)");
+            } else out.add(k);
         }
         return Set.copyOf(out);
     }
@@ -482,21 +453,8 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
     }
 
     /** The file written on first start, with comments; {@code preset} chosen by {@link Policies}. */
-    /**
-     * The policy schema this Almighty writes and reads; {@code version} in the file, absent = 1. Version 2 (feedback
-     * F17) has the same keys; it says that rights here come from each world's profile: a world without one starts on
-     * the template setup picks ({@code GmServer.setupFresh}). A version 1 file keeps today's meaning: a world without a
-     * profile stays {@code legacy}, and the owner switches it by a click ({@code Migration}).
-     */
-    public static final int VERSION = 2;
-
     public static String template(Preset preset) {
-        return template(preset, VERSION);
-    }
-
-    /** The template at {@code version}: 1 for an existing install writing its first file (today's rules stay, F17). */
-    public static String template(Preset preset, int version) {
-        return template0(preset).replace("\nversion = " + VERSION + "\n", "\nversion = " + version + "\n");
+        return template0(preset);
     }
 
     private static String template0(Preset preset) {
@@ -509,10 +467,6 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                 # friends: verified players' text reaches the agents (unverified names and guests do not); unasked, they act as a member would.
                 # public:  unasked, the agents act as a guest would; players' requests run with the player's rights.
                 preset = "%s"
-
-                # The file's format version (Almighty refuses a file from a newer version rather than misread it).
-                # 2: a world without a profile starts on the template setup picks. 1 (older files): it stays as before.
-                version = 2
 
                 # Owners by UUID (in game: /almighty whoami). Names are never trusted: anyone can take a name offline.
                 owners = []
@@ -534,7 +488,7 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
 
                 [safety]
                 # The only kinds of request that may reach an admin when the player (or the agent acting on its own) lacks
-                # the right (command names such as "kick", or methods such as "build"); batched into one quiet line every
+                # the right (effect kinds such as "others.harm", or methods such as "build"); batched into one quiet line every
                 # 10 minutes; owners are told each decision. Empty: none ever.
                 ask_admin = []
                 # What the requesting player must confirm even when allowed: effect kinds (for example "others.move") or methods ("build").

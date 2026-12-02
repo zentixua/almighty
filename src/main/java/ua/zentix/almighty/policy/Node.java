@@ -34,6 +34,15 @@ public enum Node {
     ENGINE("engine", "scripts and rules with scripts (code in the server JVM)"),
     // E2.3 (AUDIT P6.2): allowing the agent's own policy and role changes is its own right, apart from writing code.
     POLICY_APPROVE("policy.approve", "allow the game master's own changes to Almighty's policy and roles"),
+    // E4.5 (principle 6): who may change which of Almighty's files is a row of the same table; all owner by default.
+    // A request holding one writes that area through file; the agent unasked keeps its friction (ConfigFiles).
+    FILE_POLICY("file.policy", "ask for policy.toml changes (one that grants still waits for the owner's approval)"),
+    FILE_WORLD("file.world", "choose the world's profile, world.toml (one that grants still waits for the owner's click)"),
+    FILE_NORMS("file.norms", "write the house norms, norms.md"),
+    FILE_NOTES("file.notes", "write the owner's server notes, notes/<name>.md"),
+    FILE_ROLES("file.roles", "write a game master's role, roles/<agent>.md"),
+    FILE_SCRIPTS("file.scripts", "read and write scripts (they run only after the owner approves them) and walk approvals back"),
+    FILE_GRANTS("file.grants", "walk granted roles and grants to roles back (roles.json, kind-grants.json)"),
     // A player's own right, not an agent's: the client part's voice to the game master (the owner's speech minutes).
     VOICE("voice", "speak to the game master by voice (the owner's speech-to-text minutes)");
 

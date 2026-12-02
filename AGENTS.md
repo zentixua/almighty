@@ -783,7 +783,12 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `singleplayer`, setup done, and the host is the owner (`Nodes.host`). LAN: the first guest emits one `setup` event
   (`kind: "lan_guest"`, `lan = "asked"` in world.toml) telling the agent to ask the host once (`GmSetupGameTests`,
   `SetupSummaryTest`).
-- Policy edits by asking (`policy/ConfigFiles`, `PolicyEdits`): `file` reads and writes only `policy.toml`,
+- Policy edits by asking (`policy/ConfigFiles`, `PolicyEdits`): who may change which file is a rights-table row (E4.5,
+  principle 6): `almighty.file.<area>` (`policy`, `world`, `norms`, `notes`, `roles`, `scripts`, `grants`;
+  `ConfigFiles.area`, `may`), owner by default in `rights/methods.json`, lowered only by the owner's
+  `config/almighty/rights/`; a request holding one writes that area, a holder below the owner gets the agent's friction
+  for grants (a granting profile only the owner chooses); the agent unasked never holds one
+  (`GmGateGameTests.fileAreasAreRows`). `file` reads and writes only `policy.toml`,
   `scripts/<name>.groovy` and the owner's notes `notes/<name>.md` (written only by the owner origin; read by any agent).
   `policy.toml` has a schema `version` (absent = 1, `Policy.VERSION`): a newer one is refused with the reason and the
   last good policy stays; migrations of older schemas go in `Policy.parse` (none yet). Roles by asking: `role`

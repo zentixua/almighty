@@ -586,6 +586,15 @@ public final class GmJournalGameTests {
         check(result.getAsJsonObject("block_entities").get("restored").getAsInt() == 1, "restored: " + result);
         check(back.getItem(0).is(net.minecraft.world.item.Items.DIAMOND) && back.getItem(0).getCount() == 4, "contents: " + back.getItem(0));
         check(back.getCustomName() == null, "the name the change added survived: " + back.getCustomName());
+        // Taken out since (a player, a hopper): the undo must not put the diamonds back beside them (no duplicate).
+        GmGameTests.call(h, "command", params("{\"commands\":[\"item replace block %d %d %d container.0 with minecraft:emerald 5\"]}",
+                at.getX(), at.getY(), at.getZ())).get(1, java.util.concurrent.TimeUnit.SECONDS);
+        long second = newest(gm);
+        ((net.minecraft.world.level.block.entity.ChestBlockEntity) h.getLevel().getBlockEntity(at)).setItem(0, net.minecraft.world.item.ItemStack.EMPTY);
+        JsonObject refused = gm.revert(second, null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
+        check(refused.getAsJsonObject("block_entities").get("conflicts").getAsInt() == 1, "a changed chest is a conflict: " + refused);
+        check(((net.minecraft.world.level.block.entity.ChestBlockEntity) h.getLevel().getBlockEntity(at)).getItem(0).isEmpty(),
+                "the diamonds came back beside the taken emeralds");
         // The hook's cost on a hopper (a hopper farm calls setItem all the time): outside GM work, and inside a change.
         BlockPos hopperAt = h.absolutePos(new BlockPos(6, 2, 6));
         h.getLevel().setBlockAndUpdate(hopperAt, Blocks.HOPPER.defaultBlockState());

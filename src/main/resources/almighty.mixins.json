@@ -9,9 +9,11 @@
     "ContainerEditMixin",
     "ExplosionMixin",
     "FireBlockMixin",
+    "FurnaceEditMixin",
     "HopperEditMixin",
     "LevelChunkMixin",
     "LevelMixin",
+    "LootContainerEditMixin",
     "PlayerListMixin",
     "ServerLevelMixin"
   ],

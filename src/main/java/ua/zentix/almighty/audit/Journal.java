@@ -104,7 +104,14 @@ public final class Journal {
         if (!recording()) return;
         Change c = CURRENT.get();
         if (c == null || !(be.getLevel() instanceof net.minecraft.server.level.ServerLevel level)) return;
-        if (!c.covers(Mc.id(level.dimension()).toString(), be.getBlockPos())) c.unrecorded();
+        if (!c.writtenFull() && !c.covers(Mc.id(level.dimension()).toString(), be.getBlockPos())) c.unrecorded();
+    }
+
+    /** How to read a block entity's data now (dimension → position → data or null), set by the server (E3.3). */
+    private static volatile Function<String, Function<Long, CompoundTag>> reader;
+
+    public static void reader(Function<String, Function<Long, CompoundTag>> read) {
+        reader = read;
     }
 
     /** Make {@code change} the one recording on this thread (an explosion, a fire tick); returns the one before. */
@@ -166,10 +173,15 @@ public final class Journal {
         private boolean truncated;
         /** It changed what the journal does not record ({@link #unrecorded}). */
         private boolean unrecorded;
-        /** Positions whose block entity it saved before an edit ({@link #beforeEdit}). */
-        private final java.util.Set<String> edited = new java.util.HashSet<>();
-        /** Positions its block writes touched, up to {@link #WRITTEN_MAX} ({@link #covers}). */
-        private final java.util.Set<String> written = new java.util.HashSet<>();
+        /**
+         * Positions whose block entity it saved before an edit ({@link #beforeEdit}), per dimension index, with that
+         * data until a block write there takes it as its own data before (then the write's undo restores it).
+         */
+        private final Map<Integer, it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<CompoundTag>> edited = new java.util.HashMap<>();
+        private int editedCount;
+        /** Positions its block writes touched, per dimension index, up to {@link #WRITTEN_MAX} ({@link #covers}). */
+        private final Map<Integer, it.unimi.dsi.fastutil.longs.LongOpenHashSet> written = new java.util.HashMap<>();
+        private int writtenCount;
 
         /** Why this change is not fully undoable ({@code failed}, {@code truncated}), or null. */
         public String partial() {
@@ -188,15 +200,19 @@ public final class Journal {
          */
         public void beforeEdit(String dim, BlockPos pos, CompoundTag before) {
             if (closed || failed || truncated) return;
-            String key = dim + "|" + pos.asLong();
-            if (edited.size() >= EDITED_MAX) {
+            if (editedCount >= EDITED_MAX) {
                 unrecorded = true;
                 return;
             }
-            if (!edited.add(key)) return;
             try {
                 open();
                 int d = dim(dim);
+                if (!edited.computeIfAbsent(d, k -> new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>()).containsKey(pos.asLong())) {
+                    edited.get(d).put(pos.asLong(), before);
+                    editedCount++;
+                } else {
+                    return;
+                }
                 out.writeByte(10);
                 out.writeByte(d);
                 out.writeLong(pos.asLong());
@@ -210,8 +226,43 @@ public final class Journal {
 
         /** Whether this change saved {@code pos}'s block entity before an edit, or wrote its block (then the write holds it). */
         public boolean covers(String dim, BlockPos pos) {
-            String key = dim + "|" + pos.asLong();
-            return edited.contains(key) || written.contains(key) || written.size() >= WRITTEN_MAX;
+            int d = dims.indexOf(dim);
+            if (d < 0) return false;
+            var e = edited.get(d);
+            var w = written.get(d);
+            return e != null && e.containsKey(pos.asLong()) || w != null && w.contains(pos.asLong());
+        }
+
+        /** Whether its written positions outgrew what it remembers: then an uncovered {@code setChanged} says nothing. */
+        boolean writtenFull() {
+            return writtenCount >= WRITTEN_MAX;
+        }
+
+        /** The block entities it edited (dimension index → position → data before), for their after-records at its end. */
+        private void afterEdits() {
+            Function<String, Function<Long, CompoundTag>> read = Journal.reader;
+            if (edited.isEmpty() || read == null || out == null) return;
+            for (var e : edited.entrySet()) {
+                Function<Long, CompoundTag> inDim = read.apply(dims.get(e.getKey()));
+                for (long at : e.getValue().keySet()) {
+                    CompoundTag now;
+                    try {
+                        now = inDim.apply(at);
+                    } catch (RuntimeException x) {
+                        now = null;
+                    }
+                    try {
+                        out.writeByte(11);
+                        out.writeByte(e.getKey());
+                        out.writeLong(at);
+                        out.writeBoolean(now != null);
+                        if (now != null) NbtIo.write(now, out);
+                    } catch (IOException x) {
+                        failed(x);
+                        return;
+                    }
+                }
+            }
         }
         /**
          * Block entity data saved just before its contents were cleared for a write at that position ({@link #cleared}):
@@ -282,6 +333,9 @@ public final class Journal {
             if (--refs > 0 || closed) return;
             closed = true;
             open.decrementAndGet();
+            // What each block entity it edited holds at its end: an undo puts the data before back only while that
+            // still stands there, so nothing taken or added since is duplicated or lost (E3.3).
+            afterEdits();
             try {
                 if (out != null) out.close();
             } catch (IOException e) {
@@ -359,6 +413,16 @@ public final class Journal {
             try {
                 open();
                 int d = dim(dim);
+                // A block entity this change edited before writing its block: the write's data before is the entity's data
+                // before that edit, so its undo puts back what stood there before the change (E3.3).
+                var editedHere = edited.get(d);
+                if (editedHere != null) {
+                    CompoundTag first = editedHere.get(pos.asLong());
+                    if (first != null) {
+                        tagBefore = first;
+                        editedHere.put(pos.asLong(), null);
+                    }
+                }
                 int b = state(before), a = state(after);
                 out.writeByte(tagBefore == null ? 2 : 3);
                 out.writeByte(d);
@@ -367,7 +431,7 @@ public final class Journal {
                 out.writeInt(a);
                 if (tagBefore != null) NbtIo.write(tagBefore, out);
                 touched(d, pos.getX() >> 4, pos.getZ() >> 4);
-                if (written.size() < WRITTEN_MAX) written.add(dim + "|" + pos.asLong());
+                if (writtenCount < WRITTEN_MAX && written.computeIfAbsent(d, k -> new it.unimi.dsi.fastutil.longs.LongOpenHashSet()).add(pos.asLong())) writtenCount++;
                 // Fire this change lit: its spreading and burning belong to the change too (F8).
                 if (after.getBlock() instanceof net.minecraft.world.level.block.BaseFireBlock) lit(dim, pos.asLong(), id);
                 // A strike snapshot of this change skips what the change recorded itself (F8b).
@@ -620,7 +684,7 @@ public final class Journal {
     }
 
     /** A block entity a change edited (a slot, {@code data merge block}): its data before the change's first edit (E3.3). */
-    public record Edited(String dim, long pos, CompoundTag before) {}
+    public record Edited(String dim, long pos, CompoundTag before, CompoundTag after) {}
 
     private final Path dir;
     private final Map<Long, JsonObject> index = new LinkedHashMap<>();
@@ -1286,7 +1350,18 @@ public final class Journal {
                             long at = in.readLong();
                             CompoundTag before10 = NbtIo.read(in, NbtAccounter.unlimitedHeap());
                             if (d >= fileDims.size()) throw new IOException("change " + id + " is corrupt");
-                            edits.add(new Edited(dims.get(fileDims.get(d)), at, before10));
+                            edits.add(new Edited(dims.get(fileDims.get(d)), at, before10, null));
+                        }
+                        case 11 -> {
+                            int d = in.readUnsignedByte();
+                            long at = in.readLong();
+                            CompoundTag after11 = in.readBoolean() ? NbtIo.read(in, NbtAccounter.unlimitedHeap()) : null;
+                            if (d >= fileDims.size()) throw new IOException("change " + id + " is corrupt");
+                            String where = dims.get(fileDims.get(d));
+                            for (int i = 0; i < edits.size(); i++) {
+                                Edited e = edits.get(i);
+                                if (e.pos() == at && e.dim().equals(where)) edits.set(i, new Edited(e.dim(), e.pos(), e.before(), after11));
+                            }
                         }
                         case 5 -> players.add(NbtIo.read(in, NbtAccounter.unlimitedHeap()));
                         case 6, 7 -> {

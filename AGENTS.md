@@ -641,10 +641,13 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   recorded positions the hook saw (`GmBlastGameTests.strikeWithoutExplosionUndone`, `EffectTableTest.reachReadAndBounded`).
   Block-entity-only edits (E3.3): a vanilla container's slot (`mixin/ContainerEditMixin`, `HopperEditMixin`: hoppers
   override without super) and `data merge|modify block` (`BlockEntityEditMixin` on `loadWithComponents`) keep the entity's
-  data before the change's first edit there (record type 10, `Journal.beforeEdit`); an undo replaces the entity with it
-  (`Mc.replaceBlockEntity`: loading merges, so a name added since would survive; `BuildJob`'s own restore replaces too),
-  only while the same kind of entity stands there; a `setChanged` no hook covered (a mod's container, an item handler)
-  makes the undo partial (`unrecorded`). About 50–150 ns per hopper `setItem` outside GM work, 180–410 ns inside a change
+  data before the change's first edit there (record type 10, `Journal.beforeEdit`; loot containers before their loot rolls,
+  `LootContainerEditMixin`; furnaces, `FurnaceEditMixin`), and what it holds when the change ends (type 11); an undo
+  replaces the entity with the data before (`Mc.replaceBlockEntity`: loading merges, so a name added since would survive;
+  `BuildJob`'s own restore replaces too) only while it still holds exactly what the change left, so nothing taken or put in
+  since is duplicated or lost; a block the change also wrote keeps the pre-edit data in its write's record; an edit in an
+  unloaded chunk leaves the change revertible; a `setChanged` no hook covered (a mod's container, an item handler) makes
+  the undo partial (`unrecorded`). About 30–160 ns per hopper `setItem` outside GM work, 140–410 ns inside a change
   (`GmJournalGameTests.blockEntityEditsAreUndone`). Killed or moved entities and the ender chest are not recorded. Writes are recorded at the start of `setBlockState` (true order; a block that
   rewrites itself while placed, such as redstone wire, reverts exactly). The index is saved at most every 5 s
   (tick end) and keeps at most 1000 changes; a change still running cannot be reverted; a revert is split into

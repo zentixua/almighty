@@ -647,6 +647,19 @@ public final class Gate implements Dispatch.Check {
         return ua.zentix.almighty.policy.rights.RightsView.lines(table(), s, kind, now());
     }
 
+    /**
+     * The kinds a sender lacks (E2.15): {@code agent} speaking for {@code requester} (null: unasked, at its floor), its
+     * role under the ceiling, evaluated anywhere. A run button is never more than its sender could do.
+     */
+    public Set<String> lacks(String agent, UUID requester, Set<String> kinds) {
+        Policy pol = policies.current();
+        Role ceiling = pol.ceiling(agent);
+        Role role = requester == null ? pol.floor(agent) : Role.min(Nodes.role(requester), ceiling);
+        if (role == Role.OWNER || kinds.isEmpty()) return Set.of();
+        var s = new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, requester, requester == null || Identity.verified(requester), agent, ceiling, 0);
+        return table().evaluate(s, kinds, null, now()).missing();
+    }
+
     /** {@code status} rights: the agent's floor and ceiling, and what a ticket (if given) allows. */
     public JsonObject describe(Caller caller, JsonObject params) throws RpcException {
         Rights r = rights(caller, params);

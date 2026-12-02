@@ -95,15 +95,71 @@ public final class ChatActions {
                     return;
                 }
             }
-            // @s of a request is the requester: the command runs as the player's own source.
+            // Sugar for a run button (E2.15): @s of a request is the requester, the command runs as the player's own source.
             String tp = "tp @s " + xyz;
-            JsonObject params = new JsonObject();
-            String command = dim == null ? tp : "execute in " + dim + " run " + tp;
-            params.addProperty("commands", command);
-            // Members and guests lack vanilla's level for /tp: this one command of this click runs at it.
-            request(gm, action, player, source, "command", params, command);
+            runCommand(gm, action, player, source, dim == null ? tp : "execute in " + dim + " run " + tp, true);
         }
     };
+
+    /** The longest command a run button carries. */
+    static final int MAX_RUN = 256;
+
+    /**
+     * {@code <action:run '<command>'>label</action>} (E2.15, principle 1: one lever, not a button per scenario): one
+     * command, run as the clicking player's own request through {@code Dispatch} with a ticket minted for the click, so
+     * the table decides it as theirs (kinds, level, zones, content limits, confirmations, receipt, journal). The hover
+     * shows the exact command. Never more than the button's sender could do: a kind the sending agent (for the
+     * player it spoke for, or unasked at its floor) lacks refuses the click, so a button cannot lend an admin's click
+     * to an agent's own wish.
+     */
+    static final Kind RUN = new Kind() {
+        @Override
+        public boolean valid(List<String> a) {
+            if (a.size() != 1) return false;
+            String c = a.get(0);
+            return !c.isBlank() && c.length() <= MAX_RUN && c.indexOf('\n') < 0 && c.indexOf('\r') < 0;
+        }
+
+        @Override
+        public Component label(List<String> a, String lang) {
+            return GmMessages.get("almighty.markup.run.label", lang);
+        }
+
+        @Override
+        public Component hover(List<String> a, String lang) {
+            return GmMessages.get("almighty.markup.run.hover", lang, "/" + command(a));
+        }
+
+        @Override
+        public void run(GmServer gm, Action action, ServerPlayer player, CommandSourceStack source) {
+            runCommand(gm, action, player, source, command(action.spec().args()), false);
+        }
+    };
+
+    /** A run button's command without its leading slash. */
+    static String command(List<String> a) {
+        String c = a.get(0).strip();
+        return c.startsWith("/") ? c.substring(1) : c;
+    }
+
+    /**
+     * The one path of every command button: the sender's kinds bound it, then it is the clicker's request. {@code
+     * teleport}: a tp button's own command, bound to the click (its level where the template says, E0.7).
+     */
+    static void runCommand(GmServer gm, Action action, ServerPlayer player, CommandSourceStack source, String command, boolean teleport) {
+        String lang = GmMessages.language(player);
+        if (!teleport) {
+            java.util.Set<String> kinds = new java.util.LinkedHashSet<>();
+            for (var e : gm.effects().read(source, List.of(command), action.caller().requester())) if (e.parsed()) kinds.addAll(e.kinds());
+            if (!gm.gate().lacks(action.caller().name(), action.caller().requester(), kinds).isEmpty()) {
+                source.sendFailure(GmMessages.get("almighty.markup.beyond_sender", lang));
+                return;
+            }
+        }
+        JsonObject params = new JsonObject();
+        params.addProperty("commands", command);
+        request(gm, action, player, source, "command", params, teleport ? command : null);
+    }
 
     /** Undo the newest change made for the clicking player before the button was sent (as {@code /almighty undo}). */
     static final Kind UNDO = new Kind() {
@@ -142,7 +198,7 @@ public final class ChatActions {
         }
     };
 
-    public static final Map<String, Kind> KINDS = Map.of("tp", TP, "undo", UNDO);
+    public static final Map<String, Kind> KINDS = Map.of("tp", TP, "undo", UNDO, "run", RUN);
 
     private static final Map<String, Action> ACTIONS = new ConcurrentHashMap<>();
     private static volatile LongSupplier clock = System::currentTimeMillis;

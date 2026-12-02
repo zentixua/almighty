@@ -247,4 +247,48 @@ public final class GmMarkupGameTests {
         }
         h.succeed();
     }
+
+    /**
+     * E2.15: one lever for command buttons. A run button's command is the clicker's own request, decided by the table:
+     * on survival-friends {@code gamemode creative @s} (self.creative) is refused for a member and runs for a builder.
+     * It is never more than its sender could do: the same button sent unasked by an agent at the member floor is refused
+     * even for the builder.
+     */
+    @GameTest(template = "floor", batch = "gm_markup_run")
+    public static void aRunButtonIsTheClickersRequest(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        UUID memberId = UUID.randomUUID(), builderId = UUID.randomUUID();
+        ServerPlayer member = player(h, "run-member", memberId), builder = player(h, "run-builder", builderId);
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        try {
+            String line = "{\"text\": \"<action:run:'gamemode creative @s'>creative</action>\", \"to\": [\"run-member\", \"run-builder\"]}";
+            // Sent by an agent whose floor is the owner (private): the sender holds every kind.
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\nidentity = \"proxy\""));
+            gm.dispatch().invoke(GM, "say", params(line)).join();
+            String button = ChatActions.newest().id();
+            check(ChatActions.newest().spec().args().equals(List.of("gamemode creative @s")), "the command kept whole: " + ChatActions.newest().spec());
+            // Sent unasked by an agent at the member floor (friends).
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + UUID.randomUUID() + "\"]"));
+            Nodes.refresh(server);
+            gm.dispatch().invoke(GM, "say", params(line)).join();
+            String fromMember = ChatActions.newest().id();
+            gm.roles().set(builderId, "run-builder", ua.zentix.almighty.policy.Role.BUILDER, null, ua.zentix.almighty.policy.Role.OWNER, "test");
+            Nodes.refresh(server);
+            member.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
+            builder.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
+            click(h, member, button);
+            check(member.gameMode.getGameModeForPlayer() == net.minecraft.world.level.GameType.SURVIVAL, "a member lacks self.creative: " + member.gameMode.getGameModeForPlayer());
+            click(h, builder, fromMember);
+            check(builder.gameMode.getGameModeForPlayer() == net.minecraft.world.level.GameType.SURVIVAL, "a button is never more than its sender could do");
+            click(h, builder, button);
+            check(builder.gameMode.getGameModeForPlayer() == net.minecraft.world.level.GameType.CREATIVE, "a builder holds self.creative: " + builder.gameMode.getGameModeForPlayer());
+        } finally {
+            gm.roles().set(builderId, "run-builder", null, null, ua.zentix.almighty.policy.Role.OWNER, "test");
+            gm.policies().set(before);
+            server.getPlayerList().remove(member);
+            server.getPlayerList().remove(builder);
+        }
+        h.succeed();
+    }
 }

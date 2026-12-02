@@ -126,6 +126,10 @@ class MarkupTest {
                 "<action:tp 1 2 3 Bad Dim>x</action>", "<coords:@s>")) {
             assertEquals(bad, below(bad).getString(), bad);
         }
+        // A run button holds one command of at most 256 characters (E2.15).
+        assertEquals("<action:run>x</action>", below("<action:run>x</action>").getString());
+        String tooLong = "<action:run:'say " + "x".repeat(ChatActions.MAX_RUN) + "'>x</action>";
+        assertEquals(tooLong, below(tooLong).getString());
         // Nobody to mint for (no recipients): literal.
         assertEquals("<coords:1 2 3>", Markup.render("<coords:1 2 3>", false, "en_us", spec -> null).getString());
     }

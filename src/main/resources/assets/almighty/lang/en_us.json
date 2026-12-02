@@ -275,5 +275,8 @@
   "almighty.migrate.nothing": "No request was refused or asked in the last day: nothing to compare yet.",
   "almighty.migrate.not_open": "This world already decides rights by a profile (%s).",
   "almighty.migrate.code": "Use [Switch] on the server's own offer line (/almighty migrate shows it): its code is good for 30 minutes and once.",
-  "almighty.migrate.not_here": "Not offered here: a public server or a single-player world gets its profile in setup."
+  "almighty.migrate.not_here": "Not offered here: a public server or a single-player world gets its profile in setup.",
+  "almighty.markup.run.label": "[Do it]",
+  "almighty.markup.run.hover": "Click: run %s as your own request",
+  "almighty.markup.beyond_sender": "This button asks for more than the game master who sent it may do."
 }

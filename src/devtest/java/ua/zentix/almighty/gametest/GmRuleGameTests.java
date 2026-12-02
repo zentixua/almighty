@@ -136,6 +136,7 @@ public final class GmRuleGameTests {
             try {
                 if (stage[0] == 0) {
                     check(hasFunction(server, "e62:hello"), "the pack's function after the reload");
+                    keepDedicatedCommands(server);
                     breaks(h, at, p);
                     check(emits(gm, after) >= 2, "the rule fired across the reload");
                     call(gm, "command", "{\"commands\":[\"datapack disable \\\"file/almighty-e62\\\"\"]}");
@@ -143,6 +144,7 @@ public final class GmRuleGameTests {
                     throw new GameTestAssertException("disabling");
                 }
                 check(!hasFunction(server, "e62:hello"), "disabled: the function is gone");
+                keepDedicatedCommands(server);
                 boolean told = false;
                 for (JsonElement e : gm.feed().read(after, 1000, 0).getAsJsonArray("events")) {
                     JsonObject o = e.getAsJsonObject();
@@ -158,6 +160,21 @@ public final class GmRuleGameTests {
                 throw new GameTestAssertException(e.toString());
             }
         });
+    }
+
+    /**
+     * NeoForge's GameTest server is not a dedicated server, so vanilla's reload rebuilds its commands without the
+     * dedicated-only ones (op, ban, …) the server started with; later tests use them. A real dedicated server keeps
+     * them, so this is the test server's own repair: the missing roots are added back from a dedicated command tree.
+     */
+    private static void keepDedicatedCommands(net.minecraft.server.MinecraftServer server) {
+        if (server.isDedicatedServer()) return;
+        var context = net.minecraft.commands.CommandBuildContext.simple(server.registryAccess(), server.getWorldData().enabledFeatures());
+        var dedicated = new net.minecraft.commands.Commands(net.minecraft.commands.Commands.CommandSelection.DEDICATED, context);
+        var root = server.getCommands().getDispatcher().getRoot();
+        for (var child : dedicated.getDispatcher().getRoot().getChildren()) {
+            if (root.getChild(child.getName()) == null) root.addChild(child);
+        }
     }
 
     private static void deleteTree(java.nio.file.Path root) throws java.io.IOException {

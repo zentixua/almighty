@@ -97,6 +97,28 @@ public final class AlmightyNeoForge {
                 Almighty.chunkLoaded(level, chunk);
             }
         });
+        // E2.12 (ADR-15): a GM bot's world acts are decided at these events with the driving subject's rights; first
+        // (HIGHEST), so a refused act is cancelled before anyone acts on it. Real players' events are untouched.
+        //? if >=26.1 {
+        /*bus.addListener(EventPriority.HIGHEST, (net.neoforged.neoforge.event.level.block.BreakBlockEvent e) -> {
+        *///?} else {
+        bus.addListener(EventPriority.HIGHEST, (net.neoforged.neoforge.event.level.BlockEvent.BreakEvent e) -> {
+        //?}
+            if (Almighty.botActRefused(e.getPlayer(), ua.zentix.almighty.bot.Bots.Act.BREAK, e.getLevel(), e.getPos(), null)) e.setCanceled(true);
+        });
+        bus.addListener(EventPriority.HIGHEST, (net.neoforged.neoforge.event.level.BlockEvent.EntityPlaceEvent e) -> {
+            if (e.getEntity() instanceof net.minecraft.world.entity.player.Player p
+                    && Almighty.botActRefused(p, ua.zentix.almighty.bot.Bots.Act.PLACE, e.getLevel(), e.getPos(), null)) e.setCanceled(true);
+        });
+        bus.addListener(EventPriority.HIGHEST, (net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.RightClickBlock e) -> {
+            if (Almighty.botActRefused(e.getEntity(), ua.zentix.almighty.bot.Bots.Act.USE_BLOCK, e.getLevel(), e.getPos(), null)) e.setCanceled(true);
+        });
+        bus.addListener(EventPriority.HIGHEST, (net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.EntityInteract e) -> {
+            if (Almighty.botActRefused(e.getEntity(), ua.zentix.almighty.bot.Bots.Act.USE_ENTITY, e.getLevel(), e.getTarget().blockPosition(), e.getTarget())) e.setCanceled(true);
+        });
+        bus.addListener(EventPriority.HIGHEST, (net.neoforged.neoforge.event.entity.player.AttackEntityEvent e) -> {
+            if (Almighty.botActRefused(e.getEntity(), ua.zentix.almighty.bot.Bots.Act.ATTACK, e.getEntity().level(), e.getTarget().blockPosition(), e.getTarget())) e.setCanceled(true);
+        });
         // A player's own breaking and use are never a strike's to take back (F8b); listening changes nothing.
         //? if >=26.1 {
         /*bus.addListener(EventPriority.LOWEST, (net.neoforged.neoforge.event.level.block.BreakBlockEvent e) -> {

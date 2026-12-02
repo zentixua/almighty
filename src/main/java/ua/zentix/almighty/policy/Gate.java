@@ -642,6 +642,30 @@ public final class Gate implements Dispatch.Check {
         return out;
     }
 
+    /**
+     * ADR-15, the second decision point (E2.12): a GM-driven actor's world event (a bot's break, place, use, attack),
+     * decided with the driving subject's rights: the program's requester capped by the agent's ceiling, else the agent
+     * unasked at its floor. Null when allowed; else why. {@code kind} null: only the place's zones deny (a use).
+     */
+    public String actorRefusal(String agent, UUID requester, String kind, Node node, String dim, int[] pos) {
+        Policy pol = policies.current();
+        Role ceiling = pol.ceiling(agent);
+        Role role = requester == null ? pol.floor(agent) : Role.min(Nodes.role(requester), ceiling);
+        if (role == Role.OWNER) return null;
+        var s = new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, requester, requester == null || Identity.verified(requester), agent, ceiling, 0);
+        var place = new ua.zentix.almighty.policy.rights.RightsTable.Place(dim, pos, pos);
+        ua.zentix.almighty.policy.rights.RightsTable t = table();
+        long now = now();
+        if (kind != null && !t.evaluate(s, Set.of(kind), place, now).allowed()) {
+            return "not allowed: " + ua.zentix.almighty.policy.effect.Effect.words(kind) + " (" + kind + ") for " + (requester == null ? "agent " + agent : role.id());
+        }
+        if (node != null) {
+            String deny = zoneRefusal(t.refusedHere(s, ua.zentix.almighty.policy.rights.RightsCompiler.node(node), place, now), node);
+            if (deny != null) return deny;
+        }
+        return null;
+    }
+
     /** {@code status} rights: the agent's floor and ceiling, and what a ticket (if given) allows. */
     public JsonObject describe(Caller caller, JsonObject params) throws RpcException {
         Rights r = rights(caller, params);

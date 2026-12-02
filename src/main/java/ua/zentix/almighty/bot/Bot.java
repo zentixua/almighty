@@ -540,6 +540,17 @@ public final class Bot {
         }
     }
 
+    /** A world act the rights refused (E2.12): cancelled at its event, told in the inbox as the server's own line. */
+    void refused(String text) {
+        JsonObject m = new JsonObject();
+        m.addProperty("n", ++inboxSeq);
+        m.addProperty("tick", bots.tickNow());
+        m.addProperty("kind", "refused");
+        m.addProperty("text", text);
+        inbox.addLast(m);
+        while (inbox.size() > INBOX) inbox.removeFirst();
+    }
+
     private JsonObject mail(String kind, String text, String from) {
         JsonObject m = new JsonObject();
         m.addProperty("n", ++inboxSeq);

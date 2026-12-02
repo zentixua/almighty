@@ -68,9 +68,21 @@ public final class AlmightyFabric implements ModInitializer {
         // A player's own breaking and use are never a strike's to take back (F8b); the use callback only listens (PASS).
         net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents.AFTER.register((level, player, pos, state, be) -> Almighty.playerBroke(level, pos));
         net.fabricmc.fabric.api.event.player.UseBlockCallback.EVENT.register((player, level, hand, hit) -> {
+            // E2.12 (ADR-15): a GM bot's use (placing included: Fabric API has no place event) decided first.
+            if (Almighty.botActRefused(player, ua.zentix.almighty.bot.Bots.Act.USE_BLOCK, level, hit.getBlockPos(), null)) {
+                return net.minecraft.world.InteractionResult.FAIL;
+            }
             Almighty.playerUsed(level, hit.getBlockPos());
             return net.minecraft.world.InteractionResult.PASS;
         });
+        net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents.BEFORE.register((level, player, pos, state, be) ->
+                !Almighty.botActRefused(player, ua.zentix.almighty.bot.Bots.Act.BREAK, level, pos, null));
+        net.fabricmc.fabric.api.event.player.AttackEntityCallback.EVENT.register((player, level, hand, entity, hit) ->
+                Almighty.botActRefused(player, ua.zentix.almighty.bot.Bots.Act.ATTACK, level, entity.blockPosition(), entity)
+                        ? net.minecraft.world.InteractionResult.FAIL : net.minecraft.world.InteractionResult.PASS);
+        net.fabricmc.fabric.api.event.player.UseEntityCallback.EVENT.register((player, level, hand, entity, hit) ->
+                Almighty.botActRefused(player, ua.zentix.almighty.bot.Bots.Act.USE_ENTITY, level, entity.blockPosition(), entity)
+                        ? net.minecraft.world.InteractionResult.FAIL : net.minecraft.world.InteractionResult.PASS);
         // Before other mods' stopping listeners (NeoForge: normal priority, before LOWEST): GM tickets go first, so a
         // mod waiting for generation at shutdown does not wait on them.
         net.minecraft.resources.ResourceLocation first = net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(Almighty.ID, "first");

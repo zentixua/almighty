@@ -56,6 +56,29 @@ public final class Dispatch {
         this.around = a;
     }
 
+    /**
+     * Principle 4 (G18): every refusal says who can allow it and why, in plain words. A refusal raised without them (a
+     * zone, a content limit, a claim, a node) gets them here, at the one choke point, before the caller or any listener
+     * sees it; {@code explain} fills what is missing and never replaces what a refusal says itself.
+     */
+    private volatile java.util.function.BiConsumer<Caller, RpcException> explain = (c, e) -> { };
+
+    public void explain(java.util.function.BiConsumer<Caller, RpcException> explain) {
+        this.explain = explain;
+    }
+
+    private Throwable explained(Caller caller, Throwable error) {
+        Throwable cause = error instanceof java.util.concurrent.CompletionException c && c.getCause() != null ? c.getCause() : error;
+        if (cause instanceof RpcException r && r.status() == 403 && "policy".equals(r.code())) {
+            try {
+                explain.accept(caller, r);
+            } catch (RuntimeException ignored) {
+                // Explaining never changes the outcome.
+            }
+        }
+        return error;
+    }
+
     /** The caller whose call is running on this thread: set while a method parses here, carried to the server thread
      * by {@code GmServer.onMain}, so jobs, bots and the change journal know which agent acts. */
     private static final ThreadLocal<Caller> CURRENT = new ThreadLocal<>();
@@ -278,10 +301,14 @@ public final class Dispatch {
         try {
             out = as(caller, () -> token == null ? run(caller, name, p, key) : a.within(token, () -> run(caller, name, p, key)));
         } catch (RpcException | RuntimeException e) {
+            explained(caller, e);
             if (token != null) a.end(token);
             tell(caller, name, p, text, null, e, start, change);
             throw e;
         }
+        out = out.whenComplete((v, e) -> {
+            if (e != null) explained(caller, e);
+        });
         out.whenComplete((v, e) -> {
             if (token != null) a.end(token);
             tell(caller, name, p, text, v, e, start, change);

@@ -452,7 +452,9 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   what ran (`ok: false`, `stopped` with `ran_lines`); what undo cannot restore asks an owner once (only the owner's yes to
   that call passes), never after other lines of a function (409). Refusals are 403
   `policy` with `layer`, `kinds` and F10's `missing` (the kinds in plain words, `Effect.WORDS`), `who_can_allow` and
-  `plain`. Methods other than command and function keep their nodes. `/almighty check <player> <command>` shows the
+  `plain` (every 403 `policy` does, G18: one raised without them, a zone, a content limit, a claim or a node, gets the
+  owners and a plain line filled in at `Dispatch`, `Gate.explain`, `DispatchTest.everyPolicyRefusalSaysWhoCanAllowIt`).
+  Methods other than command and function keep their nodes. `/almighty check <player> <command>` shows the
   effect, today's answer and every layer. Tests: `EffectTableTest`, `CheckCommandTest`, `DecideTest`,
   GameTest `GmEffectsGameTests`, `GmDecideGameTests`.
 - Words propose rows (E2.14, L4 "words never grant rights"): `grant {kind, role, until|duration|always}`

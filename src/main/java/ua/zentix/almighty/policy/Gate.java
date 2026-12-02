@@ -371,7 +371,7 @@ public final class Gate implements Dispatch.Check {
         params.remove(ZONE_ONLY);
         params.remove(ZONE_GRANT);
         Node node = node(method, params, isBot);
-        if (node == null) throw new RpcException(403, "policy", "No permission node for " + method + ": refused by default");
+        if (node == null) throw RpcException.hard("No permission node for " + method + ": refused by default");
         Rights r = rights(caller, params);
         if (method.equals("say") && replyToRequester(params, r.ticket)) node = Node.SPEAK_REPLY;
         node = selfScoped(method, params, r.ticket, node);
@@ -586,6 +586,36 @@ public final class Gate implements Dispatch.Check {
         e.detail("asking", names);
         e.detail("id", p.id);
         e.detail("plain", plain + " Asked " + names + ".");
+    }
+
+    /**
+     * Principle 4 (G18): a policy refusal raised without saying who can allow it (a zone, a content limit, a claim, a
+     * node) gets {@code who_can_allow} (the owners, {@code owners} as {@link Nodes#deciders} names them: null for one
+     * never seen) and {@code plain} (its own message, then who can allow it). What a refusal says itself is kept. Pure.
+     */
+    public static void explain(RpcException e, java.util.List<String> owners) {
+        JsonObject d = e.details();
+        if (d != null && d.has("hard")) {
+            if (!d.has("who_can_allow")) e.detail("who_can_allow", new JsonArray());
+            if (!d.has("plain")) {
+                String why = e.getMessage() == null ? "Refused" : e.getMessage().strip();
+                e.detail("plain", (why.endsWith(".") ? why : why + ".") + " No right on this server allows it.");
+            }
+            return;
+        }
+        if (d == null || !d.has("who_can_allow")) {
+            JsonArray who = new JsonArray();
+            for (String n : owners) if (n != null) who.add(n);
+            e.detail("who_can_allow", who);
+        }
+        if (e.details().has("plain")) return;
+        java.util.List<String> named = new java.util.ArrayList<>();
+        for (JsonElement n : e.details().getAsJsonArray("who_can_allow")) if (n.isJsonPrimitive()) named.add(n.getAsString());
+        String names = named.isEmpty() ? "The server owner"
+                : named.size() == 1 ? named.get(0) : String.join(", ", named.subList(0, named.size() - 1)) + " or " + named.get(named.size() - 1);
+        String why = e.getMessage() == null ? "Refused" : e.getMessage().strip();
+        if (!why.endsWith(".")) why += ".";
+        e.detail("plain", why + " " + names + " can allow it.");
     }
 
     /**

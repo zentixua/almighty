@@ -49,7 +49,7 @@ public final class ConfigFiles {
 
         /** Put a server-rendered proposal to the owner (setup, F16); the exact call runs when they apply it. */
         default RpcException propose(Args a, String display, String details, String who) {
-            return new RpcException(403, "policy", "No one can apply this here");
+            return RpcException.hard("No one can apply this here");
         }
 
         /** Tell the owners a change the agent made on its own (restricting, so it applied at once; plan 4.10 receipt). */

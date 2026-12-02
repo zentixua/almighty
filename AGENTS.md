@@ -444,7 +444,14 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   (`Confirmations.quiet`). The ladder reads node grants in `Nodes.roleHolds` (a permission plugin's value wins,
   unverified names never get them); `Effects.allowance` adds effect grants. Limits: the admin asks' (1 per player per
   10 minutes, 20 an hour, merged) and 6 lines per decider an hour (`Decisions.OWNER_ASKS_PER_HOUR`). The agent gets
-  the 403 with `asked`, `asking`, `id`. Tests: `RolesTest`, GameTest `GmGrantGameTests`.
+  the 403 with `asked`, `asking`, `id`. With nobody online who could allow it (E2.7, ADR-2) the ask is no wait for
+  nobody: the 403 has `asked: false`, `not_online`, `inbox`, `id`, `request_closed` and `plain` saying so; the ask waits
+  in the inbox and digest; the server tells the player (`almighty.ask.not_online`), ends their status line and closes
+  their request unless a worker holds it (`Gate.NotOnline`, `Requests.closeQueued`). The ask column (E2.7): `[safety]
+  confirm_first` (`requester`, on allow), `ask_admin` (`admin`, on refuse) and the profile's `above_rights =
+  "ask_owner_now"` (`owner_now`, `*`, on refuse) are rows of the rights table, and their readers take them from it
+  (`Gate.confirmFirst`, `askAdmin`, `asksOwnerNow`, `RightsTable.askKeys`). Tests: `RolesTest`, GameTest
+  `GmGrantGameTests` (`noDeciderOnlineSaysSoAndWaitsInTheInbox`), `RightsTableSwitchTest.asksAreRowsOfTheAskColumn`.
 - `policy/rights/` (E2.1, ADR-1; E2.2: the one evaluator; E2.3: method defaults are data): `RightsTable`, one table of
   rows `who × kind × where × how_much × grant × ask × source × until` with one precedence (owner short-circuit on the
   ceiling-capped role, most specific `where`, refusal beats grant, no grant = refused, ceiling cap; an unclassified mod

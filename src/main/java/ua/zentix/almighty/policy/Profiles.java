@@ -254,7 +254,9 @@ public final class Profiles {
             if (!(at instanceof Number n) || n.intValue() < 0) throw new Invalid(name + ": style.public_fallback_at is 0 or more");
             style = new Style(Replies.valueOf(replies.toUpperCase(Locale.ROOT)), n.intValue());
         }
-        Compat compat = Compat.DEFAULT;
+        // A legacy template written before [compat] (an owner's copy, a datapack, an older export) keeps v1's answers.
+        Compat base = name.equals(LEGACY) ? Compat.V1 : Compat.DEFAULT;
+        Compat compat = base;
         Object cp = c.get("compat");
         if (cp != null) {
             if (!(cp instanceof Config cc)) throw new Invalid(name + ": [compat] is a table");
@@ -263,11 +265,11 @@ public final class Profiles {
                     throw new Invalid(name + ": compat: unknown key " + key);
                 }
             }
-            Object btl = cc.getOrElse("button_teleport_level", 0);
+            Object btl = cc.getOrElse("button_teleport_level", base.buttonTeleportLevel());
             if (!(btl instanceof Number b) || b.intValue() < 0 || b.intValue() > 4) throw new Invalid(name + ": compat.button_teleport_level is 0 to 4");
-            String mods = cc.contains("mods_level") ? oneOf(name, cc, "mods_level", List.of("own", "role")) : "own";
-            compat = new Compat(flag(name, cc, "lag_pauses_rules", true), flag(name, cc, "role_option", true),
-                    flag(name, cc, "host_is_owner", true), b.intValue(), mods.equals("role"));
+            boolean modsRole = cc.contains("mods_level") ? oneOf(name, cc, "mods_level", List.of("own", "role")).equals("role") : base.modsAtRoleLevel();
+            compat = new Compat(flag(name, cc, "lag_pauses_rules", base.lagPausesRules()), flag(name, cc, "role_option", base.roleOption()),
+                    flag(name, cc, "host_is_owner", base.hostIsOwner()), b.intValue(), modsRole);
         }
         String description = c.get("description") instanceof String d ? d : "";
         String example = c.get("norms_example") instanceof String e ? e : "";

@@ -396,8 +396,8 @@ public final class GmDecideGameTests {
             String t = ticket(h, gm, alex, "make it hard");
             RpcException asked = refused(gm, "command", commands(t, "difficulty hard"));
             check(asked.status() == 202 && asked.getMessage().contains("admin"), "a listed kind waits for an admin: " + asked.getMessage());
-            String t2 = ticket(h, gm, alex, "hurt them");
-            RpcException refused = refused(gm, "command", commands(t2, "effect give @a minecraft:poison 30 2"));
+            String t2 = ticket(h, gm, alex, "make me op");
+            RpcException refused = refused(gm, "command", commands(t2, "op dc-alex12"));
             check(refused.status() == 403, "a kind not listed is refused: " + refused.getMessage());
         } finally {
             restore(h, gm, before);

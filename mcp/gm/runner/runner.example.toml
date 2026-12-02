@@ -30,7 +30,7 @@ context_cap = 150000
 front_timeout = 240
 master_timeout = 600
 oom_score_adj = 1000
-worker = "runner"
+# worker = "runner-a"   # unset: "runner-" and a hash of this host and state_dir; give each runner its own
 # ledger = "/var/lib/almighty-gm-runner/spend.jsonl"   # one JSON line per model call: lane, player, request, $, tokens
 # state_dir = "/var/lib/almighty-gm-runner"   # local disk: a network or FUSE mount is refused (allow_network_state_dir)
 

@@ -53,8 +53,10 @@ class Settings:
     state_dir: str = ""
     # GM processes are the kernel's first choice when memory runs out, never the Minecraft server (the study's D-50).
     oom_score_adj: int = 1000
-    # The worker name the runner gives the bridge (X4's per-worker rate limit counts it apart).
-    worker: str = "runner"
+    # The worker name the runner gives the bridge (X4's per-worker rate limit counts it apart; G20: the server sums the
+    # agent's spend per worker, so two runners must not share one). Empty: "runner-" and a short hash of this host and
+    # state_dir, the same across restarts and different for each runner.
+    worker: str = ""
     # A JSON-lines file of every model call's cost, tokens and time (lane, player, request); empty: none.
     ledger: str = ""
     # How the front lane keeps conversations (E8.2, ADR-10): "stateless", the default since E8.3 (each request on one
@@ -151,7 +153,17 @@ def load(path=None, env=None):
         s = dataclasses.replace(s, url=env["ALMIGHTY_URL"])
     if not s.state_dir:
         s = dataclasses.replace(s, state_dir=os.path.join(os.path.expanduser("~"), ".local", "state", "almighty-runner"))
+    if not s.worker:
+        s = dataclasses.replace(s, worker=default_worker(s.state_dir))
     return s
+
+
+def default_worker(state_dir, host=None):
+    """A worker name stable across restarts (the same host and state_dir) and distinct between runners (G20 review)."""
+    import hashlib
+    import socket
+    key = f"{host or socket.gethostname()}|{os.path.abspath(os.path.expanduser(state_dir))}"
+    return "runner-" + hashlib.sha1(key.encode()).hexdigest()[:8]
 
 
 # One warm model process, measured (spike Q4.1: about 200 MB RSS, 125-200 MB PSS; the load tests saw up to 238 MB).

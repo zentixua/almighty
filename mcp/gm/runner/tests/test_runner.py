@@ -31,6 +31,7 @@ except ImportError:   # CI runs these tests without httpx: the same shape, not a
 
 class Base(unittest.IsolatedAsyncioTestCase):
     def make(self, **kw):
+        kw.setdefault("worker", "runner")
         self.settings = config.Settings(**kw)
         self.bridge = fakes.FakeBridge()
         self.clock = fakes.Clock()
@@ -938,6 +939,15 @@ class Limits(Base):
         self.assertTrue(self.budget.reached(), "with the other runner's 0.75 the agent is over")
         self.clock.t += self.budget.OTHERS_FOR + 1
         self.assertFalse(self.budget.reached(), "an old sum is forgotten")
+
+    def test_the_default_worker_is_stable_and_distinct(self):
+        """G20 review: two runners never share a worker name by default (the server sums spend per worker), and a
+        restart keeps its own (so its old report is replaced, not counted twice)."""
+        a = config.default_worker("/srv/gm-a", host="h1")
+        self.assertEqual(a, config.default_worker("/srv/gm-a", host="h1"))
+        self.assertNotEqual(a, config.default_worker("/srv/gm-b", host="h1"))
+        self.assertNotEqual(a, config.default_worker("/srv/gm-a", host="h2"))
+        self.assertRegex(a, r"^runner-[0-9a-f]{8}$")
 
     def test_model_limit_text(self):
         from sessions import model_limited

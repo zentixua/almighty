@@ -133,7 +133,9 @@ public final class Api {
     public static boolean readOnly(String method, JsonObject params) {
         return READ_ONLY.contains(method) || (method.equals("notes") && !params.has("text"))
                 || (method.equals("file") && params.has("action") && params.get("action").isJsonPrimitive()
-                && java.util.Set.of("list", "read").contains(params.get("action").getAsString()));
+                && java.util.Set.of("list", "read").contains(params.get("action").getAsString()))
+                || (method.equals("pack") && params.has("action") && params.get("action").isJsonPrimitive()
+                && params.get("action").getAsString().equals("list"));
     }
 
     /** Methods without effects on the world, whatever their parameters. */
@@ -287,6 +289,9 @@ public final class Api {
                 return out;
             });
         });
+        // E6.6: resource packs on players. add {name, zip_base64 | files, players?: "all" | [names], required?, prompt?},
+        // remove {name}, list. The state is a document (packs.json), so undo {change} of the call pops or pushes back.
+        m.put("pack", a -> pack(gm, a));
         m.put("pending", a -> gm.decisions().pending(a.caller().name(), a.string("id"), a.integer("wait", 0, 0, MAX_WAIT))
                 .thenApply(o -> (JsonElement) o));
         m.put("say", a -> {
@@ -1368,4 +1373,76 @@ public final class Api {
             return BuildJob.build(level, gm.areas(), plan, CHUNK_WAIT_TICKS);
         }, waitSeconds(a));
     }
+
+    /**
+     * {@code pack} (E6.6): {@code add} stores a pack (a zip in {@code zip_base64}, or {@code files}: path → text or
+     * {@code {base64}}) and makes it active for {@code players} ({@code "all"}, or names of online players; absent: the
+     * requester alone), {@code remove} ends one, {@code list} shows them. The names are resolved on the server thread;
+     * the document write runs on the calling thread, inside the call's change (E4.3), so its undo pops or pushes back.
+     */
+    static CompletableFuture<JsonElement> pack(GmServer gm, Args a) throws RpcException {
+        String action = a.string("action");
+        var packs = gm.packs();
+        switch (action) {
+            case "list" -> {
+                return CompletableFuture.<JsonElement>completedFuture(packs.list());
+            }
+            case "remove" -> {
+                return CompletableFuture.<JsonElement>completedFuture(packs.remove(a.string("name")));
+            }
+            case "add" -> {
+                String name = a.string("name");
+                byte[] zip;
+                if (a.has("zip_base64") == a.has("files")) throw RpcException.badRequest("add: zip_base64 or files, one of them");
+                if (a.has("zip_base64")) {
+                    try {
+                        zip = java.util.Base64.getDecoder().decode(a.string("zip_base64"));
+                    } catch (IllegalArgumentException e) {
+                        throw RpcException.badRequest("zip_base64: not base64");
+                    }
+                } else {
+                    if (!a.raw().get("files").isJsonObject()) throw RpcException.badRequest("files: an object of path → text or {base64}");
+                    zip = ua.zentix.almighty.packs.Packs.zip(a.raw().getAsJsonObject("files"));
+                }
+                boolean required = a.bool("required", false);
+                String prompt = a.string("prompt", null);
+                JsonElement who = a.raw().get("players");
+                java.util.List<String> names;
+                if (who == null || who.isJsonNull()) {
+                    java.util.UUID requester = a.caller().requester();
+                    if (requester == null) throw RpcException.badRequest("players: \"all\" or names (without a request there is no one asking)");
+                    var only = java.util.Set.of(requester);
+                    return CompletableFuture.<JsonElement>completedFuture(packs.add(name, zip, only, required, prompt));
+                } else if (who.isJsonPrimitive() && who.getAsString().equals("all")) {
+                    names = java.util.List.of();
+                } else {
+                    names = a.strings("players");
+                    if (names.isEmpty()) throw RpcException.badRequest("players: \"all\" or at least one name");
+                }
+                if (names.isEmpty()) return CompletableFuture.<JsonElement>completedFuture(packs.add(name, zip, java.util.Set.of(), required, prompt));
+                java.util.List<String> wanted = names;
+                java.util.Set<java.util.UUID> ids;
+                try {
+                    // Names are read on the server thread; the pack is stored here (a large file never holds a tick).
+                    ids = gm.onMain(() -> {
+                        java.util.Set<java.util.UUID> out = new java.util.LinkedHashSet<>();
+                        for (String n : wanted) {
+                            ServerPlayer p = gm.server().getPlayerList().getPlayerByName(n);
+                            if (p == null) throw RpcException.notFound("No player " + n + " online");
+                            out.add(p.getUUID());
+                        }
+                        return out;
+                    }).get(MAX_WAIT, java.util.concurrent.TimeUnit.SECONDS);
+                } catch (java.util.concurrent.ExecutionException e) {
+                    if (e.getCause() instanceof RpcException r) throw r;
+                    throw new RpcException(500, "error", String.valueOf(e.getCause()));
+                } catch (InterruptedException | java.util.concurrent.TimeoutException e) {
+                    throw new RpcException(504, "timeout", "The server did not answer in time");
+                }
+                return CompletableFuture.<JsonElement>completedFuture(packs.add(name, zip, ids, required, prompt));
+            }
+            default -> throw RpcException.badRequest("action: add, remove or list");
+        }
+    }
+
 }

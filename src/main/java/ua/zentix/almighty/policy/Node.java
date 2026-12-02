@@ -34,6 +34,9 @@ public enum Node {
     ENGINE("engine", "scripts and rules with scripts (code in the server JVM)"),
     // E2.3 (AUDIT P6.2): allowing the agent's own policy and role changes is its own right, apart from writing code.
     POLICY_APPROVE("policy.approve", "allow the game master's own changes to Almighty's policy and roles"),
+    // E6.6: resource packs on players (what everyone sees and hears); a required one disconnects a player who declines.
+    PACKS("packs", "put resource packs on players (optional ones: a player may decline)"),
+    PACKS_REQUIRED("packs.required", "put required resource packs on players (declining one disconnects them)"),
     // E4.5 (principle 6): who may change which of Almighty's files is a row of the same table; all owner by default.
     // A request holding one writes that area through file; the agent unasked keeps its friction (ConfigFiles).
     FILE_POLICY("file.policy", "ask for policy.toml changes (one that grants still waits for the owner's approval)"),

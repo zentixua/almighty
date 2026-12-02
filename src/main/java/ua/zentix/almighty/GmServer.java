@@ -135,6 +135,8 @@ public final class GmServer {
     private final Gate gate;
     private final Decisions decisions;
     private ua.zentix.almighty.policy.ConfigFiles files;
+    /** Resource packs on players (E6.6): {@code <world>/almighty/packs.json}, pushed on change and on join. */
+    private ua.zentix.almighty.packs.Packs packs;
     /** The house norms of this world (feedback F11). */
     private final ua.zentix.almighty.knowledge.Norms norms;
     /** The profiles and the world's choice (feedback F11). */
@@ -288,6 +290,7 @@ public final class GmServer {
         Path almightyConfig = GmServer.configDir == null ? server.getServerDirectory().resolve("config").resolve("almighty") : GmServer.configDir;
         Path worldAlmighty = server.getWorldPath(LevelResource.ROOT).resolve("almighty");
         this.norms = new ua.zentix.almighty.knowledge.Norms(worldAlmighty);
+        this.packs = new ua.zentix.almighty.packs.Packs(server, worldAlmighty, GmConfig.PACKS_PUBLIC_URL::get, p -> bots.of(p) != null);
         this.profiles = new ua.zentix.almighty.policy.Profiles.Loaded(almightyConfig.resolve("profiles"), worldAlmighty.resolve("world.toml"));
         this.rightsDir = almightyConfig.resolve("rights");
         this.files = new ua.zentix.almighty.policy.ConfigFiles(almightyConfig, policies, gate, ua.zentix.almighty.policy.ConfigFiles.digest(decisions))
@@ -708,6 +711,8 @@ public final class GmServer {
         // GameTest never runs the bridge (Fabric API's test server calls itself dedicated).
         boolean gametest = server instanceof net.minecraft.gametest.framework.GameTestServer;
         boolean integrated = !server.isDedicatedServer();
+        // E6.6: packs are served on the game port of a dedicated server (players of a LAN world reach no such port).
+        if (!gametest && !integrated && GmConfig.PACKS_HOST.get()) ua.zentix.almighty.packs.PackHost.install(server, gm.packs.dir());
         if (gametest) {
             LOG.info("Almighty bridge: off on a GameTest server");
         } else if (integrated && GmConfig.BRIDGE_INTEGRATED.get() && !loopback(GmConfig.BRIDGE_HOST.get())) {
@@ -906,6 +911,7 @@ public final class GmServer {
      */
     void stop() {
         stopped = true;
+        ua.zentix.almighty.packs.PackHost.uninstall();
         ua.zentix.almighty.documents.DocumentStore.listen(null);
         if (bridge != null) bridge.stop();
         bridge = null;
@@ -982,6 +988,10 @@ public final class GmServer {
 
     public ua.zentix.almighty.policy.Quotas quotas() {
         return quotas;
+    }
+
+    public ua.zentix.almighty.packs.Packs packs() {
+        return packs;
     }
 
     public ua.zentix.almighty.policy.ConfigFiles files() {

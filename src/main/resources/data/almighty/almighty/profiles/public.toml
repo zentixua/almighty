@@ -7,7 +7,7 @@ floor = "guest"
 above_rights = "refuse"
 reset_question = true
 notify_victim = "immediately"
-norms_example = "Public survival server, 100+ players, many newcomers. The GM is polite and reserved and helps players with their own things. Never touch other people's bases or items; griefing and complaints are for the moderators. Pranks only on someone who agreed."
+norms_example = "Public survival server, 100+ players, many newcomers. Players get help with their own things. Never touch other people's bases or items; griefing and complaints are for the moderators. Pranks only on someone who agreed."
 
 [roles.guest]
 kinds = ["read", "chat.reply"]

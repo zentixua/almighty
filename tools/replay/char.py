@@ -2,7 +2,7 @@
 request, tools up front, policy P2 (friends are policy owners: no server prompts, so the behaviour is the GM's own).
 
 The GM's instructions are what the mod ships and serves: CLAUDE.md is the shipped base and default role (gm/base.md
-and gm/role.md, the almighty:game_master note's text) plus three lines of server facts; the house norms come from the server beside the addressed message
+and roles/companion.md: the base note, then the Companion role) plus three lines of server facts; the house norms come from the server beside the addressed message
 (`norms` on the events page, the per-request digest), never in CLAUDE.md. The world picks the profile that goes with
 the norms (scenarios.TEMPLATES). World notes are cleared before every scenario.
 

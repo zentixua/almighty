@@ -26,13 +26,14 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import config  # noqa: E402
-from bridge import Bridge  # noqa: E402
+from bridge import Bridge, BridgeError  # noqa: E402
 from budget import Budget  # noqa: E402
 from consolidator import Consolidator  # noqa: E402
 from runtime import Runner  # noqa: E402
 from sessions import Factory, Pool, Starts  # noqa: E402
 
-CHARACTER_NOTE = "almighty:game_master"
+CHARACTER_NOTE = "almighty:base"          # the base alone (E7.2); the role comes with each request
+OLD_CHARACTER_NOTE = "almighty:game_master"   # a mod before E7.2: the base and the default role, no role per request
 
 
 def log(msg):
@@ -50,8 +51,15 @@ def first_for_oom(adj):
 
 
 async def character(bridge):
-    """The mod's base and default role (the game_master note), as-is: one byte-stable prefix for every session (ADR-9)."""
-    note = await bridge.call("notes", {"id": CHARACTER_NOTE})
+    """The mod's base (the almighty:base note), as-is: one byte-stable prefix for every session and every GM (ADR-9);
+    each GM's role comes first with its requests. A mod before E7.2 has no such note: its game_master note (base and
+    default role) stands in, and it sends no role per request."""
+    try:
+        note = await bridge.call("notes", {"id": CHARACTER_NOTE})
+    except BridgeError as e:
+        if e.code != "not_found" and "No note" not in str(e):
+            raise
+        note = await bridge.call("notes", {"id": OLD_CHARACTER_NOTE})
     text = (note or {}).get("text") or ""
     if not text:
         raise RuntimeError(f"the server has no {CHARACTER_NOTE} note")

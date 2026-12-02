@@ -407,7 +407,7 @@ public final class Confirmations {
         if (byUuid != null) {
             // An admin decision runs with the decider's rights: they hold the call's node, and almighty.approve
             // (final audit m2: holding the call's node alone let any member decide "admin" requests).
-            if (p.kind == Kind.ADMIN && !(Identity.verified(byUuid) && holds.test(p.node) && (p.node == Node.ENGINE || holds.test(Node.APPROVE)))) {
+            if (p.kind == Kind.ADMIN && !(Identity.verified(byUuid) && holds.test(p.node) && (p.node == Node.POLICY_APPROVE || holds.test(Node.APPROVE)))) {
                 return "you do not hold " + (holds.test(p.node) ? Node.APPROVE.key() : p.node.key());
             }
             // F10: a right by effect whose lowest holder here is above the decider's role.

@@ -56,9 +56,9 @@ def render():
         out[name] = (f"---\nname: {name}\ndescription: {json.dumps(description, ensure_ascii=False)}\n---\n\n"
                      f"<!-- Generated from {source} by scripts/export_skills.py; edit the note, not this file. -->\n\n"
                      f"{body}\n")
-    base = (GM / "base.md").read_text(encoding="utf-8").strip() + "\n\n" + (GM / "role.md").read_text(encoding="utf-8").strip()
+    base = (GM / "base.md").read_text(encoding="utf-8").strip() + "\n\n" + (GM.parent / "roles" / "companion.md").read_text(encoding="utf-8").strip()
     out["game-master"] = (f"---\nname: game-master\ndescription: {json.dumps(BASE_DESCRIPTION, ensure_ascii=False)}\n---\n\n"
-                          f"<!-- Generated from src/main/resources/data/almighty/almighty/gm/base.md and role.md by "
+                          f"<!-- Generated from src/main/resources/data/almighty/almighty/gm/base.md and roles/companion.md by "
                           f"scripts/export_skills.py; edit those, not this file. -->\n\n{base}\n")
     return out
 

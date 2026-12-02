@@ -234,6 +234,36 @@ class Retry(Base):
         self.assertIn("Agreements that concern", calls[1].texts[0], "the fresh process gets the memory again")
         self.assertEqual(1, len(self.bridge.of("requests.done")))
 
+    async def test_the_character_is_the_base_alone_with_a_fallback_for_an_older_mod(self):
+        """E7.2: the runner's system prompt is almighty:base (one prefix for every GM); a mod before E7.2 answers 404
+        there and its game_master note (base and default role) stands in."""
+        import runner as runner_main
+        from bridge import BridgeError
+        self.make()
+        self.bridge.answers["notes"] = lambda p: {"text": "BASE"} if p["id"] == "almighty:base" else {"text": "BASE+ROLE"}
+        self.assertEqual("BASE", await runner_main.character(self.bridge))
+
+        def old(p):
+            if p["id"] == "almighty:base":
+                raise BridgeError(404, "not_found", "No note almighty:base; notes {} lists them")
+            return {"text": "BASE+ROLE"}
+        self.bridge.answers["notes"] = old
+        self.assertEqual("BASE+ROLE", await runner_main.character(self.bridge))
+
+    async def test_the_role_leads_a_new_session_and_follows_a_change(self):
+        """E7.2 (ADR-9): the GM's role from the mod is the first thing a new session reads, before the request; a
+        session that already has it is not sent it again until the owner changes it."""
+        r = self.make()
+        calls = []
+        self.factory.script = lambda s, text: calls.append((s, text))
+        t = fakes.take("Ann", "l1")
+        t["role"] = "Your role on this server:\n## Your role: Chaos"
+        r.accept(t)
+        await self.settle()
+        first = calls[0][1]
+        self.assertTrue(first.startswith("Your role on this server:"), first[:80])
+        self.assertLess(first.index("## Your role: Chaos"), first.index("New message from the game"))
+
     async def test_a_rules_wake_is_one_turn_with_the_wake_prompt_and_no_consolidation(self):
         """E5.5 (ADR-5): a system request (a rule woke the GM) gets the wake prompt, never a player's; it is not
         consolidated (its subject is a rule, not a player) and a turn without say sends nothing to anyone."""

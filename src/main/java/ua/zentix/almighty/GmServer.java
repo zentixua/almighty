@@ -140,6 +140,8 @@ public final class GmServer {
     /** The profiles and the world's choice (feedback F11). */
     private final ua.zentix.almighty.policy.Profiles.Loaded profiles;
     private final ua.zentix.almighty.policy.rights.LiveTable rights;
+    /** The owner's method defaults ({@code config/almighty/rights/}, E2.3). */
+    private final Path rightsDir;
     private static final java.util.Set<String> PAUSE_ALLOWS = java.util.Set.of("cancel", "area.release", "rule.remove", "bot.remove");
     private final Audit audit;
     private Bridge bridge;
@@ -229,8 +231,6 @@ public final class GmServer {
         gate.quotas(quotas);
         // F5, E1.3: every world decides by effect, one path (E1.6); a world without a profile on the legacy template,
         // policy.toml v1's meaning compiled into kinds, levels and its compat answers.
-        // F9: the world profile's owner limits (legacy: none).
-        gate.ownerLimits(this::profileLimits);
         // F15: a kind node's default (what a permission plugin falls back to) is the world's profile at the player's role.
         Nodes.kindDefault(this::profileHolds);
         // The option almighty.role (F15) where the template reads it (legacy keeps policy.toml v1's ladder; Profiles.Compat).
@@ -280,6 +280,7 @@ public final class GmServer {
         Path worldAlmighty = server.getWorldPath(LevelResource.ROOT).resolve("almighty");
         this.norms = new ua.zentix.almighty.knowledge.Norms(worldAlmighty);
         this.profiles = new ua.zentix.almighty.policy.Profiles.Loaded(almightyConfig.resolve("profiles"), worldAlmighty.resolve("world.toml"));
+        this.rightsDir = almightyConfig.resolve("rights");
         this.files = new ua.zentix.almighty.policy.ConfigFiles(almightyConfig, policies, gate, ua.zentix.almighty.policy.ConfigFiles.digest(decisions))
                 .world(norms, profiles);
         // Read the profiles once now (server thread), so a profile can be chosen before anything asks for one.
@@ -690,6 +691,8 @@ public final class GmServer {
         // Decision D1: a fresh install starts as a friends' server; an existing one keeps today's behaviour (private).
         gm.policies.load(existing ? Policy.Preset.PRIVATE : Policy.Preset.FRIENDS, existing ? 1 : Policy.VERSION);
         Nodes.start(server, gm.policies::current);
+        // E2.3: the method kinds' default rows (the mod's, datapacks', the owner's), read again after /reload or an edit.
+        ua.zentix.almighty.policy.rights.MethodDefaults.refresh(server.getResourceManager(), gm.rightsDir, System.currentTimeMillis());
         // F17: a version 2 policy (fresh installs) starts new worlds on a template; a version 1 one keeps today's rules.
         gm.setupFresh(freshWorld, gm.policies.current().version());
         Nodes.refresh(server);
@@ -824,7 +827,10 @@ public final class GmServer {
         consistency.tick();
         sendReceipts();
         decisions.tick(server.getTickCount());
-        if (server.getTickCount() % 20 == 0) Nodes.refresh(server);
+        if (server.getTickCount() % 20 == 0) {
+            Nodes.refresh(server);
+            ua.zentix.almighty.policy.rights.MethodDefaults.refresh(server.getResourceManager(), rightsDir, System.currentTimeMillis());
+        }
         if (server.getTickCount() % 72_000 == 0) quotas.prune();
     }
 
@@ -896,6 +902,7 @@ public final class GmServer {
 
     static void stopped(MinecraftServer server) {
         Nodes.stop(server);
+        ua.zentix.almighty.policy.rights.MethodDefaults.reset();
         if (current != null && current.server == server) current = null;
     }
 
@@ -953,22 +960,21 @@ public final class GmServer {
 
     /** The world's profile, re-read when packs reload or the files change; server thread. */
     /**
-     * The allowance a command call runs with in {@code profile} (E2.2: from the rights table; {@code -Dalmighty.rights=old}
-     * the path before it): {@code role} the requester's under the ceiling, or the agent's floor ({@code requester} null),
+     * The allowance a command call runs with in {@code profile} (E2.2: from the rights table): {@code role} the requester's under the ceiling, or the agent's floor ({@code requester} null),
      * the requester's own op level, the level the commands need.
      */
     public ua.zentix.almighty.policy.effect.Decide.Allowance allowance(ua.zentix.almighty.policy.Profiles.Profile profile,
                                                                        ua.zentix.almighty.policy.Role role, int op,
                                                                        ua.zentix.almighty.policy.Role ceiling, int needed,
                                                                        java.util.UUID requester, String agent) {
-        if (!ua.zentix.almighty.policy.rights.LiveTable.ON) {
-            return requester == null
-                    ? ua.zentix.almighty.policy.effect.Effects.allowance(profile, role, op, ceiling, needed, roles.effectKinds(role))
-                    : ua.zentix.almighty.policy.effect.Effects.allowance(profile, role, op, ceiling, needed, roles.effectKinds(role), requester);
-        }
         var s = new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, requester,
                 requester == null || ua.zentix.almighty.policy.Identity.verified(requester), agent, ceiling, op);
         return ua.zentix.almighty.policy.effect.Effects.allowance(rights.table(profile), profile, s, needed, rights.now());
+    }
+
+    /** The owner's method defaults directory ({@code config/almighty/rights/}, E2.3). */
+    public Path rightsDir() {
+        return rightsDir;
     }
 
     /** The rights table (E2.2). */
@@ -1409,7 +1415,7 @@ public final class GmServer {
      * {@code clear}) in {@code config/almighty/roles.json}, as {@code /almighty role} does. Friction follows origin:
      * in-process (the console) as the owner; for a request, with that player's rights (admins and owners only, and
      * only roles below their own); the agent's own initiative applies at once only when it restricts (owners online
-     * are told), and a grant waits for the owner's approval (a holder of {@code almighty.engine}). Server thread.
+     * are told), and a grant waits for the owner's approval (a holder of {@code almighty.policy.approve}). Server thread.
      */
     public JsonObject role(ua.zentix.almighty.bridge.Args a, com.mojang.authlib.GameProfile looked) throws RpcException {
         String name = a.string("player");
@@ -1435,7 +1441,7 @@ public final class GmServer {
         String by;
         Confirmations.Pending approved = Confirmations.running();
         boolean ownerApproved = approved != null && approved.kind == Confirmations.Kind.ADMIN && approved.method.equals("role")
-                && approved.node == ua.zentix.almighty.policy.Node.ENGINE && approved.decider != null;
+                && approved.node == ua.zentix.almighty.policy.Node.POLICY_APPROVE && approved.decider != null;
         // An approval is bound to the player it was shown for, not to whoever holds that name now.
         if (ownerApproved && (!a.raw().has(ROLE_PLAYER) || !a.raw().get(ROLE_PLAYER).getAsString().equals(id.toString()))) {
             throw RpcException.conflict(name + " is not the player this was proposed for: not applied");
@@ -1458,7 +1464,7 @@ public final class GmServer {
                 JsonObject proposal = a.raw().deepCopy();
                 proposal.addProperty(ROLE_PLAYER, id.toString());
                 Confirmations.Pending pending = decisions.confirmations().ask(Confirmations.Kind.ADMIN, a.caller(), "role", proposal,
-                        null, ua.zentix.almighty.policy.Node.ENGINE, null, "the agent", text);
+                        null, ua.zentix.almighty.policy.Node.POLICY_APPROVE, null, "the agent", text);
                 if (pending.count() == 1) decisions.prompt(pending);
                 throw Confirmations.waiting(pending, "the owner (it grants a role)");
             }
@@ -1567,8 +1573,12 @@ public final class GmServer {
      * Feedback F8 (and F8a's answer): before a {@code command} or {@code function} call runs, its commands are read by
      * effect; each one the reader classifies {@code world.explosive} opens a strike window of the call's change around
      * every place it acts at (its source's position if it names none), so a delayed strike's untagged blasts there
-     * are journaled too ({@link Journal#strike}). Returns the explosive commands (empty: none, or no change records
-     * this call), for the result's {@code explosions} line. Server thread; never fails the call.
+     * are journaled too ({@link Journal#strike}). Any command whose effect-table entry names a {@code reach}, whatever
+     * its kind (a mod's terraform as much as its nuke, E3.10), also gets an area snapshot of that reach
+     * ({@link ua.zentix.almighty.audit.StrikeShots}): what it changes there without the write hook (sections written
+     * straight, swapped section objects) is recorded when the window closes; an explosive command without one gets the
+     * window's own reach. Returns the explosive commands (empty: none, or no change records this call), for the
+     * result's {@code explosions} line. Server thread; never fails the call.
      */
     public java.util.List<String> strikes(ua.zentix.almighty.bridge.Caller caller, String method, JsonObject params,
                                           ua.zentix.almighty.act.CommandRunner.As as) {
@@ -1581,8 +1591,14 @@ public final class GmServer {
                     new ua.zentix.almighty.bridge.Args(params, caller), as);
             java.util.List<String> out = new ArrayList<>();
             for (var e : effects.read(source, commands, caller.requester())) {
-                if (!e.kinds().contains("world.explosive")) continue;
-                out.add(e.command());
+                boolean explosive = e.kinds().contains("world.explosive");
+                // The table's reach for this command (a nuke's ruins reach far beyond a missile's crater; a mod's
+                // terraform names its own), else the window's for an explosive one; no reach and not explosive: nothing.
+                var match = e.matched() == null ? null : effects.table().lookup(java.util.List.of(e.matched().split("\\.")));
+                int named = match != null ? match.entry().reach() : 0;
+                if (!explosive && named <= 0) continue;
+                int reach = named > 0 ? named : Journal.STRIKE_REACH;
+                if (explosive) out.add(e.command());
                 // Kept even if the call itself writes nothing: a delayed strike records into it later (F8 review).
                 change.keep();
                 String dim = e.dim() != null ? e.dim() : ua.zentix.almighty.platform.Mc.id(source.getLevel().dimension()).toString();
@@ -1591,11 +1607,9 @@ public final class GmServer {
                         ? source.getLevel() : ua.zentix.almighty.world.Dims.level(server, dim);
                 java.util.List<int[]> at = new ArrayList<>(e.places().subList(0, Math.min(16, e.places().size())));
                 if (at.isEmpty()) at.add(new int[] {(int) Math.floor(source.getPosition().x), 0, (int) Math.floor(source.getPosition().z)});
-                // The table's reach for this command (a nuke's ruins reach far beyond a missile's crater), else the window's.
-                var match = e.matched() == null ? null : effects.table().lookup(java.util.List.of(e.matched().split("\\.")));
-                int reach = match != null && match.entry().reach() > 0 ? match.entry().reach() : Journal.STRIKE_REACH;
                 for (int[] p : at) {
-                    journal.strike(change.id, dim, p[0], p[2]);
+                    // Untagged explosions centred near it belong to an explosive command's change only.
+                    if (explosive) journal.strike(change.id, dim, p[0], p[2]);
                     if (level != null) strikeShots.take(change.id, level, p[0], p[2], reach);
                 }
             }
@@ -1839,11 +1853,6 @@ public final class GmServer {
         e.detail("try", new com.google.gson.JsonPrimitive((room > 0 ? "summon at most " + room + " more here, " : "")
                 + "or summon them with {NoAI:1b} (they stand still and do not count), or remove some first"));
         return e;
-    }
-
-    /** The world profile's {@code [limits]} (any thread: the last profile read). */
-    private java.util.Map<String, Integer> profileLimits() {
-        return profiles.active().limits();
     }
 
     /** Whether the world's profile gives {@code kind} to the player's role (any thread: the last profile read). */

@@ -7,7 +7,7 @@ floor = "member"
 above_rights = "ask_owner_now"
 reset_question = true
 notify_victim = "never"
-norms_example = "Serious medieval role-play. No magic or modern things until the story brings them. The GM is the Master: speaks like a chronicler, gives everything through the story and quests, not for free. Raids on others' castles only as part of a war between houses."
+norms_example = "Serious medieval role-play. No magic or modern things until the story brings them. Raids on others' castles only as part of a war between houses."
 
 [roles.guest]
 kinds = ["read", "chat.reply"]

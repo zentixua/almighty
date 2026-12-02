@@ -134,60 +134,31 @@ public final class Effects {
 
     /**
      * The allowance of a call: {@code role} (the requester's role under the ceiling, or the agent's floor unasked) in
-     * {@code profile}, with the requester's own op level and the agent ceiling's level.
+     * {@code profile}, with the requester's own op level and the agent ceiling's level; from a table of that profile alone.
      */
     public static Decide.Allowance allowance(Profiles.Profile profile, Role role, int opLevel, Role ceiling, int levelNeeded) {
         return allowance(profile, role, opLevel, ceiling, levelNeeded, Set.of());
     }
 
-    /**
-     * {@code granted}: effect kinds the owner gave to this role by answering an ask (F10, {@code Roles.effectKinds}),
-     * added to the profile's.
-     */
+    /** {@code granted}: effect kinds the owner gave to this role by answering an ask (F10), as grant rows. */
     public static Decide.Allowance allowance(Profiles.Profile profile, Role role, int opLevel, Role ceiling, int levelNeeded,
                                              Set<String> granted) {
-        boolean owner = role == Role.OWNER;
-        Set<String> kinds = owner ? Set.copyOf(EffectTable.KINDS) : Set.copyOf(profile.kinds(role.id()));
-        if (!owner && !granted.isEmpty()) {
-            Set<String> more = new java.util.HashSet<>(kinds);
-            more.addAll(granted);
-            kinds = Set.copyOf(more);
-        }
-        if (kinds.contains("*")) {
-            // Every kind (singleplayer's player): as the owner.
-            kinds = Set.copyOf(EffectTable.KINDS);
-            owner = true;
-        }
-        int max = owner ? 4 : 0;
-        if (!owner) {
-            for (Role r : Role.values()) {
-                var k = profile.roles().get(r.id());
-                if (k != null && role.atLeast(r)) max = Math.max(max, k.maxLevel());
-            }
-        }
-        return new Decide.Allowance(profile.name(), role.id(), owner, kinds, max, opLevel, ceiling.commandLevel(), levelNeeded,
-                profile.resetQuestion(), profile.compat().modsAtRoleLevel());
+        return allowance(profile, role, opLevel, ceiling, levelNeeded, granted, null);
     }
 
     /**
-     * {@link #allowance} for a requesting player (F15, precedence): the deny list and content limits come first (not
-     * here; no node lifts them), then a permission plugin's explicit {@code almighty.kind.<kind>} (false wins), then
-     * the kinds the owner gave the role ({@code granted}, F10) and the profile's kinds at the player's role; the plugin's
-     * {@code almighty.max_level} replaces the role's. Both stay under the agent's ceiling: kinds the ceiling's role
-     * lacks in the profile are dropped, and the level is capped by {@code power()}.
+     * The same for a requesting {@code player} (null: nobody asked), whose permission plugin values are rows (F15): one
+     * table of {@code profile} and {@code granted} compiled for this call (the server's own is {@code GmServer.allowance}).
      */
     public static Decide.Allowance allowance(Profiles.Profile profile, Role role, int opLevel, Role ceiling, int levelNeeded, Set<String> granted,
                                              java.util.UUID player) {
-        Decide.Allowance a = allowance(profile, role, opLevel, ceiling, levelNeeded, granted);
-        if (a.owner() || player == null) return a;
-        Set<String> kinds = new java.util.LinkedHashSet<>(ua.zentix.almighty.policy.Nodes.kinds(player, a.kinds()));
-        if (ceiling != Role.OWNER) {
-            Decide.Allowance cap = allowance(profile, ceiling, 0, ceiling, 0, granted);
-            if (!cap.owner()) kinds.retainAll(cap.kinds());
-        }
-        Integer max = ua.zentix.almighty.policy.Nodes.maxLevel(player);
-        return new Decide.Allowance(a.profile(), a.role(), false, Set.copyOf(kinds), max == null ? a.maxLevel() : max, a.opLevel(),
-                a.ceilingLevel(), a.levelNeeded(), a.resetQuestion(), a.modsAtRoleLevel());
+        List<ua.zentix.almighty.policy.Roles.KindGrant> grants = new ArrayList<>();
+        for (String k : granted) grants.add(new ua.zentix.almighty.policy.Roles.KindGrant(ua.zentix.almighty.policy.Roles.EFFECT + k, role, 0, "granted"));
+        var t = ua.zentix.almighty.policy.rights.RightsCompiler.compile(ua.zentix.almighty.policy.Policy.defaults(), profile, grants, java.util.Map.of(),
+                player == null ? ua.zentix.almighty.policy.rights.RightsTable.Live.NONE : ua.zentix.almighty.policy.Nodes.live(ua.zentix.almighty.policy.Nodes::holds));
+        var s = new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, player,
+                player == null || ua.zentix.almighty.policy.Identity.verified(player), null, ceiling, opLevel);
+        return allowance(t, profile, s, levelNeeded, System.currentTimeMillis());
     }
 
     /**

@@ -143,6 +143,7 @@ public final class Journal {
     public static void exit(Change previous) {
         if (previous == null) CURRENT.remove();
         else CURRENT.set(previous);
+        MINING.remove();
     }
 
     /** Run with {@code change} recording on this thread (null: nothing recorded), restoring the previous one. */
@@ -160,6 +161,7 @@ public final class Journal {
             } else {
                 CURRENT.set(previous);
             }
+            MINING.remove();
         }
     }
 
@@ -512,6 +514,28 @@ public final class Journal {
                 out.writeByte(13);
                 out.writeByte(d);
                 out.writeLong(pos.asLong());
+                // The drops this break spawns next on this thread are its own (G12): an undo puts the block back only
+                // while it can take every one of them back.
+                MINING.set(new Mining(this, d, pos.asLong()));
+            } catch (IOException e) {
+                failed(e);
+            }
+        }
+
+        /** A drop of the block a bot broke at {@code pos} (record type 14, G12): the item, its hash and count. */
+        void minedDrop(int d, long pos, net.minecraft.world.entity.item.ItemEntity drop) {
+            if (closed || failed) return;
+            net.minecraft.world.item.ItemStack st = drop.getItem();
+            if (st.isEmpty()) return;
+            try {
+                open();
+                out.writeByte(14);
+                out.writeByte(d);
+                out.writeLong(pos);
+                out.writeLong(drop.getUUID().getMostSignificantBits());
+                out.writeLong(drop.getUUID().getLeastSignificantBits());
+                out.writeInt(net.minecraft.world.item.ItemStack.hashItemAndComponents(st));
+                out.writeInt(st.getCount());
             } catch (IOException e) {
                 failed(e);
             }
@@ -797,12 +821,15 @@ public final class Journal {
     public record Records(List<String> dims, int[] dim, long[] pos, BlockState[] before, BlockState[] after, CompoundTag[] tag, int size,
                           List<CompoundTag> players, List<Summoned> entities, Map<String, Integer> missing,
                           Map<String, it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap> contents, List<Edited> blockEntities, List<Global> globals,
-                          List<Killed> killed, Map<String, it.unimi.dsi.fastutil.longs.LongOpenHashSet> mined) {
+                          List<Killed> killed, Map<String, it.unimi.dsi.fastutil.longs.LongOpenHashSet> mined, List<MinedDrop> minedDrops) {
         /** Whether anything in it can be undone. */
         public boolean empty() {
             return size == 0 && players.isEmpty() && entities.isEmpty() && blockEntities.isEmpty() && globals.isEmpty() && killed.isEmpty();
         }
     }
+
+    /** A drop of a block a bot broke (G12): the item entity, and what it held (item and components hash, count). */
+    public record MinedDrop(String dim, long pos, UUID uuid, int hash, int count) {}
 
     /** A block entity a change edited (a slot, {@code data merge block}): its data before the change's first edit (E3.3). */
     public record Edited(String dim, long pos, CompoundTag before, CompoundTag after) {}
@@ -842,6 +869,21 @@ public final class Journal {
                 dropped.add(dropHeld(drop));
             }
         }
+    }
+
+    /** The block a bot broke last in the change on this thread (G12): its drops follow on the same thread. */
+    private static final ThreadLocal<Mining> MINING = new ThreadLocal<>();
+
+    private record Mining(Change change, int dim, long pos) {}
+
+    /**
+     * {@code mixin/ServerLevelMixin}: an item spawned inside GM work right after a bot's break is that break's drop
+     * (G12), kept so an undo can take it back before putting the block back. Not one of a death (those are the death's).
+     */
+    public static void spawnedItem(net.minecraft.world.entity.item.ItemEntity item) {
+        Mining m = MINING.get();
+        if (m == null || m.change != CURRENT.get()) return;
+        m.change.minedDrop(m.dim, m.pos, item);
     }
 
     /** Deaths recording on this thread, innermost last (a death listener can kill another entity inside a die). */
@@ -1628,6 +1670,7 @@ public final class Journal {
         Map<String, it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap> contents = new java.util.HashMap<>();
         Map<String, Integer> missing = new java.util.TreeMap<>();
         Map<String, it.unimi.dsi.fastutil.longs.LongOpenHashSet> mined = new java.util.HashMap<>();
+        List<MinedDrop> minedDrops = new ArrayList<>();
         List<Killed> killed = new ArrayList<>();
         List<Global> globals = new ArrayList<>();
         List<Edited> edits = new ArrayList<>();
@@ -1673,6 +1716,14 @@ public final class Journal {
                             long at = in.readLong();
                             if (d >= fileDims.size()) throw new IOException("change " + id + " is corrupt");
                             mined.computeIfAbsent(dims.get(fileDims.get(d)), x -> new it.unimi.dsi.fastutil.longs.LongOpenHashSet()).add(at);
+                        }
+                        case 14 -> {
+                            int d = in.readUnsignedByte();
+                            long at = in.readLong();
+                            UUID drop = new UUID(in.readLong(), in.readLong());
+                            int hash = in.readInt(), count = in.readInt();
+                            if (d >= fileDims.size()) throw new IOException("change " + id + " is corrupt");
+                            minedDrops.add(new MinedDrop(dims.get(fileDims.get(d)), at, drop, hash, count));
                         }
                         case 12 -> {
                             int d = in.readUnsignedByte();
@@ -1769,7 +1820,7 @@ public final class Journal {
             }
         }
         }
-        return new Records(dims, dim, pos, before, after, tag, n, players, entities, missing, contents, edits, globals, killed, mined);
+        return new Records(dims, dim, pos, before, after, tag, n, players, entities, missing, contents, edits, globals, killed, mined, List.copyOf(minedDrops));
     }
 
     /** Records a listed change holds (positions, summoned entities, players). */

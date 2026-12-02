@@ -2336,6 +2336,84 @@ public final class GmServer {
      * {@code summon} with its saved data under a new UUID, without its riders (they are still alive; loading an entity has a
      * different API on every node, the command does not). Server thread.
      */
+    /**
+     * G12: for each position a bot broke in change {@code id} that still holds what the break left, every drop of that
+     * break taken back (an item still lying, untouched, is discarded; one picked up comes out of the bot's inventory by
+     * its item and count) before the block may come back; all or nothing per position. Returns the positions whose
+     * drops were taken, per dimension. Server thread.
+     */
+    private Map<String, it.unimi.dsi.fastutil.longs.LongOpenHashSet> takeBackDrops(long id, Journal.Records rec) {
+        Map<String, it.unimi.dsi.fastutil.longs.LongOpenHashSet> back = new java.util.HashMap<>();
+        JsonObject meta = journal.describe(id);
+        String method = meta == null || !meta.has("method") ? "" : meta.get("method").getAsString();
+        ua.zentix.almighty.bot.Bot bot = method.startsWith("bot ") ? bots.find(method.substring(4)) : null;
+        net.minecraft.world.entity.player.Inventory inv = bot == null || bot.player() == null ? null : bot.player().getInventory();
+        // What each mined position holds after the change's last write there: a position changed since stays as it is.
+        Map<String, it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<net.minecraft.world.level.block.state.BlockState>> left = new java.util.HashMap<>();
+        for (int i = 0; i < rec.size(); i++) {
+            String dim = rec.dims().get(rec.dim()[i]);
+            var mined = rec.mined().get(dim);
+            if (mined != null && mined.contains(rec.pos()[i]) && rec.after()[i] != null) {
+                left.computeIfAbsent(dim, k -> new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>()).put(rec.pos()[i], rec.after()[i]);
+            }
+        }
+        Map<String, List<Journal.MinedDrop>> drops = new java.util.HashMap<>();
+        for (Journal.MinedDrop d : rec.minedDrops()) drops.computeIfAbsent(d.dim() + "@" + d.pos(), k -> new ArrayList<>()).add(d);
+        for (var en : rec.mined().entrySet()) {
+            net.minecraft.server.level.ServerLevel level = ua.zentix.almighty.audit.PlayerSnapshot.level(server, en.getKey());
+            if (level == null) continue;
+            for (long at : en.getValue()) {
+                net.minecraft.core.BlockPos pos = net.minecraft.core.BlockPos.of(at);
+                var now = left.get(en.getKey());
+                if (now == null || now.get(at) == null || level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) == null
+                        || level.getBlockState(pos) != now.get(at)) continue;
+                List<net.minecraft.world.entity.Entity> lying = new ArrayList<>();
+                Map<Integer, Integer> fromInventory = new java.util.HashMap<>();
+                for (Journal.MinedDrop d : drops.getOrDefault(en.getKey() + "@" + at, List.of())) {
+                    net.minecraft.world.entity.Entity e = level.getEntity(d.uuid());
+                    if (e instanceof net.minecraft.world.entity.item.ItemEntity item && !e.isRemoved()
+                            && net.minecraft.world.item.ItemStack.hashItemAndComponents(item.getItem()) == d.hash() && item.getItem().getCount() == d.count()) {
+                        lying.add(e);
+                    } else {
+                        fromInventory.merge(d.hash(), d.count(), Integer::sum);
+                    }
+                }
+                if (!fromInventory.isEmpty() && (inv == null || !holds(inv, fromInventory))) continue;
+                lying.forEach(net.minecraft.world.entity.Entity::discard);
+                if (!fromInventory.isEmpty()) take(inv, fromInventory);
+                back.computeIfAbsent(en.getKey(), k -> new it.unimi.dsi.fastutil.longs.LongOpenHashSet()).add(at);
+            }
+        }
+        return back;
+    }
+
+    /** Whether {@code inv} holds at least {@code need} (item-and-components hash → count). */
+    private static boolean holds(net.minecraft.world.entity.player.Inventory inv, Map<Integer, Integer> need) {
+        Map<Integer, Integer> have = new java.util.HashMap<>();
+        for (int i = 0; i < inv.getContainerSize(); i++) {
+            net.minecraft.world.item.ItemStack st = inv.getItem(i);
+            if (!st.isEmpty()) have.merge(net.minecraft.world.item.ItemStack.hashItemAndComponents(st), st.getCount(), Integer::sum);
+        }
+        for (var n : need.entrySet()) if (have.getOrDefault(n.getKey(), 0) < n.getValue()) return false;
+        return true;
+    }
+
+    /** Takes {@code need} out of {@code inv} (it holds it: {@link #holds}). */
+    private static void take(net.minecraft.world.entity.player.Inventory inv, Map<Integer, Integer> need) {
+        Map<Integer, Integer> left = new java.util.HashMap<>(need);
+        for (int i = 0; i < inv.getContainerSize(); i++) {
+            net.minecraft.world.item.ItemStack st = inv.getItem(i);
+            if (st.isEmpty()) continue;
+            int h = net.minecraft.world.item.ItemStack.hashItemAndComponents(st);
+            int want = left.getOrDefault(h, 0);
+            if (want <= 0) continue;
+            int n = Math.min(want, st.getCount());
+            st.shrink(n);
+            left.put(h, want - n);
+        }
+        inv.setChanged();
+    }
+
     private JsonObject revertKills(List<Journal.Killed> killed) {
         int restored = 0, kept = 0, unloaded = 0, alive = 0, failed = 0;
         for (int i = killed.size() - 1; i >= 0; i--) {
@@ -2609,10 +2687,28 @@ public final class GmServer {
             // stands there now is unknown to the world), never one whose old block is gone (it cannot be written).
             boolean force = caller == null && params != null && params.has("force") && params.get("force").getAsBoolean();
             int skipped = 0;
-            // A bot's mined blocks stay broken (E3.6): their drops went to whoever picked them up, and putting the block
-            // back would make it twice.
+            // A bot's mined block comes back only once every drop of its break is taken back (G12): from the ground while
+            // it lies untouched, else from the bot's own inventory. One whose drops are gone (someone else has them)
+            // stays broken (E3.6), since putting the block back would make it twice.
+            Map<String, it.unimi.dsi.fastutil.longs.LongOpenHashSet> minedBack = Map.of();
+            if (only == null && !rec.mined().isEmpty()) {
+                final Journal.Records r0 = rec;
+                try {
+                    minedBack = onMain(() -> takeBackDrops(id, r0)).get(10, TimeUnit.SECONDS);
+                } catch (Exception e) {
+                    LOG.warn("Almighty journal: change {}'s mined blocks stay broken: {}", id, e.toString());
+                }
+            }
             it.unimi.dsi.fastutil.longs.LongOpenHashSet[] minedAt = new it.unimi.dsi.fastutil.longs.LongOpenHashSet[rec.dims().size()];
-            for (int d = 0; d < minedAt.length; d++) minedAt[d] = rec.mined().get(rec.dims().get(d));
+            for (int d = 0; d < minedAt.length; d++) {
+                var all = rec.mined().get(rec.dims().get(d));
+                var back = minedBack.get(rec.dims().get(d));
+                if (all != null && back != null && !back.isEmpty()) {
+                    all = new it.unimi.dsi.fastutil.longs.LongOpenHashSet(all);
+                    all.removeAll(back);
+                }
+                minedAt[d] = all;
+            }
             int minedKept = 0;
             for (int i = 0; i < rec.size(); i++) {
                 var mined = minedAt[rec.dim()[i]];

@@ -207,6 +207,46 @@ public final class DataPacks {
         functions = Map.copyOf(out);
     }
 
+    /** What a pack's files define, read into kinds on the server thread (E6.4; set by the server, {@link PackKinds}). */
+    private volatile Function<JsonObject, JsonObject> classifier;
+
+    public void classifier(Function<JsonObject, JsonObject> c) {
+        this.classifier = c;
+    }
+
+    /**
+     * What pack {@code name} defines, classified from its document (E6.4, {@link PackKinds}): {@code kinds},
+     * {@code files}, {@code runs}; null without the pack or a classifier. Any thread (the classifier runs on the server's).
+     */
+    public JsonObject kinds(String name) throws IOException {
+        Function<JsonObject, JsonObject> c = classifier;
+        Path file = worldAlmighty.resolve(doc(name));
+        if (c == null || !Files.isRegularFile(file)) return null;
+        String text = Files.readString(file, StandardCharsets.UTF_8);
+        if (text.isBlank()) return null;
+        // Classified once per text (a read by any agent must not re-run it on the server thread; review of E6.4).
+        String sha = ua.zentix.almighty.documents.DocumentStore.sha(text);
+        Classified cached = classified.get(name);
+        if (cached != null && cached.sha().equals(sha)) return cached.kinds().deepCopy();
+        JsonObject out;
+        try {
+            JsonObject pack = JsonParser.parseString(text).getAsJsonObject();
+            out = pack.get("files") instanceof JsonObject files ? c.apply(files) : null;
+        } catch (RuntimeException e) {
+            // A server stopping mid-call, or a file the classifier could not read: said, never thrown.
+            out = new JsonObject();
+            out.addProperty("error", "not classified: " + e);
+            return out;
+        }
+        if (out == null) return null;
+        classified.put(name, new Classified(sha, out));
+        return out.deepCopy();
+    }
+
+    private record Classified(String sha, JsonObject kinds) {}
+
+    private final Map<String, Classified> classified = new java.util.concurrent.ConcurrentHashMap<>();
+
     /** The names of the GM packs that exist (their documents), sorted. */
     public List<String> names() throws IOException {
         Path dir = worldAlmighty.resolve(DIR);

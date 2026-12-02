@@ -34,6 +34,39 @@ from sessions import Factory, Pool, Starts  # noqa: E402
 
 CHARACTER_NOTE = "almighty:base"          # the base alone (E7.2); the role comes with each request
 OLD_CHARACTER_NOTE = "almighty:game_master"   # a mod before E7.2: the base and the default role, no role per request
+GUIDE_NOTE = "almighty:requests"             # how to work a request (E7.4); a mod before it has none
+CHARACTER_EVERY = 300                         # seconds between checks that the base did not change
+
+
+async def guide(bridge):
+    """The mod's note on working through requests, or None on a mod before E7.4 (the runner's own words then). A busy
+    bridge is asked again a few times; only "no such note" means an older mod."""
+    for attempt in range(5):
+        try:
+            note = await bridge.call("notes", {"id": GUIDE_NOTE})
+            return (note or {}).get("text") or None
+        except BridgeError as e:
+            if e.status == 404:
+                return None
+        except Exception:
+            pass   # the transport a moment: asked again
+        await asyncio.sleep(1 + attempt)
+    return None
+
+
+async def watch_character(bridge, runner, current, log):
+    """Re-reads the base every CHARACTER_EVERY seconds; a changed hash rebuilds the system prompt for new sessions."""
+    while True:
+        await asyncio.sleep(CHARACTER_EVERY)
+        try:
+            text = await character(bridge)
+        except Exception as e:   # the bridge down a moment: the next check
+            log(f"base not re-read: {e}")
+            continue
+        if text != current:
+            current = text
+            runner.refresh_character(text)
+            log("the mod's base changed: new sessions start from the new one")
 
 
 def log(msg):
@@ -94,9 +127,11 @@ async def main(argv=None):
                               "budget_per_hour": s.budget_per_hour, "auth": auth or "none found in the environment"}, indent=1))
             return 0
         budget = Budget(s.budget_per_hour, ledger=s.ledger or None)
+        budget.restore()   # the window survives a restart (E7.4): the last hour's spend read back from the ledger
         factory = Factory(s, token, env, Starts(s.max_starts))
         cons = Consolidator(s, bridge, factory, budget, log=log)
-        runner = Runner(s, bridge, factory, budget, cons, text, log=log)
+        runner = Runner(s, bridge, factory, budget, cons, text, log=log, guide=await guide(bridge))
+        watcher = asyncio.create_task(watch_character(bridge, runner, text, log))
         stop = asyncio.Event()
         loop = asyncio.get_running_loop()
         for sig in (signal.SIGTERM, signal.SIGINT):
@@ -118,6 +153,7 @@ async def main(argv=None):
                 await asyncio.sleep(60)
                 log("state " + json.dumps(runner.describe()))
         tasks.append(asyncio.create_task(report()))
+        tasks.append(watcher)
         await stop.wait()
         log("stopping: no new requests; running turns end, then every session is suspended")
         runner.stopping = True

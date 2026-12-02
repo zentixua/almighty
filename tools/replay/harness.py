@@ -41,6 +41,10 @@ def claude_cmd(cell, cfg, wd, session, prompt):
             "--tools", "ToolSearch" if cell["tools"] == "deferred" else "",
             "--allowedTools", "mcp__almighty", "--model", cell["model"], "--effort", cell["effort"],
             "--output-format", "stream-json", "--verbose"]
+    if os.environ.get("REPLAY_SYSTEM") == "plain":
+        # E7.4's arm: the GM's instructions as the whole system prompt, without Claude Code's preset (runner
+        # system_prompt = "plain"); the default appends them to the preset through CLAUDE.md, as the runner's "preset".
+        args += ["--system-prompt", open(os.path.join(wd, "SYSTEM.md"), encoding="utf-8").read()]
     if session:
         args += ["--resume", session]
     return args, env

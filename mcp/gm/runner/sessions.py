@@ -50,7 +50,9 @@ def options(settings, lane, system, token, worker, env, cfg_dir, resume=None, ru
         "model": lane_cfg.model, "effort": lane_cfg.effort, "tools": [], "allowed_tools": allowed,
         "disallowed_tools": list(REFUSED), "mcp_servers": servers, "strict_mcp_config": True,
         "permission_mode": "bypassPermissions", "setting_sources": [], "resume": resume,
-        "system_prompt": {"type": "preset", "preset": "claude_code", "append": system},
+        # E7.4: "plain" sends the mod's base as the whole system prompt; "preset" appends it to Claude Code's own.
+        "system_prompt": system if getattr(settings, "system_prompt", "preset") == "plain"
+        else {"type": "preset", "preset": "claude_code", "append": system},
         "cwd": cfg_dir, "env": dict(env, CLAUDE_CONFIG_DIR=cfg_dir),
     }
 

@@ -54,8 +54,11 @@ TPS 20; about 1 GM core-second per request).
   the front replies in the language of the player's own words.
 - **Tools**: only Almighty's MCP tools (the server's `web.read` through `call`, allowed by the server's policy) and the
   runner's `handoff`. No Bash, no file access, no web fetch of its own, no subagents, no settings files; every tool
-  definition is sent upfront. The base is the server's `almighty:base` note (`gm/base.md`), read once at start, so every session
-  shares one byte-stable prompt prefix (cached); each GM's role (`requests.take` → `role`: the owner's copy or a template,
+  definition is sent upfront. The base is the server's `almighty:base` note (`gm/base.md`), the whole system prompt's own text,
+  read at start and again when it changes (checked every 5 minutes; new sessions take the new one), so every session
+  shares one byte-stable prompt prefix (cached); how to work a request is the mod's note `almighty:requests` (E7.4),
+  sent first in each new session with the runner's few lines of its own (a mod before E7.4: the runner's words stay
+  in the system prompt); each GM's role (`requests.take` → `role`: the owner's copy or a template,
   E7.2) is the first thing a new session reads, and the house norms come from the server with each request.
 
 ## Settings (`runner.toml`)
@@ -71,7 +74,8 @@ All optional; `runner.example.toml` lists them with their defaults. An unknown k
 | `max_starts` | 4 | Process starts at once |
 | `consolidators`, `urgent_consolidators` | 3, 2 | Consolidations at once |
 | `agreement_gate` | false | A second cheap call (the consolidator's model) over every agreement for others before it is written; what it keeps stays the player's own. A gate that fails shares nothing |
-| `budget_per_hour` | 0 (none) | US dollars per sliding hour; reached, no model turn runs and players see that the GM has used its budget |
+| `budget_per_hour` | 0 (none) | US dollars per sliding hour; reached, no model turn runs and players see that the GM has used its budget. With a `ledger`, a restart reads the last hour back (the cap is never reset by restarting) |
+| `system_prompt` | `preset` | `preset`: the mod's base appended to Claude Code's own system prompt (the measured setup). `plain`: the base alone (spike Q7 with tools off: same behaviour, about 10% fewer prefix tokens) |
 | `api_key_file`, `oauth_token_file` | none | A file (mode 600) holding an API key or a `claude setup-token` token; otherwise the environment (below) |
 | `idle_suspend`, `new_conversation_after`, `context_cap` | 90 s, 600 s, 150 000 tokens | Session keeping |
 | `front_timeout`, `master_timeout` | 240 s, 600 s | Longest turn |

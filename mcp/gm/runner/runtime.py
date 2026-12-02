@@ -178,9 +178,11 @@ class Runner:
                     await self.release(item)
             finally:
                 c.busy = False
-                if self.pool and c.session and not c.queue:
-                    # Stateless: the process goes back to the pool once the conversation has nothing queued; the next
-                    # request on it starts cleared, from the mod's context.
+                if self.pool and c.session:
+                    # Stateless: the process goes back to the pool after every item, queued ones or not (holding it
+                    # while the next item waits for a turns permit could deadlock against conversations holding
+                    # permits while they wait for the pool). Follow-ups within a request run inside answer's own loop;
+                    # the next item starts on a cleared process, from the mod's context.
                     self.pool.put(c.session)
                     c.session = None
                 self.freed.set()   # a conversation waiting for a live slot may take this one's
@@ -380,7 +382,13 @@ class Runner:
         s = await self.pool.get()
         c.cap_s = self.clock() - t0
         if s.used:
-            await s.clear()
+            try:
+                await asyncio.wait_for(s.clear(), 30)
+            except BaseException:
+                # Died while idle, or hung on /clear (or this task was cancelled): never back into rotation as is.
+                s.kill()
+                self.pool.put(s)
+                raise
         s.used += 1
         s.handoff = self.handoff_for(c)
         s.player = c.player

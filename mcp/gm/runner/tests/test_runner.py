@@ -326,6 +326,78 @@ class Stateless(Base):
         self.assertEqual(2, r.pool.live())
         self.assertEqual(2, r.pool.idle.qsize(), "the replacement is idle in the pool")
 
+    async def settle(self, r):
+        for _ in range(200):
+            await asyncio.sleep(0)
+            if r.pool.replacing == 0:
+                return
+
+    async def test_a_dead_idle_process_is_never_handed_out(self):
+        r = await self.pooled(2)
+        first = r.pool.idle._queue[0]
+        first.alive = False
+        got = await r.pool.get()
+        self.assertTrue(got.alive)
+        self.assertIsNot(got, first)
+        self.assertTrue(first.killed, "the dead one is ended before its slot is filled again")
+        await self.settle(r)
+        self.assertEqual(2, r.pool.live())
+
+    async def test_a_failed_clear_keeps_the_slot_and_the_request_is_answered(self):
+        asyncio.sleep = self._sleep
+        r = await self.pooled(1, max_live=4)
+        r.accept(fakes.take("A", "la"))
+        for _ in range(200):
+            await self._sleep(0.01)
+            if len(self.bridge.of("requests.done")) == 1:
+                break
+        broken = r.pool.idle._queue[0]
+
+        async def fail():
+            raise ConnectionError("transport closed")
+        broken.clear = fail
+        r.accept(fakes.take("B", "lb"))
+        for _ in range(400):
+            await self._sleep(0.01)
+            if len(self.bridge.of("requests.done")) == 2:
+                break
+        self.assertEqual(2, len(self.bridge.of("requests.done")), "retried on the replacement")
+        self.assertTrue(broken.killed)
+        await self.settle(r)
+        self.assertEqual(1, r.pool.live(), "the slot was filled again, not lost")
+        self.assertNotIn(broken, r.pool.all)
+
+    async def test_a_replacement_keeps_trying_until_it_starts(self):
+        r = await self.pooled(1)
+        fails = [5]
+        orig = r.pool._one
+
+        async def flaky(i):
+            if fails[0]:
+                fails[0] -= 1
+                raise TimeoutError("initialize")
+            return await orig(i)
+        r.pool._one = flaky
+        dead = await r.pool.get()
+        dead.alive = False
+        r.pool.put(dead)
+        got = await asyncio.wait_for(r.pool.get(), 5)
+        self.assertTrue(got.alive, "five failed starts in a row, then a process: the slot is never dropped")
+
+    async def test_queued_items_do_not_hold_the_pool_against_waiting_permits(self):
+        # Pool 1, one turns permit: A has two items queued; B waits. Returning the process after each item lets
+        # everything finish (holding it while A's next item waits for the permit B holds would deadlock).
+        asyncio.sleep = self._sleep
+        r = await self.pooled(1, max_live=4, max_workers=1)
+        r.accept(fakes.take("A", "la1"))
+        r.accept(fakes.take("B", "lb"))
+        r.accept(fakes.take("A", "la2"))
+        for _ in range(400):
+            await self._sleep(0.01)
+            if len(self.bridge.of("requests.done")) == 3:
+                break
+        self.assertEqual(3, len(self.bridge.of("requests.done")))
+
     def test_pool_size(self):
         s = config.Settings(max_live=24)
         self.assertEqual(21, config.pool_size(s, mem_available_mb=64_000), "max_live less masters and urgent consolidations")
@@ -333,10 +405,12 @@ class Stateless(Base):
         self.assertEqual(1, config.pool_size(s, mem_available_mb=100))
         self.assertEqual(5, config.pool_size(config.Settings(pool=5), mem_available_mb=100), "the owner's number")
         self.assertEqual(1, config.pool_size(config.Settings(max_live=1), mem_available_mb=64_000))
+        self.assertEqual(21, config.pool_size(config.Settings(pool=30), mem_available_mb=100),
+                         "never the whole of max_live: masters and consolidations keep their slots")
 
     def test_settings_are_checked(self):
         import tempfile
-        for bad in ('session_mode = "pooled"\n', 'pool = 0\n', 'pool = "many"\n'):
+        for bad in ('session_mode = "pooled"\n', 'pool = 0\n', 'pool = "many"\n', 'session_mode = "stateless"\nmax_live = 1\n'):
             with tempfile.NamedTemporaryFile("w", suffix=".toml", delete=False) as f:
                 f.write(bad)
             with self.assertRaises(ValueError, msg=bad):

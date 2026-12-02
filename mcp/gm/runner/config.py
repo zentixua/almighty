@@ -109,6 +109,8 @@ def load(path=None, env=None):
             raise ValueError(f"runner.toml: [{lane}] effort is low, medium, high, xhigh or max")
     if s.session_mode not in ("kept", "stateless"):
         raise ValueError("runner.toml: session_mode is kept or stateless")
+    if s.session_mode == "stateless" and s.max_live < 2:
+        raise ValueError("runner.toml: stateless mode needs max_live of at least 2 (the pool and a master or consolidation)")
     if s.pool != "auto" and not (isinstance(s.pool, int) and not isinstance(s.pool, bool) and s.pool >= 1):
         raise ValueError("runner.toml: pool is \"auto\" or a number of processes (at least 1)")
     if s.max_live < 1 or s.max_workers < 1 or s.max_starts < 1 or s.consolidators < 1:
@@ -131,9 +133,9 @@ def reserve(s):
 
 def pool_size(s, mem_available_mb=None):
     """The stateless pool's size: the owner's number, or from free memory (70% of it at PROCESS_MB a process), never
-    more than max_live less the reserve, at least 1."""
+    more than max_live less the reserve (else masters and consolidations would wait forever for a slot), at least 1."""
     if s.pool != "auto":
-        return max(1, min(int(s.pool), s.max_live))
+        return max(1, min(int(s.pool), s.max_live - reserve(s)))
     if mem_available_mb is None:
         mem_available_mb = available_mb()
     by_ram = int(mem_available_mb * 0.7 // PROCESS_MB) if mem_available_mb else s.max_live

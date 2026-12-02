@@ -247,6 +247,7 @@ class Pool:
         self.waits = 0
         self.peak_busy = 0
         self.replacing = 0
+        self.closed = False
 
     async def _one(self, i):
         base = getattr(getattr(self.factory, "s", None), "worker", "runner")
@@ -264,31 +265,43 @@ class Pool:
     async def get(self):
         if self.idle.empty():
             self.waits += 1
-        s = await self.idle.get()
+        while True:
+            s = await self.idle.get()
+            if s.alive:
+                break
+            self.put(s)   # died while idle: replaced, never handed out
         self.peak_busy = max(self.peak_busy, self.n - self.idle.qsize())
         return s
 
     def put(self, s):
-        if s.alive:
+        if self.closed:
+            s.kill()
+        elif s.alive:
             self.idle.put_nowait(s)
         else:
+            s.kill()   # a timed-out turn leaves its CLI running: end it before its slot gets a new one
             self.replacing += 1
             asyncio.ensure_future(self._replace(s))
 
     async def _replace(self, dead):
+        """A new process in the dead one's slot. Retried with capped backoff until it starts or the pool closes: a slot
+        is never dropped, or an outage would shrink the pool to nothing and every request would wait forever."""
         try:
-            for attempt in range(3):
+            attempt = 0
+            while not self.closed:
                 try:
                     s = await self._one(dead.pool_index)
-                    break
-                except Exception as e:   # a start that failed: tried again, then the pool runs one short
+                except Exception as e:
                     self.log(f"pool {dead.pool_index} attempt {attempt + 1}: {e}")
-                    await asyncio.sleep(2 + 3 * attempt)
-            else:
-                self.all = [x for x in self.all if x is not dead]
+                    await asyncio.sleep(min(60, 2 + 3 * attempt))
+                    attempt += 1
+                    continue
+                self.all = [x for x in self.all if x is not dead] + [s]
+                if self.closed:
+                    await s.close()   # started after close: closed here, close() already went through the list
+                else:
+                    self.idle.put_nowait(s)
                 return
-            self.all = [x for x in self.all if x is not dead] + [s]
-            self.idle.put_nowait(s)
         finally:
             self.replacing -= 1
 
@@ -297,7 +310,8 @@ class Pool:
         return len(self.all)
 
     async def close(self):
-        for s in self.all:
+        self.closed = True
+        for s in list(self.all):
             await s.close()
 
 

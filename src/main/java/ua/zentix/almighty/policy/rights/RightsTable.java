@@ -136,6 +136,15 @@ public final class RightsTable {
         public boolean matches(Subject s) { return s.player() == null && s.agent() != null && (agent == null || agent.equals(s.agent())); }
     }
 
+    /**
+     * Requests and unasked calls through one agent, from {@code role} up (E2.11: {@code [agents.<name>]} rows): more
+     * specific than a role row, less than one player's.
+     */
+    public record ForAgent(String agent, Role role) implements Who {
+        public int rank() { return 2; }
+        public boolean matches(Subject s) { return agent.equals(s.agent()) && s.role().atLeast(role); }
+    }
+
     /** Where a row applies. */
     public sealed interface Where {
         int rank();
@@ -370,7 +379,8 @@ public final class RightsTable {
 
     /** The subject the ceiling caps with: the ceiling's role, unasked, no place (a role's rights, not a player's). */
     static Subject cap(Subject s) {
-        return new Subject(s.ceiling(), null, true, null, s.ceiling(), 0);
+        // The agent stays (E2.11): its own rows bound what its ceiling's role may do through it.
+        return new Subject(s.ceiling(), null, true, s.agent(), s.ceiling(), 0);
     }
 
     /** The decision for {@code kinds} at {@code p} (null: no place) at time {@code now}. Builds no text. */

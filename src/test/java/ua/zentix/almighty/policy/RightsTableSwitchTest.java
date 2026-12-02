@@ -189,4 +189,37 @@ class RightsTableSwitchTest {
         assertEquals(policy.safety().confirmFirst(), g.confirmFirst());
         assertEquals(policy.safety().askAdmin(), g.askAdmin());
     }
+
+    /** E2.11: an agent's own rows: deny through it, grant through it to a role and up, deny in a zone; edits that widen are grants. */
+    @Test
+    void agentRowsArePerGm() throws Exception {
+        Policy policy = Policy.parse("""
+                preset = "friends"
+                [zones.spawn]
+                from = [0, 0, 0]
+                to = [10, 10, 10]
+                [agents.careful]
+                deny = ["world.explosive"]
+                [agents.careful.grant]
+                member = ["self.creative"]
+                [agents.careful.deny_in]
+                spawn = ["blocks"]
+                """);
+        RightsTable t = RightsCompiler.compile(policy, RightsTableDiffTest.template("survival-friends"), List.of(), Map.of());
+        java.util.function.BiFunction<String, Role, RightsTable.Subject> who = (agent, role) ->
+                new RightsTable.Subject(role, java.util.UUID.randomUUID(), true, agent, Role.ADMIN, 0);
+        assertTrue(t.evaluate(who.apply("gm", Role.BUILDER), Set.of("world.explosive"), null, 0).allowed(), "builders may through gm");
+        assertFalse(t.evaluate(who.apply("careful", Role.BUILDER), Set.of("world.explosive"), null, 0).allowed(), "not through careful");
+        assertFalse(t.evaluate(who.apply("gm", Role.MEMBER), Set.of("self.creative"), null, 0).allowed(), "members may not through gm");
+        assertTrue(t.evaluate(who.apply("careful", Role.MEMBER), Set.of("self.creative"), null, 0).allowed(), "careful gives it to members");
+        var inSpawn = new RightsTable.Place("minecraft:overworld", new int[]{1, 1, 1}, new int[]{2, 2, 2});
+        assertFalse(t.evaluate(who.apply("careful", Role.MEMBER), Set.of("blocks"), inSpawn, 0).allowed(), "careful refuses blocks at spawn");
+        assertTrue(t.evaluate(who.apply("gm", Role.MEMBER), Set.of("blocks"), inSpawn, 0).allowed(), "gm does not");
+        Exception bad = org.junit.jupiter.api.Assertions.assertThrows(Exception.class,
+                () -> Policy.parse("[agents.x.deny_in]\nnowhere = [\"blocks\"]\n"));
+        assertTrue(bad.getMessage().contains("no zone nowhere"), bad.getMessage());
+        Policy wider = Policy.parse("preset = \"friends\"\n[agents.careful]\ndeny = []\n[agents.careful.grant]\nguest = [\"self.creative\"]\n");
+        String g = PolicyEdits.grants(Policy.parse("preset = \"friends\"\n[agents.careful]\ndeny = [\"world.explosive\"]\n[agents.careful.grant]\nmember = [\"self.creative\"]\n"), wider);
+        assertTrue(g != null && g.contains("refuses less") && g.contains("gives self.creative to guest"), String.valueOf(g));
+    }
 }

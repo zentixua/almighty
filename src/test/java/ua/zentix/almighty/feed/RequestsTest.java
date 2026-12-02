@@ -435,4 +435,33 @@ class RequestsTest {
         say(rq, "Ann", "line 50");
         assertEquals(List.of(new Requests.Drop(id("Ann"), "Ann", request, "trimmed")), rq.drops());
     }
+
+    /** G9 (#377): what a heartbeat's seen counted stays answered when the lease is lost before done. */
+    @Test
+    void aFollowUpAnsweredBeforeALostLeaseIsNotAnsweredAgain() throws Exception {
+        say(rq, "Ann", "build me a tower");
+        String lease = rq.take("gm", null, "w1", 0, (a, p) -> true).get("lease").getAsString();
+        say(rq, "Ann", "make it stone");
+        assertEquals(List.of("make it stone"), texts(rq.heartbeat(lease, "gm")));
+        rq.heartbeat(lease, "gm", 5);   // answered both; never beyond what it was given
+        clock.addAndGet(Requests.LEASE_MS + 1);
+        rq.tick(clock.get());
+        JsonObject next = rq.take("gm", null, "w2", 0, (a, p) -> true);
+        assertEquals(2, next.get("answered").getAsInt(), "both answered: the next holder repeats neither: " + next);
+    }
+
+    /** G9 review: after trimming, a holder's seen counts the request as it took it, never a follow-up still in its turn. */
+    @Test
+    void seenIsShiftedByWhatWasTrimmedSinceTheTake() throws Exception {
+        for (int i = 0; i < Requests.MAX_MESSAGES; i++) say(rq, "Ann", "line " + i);
+        String lease = rq.take("gm", null, "w1", 0, (a, p) -> true).get("lease").getAsString();
+        rq.heartbeat(lease, "gm", 50);   // all 50 answered
+        say(rq, "Ann", "line 50");        // trims line 0
+        assertEquals(List.of("line 50"), texts(rq.heartbeat(lease, "gm", 50)));
+        rq.heartbeat(lease, "gm", 50);    // still 50 answered while its turn on line 50 runs
+        clock.addAndGet(Requests.LEASE_MS + 1);
+        rq.tick(clock.get());
+        JsonObject next = rq.take("gm", null, "w2", 0, (a, p) -> true);
+        assertEquals(49, next.get("answered").getAsInt(), "line 50 is not answered: " + next.get("answered"));
+    }
 }

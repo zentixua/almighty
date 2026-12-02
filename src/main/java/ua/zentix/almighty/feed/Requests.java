@@ -172,6 +172,11 @@ public final class Requests {
         int answered;
         /** Messages the current holder's take gave it (what its first turn saw); 0 while queued. */
         int given;
+        /**
+         * Messages trimmed from the front since the current holder's take (G9): the holder counts {@code seen} from the
+         * request as it took it, so its count is shifted by these before it indexes the messages now held.
+         */
+        int trimmedSinceTake;
         String lease, worker, leaseAgent;
         long expires;
         int attempts;
@@ -328,6 +333,7 @@ public final class Requests {
             r.delivered = Math.max(0, r.delivered - 1);
             r.answered = Math.max(0, r.answered - 1);
             r.given = Math.max(0, r.given - 1);
+            if (r.lease != null) r.trimmedSinceTake++;
         }
         if (unanswered && tell) drop(new Drop(r.player, r.name, r.id, "trimmed"));
     }
@@ -535,6 +541,7 @@ public final class Requests {
                     JsonObject out = describe(next, false);
                     next.delivered = next.messages.size();
                     next.given = next.delivered;
+                    next.trimmedSinceTake = 0;
                     return out;
                 }
                 if (left <= 0) return null;
@@ -558,9 +565,23 @@ public final class Requests {
 
     /** Renew a lease; any follow-ups since the last delivery come with it. */
     public JsonObject heartbeat(String lease, String agent) throws RpcException {
+        return heartbeat(lease, agent, -1);
+    }
+
+    /**
+     * Renew a lease. {@code seen} (≥ 0, G9) is how many of the request's messages, from the first, the holder has
+     * answered so far: they count as answered at once (never beyond what it was given before this call), so a lease
+     * lost before done does not make the next holder answer a follow-up again.
+     */
+    public JsonObject heartbeat(String lease, String agent, int seen) throws RpcException {
         lock.lock();
         try {
             Request r = leased(lease, agent);
+            int now = seen - r.trimmedSinceTake;   // the holder's count, on the messages held now
+            if (now > r.answered) {
+                r.answered = Math.max(r.answered, Math.min(now, r.delivered));
+                dirty = true;
+            }
             r.expires = clock.getAsLong() + LEASE_MS;
             served.put(agent, clock.getAsLong());
             JsonObject out = new JsonObject();
@@ -618,7 +639,7 @@ public final class Requests {
             JsonObject out = new JsonObject();
             out.addProperty("request", r.id);
             // What an earlier holder answered counts too: a new holder that finds nothing new closes the request.
-            int answered = Math.max(Math.min(r.answered, r.messages.size()), seen < 0 ? r.delivered : Math.min(r.delivered, seen));
+            int answered = Math.max(Math.min(r.answered, r.messages.size()), seen < 0 ? r.delivered : Math.min(r.delivered, Math.max(0, seen - r.trimmedSinceTake)));
             int unseen = r.messages.size() - answered;
             if (unseen > 0) {
                 // The follow-ups alone stay open: what the holder answered is done.
@@ -650,6 +671,7 @@ public final class Requests {
         // The next holder gets the whole request.
         r.delivered = 0;
         r.given = 0;
+        r.trimmedSinceTake = 0;
         dirty = true;
     }
 
@@ -657,8 +679,8 @@ public final class Requests {
      * A {@code say} carrying {@code ticket} reached the request's player ({@code to} empty, or naming them): every
      * message up to that ticket's counts as answered, but while leased never beyond what the holder's take gave it: a
      * lease binds a call to the newest ticket, which may be a follow-up the holder received by heartbeat but its model
-     * has not seen yet. Follow-ups count through {@code requests.done {seen}} (a lost lease may then repeat an answer
-     * to a follow-up, never lose one). Returns the request's answered count, or -1 when no open request holds it.
+     * has not seen yet. Follow-ups count through {@code seen} on {@code requests.heartbeat} (sent after each turn) and
+     * {@code requests.done}. Returns the request's answered count, or -1 when no open request holds it.
      */
     public int answered(String ticket, List<String> to) {
         if (ticket == null) return -1;

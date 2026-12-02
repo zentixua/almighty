@@ -753,6 +753,8 @@ class Messages(Base):
         self.assertIn("make it red", seen[1])
         self.assertIn('"lease": "l1"', seen[1])
         self.assertEqual(1, len(self.bridge.of("requests.done")))
+        # G9: each turn's answered count reaches the server at once, before done.
+        self.assertEqual([1, 2], [p["seen"] for p in self.bridge.of("requests.heartbeat")])
 
 
 class Answered(Base):

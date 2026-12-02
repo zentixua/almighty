@@ -1008,8 +1008,9 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   takes one (`requests.take {lane?, worker?, wait? ≤25}`: first a follow-up to a request this agent and worker hold,
   then the oldest queued one it may take: its own agent's, or one a default-routed message hands over, never a named
   one; only players its trust floor hears) with a lease (128 random bits) and gets the player, newest ticket, `rights`
-  (the gate's answer for that ticket), `norms`, flags (`private`) and `context` (below). `requests.heartbeat {lease}`
-  renews it for 60 s (`Requests.LEASE_MS`) and brings follow-ups; `requests.handoff {lease, lane, note}` puts it back in
+  (the gate's answer for that ticket), `norms`, flags (`private`) and `context` (below). `requests.heartbeat {lease, seen?}`
+  renews it for 60 s (`Requests.LEASE_MS`) and brings follow-ups; its `seen` (sent by the runner after each turn) counts what
+  the holder answered at once, so a lease lost before done never makes the next holder answer a follow-up again (G9); `requests.handoff {lease, lane, note}` puts it back in
   another lane with the note; `requests.done {lease, seen?}` closes it, except that a follow-up its holder never
   got (or, with `seen`, the count of messages from the first it answered: one never answered) stays open. A lease not renewed in time ends (`tick` every second): the request goes back at its place (its order), the
   whole request goes to the next holder with `answered` (E0.5: messages from the first that a `say` with the request's
@@ -1090,7 +1091,7 @@ one note, or `{entries, total, next_offset?, notes}`; `audit {limit?, agent?, me
 `changes {limit?}`, `undo {change}`, `file {action: list|read|write|undo, path?, text?}`,
 `role {player, role (guest|member|builder|admin|clear), duration? | until? ("HH:MM", the policy's timezone)}`,
 `grant {kind, role (member|builder|admin), until? ("HH:MM" | "tonight") | duration? | always?}`,
-`requests.take {lane?, worker?, wait?}`, `requests.heartbeat {lease}`, `requests.done {lease, seen?}`, `requests.handoff {lease, lane, note?}`,
+`requests.take {lane?, worker?, wait?}`, `requests.heartbeat {lease, seen?}`, `requests.done {lease, seen?}`, `requests.handoff {lease, lane, note?}`,
 `requests.limit {reached?, reason (workers|budget|model_limit|tps|capacity), lane?}`, `requests.done {…, failed?}`,
 `memory.search {query, limit?}`, `memory.keep_private {kind}`, `memory.project {name, text}`,
 `memory.share {text, players? | everyone?}`, `memory.consolidate {player, observations?, agreements?, drop?, upto?}`,

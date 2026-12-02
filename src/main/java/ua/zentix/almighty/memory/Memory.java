@@ -338,7 +338,14 @@ public final class Memory {
                     undo.add(e);
                     kept++;
                 }
-                while (p.observations.size() > OBSERVATIONS) p.observations.removeFirst();
+                while (p.observations.size() > OBSERVATIONS) {
+                    Observation gone = p.observations.removeFirst();
+                    JsonObject e = undoEntry("observation_dropped");
+                    e.addProperty("player", player.toString());
+                    e.addProperty("time", gone.time());
+                    e.addProperty("text", gone.text());
+                    undo.add(e);
+                }
                 dirtyPeople.add(player);
                 for (String id : drop) {
                     for (var it = agreements.iterator(); it.hasNext(); ) {
@@ -442,6 +449,7 @@ public final class Memory {
         synchronized (lock) {
             for (int i = entries.size() - 1; i >= 0; i--) {
                 JsonObject e = entries.get(i).getAsJsonObject();
+                try {
                 switch (e.get("op").getAsString()) {
                     case "agreement_added" -> {
                         String id = e.getAsJsonObject("agreement").get("id").getAsString();
@@ -500,7 +508,24 @@ public final class Memory {
                         projects.put(x.name, guarded(x));
                         restored.add("project " + x.name);
                     }
+                    case "observation_dropped" -> {
+                        Person p = people.get(UUID.fromString(e.get("player").getAsString()));
+                        if (p == null) continue;
+                        long time = e.get("time").getAsLong();
+                        int at = 0;
+                        for (Observation o : p.observations) {
+                            if (o.time() > time) break;
+                            at++;
+                        }
+                        p.observations.add(at, new Observation(time, e.get("text").getAsString()));
+                        restored.add("observation about " + p.name);
+                        dirtyPeople.add(p.id);
+                    }
                     default -> { }
+                }
+                } catch (RuntimeException ex) {
+                    // A damaged entry never stops the rest of the undo.
+                    conflicts.add("entry " + i + " (unreadable: kept)");
                 }
             }
             dirtyShared = true;

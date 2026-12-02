@@ -888,7 +888,9 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   and the Companion. Roles (E7.2,
   `knowledge/GmRoles`): templates `data/almighty/almighty/roles/{companion,chaos,helper,story,host}.md`, the owner's copy
   for one GM `config/almighty/roles/<agent>.md` (`file` path `roles/<agent>.md`, owner origin, history and undo through
-  the store, empty text: back to the Companion), none: the Companion. Never in the system prompt (one cached prefix for
+  the store, empty text: back to the Companion), none: the Companion. The templates are served as one note `almighty:roles`
+  (after the other notes, so it never pushes them out of the instructions' cap; it says how the owner's pick is
+  written, G8). Never in the system prompt (one cached prefix for
   every GM): `requests.take` returns it as `role` (trusted, beside the untrusted `context`) and the runner sends it first
   in a new session (it falls back to `almighty:game_master` on a mod without `almighty:base`). House norms (`knowledge/Norms`): `<world>/almighty/norms.md`, at most 1,000 characters, served as
   note `server:norms`, in `status.norms` and as `norms` beside every `events` page holding an addressed message (the

@@ -130,8 +130,10 @@ public final class Knowledge {
         Notes.Note n = Norms.note(norms.text());
         if (n != null) out.add(n);
         for (Notes.Note o : notes) {
-            if (!o.id().equals(Norms.ID) && !o.id().equals(Base.NOTE_ID) && !o.id().equals(Base.BASE_ID)) out.add(o);
+            if (!o.id().equals(Norms.ID) && !o.id().equals(Base.NOTE_ID) && !o.id().equals(Base.BASE_ID) && !o.id().equals(GmRoles.NOTE_ID)) out.add(o);
         }
+        // Last: a reference the owner's request leads to, not to push the working notes out of the instructions' cap.
+        out.add(GmRoles.templatesNote());
         return out;
     }
 

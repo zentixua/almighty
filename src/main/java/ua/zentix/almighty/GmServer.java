@@ -128,6 +128,7 @@ public final class GmServer {
     private final ua.zentix.almighty.world.Claims claims = ua.zentix.almighty.compat.Compat.claims();
     private final Journal journal;
     private final ua.zentix.almighty.documents.DocumentChanges documents;
+    private final ua.zentix.almighty.rules.RuleUndo ruleUndo;
     /** Box holds and the global lane (VISION V22): requests never silently overwrite each other. */
     private final ua.zentix.almighty.world.Consistency consistency;
     private final Policies policies;
@@ -199,6 +200,9 @@ public final class GmServer {
         this.documents = new ua.zentix.almighty.documents.DocumentChanges(journal,
                 server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("changes"), server::execute, server::isSameThread);
         ua.zentix.almighty.documents.DocumentStore.listen(documents);
+        // Rules added or removed by a change are undone by the action's inverse (E5.2, ADR-5).
+        this.ruleUndo = new ua.zentix.almighty.rules.RuleUndo(journal, server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("changes"));
+        rules.undoLog(ruleUndo);
 
         // Which chunks a change wrote in were claimed then (F7: only those can be a victim's claim later).
         journal.claims((dim, key) -> {
@@ -2343,6 +2347,16 @@ public final class GmServer {
             if (ownerDoc != null && gate.rights(caller, params).effective() != ua.zentix.almighty.policy.Role.OWNER) {
                 throw new RpcException(403, "policy", "Change " + id + " wrote " + ownerDoc + ": putting it back needs the owner");
             }
+            // A rule of the owner's would come back with the owner's rights (E5.2 review): the owner's to restore.
+            String ownerRule;
+            try {
+                ownerRule = ruleUndo.ownerOnly(id, c -> c.agent() == null || gate.role(c.agent(), c.player()) == ua.zentix.almighty.policy.Role.OWNER);
+            } catch (java.io.IOException | RuntimeException e) {
+                throw RpcException.notFound("Change " + id + "'s rules cannot be read: " + e.getMessage());
+            }
+            if (ownerRule != null && gate.rights(caller, params).effective() != ua.zentix.almighty.policy.Role.OWNER) {
+                throw new RpcException(403, "policy", "Change " + id + " removed the owner's rule " + ownerRule + ": putting it back needs the owner");
+            }
         }
         if (victim != null && journal.restored(id, victim.player())) {
             throw RpcException.conflict("Change " + id + ": that player's part was already put back");
@@ -2402,8 +2416,8 @@ public final class GmServer {
             } catch (java.io.IOException e) {
                 throw RpcException.notFound("Change " + id + " cannot be read: " + e.getMessage());
             }
-            // A change that wrote only documents (E4.3) has file pointers to restore and no block record.
-            if (r.empty() && (only != null || !documents.has(id))) throw RpcException.conflict("Change " + id + " changed nothing that can be undone");
+            // A change that wrote only documents (E4.3) or rules (E5.2) has those to put back and no block record.
+            if (r.empty() && (only != null || !documents.has(id) && !ruleUndo.has(id))) throw RpcException.conflict("Change " + id + " changed nothing that can be undone");
             rec = r;
             // Block entities it edited whose block it did not write too (E3.3): a write there holds the data before the
             // edit itself. Found here, off the server thread, by long keys (a change can hold millions of writes).
@@ -2554,10 +2568,19 @@ public final class GmServer {
                 try {
                     JsonObject files = documents.revert(id);
                     if (files != null) others.add("files", files);
-                } catch (java.io.IOException e) {
+                } catch (java.io.IOException | RuntimeException e) {
                     JsonObject files = new JsonObject();
                     files.addProperty("error", e.getMessage());
                     others.add("files", files);
+                }
+                // Rules it added or removed: the inverse of each, newest first (E5.2).
+                try {
+                    JsonObject ruled = ruleUndo.revert(id, rules);
+                    if (ruled != null) others.add("rules", ruled);
+                } catch (java.io.IOException | RuntimeException e) {
+                    JsonObject ruled = new JsonObject();
+                    ruled.addProperty("error", e.getMessage());
+                    others.add("rules", ruled);
                 }
             }
             // Block entities it edited without writing their block (E3.3): each back while it holds what the change left;

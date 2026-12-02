@@ -2,7 +2,8 @@
 version = 2
 description = "Minigames: fair matches, fun in the lobby; the GM gives nothing during a match"
 above_rights = "ask_owner_now"
-reset_question = true
+# Principle 5 lifted: in a match, what undo cannot bring back (a kill, a cleared inventory) is normal play.
+owner_decides_unrestorable = false
 norms_example = "Minigame server. Bedwars matches run on the arena (x from -250 to -150), the lobby is at spawn. During a match nobody gets help or items, everything fair. In the lobby anything fun goes."
 
 [roles.guest]

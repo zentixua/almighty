@@ -83,7 +83,8 @@ final class BeforeTable {
             }
         }
         return new Decide.Allowance(profile.name(), role.id(), owner, kinds, max, opLevel, ceiling.commandLevel(), levelNeeded,
-                profile.resetQuestion());
+                // E3.9: principle 5's row is below the owner (the map reset's asked the owner too); the owner is never asked.
+                profile.ownerDecidesUnrestorable() && role != Role.OWNER);
     }
 
     /** The same for a requesting player: a plugin's kind values and max_level, capped by the ceiling's kinds. */
@@ -106,7 +107,7 @@ final class BeforeTable {
         }
         Integer max = Nodes.maxLevel(player);
         return new Decide.Allowance(a.profile(), a.role(), false, Set.copyOf(kinds), max == null ? a.maxLevel() : max, a.opLevel(),
-                a.ceilingLevel(), a.levelNeeded(), a.resetQuestion());
+                a.ceilingLevel(), a.levelNeeded(), a.ownerDecidesUnrestorable());
     }
 
     /** The quota charge before E2.2: the policy's hourly quotas (a plugin's per player) and the profile's owner limits. */

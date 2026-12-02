@@ -199,7 +199,11 @@ checks it against the kinds the player's role holds in the profile:
   `data get`, `spreadplayers` on yourself or a gift to a friend where the profile allows gifts;
 - beyond them it is refused with what is missing in plain words and who can allow it;
 - a command of a mod no effect table names runs only at the level the player could type it themself;
-- deleting or regenerating the map asks an owner once, the owner too;
+- what undo cannot bring back and that lands on another player or the world (a kill, a spawn point set for someone,
+  a game rule, a biome, a map reset) asks an owner first, never the owner's own request; a cow killed or the time set
+  runs at once, since undo restores them. With no owner online the request is refused, saying who can allow it, and
+  waits in the owner's `/almighty inbox`. A profile where that is normal play lifts it with
+  `owner_decides_unrestorable = false` (minigames and single-player do);
 - content limits and quotas hold on every path, as below.
 
 A function runs line by line below the owner, each line decided at its turn; a refused line stops the rest.

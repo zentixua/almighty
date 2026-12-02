@@ -318,7 +318,6 @@ class RightsTableDiffTest {
                             Decide.Outcome neu;
                             if (!v.allowed()) neu = Decide.Outcome.REFUSE;
                             else if (needed > v.level()) neu = Decide.Outcome.REFUSE;
-                            else if (v.questions().contains("owner")) neu = Decide.Outcome.ASK_RESET;
                             else neu = Decide.Outcome.RUN;
                             boolean levelDiff = d.outcome() == Decide.Outcome.RUN && neu == Decide.Outcome.RUN && d.level() != v.level();
                             if (d.outcome() != neu || levelDiff) {

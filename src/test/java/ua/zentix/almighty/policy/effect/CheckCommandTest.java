@@ -62,13 +62,36 @@ class CheckCommandTest {
         assertEquals(Decide.Outcome.RUN, typed.outcome(), "a mod command anyone may type runs");
     }
 
+    static Effect undoable(String command, String kind, EffectTable.Target target, String undoable) {
+        Effect e = effect(command, kind, target, null);
+        return new Effect(e.command(), true, e.path(), e.matched(), kind, e.also(), target, e.others(), false, e.dim(), e.places(),
+                e.amounts(), 0, 1, null, 0, 0, undoable);
+    }
+
+    /**
+     * Principle 5 (E3.9, ADR-2): what undo cannot restore on another player or the world asks an owner first, below the
+     * owner only; what undo restores, what lands on other entities (a cow) or on the requester runs; a profile lifts it.
+     */
     @Test
-    void mapResetAsksEvenTheOwner() {
-        Effect reset = effect("maps reset zearth", Effect.RESET, EffectTable.Target.NONE, null);
-        assertEquals(Decide.Outcome.ASK_RESET, Decide.decide(List.of(reset),
-                new Decide.Allowance("creative-friends", "owner", true, Set.of(), 4, 4, 4, 0, true)).outcome());
-        assertEquals(Decide.Outcome.RUN, Decide.decide(List.of(reset),
-                new Decide.Allowance("creative-friends", "owner", true, Set.of(), 4, 4, 4, 0, false)).outcome(), "reset_question = false");
+    void whatUndoCannotRestoreAsksTheOwner() {
+        Effect spawnpoint = undoable("spawnpoint Bob", "others.move", EffectTable.Target.OTHERS, "none");
+        Decide.Decision d = Decide.decide(List.of(spawnpoint), member(0));
+        assertEquals(Decide.Outcome.ASK_OWNER, d.outcome());
+        assertEquals(Decide.UNRESTORABLE, d.layer());
+        assertEquals(Decide.Outcome.RUN, Decide.decide(List.of(spawnpoint),
+                new Decide.Allowance("survival-friends", "owner", true, Set.of(), 4, 4, 4, 0, true)).outcome(), "never the owner's own request");
+        assertEquals(Decide.Outcome.RUN, Decide.decide(List.of(spawnpoint),
+                new Decide.Allowance("minigames", "member", false, MEMBER, 2, 0, 3, 0, false)).outcome(), "a profile lifts it");
+        assertEquals(Decide.Outcome.RUN, Decide.decide(List.of(undoable("kill @e[type=cow]", "spawn", EffectTable.Target.ENTITIES, "partial")),
+                member(0)).outcome(), "a killed cow comes back while its drops lie");
+        assertEquals(Decide.Outcome.RUN, Decide.decide(List.of(undoable("time set night", "world.shared", EffectTable.Target.NONE, "journal")),
+                member(0)).outcome(), "time is journaled");
+        assertEquals(Decide.Outcome.RUN, Decide.decide(List.of(undoable("spawnpoint", "self.move", EffectTable.Target.SELF, "none")),
+                member(0)).outcome(), "the requester's own");
+        assertEquals(Decide.Outcome.RUN, Decide.decide(List.of(undoable("say hi", "chat.all", EffectTable.Target.NONE, "none")),
+                member(0)).outcome(), "chat is not the world");
+        assertEquals(Decide.Outcome.ASK_OWNER, Decide.decide(List.of(undoable("fillbiome 0 0 0 9 9 9 desert", "blocks", EffectTable.Target.NONE, "none")),
+                member(0)).outcome(), "the world itself");
     }
 
     @Test

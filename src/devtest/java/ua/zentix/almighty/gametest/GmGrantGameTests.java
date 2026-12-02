@@ -159,6 +159,44 @@ public final class GmGrantGameTests {
     }
 
     /**
+     * E2.14, L4 (words never grant rights; owner words propose a row): with the owner's own ticket, the agent's proposed
+     * row "members: world.explosive until 06:00" applies at once and its receipt names the server's own reading of it;
+     * an undo of the call's change ([Undo]) takes the row back; the same proposal on the agent's own initiative waits for
+     * the owner's click; a never-granted kind is refused.
+     */
+    @GameTest(template = "floor", batch = "gm_grant_words", timeoutTicks = 200)
+    public static void ownersWordsProposeATimeBoundRow(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy policy = gm.policies().current();
+        UUID ownerId = UUID.randomUUID();
+        ServerPlayer owner = player(h, "words-owner", ownerId);
+        String toml = setUp(h, gm, "survival-friends", ownerId, "friends");
+        try {
+            check(!gm.roles().effectHeld("world.explosive", Role.MEMBER), "members hold no explosives on survival-friends");
+            String t = ticket(h, gm, owner, "raid tonight: members may use TNT until morning");
+            JsonObject row = gm.dispatch().invoke(GM, "grant", params("{\"kind\":\"world.explosive\",\"role\":\"member\",\"until\":\"06:00\",\"for\":\"%s\"}", t))
+                    .join().getAsJsonObject();
+            check(gm.roles().effectHeld("world.explosive", Role.MEMBER), "applied at once from the owner's request: " + row);
+            check(row.get("receipt").getAsString().contains("explosions (world.explosive) for members and up, until"), "the server's reading: " + row);
+            check(row.has("change") && row.has("until"), "a change to undo and the end: " + row);
+            check(gm.roles().kindGrants().stream().anyMatch(g -> g.node().equals("effect:world.explosive") && g.until() > 0
+                    && g.by().contains("words-owner")), "a time-bound row with its source: " + gm.roles().kindGrants());
+            gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"for\":\"%s\"}", row.get("change").getAsLong(), t)).join();
+            check(!gm.roles().effectHeld("world.explosive", Role.MEMBER), "[Undo] takes the row back");
+            RpcException asked = refused(gm, "grant", params("{\"kind\":\"world.explosive\",\"role\":\"member\",\"until\":\"06:00\"}"));
+            check(asked.status() == 202 && !gm.roles().effectHeld("world.explosive", Role.MEMBER), "unasked: waits for the owner's click: " + asked.status());
+            check(gm.decisions().confirmations().get(asked.details().get("id").getAsString()).text.contains("explosions (world.explosive) for members"),
+                    "the owner sees the server's summary");
+            RpcException never = refused(gm, "grant", params("{\"kind\":\"others.harm\",\"role\":\"member\",\"always\":true,\"for\":\"%s\"}", t));
+            check(never.status() == 403, "a never-granted kind: " + never.getMessage());
+        } finally {
+            gm.roles().clearKey("effect:world.explosive");
+            tearDown(h, gm, toml, policy, owner);
+        }
+        h.succeed();
+    }
+
+    /**
      * E2.7, ADR-2: with nobody online who could allow it, the ask is not a wait for nobody. The agent gets a 403 that
      * names who can allow it and says they are not online, the ask waits in their inbox, and the player's request is
      * closed with that line.

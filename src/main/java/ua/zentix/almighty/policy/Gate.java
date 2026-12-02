@@ -264,7 +264,7 @@ public final class Gate implements Dispatch.Check {
             case "bot.remove" -> Node.BOTS;
             case "audit" -> Node.AUDIT;
             case "give" -> Node.GIVE_SELF;
-            case "file", "role" -> Node.POLICY;
+            case "file", "role", "grant" -> Node.POLICY;
             // E6.6: listing packs is a look; a required pack (declining disconnects) is its own, the owner's by default.
             case "pack" -> {
                 String action = str(p, "action");

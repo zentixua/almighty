@@ -430,6 +430,13 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `plain`. Methods other than command and function keep their nodes. `/almighty check <player> <command>` shows the
   effect, today's answer and every layer. Tests: `EffectTableTest`, `CheckCommandTest`, `DecideTest`,
   GameTest `GmEffectsGameTests`, `GmDecideGameTests`.
+- Words propose rows (E2.14, L4 "words never grant rights"): `grant {kind, role, until|duration|always}`
+  (`GmServer.grant`, node `policy`) writes one time-bound row into `kind-grants.json` (the same rows as the owner's
+  clicked grants: `until`, `by` as the row's source; never `Roles.NEVER_GRANTED`, never guests or owners). From the
+  console, an in-process call or the owner's own request it applies at once and the owner always gets a server-rendered
+  receipt of the row with [Undo] (`almighty.grant.receipt`; the call's journal change restores the file); from any
+  other origin it waits for the owner's click on the server's summary (`almighty.policy.approve`)
+  (`GmGrantGameTests.ownersWordsProposeATimeBoundRow`).
 - The owner's one-line answer (feedback F10, `Gate.ownerAsk`): on a profile whose `above_rights` is `ask_owner_now`
   (never public profiles or a public preset, single-player), a verified player's request beyond their rights
   (a node refusal in `Gate.check`, or the allowance layer in `GmServer.decide`) goes at once to the owners online and
@@ -998,6 +1005,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
 one note, or `{entries, total, next_offset?, notes}`; `audit {limit?, agent?, method?}`, `pending {id, wait?}`,
 `give {item, count?, for}`, `changes {limit?}`, `undo {change}`, `file {action: list|read|write|undo, path?, text?}`,
 `role {player, role (guest|member|builder|admin|clear), duration? | until? ("HH:MM", the policy's timezone)}`,
+`grant {kind, role (member|builder|admin), until? ("HH:MM" | "tonight") | duration? | always?}`,
 `requests.take {lane?, worker?, wait?}`, `requests.heartbeat {lease}`, `requests.done {lease, seen?}`, `requests.handoff {lease, lane, note?}`,
 `requests.limit {reached?, reason (workers|budget|model_limit|tps|capacity), lane?}`, `requests.done {…, failed?}`,
 `memory.search {query, limit?}`, `memory.keep_private {kind}`, `memory.project {name, text}`,

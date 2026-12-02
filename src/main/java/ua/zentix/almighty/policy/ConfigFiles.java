@@ -149,7 +149,8 @@ public final class ConfigFiles {
             try {
                 now = Setup.world(p);
             } catch (Profiles.Invalid e) {
-                now = new Setup.World(Profiles.DEFAULT, false, false);
+                // An unreadable file is the locked profile: any choice from it grants, so it waits for the owner's click.
+                now = new Setup.World(Profiles.LOCKED.name(), false, false);
             }
             Profiles.Profile old = profiles.all().getOrDefault(now.profile(), Profiles.LOCKED);
             Profiles.Profile neu = profiles.all().getOrDefault(asked.profile(), Profiles.LOCKED);

@@ -344,10 +344,11 @@ public final class Profiles {
             try {
                 name = chosen(worldToml);
             } catch (Invalid e) {
-                errs.add(e.getMessage());
-                name = DEFAULT;
+                // A broken file never falls back to a template's rights (review): only the owner acts until it is fixed.
+                errs.add(e.getMessage() + ": only the owner acts until world.toml reads");
+                name = null;
             }
-            Profile p = merged.get(name);
+            Profile p = name == null ? LOCKED : merged.get(name);
             if (p == null) {
                 errs.add("world.toml names profile " + name + ", which no pack or config provides: only the owner acts until it names one");
                 p = LOCKED;
@@ -366,12 +367,12 @@ public final class Profiles {
             readAt = Long.MIN_VALUE;
         }
 
-        /** The world's own settings now (setup state, LAN question); a broken file reads as the default, done. */
+        /** The world's own settings now (setup state, LAN question); a broken file reads as locked, done. */
         public Setup.World world() {
             try {
                 return Setup.world(worldToml);
             } catch (Invalid e) {
-                return new Setup.World(DEFAULT, false, false);
+                return new Setup.World(LOCKED.name(), false, false);
             }
         }
 

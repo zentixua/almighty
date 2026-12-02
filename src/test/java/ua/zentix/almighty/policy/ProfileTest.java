@@ -148,6 +148,10 @@ class ProfileTest {
             loaded.refresh(rm, 3 * Profiles.Loaded.REREAD_MS);
             assertEquals("locked", loaded.active().name(), "an unknown choice locks to the owner");
             assertTrue(loaded.errors().stream().anyMatch(s -> s.contains("nope")), loaded.errors().toString());
+            // A broken file never gives a template's rights (PURGE-345 review): locked too.
+            Files.writeString(world, "profile = 3\n");
+            loaded.refresh(rm, 5 * Profiles.Loaded.REREAD_MS);
+            assertEquals("locked", loaded.active().name(), "a broken world.toml locks to the owner");
         }
     }
 

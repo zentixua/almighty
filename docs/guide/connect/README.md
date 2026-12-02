@@ -31,3 +31,6 @@ ChatGPT plan). ChatGPT in the browser connects from OpenAI's servers, so it need
 address; see [cloud.md](cloud.md).
 
 Small local models: add `?profile=compact&images=false` to the address for 6 short tools and no pictures.
+
+Every app also has its own tools (shell, files, web): Almighty neither decides nor journals them. See
+[Safety and security](../security.md#your-apps-own-tools).

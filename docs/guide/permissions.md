@@ -218,54 +218,53 @@ level 4) joins, they get one line, once per server run, if the last day had any 
   line cannot switch your world. From the console: `/almighty migrate switch`.
 - `/almighty migrate undo` puts the world back on `legacy`, and `/almighty migrate` shows the line again.
 
+Without the line (or for another template), stop nothing and write the file yourself:
+`<world>/almighty/world.toml` with `profile = "survival-friends"`; the world reads it within a few seconds. Keep
+`preset = "friends"` in `policy.toml`: with `private` only owners reach the game master, so your friends would not be
+heard at all. A template like `survival-friends` already lets members do most everyday things, so `roles.json`
+promotions you gave only for those (a friend raised to builder to get items or teleport) can go. To go back, write
+`profile = "legacy"` in the same file.
+
 Another template is chosen by asking the game master (Rights by effect, above). Requests refused by a capability (a
 script, another player's position) are counted, but a template does not change capabilities, so they are not among
 those that "would have worked".
 
 ## Confirmations
 
-A player's request to run a command runs at once when every command in it is harmless or aimed only at the requester:
-
-- harmless: `time`, `weather`, `say`, `me`, `msg`, `tell`, `w`, `teammsg`, `tm`, `list`, `locate`, `playsound`,
-  `stopsound`, `particle`, `help`, `trigger`, `seed`, `setblock`, `fill`, `clone`, `place`, `fillbiome`;
-- only at the requester (`@s`, their name or UUID): `tp`, `teleport`, `give`, `effect`, `clear`, `gamemode`, `xp`,
-  `experience`, `enchant`, `kill`, `spawnpoint`, `title`, `ride`, `attribute`, `item`, `advancement`, `recipe`.
-
-Anything else (another player as a target, any mod command, `data`, `summon`, `function`, `ban` and so on) waits for
-the requester to confirm. The server asks them in one sentence: the game master's own short summary in quotes,
-marked as its words, then what really runs in the server's own words (the action and its target, taken from the
-call itself), with `[Allow]`, `[Deny]` and `[Details]`:
+By default nothing a player asks for waits for their own yes: a request within their rights runs at once, and one
+beyond them is refused or goes to the owner (above). You choose what still waits, in `[safety] confirm_first`:
+effect kinds (`others.move`, `world.rules`, `blocks`; `/almighty check <player> <command>` shows a command's kind) or
+methods (`build`, `give`). A command name written there before kinds (`tp`) still matches that command, and the server
+log suggests the kind to write instead. Owners are never asked. The server asks the requester in one sentence: the game
+master's own short summary in quotes, marked as its words, then what really runs in the server's own words (the action
+and its target, taken from the call itself), with `[Allow]`, `[Deny]` and `[Details]`:
 
 ```
-[Almighty] Almighty asks to “clear the arena”. Will run: kill (every player). It cannot be undone.
-[Allow] [Deny] [Details] (answer within 2 min)
+[Almighty] Almighty asks to “clear the arena”. Will run: kill (every player). [Allow] [Deny] [Details] (answer within 2 min)
 ```
 
 The summary is optional, at most 80 characters, and can never hide or change the server's part. The question ends
-with "It cannot be undone." for a command that is irreversible for others, and with "You can undo it." for a `build`
-or a command made only of `setblock`, `fill` and `clone` (not in `destroy` mode), which the journal can revert. Any
-other question, such as a teleport, says neither. The exact call is on hover and behind `[Details]` or
-`/almighty show <id>`. Where nobody can click (Bedrock players through Geyser, the console), the typed commands and
-the exact call are written out too. On 26.x a confirmation dialog with the same
-buttons opens too. Only that player can answer, within 2 minutes. At most
-3 requests wait per player and 20 per agent.
+with "You can undo it." for a `build` or a command whose every effect is block writes the journal reverts (not in
+`destroy` mode, no `execute store`); any other question claims nothing about undo. The exact call is on hover and
+behind `[Details]` or `/almighty show <id>`. Where nobody can click (Bedrock players through Geyser, the console),
+the typed commands and the exact call are written out too. On 26.x a confirmation dialog with the same buttons opens
+too. Only that player can answer, within 2 minutes. At most 3 requests wait per player and 20 per agent.
 
-- A request that is one teleport between the requester and one other player (`tp Bob`, `tp Bob Me`) waits for that
-  other player's answer instead; if they are offline, it is refused.
-- A command the requester could not run at their own level is refused at once, with the level it needs, rather than
-  offered for confirmation, unless its kind is in `ask_admin` (below): then an admin is asked instead.
+- A function asks only for its first line: a listed kind on a later line is refused (send it as a call of its own).
+- A rule's command of a listed kind is refused: nobody is there to confirm when the rule fires.
 - The outcome reaches the player as one line in their game language: done, failed, denied or expired.
 
 `[safety]` adjusts this:
 
 ```toml
 [safety]
-ask_admin = ["kick"]       # these may go to an admin when the player lacks the right
-confirm_first = ["tp"]     # these always need the requester's confirmation
+ask_admin = ["server.admin"]    # these may go to an admin when the player lacks the right
+confirm_first = ["others.move"] # these always need the requester's confirmation
 ```
 
-A request in `ask_admin` above the player's rights goes to admins who hold what it needs (for a command,
-`almighty.approve`). Admins online are asked directly in chat, with the server's facts and the exact call: at
+`ask_admin` takes effect kinds (a command name written before kinds still matches it, with a warning in the log) and
+methods. A request it lists that is above the player's rights or level goes to admins who hold what it needs (for a
+command, `almighty.approve`). Admins online are asked directly in chat, with the server's facts and the exact call: at
 most 3 questions per admin and one per player or agent every 10 minutes, and a repeat of a waiting request is never
 asked again. The rest wait in `/almighty inbox`, announced by one quiet line at most every 10 minutes. An approved request runs once with that admin's rights.
 Empty `ask_admin` (the default) means such requests are simply refused.

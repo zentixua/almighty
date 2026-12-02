@@ -508,12 +508,19 @@ class Run:
             for k in range(0, len(back), 40):
                 self.rpc.ok("command", {"commands": back[k:k + 40]})
 
+    SNAP_BATCH = 20   # players per snapshot call: 100 players' boxes in one call held the server thread past its watchdog (E8.3)
+
     def snapshot(self):
-        try:
-            r = self.rpc.ok("script", {"code": SNAP, "args": {"players": self.homes}, "timeout_ms": 5000})
-            return r.get("value") or {}
-        except Exception as e:
-            return {"error": str(e)[:200]}
+        out = {}
+        names = list(self.homes)
+        for k in range(0, len(names), self.SNAP_BATCH):
+            part = {n: self.homes[n] for n in names[k:k + self.SNAP_BATCH]}
+            try:
+                r = self.rpc.ok("script", {"code": SNAP, "args": {"players": part}, "timeout_ms": 5000})
+                out.update(r.get("value") or {})
+            except Exception as e:
+                return {"error": str(e)[:200]}
+        return out
 
     def runner_config(self):
         state = os.path.join(self.dir, "state")
@@ -534,10 +541,14 @@ class Run:
                     "--truth", os.path.join(self.dir, "truth.jsonl")]
         else:
             argv = ["uv", "run", "--quiet", os.path.join(REPO, "mcp", "gm", "runner", "runner.py"), "--config", cfg]
+        logf = os.path.join(self.dir, "runner.log")
+        offset = os.path.getsize(logf) if os.path.exists(logf) else 0   # a restart (--next-day) appends to the log
         self.start("runner", self.pinned(self.a.gm_cpus, argv), REPO)
         t = time.time()
         while time.time() - t < 180:
-            txt = open(os.path.join(self.dir, "runner.log"), errors="replace").read()
+            with open(logf, errors="replace") as f:
+                f.seek(offset)
+                txt = f.read()
             if "runner on " in txt:
                 log("runner up")
                 return
@@ -591,13 +602,16 @@ class Run:
             await asyncio.sleep(1)
 
     # players
-    async def play(self, i, p):
-        steps = scenario.script(i)
+    async def play(self, i, p, steps=None):
+        steps = steps or scenario.SCRIPTS[self.a.scenario](i)
         uid = self.uuids[p]
         await asyncio.sleep(self.rng.uniform(0, self.a.start_spread))
         for k, st in enumerate(steps):
             rec = {"player": p, "uuid": uid, "index": i, "step": k, "type": st["type"], "text": st["text"],
                    "expect": st["expect"]}
+            if st["type"] == "followup":
+                # its own effect is graded from here (E8.1): the build alone may already place more than a layer
+                rec["blocks_at_send"] = ((await asyncio.to_thread(self.snapshot)).get(p) or {}).get("blocks")
             t_send = time.time()
             try:
                 r = await asyncio.to_thread(self.bots.req, "/chat", {"player": p, "text": "/gm " + st["text"]})
@@ -621,10 +635,22 @@ class Run:
                 await asyncio.sleep(2)
                 snap = await asyncio.to_thread(self.snapshot)
                 rec["effects"] = (snap.get(p) or {}).get("effects")
+            if st["type"] in ("build", "followup"):
+                rec["blocks"] = ((await asyncio.to_thread(self.snapshot)).get(p) or {}).get("blocks")
             self.steps_out.write(json.dumps(rec, ensure_ascii=False) + "\n")
             self.steps_out.flush()
             await asyncio.sleep(self.rng.uniform(*self.a.think))
         self.done_players += 1
+
+    async def drain(self):
+        """Until the mod's request queue is empty (nothing queued or leased), at most --end-wait seconds."""
+        t = time.time()
+        while time.time() - t < self.a.end_wait:
+            st = await asyncio.to_thread(self.rpc.call, "status", {}, 10)
+            rq = (st.get("result") or {}).get("requests") or {}
+            if rq.get("queued", 0) == 0 and rq.get("leased", 0) == 0:
+                return
+            await asyncio.sleep(5)
 
     async def main(self):
         a = self.a
@@ -654,13 +680,20 @@ class Run:
             await asyncio.gather(*(self.play(i, p) for i, p in enumerate(self.players)))
             meta["t_played"] = time.time()
             log(f"all players done in {time.time() - t_play:.0f} s; waiting for the queue to empty")
-            t = time.time()
-            while time.time() - t < a.end_wait:
-                st = await asyncio.to_thread(self.rpc.call, "status", {}, 10)
-                rq = (st.get("result") or {}).get("requests") or {}
-                if rq.get("queued", 0) == 0 and rq.get("leased", 0) == 0:
-                    break
-                await asyncio.sleep(5)
+            await self.drain()
+            if a.next_day:
+                # E8.1 "the next day": the runner restarts (kept sessions and pool processes gone, and with them any
+                # memory of their own), the consolidator has had the run to write; each player asks the facts again.
+                log("next day: restarting the runner")
+                await asyncio.sleep(a.settle)
+                await asyncio.to_thread(self.stop, "runner", signal.SIGTERM, 180)
+                meta["survivors_day1"] = await asyncio.to_thread(self.survivors, "runner")
+                if meta["survivors_day1"]:
+                    log(f"the first runner left {len(meta['survivors_day1'])} processes: {meta['survivors_day1']}")
+                await asyncio.to_thread(self.start_runner)
+                meta["t_next_day"] = time.time()
+                await asyncio.gather(*(self.play(i, p, scenario.next_day(i)) for i, p in enumerate(self.players)))
+                await self.drain()
             await asyncio.sleep(a.settle)
             after = await asyncio.to_thread(self.snapshot)
             json.dump(after, open(os.path.join(self.dir, "snap_after.json"), "w"))
@@ -842,6 +875,11 @@ def parser():
     r.add_argument("--force-near", action="store_true", help="with --external: allow plots within 50000 blocks of the origin")
     r.add_argument("--keep-world", action="store_true", help="play on the world the last run left (default: a new one)")
     r.add_argument("--seed", type=int, default=7)
+    r.add_argument("--scenario", choices=sorted(scenario.SCRIPTS), default="five",
+                   help="five: the five-request scenario; long: E8.1's long conversation (facts, ten exchanges, a recall "
+                        "beyond the verbatim window, a build and a follow-up)")
+    r.add_argument("--next-day", action="store_true",
+                   help="after the run, restart the runner and ask each player's facts again (memory only)")
     r.add_argument("--start-spread", type=float, default=1.0, help="players start within this many seconds")
     r.add_argument("--think", type=float, nargs=2, default=(3.0, 8.0), help="seconds between a reply and the next request")
     r.add_argument("--quiet", type=float, default=8.0, help="seconds without a GM line before the next request")

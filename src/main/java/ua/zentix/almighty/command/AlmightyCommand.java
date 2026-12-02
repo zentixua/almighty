@@ -41,6 +41,10 @@ public final class AlmightyCommand {
         // Owner subcommands need permission level 4 (the console, level-4 operators); whoami is for everyone.
         LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal("almighty");
         root.then(Commands.literal("whoami").executes(c -> whoami(c.getSource())));
+        // E4.4: Almighty's documents to another server, without secrets (documents/Portable).
+        root.then(trueOwner("export").executes(c -> export(c.getSource())));
+        root.then(trueOwner("import").then(Commands.argument("file", StringArgumentType.greedyString())
+                .executes(c -> importFrom(c.getSource(), StringArgumentType.getString(c, "file").trim()))));
         // Answers to confirmations: anyone may type them; the server checks who may decide (plan 4.8).
         root.then(Commands.literal("confirm").then(Commands.argument("nonce", StringArgumentType.word())
                 .executes(c -> decide(c.getSource(), StringArgumentType.getString(c, "nonce"), true))));
@@ -80,6 +84,15 @@ public final class AlmightyCommand {
                         .executes(c -> owners(c.getSource(), StringArgumentType.getString(c, "player"), false)))));
         root.then(Commands.literal("undo").then(Commands.argument("change", IntegerArgumentType.integer(1))
                 .executes(c -> undo(c.getSource(), IntegerArgumentType.getInteger(c, "change")))));
+        // Hard rule 2 at incident scale (E0.10): everything an agent (or every agent: "all") did since a time.
+        // The time is a duration (30m, 1h30m) or a time of day: 12.30, or "12:30" in quotes (a word cannot hold a colon).
+        root.then(Commands.literal("undo").then(owner("since").then(Commands.argument("time", StringArgumentType.string())
+                .executes(c -> undoSince(c.getSource(), StringArgumentType.getString(c, "time"), null, false))
+                .then(Commands.literal("force").executes(c -> undoSince(c.getSource(), StringArgumentType.getString(c, "time"), null, true)))
+                .then(Commands.argument("name", StringArgumentType.word()).suggests(AGENTS)
+                        .executes(c -> undoSince(c.getSource(), StringArgumentType.getString(c, "time"), StringArgumentType.getString(c, "name"), false))
+                        .then(Commands.literal("force")
+                                .executes(c -> undoSince(c.getSource(), StringArgumentType.getString(c, "time"), StringArgumentType.getString(c, "name"), true)))))));
         // A victim's restore of their part of a change (F7): anyone may type it; the server checks it touched them.
         root.then(Commands.literal("restore").then(Commands.argument("change", IntegerArgumentType.integer(1))
                 .executes(c -> ua.zentix.almighty.feed.Restore.run(c.getSource(), IntegerArgumentType.getInteger(c, "change")))));
@@ -99,8 +112,8 @@ public final class AlmightyCommand {
         root.then(trueOwner("revoke").then(Commands.argument("name", StringArgumentType.word()).suggests(AGENTS)
                 .executes(c -> change(c, "revoke"))));
         root.then(owner("reload").executes(c -> reload(c.getSource())));
-        // Feedback F4: what a command would do and how it is decided, today and by effect.
-        root.then(owner("check").then(Commands.literal("recent").executes(c -> checkRecent(c.getSource())))
+        // Feedback F4: what a command would do and how it is decided (one path, E1.6).
+        root.then(owner("check")
                 .then(Commands.argument("player", net.minecraft.commands.arguments.EntityArgument.player())
                         .then(Commands.argument("command", StringArgumentType.greedyString())
                                 .executes(c -> check(c.getSource(), net.minecraft.commands.arguments.EntityArgument.getPlayer(c, "player"),
@@ -111,6 +124,13 @@ public final class AlmightyCommand {
         root.then(owner("resume").executes(c -> pause(c.getSource(), null, false))
                 .then(Commands.argument("name", StringArgumentType.word()).suggests(AGENTS)
                         .executes(c -> pause(c.getSource(), StringArgumentType.getString(c, "name"), false))));
+        // Hard rule 2 (E0.9): stop everything the GM does, or one agent; cancel a job or every job.
+        root.then(owner("stop").executes(c -> stop(c.getSource(), null))
+                .then(Commands.argument("name", StringArgumentType.word()).suggests(AGENTS)
+                        .executes(c -> stop(c.getSource(), StringArgumentType.getString(c, "name")))));
+        root.then(owner("cancel").then(Commands.literal("all").executes(c -> cancel(c.getSource(), -1)))
+                .then(Commands.argument("job", com.mojang.brigadier.arguments.LongArgumentType.longArg(1))
+                        .executes(c -> cancel(c.getSource(), com.mojang.brigadier.arguments.LongArgumentType.getLong(c, "job")))));
         root.then(owner("log").executes(c -> log(c.getSource(), null, 10))
                 .then(Commands.argument("count", IntegerArgumentType.integer(1, 100))
                         .executes(c -> log(c.getSource(), null, IntegerArgumentType.getInteger(c, "count"))))
@@ -158,9 +178,8 @@ public final class AlmightyCommand {
 
     /**
      * {@code /almighty check <player> <command>} (feedback F4): the command's effect as the server reads it (path, kind,
-     * whom, what it takes), today's answer ({@code policy.toml} v1: run, ask, refuse) and the answer by effect in the
-     * world's profile (the friends template while on legacy), every layer of the decision with the deciding one named.
-     * Nothing runs.
+     * whom, what it takes) and the answer in the world's own profile (legacy too: v1's meaning, E1.6), every layer of the
+     * decision with the deciding one named, and whether the owner's confirm_first or ask_admin lists it. Nothing runs.
      */
     private static int check(CommandSourceStack source, net.minecraft.server.level.ServerPlayer player, String command) {
         GmServer gm = GmServer.of(source.getServer());
@@ -180,38 +199,23 @@ public final class AlmightyCommand {
         var list = effects.read(as, commands, player.getUUID());
         int needed = effects.levelNeeded(as, commands);
         gm.profile();
-        var profile = ua.zentix.almighty.policy.effect.Effects.shadowProfile(gm.profiles());
+        var profile = gm.profiles().active();
         var decision = ua.zentix.almighty.policy.effect.Decide.decide(list,
-                ua.zentix.almighty.policy.effect.Effects.allowance(profile, role, op, ceiling, needed, gm.roles().effectKinds(role),
-                        // A permission plugin's kinds answer for the world's own profile: none on legacy's shadow.
-                        profile == gm.profiles().active() ? player.getUUID() : null));
+                ua.zentix.almighty.policy.effect.Effects.allowance(profile, role, op, ceiling, needed, gm.roles().effectKinds(role), player.getUUID()));
         String name = Mc.name(player.getGameProfile());
-        String today = ua.zentix.almighty.policy.effect.Effects.today(role, name, player.getUUID(), commands,
-                policy.safety().confirmFirst(), needed, runLevel);
         for (var e : list) source.sendSuccess(() -> Component.literal("Check " + name + ": " + e.plain()), false);
-        source.sendSuccess(() -> Component.literal("Today (policy.toml, " + role.id() + ", level " + runLevel + "): " + today), false);
-        source.sendSuccess(() -> Component.literal("By effect (" + profile.name() + ", " + role.id() + "): " + decision.outcome().id()
+        source.sendSuccess(() -> Component.literal("Decided (" + profile.name() + ", " + role.id() + "): " + decision.outcome().id()
                 + (decision.reason() == null ? " at level " + decision.level() : " — " + decision.layer() + ": " + decision.reason())), false);
         for (String t : decision.trace()) source.sendSuccess(() -> Component.literal("  " + t), false);
-        return 1;
-    }
-
-    /** {@code /almighty check recent}: the last command calls decided in shadow where today and by effect differ. */
-    private static int checkRecent(CommandSourceStack source) {
-        GmServer gm = GmServer.of(source.getServer());
-        if (gm == null) return 0;
-        int n = 0;
-        for (var o : gm.effects().recent()) {
-            if (!o.get("differs").getAsBoolean()) continue;
-            n++;
-            String line = o.get("who").getAsString() + ": today " + o.get("today").getAsString() + ", by effect "
-                    + o.getAsJsonObject("by_effect").get("outcome").getAsString() + " — " + o.getAsJsonArray("effects");
-            source.sendSuccess(() -> Component.literal(line), false);
+        String first = ua.zentix.almighty.policy.effect.Effects.listed(policy.safety().confirmFirst(), list);
+        if (first != null && role != ua.zentix.almighty.policy.Role.OWNER) {
+            source.sendSuccess(() -> Component.literal("  asks " + name + " first (confirm_first: " + first + ")"), false);
         }
-        int shown = n;
-        source.sendSuccess(() -> Component.literal(shown + " of the last " + gm.effects().recent().size() + " command calls decide"
-                + " differently by effect"), false);
-        return shown;
+        String admin = ua.zentix.almighty.policy.effect.Effects.listed(policy.safety().askAdmin(), list);
+        if (admin != null && decision.outcome() == ua.zentix.almighty.policy.effect.Decide.Outcome.REFUSE) {
+            source.sendSuccess(() -> Component.literal("  refused, so it waits for an admin (ask_admin: " + admin + ")"), false);
+        }
+        return 1;
     }
 
     /** An owner subcommand: permission level 4. */
@@ -317,6 +321,85 @@ public final class AlmightyCommand {
         return 1;
     }
 
+    /**
+     * {@code /almighty stop [agent]}: pause (kept across restarts), cancel the jobs (their changes close, so
+     * {@code /almighty undo} reverts them), stop the bots, turn the agent rules off. {@code /almighty resume} lifts the
+     * pause only.
+     */
+    private static int stop(CommandSourceStack source, String agent) {
+        GmServer gm = GmServer.of(source.getServer());
+        if (gm == null) return 0;
+        com.google.gson.JsonObject r = gm.stop(agent);
+        gm.audit().owner(source.getTextName(), "stop", agent == null ? "all" : agent);
+        String who = agent == null ? "every agent" : "agent " + agent;
+        int rules = r.getAsJsonArray("rules_off").size();
+        source.sendSuccess(() -> Component.literal("Stopped " + who + ": " + r.get("jobs_cancelled").getAsInt() + " job(s) cancelled, "
+                + r.get("bots_stopped").getAsInt() + " bot(s) stopped, " + rules + " rule(s) off; paused until /almighty resume"
+                + (agent == null ? "" : " " + agent) + " (also after a restart). /almighty log" + (agent == null ? "" : " " + agent) + " shows its changes; /almighty undo <change> reverts one"), true);
+        return 1;
+    }
+
+    /**
+     * {@code /almighty undo since <time> [agent|all] [force]}: {@code time} is a duration back from now ({@code 30m},
+     * {@code 1h30m}, {@code 2d}) or the last {@code HH:MM} in the policy's timezone. Every change of that agent (or of
+     * every agent) since then, newest first; one summary line when the last one ends.
+     */
+    private static int undoSince(CommandSourceStack source, String time, String agent, boolean force) {
+        GmServer gm = GmServer.of(source.getServer());
+        if (gm == null) return 0;
+        long since;
+        java.time.Duration back = ua.zentix.almighty.policy.Roles.parse(time);
+        if (back != null) {
+            since = System.currentTimeMillis() - back.toMillis();
+        } else {
+            try {
+                since = ua.zentix.almighty.policy.RoleCalls.until(time.replace('.', ':'), gm.policies().current().timezone(), java.time.Instant.now()) - 86_400_000L;
+            } catch (ua.zentix.almighty.bridge.RpcException e) {
+                source.sendFailure(Component.literal("Since when: a duration (30m, 1h30m, 2d) or a time of day (12.30, or \"12:30\" in quotes), not " + time));
+                return 0;
+            }
+        }
+        String who = agent == null || agent.equals("all") ? null : agent;
+        gm.audit().owner(source.getTextName(), "undo since", time + " " + (who == null ? "all" : who) + (force ? " force" : ""));
+        String what = (who == null ? "every agent's changes" : "agent " + who + "'s changes") + " since " + time;
+        source.sendSuccess(() -> Component.literal("Undoing " + what + ", newest first…"), true);
+        gm.undoSince(since, who, force).whenComplete((r, e) -> source.getServer().execute(() -> {
+            if (e != null) {
+                source.sendFailure(Component.literal("Undo since " + time + " stopped: " + e.getMessage()));
+                return;
+            }
+            int all = r.getAsJsonArray("changes").size(), done = r.getAsJsonArray("reverted").size();
+            StringBuilder line = new StringBuilder(all == 0 ? "Nothing to undo: no change of " + what
+                    : "Undone " + done + " of " + all + " change(s) (" + what + ")");
+            long conflicts = r.get("conflicts").getAsLong();
+            if (conflicts > 0) line.append("; ").append(conflicts).append(" position(s) changed since were left (conflicts)");
+            if (r.has("missing_mod")) line.append("; skipped blocks whose mod is gone: ").append(r.get("missing_mod"))
+                    .append(force ? "" : " (force reverts those whose new block is gone)");
+            if (r.has("failed")) line.append("; could not undo: ").append(r.get("failed"));
+            source.sendSuccess(() -> Component.literal(line.toString()), true);
+        }));
+        return 1;
+    }
+
+    /** {@code /almighty cancel <job|all>}: the owner ends a job (any agent's) or every job now; its change closes. */
+    private static int cancel(CommandSourceStack source, long job) {
+        GmServer gm = GmServer.of(source.getServer());
+        if (gm == null) return 0;
+        if (job < 0) {
+            int n = gm.cancelJobs(null, true);
+            gm.audit().owner(source.getTextName(), "cancel", "all");
+            source.sendSuccess(() -> Component.literal("Cancelled " + n + " job(s)"), true);
+            return 1;
+        }
+        if (!gm.jobs().cancel(job)) {
+            source.sendFailure(Component.literal("No job " + job + " is waiting or running"));
+            return 0;
+        }
+        gm.audit().owner(source.getTextName(), "cancel", String.valueOf(job));
+        source.sendSuccess(() -> Component.literal("Cancelled job " + job), true);
+        return 1;
+    }
+
     /** The last entries of the audit log, optionally of one agent. */
     private static int log(CommandSourceStack source, String who, int count) {
         GmServer gm = GmServer.of(source.getServer());
@@ -349,6 +432,93 @@ public final class AlmightyCommand {
         String text = out.toString();
         source.sendSuccess(() -> Component.literal(text), false);
         return entries.size();
+    }
+
+    /** online: UUIDs from Mojang (or the proxy); offline: from the name (Portable's identity marker). */
+    private static String uuids(net.minecraft.server.MinecraftServer server) {
+        return server.usesAuthentication() || ua.zentix.almighty.policy.Identity.mode() == ua.zentix.almighty.policy.Identity.Mode.PROXY
+                ? "online" : "offline";
+    }
+
+    private static java.util.Set<String> agentNames(GmServer gm) {
+        Bridge bridge = gm.bridge();
+        return bridge == null ? java.util.Set.of("gm") : new java.util.TreeSet<>(bridge.agents().names());
+    }
+
+    private static java.nio.file.Path worldDir(net.minecraft.server.MinecraftServer server) {
+        return server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).resolve("almighty");
+    }
+
+    /** Export and import read and write many files: off the server thread, the answer back on it (E4.4 review). */
+    private static void offThread(CommandSourceStack source, java.util.function.Supplier<Component> work, boolean[] ok) {
+        var server = source.getServer();
+        java.util.concurrent.CompletableFuture.supplyAsync(work::get).whenComplete((line, e) -> server.execute(() -> {
+            if (e != null) source.sendFailure(Component.literal("Failed: " + e.getMessage()));
+            else if (ok[0]) source.sendSuccess(() -> line, true);
+            else source.sendFailure(line);
+        }));
+    }
+
+    private static int export(CommandSourceStack source) {
+        GmServer gm = GmServer.of(source.getServer());
+        if (gm == null || gm.files() == null) return 0;
+        String stamp = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss", java.util.Locale.ROOT));
+        java.nio.file.Path zip = source.getServer().getServerDirectory().resolve("almighty-export-" + stamp + ".zip");
+        java.nio.file.Path config = gm.files().dir(), world = worldDir(source.getServer());
+        String uuids = uuids(source.getServer());
+        java.util.Set<String> agents = agentNames(gm);
+        boolean[] ok = {true};
+        source.sendSuccess(() -> Component.literal("Exporting…"), false);
+        offThread(source, () -> {
+            try {
+                var m = ua.zentix.almighty.documents.Portable.export(config, world, uuids, agents, zip);
+                gm.audit().owner(source.getTextName(), "export", zip.getFileName().toString());
+                return Component.literal("Exported " + m.getAsJsonArray("files").size() + " documents to " + zip.getFileName()
+                        + " (no tokens, keys, script approvals or journal). On the new server: /almighty import " + zip.getFileName());
+            } catch (IOException e) {
+                ok[0] = false;
+                return Component.literal("Export failed: " + e.getMessage());
+            }
+        }, ok);
+        return 1;
+    }
+
+    private static int importFrom(CommandSourceStack source, String file) {
+        GmServer gm = GmServer.of(source.getServer());
+        if (gm == null || gm.files() == null) return 0;
+        java.nio.file.Path dir = source.getServer().getServerDirectory().toAbsolutePath().normalize();
+        java.nio.file.Path zip = dir.resolve(file).normalize();
+        if (!zip.startsWith(dir) || !zip.getFileName().toString().endsWith(".zip") || !java.nio.file.Files.isRegularFile(zip)) {
+            source.sendFailure(Component.literal("Give an export's .zip in the server folder (/almighty export writes one there)"));
+            return 0;
+        }
+        java.nio.file.Path config = gm.files().dir(), world = worldDir(source.getServer());
+        String uuids = uuids(source.getServer());
+        java.util.Set<String> agents = agentNames(gm);
+        boolean[] ok = {true};
+        source.sendSuccess(() -> Component.literal("Importing…"), false);
+        offThread(source, () -> {
+            try {
+                var out = ua.zentix.almighty.documents.Portable.importFrom(zip, config, world, uuids, agents);
+                String why = gm.policies().reload();
+                gm.audit().owner(source.getTextName(), "import", zip.getFileName() + ": " + out.getAsJsonArray("imported").size() + " documents");
+                int held = out.getAsJsonArray("unloaded_rules").size();
+                var scripts = out.getAsJsonArray("scripts_to_approve");
+                return Component.literal("Imported " + out.getAsJsonArray("imported").size() + " documents"
+                        + (held > 0 ? "; " + held + " rule(s) of agents without a token here stay unloaded" : "")
+                        + (scripts.isEmpty() ? "" : "; scripts to approve before they run: " + scripts + " (/almighty script approve <name>)")
+                        + (why == null ? "; policy.toml now lists " + gm.policies().current().owners().size() + " owner(s): check them"
+                                : "; policy.toml refused, the previous policy stays: " + why)
+                        + ". Restart the server to load rules and memory.");
+            } catch (ua.zentix.almighty.documents.Portable.Refused e) {
+                ok[0] = false;
+                return Component.literal("Not imported: " + e.getMessage());
+            } catch (IOException | RuntimeException e) {
+                ok[0] = false;
+                return Component.literal("Import failed: " + e.getMessage());
+            }
+        }, ok);
+        return 1;
     }
 
     private static int reload(CommandSourceStack source) {

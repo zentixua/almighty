@@ -412,4 +412,396 @@ public final class GmJournalGameTests {
                 })
                 .thenSucceed();
     }
+
+    private static final Agents SINCE = Agents.of(Map.of("since-a", "a".repeat(32), "since-b", "c".repeat(32)));
+
+    private static void set(GmServer gm, Caller c, BlockPos at, String block) throws Exception {
+        gm.dispatch().invoke(c, "command", params("{\"commands\":[\"setblock %d %d %d %s\"]}", at.getX(), at.getY(), at.getZ(), block))
+                .get(1, java.util.concurrent.TimeUnit.SECONDS);
+    }
+
+    /**
+     * Hard rule 2 at incident scale (E0.10): `/almighty undo since <time> <agent>` reverts every change of that agent
+     * since then, newest first (a block one change wrote over another's returns all the way), leaves another agent's
+     * work, and reports what changed since as conflicts.
+     */
+    @GameTest(template = "floor", batch = "gm_journal_since", timeoutTicks = 4000)
+    public static void undoSinceRevertsOnlyThatAgentNewestFirst(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Caller a = new Caller(SINCE.get("since-a"), "test"), b = new Caller(SINCE.get("since-b"), "test");
+        BlockPos p = h.absolutePos(new BlockPos(3, 2, 3)), q = h.absolutePos(new BlockPos(5, 2, 5)), other = h.absolutePos(new BlockPos(7, 2, 7));
+        long since = System.currentTimeMillis() - 1;
+        set(gm, a, p, "minecraft:stone");
+        set(gm, b, other, "minecraft:emerald_block");
+        set(gm, a, p, "minecraft:gold_block");
+        set(gm, a, q, "minecraft:diamond_block");
+        // Someone changes the agent's block afterwards: a conflict, left as it is.
+        h.getLevel().setBlockAndUpdate(q, Blocks.LAPIS_BLOCK.defaultBlockState());
+        // The owner's command parses a duration, a time of day with a dot or quoted with a colon, and force without an agent.
+        var dispatcher = h.getLevel().getServer().getCommands().getDispatcher();
+        for (String typed : new String[] {"almighty undo since 1h30m since-a", "almighty undo since 12.30 all force",
+                "almighty undo since \"12:30\" since-a", "almighty undo since 1m force"}) {
+            var parse = dispatcher.parse(typed, h.getLevel().getServer().createCommandSourceStack());
+            check(!parse.getReader().canRead() && parse.getExceptions().isEmpty() && parse.getContext().getCommand() != null, "does not parse: " + typed);
+        }
+        java.util.concurrent.CompletableFuture<JsonObject> undone = gm.undoSince(since, "since-a", false);
+        h.succeedWhen(() -> {
+            check(undone.isDone(), "still undoing");
+            JsonObject r = undone.join();
+            check(r.getAsJsonArray("changes").size() == 3 && r.getAsJsonArray("reverted").size() == 3, "summary: " + r);
+            check(r.get("conflicts").getAsLong() == 1, "the changed position is a conflict: " + r);
+            check(h.getLevel().getBlockState(p).isAir(), "newest first: gold, then stone, back to air: " + h.getLevel().getBlockState(p));
+            check(h.getLevel().getBlockState(q).is(Blocks.LAPIS_BLOCK), "the later edit stays");
+            check(h.getLevel().getBlockState(other).is(Blocks.EMERALD_BLOCK), "another agent's work stays");
+        });
+    }
+
+    /**
+     * Hole 8 (E0.10): a change holding a block whose mod is gone reverts its other positions and names the skipped
+     * ones (missing_mod) instead of refusing the whole revert. The change file's palette is edited here to a block no
+     * registry has (same length, so the file stays well-formed).
+     */
+    @GameTest(template = "floor", batch = "gm_journal_missing_mod", timeoutTicks = 200)
+    public static void aMissingModsBlockIsSkippedTheRestReverts(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        BlockPos gold = h.absolutePos(new BlockPos(3, 2, 3)), diamond = h.absolutePos(new BlockPos(5, 2, 5));
+        GmGameTests.call(h, "command", params("{\"commands\":[\"setblock %d %d %d minecraft:gold_block\",\"setblock %d %d %d minecraft:diamond_block\"]}",
+                gold.getX(), gold.getY(), gold.getZ(), diamond.getX(), diamond.getY(), diamond.getZ())).get(1, java.util.concurrent.TimeUnit.SECONDS);
+        long change = newest(gm);
+        java.nio.file.Path file = h.getLevel().getServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
+                .resolve("almighty").resolve("changes").resolve(change + ".bin");
+        java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CompletableFuture<com.google.gson.JsonElement>> reverted = new java.util.concurrent.atomic.AtomicReference<>();
+        h.runAfterDelay(3, () -> {
+            try {
+                byte[] bytes = java.nio.file.Files.readAllBytes(file);
+                byte[] from = "minecraft:diamond_block".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                byte[] to = "vanishedmod:gizmo_block".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                int at = -1;
+                for (int i = 0; at < 0 && i + from.length <= bytes.length; i++) {
+                    if (java.util.Arrays.equals(bytes, i, i + from.length, from, 0, from.length)) at = i;
+                }
+                check(at >= 0, "the change file names the diamond block");
+                System.arraycopy(to, 0, bytes, at, to.length);
+                java.nio.file.Files.write(file, bytes);
+                reverted.set(gm.revert(change, null, new JsonObject(), 0));
+            } catch (java.io.IOException | RpcException e) {
+                throw new GameTestAssertException("revert: " + e);
+            }
+        });
+        h.succeedWhen(() -> {
+            check(reverted.get() != null && reverted.get().isDone(), "not started");
+            JsonObject r = reverted.get().join().getAsJsonObject();
+            check(r.has("missing_mod") && r.getAsJsonObject("missing_mod").get("vanishedmod:gizmo_block").getAsInt() == 1, "named: " + r);
+            check(h.getLevel().getBlockState(gold).isAir(), "the other position reverted: " + h.getLevel().getBlockState(gold));
+            check(h.getLevel().getBlockState(diamond).is(Blocks.DIAMOND_BLOCK), "the skipped position untouched");
+            // Partly reverted: not marked undone, so the owner can still force it or revert again once the mod is back.
+            check(!gm.journal().describe(change).has("undone_by"), "a change with skipped blocks was marked undone");
+        });
+    }
+
+    /**
+     * E0.11: a change that alone outgrows the journal's position budget is kept, truncated and marked (undo: partial),
+     * never deleted; a change whose file cannot be written is kept and marked failed; the receipt says it is not fully
+     * undoable. On a journal of its own with a small budget: the server's journal is shared by tests running beside it.
+     */
+    @GameTest(template = "floor", batch = "gm_journal_truncated")
+    public static void anOversizedChangeIsKeptTruncatedAndAFailedOneMarked(GameTestHelper h) throws Exception {
+        java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("almighty-journal-test");
+        BlockPos base = h.absolutePos(new BlockPos(2, 2, 2));
+        try {
+            Journal j = new Journal(dir);
+            // A change stops recording at half the budget (4 of 8).
+            j.budget(8);
+            Journal.Change big = j.begin("gm", "command", null);
+            // A newer change ends while the big one still records (a long build overlaps later calls): the big one, ending
+            // after it, is kept though the two together exceed the budget.
+            for (int k = 0; k < 2; k++) {
+                int row = 4 + 2 * k;
+                Journal.Change newer = j.begin("gm", "command", null);
+                Journal.with(newer, () -> {
+                    for (int x = 0; x < 4; x++) h.getLevel().setBlockAndUpdate(base.offset(x, 0, row), Blocks.DIRT.defaultBlockState());
+                    return null;
+                });
+                newer.release();
+            }
+            Journal.with(big, () -> {
+                for (int x = 0; x < 10; x++) h.getLevel().setBlockAndUpdate(base.offset(x, 0, 0), Blocks.STONE.defaultBlockState());
+                return null;
+            });
+            check("truncated".equals(big.partial()), "over the budget: " + big.partial());
+            big.release();
+            JsonObject meta = j.describe(big.id);
+            check(meta != null, "the change ending now was dropped by the budget");
+            check(meta.has("truncated") && meta.get("undo").getAsString().equals("partial") && meta.get("positions").getAsLong() == 4, "marked: " + meta);
+            check(j.pressure().get("partial").getAsLong() == 1, "status counts it: " + j.pressure());
+            Journal.Change broken = j.begin("gm", "command", null);
+            // Its file cannot be opened (a directory stands where it goes): the write fails.
+            java.nio.file.Files.createDirectories(dir.resolve(broken.id + ".bin"));
+            Journal.with(broken, () -> {
+                h.getLevel().setBlockAndUpdate(base.offset(0, 0, 2), Blocks.GOLD_BLOCK.defaultBlockState());
+                return null;
+            });
+            check("failed".equals(broken.partial()), "an IO failure: " + broken.partial());
+            broken.release();
+            JsonObject failed = j.describe(broken.id);
+            check(failed != null && failed.has("failed") && failed.get("undo").getAsString().equals("partial"), "kept and marked failed: " + failed);
+            String line = ua.zentix.almighty.policy.Prompts.receipt("a wall", java.util.List.of(), "fill", 5L, true, "en_us").getString();
+            check(line.contains("not fully undoable"), "the receipt says it: " + line);
+            check(!ua.zentix.almighty.policy.Prompts.receipt("a wall", java.util.List.of(), "fill", 5L, "en_us").getString().contains("not fully"),
+                    "a whole change's receipt says nothing");
+        } finally {
+            for (int x = 0; x < 10; x++) {
+                h.getLevel().setBlockAndUpdate(base.offset(x, 0, 0), Blocks.AIR.defaultBlockState());
+                h.getLevel().setBlockAndUpdate(base.offset(x, 0, 4), Blocks.AIR.defaultBlockState());
+                h.getLevel().setBlockAndUpdate(base.offset(x, 0, 6), Blocks.AIR.defaultBlockState());
+            }
+            h.getLevel().setBlockAndUpdate(base.offset(0, 0, 2), Blocks.AIR.defaultBlockState());
+            try (var walk = java.nio.file.Files.walk(dir)) {
+                walk.sorted(java.util.Comparator.reverseOrder()).forEach(f -> f.toFile().delete());
+            }
+        }
+        h.succeed();
+    }
+
+    private static java.util.List<net.minecraft.world.entity.LivingEntity> tagged(GameTestHelper h, BlockPos at, String tag) {
+        return h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class, new net.minecraft.world.phys.AABB(at).inflate(8),
+                e -> ua.zentix.almighty.platform.Mc.tags(e).contains(tag) && e.isAlive());
+    }
+
+    /**
+     * E3.4 (ADR-3, REVIEW I11): a named cow and a tamed wolf killed by a command come back on undo with name and owner,
+     * their drops taken back; a cow whose drop was picked up first stays dead ({@code kept}), or its loot would double.
+     */
+    @GameTest(template = "floor", batch = "gm_journal_kills", timeoutTicks = 200)
+    public static void killedEntitiesComeBackWhileTheirDropsLie(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        BlockPos at = h.absolutePos(new BlockPos(5, 2, 5));
+        net.minecraft.server.level.ServerPlayer owner = GmGameTests.player(h, "kill-owner", java.util.UUID.randomUUID());
+        try {
+            var console = server.createCommandSourceStack().withPosition(net.minecraft.world.phys.Vec3.atCenterOf(at));
+            server.getCommands().performPrefixedCommand(console, "summon cow ~ ~ ~ {CustomName:'\"Bessie\"',Tags:[\"e34\"]}");
+            server.getCommands().performPrefixedCommand(console, "summon wolf ~1 ~ ~ {Tags:[\"e34\"]}");
+            server.getCommands().performPrefixedCommand(console, "summon cow ~-1 ~ ~1 {Tags:[\"e34b\"]}");
+            for (var e : tagged(h, at, "e34")) if (e instanceof net.minecraft.world.entity.TamableAnimal w) w.tame(owner);
+            check(tagged(h, at, "e34").size() == 2 && tagged(h, at, "e34b").size() == 1, "summoned: " + tagged(h, at, "e34"));
+            GmGameTests.call(h, "command", params("{\"commands\":[\"kill @e[tag=e34]\"]}")).get(1, java.util.concurrent.TimeUnit.SECONDS);
+            long change = newest(gm);
+            check(tagged(h, at, "e34").isEmpty(), "still alive");
+            JsonObject r = gm.revert(change, null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
+            check(r.getAsJsonObject("killed").get("restored").getAsInt() == 2, "restored: " + r);
+            var back = tagged(h, at, "e34");
+            check(back.size() == 2, "back: " + back);
+            for (var e : back) {
+                if (e instanceof net.minecraft.world.entity.TamableAnimal w) check(owner.getUUID().equals(ua.zentix.almighty.platform.Mc.ownerId(w)), "the wolf's owner");
+                else check(e.getCustomName() != null && e.getCustomName().getString().contains("Bessie"), "the cow's name: " + e.getCustomName());
+                check(e.getHealth() == e.getMaxHealth(), "back whole: " + e.getHealth());
+            }
+            String killTag = Journal.killTag(change);
+            check(h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, new net.minecraft.world.phys.AABB(at).inflate(8),
+                    e -> ua.zentix.almighty.platform.Mc.tags(e).contains(killTag)).isEmpty(), "the drops of an undone kill stay on the ground");
+            // A drop picked up before the undo: the cow stays dead.
+            GmGameTests.call(h, "command", params("{\"commands\":[\"kill @e[tag=e34b]\"]}")).get(1, java.util.concurrent.TimeUnit.SECONDS);
+            long second = newest(gm);
+            var drops = h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, new net.minecraft.world.phys.AABB(at).inflate(8),
+                    e -> ua.zentix.almighty.platform.Mc.tags(e).contains(Journal.killTag(second)));
+            check(!drops.isEmpty(), "the cow dropped nothing tagged");
+            drops.get(0).discard();
+            JsonObject kept = gm.revert(second, null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
+            check(kept.getAsJsonObject("killed").get("kept").getAsInt() == 1 && tagged(h, at, "e34b").isEmpty(), "kept: " + kept);
+        } finally {
+            for (var e : h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.Entity.class, new net.minecraft.world.phys.AABB(at).inflate(10),
+                    e -> !(e instanceof net.minecraft.server.level.ServerPlayer))) e.discard();
+            server.getPlayerList().remove(owner);
+        }
+        h.succeed();
+    }
+
+    /**
+     * E3.2 (ADR-3): one call sets the time, the weather, three game rules, the difficulty, the world border and adds an
+     * objective; `undo {change}` puts every one back and reports `globals.restored`. All in this one call on the server
+     * thread (the revert of globals needs no tick), so tests running beside it on 26.x never see the changed world.
+     */
+    @GameTest(template = "floor", batch = "gm_journal_globals")
+    public static void undoRestoresGlobalSettings(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        java.util.List<String> kinds = new java.util.ArrayList<>(java.util.List.of("time", "weather", "difficulty", "worldborder"));
+        for (String rule : Gt.RULES) kinds.add("gamerule " + rule);
+        java.util.Map<String, String> before = new java.util.LinkedHashMap<>();
+        for (String k : kinds) before.put(k, ua.zentix.almighty.world.Globals.fingerprint(server, k));
+        String objective = "e32undo";
+        check(!ua.zentix.almighty.world.Globals.objectives(server).contains(objective), "the objective exists already");
+        String weather = before.get("weather").equals("thunder") ? "clear" : "thunder";
+        String difficulty = server.getWorldData().getDifficulty().getSerializedName().equals("hard") ? "easy" : "hard";
+        boolean keep = ua.zentix.almighty.world.Globals.fingerprint(server, "gamerule " + Gt.RULES[0]).equals("1");
+        JsonObject p = params("{\"commands\":[\"time set 13000\",\"weather %s\",\"gamerule %s %s\",\"gamerule %s 7\",\"gamerule %s 31\","
+                + "\"difficulty %s\",\"worldborder center 5 5\",\"worldborder set 1000\",\"scoreboard objectives add %s dummy\"]}",
+                weather, Gt.RULES[0], !keep, Gt.RULES[1], Gt.RULES[2], difficulty, objective);
+        JsonObject result;
+        long change;
+        // Out of the global lane: lane tests run beside this one on 26.x (the journal records it all the same).
+        String owner = ua.zentix.almighty.world.Holds.owner(null, ua.zentix.almighty.bridge.Caller.INTERNAL.name());
+        gm.consistency().testLaneQuiet(true, owner);
+        try {
+            GmGameTests.call(h, "command", p).get(1, java.util.concurrent.TimeUnit.SECONDS);
+            change = newest(gm);
+            for (String k : kinds) check(!ua.zentix.almighty.world.Globals.fingerprint(server, k).equals(before.get(k)) || k.equals("time"), "not set: " + k);
+            result = gm.revert(change, null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
+        } finally {
+            gm.consistency().testLaneQuiet(false, owner);
+            // Whatever happened, the world goes back now (tests beside this one share it).
+            for (String k : kinds) {
+                if (!ua.zentix.almighty.world.Globals.fingerprint(server, k).equals(before.get(k)) && !k.equals("time")) {
+                    server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), restoreLine(k, before.get(k)));
+                }
+            }
+            if (ua.zentix.almighty.world.Globals.objectives(server).contains(objective)) {
+                server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "scoreboard objectives remove " + objective);
+            }
+        }
+        JsonObject g = result.getAsJsonObject("globals");
+        check(g != null && !g.has("conflicts") && g.getAsJsonArray("restored").size() == 9, "globals.restored (time, weather, 3 rules, difficulty, 2 border lines, objective): " + result);
+        for (String k : kinds) {
+            if (k.equals("time")) continue;
+            check(ua.zentix.almighty.world.Globals.fingerprint(server, k).equals(before.get(k)), k + " not restored: "
+                    + ua.zentix.almighty.world.Globals.fingerprint(server, k) + " vs " + before.get(k));
+        }
+        check(!ua.zentix.almighty.world.Globals.objectives(server).contains(objective), "the objective is still there");
+        String time = ua.zentix.almighty.world.Globals.fingerprint(server, "time"), was = before.get("time");
+        check(time.substring(0, time.indexOf('/')).equals(was.substring(0, was.indexOf('/'))), "time: " + time + " vs " + was);
+        h.succeed();
+    }
+
+    /** E3.2: a function's global settings go into its change too (the whole function runs in one go). */
+    @GameTest(template = "floor", batch = "gm_journal_globals_function")
+    public static void undoRestoresAFunctionsGlobalSettings(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        String before = ua.zentix.almighty.world.Globals.fingerprint(server, "difficulty");
+        String difficulty = before.equals("hard") ? "easy" : "hard";
+        String owner = ua.zentix.almighty.world.Holds.owner(null, ua.zentix.almighty.bridge.Caller.INTERNAL.name());
+        gm.consistency().testLaneQuiet(true, owner);
+        JsonObject result;
+        try {
+            GmGameTests.call(h, "function", params("{\"lines\":[\"difficulty %s\"]}", difficulty)).get(1, java.util.concurrent.TimeUnit.SECONDS);
+            check(ua.zentix.almighty.world.Globals.fingerprint(server, "difficulty").equals(difficulty), "the function set the difficulty");
+            result = gm.revert(newest(gm), null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
+        } finally {
+            gm.consistency().testLaneQuiet(false, owner);
+            if (!ua.zentix.almighty.world.Globals.fingerprint(server, "difficulty").equals(before)) {
+                server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "difficulty " + before);
+            }
+        }
+        check(result.getAsJsonObject("globals").getAsJsonArray("restored").toString().contains("difficulty"), "restored: " + result);
+        check(ua.zentix.almighty.world.Globals.fingerprint(server, "difficulty").equals(before), "the difficulty is back");
+        h.succeed();
+    }
+
+    /** A fallback for the test's cleanup only: the command that sets {@code kind} back to a fingerprint. */
+    private static String restoreLine(String kind, String fingerprint) {
+        return switch (kind) {
+            case "weather" -> "weather " + fingerprint;
+            case "difficulty" -> "difficulty " + fingerprint;
+            case "worldborder" -> "worldborder set " + fingerprint.substring(fingerprint.lastIndexOf(',') + 1);
+            default -> "gamerule " + kind.substring("gamerule ".length()) + " " + (kind.endsWith(Gt.RULES[0]) ? String.valueOf(fingerprint.equals("1")) : fingerprint);
+        };
+    }
+
+    /**
+     * E3.3 (ADR-3): a chest's slot (`item replace block`) and its name (`data merge block`) edited by a command are
+     * recorded before the edit and undone by replacing the block entity, so the name the change added does not survive a
+     * merge. Also times the hook on a hopper's setItem outside and inside a change (the PR's cost figure).
+     */
+    @GameTest(template = "floor", batch = "gm_journal_block_entities")
+    public static void blockEntityEditsAreUndone(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        BlockPos at = h.absolutePos(new BlockPos(4, 2, 4));
+        h.getLevel().setBlockAndUpdate(at, Blocks.CHEST.defaultBlockState());
+        var chest = (net.minecraft.world.level.block.entity.ChestBlockEntity) h.getLevel().getBlockEntity(at);
+        chest.setItem(0, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.DIAMOND, 4));
+        GmGameTests.call(h, "command", params("{\"commands\":[\"item replace block %d %d %d container.0 with minecraft:emerald 5\","
+                + "\"data merge block %d %d %d {CustomName:'\\\"Box\\\"'}\"]}", at.getX(), at.getY(), at.getZ(), at.getX(), at.getY(), at.getZ()))
+                .get(1, java.util.concurrent.TimeUnit.SECONDS);
+        var edited = (net.minecraft.world.level.block.entity.ChestBlockEntity) h.getLevel().getBlockEntity(at);
+        check(edited.getItem(0).is(net.minecraft.world.item.Items.EMERALD) && edited.getCustomName() != null, "edited: " + edited.getItem(0) + " " + edited.getCustomName());
+        long change = newest(gm);
+        JsonObject result = gm.revert(change, null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
+        var back = (net.minecraft.world.level.block.entity.ChestBlockEntity) h.getLevel().getBlockEntity(at);
+        check(result.getAsJsonObject("block_entities").get("restored").getAsInt() == 1, "restored: " + result);
+        check(back.getItem(0).is(net.minecraft.world.item.Items.DIAMOND) && back.getItem(0).getCount() == 4, "contents: " + back.getItem(0));
+        check(back.getCustomName() == null, "the name the change added survived: " + back.getCustomName());
+        // Taken out since (a player, a hopper): the undo must not put the diamonds back beside them (no duplicate).
+        GmGameTests.call(h, "command", params("{\"commands\":[\"item replace block %d %d %d container.0 with minecraft:emerald 5\"]}",
+                at.getX(), at.getY(), at.getZ())).get(1, java.util.concurrent.TimeUnit.SECONDS);
+        long second = newest(gm);
+        ((net.minecraft.world.level.block.entity.ChestBlockEntity) h.getLevel().getBlockEntity(at)).setItem(0, net.minecraft.world.item.ItemStack.EMPTY);
+        JsonObject refused = gm.revert(second, null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
+        check(refused.getAsJsonObject("block_entities").get("conflicts").getAsInt() == 1, "a changed chest is a conflict: " + refused);
+        check(((net.minecraft.world.level.block.entity.ChestBlockEntity) h.getLevel().getBlockEntity(at)).getItem(0).isEmpty(),
+                "the diamonds came back beside the taken emeralds");
+        // The hook's cost on a hopper (a hopper farm calls setItem all the time): outside GM work, and inside a change.
+        BlockPos hopperAt = h.absolutePos(new BlockPos(6, 2, 6));
+        h.getLevel().setBlockAndUpdate(hopperAt, Blocks.HOPPER.defaultBlockState());
+        var hopper = (net.minecraft.world.level.block.entity.HopperBlockEntity) h.getLevel().getBlockEntity(hopperAt);
+        var stack = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STONE);
+        int n = 200_000;
+        for (int k = 0; k < 20_000; k++) hopper.setItem(0, stack);
+        long t0 = System.nanoTime();
+        for (int k = 0; k < n; k++) hopper.setItem(0, stack);
+        long outside = System.nanoTime() - t0;
+        Journal.Change c = gm.journal().begin("gm", "test", null);
+        long inside;
+        try {
+            t0 = System.nanoTime();
+            Journal.with(c, () -> {
+                for (int k = 0; k < n; k++) hopper.setItem(0, stack);
+                return null;
+            });
+            inside = System.nanoTime() - t0;
+        } finally {
+            c.release();
+        }
+        com.mojang.logging.LogUtils.getLogger().info("Almighty E3.3 hook cost: hopper setItem {} ns outside GM work, {} ns inside a change (per call, {} calls)",
+                String.format(java.util.Locale.ROOT, "%.0f", (double) outside / n), String.format(java.util.Locale.ROOT, "%.0f", (double) inside / n), n);
+        h.getLevel().setBlockAndUpdate(hopperAt, Blocks.AIR.defaultBlockState());
+        h.getLevel().setBlockAndUpdate(at, Blocks.AIR.defaultBlockState());
+        h.succeed();
+    }
+
+    /**
+     * E3.1: the one undo takes a block in any state of it as the change's, except where the state carries what a player
+     * put in a block entity that is no container: a lectern the GM placed and a player then put a book on stays, book
+     * and all (the clear before the write would destroy it).
+     */
+    @GameTest(template = "floor", batch = "gm_journal_lectern", timeoutTicks = 200)
+    public static void aLecternAPlayerPutABookOnStaysOnUndo(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        BlockPos at = h.absolutePos(new BlockPos(4, 2, 4));
+        GmGameTests.call(h, "command", params("{\"commands\":[\"setblock %d %d %d minecraft:lectern\"]}", at.getX(), at.getY(), at.getZ()))
+                .get(1, java.util.concurrent.TimeUnit.SECONDS);
+        long change = newest(gm);
+        // A player's book (outside any GM call: not recorded).
+        h.getLevel().setBlockAndUpdate(at, Blocks.LECTERN.defaultBlockState().setValue(net.minecraft.world.level.block.LecternBlock.HAS_BOOK, true));
+        if (h.getLevel().getBlockEntity(at) instanceof net.minecraft.world.level.block.entity.LecternBlockEntity lectern) {
+            lectern.setBook(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.WRITABLE_BOOK));
+        }
+        java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CompletableFuture<com.google.gson.JsonElement>> reverted = new java.util.concurrent.atomic.AtomicReference<>();
+        h.runAfterDelay(2, () -> {
+            try {
+                reverted.set(gm.revert(change, null, new JsonObject(), 0));
+            } catch (RpcException e) {
+                throw new GameTestAssertException("revert: " + e);
+            }
+        });
+        h.succeedWhen(() -> {
+            check(reverted.get() != null && reverted.get().isDone(), "not started");
+            long job = reverted.get().join().getAsJsonObject().getAsJsonArray("jobs").get(0).getAsLong();
+            check(gm.jobs().get(job).state().finished(), "the revert still runs");
+            check(gm.jobs().get(job).describe().get("conflicts").getAsLong() == 1, "a conflict: " + gm.jobs().get(job).describe());
+            check(h.getLevel().getBlockEntity(at) instanceof net.minecraft.world.level.block.entity.LecternBlockEntity l && !l.getBook().isEmpty(),
+                    "the player's book is gone");
+            h.getLevel().setBlockAndUpdate(at, Blocks.AIR.defaultBlockState());
+        });
+    }
 }

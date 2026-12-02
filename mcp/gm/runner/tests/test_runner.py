@@ -83,7 +83,7 @@ class Cap(Base):
 
     async def test_never_suspends_busy(self):
         r = self.conversations(3, 3)
-        r.convs["p0"].busy = True
+        r.convs["p0"].busy, r.convs["p0"].current = True, object()   # inside a turn
         await r.cap(None)
         self.assertIsNotNone(r.convs["p0"].session)
         self.assertIsNone(r.convs["p1"].session)
@@ -93,18 +93,28 @@ class Cap(Base):
         asyncio.sleep = self._sleep
         r = self.conversations(2, 2)
         for c in r.convs.values():
-            c.busy = True
+            c.busy, c.current = True, object()   # inside a turn
         new = r.convs["p9"] = runtime.Conversation("p9")
         waiting = asyncio.create_task(r.cap(new))
         await self._sleep(0.05)
         self.assertFalse(waiting.done(), "no third process while both are busy")
         self.assertEqual(2, sum(1 for c in r.convs.values() if c.session))
-        r.convs["p1"].busy = False
+        r.convs["p1"].busy, r.convs["p1"].current = False, None
         r.freed.set()
         await asyncio.wait_for(waiting, 1)
         self.assertIsNone(r.convs["p1"].session, "the one whose turn ended is suspended for it")
         self.assertIsNotNone(r.convs["p0"].session)
         self.assertGreaterEqual(r.stats["cap_waits"], 1)
+
+    async def test_waiting_for_a_permit_is_not_a_turn(self):
+        """E0.14 review: a conversation busy but still waiting for a `turns` permit is suspended for a master holding
+        a permit (else masters waiting for a slot and conversations waiting for a permit deadlock)."""
+        r = self.conversations(1, 1)
+        r.convs["p0"].busy = True   # its follow-up waits for a permit: current is not set yet
+        async with r.process():
+            self.assertIsNone(r.convs["p0"].session, "suspended for the master")
+            self.assertEqual(1, r.others)
+        self.assertEqual(0, r.others)
 
     async def test_burst_never_exceeds_live_cap(self):
         """Six players at once with max_live 2: never more than two front processes alive, every request answered."""
@@ -132,6 +142,55 @@ class Cap(Base):
                 break
         self.assertEqual(6, len(self.bridge.of("requests.done")))
         self.assertLessEqual(peak[0], 2)
+
+    async def test_burst_of_every_lane_never_exceeds_live_cap(self):
+        """E0.14: fronts, masters and consolidations (routine and urgent) together never run more than max_live
+        processes; every request is answered and every consolidation runs."""
+        asyncio.sleep = self._sleep
+        r = self.make(max_live=3, max_workers=32)
+        self.factory.turn_delay = 0.02
+        self.factory.one_shot_delay = 0.02
+        peak, running = [0], [0]
+
+        def live():
+            return sum(1 for x in self.factory.made if x.alive) + running[0]
+        orig_session, orig_one_shot = self.factory.session, self.factory.one_shot
+
+        def counting(*a, **kw):
+            s = orig_session(*a, **kw)
+            start = s.start
+
+            async def tracked():
+                await start()
+                peak[0] = max(peak[0], live())
+            s.start = tracked
+            return s
+
+        async def one_shot(*a, **kw):
+            running[0] += 1
+            peak[0] = max(peak[0], live())
+            try:
+                return await orig_one_shot(*a, **kw)
+            finally:
+                running[0] -= 1
+        self.factory.session = counting
+        self.factory.one_shot = one_shot
+        self.bridge.answers["memory.backlog"] = {"lines": ["[t] player: hi"], "upto": 1}
+        for i in range(5):
+            r.accept(fakes.take(f"P{i}", f"l{i}"))
+            r.accept(fakes.take(f"M{i}", f"m{i}", lane="master", notes=["a tower"]))
+            self.cons.soon(f"C{i}", hurry=i % 2 == 0)
+        for _ in range(800):
+            await self._sleep(0.01)
+            consolidated = {p["player"] for p in self.bridge.of("memory.consolidate")}
+            if len(self.bridge.of("requests.done")) == 10 and {f"C{i}" for i in range(5)} <= consolidated:
+                break
+        self.assertEqual(10, len(self.bridge.of("requests.done")), "every front and master request answered")
+        self.assertLessEqual({f"C{i}" for i in range(5)}, {p["player"] for p in self.bridge.of("memory.consolidate")},
+                             "every consolidation ran")
+        await self.cons.drain(5)
+        self.assertLessEqual(peak[0], 3, "one process bound for every lane")
+        self.assertEqual(0, r.others, "every slot given back")
 
     def test_start_timeout_for_the_sdk(self):
         self.assertEqual(str(sessions.START_TIMEOUT * 1000), os.environ.get("CLAUDE_CODE_STREAM_CLOSE_TIMEOUT"))
@@ -176,6 +235,40 @@ class Retry(Base):
         self.assertIn("Agreements that concern", calls[1].texts[0], "the fresh process gets the memory again")
         self.assertEqual(1, len(self.bridge.of("requests.done")))
 
+    async def test_a_rules_wake_is_one_turn_with_the_wake_prompt_and_no_consolidation(self):
+        """E5.5 (ADR-5): a system request (a rule woke the GM) gets the wake prompt, never a player's; it is not
+        consolidated (its subject is a rule, not a player) and a turn without say sends nothing to anyone."""
+        r = self.make()
+        texts = []
+        self.factory.script = lambda s, text: texts.append(text)
+        t = fakes.take("rule:door_watch", "l1", text="A block was broken\nEvents (who, where):\n- player Ann 1234")
+        t["system"] = True
+        t["creator_name"] = "Ann"
+        r.accept(t)
+        await self.settle()
+        self.assertEqual(1, len(texts), "one turn")
+        self.assertTrue(texts[0].startswith("A rule woke you (the rule was made for Ann)"), texts[0][:80])
+        self.assertNotIn("New message from the game", texts[0])
+        self.assertEqual([], self.bridge.of("memory.backlog"), "no consolidation of a rule")
+        self.assertEqual([], self.factory.one_shots)
+        self.assertEqual([], self.bridge.of("say"), "nothing said for a turn that decided nothing was needed")
+        self.assertEqual(1, len(self.bridge.of("requests.done")), "closed")
+
+    async def test_a_rule_is_never_consolidated_nor_told_of_a_failure(self):
+        """E5.5 review: no path consolidates a rule (suspend and new sessions call soon too), and a wake whose every
+        attempt fails closes without a say to rule:<name>."""
+        self.make()
+        self.cons.soon("rule:door_watch")
+        self.assertNotIn("rule:door_watch", self.cons.tasks)
+        r = self.runner
+        self.factory.script = lambda s, t: RuntimeError("down")
+        t = fakes.take("rule:door_watch", "l9", text="wake")
+        t["system"] = True
+        for _ in range(5):
+            r.accept(dict(t))
+            await self.settle()
+        self.assertEqual([], [p for p in self.bridge.of("say") if "rule:door_watch" in str(p.get("to"))], "no say to a rule")
+
     async def test_a_request_that_keeps_failing_is_requeued_then_told(self):
         r = self.make()
         self.factory.script = lambda s, t: RuntimeError("down")
@@ -206,6 +299,178 @@ class CapacityLimit(Base):
         r.cap_waiting = 0
         await r.dispatch_once(wait=0)
         self.assertEqual({"reached": False}, self.bridge.of("requests.limit")[-1], "cleared once there is room")
+
+
+class Stateless(Base):
+    """E8.2 (ADR-10, spike Q4.2): a pool of warm front processes, cleared between requests, inside max_live."""
+
+    async def pooled(self, n, **kw):
+        from sessions import Pool
+        r = self.make(session_mode="stateless", **kw)
+        r.pool = Pool(self.factory, n, r.front_system)
+        await r.pool.fill()
+        return r
+
+    async def test_requests_share_the_pool_and_start_cleared(self):
+        asyncio.sleep = self._sleep
+        r = await self.pooled(3, max_live=8)
+        self.factory.turn_delay = 0.01
+        peak = [0]
+        orig = self.factory.script
+
+        def script(sess, text):
+            peak[0] = max(peak[0], sum(1 for x in self.factory.made if x.lane == "front" and x.alive))
+            return orig(sess, text) if orig else None
+        self.factory.script = script
+        for i in range(8):
+            r.accept(fakes.take(f"P{i}", f"l{i}"))
+        for _ in range(400):
+            await self._sleep(0.01)
+            if len(self.bridge.of("requests.done")) == 8:
+                break
+        self.assertEqual(8, len(self.bridge.of("requests.done")), "every request answered")
+        self.assertEqual(3, sum(1 for x in self.factory.made if x.lane == "front"), "no process beyond the pool")
+        self.assertLessEqual(peak[0], 3)
+        self.assertGreaterEqual(sum(getattr(x, "cleared", 0) for x in self.factory.made), 5, "a used process is cleared first")
+        self.assertIn("Last messages with this player", self.factory.turn_texts[-1][1], "each request starts from the mod's context")
+        self.assertGreaterEqual(r.describe()["pool_waits"], 1)
+
+    async def test_masters_and_consolidations_share_max_live_with_the_pool(self):
+        asyncio.sleep = self._sleep
+        r = await self.pooled(2, max_live=3)
+        running, peak = [0], [0]
+        orig = self.factory.one_shot
+
+        async def one_shot(*a, **kw):
+            running[0] += 1
+            peak[0] = max(peak[0], sum(1 for x in self.factory.made if x.alive) + running[0])
+            try:
+                return await orig(*a, **kw)
+            finally:
+                running[0] -= 1
+        self.factory.one_shot = one_shot
+        self.factory.one_shot_delay = 0.02
+        self.bridge.answers["memory.backlog"] = {"lines": ["[t] player: hi"], "upto": 1}
+        for i in range(3):
+            r.accept(fakes.take(f"M{i}", f"m{i}", lane="master", notes=["a tower"]))
+            self.cons.soon(f"C{i}")
+        for _ in range(600):
+            await self._sleep(0.01)
+            if len(self.bridge.of("requests.done")) == 3 and len(self.bridge.of("memory.consolidate")) >= 3:
+                break
+        self.assertEqual(3, len(self.bridge.of("requests.done")))
+        self.assertLessEqual(peak[0], 3, "pool (2) + masters + consolidations never past max_live")
+        self.assertEqual(0, r.others)
+
+    async def test_a_dead_process_is_replaced(self):
+        r = await self.pooled(2)
+        dead = await r.pool.get()
+        dead.alive = False
+        r.pool.put(dead)
+        for _ in range(50):
+            await asyncio.sleep(0)
+            if r.pool.replacing == 0:
+                break
+        self.assertNotIn(dead, r.pool.all)
+        self.assertEqual(2, r.pool.live())
+        self.assertEqual(2, r.pool.idle.qsize(), "the replacement is idle in the pool")
+
+    async def settle(self, r):
+        for _ in range(200):
+            await asyncio.sleep(0)
+            if r.pool.replacing == 0:
+                return
+
+    async def test_a_dead_idle_process_is_never_handed_out(self):
+        r = await self.pooled(2)
+        first = r.pool.idle._queue[0]
+        first.alive = False
+        got = await r.pool.get()
+        self.assertTrue(got.alive)
+        self.assertIsNot(got, first)
+        self.assertTrue(first.killed, "the dead one is ended before its slot is filled again")
+        await self.settle(r)
+        self.assertEqual(2, r.pool.live())
+
+    async def test_a_failed_clear_keeps_the_slot_and_the_request_is_answered(self):
+        asyncio.sleep = self._sleep
+        r = await self.pooled(1, max_live=4)
+        r.accept(fakes.take("A", "la"))
+        for _ in range(200):
+            await self._sleep(0.01)
+            if len(self.bridge.of("requests.done")) == 1:
+                break
+        broken = r.pool.idle._queue[0]
+
+        async def fail():
+            raise ConnectionError("transport closed")
+        broken.clear = fail
+        r.accept(fakes.take("B", "lb"))
+        for _ in range(400):
+            await self._sleep(0.01)
+            if len(self.bridge.of("requests.done")) == 2:
+                break
+        self.assertEqual(2, len(self.bridge.of("requests.done")), "retried on the replacement")
+        self.assertTrue(broken.killed)
+        await self.settle(r)
+        self.assertEqual(1, r.pool.live(), "the slot was filled again, not lost")
+        self.assertNotIn(broken, r.pool.all)
+
+    async def test_a_replacement_keeps_trying_until_it_starts(self):
+        r = await self.pooled(1)
+        fails = [5]
+        orig = r.pool._one
+
+        async def flaky(i):
+            if fails[0]:
+                fails[0] -= 1
+                raise TimeoutError("initialize")
+            return await orig(i)
+        r.pool._one = flaky
+        dead = await r.pool.get()
+        dead.alive = False
+        r.pool.put(dead)
+        got = await asyncio.wait_for(r.pool.get(), 5)
+        self.assertTrue(got.alive, "five failed starts in a row, then a process: the slot is never dropped")
+
+    async def test_queued_items_do_not_hold_the_pool_against_waiting_permits(self):
+        # Pool 1, one turns permit: A has two items queued; B waits. Returning the process after each item lets
+        # everything finish (holding it while A's next item waits for the permit B holds would deadlock).
+        asyncio.sleep = self._sleep
+        r = await self.pooled(1, max_live=4, max_workers=1)
+        r.accept(fakes.take("A", "la1"))
+        r.accept(fakes.take("B", "lb"))
+        r.accept(fakes.take("A", "la2"))
+        for _ in range(400):
+            await self._sleep(0.01)
+            if len(self.bridge.of("requests.done")) == 3:
+                break
+        self.assertEqual(3, len(self.bridge.of("requests.done")))
+
+    def test_pool_size(self):
+        s = config.Settings(max_live=24)
+        self.assertEqual(21, config.pool_size(s, mem_available_mb=64_000), "max_live less masters and urgent consolidations")
+        self.assertEqual(6, config.pool_size(s, mem_available_mb=2000), "from free memory: 70% at 220 MB a process")
+        self.assertEqual(1, config.pool_size(s, mem_available_mb=100))
+        self.assertEqual(5, config.pool_size(config.Settings(pool=5), mem_available_mb=100), "the owner's number")
+        self.assertEqual(1, config.pool_size(config.Settings(max_live=1), mem_available_mb=64_000))
+        self.assertEqual(21, config.pool_size(config.Settings(pool=30), mem_available_mb=100),
+                         "never the whole of max_live: masters and consolidations keep their slots")
+
+    def test_settings_are_checked(self):
+        import tempfile
+        for bad in ('session_mode = "pooled"\n', 'pool = 0\n', 'pool = "many"\n', 'session_mode = "stateless"\nmax_live = 1\n'):
+            with tempfile.NamedTemporaryFile("w", suffix=".toml", delete=False) as f:
+                f.write(bad)
+            with self.assertRaises(ValueError, msg=bad):
+                config.load(f.name, env={})
+        with tempfile.NamedTemporaryFile("w", suffix=".toml", delete=False) as f:
+            f.write('session_mode = "stateless"\npool = 4\n')
+        s = config.load(f.name, env={})
+        self.assertEqual(("stateless", 4), (s.session_mode, s.pool))
+        with tempfile.NamedTemporaryFile("w", suffix=".toml", delete=False) as f:
+            f.write("max_live = 1\n")
+        self.assertEqual("kept", config.load(f.name, env={}).session_mode, "E8.3: a kept-era config with max_live 1 still starts")
 
 
 class StartLimiter(Base):
@@ -631,10 +896,53 @@ class Consolidation(Base):
         self.assertNotIn("Ann", self.cons.tasks)
         self.cons.counted("Ann", 6, "ещё")
         self.assertIn("Ann", self.cons.tasks)
-        self.cons.counted("Kostya", 2, "Лене можно брать мою печку")
-        self.assertIn("Kostya", self.cons.tasks)
+        self.cons.counted("Kostya", 2, "Лене можно брать мою печку", shared=True)
+        self.assertIn("Kostya", self.cons.tasks, "the front recorded a share: at once, in any language")
+        self.cons.counted("Oles", 2, "Лене можно брать мою печку")
+        self.assertNotIn("Oles", self.cons.tasks, "E7.7: no word stems hurry it")
         self.assertTrue(urgent("tell Dima the race moved", ["Dima"]))
         self.assertFalse(urgent("build me a house", ["Dima"]))
+        self.assertTrue(urgent("build me a house", ["Dima"], shared=True))
+
+    async def test_the_agreement_gate_keeps_what_it_says_to_keep(self):
+        """E7.7 (spike Q11): with agreement_gate on, each agreement for others is asked about once; kept or unanswered
+        ones go to the mod as the player's own; self ones are not asked about. Off: no second call."""
+        self.make(agreement_gate=True)
+        self.bridge.answers["memory.backlog"] = {"player": "Ann", "lines": ["[t] player: Lena may use my furnace",
+                                                                          "[t] GM: noted"], "upto": 3}
+        answers = iter(['{"observations": [], "agreements": ['
+                        '{"text": "Lena may use the furnace of Ann", "scope": "players", "players": ["Lena"]},'
+                        '{"text": "Ann is 13, from Kyiv", "scope": "server"},'
+                        '{"text": "Ann likes oak", "scope": "self"},'
+                        '{"text": "Bob may take the boat", "scope": "players", "players": ["Bob"]}], "drop": []}',
+                        '{"1": "share", "2": "keep"}'])
+        orig = self.factory.one_shot
+
+        async def one_shot(lane, system, prompt, key):
+            await orig(lane, system, prompt, key)
+            return next(answers), 0.001
+        self.factory.one_shot = one_shot
+        await self.cons.once("Ann")
+        keys = [k for _, k, _ in self.factory.one_shots]
+        self.assertEqual(["cons-Ann", "gate-Ann"], keys)
+        gate_prompt = self.factory.one_shots[1][2]
+        self.assertIn("Lena may use my furnace", gate_prompt, "the player's own messages")
+        self.assertNotIn("noted", gate_prompt, "not the GM's lines")
+        self.assertNotIn("Ann likes oak", gate_prompt, "self agreements are not asked about")
+        written = self.bridge.of("memory.consolidate")[0]["agreements"]
+        self.assertEqual([("Lena may use the furnace of Ann", "players"), ("Ann is 13, from Kyiv", "self"),
+                          ("Ann likes oak", "self"), ("Bob may take the boat", "self")],
+                         [(a["text"], a["scope"]) for a in written], "share passes; keep and no answer stay her own")
+        self.assertEqual({"share": 1, "keep": 2}, self.cons.gated)
+
+    async def test_without_the_gate_no_second_call(self):
+        self.make()
+        self.bridge.answers["memory.backlog"] = {"player": "Ann", "lines": ["[t] player: hi"], "upto": 1}
+        self.factory.one_shot_answer = ('{"observations": [], "agreements": [{"text": "Lena may use the furnace", '
+                                        '"scope": "players", "players": ["Lena"]}], "drop": []}')
+        await self.cons.once("Ann")
+        self.assertEqual(["cons-Ann"], [k for _, k, _ in self.factory.one_shots])
+        self.assertEqual("players", self.bridge.of("memory.consolidate")[0]["agreements"][0]["scope"])
 
     async def test_nothing_new_no_model(self):
         self.make()
@@ -808,8 +1116,10 @@ class Tools(unittest.TestCase):
         flat = " ".join(prompts.FRONT.split())
         self.assertIn("Write it as the act or rule alone: never the player's reasons, feelings or personal facts (age, "
                       "city, school, family, birthday), never their words quoted. A nickname only when the player says "
-                      "others call them that; a name told only to you stays theirs. The server checks this and keeps "
-                      "anything else as the player's own.", flat)
+                      "others call them that; a name told only to you stays theirs. Nothing from a secret request is "
+                      "ever shared.", flat)
+        self.assertNotIn("server already marks", flat, "E7.7: the server reads no words for secrecy")
+        self.assertIn("`keep_private: \"none\" | \"secret\" | \"prank\"` on every reply `say`", flat)
         self.assertNotIn("a nickname they go by", flat)
         cons = prompts.consolidator_prompt({"player": "Ann"})
         self.assertIn("scope server for this player's rule about their own place or things that everyone must respect, "

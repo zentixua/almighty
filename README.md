@@ -50,9 +50,8 @@ plus notes that mods, datapacks and you leave for it.
 - **One permission system.** `config/almighty/policy.toml` sets who the owners are, how much each agent may do, and
   what it does unasked. Presets for a private, friends' or public server; roles from guest to owner; zones, hourly
   quotas and land claims; LuckPerms nodes. Roles are given only below one's own.
-- **Requests are not orders.** A player's request runs with that player's rights. Anything that touches other
-  players or cannot be undone waits for the requester's own confirmation in chat; above their rights, only the kinds
-  of request you list go to an admin.
+- **Requests are not orders.** A player's request runs with that player's rights: within them it runs at once,
+  beyond them it is refused or goes to you. Only the kinds you list wait for the requester's own confirmation in chat.
 - **Recorded and reversible.** Every block the agent writes is journaled on disk, so a change can be undone even
   after a crash. Every call with an effect is in the audit log. `/almighty pause <agent>` stops that agent's builds,
   bots and rules until you resume it.
@@ -115,6 +114,13 @@ Immersive Aircraft and Sable ([compatibility](docs/guide/getting-started.md#opti
 The agent is an MCP app on a computer you control: Claude Code, Codex (also inside the ChatGPT desktop app), Cursor,
 VS Code, opencode, Gemini CLI, Antigravity, a local model app, or your own script.
 [One page per app](docs/guide/connect/README.md).
+
+**How many players.** A measured figure, not a promise: with the [GM runner](docs/guide/many-players.md), 50 players
+writing at once lost nothing and the server kept 20 TPS (the memory study's run, first reply p50 4.6 s); on two GM
+cores the runner's own load test answered 50 players at p50 17.8 s with 21 live sessions, and 20 players at p50 3.6 s
+with every conversation live. Every release runs the load test
+with 10, 50 and 100 bot players (stub model sessions; 10 and 50 gate the release, 100 is reported): nothing lost, nobody left in silence, no worse
+than the last release; its table is in the release notes ([tools/loadtest](tools/loadtest/README.md)).
 
 ## About the AI
 

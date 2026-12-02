@@ -32,7 +32,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.player;
  * Rights by effect (feedback F5): on a world whose profile is not legacy, a request within the player's rights runs at
  * once at the role's level (no [Allow]), one beyond them is refused with the missing kind, an unclassified mod command
  * runs only at the player's own level, function lines are decided one by one, and a map reset asks an owner once.
- * Each test sets the world to {@code survival-friends} and back to legacy.
+ * Each test sets the world to its profile and back to the tests' default.
  */
 @GameTestHolder(Almighty.ID)
 @PrefixGameTestTemplate(false)
@@ -47,16 +47,21 @@ public final class GmDecideGameTests {
 
     /** The world on {@code profile} (world.toml), with friends, verified players and one owner. */
     static void byEffect(GameTestHelper h, GmServer gm, String profile, UUID owner) throws Exception {
-        gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + owner + "\"]"));
+        byEffect(h, gm, profile, owner, "");
+    }
+
+    /** As {@link #byEffect(GameTestHelper, GmServer, String, UUID)} with {@code extra} policy.toml lines (quotas). */
+    static void byEffect(GameTestHelper h, GmServer gm, String profile, UUID owner, String extra) throws Exception {
+        gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + owner + "\"]\n" + extra));
         Files.createDirectories(gm.profiles().worldToml().getParent());
         Files.writeString(gm.profiles().worldToml(), "profile = \"" + profile + "\"\n");
         gm.profiles().refresh(h.getLevel().getServer().getResourceManager(), Long.MAX_VALUE / 2);
         check(gm.profile().name().equals(profile), "the world is on " + profile + ": " + gm.profile().name() + " " + gm.profiles().errors());
     }
 
-    static void legacy(GameTestHelper h, GmServer gm, Policy before) throws Exception {
-        Files.deleteIfExists(gm.profiles().worldToml());
-        gm.profiles().refresh(h.getLevel().getServer().getResourceManager(), Long.MAX_VALUE - 1);
+    /** The world back on the tests' default profile ({@link GmGameTests#restoreProfile}) and {@code before}. */
+    static void restore(GameTestHelper h, GmServer gm, Policy before) {
+        GmGameTests.restoreProfile(h, gm);
         gm.policies().set(before);
     }
 
@@ -127,7 +132,7 @@ public final class GmDecideGameTests {
             JsonElement out = run(gm, commands(t, "tp @s " + xyz(to)));
             check(allOk(out) && alex.blockPosition().equals(to), "teleported at once: " + out + " at " + alex.blockPosition());
         } finally {
-            legacy(h, gm, before);
+            restore(h, gm, before);
             remove(h, alex);
         }
         h.succeed();
@@ -146,16 +151,18 @@ public final class GmDecideGameTests {
             check(allOk(out), "read at once: " + out);
             // A block's data too (the floor is no block entity: the game says so, the call is not refused).
             check(run(gm, commands(t, "data get block " + xyz(h.absolutePos(new BlockPos(1, 1, 1))))).isJsonArray(), "data get block ran");
-            // An effect on oneself runs at the member's level 2 by effect; on legacy the member runs at level 0 and the
-            // game refuses it (29.11: the elytra "ran" and gave nothing): today's behaviour holds on legacy.
+            // An effect on oneself runs at the member's level 2 on survival-friends; on the legacy template a member keeps
+            // policy.toml v1's level 0, so it is refused for its level before it runs (E1.3; v1 ran it and the game refused
+            // it: 29.11's elytra "ran" and gave nothing).
             check(allOk(run(gm, commands(t, "effect give @s minecraft:speed 5"))), "by effect: level 2");
-            legacy(h, gm, before);
+            GmGameTests.legacyProfile(h, gm);
             gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\""));
             String t2 = ticket(h, gm, alex, "and again");
-            JsonElement old = run(gm, commands(t2, "effect give @s minecraft:speed 5"));
-            check(!allOk(old) && old.toString().contains("needs_level"), "legacy: level 0 as before: " + old);
+            RpcException old = refused(gm, "command", commands(t2, "effect give @s minecraft:speed 5"));
+            check(old.status() == 403 && old.details().has("needs_level") && old.details().get("needs_level").getAsInt() == 2,
+                    "legacy template: level 0 as in v1, refused with the level it needs: " + old.getMessage() + " " + old.details());
         } finally {
-            legacy(h, gm, before);
+            restore(h, gm, before);
             remove(h, alex);
         }
         h.succeed();
@@ -175,7 +182,7 @@ public final class GmDecideGameTests {
             JsonElement out = run(gm, commands(t, "spreadplayers " + c.getX() + " " + c.getZ() + " 0 2 false dc-alex3"));
             check(out.isJsonArray(), "ran without a question: " + out);
         } finally {
-            legacy(h, gm, before);
+            restore(h, gm, before);
             remove(h, alex);
         }
         h.succeed();
@@ -204,7 +211,7 @@ public final class GmDecideGameTests {
         } finally {
             gm.roles().set(bid, "dc-builder", null, null, Role.OWNER, "test");
             gm.roles().set(aid, "dc-admin", null, null, Role.OWNER, "test");
-            legacy(h, gm, before);
+            restore(h, gm, before);
             remove(h, builder, admin, bob);
         }
         h.succeed();
@@ -223,7 +230,7 @@ public final class GmDecideGameTests {
             check(allOk(run(gm, commands(t, "give dc-bob5 minecraft:bread 2"))), "gift at once");
             check(bob.getInventory().countItem(Items.BREAD) == 2, "Bob has bread");
         } finally {
-            legacy(h, gm, before);
+            restore(h, gm, before);
             remove(h, alex, bob);
         }
         h.succeed();
@@ -251,7 +258,7 @@ public final class GmDecideGameTests {
             check(allOk(run(gm, commands(ta, "kill dc-bob6"))), "an admin may, at once");
         } finally {
             gm.roles().set(aid, "dc-admin6", null, null, Role.OWNER, "test");
-            legacy(h, gm, before);
+            restore(h, gm, before);
             remove(h, alex, admin, bob);
         }
         h.succeed();
@@ -271,7 +278,7 @@ public final class GmDecideGameTests {
             RpcException e = refused(gm, "command", commands(t, "zzdecidetestadmin"));
             check(e.status() == 403 && e.getMessage().contains("own level"), "a mod command is not raised: " + e.getMessage());
         } finally {
-            legacy(h, gm, before);
+            restore(h, gm, before);
             remove(h, alex);
         }
         h.succeed();
@@ -290,7 +297,7 @@ public final class GmDecideGameTests {
             run(gm, commands(t, "effect give @s minecraft:speed 5"));
             check(gm.decidedAt() == tick && h.getLevel().getServer().getTickCount() == tick, "decided at " + gm.decidedAt() + ", ran at " + tick);
         } finally {
-            legacy(h, gm, before);
+            restore(h, gm, before);
             remove(h, alex);
         }
         h.succeed();
@@ -330,15 +337,16 @@ public final class GmDecideGameTests {
             first.addProperty("for", t);
             check(refused(gm, "function", first).status() == 403, "a refused first line refuses the call");
         } finally {
-            legacy(h, gm, before);
+            restore(h, gm, before);
             remove(h, alex, bob);
         }
         h.succeed();
     }
 
     /**
-     * The owner's own {@code [safety] confirm_first} still asks the requester by effect (review of F5): only the default
-     * questions retire; and the gate's reading of the profile is the one the call runs with.
+     * The owner's own {@code [safety] confirm_first} still asks the requester by effect (review of F5): the only requester
+     * question left (E1.5), keyed by effect kinds or command names; and the gate's reading of the profile is the one the
+     * call runs with.
      */
     @GameTest(template = "floor", batch = "gm_decide_confirm_first")
     public static void ownersConfirmFirstStillAsks(GameTestHelper h) throws Exception {
@@ -348,18 +356,51 @@ public final class GmDecideGameTests {
         ServerPlayer alex = player(h, "dc-alex11", UUID.randomUUID());
         try {
             byEffect(h, gm, "survival-friends", owner);
-            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + owner + "\"]\n[safety]\nconfirm_first = [\"time\"]"));
+            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + owner
+                    + "\"]\n[safety]\nconfirm_first = [\"time\", \"self.move\", \"blocks\"]"));
             String t = ticket(h, gm, alex, "make it day");
             RpcException asked = refused(gm, "command", commands(t, "time set day"));
             check(asked.status() == 202, "confirm_first asks the requester: " + asked.getMessage());
+            // E1.5: keyed by effect kinds too: the requester's own teleport is self.move, wherever the command comes from.
+            RpcException move = refused(gm, "command", commands(t, "tp @s ~ ~5 ~"));
+            check(move.status() == 202, "a listed effect kind asks: " + move.getMessage());
+            // A fill is blocks: the question says the requester can undo it (the effects say it is block writes only).
+            BlockPos at = h.absolutePos(new BlockPos(2, 2, 2));
+            RpcException fill = refused(gm, "command", commands(t, "fill " + xyz(at) + " " + xyz(at) + " stone"));
+            check(fill.status() == 202, "blocks listed: asked: " + fill.getMessage());
+            boolean revertible = false;
+            for (var p : gm.decisions().confirmations().waiting()) {
+                if (alex.getUUID().equals(p.requester) && p.text.contains("/fill ")) revertible = p.undo == ua.zentix.almighty.policy.Confirmations.Undo.REVERTIBLE;
+            }
+            check(revertible, "the fill's question says it can be undone");
             // Not listed: runs at once.
             check(allOk(run(gm, commands(t, "weather clear"))), "weather runs at once");
-            // A marker sent by the agent is dropped; the gate sets its own.
-            JsonObject forged = commands(t, "weather clear");
-            forged.addProperty(ua.zentix.almighty.policy.Gate.BY_EFFECT, false);
-            check(allOk(run(gm, forged)), "the agent's marker is ignored");
         } finally {
-            legacy(h, gm, before);
+            restore(h, gm, before);
+            remove(h, alex);
+        }
+        h.succeed();
+    }
+
+    /**
+     * E1.6: {@code [safety] ask_admin} by effect kind on a profile, the one admin-ask outcome: a member's call of a listed
+     * kind they lack waits for an admin (202); one of a kind not listed is refused as before.
+     */
+    @GameTest(template = "floor", batch = "gm_decide_ask_admin")
+    public static void askAdminByKindOnAProfile(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "dc-alex12", UUID.randomUUID());
+        try {
+            byEffect(h, gm, "survival-friends", UUID.randomUUID(), "[safety]\nask_admin = [\"world.rules\"]");
+            String t = ticket(h, gm, alex, "make it hard");
+            RpcException asked = refused(gm, "command", commands(t, "difficulty hard"));
+            check(asked.status() == 202 && asked.getMessage().contains("admin"), "a listed kind waits for an admin: " + asked.getMessage());
+            String t2 = ticket(h, gm, alex, "make me op");
+            RpcException refused = refused(gm, "command", commands(t2, "op dc-alex12"));
+            check(refused.status() == 403, "a kind not listed is refused: " + refused.getMessage());
+        } finally {
+            restore(h, gm, before);
             remove(h, alex);
         }
         h.succeed();
@@ -393,8 +434,81 @@ public final class GmDecideGameTests {
         } finally {
             Files.deleteIfExists(file);
             gm.effects().reread();
-            legacy(h, gm, before);
+            restore(h, gm, before);
             remove(h, artem, alex);
+        }
+        h.succeed();
+    }
+
+    /**
+     * E0.6: by effect, a member's level-2 commands (give, fill, summon) are charged to the hourly quotas as they run.
+     * They were read at a probe level 0, where they cannot run, and charged nothing (130 items of 128 ran).
+     */
+    @GameTest(template = "floor", batch = "gm_decide_quotas")
+    public static void memberQuotasChargedByEffect(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "dc-quota", UUID.randomUUID());
+        BlockPos a = h.absolutePos(new BlockPos(1, 2, 1));
+        BlockPos pig = h.absolutePos(new BlockPos(4, 2, 4));
+        String summon = "summon minecraft:pig " + xyz(pig) + " {NoAI:1b}";
+        try {
+            byEffect(h, gm, "survival-friends", UUID.randomUUID(), "[quotas]\ngive_items = 128\nbuild_blocks = 30\nsummons = 2");
+            String t = ticket(h, gm, alex, "supplies");
+            // 64 + 64 = 128 of 128; the next item brings the hour over the quota.
+            check(allOk(run(gm, commands(t, "give @s minecraft:bread 64"))), "first give");
+            check(allOk(run(gm, commands(t, "give @s minecraft:bread 64"))), "second give, 128 of 128");
+            RpcException items = refused(gm, "command", commands(t, "give @s minecraft:bread 2"));
+            check(items.status() == 429 && items.code().equals("quota") && items.getMessage().contains("give.items"), "over give_items: " + items.getMessage());
+            check(alex.getInventory().countItem(Items.BREAD) == 128, "nothing given over the quota: " + alex.getInventory().countItem(Items.BREAD));
+            // 3 x 3 x 3 = 27 of 30 blocks; 2 x 1 x 2 more is over.
+            check(allOk(run(gm, commands(t, "fill " + xyz(a) + " " + xyz(a.offset(2, 2, 2)) + " minecraft:stone"))), "27 blocks");
+            RpcException blocks = refused(gm, "command", commands(t, "fill " + xyz(a.offset(0, 3, 0)) + " " + xyz(a.offset(1, 3, 1)) + " minecraft:dirt"));
+            check(blocks.status() == 429 && blocks.code().equals("quota") && blocks.getMessage().contains("build.blocks"), "over build_blocks: " + blocks.getMessage());
+            check(h.getLevel().getBlockState(a.offset(0, 3, 0)).isAir(), "nothing filled over the quota");
+            // Two summons of 2; a third is over.
+            check(allOk(run(gm, commands(t, summon, summon))), "two summons");
+            RpcException summons = refused(gm, "command", commands(t, summon));
+            check(summons.status() == 429 && summons.code().equals("quota") && summons.getMessage().contains("summons"), "over summons: " + summons.getMessage());
+        } finally {
+            for (net.minecraft.world.entity.Entity e : h.getLevel().getEntities((net.minecraft.world.entity.Entity) null,
+                    new net.minecraft.world.phys.AABB(pig).inflate(8), e -> Mc.tags(e).stream().anyMatch(t -> t.startsWith("almighty.c")))) e.discard();
+            restore(h, gm, before);
+            remove(h, alex);
+        }
+        h.succeed();
+    }
+
+    /** E0.6: the profile's {@code [limits] blocks} (an owner's copy with a small one) is charged by effect too. */
+    @GameTest(template = "floor", batch = "gm_decide_limit_blocks")
+    public static void memberProfileBlocksLimitChargedByEffect(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "dc-limit", UUID.randomUUID());
+        BlockPos a = h.absolutePos(new BlockPos(1, 2, 1));
+        java.nio.file.Path file = gm.profiles().ownerDir().resolve("limits-test.toml");
+        try {
+            String shipped;
+            var res = h.getLevel().getServer().getResourceManager().getResource(
+                    net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(Almighty.ID, "almighty/profiles/survival-friends.toml"));
+            check(res.isPresent(), "the shipped survival-friends profile");
+            try (var in = res.get().open()) {
+                shipped = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            }
+            check(shipped.contains("blocks = 100000"), "the shipped blocks limit");
+            Files.createDirectories(file.getParent());
+            Files.writeString(file, shipped.replace("blocks = 100000", "blocks = 10"));
+            byEffect(h, gm, "limits-test", UUID.randomUUID());
+            String t = ticket(h, gm, alex, "walls");
+            // 3 x 1 x 3 = 9 of 10; 2 more is over the 10-minute limit.
+            check(allOk(run(gm, commands(t, "fill " + xyz(a) + " " + xyz(a.offset(2, 0, 2)) + " minecraft:stone"))), "9 blocks");
+            RpcException over = refused(gm, "command", commands(t, "fill " + xyz(a.offset(0, 1, 0)) + " " + xyz(a.offset(1, 1, 0)) + " minecraft:dirt"));
+            check(over.status() == 429 && over.code().equals("limit") && over.getMessage().contains("10"), "over the blocks limit: " + over.getMessage());
+            check(h.getLevel().getBlockState(a.offset(0, 1, 0)).isAir(), "nothing filled over the limit");
+        } finally {
+            Files.deleteIfExists(file);
+            restore(h, gm, before);
+            remove(h, alex);
         }
         h.succeed();
     }

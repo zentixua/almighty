@@ -188,5 +188,96 @@ class Scenario(unittest.TestCase):
         self.assertEqual([s["type"] for s in scenario.script(3)], list(scenario.TYPES))
 
 
+class Gate(unittest.TestCase):
+    """E9.2: the release gate: nothing lost or silent, the stub's record agrees, TPS held, no worse than last time."""
+
+    def rep(self, **kw):
+        r = {"tag": "stub-10", "lost": 0, "silent": 0, "not_sent": 0, "truth": {"mismatched": 0}, "tps_min": 20.0,
+             "first_p90": 4.0, "requests": 50}
+        r.update(kw)
+        return r
+
+    def test_a_clean_run_passes(self):
+        self.assertEqual([], analyze.gate(self.rep()))
+        self.assertEqual([], analyze.gate(self.rep(first_p90=6.9), {"first_p90": 4.0, "tps_min": 20.0}))
+
+    def test_lost_silent_and_unsent_fail(self):
+        self.assertEqual(3, len(analyze.gate(self.rep(lost=1, silent=1, not_sent=2))))
+
+    def test_the_stubs_record_must_agree(self):
+        self.assertTrue(analyze.gate(self.rep(truth={"mismatched": 1})))
+        self.assertTrue(analyze.gate(self.rep(model="stub", truth=None)), "a stub run without its own record")
+
+    def test_tps_and_the_last_release(self):
+        self.assertTrue(analyze.gate(self.rep(tps_min=15.0)))
+        self.assertTrue(analyze.gate(self.rep(first_p90=7.1), {"first_p90": 4.0}), "p90 over 1.5x + 1 s of the last")
+        self.assertTrue(analyze.gate(self.rep(tps_min=18.5), {"tps_min": 20.0}), "TPS down by more than one")
+        self.assertEqual([], analyze.gate(self.rep(first_p90=None), {"first_p90": 4.0}))
+
+    def test_a_run_that_measured_nothing_fails(self):
+        self.assertTrue(analyze.gate(self.rep(requests=0)), "no request sent")
+        self.assertTrue(analyze.gate(self.rep(tps_min=None)), "no TPS sample")
+
+
+class LongConversation(unittest.TestCase):
+    """E8.1: the long scenario recalls beyond the mod's 10-exchange verbatim window, follows a build up, and asks again
+    the next day; the analysis grades each kind apart."""
+
+    def test_the_recall_falls_outside_the_verbatim_window(self):
+        steps = scenario.long_script(4)
+        self.assertEqual([s["type"] for s in steps], list(scenario.LONG_TYPES))
+        k = [s["type"] for s in steps].index("recall_long")
+        self.assertGreater(k - 0, 10, "more than 10 exchanges between the facts and their recall")
+        self.assertEqual(scenario.facts(4), tuple(steps[k]["expect"]["facts"]))
+        self.assertEqual(scenario.BUILD_MIN_BLOCKS, steps[-1]["expect"]["blocks"], "the follow-up adds a layer of its own")
+        self.assertEqual(["recall_next_day"], [s["type"] for s in scenario.next_day(4)])
+
+    def test_recall_by_kind_and_the_follow_up(self):
+        pet, colour, town = scenario.facts(0)
+        long = scenario.long_script(0)
+
+        def st(k, t, typ=None, expect=None, text=None):
+            s = long[k] if k < len(long) else scenario.next_day(0)[0]
+            return {"player": "p1", "uuid": U, "index": 0, "step": k, "type": typ or s["type"], "text": text or s["text"],
+                    "expect": expect if expect is not None else s["expect"], "sent": True, "t_send": t}
+        ks = [11, 12, 13, 14]   # recall_long, build, followup, next day
+        steps = [st(k, T0 + 30 * n) for n, k in enumerate(ks)]
+        steps[1]["blocks"], steps[2]["blocks_at_send"], steps[2]["blocks"] = 25, 25, 50
+        d = run(steps=steps,
+                audit=[say(T0 + 2, f"{pet} and {colour}"), say(T0 + 32, "built"), say(T0 + 62, "taller"),
+                       say(T0 + 92, f"{pet}, {colour}, {town}")],
+                events=[gm(T0 + 30 * n + 0.1) for n in range(4)],
+                before={"p1": {"blocks": 0}}, after={"p1": {"blocks": 50}})
+        r = analyze.analyze("x", d)
+        self.assertEqual({"recall_long": round(2 / 3, 3), "recall_next_day": 1.0}, r["recall_by"])
+        self.assertEqual("1/1", r["followup_done"])
+        self.assertEqual(25, [x for x in r["per"] if x["type"] == "followup"][0]["blocks_added"], "its own layer only")
+        self.assertEqual(0.833, round(r["recall"], 3), "without a five-step recall, the headline is every recall's mean")
+        self.assertIn("recall_long", r["by_step"])
+
+    def test_a_follow_up_that_builds_nothing_is_not_done(self):
+        """A 5x5 build places 25 blocks: whole-run counts would pass a follow-up the GM ignored (review of E8.1)."""
+        long = scenario.long_script(0)
+        b = {"player": "p1", "uuid": U, "index": 0, "step": 12, "type": "build", "text": long[12]["text"],
+             "expect": long[12]["expect"], "sent": True, "t_send": T0, "blocks": 25}
+        f = {"player": "p1", "uuid": U, "index": 0, "step": 13, "type": "followup", "text": long[13]["text"],
+             "expect": long[13]["expect"], "sent": True, "t_send": T0 + 30, "blocks_at_send": 25, "blocks": 25}
+        d = run(steps=[b, f], audit=[say(T0 + 2, "built"), say(T0 + 32, "taller!")], events=[gm(T0 + 0.1), gm(T0 + 30.1)],
+                before={"p1": {"blocks": 0}}, after={"p1": {"blocks": 25}})
+        r = analyze.analyze("x", d)
+        self.assertEqual(["build", "followup"], [x["type"] for x in r["per"]])
+        self.assertEqual([True, False], [x["done"] for x in r["per"]])
+
+    def test_a_failed_build_is_not_rescued_by_the_follow_up(self):
+        long = scenario.long_script(0)
+        b = {"player": "p1", "uuid": U, "index": 0, "step": 12, "type": "build", "text": long[12]["text"],
+             "expect": long[12]["expect"], "sent": True, "t_send": T0, "blocks": 0}
+        f = {"player": "p1", "uuid": U, "index": 0, "step": 13, "type": "followup", "text": long[13]["text"],
+             "expect": long[13]["expect"], "sent": True, "t_send": T0 + 30, "blocks_at_send": 0, "blocks": 9}
+        d = run(steps=[b, f], audit=[say(T0 + 2, "sorry"), say(T0 + 32, "here")], events=[gm(T0 + 0.1), gm(T0 + 30.1)],
+                before={"p1": {"blocks": 0}}, after={"p1": {"blocks": 9}})
+        self.assertEqual([False, True], [x["done"] for x in analyze.analyze("x", d)["per"]])
+
+
 if __name__ == "__main__":
     unittest.main()

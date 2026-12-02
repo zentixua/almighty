@@ -17,7 +17,8 @@ import java.util.regex.Pattern;
 /**
  * Almighty's own files, read and written by the agent when asked (plan 4.10, step 10): {@code policy.toml} and
  * {@code scripts/<name>.groovy}, nothing else. Files stay the single source of truth; every policy write is
- * validated (the old file stays on any error), saved to {@code policy.history/} first and applied live. Friction
+ * validated (the old file stays on any error), written through the config root's document store (E4.1: the old text
+ * in {@code policy.history/}, an undo refused after a hand edit) and applied live. Friction
  * follows origin:
  * <ul>
  * <li>the owner (an owner's request, the console, an owner client) — applied at once; only host-level changes
@@ -28,7 +29,6 @@ import java.util.regex.Pattern;
  * </ul>
  */
 public final class ConfigFiles {
-    static final int HISTORY = 50;
     private static final Pattern SCRIPT = Pattern.compile("scripts/[a-z0-9_-]{1,40}\\.groovy");
     /** The owner's server-wide notes ({@code server:<name>} in {@code notes}), plan 4.10. */
     private static final Pattern NOTE = Pattern.compile("notes/[a-z0-9_-]{1,40}(/[a-z0-9_-]{1,40})?\\.md");
@@ -53,6 +53,11 @@ public final class ConfigFiles {
 
     /** The policy text a granting proposal was made against (set by the server at ask time, never by the agent). */
     static final String BASE = "_policy_base";
+
+    /** Almighty's config folder ({@code config/almighty}). */
+    public Path dir() {
+        return dir;
+    }
 
     public ConfigFiles(Path dir, Policies policies, Gate gate, Asker asker) {
         this.dir = dir;
@@ -224,10 +229,41 @@ public final class ConfigFiles {
         }
     }
 
+    private String rel(Path p) {
+        return dir.relativize(p).toString().replace('\\', '/');
+    }
+
     private Path resolve(String path) throws RpcException {
         if (path.equals("policy.toml") || SCRIPT.matcher(path).matches() || NOTE.matcher(path).matches()) return dir.resolve(path);
         throw RpcException.badRequest("path: policy.toml, scripts/<name>.groovy, notes/<name>.md (lowercase letters, digits, - and _), "
                 + NORMS + " or " + WORLD);
+    }
+
+    static final String APPROVED = "scripts/approved.json";
+    /** Documents only the owner undoes through {@code file} (their history is the store's, E4.2): a step back may grant. */
+    private static final java.util.Set<String> OWNER_DOCUMENTS = java.util.Set.of(APPROVED, "roles.json", "kind-grants.json");
+
+    private ua.zentix.almighty.documents.DocumentStore store(String path, boolean emptyDeletes) {
+        return ua.zentix.almighty.documents.DocumentStore.at(dir).declare(path, emptyDeletes);
+    }
+
+    /**
+     * {@code file {action: "undo", path}} for a document other than policy.toml (E4.2): the owner's notes, scripts,
+     * script approvals, granted roles and grants to roles. Only the owner: putting back an earlier text may grant
+     * (a revoked approval, an expired role) and scripts are the owner's code. Refused (409) after a hand edit since.
+     */
+    private JsonObject undoDocument(Args a, String path) throws IOException, RpcException {
+        if (!owner(a)) throw new RpcException(403, "policy", path + " is walked back only when the owner asks");
+        try {
+            var r = store(path, NOTE.matcher(path).matches()).undo(path);
+            if (r == null) throw RpcException.notFound("No earlier " + path + " saved");
+            if (r.reload() != null) throw new RpcException(500, "reload", r.reload());
+            return done(path, "undo", "the earlier text is back");
+        } catch (ua.zentix.almighty.documents.DocumentStore.Invalid e) {
+            throw RpcException.badRequest(e.getMessage());
+        } catch (ua.zentix.almighty.documents.DocumentStore.Conflict e) {
+            throw RpcException.conflict(e.getMessage());
+        }
     }
 
     /** {@code file {action: list | read | write | undo, path?, text?}}. Bridge thread (small files). */
@@ -240,11 +276,16 @@ public final class ConfigFiles {
                 case "list" -> list();
                 case "read" -> read(a, a.string("path"));
                 case "write" -> write(a, a.string("path"), a.string("text"), "write");
-                case "undo" -> undo(a);
+                case "undo" -> path == null || path.equals("policy.toml") ? undo(a)
+                        : OWNER_DOCUMENTS.contains(path) ? undoDocument(a, path) : undoDocument(a, rel(resolve(path)));
                 default -> throw RpcException.badRequest("action: list, read, write or undo");
             };
         } catch (IOException e) {
             throw new RpcException(500, "io", e.getMessage());
+        } catch (ua.zentix.almighty.documents.DocumentStore.Invalid e) {
+            throw RpcException.badRequest(e.getMessage());
+        } catch (ua.zentix.almighty.documents.DocumentStore.Conflict e) {
+            throw RpcException.conflict(e.getMessage());
         }
     }
 
@@ -300,14 +341,7 @@ public final class ConfigFiles {
     }
 
     private List<Path> history() throws IOException {
-        Path h = dir.resolve("policy.history");
-        List<Path> out = new ArrayList<>();
-        if (!Files.isDirectory(h)) return out;
-        try (DirectoryStream<Path> s = Files.newDirectoryStream(h, "*.toml")) {
-            s.forEach(out::add);
-        }
-        out.sort(null);
-        return out;
+        return PolicyFile.store(dir.resolve("policy.toml")).history("policy.toml");
     }
 
     /**
@@ -341,7 +375,8 @@ public final class ConfigFiles {
      * is bound to that text), with the same friction. The restored entry leaves the history; the undone version is
      * kept in {@code policy.history/undone/}.
      */
-    private JsonObject undo(Args a) throws IOException, RpcException {
+    private JsonObject undo(Args a) throws IOException, RpcException,
+            ua.zentix.almighty.documents.DocumentStore.Invalid, ua.zentix.almighty.documents.DocumentStore.Conflict {
         synchronized (PolicyFile.LOCK) {
             List<Path> h = history();
             if (h.isEmpty()) throw RpcException.notFound("No earlier policy saved");
@@ -356,7 +391,8 @@ public final class ConfigFiles {
         }
     }
 
-    private JsonObject write(Args a, String path, String text, String what) throws IOException, RpcException {
+    private JsonObject write(Args a, String path, String text, String what) throws IOException, RpcException,
+            ua.zentix.almighty.documents.DocumentStore.Invalid, ua.zentix.almighty.documents.DocumentStore.Conflict {
         Path p = resolve(path);
         boolean owner = owner(a);
         if (!owner && a.caller().requester() != null && !approved()) {
@@ -367,20 +403,16 @@ public final class ConfigFiles {
             // agent's own notes go to world notes (notes {id: "world:<name>", text}), with provenance.
             if (!owner) throw new RpcException(403, "policy", "Server notes are written only when the owner asks; write a world note instead (notes {id: \"world:<name>\", text})");
             if (text.isEmpty()) {
-                Files.deleteIfExists(p);
+                if (Files.exists(p)) store(path, true).write(path, "");
                 return done(path, what, "removed");
             }
-            Files.createDirectories(p.getParent());
-            Path tmp = p.resolveSibling(p.getFileName() + ".tmp");
-            Files.writeString(tmp, text, StandardCharsets.UTF_8);
-            Files.move(tmp, p, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            store(path, true).write(path, text);
             return done(path, what, "written; served as server:" + path.substring("notes/".length(), path.length() - 3));
         }
         if (!path.equals("policy.toml")) {
             // Scripts run code in the server JVM: only the owner writes them (and approves them to run, step 11).
             if (!owner) throw new RpcException(403, "policy", "Scripts are written only when the owner asks");
-            Files.createDirectories(p.getParent());
-            Files.writeString(p, text, StandardCharsets.UTF_8);
+            store(path, false).write(path, text);
             return done(path, what, "written; it runs only after the owner approves it (/almighty script approve)");
         }
         Policy neu;
@@ -413,26 +445,10 @@ public final class ConfigFiles {
             if (Confirmations.running() != null && a.raw().has(BASE) && !a.raw().get(BASE).getAsString().equals(base)) {
                 throw RpcException.conflict("policy.toml changed after this was proposed: not applied; the agent proposes it again against the current file");
             }
-            Path saved = apply(p, text);
+            apply(p, text, a.raw().has("undo_of") ? a.raw().get("undo_of").getAsString() : null);
             if (!owner && !approved) {
                 asker.told("The agent " + a.caller().name() + " changed policy.toml on its own (only restricting; sha256 " + sha(text)
                         + "). Undo: /almighty policy undo");
-            }
-            // An undo: the restored entry leaves the walk (only if it is still that text and the newest entry, so a
-            // plain write naming an older entry deletes nothing: rights audit m4); the undone version is kept.
-            List<Path> walk = history();
-            if (a.raw().has("undo_of") && saved != null && walk.size() >= 2) {
-                Path entry = dir.resolve("policy.history").resolve(a.raw().get("undo_of").getAsString()).normalize();
-                // The newest entry before this write's own (apply just saved the old file as the newest).
-                if (entry.equals(walk.get(walk.size() - 2).normalize()) && Files.isRegularFile(entry)
-                        && Files.readString(entry, StandardCharsets.UTF_8).equals(text)) {
-                    Files.deleteIfExists(entry);
-                    if (saved != null) {
-                        Path undone = dir.resolve("policy.history").resolve("undone");
-                        Files.createDirectories(undone);
-                        Files.move(saved, undone.resolve(saved.getFileName()), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                    }
-                }
             }
         }
         return done(path, what, owner ? "applied (asked by the owner)" : approved ? "applied (approved by the owner)" : "applied (it only restricts)");
@@ -445,30 +461,27 @@ public final class ConfigFiles {
         try {
             undo(new Args(p, ua.zentix.almighty.bridge.Caller.INTERNAL));
             return null;
-        } catch (IOException | RpcException e) {
+        } catch (IOException | RpcException | ua.zentix.almighty.documents.DocumentStore.Invalid
+                 | ua.zentix.almighty.documents.DocumentStore.Conflict e) {
             return e.getMessage();
         }
     }
 
-    /** Write the new text, keeping the old file in history first; returns the history copy (null if none). */
-    private Path apply(Path p, String text) throws IOException, RpcException {
-        Path h = dir.resolve("policy.history");
-        Files.createDirectories(h);
-        Path copy = null;
-        if (Files.isRegularFile(p)) {
-            copy = h.resolve(stamp(h));
-            Files.copy(p, copy);
-        }
-        List<Path> all = history();
-        for (int i = 0; i + HISTORY < all.size(); i++) Files.deleteIfExists(all.get(i));
-        String why = PolicyFile.write(p, text);
-        if (why != null) {
-            if (copy != null) Files.deleteIfExists(copy);
-            throw RpcException.badRequest(why);
+    /**
+     * Write the new text through the document store: the old text kept in history, or, with {@code undoOf} naming the
+     * newest entry holding exactly this text, that entry's undo (it leaves the history; the undone text goes to
+     * {@code policy.history/undone/}; refused after a hand edit since).
+     */
+    private void apply(Path p, String text, String undoOf) throws IOException, RpcException {
+        try {
+            PolicyFile.write(p, text, undoOf);
+        } catch (ua.zentix.almighty.documents.DocumentStore.Invalid e) {
+            throw RpcException.badRequest(e.getMessage());
+        } catch (ua.zentix.almighty.documents.DocumentStore.Conflict e) {
+            throw RpcException.conflict(e.getMessage());
         }
         String reloaded = policies.reload();
         if (reloaded != null) throw new RpcException(500, "reload", reloaded);
-        return copy;
     }
 
     /**
@@ -502,11 +515,11 @@ public final class ConfigFiles {
                 } else if (all.remove(name) == null) {
                     return "Script " + name + " was not approved";
                 }
-                Path f = dir.resolve("scripts").resolve("approved.json");
-                Files.createDirectories(f.getParent());
-                Files.writeString(f, new com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(all), StandardCharsets.UTF_8);
+                // A document with history (E4.2): the pins an approval or a revoke replaced can be walked back.
+                store(APPROVED, false).write(APPROVED, new com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(all));
                 return null;
-            } catch (IOException | RpcException e) {
+            } catch (IOException | RpcException | ua.zentix.almighty.documents.DocumentStore.Invalid
+                     | ua.zentix.almighty.documents.DocumentStore.Conflict e) {
                 return e.getMessage();
             }
         }
@@ -541,33 +554,13 @@ public final class ConfigFiles {
         }
     }
 
-    /** A unique, sortable history name (two writes in one millisecond must not collide). */
-    private static String stamp(Path h) {
-        long t = System.currentTimeMillis();
-        // Never before the newest entry (a clock that went back would misorder the walk).
-        try {
-            List<Path> all = new ArrayList<>();
-            try (DirectoryStream<Path> s = Files.newDirectoryStream(h, "*.toml")) {
-                s.forEach(all::add);
-            }
-            for (Path q : all) {
-                String n = q.getFileName().toString().replace(".toml", "");
-                if (n.matches("\\d{15}")) t = Math.max(t, Long.parseLong(n) + 1);
-            }
-        } catch (IOException e) {
-            // Best effort: the time alone.
-        }
-        while (Files.exists(h.resolve(String.format(java.util.Locale.ROOT, "%015d.toml", t)))) t++;
-        return String.format(java.util.Locale.ROOT, "%015d.toml", t);
-    }
-
     private static JsonObject done(String path, String what, String how) {
         JsonObject out = new JsonObject();
         out.addProperty("path", path);
         out.addProperty("done", what);
         out.addProperty("how", how);
         if (path.equals("policy.toml")) out.addProperty("undo", "file {action: \"undo\"} or /almighty policy undo");
-        else out.addProperty("undo", "write the previous text back (read it first)");
+        else out.addProperty("undo", "file {action: \"undo\", path: \"" + path + "\"} (the owner)");
         return out;
     }
 }

@@ -24,6 +24,8 @@ public final class Agents {
     public static final String DEFAULT = "gm";
     /** Agent names: lowercase letters, digits, {@code -} and {@code _}, as they appear in file names and policy keys. */
     public static final Pattern NAME = Pattern.compile("[a-z0-9][a-z0-9_-]{0,31}");
+    /** The name in-process callers go by ({@link Caller#name()}): never an agent's, so no agent shares their exemptions (pause). */
+    public static final String RESERVED = "internal";
     private static final Logger LOG = LogUtils.getLogger();
 
     private final Path defaultFile;
@@ -65,8 +67,8 @@ public final class Agents {
             {
                 for (Path file : sorted) {
                     String name = file.getFileName().toString().replaceFirst("\\.token$", "");
-                    if (!NAME.matcher(name).matches() || name.equals(DEFAULT)) {
-                        LOG.warn("Almighty: ignoring agent token file {} (name must match {} and not be {})", file, NAME, DEFAULT);
+                    if (!NAME.matcher(name).matches() || name.equals(DEFAULT) || name.equals(RESERVED)) {
+                        LOG.warn("Almighty: ignoring agent token file {} (name must match {} and not be {} or {})", file, NAME, DEFAULT, RESERVED);
                         continue;
                     }
                     String text;
@@ -193,5 +195,6 @@ public final class Agents {
         if (!NAME.matcher(name).matches()) {
             throw new IllegalArgumentException("Agent name must be 1–32 characters: lowercase letters, digits, - and _");
         }
+        if (name.equals(RESERVED)) throw new IllegalArgumentException("Agent name \"" + RESERVED + "\" is reserved for the server's own calls");
     }
 }

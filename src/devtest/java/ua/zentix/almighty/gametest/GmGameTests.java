@@ -65,7 +65,48 @@ public final class GmGameTests {
     static GmServer gm(GameTestHelper h) {
         GmServer gm = GmServer.of(h.getLevel().getServer());
         if (gm == null) throw new GameTestAssertException("game master is not running");
+        startOnProfile(h, gm);
         return gm;
+    }
+
+    /**
+     * The profile every test runs on unless it picks another (E1.1): CI proves the by-effect path the vision keeps, not
+     * legacy. A test that needs another profile writes it and puts this one back with {@link #restoreProfile}; a test
+     * of legacy-only behaviour (askAdmin, v1's levels; deleted in E1.6) runs on {@link #legacyProfile}.
+     */
+    static final String DEFAULT_PROFILE = "survival-friends";
+
+    /** The server whose world was put on {@link #DEFAULT_PROFILE} (once per GameTest server, by the first test). */
+    private static GmServer started;
+
+    private static synchronized void startOnProfile(GameTestHelper h, GmServer gm) {
+        if (started == gm) return;
+        started = gm;
+        restoreProfile(h, gm);
+    }
+
+    /** The world back on {@link #DEFAULT_PROFILE} (setup done), read at once. */
+    static void restoreProfile(GameTestHelper h, GmServer gm) {
+        useProfile(h, gm, DEFAULT_PROFILE);
+    }
+
+    /** The world on legacy (policy.toml decides): for the legacy-only tests until E1.6 deletes them. */
+    static void legacyProfile(GameTestHelper h, GmServer gm) {
+        useProfile(h, gm, ua.zentix.almighty.policy.Profiles.LEGACY);
+    }
+
+    /** The world on {@code profile} (world.toml, setup done), read at once. */
+    static void useProfile(GameTestHelper h, GmServer gm, String profile) {
+        try {
+            ua.zentix.almighty.policy.Setup.write(gm.profiles().worldToml(), new ua.zentix.almighty.policy.Setup.World(profile, false, false));
+        } catch (IOException e) {
+            throw new GameTestAssertException("world.toml: " + e);
+        }
+        gm.profiles().reread();
+        gm.profiles().refresh(h.getLevel().getServer().getResourceManager(), System.currentTimeMillis());
+        if (!gm.profiles().active().name().equals(profile)) {
+            throw new GameTestAssertException("the world is not on " + profile + ": " + gm.profiles().active().name() + " " + gm.profiles().errors());
+        }
     }
 
     static CompletableFuture<JsonElement> call(GameTestHelper h, String method, JsonObject params) {
@@ -253,10 +294,9 @@ public final class GmGameTests {
                 .thenExecute(() -> {
                     JsonObject r = result(undo.get());
                     check(r.get("state").getAsString().equals("done") && r.get("undo_of").getAsLong() == id.get(), "undo: " + r);
-                    // History retains only the undo's own snapshot: it restored and released the build snapshot.
-                    long undoRetained = gm(h).jobs().get(r.get("id").getAsLong()).retained();
-                    check(gm(h).jobs().get(id.get()).retained() == 0 && undoRetained == r.get("changed").getAsLong(),
-                            "retained positions: build " + gm(h).jobs().get(id.get()).retained() + ", undo " + undoRetained + ", expected 0 and " + r.get("changed"));
+                    // One undo (E3.1): the build keeps nothing in memory for it; its undo reverted the build's journal change.
+                    check(gm(h).jobs().get(id.get()).retained() == 0 && r.get("reverted_change").getAsLong() == gm(h).jobs().get(id.get()).changeId()
+                            && r.get("changed").getAsLong() > 0, "undo {job} reverts the job's change: " + r);
                     h.assertBlockPresent(Blocks.CHEST, chest);
                     ChestBlockEntity back = Gt.blockEntity(h, chest, ChestBlockEntity.class);
                     check(back.getItem(0).is(Items.DIAMOND) && back.getItem(0).getCount() == 3, "chest after undo: " + back.getItem(0));

@@ -93,6 +93,42 @@ public final class Api {
                 && after != null && after.isJsonPrimitive() && after.getAsJsonPrimitive().isNumber() && feed.caughtUp(after.getAsLong());
     }
 
+    /**
+     * {@code keep_private} on {@code say} and {@code requests.done} (ADR-11, E7.6): any harness tells the server its
+     * request is a secret or a prank, as {@code memory.keep_private} does. {@code none} or absent: the server's own
+     * default (its classifier of the player's words) stands. A flag only rises; rule 0 (a secret request's agreements
+     * are never shared) is the memory's. Needs the request's player: a lease, or for. Returns the kind to raise, or
+     * null; checked before the call runs, applied by {@link #flagPrivate} once it succeeded.
+     */
+    static String keepPrivate(ua.zentix.almighty.bridge.Args a, java.util.UUID player) throws RpcException {
+        if (!a.has("keep_private")) return null;
+        String kind = a.string("keep_private");
+        if (kind.equals("none")) return null;
+        if (!kind.equals("secret") && !kind.equals("prank")) throw RpcException.badRequest("keep_private: none, secret or prank");
+        if (player == null) throw RpcException.badRequest("keep_private: for the request's player, with lease (or for)");
+        return kind;
+    }
+
+    /**
+     * The request a call answers: the open request holding its ticket ({@code for}, which a lease binds to its own
+     * request's ticket), else the player's open request with this agent, else their newest one (also a recently closed
+     * one: acts finish after done).
+     */
+    static String requestOf(GmServer gm, ua.zentix.almighty.bridge.Args a, java.util.UUID player) {
+        String ticket = a.raw().get("for") instanceof JsonPrimitive f && f.isString() ? f.getAsString() : null;
+        String request = ticket == null ? null : gm.requests().holding(ticket);
+        if (request == null) request = gm.requests().openFor(player, a.caller().name());
+        return request != null ? request : gm.requests().currentFor(player);
+    }
+
+    /** Raise {@code request} (and the memory's view of the player's acts) to {@code kind}; returns the request id or null. */
+    static String flagPrivate(GmServer gm, java.util.UUID player, String request, String kind) {
+        var flags = new ua.zentix.almighty.memory.Privacy.Flags(kind.equals("secret"), kind.equals("prank"));
+        if (request != null) gm.requests().flag(request, flags);
+        gm.memory().flag(player, request, flags, System.currentTimeMillis());
+        return request;
+    }
+
     /** Whether a call has no effects: idempotency keys are ignored for it. {@code notes} with {@code text} writes a note. */
     public static boolean readOnly(String method, JsonObject params) {
         return READ_ONLY.contains(method) || (method.equals("notes") && !params.has("text"))
@@ -172,8 +208,9 @@ public final class Api {
             boolean settles = !server.isSameThread();
             return gm.onMain(() -> {
                 java.util.List<String> cmds = ua.zentix.almighty.policy.Confirmations.commands("command", a.raw());
-                // A chat button's own tp (minted by the server, bound to its click) keeps its click level on any profile.
-                if (r != null && a.raw().has(ua.zentix.almighty.policy.Gate.BY_EFFECT) && !gm.clickCommand(r, cmds)) {
+                // An agent's call is decided by effect here (one path, E1.6); a chat button's own tp too, as the clicker's
+                // own request (kind self.move, E0.7).
+                if (r != null) {
                     // F5: decided by effect in this task, then run; no question but a map reset's.
                     var decided = gm.decide(a.caller(), r, "command", a.raw(), cmds, true);
                     gm.commandZone(a, decided.as(), false);
@@ -185,17 +222,13 @@ public final class Api {
                     // F8: the strike window opens before the lines run (strikes is evaluated first).
                     return explosions(gm.strikes(a.caller(), "command", a.raw(), decided.as()), commandsRecorded(gm, a, decided.as(), shapes, lines));
                 }
-                CommandRunner.As as = gm.commandAs(r, ua.zentix.almighty.policy.Confirmations.commands("command", a.raw()));
-                var takes = gm.commandContent(a.caller(), r, "command", a.raw(), as);
+                // In-process (the console, the server, GameTest): level 4, nothing decided or charged.
+                CommandRunner.As as = gm.commandAs(null);
                 gm.commandZone(a, as, false);
-                gm.askAdmin(a.caller(), r, "command", a.raw(), as);
-                // Box holds and the global lane (VISION V22): refuse block edits where another request's work is held
-                // (before anything is charged), record global settings in the order they ran.
+                // Box holds and the global lane (VISION V22): refuse block edits where another request's work is held,
+                // record global settings in the order they ran.
                 List<String> lines = a.strings("commands");
-                var shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, as), lines,
-                        r == null || r.effective() == ua.zentix.almighty.policy.Role.OWNER);
-                if (r != null) gm.gate().charge(a.caller().name(), a.caller().requester(), takes);
-                gm.shadow(a.caller(), r, "command", a.raw(), "ran");
+                var shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, as), lines, true);
                 return explosions(gm.strikes(a.caller(), "command", a.raw(), as), commandsRecorded(gm, a, as, shapes, lines));
             }).thenCompose(out -> settles ? gm.consistency().settle(a.caller(), out) : CompletableFuture.completedFuture(out));
         });
@@ -206,7 +239,7 @@ public final class Api {
             ua.zentix.almighty.policy.Gate.Rights r = a.caller().agent() == null ? null : gm.gate().rights(a.caller(), a.raw());
             if (r != null) CommandVolume.check(ua.zentix.almighty.policy.Confirmations.commands("function", a.raw()), r.effective() == ua.zentix.almighty.policy.Role.OWNER);
             boolean settles = !server.isSameThread();
-            if (r != null && a.raw().has(ua.zentix.almighty.policy.Gate.BY_EFFECT)) {
+            if (r != null) {
                 // Line by line, so each line's global setting reaches the lane (VISION V22) and the result settles.
                 // F8: the window opens before the lines run (a line may strike at once); a refused function keeps an
                 // empty change with a window, which records only blasts there.
@@ -214,16 +247,14 @@ public final class Api {
                         .thenCompose(out -> settles ? gm.consistency().settle(a.caller(), out) : CompletableFuture.completedFuture(out));
             }
             return gm.onMain(() -> {
-                CommandRunner.As as = gm.commandAs(r);
-                var takes = gm.commandContent(a.caller(), r, "function", a.raw(), as);
+                // In-process: level 4, the whole function at once.
+                CommandRunner.As as = gm.commandAs(null);
                 gm.commandZone(a, as, true);
-                gm.askAdmin(a.caller(), r, "function", a.raw(), as);
                 // Box holds (VISION V22): lines whose edit box is known before they run (no macro, no moving execute).
-                gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, as), a.strings("lines"),
-                        r == null || r.effective() == ua.zentix.almighty.policy.Role.OWNER);
-                if (r != null) gm.gate().charge(a.caller().name(), a.caller().requester(), takes);
-                gm.shadow(a.caller(), r, "function", a.raw(), "ran");
-                return explosions(gm.strikes(a.caller(), "function", a.raw(), as), CommandRunner.function(server, a, as));
+                var shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, as), a.strings("lines"), true);
+                // E3.2: the global settings its lines change go into its change.
+                var strikes = gm.strikes(a.caller(), "function", a.raw(), as);
+                return explosions(strikes, gm.consistency().recordAround(shapes, () -> CommandRunner.function(server, a, as)));
             });
         });
         m.put("give", a -> {
@@ -257,7 +288,17 @@ public final class Api {
         });
         m.put("pending", a -> gm.decisions().pending(a.caller().name(), a.string("id"), a.integer("wait", 0, 0, MAX_WAIT))
                 .thenApply(o -> (JsonElement) o));
-        m.put("say", a -> gm.onMain(() -> Chat.say(server, a)));
+        m.put("say", a -> {
+            // ADR-11: the harness's own privacy word for the request this line answers (raises the flag, never lowers).
+            String kind = keepPrivate(a, a.caller().requester());
+            if (kind == null) return gm.onMain(() -> Chat.say(server, a));
+            String request = requestOf(gm, a, a.caller().requester());
+            // Raised once the line went out: a refused say (an offline player, a bad style) changes nothing.
+            return gm.onMain(() -> Chat.say(server, a)).thenApply(r -> {
+                flagPrivate(gm, a.caller().requester(), request, kind);
+                return r;
+            });
+        });
         m.put("blocks", a -> gm.onMain(() -> BlockText.read(Dims.level(server, a), a.ints("from", 3), a.ints("to", 3), a.bool("properties", true))));
         m.put("map", a -> {
             // Player markers show where players are: observe.players (rights audit M4), else bots only.
@@ -295,20 +336,51 @@ public final class Api {
             }
             if (a.has("change")) return gm.revert(a.longValue("change", 0, 1, Long.MAX_VALUE), a.caller(), a.raw(), waitSeconds(a));
             long id = a.integer("job", 1, Integer.MAX_VALUE);
-            return gm.submit(() -> {
-                Job of = gm.jobs().get(id);
-                if (!(of instanceof BuildJob build)) throw RpcException.notFound("No build #" + id + " (the history keeps the last 50 jobs)");
-                // Own undo means the same agent and the same requester (or none); anyone else's needs undo.any.
-                if (!of.agent().equals(a.caller().name()) || !java.util.Objects.equals(of.requester(), a.caller().requester())) {
-                    gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.UNDO_ANY, "build #" + id + " was made for someone else");
-                }
-                // Undoing an undo replays the original build, data and all: below owner that would bypass the content limits.
-                if (of.kind().equals("undo") && a.caller().agent() != null
-                        && gm.gate().rights(a.caller(), a.raw()).effective() != ua.zentix.almighty.policy.Role.OWNER) {
-                    throw new RpcException(403, "policy", "Undoing an undo (a redo) needs the owner");
-                }
-                return BuildJob.undo(build, CHUNK_WAIT_TICKS);
-            }, waitSeconds(a));
+            // One undo (E3.1): a job's undo is the revert of the journal change it wrote into, with the same rules and
+            // rights (another's needs undo.any, a redo the owner: GmServer.revert). The answer keeps the job undo's
+            // shape: the first revert piece's job description, with undo_of and the reverted change.
+            long change;
+            try {
+                change = gm.<Long>onMain(() -> {
+                    Job of = gm.jobs().get(id);
+                    if (of != null && !(of instanceof BuildJob)) throw RpcException.notFound("Job #" + id + " is not a build or revert: it changed nothing to undo");
+                    long c = of != null ? of.changeId() : gm.jobs().changeOf(id);
+                    if (c == 0) throw of == null ? RpcException.notFound("No job #" + id + " is known; undo {change} with the change id from changes")
+                            : RpcException.conflict("Job #" + id + " has no journal change (it wrote nothing)");
+                    return c;
+                }).get(10, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (java.util.concurrent.ExecutionException e) {
+                return CompletableFuture.failedFuture(e.getCause());
+            } catch (java.util.concurrent.TimeoutException e) {
+                return CompletableFuture.failedFuture(RpcException.unavailable("The server thread did not answer: try again"));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return CompletableFuture.failedFuture(RpcException.unavailable("Interrupted"));
+            }
+            final long reverting = change;
+            CompletableFuture<JsonElement> reverted;
+            try {
+                reverted = gm.revert(change, a.caller(), a.raw(), waitSeconds(a));
+            } catch (RpcException e) {
+                // As the job undo answered: a refusal is a failed future, never a throw from the call.
+                return CompletableFuture.failedFuture(e);
+            }
+            return reverted.thenCompose(el -> {
+                JsonObject o = el.getAsJsonObject();
+                CompletableFuture<JsonObject> base = o.has("job") ? CompletableFuture.completedFuture(o.getAsJsonObject("job"))
+                        : o.getAsJsonArray("jobs").isEmpty() ? CompletableFuture.completedFuture(new JsonObject())
+                        : gm.onMain(() -> gm.jobs().get(o.getAsJsonArray("jobs").get(0).getAsLong()).describe());
+                return base.thenApply(b -> {
+                    JsonObject out = b.deepCopy();
+                    out.addProperty("undo_of", id);
+                    out.addProperty("reverted_change", reverting);
+                    // A wide change reverts in pieces, one after another: every piece's job, so the agent can follow the rest.
+                    out.add("jobs", o.getAsJsonArray("jobs"));
+                    out.addProperty("positions", o.get("positions").getAsLong());
+                    for (String k : new String[] {"entities_undone", "restored", "incomplete", "missing_mod"}) if (o.has(k)) out.add(k, o.get(k));
+                    return (JsonElement) out;
+                });
+            });
         });
         m.put("jobs", a -> gm.onMain(() -> gm.jobs().describe()));
         m.put("job", a -> {
@@ -450,21 +522,18 @@ public final class Api {
                     for (ua.zentix.almighty.rules.Declarative.Action c : spec.decl().actions("command")) {
                         String forged = ua.zentix.almighty.policy.Forgery.refusal(c.text());
                         if (forged != null) throw new RpcException(403, "policy", forged);
-                        JsonObject one = new JsonObject();
-                        com.google.gson.JsonArray list = new com.google.gson.JsonArray();
-                        list.add(c.text());
-                        one.add("commands", list);
-                        // Nobody is there to confirm when the rule fires: what would need a player's confirmation is refused.
-                        if (ua.zentix.almighty.policy.Confirmations.needsRequester("command", one, creator.name() == null ? "" : creator.name(), creator.player(),
-                                gm.policies().current().safety().confirmFirst())) {
-                            throw new RpcException(403, "policy", "Not in a rule: \"" + c.text() + "\" would need a player's confirmation each time");
-                        }
                     }
                 }
             }
             ua.zentix.almighty.rules.Declarative.Creator mine = creator;
             boolean admin = owner || gm.gate().role(creator.agent(), creator.player()).atLeast(ua.zentix.almighty.policy.Role.ADMIN);
-            return gm.onMain(() -> gm.rules().add(spec, c -> admin || sameCreator(c, mine)));
+            java.util.List<String> templates = new java.util.ArrayList<>();
+            if (spec.decl() != null && !owner) for (ua.zentix.almighty.rules.Declarative.Action c : spec.decl().actions("command")) templates.add(c.text());
+            return gm.onMain(() -> {
+                // E1.2: by effect, each command template is decided as the creator now (a kind they lack is refused at add).
+                if (!templates.isEmpty()) gm.decideRuleTemplates(mine, templates);
+                return gm.rules().add(spec, c -> admin || sameCreator(c, mine));
+            });
         });
         m.put("rule.remove", a -> {
             // Below admin, only rules made for you (the same player, or the same agent unasked).
@@ -568,6 +637,9 @@ public final class Api {
             }
             java.util.UUID player = java.util.UUID.fromString(taken.get("uuid").getAsString());
             language(gm, taken, player);
+            // Taken: the player's messages reached the agent, so no "away" notice for them (E0.3).
+            String requestAgent = taken.get("agent").getAsString();
+            gm.server().execute(() -> gm.inbox().taken(requestAgent, player));
             if (taken.has("follow_up")) return CompletableFuture.completedFuture(taken);
             // A request back from the queue (a lost lease) shows its player "thinking" again (brief X5).
             gm.server().execute(() -> gm.status().taken(player));
@@ -590,8 +662,17 @@ public final class Api {
             if (a.caller().agent() != null && taken.get("ticket") instanceof com.google.gson.JsonPrimitive t) {
                 JsonObject asked = new JsonObject();
                 asked.add("for", t);
+                // A wake's rights are its creator's (the ticket minted for them), never the event's player (E5.3).
+                java.util.UUID who = taken.has("creator") ? java.util.UUID.fromString(taken.get("creator").getAsString()) : player;
                 try {
-                    taken.add("rights", gm.gate().describe(a.caller().withRequester(player), asked));
+                    taken.add("rights", gm.gate().describe(a.caller().withRequester(who), asked));
+                } catch (RpcException e) {
+                    taken.addProperty("rights", e.getMessage());
+                }
+            } else if (a.caller().agent() != null && taken.has("system")) {
+                // The agent's own (or the owner's) rule: the agent acts unasked, at its floor.
+                try {
+                    taken.add("rights", gm.gate().describe(a.caller(), new JsonObject()));
                 } catch (RpcException e) {
                     taken.addProperty("rights", e.getMessage());
                 }
@@ -603,7 +684,13 @@ public final class Api {
             JsonObject out = gm.requests().heartbeat(a.string("lease"), a.caller().name());
             gm.requests().alive(a.caller().name(), a.caller().worker());
             // The player from the heartbeat's own answer: a done racing it must not lose the messages it delivered.
-            if (!out.getAsJsonArray("messages").isEmpty()) language(gm, out, java.util.UUID.fromString(out.get("uuid").getAsString()));
+            java.util.UUID player = java.util.UUID.fromString(out.get("uuid").getAsString());
+            if (!out.getAsJsonArray("messages").isEmpty()) {
+                language(gm, out, player);
+                // Follow-ups delivered: no "away" notice for them (E0.3).
+                String requestAgent = out.get("agent").getAsString();
+                gm.server().execute(() -> gm.inbox().taken(requestAgent, player));
+            }
             return CompletableFuture.completedFuture(out);
         });
         m.put("requests.handoff", a -> {
@@ -618,7 +705,11 @@ public final class Api {
             return CompletableFuture.completedFuture(out);
         });
         m.put("requests.done", a -> {
-            java.util.UUID player = gm.requests().bound(a.string("lease"), a.caller().name()).player();
+            var bound = gm.requests().bound(a.string("lease"), a.caller().name());
+            java.util.UUID player = bound.player();
+            // ADR-11: the privacy word for this lease's own request, raised before it closes (acts and agreements look back).
+            String kind = keepPrivate(a, player);
+            if (kind != null) flagPrivate(gm, player, bound.request(), kind);
             boolean failed = a.bool("failed", false);
             JsonObject out = gm.requests().done(a.string("lease"), a.caller().name(), a.integer("seen", -1, -1, Integer.MAX_VALUE));
             // Closed: the player's line ends (a follow-up the holder never got keeps it open, and the line with it).
@@ -626,8 +717,9 @@ public final class Api {
             // E8.4: the harness could not answer at all (every attempt failed): the server tells the player in their
             // language, as its other status words, instead of each harness carrying its own texts.
             // Every failed request is told (at most once each: a request fails once), never throttled away; only when it
-            // closed (a follow-up the holder never got keeps it open, and it comes back to be answered).
-            if (failed && out.get("closed").getAsBoolean()) gm.server().execute(() -> {
+            // closed (a follow-up the holder never got keeps it open, and it comes back to be answered). A rule's wake
+            // (E5.3) has no player to tell.
+            if (failed && !bound.system() && out.get("closed").getAsBoolean()) gm.server().execute(() -> {
                 var p = gm.server().getPlayerList().getPlayer(player);
                 if (p != null) gm.inbox().noticeAlways(p, "almighty.request.failed");
             });
@@ -654,10 +746,7 @@ public final class Api {
             if (player == null) throw RpcException.badRequest("memory.keep_private: for the request's player, with lease (or for)");
             String kind = a.string("kind");
             if (!kind.equals("secret") && !kind.equals("prank")) throw RpcException.badRequest("kind: secret or prank");
-            var flags = new ua.zentix.almighty.memory.Privacy.Flags(kind.equals("secret"), kind.equals("prank"), false);
-            String request = gm.requests().currentFor(player);
-            if (request != null) gm.requests().flag(request, flags);
-            gm.memory().flag(player, request, flags, System.currentTimeMillis());
+            String request = flagPrivate(gm, player, requestOf(gm, a, player), kind);
             JsonObject out = new JsonObject();
             out.addProperty("private", kind);
             if (request != null) out.addProperty("request", request);
@@ -701,7 +790,7 @@ public final class Api {
             if (names.isEmpty() && !everyone) throw RpcException.badRequest("memory.share: name the players it is for, or everyone: true");
             String request = gm.requests().currentFor(player);
             boolean secret = request != null && gm.requests().flags(request).secret();
-            var shared = gm.memory().share(player, requesterName(gm, a), text, names, everyone, secret, System.currentTimeMillis());
+            var shared = gm.memory().share(player, requesterName(gm, a), text, names, everyone, secret, request, System.currentTimeMillis());
             if (shared == null) throw RpcException.badRequest("memory.share: name the other players it is for, or everyone: true");
             var made = shared.agreement();
             JsonObject out = new JsonObject();
@@ -1154,8 +1243,9 @@ public final class Api {
             var decided = gm.decide(a.caller(), r, "function", a.raw(), lines, true);
             gm.commandZone(a, decided.as(), true);
             // Box holds (VISION V22): the owner's own work holds its boxes too (it is not refused by them).
-            gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, decided.as()), lines, true);
-            return CommandRunner.function(server, a, decided.as());
+            var shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, decided.as()), lines, true);
+            // E3.2: the global settings its lines change go into its change (one go: vanilla runs the function).
+            return gm.consistency().recordAround(shapes, () -> CommandRunner.function(server, a, decided.as()));
         }
         JsonArray results = new JsonArray();
         boolean ok = true;
@@ -1186,8 +1276,10 @@ public final class Api {
             gm.commandZone(lineArgs, decided.as(), false);
             // The global lane (VISION V22): this line's setting is recorded once it ran.
             gm.gate().charge(a.caller().name(), a.caller().requester(), decided.takes(), decided.explosions(), decided.size());
-            for (JsonElement res : CommandRunner.commands(server, lineArgs, decided.as()).getAsJsonArray()) {
-                if (res instanceof JsonObject first) gm.consistency().global(a.caller(), a.raw(), shapes.get(0), line, first);
+            final GmServer.ByEffect lineDecided = decided;
+            // The lane and the journal (E3.2): the line's global setting is numbered and recorded once it ran.
+            for (JsonElement res : gm.consistency().runRecorded(a.caller(), a.raw(), shapes, java.util.List.of(line),
+                    i -> CommandRunner.commands(server, lineArgs, lineDecided.as()).getAsJsonArray())) {
                 results.add(res);
                 if (res.isJsonObject() && !res.getAsJsonObject().get("ok").getAsBoolean()) ok = false;
             }

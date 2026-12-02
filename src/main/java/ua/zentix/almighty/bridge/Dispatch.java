@@ -43,6 +43,11 @@ public final class Dispatch {
         void end(Object token);
 
         long id(Object token);
+
+        /** Why the call's change is not fully undoable ({@code failed}, {@code truncated}), or null (E0.11). */
+        default String partial(Object token) {
+            return null;
+        }
     }
 
     private volatile Around around;
@@ -98,7 +103,12 @@ public final class Dispatch {
         Binding bind(Caller caller, String lease) throws RpcException;
     }
 
-    public record Binding(java.util.UUID player, String name, String ticket) {}
+    /** {@code system}: a wake of the agent's own (or the owner's) rule, which acts unasked (E5.3). */
+    public record Binding(java.util.UUID player, String name, String ticket, boolean system) {
+        public Binding(java.util.UUID player, String name, String ticket) {
+            this(player, name, ticket, false);
+        }
+    }
 
     private volatile Leases leases;
 
@@ -134,6 +144,7 @@ public final class Dispatch {
             }
             return bound;
         }
+        if (b.ticket() == null && b.system()) return bound;   // a wake of the agent's own rule: the agent acts unasked
         if (b.ticket() == null) {
             throw new RpcException(403, "ticket", "The request has no live ticket: ask " + b.name() + " to repeat");
         }
@@ -275,7 +286,17 @@ public final class Dispatch {
             if (token != null) a.end(token);
             tell(caller, name, p, text, v, e, start, change);
         });
-        return out;
+        if (token == null) return out;
+        // A change that is not fully undoable is said in the result (E0.11): never a silent loss of undo. A copy: a
+        // job's description is shared by every waiter.
+        return out.thenApply(v -> {
+            String why = a.partial(token);
+            if (why == null || !(v instanceof JsonObject o) || o.has("undo_partial")) return v;
+            JsonObject marked = o.deepCopy();
+            marked.addProperty("undo", "partial");
+            marked.addProperty("undo_partial", ua.zentix.almighty.audit.Journal.partialWords(why));
+            return marked;
+        });
     }
 
     private void tell(Caller caller, String name, JsonObject p, String text, JsonElement result, Throwable error, long start, long change) {

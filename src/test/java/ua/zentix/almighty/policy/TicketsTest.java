@@ -93,7 +93,7 @@ class TicketsTest {
         rq.tickets(tickets);
         String id = Tickets.newId();
         tickets.mint(id, alex, "Alex", "gm", 1, true);
-        rq.message(alex, "Alex", "gm", message(id, "hi", now.get()), true, false, ua.zentix.almighty.memory.Privacy.Flags.NONE);
+        rq.message(alex, "Alex", "gm", message(id, "hi", now.get()), true, false);
         now.addAndGet(59 * 60_000);
         assertEquals(alex, tickets.check(id, "gm").player(), "the request is open: its ticket lives");
         String lease = rq.take("gm", null, null, 0, (a, p) -> true).get("lease").getAsString();
@@ -111,7 +111,7 @@ class TicketsTest {
         rq.tickets(tickets);
         String id = Tickets.newId();
         tickets.mint(id, alex, "Alex", "gm", 1, true);
-        rq.message(alex, "Alex", "gm", message(id, "hi", now.get()), true, false, ua.zentix.almighty.memory.Privacy.Flags.NONE);
+        rq.message(alex, "Alex", "gm", message(id, "hi", now.get()), true, false);
         String lease = rq.take("gm", null, null, 0, (a, p) -> true).get("lease").getAsString();
         rq.done(lease, "gm");
         now.addAndGet(2 * 60_000);
@@ -125,7 +125,7 @@ class TicketsTest {
     @Test
     void aRestoredRequestsTicketWorksUntilItCloses(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
         ua.zentix.almighty.feed.Requests before = new ua.zentix.almighty.feed.Requests(now::get, dir.resolve("requests.json"));
-        before.message(alex, "Alex", "gm", message("old", "hi", now.get()), true, false, ua.zentix.almighty.memory.Privacy.Flags.NONE);
+        before.message(alex, "Alex", "gm", message("old", "hi", now.get()), true, false);
         before.save(true);
         now.addAndGet(30 * 60_000);
         ua.zentix.almighty.feed.Requests after = new ua.zentix.almighty.feed.Requests(now::get, dir.resolve("requests.json"));

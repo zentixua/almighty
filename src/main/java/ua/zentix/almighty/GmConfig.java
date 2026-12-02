@@ -30,12 +30,15 @@ public final class GmConfig {
     public static final Setting<Integer> MAX_CHUNKS;
     public static final Setting<Integer> LAG_MS;
     public static final Setting<Integer> AUDIT_DAYS;
+    public static final Setting<Integer> JOURNAL_MAX_DAYS;
+    public static final Setting<Integer> JOURNAL_MAX_MB;
     public static final Setting<java.util.List<? extends String>> FEED_NAMES;
     public static final Setting<java.util.List<? extends String>> FEED_TYPO_NAMES;
     public static final Setting<Integer> FEED_GM_MESSAGES;
     public static final Setting<String> FEED_DEFAULT_AGENT;
     public static final Setting<Integer> FEED_AWAY_SECONDS;
     public static final Setting<Boolean> SCRIPTS_ENABLED;
+    public static final Setting<Integer> RULE_WAKES_PER_HOUR;
     /** The game master's display name ({@link #name()}): {@code display_name}. Read it through {@link #name()}, which validates it. */
     public static final Setting<String> NAME;
     public static final String DEFAULT_NAME = "Almighty";
@@ -112,9 +115,17 @@ public final class GmConfig {
                         "the same setting by another request, so the agent tells its player the true end state. Counted in server ticks (50 ms each).");
         b.section("audit");
         AUDIT_DAYS = b.integer("days", 30, 1, 3650, "Days of audit log kept in logs/almighty/audit-<date>.jsonl (every GM call with effects and every refusal).");
+        b.section("journal");
+        JOURNAL_MAX_DAYS = b.integer("max_days", 30, 1, 3650, "Days of changes kept undoable (<world>/almighty/changes: what every GM call, rule and bot wrote, with what was there",
+                        "before). Older changes are dropped, and the server log says how many.");
+        JOURNAL_MAX_MB = b.integer("max_mb", 256, 8, 65536, "Megabytes of changes kept undoable on disk. Beyond it the oldest changes are dropped first, and the server log says",
+                        "how many; one change records at most half of it (the rest of a larger one is not undoable, and its undo says so).",
+                        "4 million changed blocks take about 73 MB.");
         b.section("scripts");
         SCRIPTS_ENABLED = b.bool("enabled", true, "Game master scripts (Groovy): the script method and rules with a script. Turn off if a rule disrupts the",
                         "server: rules with a script saved with the world then do not load but stay in the file (rules without a script still load).");
+        RULE_WAKES_PER_HOUR = b.integer("wakes_per_hour", 20, 0, 3600, "How many times one rule may wake the game master in an hour (a wake is a model turn, about $0.045 on a",
+                        "new session); past it the rule turns off with reason wake_budget. A rule may ask for fewer (wakes_per_hour), never more; 0: rules cannot wake.");
         b.section("bots");
         BOTS_MAX = b.integer("max", 8, 0, 100, "How many bots (players controlled by the game master) can be on the server at once. A bot costs the server",
                         "as much as a player: it keeps the chunks around it loaded.");

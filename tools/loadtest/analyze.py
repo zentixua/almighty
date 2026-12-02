@@ -1,6 +1,7 @@
 """The load test's numbers from one run directory (loadtest.py writes it; tests/test_analyze.py checks this file).
 
   python3 tools/loadtest/analyze.py <run dir> [<run dir> ...] [--md out.md]
+  python3 tools/loadtest/analyze.py <run dir> ... --gate [--baseline last.json] [--json out.json]   # the release gate
 
 Per request (one /gm line a player sent), within its window (from its sending to the same player's next one; the
 last runs to the end of the run):
@@ -18,6 +19,7 @@ Cost: the runner's ledger; each front or master call is charged to the request w
 (front) or whose request id it shares (master); consolidations are their own row. $ per active player-hour = $ per
 request × 22.3 requests per active player-hour (the replay set's rate, the memory study's convention).
 Host: host.jsonl (hostmon.py) and samples.jsonl (the mod's TPS and MSPT)."""
+import argparse
 import json
 import os
 import re
@@ -107,6 +109,7 @@ def compute(data):
     meta = data.get("meta") or {}
     t_end = meta.get("t_end") or max([s["t_send"] for s in steps] or [0]) + 3600
     windows(steps, t_end)
+    followup_start = {s["player"]: s.get("blocks_at_send") for s in steps if s["type"] == "followup"}
     says = defaultdict(list)          # uuid -> [(t, text)]
     for e in data["audit"]:
         if e.get("method") == "say" and e.get("outcome") == "ok" and e.get("requester"):
@@ -148,11 +151,22 @@ def compute(data):
             done = exp.get("effect") in (s.get("effects") or [])
         elif typ == "question":
             done = scenario.answered(reply, exp.get("answers", []))
-        elif typ == "build":
-            b0, b1 = (before.get(p) or {}).get("blocks"), (after.get(p) or {}).get("blocks")
+        elif typ == "chat":
+            done = scenario.answered(reply, exp["answers"]) if exp.get("answers") else bool(mine)
+        elif typ == "followup":
+            # its own blocks (E8.1): from its sending to its end, never the build's (which alone may place 25)
+            b0, b1 = s.get("blocks_at_send"), s.get("blocks")
             done = b0 is not None and b1 is not None and b0 >= 0 and b1 - b0 >= exp.get("blocks", 9)
             s["blocks_added"] = None if b0 is None or b1 is None else b1 - b0
-        elif typ == "recall":
+        elif typ == "build":
+            # whole-run blocks around the player's home; in the long scenario up to the follow-up's sending (a
+            # handed-off build may finish after its own window, but the follow-up's own blocks are not the build's)
+            b0, b1 = (before.get(p) or {}).get("blocks"), (after.get(p) or {}).get("blocks")
+            if s.get("blocks") is not None:
+                b1 = max(s["blocks"], followup_start.get(p, s["blocks"]) or s["blocks"])
+            done = b0 is not None and b1 is not None and b0 >= 0 and b1 - b0 >= exp.get("blocks", 9)
+            s["blocks_added"] = None if b0 is None or b1 is None else b1 - b0
+        elif typ in scenario.RECALLS:
             score = scenario.recalled(reply, exp.get("facts", []))
             done = score == 1.0
         else:
@@ -318,11 +332,10 @@ def analyze(d, data=None):
     st = (data.get("status_end") or {}).get("requests") or {}
     open_end = st.get("queued", 0) + st.get("leased", 0)
     by_step = {}
-    for k in range(len(scenario.TYPES)):
-        xs = [r["first"] for r in per if r["step"] == k]
-        if xs:
-            by_step[scenario.TYPES[k]] = {"p50": pct(xs, .5), "p90": pct(xs, .9), "max": pct(xs, 1.0),
-                                          "no_reply": sum(1 for x in xs if x is None)}
+    for typ in dict.fromkeys(r["type"] for r in per):
+        xs = [r["first"] for r in per if r["type"] == typ]
+        by_step[typ] = {"p50": pct(xs, .5), "p90": pct(xs, .9), "max": pct(xs, 1.0),
+                        "no_reply": sum(1 for x in xs if x is None)}
     sess = defaultdict(list)
     for r in per:
         for kind in (r.get("sessions") or [])[:1]:
@@ -331,7 +344,12 @@ def analyze(d, data=None):
     samples = data["samples"]
     tps = [x["tps"] for x in samples if x.get("tps")]
     mspt = [x["mspt"] for x in samples if x.get("mspt") is not None]
-    recall = [r["recall"] for r in per if r["recall"] is not None]
+    recall = [r["recall"] for r in per if r["recall"] is not None and r["type"] == "recall"] or \
+        [r["recall"] for r in per if r["recall"] is not None]
+    # E8.1: recall per kind (within the window, beyond it, the next day) and the follow-up after a build
+    recall_by = {t: round(statistics.mean(xs), 3) for t in scenario.RECALLS
+                 for xs in [[r["recall"] for r in per if r["type"] == t and r["recall"] is not None]] if xs}
+    followups = [r["done"] for r in per if r["type"] == "followup"]
     t_play, t_end = meta.get("t_play", 0), meta.get("t_end", 1e18)
     rep = {
         "tag": meta.get("tag", os.path.basename(d.rstrip("/"))), "players": meta.get("players"), "model": meta.get("model"),
@@ -349,8 +367,9 @@ def analyze(d, data=None):
         "lost": sum(1 for r in per if r["sent"] and not r["reached"]) + sum(1 for r in reached if not r["replied"] and not r["told"]),
         "done": sum(1 for r in per if r["done"]), "done_share": round(sum(1 for r in per if r["done"]) / n, 3) if n else None,
         "done_by_type": {t: f"{sum(1 for r in per if r['type'] == t and r['done'])}/{sum(1 for r in per if r['type'] == t)}"
-                         for t in scenario.TYPES if any(r["type"] == t for r in per)},
+                         for t in dict.fromkeys(r["type"] for r in per)},
         "recall": round(statistics.mean(recall), 3) if recall else None,
+        "recall_by": recall_by, "followup_done": f"{sum(followups)}/{len(followups)}" if followups else None,
         "by_step": by_step,
         "by_session": {k: {"n": len(v), "p50": pct(v, .5), "p90": pct(v, .9)} for k, v in sorted(sess.items())},
         "cost": round(total, 4), "cost_per_request": round(total / n, 4) if n else None,
@@ -432,7 +451,9 @@ def markdown(reps):
     for r in reps:
         out += ["", f"**{r['tag']}**: done by type {r['done_by_type']}; first reply by message "
                 + ", ".join(f"{k} {v['p50']}/{v['p90']}" for k, v in r["by_step"].items())
-                + "; by session " + ", ".join(f"{k} n{v['n']} {v['p50']}/{v['p90']}" for k, v in r["by_session"].items()),
+                + "; by session " + ", ".join(f"{k} n{v['n']} {v['p50']}/{v['p90']}" for k, v in r["by_session"].items())
+                + (f"; recall by kind {r['recall_by']}" if r.get("recall_by") else "")
+                + (f"; follow-up after a build done {r['followup_done']}" if r.get("followup_done") else ""),
                 "", "| request type | requests | $ total | $ per request | of it master |", "|---|---|---|---|---|"]
         for typ, c in r["cost_by_type"].items():
             out.append(f"| {typ} | {fmt(c.get('requests'))} | {fmt(c['cost'], 4)} | {fmt(c.get('per_request'), 4)} | "
@@ -457,17 +478,75 @@ def markdown(reps):
     return "\n".join(out) + "\n"
 
 
+# The release gate (VISION Scalability: "a load test with bot players on every release … against the last release").
+# Absolute: nothing lost, nobody left in silence, the stub's own record agrees with the analysis, every request was sent,
+# the server keeps its tick rate. Against the last release's gate file (same tag): first reply p90 at most this many
+# times the last one plus a second (host noise on shared CI runners), and TPS not lower by more than one.
+GATE_TPS_MIN = 18.0
+GATE_P90_FACTOR = 1.5
+GATE_P90_SLACK_S = 1.0
+
+
+def gate(rep, last=None):
+    """What fails the release gate for one run (empty: it passes). `last`: the same tag's headline from the last
+    release's gate file, or None (the first gated release, or a new player count)."""
+    fails = []
+    if not rep.get("requests"):
+        fails.append("no request in the run (the bots did not play)")
+    if rep.get("tps_min") is None:
+        fails.append("no TPS sample (the server's tick rate was not measured)")
+    if rep.get("lost"):
+        fails.append(f"{rep['lost']} request(s) lost")
+    if rep.get("silent"):
+        fails.append(f"{rep['silent']} request(s) left in silence")
+    if rep.get("not_sent"):
+        fails.append(f"{rep['not_sent']} request(s) never sent (a bot did not play)")
+    truth = rep.get("truth") or {}
+    if rep.get("model") == "stub" and not truth:
+        fails.append("the stub left no record of its own replies (truth.jsonl)")
+    if truth.get("mismatched"):
+        fails.append(f"the stub's record and the analysis disagree on {truth['mismatched']} request(s)")
+    if rep.get("tps_min") is not None and rep["tps_min"] < GATE_TPS_MIN:
+        fails.append(f"TPS fell to {rep['tps_min']} (gate {GATE_TPS_MIN})")
+    if last:
+        p90, was = rep.get("first_p90"), last.get("first_p90")
+        if p90 is not None and was is not None and p90 > was * GATE_P90_FACTOR + GATE_P90_SLACK_S:
+            fails.append(f"first reply p90 {p90} s against {was} s in the last release")
+        tps, was_tps = rep.get("tps_min"), last.get("tps_min")
+        if tps is not None and was_tps is not None and tps < was_tps - 1:
+            fails.append(f"TPS min {tps} against {was_tps} in the last release")
+    return fails
+
+
 def main():
-    dirs = [a for a in sys.argv[1:] if not a.startswith("--") and not a.endswith(".md")]
-    reps = [analyze(d) for d in dirs]
+    ap = argparse.ArgumentParser(description="The load test's numbers from run directories, and the release gate.")
+    ap.add_argument("dirs", nargs="+", help="run directories (loadtest.py run --out)")
+    ap.add_argument("--md", help="write the table here (default: print it)")
+    ap.add_argument("--json", help="write the runs' headlines here (the next release's baseline)")
+    ap.add_argument("--gate", action="store_true", help="exit 1 when a run fails the release gate")
+    ap.add_argument("--baseline", help="with --gate: the last release's --json file")
+    ap.add_argument("--inform", action="append", default=[], metavar="TAG",
+                    help="with --gate: report this run's verdict without failing on it (a figure not yet promised)")
+    a = ap.parse_args()
+    reps = [analyze(d) for d in a.dirs]
     for r in reps:
         print(json.dumps(headline(r), ensure_ascii=False))
     md = markdown(reps)
-    if "--md" in sys.argv:
-        open(sys.argv[sys.argv.index("--md") + 1], "w").write(md)
+    if a.md:
+        open(a.md, "w").write(md)
     else:
         print(md)
-
+    if a.json:
+        json.dump({"runs": [headline(r) for r in reps]}, open(a.json, "w"), indent=1)
+    if a.gate:
+        last = {r["tag"]: r for r in (read_json(a.baseline, {}) or {}).get("runs", [])} if a.baseline else {}
+        failed = False
+        for r in reps:
+            fails = gate(r, last.get(r["tag"]))
+            told = r["tag"] in a.inform
+            print(f"gate {r['tag']}{' (informative)' if told else ''}: " + ("pass" if not fails else "FAIL: " + "; ".join(fails)))
+            failed = failed or (bool(fails) and not told)
+        sys.exit(1 if failed else 0)
 
 if __name__ == "__main__":
     main()

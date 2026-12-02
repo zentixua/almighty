@@ -4,11 +4,18 @@
   "package": "ua.zentix.almighty.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "BlockEntityEditMixin",
     "ClearableMixin",
+    "EntityKillMixin",
+    "ContainerEditMixin",
     "ExplosionMixin",
     "FireBlockMixin",
+    "FurnaceEditMixin",
+    "HopperEditMixin",
     "LevelChunkMixin",
+    "LivingEntityDeathMixin",
     "LevelMixin",
+    "LootContainerEditMixin",
     "PlayerListMixin",
     "ServerLevelMixin"
   ],

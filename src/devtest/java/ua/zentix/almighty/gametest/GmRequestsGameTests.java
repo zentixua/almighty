@@ -132,7 +132,7 @@ public final class GmRequestsGameTests {
             // side on 26.x and their requests must not drop).
             long now = System.currentTimeMillis();
             gm.requests().message(ann.getUUID(), "e04-ann", "gm", new Requests.Message(null, "build me a mill", now - Requests.IDLE_MS - 1,
-                    "gm", null, "minecraft:overworld", new int[] {0, 64, 0}), true, false, Privacy.Flags.NONE);
+                    "gm", null, "minecraft:overworld", new int[] {0, 64, 0}), true, false);
             check(gm.requests().openFor(ann.getUUID()) != null, "the request is open");
             gm.requests().tick(now);
             check(gm.requests().openFor(ann.getUUID()) == null, "dropped after the idle time");
@@ -141,6 +141,41 @@ public final class GmRequestsGameTests {
             check(gm.requests().describe().getAsJsonObject("dropped").get("idle").getAsLong() >= 1, "counted in status");
         } finally {
             restore(h, gm, before, ann);
+        }
+        h.succeed();
+    }
+
+    /**
+     * E0.3: a harness that works through requests and never reads events is not reported away: /gm, then
+     * requests.take, and no away notice is pending for the player; a message nobody takes still awaits one. GameTest
+     * has no bridge, so the test starts each message's away timer itself (no server-wide agents table is swapped:
+     * tests run side by side on 26.x).
+     */
+    @GameTest(template = "floor", batch = "gm_requests_away", timeoutTicks = 100)
+    public static void aTakenRequestGetsNoAwayNotice(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = friends(h, gm);
+        ServerPlayer ann = player(h, "e03-ann", UUID.randomUUID());
+        ServerPlayer bob = player(h, "e03-bob", UUID.randomUUID());
+        long later = System.currentTimeMillis() + 600_000;
+        try {
+            drain(gm);
+            gmCommand(h, ann, "build me a well");
+            gm.inbox().awaitPickup("gm", ann.getUUID(), later);
+            JsonObject r = call(gm, "requests.take", new JsonObject());
+            check(r.get("player").getAsString().equals("e03-ann"), "taken: " + r);
+            check(!gm.inbox().awaitsPickup(ann.getUUID()), "taken: no away notice can follow");
+            gm.inbox().awaitPickup("gm", bob.getUUID(), later);
+            check(gm.inbox().awaitsPickup(bob.getUUID()), "a message nobody took still awaits one");
+            gmCommand(h, ann, "with a roof");
+            gm.inbox().awaitPickup("gm", ann.getUUID(), later);
+            call(gm, "requests.heartbeat", params("{\"lease\":\"%s\"}", r.get("lease").getAsString()));
+            check(!gm.inbox().awaitsPickup(ann.getUUID()), "a follow-up delivered by a heartbeat counts as taken");
+            call(gm, "requests.done", params("{\"lease\":\"%s\"}", r.get("lease").getAsString()));
+            gm.inbox().taken("gm", bob.getUUID());
+            drain(gm);
+        } finally {
+            restore(h, gm, before, ann, bob);
         }
         h.succeed();
     }
@@ -189,7 +224,7 @@ public final class GmRequestsGameTests {
         gm.tickets().mint(ticket, ann, "x1-restart", "gm", 0, true);
         Requests one = new Requests(System::currentTimeMillis, dir.resolve("requests.json"));
         one.message(ann, "x1-restart", "gm", new Requests.Message(ticket, "a bridge over the river", now, "gm", null, "minecraft:overworld",
-                new int[] {0, 64, 0}), true, false, Privacy.Flags.NONE);
+                new int[] {0, 64, 0}), true, false);
         one.take("gm", null, "a", 0, (x, p) -> true);
         one.save(true);
         Memory before = new Memory(dir.resolve("memory"), java.time.ZoneId::systemDefault);
@@ -216,8 +251,9 @@ public final class GmRequestsGameTests {
     }
 
     /**
-     * V23: a secret request's act (classified from the player's own words) is the requester's alone: another player's
-     * context shows only that something private happened, never what or where.
+     * V23: a secret request's act (marked by the agent through the contract, ADR-11: the server reads no words for it)
+     * is the requester's alone: another player's context shows only that something private happened, never what or
+     * where.
      */
     @GameTest(template = "floor", batch = "gm_requests_secret", timeoutTicks = 200)
     public static void aSecretRequestsActIsTheRequestersAlone(GameTestHelper h) throws Exception {
@@ -231,8 +267,9 @@ public final class GmRequestsGameTests {
             drain(gm);
             gmCommand(h, cid, "по секрету: сделай мне тайник под домом");
             JsonObject taken = call(gm, "requests.take", new JsonObject());
-            check("secret".equals(taken.has("private") ? taken.get("private").getAsString() : null), "flagged secret by the server: " + taken);
+            check(!taken.has("private"), "the server reads no words for secrecy (E7.7): " + taken);
             String lease = taken.get("lease").getAsString();
+            call(gm, "memory.keep_private", params("{\"kind\":\"secret\",\"lease\":\"%s\"}", lease));
             h.getLevel().getChunk(at);
             // Not joined: a build's answer may wait for a tick, and this is the server thread (Pitfalls).
             gm.dispatch().invoke(GM, "build", params("{\"ops\":[{\"op\":\"set\",\"pos\":[%d,%d,%d],\"block\":\"minecraft:chest\"}],\"wait\":0,"
@@ -251,6 +288,42 @@ public final class GmRequestsGameTests {
                     "another player sees neither what nor where:\n" + others);
             check(others.contains("for x1-cid: something private"), "only that something private happened:\n" + others);
         });
+    }
+
+    /**
+     * ADR-11 (E7.6): any harness marks its request private with keep_private on say and requests.done: the flag
+     * rises (none never lowers it), rule 0 holds (a secret request's agreement for others is kept as the player's own).
+     */
+    @GameTest(template = "floor", batch = "gm_requests_keep_private", timeoutTicks = 100)
+    public static void keepPrivateOnSayAndDoneOnlyRaises(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = friends(h, gm);
+        ServerPlayer dan = player(h, "e76-dan", UUID.randomUUID());
+        try {
+            drain(gm);
+            gmCommand(h, dan, "build me a little shed by the lake");
+            JsonObject taken = call(gm, "requests.take", new JsonObject());
+            check(!taken.has("private"), "plain words: not flagged by the server: " + taken);
+            String lease = taken.get("lease").getAsString(), request = taken.get("request").getAsString();
+            call(gm, "say", params("{\"text\":\"On it\",\"keep_private\":\"secret\",\"lease\":\"%s\"}", lease));
+            check(gm.requests().flags(request).secret(), "say's keep_private raised it to secret");
+            call(gm, "say", params("{\"text\":\"Still on it\",\"keep_private\":\"none\",\"lease\":\"%s\"}", lease));
+            check(gm.requests().flags(request).secret(), "none never lowers it");
+            JsonObject shared = call(gm, "memory.share", params("{\"text\":\"e76_eve may use the shed\",\"players\":[\"e76_eve\"],"
+                    + "\"lease\":\"%s\"}", lease));
+            check(shared.has("result") && shared.get("result").getAsString().contains("not shared"), "rule 0: a secret request shares nothing: " + shared);
+            try {
+                gm.dispatch().invoke(GM, "say", params("{\"text\":\"x\",\"keep_private\":\"maybe\",\"lease\":\"%s\"}", lease));
+                throw new GameTestAssertException("an unknown keep_private ran");
+            } catch (RpcException e) {
+                check(e.status() == 400, "unknown value refused: " + e.getMessage());
+            }
+            call(gm, "requests.done", params("{\"lease\":\"%s\",\"keep_private\":\"prank\"}", lease));
+            check(gm.requests().flags(request).prank() && gm.requests().flags(request).secret(), "done's keep_private raised prank too, secret kept");
+        } finally {
+            restore(h, gm, before, dan);
+        }
+        h.succeed();
     }
 
     /**

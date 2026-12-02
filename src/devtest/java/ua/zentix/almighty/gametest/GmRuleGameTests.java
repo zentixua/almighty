@@ -125,6 +125,172 @@ public final class GmRuleGameTests {
         });
     }
 
+    /**
+     * E3.5: a script rule's own writes (a direct block write, not a command) go to the rule's journal change as a
+     * declarative rule's commands do: changes lists rule <name> and undo {change} reverts them.
+     */
+    @GameTest(template = "floor", batch = "gm_rules_script_journal", timeoutTicks = 200)
+    public static void scriptRuleWritesAreJournaled(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer p = player(h, "rule-script-journal", UUID.randomUUID());
+        BlockPos at = h.absolutePos(new BlockPos(3, 2, 3)), mark = h.absolutePos(new BlockPos(6, 2, 6));
+        long[] change = new long[1];
+        try {
+            JsonObject spec = new JsonObject();
+            spec.addProperty("event", Gt.BREAK_EVENT);
+            spec.addProperty("name", "script-journal");
+            spec.addProperty("script", String.format(Locale.ROOT,
+                    "event.level.setBlock(new BlockPos(%d, %d, %d), Blocks.GOLD_BLOCK.defaultBlockState(), 3)",
+                    mark.getX(), mark.getY(), mark.getZ()));
+            call(gm, "rule.add", spec.toString());
+            breaks(h, at, p);
+            check(h.getLevel().getBlockState(mark).is(Blocks.GOLD_BLOCK), "the rule's script wrote");
+            // The recording cost per fire (E3.5's PR figure): entering and leaving a change around an empty fire.
+            ua.zentix.almighty.audit.Journal.Change bench = gm.journal().begin("gm", "bench", null);
+            int n = 200_000;
+            long t0 = System.nanoTime();
+            for (int i = 0; i < n; i++) ua.zentix.almighty.audit.Journal.with(bench, () -> null);
+            System.out.println("E3.5 recording cost per fire: " + (System.nanoTime() - t0) / n + " ns (Journal.with around an empty fire)");
+            bench.release();
+            gm.closeRuleChanges();
+            JsonObject newest = gm.journal().list(5).asList().stream().map(e -> e.getAsJsonObject())
+                    .filter(o -> o.get("method").getAsString().startsWith("rule ")).findFirst().orElseThrow();
+            check(newest.get("method").getAsString().equals("rule script-journal") && newest.get("positions").getAsLong() >= 1,
+                    "the script's write is a change of its rule: " + newest);
+            change[0] = newest.get("id").getAsLong();
+            call(gm, "undo", String.format(Locale.ROOT, "{\"change\":%d,\"wait\":0}", change[0]));
+        } finally {
+            try {
+                call(gm, "rule.remove", "{\"name\":\"script-journal\"}");
+            } catch (Exception ignored) {
+                // Not added.
+            }
+            h.getLevel().getServer().getPlayerList().remove(p);
+        }
+        h.succeedWhen(() -> {
+            check(h.getLevel().getBlockState(mark).isAir(), "reverted: " + h.getLevel().getBlockState(mark));
+            check(gm.journal().describe(change[0]).has("undone_by"), "marked undone");
+        });
+    }
+
+    /**
+     * E5.1 (one rule lever): a script is an action of the declarative rule, so when stands beside it: a condition that
+     * does not hold keeps the script from running.
+     */
+    @GameTest(template = "floor", batch = "gm_rules_script_when", timeoutTicks = 100)
+    public static void aScriptRuleObeysWhen(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer p = player(h, "rule-script-when", UUID.randomUUID());
+        BlockPos at = h.absolutePos(new BlockPos(3, 2, 3)), mark = h.absolutePos(new BlockPos(6, 2, 6));
+        try {
+            JsonObject spec = new JsonObject();
+            spec.addProperty("event", Gt.BREAK_EVENT);
+            spec.addProperty("name", "script-when");
+            spec.add("when", com.google.gson.JsonParser.parseString("{\"no_such_field\": {\"exists\": true}}"));
+            spec.addProperty("script", String.format(Locale.ROOT,
+                    "event.level.setBlock(new BlockPos(%d, %d, %d), Blocks.GOLD_BLOCK.defaultBlockState(), 3)", mark.getX(), mark.getY(), mark.getZ()));
+            JsonObject added = call(gm, "rule.add", spec.toString()).getAsJsonObject();
+            check(added.toString().contains("script"), "a script rule with when is accepted: " + added);
+            breaks(h, at, p);
+            check(h.getLevel().getBlockState(mark).isAir(), "the condition does not hold: the script did not run");
+        } finally {
+            try {
+                call(gm, "rule.remove", "{\"name\":\"script-when\"}");
+            } catch (Exception ignored) {
+                // Not added.
+            }
+            h.getLevel().getServer().getPlayerList().remove(p);
+        }
+        h.succeed();
+    }
+
+    /**
+     * E5.3 (ADR-5): a rule's wake opens one system request for the creator's agent, and a burst merges into it with
+     * every event's key fields: 10 players breaking a block within a moment give one request listing all 10 names;
+     * the agent answers with the lease (say) and closes it (requests.done).
+     */
+    @GameTest(template = "floor", batch = "gm_rules_wake", timeoutTicks = 200)
+    public static void aBurstOfWakesIsOneRequestWithEveryName(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        java.util.List<ServerPlayer> players = new java.util.ArrayList<>();
+        BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
+        try {
+            // Drain what other tests left (each closed, as GmRequestsGameTests does).
+            for (int i = 0; i < 100; i++) {
+                JsonObject r = call(gm, "requests.take", "{\"wait\":0}").getAsJsonObject();
+                if (!r.has("lease") || r.get("lease").isJsonNull()) break;
+                if (!r.has("follow_up")) call(gm, "requests.done", String.format(Locale.ROOT, "{\"lease\":\"%s\"}", r.get("lease").getAsString()));
+            }
+            call(gm, "rule.add", String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"wake-burst\",\"then\":[{\"wake\":\"A block was broken\"}]}",
+                    Gt.BREAK_EVENT));
+            for (int i = 0; i < 10; i++) {
+                ServerPlayer p = player(h, "wkburst" + i, UUID.randomUUID());
+                players.add(p);
+                breaks(h, at, p);
+            }
+            JsonObject taken = call(gm, "requests.take", "{\"wait\":0}").getAsJsonObject();
+            check(taken.has("lease") && taken.has("system"), "a system request for the rule: " + taken);
+            String text = taken.getAsJsonArray("messages").toString();
+            for (int i = 0; i < 10; i++) check(text.contains("wkburst" + i), "every player's name is kept: wkburst" + i + " in " + text);
+            check(taken.getAsJsonArray("messages").size() == 1, "one message: the burst merged into it");
+            JsonObject again = call(gm, "requests.take", "{\"wait\":0}").getAsJsonObject();
+            check(!again.has("lease") || again.get("lease").isJsonNull(), "one request for the burst, not ten: " + again);
+            String lease = taken.get("lease").getAsString();
+            call(gm, "say", String.format(Locale.ROOT, "{\"text\":\"Welcome!\",\"to\":\"wkburst0\",\"lease\":\"%s\"}", lease));
+            JsonObject done = call(gm, "requests.done", String.format(Locale.ROOT, "{\"lease\":\"%s\"}", lease)).getAsJsonObject();
+            check(done.toString().contains("true"), "closed: " + done);
+        } finally {
+            try {
+                call(gm, "rule.remove", "{\"name\":\"wake-burst\"}");
+            } catch (Exception ignored) {
+                // Not added.
+            }
+            for (ServerPlayer p : players) h.getLevel().getServer().getPlayerList().remove(p);
+        }
+        h.succeed();
+    }
+
+    /** E5.4: a rule past its wakes an hour turns itself off with reason wake_budget and says so (rule.off). */
+    @GameTest(template = "floor", batch = "gm_rules_wake_budget", timeoutTicks = 200)
+    public static void aRulePastItsWakeBudgetTurnsOff(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        java.util.List<ServerPlayer> players = new java.util.ArrayList<>();
+        BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
+        long after = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+        try {
+            call(gm, "rule.add", String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"wake-budget\",\"wakes_per_hour\":3,"
+                    + "\"then\":[{\"wake\":\"A block was broken\"}]}", Gt.BREAK_EVENT));
+            for (int i = 0; i < 4; i++) {
+                ServerPlayer p = player(h, "wkbudget" + i, UUID.randomUUID());
+                players.add(p);
+                breaks(h, at, p);
+            }
+            check("off".equals(state(gm, "wake-budget")), "the 4th wake with a budget of 3 turns the rule off: " + state(gm, "wake-budget"));
+            String feed = gm.feed().read(after, 500, 0).toString();
+            check(feed.contains("rule.off") && feed.contains("wake_budget"), "rule.off says why: " + feed);
+            // Added again under its name, the rule keeps its count: the next wake turns it off at once.
+            call(gm, "rule.add", String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"wake-budget\",\"wakes_per_hour\":3,"
+                    + "\"then\":[{\"wake\":\"A block was broken\"}]}", Gt.BREAK_EVENT));
+            ServerPlayer again = player(h, "wkbudget9", UUID.randomUUID());
+            players.add(again);
+            breaks(h, at, again);
+            check("off".equals(state(gm, "wake-budget")), "re-adding does not reset the budget: " + state(gm, "wake-budget"));
+        } finally {
+            try {
+                call(gm, "rule.remove", "{\"name\":\"wake-budget\"}");
+            } catch (Exception ignored) {
+                // Not added.
+            }
+            for (ServerPlayer p : players) h.getLevel().getServer().getPlayerList().remove(p);
+            for (int i = 0; i < 20; i++) {
+                JsonObject r = call(gm, "requests.take", "{\"wait\":0}").getAsJsonObject();
+                if (!r.has("lease") || r.get("lease").isJsonNull()) break;
+                if (!r.has("follow_up")) call(gm, "requests.done", String.format(Locale.ROOT, "{\"lease\":\"%s\"}", r.get("lease").getAsString()));
+            }
+        }
+        h.succeed();
+    }
+
     /** Final audit M1: below owner, a rule that writes event fields to the feed (they carry players' places) needs observe.players. */
     @GameTest(template = "floor", batch = "gm_rules_fields")
     public static void fieldRulesNeedObservePlayers(GameTestHelper h) throws Exception {
@@ -162,11 +328,18 @@ public final class GmRuleGameTests {
             gm.pause().resume("gm");
             breaks(h, at, p);
             check(emits(gm, after) == 1, "the rule after resume: " + emits(gm, after));
-            // Pause of all stops scripts and rules made below the owner; this one is the owner's (private, unasked).
+            // Pause of all stops every rule an agent made, this owner-floor agent's too (hard rule 2, E0.8); a rule the
+            // server itself made (internal: the console's, no agent) runs on. The pause of all lasts within this one call
+            // on the server thread, so batches running side by side (26.x) never see it.
+            BlockPos mark = h.absolutePos(new BlockPos(6, 2, 6));
+            GmGameTests.call(h, "rule.add", GmGameTests.params("{\"event\":\"%s\",\"name\":\"watch-break-internal\",\"then\":"
+                    + "[{\"command\":\"setblock %d %d %d minecraft:gold_block\"}]}", Gt.BREAK_EVENT, mark.getX(), mark.getY(), mark.getZ()))
+                    .get(1, TimeUnit.SECONDS);
             gm.pause().pause(null);
             breaks(h, at, p);
             GmGameTests.endPauseOfAll(gm, kept);
-            check(emits(gm, after) == 2, "an owner-made rule stopped on pause of all: " + emits(gm, after));
+            check(emits(gm, after) == 1, "an owner-floor agent's rule ran on pause of all: " + emits(gm, after));
+            check(h.getLevel().getBlockState(mark).is(Blocks.GOLD_BLOCK), "an internal rule stopped on pause of all");
             //? if neoforge {
             call(gm, "rule.add", "{\"event\":\"CommandEvent\",\"name\":\"watch-commands\"}");
             after = gm.feed().read(0, 4096, 0).get("next").getAsLong();
@@ -177,7 +350,7 @@ public final class GmRuleGameTests {
             check(emits(gm, after) == 1 && !feed.contains("a secret"), "private message in a rule's output: " + feed);
             //?}
         } finally {
-            for (String name : new String[] {"watch-break", "watch-commands"}) {
+            for (String name : new String[] {"watch-break", "watch-commands", "watch-break-internal"}) {
                 try {
                     call(gm, "rule.remove", "{\"name\":\"" + name + "\"}");
                 } catch (Exception ignored) {
@@ -265,6 +438,75 @@ public final class GmRuleGameTests {
             gm.roles().set(id, "rule-builder", null, null, Role.OWNER, "test");
             gm.policies().set(before);
             h.getLevel().getServer().getPlayerList().remove(builder);
+        }
+        h.succeed();
+    }
+
+    /**
+     * E1.2: on a by-effect world a rule's command is decided by effect as its creator: a kind the creator lacks is
+     * refused when the rule is added, one they hold runs at a fire (at the role's level), and once the kind is taken
+     * away the rule turns off at its next fire. The creator is a member whom the owner let make rules (a kind grant of
+     * almighty.rules), on survival-friends.
+     */
+    @GameTest(template = "floor", batch = "gm_rules_by_effect")
+    public static void ruleCommandsAreDecidedByEffect(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        UUID id = UUID.randomUUID();
+        ServerPlayer alex = player(h, "rule-member", id);
+        BlockPos mine = h.absolutePos(new BlockPos(3, 2, 3)), gold = h.absolutePos(new BlockPos(5, 2, 5));
+        String when = String.format(Locale.ROOT, "{\"pos.1\":%d}", mine.getY());
+        java.nio.file.Path file = gm.profiles().ownerDir().resolve("rules-test.toml");
+        try {
+            GmDecideGameTests.byEffect(h, gm, "survival-friends", UUID.randomUUID());
+            check(gm.roles().grantKind(ua.zentix.almighty.policy.Node.RULES, Role.MEMBER, 0, "test") == null, "members may make rules");
+            ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+            String t = ticket(h, gm, alex);
+            // A kind the member lacks (defaultgamemode: world.rules, a builder's on survival-friends): refused at add.
+            RpcException lacks = refused(gm, "rule.add", "{\"event\":\"" + Gt.BREAK_EVENT + "\",\"name\":\"fire\",\"then\":[{\"command\":"
+                    + "\"defaultgamemode survival\"}],\"for\":\"" + t + "\"}");
+            check(lacks.status() == 403 && lacks.details().has("kinds") && lacks.details().get("kinds").toString().contains("world.rules"),
+                    "refused at add for world.rules: " + lacks.getMessage() + " " + lacks.details());
+            // What the owner wants confirmed each time (confirm_first) has nobody to confirm it in a rule: refused.
+            GmDecideGameTests.byEffect(h, gm, "survival-friends", UUID.randomUUID(), "[safety]\nconfirm_first = [\"setblock\"]");
+            RpcException first = refused(gm, "rule.add", String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"gold\",\"then\":[{\"command\":"
+                    + "\"setblock %d %d %d minecraft:gold_block\"}],\"for\":\"%s\"}", Gt.BREAK_EVENT, gold.getX(), gold.getY(), gold.getZ(), t));
+            check(first.status() == 403 && first.getMessage().contains("confirm_first"), "confirm_first in a rule: " + first.getMessage());
+            GmDecideGameTests.byEffect(h, gm, "survival-friends", UUID.randomUUID());
+            // A kind the member holds (blocks, at level 2: setblock): added, and it runs at a fire.
+            call(gm, "rule.add", String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"gold\",\"when\":%s,\"then\":[{\"command\":"
+                    + "\"setblock %d %d %d minecraft:gold_block\"}],\"for\":\"%s\"}", Gt.BREAK_EVENT, when, gold.getX(), gold.getY(), gold.getZ(), t));
+            breaks(h, mine, alex);
+            check(h.getLevel().getBlockState(gold).is(Blocks.GOLD_BLOCK), "the member's rule ran at its fire");
+            check(state(gm, "gold").equals("on"), "still on: " + state(gm, "gold"));
+            // The owner takes blocks away from members (an owner's copy of the profile): the next fire turns it off.
+            String shipped;
+            var res = h.getLevel().getServer().getResourceManager().getResource(
+                    net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(ua.zentix.almighty.Almighty.ID, "almighty/profiles/survival-friends.toml"));
+            check(res.isPresent(), "the shipped profile");
+            try (var in = res.get().open()) {
+                shipped = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            }
+            check(shipped.contains("[\"read\", \"chat.reply\", \"chat.all\", \"blocks\", "), "members hold blocks in the shipped profile");
+            java.nio.file.Files.createDirectories(file.getParent());
+            java.nio.file.Files.writeString(file, shipped.replace("[\"read\", \"chat.reply\", \"chat.all\", \"blocks\", ", "[\"read\", \"chat.reply\", \"chat.all\", "));
+            GmDecideGameTests.byEffect(h, gm, "rules-test", UUID.randomUUID());
+            h.getLevel().setBlockAndUpdate(gold, Blocks.AIR.defaultBlockState());
+            breaks(h, mine, alex);
+            check(h.getLevel().getBlockState(gold).isAir(), "not run once the member lost blocks");
+            check(state(gm, "gold").equals("off"), "turned off at that fire, still listed: " + state(gm, "gold"));
+        } finally {
+            for (String n : new String[]{"fire", "gold"}) {
+                try {
+                    gm.dispatch().invoke(Caller.INTERNAL, "rule.remove", params("{\"name\":\"" + n + "\"}"));
+                } catch (RpcException e) {
+                    // not there
+                }
+            }
+            gm.roles().clearKind(ua.zentix.almighty.policy.Node.RULES);
+            java.nio.file.Files.deleteIfExists(file);
+            GmDecideGameTests.restore(h, gm, before);
+            h.getLevel().getServer().getPlayerList().remove(alex);
         }
         h.succeed();
     }

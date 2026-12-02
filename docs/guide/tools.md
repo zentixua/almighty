@@ -70,6 +70,7 @@ Messages to players: style chat (with the game master's name), title, subtitle o
 | `style` | string | one of `chat`, `title`, `subtitle`, `actionbar`; default `"chat"` |
 | `done` | boolean | With for: this line closes that request. If its work has all finished, this line is the player's receipt (the server adds [Undo] for what can be undone and sends no "Done for you" line of its own); while work still runs, the server's receipt comes when it ends. Only a chat line that reaches the requester can be the receipt. The result's request says which: closed, working, kept (the line does not reach them as chat: the server's receipt stays) or none. |
 | `ask` | boolean | Mark a line that asks the player something back before you act (which place, which of two very different things). The server counts these per player (status friction): within the player's rights a question back is usually needless, so ask only when the request has two very different meanings. |
+| `keep_private` | string | one of `none`, `secret`, `prank`; With a lease (or for): this request is a secret (others never see what it was; a surprise, a hidden place, "don't tell") or a prank (the act may be seen, who asked may not). Only this flag hides a request: the server reads no words for it. Set it on every reply that is one; a flag only rises, none or absent leaves it as it is. |
 
 ## script
 
@@ -84,7 +85,7 @@ Run Groovy on the server thread, with the whole game and every mod reachable. Us
 
 ## rule
 
-Make the server react to a game event by itself, in the same tick, while you are elsewhere. Use it for anything that must happen every time something occurs: protect blocks, greet players, run an autopilot. action add needs an event - a NeoForge event class ("BlockEvent.BreakEvent"), a Fabric callback ("PlayerBlockBreakEvents.BEFORE") or "tick"; find names with action types - and then either when/then (declarative, builder and up) or script (Groovy, owner); with neither, the event's fields go to the feed, which shows you what when can test. A declarative rule acts with its creator's rights, re-checked each time it fires, and below owner expires after ttl_hours (at most 7 days). A rule that runs over its budget_ms, errors 10 times in a row or floods the feed turns itself off and says why (rule.off in the feed), and bots it drove stop. Example: {"action": "add", "name": "keep_ore", "event": "BlockEvent.BreakEvent", "when": {"state": "minecraft:diamond_ore"}, "then": ["cancel"], "ttl_hours": 2}.
+Make the server react to a game event by itself, in the same tick, while you are elsewhere. Use it for anything that must happen every time something occurs: protect blocks, greet players, run an autopilot. action add needs an event - a NeoForge event class ("BlockEvent.BreakEvent"), a Fabric callback ("PlayerBlockBreakEvents.BEFORE") or "tick"; find names with action types - and then when/then (builder and up), a script (Groovy, owner) or both: the script is one more action, "script" in then (alone it is the only action); with none, the event's fields go to the feed, which shows you what when can test. Every rule acts with its creator's rights, re-checked each time it fires, and what its fires change is one undoable change (rule <name> in changes), and below owner expires after ttl_hours (at most 7 days). A rule that runs over its budget_ms, errors 10 times in a row or floods the feed turns itself off and says why (rule.off in the feed), and bots it drove stop. Example: {"action": "add", "name": "keep_ore", "event": "BlockEvent.BreakEvent", "when": {"state": "minecraft:diamond_ore"}, "then": ["cancel"], "ttl_hours": 2}.
 
 | Parameter | Type | Notes |
 |---|---|---|
@@ -92,7 +93,7 @@ Make the server react to a game event by itself, in the same tick, while you are
 | `event` | string | add: event class, callback or "tick" |
 | `script` | string | add: Groovy with event, rule and the script variables (owner); event.canceled = true cancels, gm.emit writes to the feed |
 | `when` | object | add: conditions on the event's fields, {"path": value} or {"path": {"ne|lt|gt|in|contains|exists": x}}; dotted paths such as pos.1 |
-| `then` | array | add: actions in order - "cancel", "emit", {"say": "text with {path}", "to"?, "style"?}, {"command": "..."}; to and commands take only plain names, ids and numbers from {path} |
+| `then` | array | add: actions in order - "cancel", "emit", "script" (the rule's script, where it runs), {"say": "text with {path}", "to"?, "style"?}, {"command": "..."}, {"wake": "note with {path}"} (wakes you: a system request of this rule in events {request: take}, with the rule creator's rights; a burst merges into one, listing who and where; prefer say or command when there is nothing to decide); to and commands take only plain names, ids and numbers from {path} |
 | `name` | string | add: replaces a rule of the same name; remove: the rule to remove |
 | `every` | integer | add: at most once per N ticks |
 | `limit` | integer | add: remove the rule after N runs |
@@ -101,6 +102,7 @@ Make the server react to a game event by itself, in the same tick, while you are
 | `budget_ms` | number | add: average time per tick over 20 ticks (default 5, at most 2.5 below owner); one run may take 20 times this |
 | `persist` | boolean | add: keep the rule across restarts |
 | `ttl_hours` | number | add: remove after this many hours |
+| `wakes_per_hour` | integer | add: wake actions allowed per hour (at most the owner's, scripts.wakes_per_hour, default 20); past it the rule turns off (rule.off, wake_budget) |
 | `id` | integer | remove: the rule's id |
 | `query` | string | types: part of an event name |
 
@@ -118,6 +120,7 @@ Read the event feed: chat, joins and leaves, deaths with cause, advancements, di
 | `lane` | string | take: only this lane (talk, master …); handoff: the lane that takes it over |
 | `note` | string | handoff: what the next holder needs to know |
 | `worker` | string | take: which of your workers holds the lease (a dispatcher taking for many) |
+| `keep_private` | string | one of `none`, `secret`, `prank`; request done: as say's keep_private, for the request this lease holds, before it closes. |
 
 ## view
 

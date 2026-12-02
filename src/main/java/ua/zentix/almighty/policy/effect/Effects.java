@@ -12,9 +12,7 @@ import ua.zentix.almighty.policy.Confirmations;
 import ua.zentix.almighty.policy.Profiles;
 import ua.zentix.almighty.policy.Role;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -22,21 +20,15 @@ import java.util.function.Predicate;
 
 /**
  * The effect reader on one server (feedback F4): the effect tables (re-read when {@code /reload} replaces the data),
- * the effects of a call's commands, the allowance a call runs with in a profile, and the shadow log. In shadow, rights
- * are still decided as before ({@code policy.toml} version 1, the gate and its questions); each command call is also
- * decided by effect and both answers are written to the server log ({@code Almighty effect: …}) and kept for
- * {@code /almighty check recent}, so an owner (and the F5 switch) can see where they differ. Server thread.
+ * the effects of a call's commands and the allowance a call runs with in a profile. Every world decides by effect on
+ * one path (ADR-4; the shadow log beside v1's answers went with E1.6). Server thread.
  */
 public final class Effects {
     private static final Logger LOG = LogUtils.getLogger();
-    /** The friends template the shadow compares with while a world is on {@code legacy} (design: v2 friends). */
-    public static final String SHADOW_PROFILE = "survival-friends";
-    static final int RECENT = 200;
-    /** A call with more commands than this is not read in shadow (each is read once it runs by effect). */
-    public static final int SHADOW_MAX_COMMANDS = 100;
-    /** The effects kept per call in {@code recent} and the longest shadow log line. */
-    static final int KEPT_EFFECTS = 20;
-    static final int MAX_LINE = 2000;
+    /** The template a world on {@code legacy} is offered (F17) and whose answers the migration's audit lines give. */
+    public static final String MIGRATION_TEMPLATE = "survival-friends";
+    /** A call with more commands than this is not read a second time (strike windows, the migration's line). */
+    public static final int MAX_READ_COMMANDS = 100;
 
     private final MinecraftServer server;
     private final Predicate<String> isBot;
@@ -45,7 +37,6 @@ public final class Effects {
     private String ownerSeen = "";
     private EffectTable table = EffectTable.EMPTY;
     private List<String> errors = List.of();
-    private final Deque<JsonObject> recent = new ArrayDeque<>();
 
     public Effects(MinecraftServer server, Predicate<String> isBot, java.nio.file.Path ownerDir) {
         this.server = server;
@@ -175,7 +166,7 @@ public final class Effects {
             }
         }
         return new Decide.Allowance(profile.name(), role.id(), owner, kinds, max, opLevel, ceiling.commandLevel(), levelNeeded,
-                profile.resetQuestion());
+                profile.resetQuestion(), profile.compat().modsAtRoleLevel());
     }
 
     /**
@@ -196,61 +187,34 @@ public final class Effects {
         }
         Integer max = ua.zentix.almighty.policy.Nodes.maxLevel(player);
         return new Decide.Allowance(a.profile(), a.role(), false, Set.copyOf(kinds), max == null ? a.maxLevel() : max, a.opLevel(),
-                a.ceilingLevel(), a.levelNeeded(), a.resetQuestion());
+                a.ceilingLevel(), a.levelNeeded(), a.resetQuestion(), a.modsAtRoleLevel());
     }
 
-    /** The profile the shadow decides with: the world's, or the friends template while the world is on legacy. */
-    public static Profiles.Profile shadowProfile(Profiles.Loaded profiles) {
+    /** The template the migration offer's numbers come from: the world's, or the friends template while it is on legacy (F17). */
+    public static Profiles.Profile migrationTemplate(Profiles.Loaded profiles) {
         Profiles.Profile active = profiles.active();
         if (!active.name().equals(Profiles.LEGACY)) return active;
-        Profiles.Profile friends = profiles.all().get(SHADOW_PROFILE);
+        Profiles.Profile friends = profiles.all().get(MIGRATION_TEMPLATE);
         return friends != null ? friends : active;
     }
 
     /**
-     * One call in shadow: its effects and the decision by effect beside {@code today}'s (ran, asked, refused …),
-     * logged at INFO and kept for {@code /almighty check recent}.
+     * The owner's {@code [safety] confirm_first} or {@code ask_admin} entry a call's effects meet, or null (ADR-4, E1.5): an effect kind it
+     * has (its kind or one beside it), or, as owners wrote it before kinds, the name of a command it runs (the literal
+     * path's first word with aliases resolved, or any command of the line as typed, under {@code execute} too). {@code Policy} warns about such names.
      */
-    public JsonObject shadow(String who, List<Effect> effects, Decide.Decision byEffect, String today) {
-        JsonObject o = new JsonObject();
-        o.addProperty("who", who);
-        o.addProperty("today", today);
-        com.google.gson.JsonArray e = new com.google.gson.JsonArray();
-        for (Effect x : effects.subList(0, Math.min(effects.size(), KEPT_EFFECTS))) e.add(x.json());
-        o.add("effects", e);
-        o.add("by_effect", byEffect.json());
-        boolean differs = !today.equals(byEffect.outcome() == Decide.Outcome.RUN ? "ran" : byEffect.outcome() == Decide.Outcome.REFUSE ? "refused" : "asked");
-        o.addProperty("differs", differs);
-        synchronized (recent) {
-            recent.addLast(o);
-            while (recent.size() > RECENT) recent.removeFirst();
+    public static String listed(Set<String> first, List<Effect> effects) {
+        if (first.isEmpty()) return null;
+        for (Effect e : effects) {
+            if (e.kind() != null && first.contains(e.kind())) return e.kind();
+            for (String k : e.also()) if (first.contains(k)) return k;
+            if (!e.path().isEmpty() && first.contains(e.path().get(0))) return e.path().get(0);
+            // Every command the line runs as typed, an execute chain's too (execute as @s run tp …: tp).
+            JsonObject one = new JsonObject();
+            one.addProperty("commands", e.command());
+            for (String typed : Confirmations.kinds("command", one)) if (first.contains(typed)) return typed;
         }
-        List<String> lines = new ArrayList<>();
-        for (Effect x : effects) lines.add(x.plain());
-        String what = String.join("; ", lines);
-        if (what.length() > MAX_LINE) what = what.substring(0, MAX_LINE) + "… (" + effects.size() + " commands)";
-        LOG.info("Almighty effect: {}: {} | today {} | by effect {}{}", who, what, today, byEffect.outcome().id(),
-                byEffect.reason() == null ? " at level " + byEffect.level() : " (" + byEffect.layer() + ": " + byEffect.reason() + ")");
-        return o;
-    }
-
-    /** The last shadow decisions, newest last. */
-    public List<JsonObject> recent() {
-        synchronized (recent) {
-            return List.copyOf(recent);
-        }
-    }
-
-    /** Today's answer for a request's commands, as the gate would give it before running (the question, if any). */
-    public static String today(Role role, String requesterName, UUID requester, List<String> commands, Set<String> confirmFirst,
-                               int levelNeeded, int runLevel) {
-        if (role == Role.OWNER) return "ran";
-        if (levelNeeded > runLevel) return "refused";
-        JsonObject one = new JsonObject();
-        com.google.gson.JsonArray list = new com.google.gson.JsonArray();
-        commands.forEach(list::add);
-        one.add("commands", list);
-        return requester != null && Confirmations.needsRequester("command", one, requesterName, requester, confirmFirst) ? "asked" : "ran";
+        return null;
     }
 
     /** A player's role and op level for {@code check} (an online player, or the role ladder offline). */

@@ -21,3 +21,15 @@ agent, use a local app instead: Claude Code, or the ChatGPT desktop app in Codex
 
 Not checked end to end here: it needs a public address. Anyone on the internet can reach a public address, so read
 [Security](../security.md) first.
+
+## Your app's own tools
+
+Almighty decides only what the app may do **in the game**. The app's own tools, such as running shell commands,
+reading and writing files or fetching web pages, are outside Almighty: the app and the machine it runs on decide
+them. Actions in the outside world are not in Almighty's change journal and cannot be undone with it. Run the app
+where those tools can do no harm (its own user or container, its sandbox on, no access to the server's files), or turn
+them off. The [GM runner](../../../mcp/gm/runner/README.md) does this by default: its model sessions have no built-in tools, and its systemd
+unit runs as its own user with the server's files out of reach.
+
+A cloud agent's own tools act on its provider's machine, not on your server; what it does there is still outside
+Almighty's journal.

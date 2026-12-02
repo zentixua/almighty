@@ -26,23 +26,35 @@ TPS 20; about 1 GM core-second per request).
 - **Front lane: one kept session per active conversation** (default Sonnet 5.5, effort low). Follow-ups go to the same
   session. A session idle for 90 s is suspended (its process ends) and resumed by id at the player's next message; a
   gap of 10 minutes, a kill, a restart or a full context starts a new session from the server's memory of that player.
-  At most `max_live` processes live at once (the least recently used idle one is suspended past it; when all are busy,
+  At most `max_live` processes live at once, masters and consolidations included (the least recently used idle
+  conversation is suspended past it; when all are busy,
   as in a burst, a new conversation waits for the first turn to end) and at most `max_starts` start at once, each
   given up to 180 s on a loaded host before it counts as failed. Any failure in a turn is retried on a fresh process (three attempts; a request that still
   fails goes back to the queue, and after two such rounds the player is told plainly). A turn that ends with text but
   no `say` sends that text.
+- **Rule wakes** (E5.5): a request the server marks `system` (a rule's `wake`, E5.3) is no player's message. The front
+  gets its own prompt ("a rule woke you": the note and the events it saw are data), acts with the lease (the rule
+  creator's rights), says nothing unless the rule asks for it, and the consolidator never runs for it (its subject is
+  a rule).
 - **Master lane** (default Opus 5.5, effort medium): the front's `handoff {task}` passes a big build or multi-step
   work to lane `master` (`requests.handoff`); a fresh master session does it, checks it and tells the player itself.
-- **Consolidator** (default Haiku 5.5, effort low): off the reply path, at most 3 at once plus 2 for lines that may
-  bind someone else, it turns a player's new lines into dated observations and agreements (`memory.backlog` →
-  `memory.consolidate`), one writer per player. During a turn the front records an agreement for others at once
-  (`notes {share}`: a permission, a relay, a promise, a rule about one's own place, an announcement, a nickname others
-  use). The server's check (`memory/SharedCheck`, the study's E4) keeps a secret request's agreement, reasons,
-  personal facts and private nicknames from other players whatever the model writes.
-- **The reply language** is read from the player's own words by the server and comes with every message.
+- **Consolidator** (default Haiku 5.5, effort low): off the reply path, at most 3 at once plus 2 for turns that
+  bind someone else (the front recorded a `share`, or the player named another player), it turns a player's new lines
+  into dated observations and agreements (`memory.backlog` → `memory.consolidate`), one writer per player. During a
+  turn the front records an agreement for others at once (`notes {share}`: a permission, a relay, a promise, a rule
+  about one's own place, an announcement, a nickname others use).
+- **Privacy** (ADR-11): the front sets `keep_private` (none, secret, prank) on its replies; the server reads no words
+  for it. The server guarantees what code can: a flag only rises, ownership is checked, and nothing from a secret
+  request is shared (rule 0, `memory/SharedCheck`). Whether an agreement carries a private reason, a personal fact, a
+  name told only to the GM or a quote is the front's words and, with `agreement_gate = true`, a second cheap call per
+  consolidation that keeps such agreements the player's own (spike Q11: 10 leaks shared against the old word lists'
+  11, 53 needed agreements held back against 58, over 283 agreements, by a model reviewer). Other harnesses get rule 0
+  and whatever their own model decides.
+- **The reply language**: the server sends the player's game language (their client's locale) with every message;
+  the front replies in the language of the player's own words.
 - **Tools**: only Almighty's MCP tools (the server's `web.read` through `call`, allowed by the server's policy) and the
   runner's `handoff`. No Bash, no file access, no web fetch of its own, no subagents, no settings files; every tool
-  definition is sent upfront. The character is the server's `game_master` note, read once at start, so every session
+  definition is sent upfront. The base and default role are the server's `game_master` note (`gm/base.md`, `gm/role.md`), read once at start, so every session
   shares one byte-stable prompt prefix (cached); the house norms come from the server with each request.
 
 ## Settings (`runner.toml`)
@@ -53,10 +65,11 @@ All optional; `runner.example.toml` lists them with their defaults. An unknown k
 |---|---|---|
 | `url`, `token_file` | `http://127.0.0.1:25650`, none | The bridge and the agent token (or `ALMIGHTY_URL`, `ALMIGHTY_TOKEN`, `ALMIGHTY_TOKEN_FILE`) |
 | `[front]`, `[master]`, `[consolidator]` | Sonnet 5.5 low, Opus 5.5 medium, Haiku 5.5 low | `model` and `effort` per lane |
-| `max_live` | 24 | Live front processes (about 200–250 MB each): the GM's memory bound, also in a burst |
+| `max_live` | 24 | Live model processes of every lane (about 200–250 MB each): the GM's memory bound, also in a burst |
 | `max_workers` | 32 | Requests held at once; past it new ones wait and players see "busy, you are #2" |
 | `max_starts` | 4 | Process starts at once |
 | `consolidators`, `urgent_consolidators` | 3, 2 | Consolidations at once |
+| `agreement_gate` | false | A second cheap call (the consolidator's model) over every agreement for others before it is written; what it keeps stays the player's own. A gate that fails shares nothing |
 | `budget_per_hour` | 0 (none) | US dollars per sliding hour; reached, no model turn runs and players see that the GM has used its budget |
 | `api_key_file`, `oauth_token_file` | none | A file (mode 600) holding an API key or a `claude setup-token` token; otherwise the environment (below) |
 | `idle_suspend`, `new_conversation_after`, `context_cap` | 90 s, 600 s, 150 000 tokens | Session keeping |
@@ -65,6 +78,8 @@ All optional; `runner.example.toml` lists them with their defaults. An unknown k
 | `oom_score_adj` | 1000 | The kernel's OOM killer takes GM processes first, never the server |
 | `worker` | `runner` | The name the bridge counts this runner's calls under |
 | `ledger` | none | A JSON-lines file: one line per model call (lane, player, request, dollars, tokens, start and turn time) and each crossing of the budget; `tools/loadtest` reads it |
+| `session_mode` | `stateless` | `stateless` (the default since E8.3): each request runs on one of `pool` warm processes, cleared between requests, with the server's `context` as its only memory (same cost and recall at 10 players with half the memory, spike Q4.2; no recall gap on long conversations, a follow-up after a build or the next day, E8.1; latency then depends on the pool's size). `kept`: one session per conversation, suspended when idle and resumed by id (a small server may keep it: a warm session answers a follow-up a little cheaper) |
+| `pool` | `auto` | Stateless only: how many warm processes. `auto`: from free memory (70% of it at about 220 MB a process), never more than `max_live` less a reserve for masters and urgent consolidations (a number is capped the same way; stateless needs `max_live` ≥ 2); or a number. A process that dies or hangs is ended and replaced, retried until it starts |
 | `allow_network_state_dir` | false | `state_dir` on a network or FUSE filesystem is refused: a model process can hang on exit there and keep its memory |
 
 ## Credentials
@@ -92,11 +107,18 @@ Keep the server and the GM apart: the study's unpinned 50-player run starved the
 processes grew to 13 GB had the kernel kill the Minecraft server. Measured: 50 players need about 2 cores and 4 GB
 for the server and about 4 cores and 12 GB for the GM (24 live sessions); pin them to separate cores
 (`CPUAffinity=` in the units, or `taskset`) and keep `oom_score_adj = 1000` (the default). `almighty-gm-runner.service`
-is an example systemd unit.
+is an example systemd unit, hardened by default (`systemd-analyze security`: 1.2, "OK"): a user of its own, the
+system read-only, no home directories, the server's directory out of reach (the token comes in as a systemd
+credential, `ALMIGHTY_TOKEN_FILE=%d/token`), no privileges, memory and tasks bounded. Model credentials come through its
+`EnvironmentFile` or as credentials too (runner.example.toml); `state_dir` and `ledger` belong under
+`/var/lib/almighty-gm-runner`, the only place it may write. The sessions have no built-in tools; what the GM does in the outside world is not
+in the server's journal, and this unit is what keeps that small. Another harness's tools are its owner's choice
+([Safety and security](../../../docs/guide/security.md#your-apps-own-tools)).
 
 The load test of this runner (`tools/loadtest`, X7) measured one live session at 170–210 MB and the GM's CPU at about
 0.3 core-seconds per model turn plus 0.9 per process start (a new or resumed session). Set `max_live` to what the
-GM's memory holds (it bounds the processes, bursts included); below the number of players talking at once, every
+GM's memory holds (it bounds every model process, conversations, masters and consolidations alike, bursts included;
+an urgent consolidation goes first); below the number of players talking at once, every
 message is a resume (a process start), so replies slow down but nothing is lost: on two GM cores, 20 players with every
 conversation live answered at p50 3.6 s / p90 9.3 s, while 50 players on 21 live sessions took p50 17.8 s. For the
 speed the owner wants, give the GM about 200 MB per player who talks at once. Routine consolidation waits while

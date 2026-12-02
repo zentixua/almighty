@@ -65,6 +65,51 @@ and the request queue every 5 s), `host.jsonl`, `runner.log`, `server.out`, `rep
 - **host**: GM and server cores (average and peak), GM core-seconds per request, GM processes, GM RSS, RSS per live
   model session, RAM free, MSPT and TPS.
 
+## Long conversations and the next day (E8.1)
+
+The five-request scenario asks one recall question within a short conversation. Before the stateless pool becomes the
+runner's default (ADR-10), `--scenario long` gives each player a longer conversation:
+- the facts first;
+- ten more exchanges, so the recall falls outside the mod's verbatim window (the last 10 exchanges of `context`);
+- a build, then a follow-up after it ("make it taller": the second layer doubles the build's blocks).
+
+`--next-day` then restarts the runner, so kept sessions and pool processes are gone and only the mod's memory is left,
+and asks each player's facts again. The report's `recall_by` gives recall within the window (`recall`), beyond it
+(`recall_long`) and the next day (`recall_next_day`); `followup_done` counts the follow-ups.
+
+```sh
+python3 tools/loadtest/loadtest.py run --server ~/lt-server --players 5 --tag long-kept --model real --budget-per-hour 10 --scenario long --next-day
+python3 tools/loadtest/loadtest.py run --server ~/lt-server --players 5 --tag long-pool --model real --budget-per-hour 10 --scenario long --next-day \
+  --runner-set 'session_mode = "stateless"' --runner-set 'pool = 3'
+```
+
+`clearprobe.py` checks the pool's premise on one model process: a word planted before `/clear` is gone after it, and
+the byte-stable prefix stays cached (`cache_read_input_tokens` after the clear). Saved output:
+[results/clearprobe-sonnet-5-5.jsonl](results/clearprobe-sonnet-5-5.jsonl).
+
+## Release
+
+Every release runs this as a gate (`.github/workflows/build.yml`, job "Нагрузочный тест", only with `release=true`):
+`prepare` on a fresh runner with the release's own 1.21.1 jar, then stub runs with 10, 50 and 100 players, then
+`analyze.py … --gate --baseline <the last release's loadtest.json>`. The gate fails the release when a run lost a
+request, left one in silence, did not send one, when the stub's own record disagrees with the analysis or is missing,
+when a run measured nothing (no request, no TPS sample), when TPS fell below 18, or, against the last release's same run, when the first reply's p90 grew past 1.5× plus a second or
+TPS fell by more than one (`analyze.gate`, `tests/test_analyze.py`). The 100-player run is reported but does not gate yet (`--inform stub-100`). The session pool is the runner's default
+since E8.3, but on a shared 4-core host the rig's own world snapshot at 100 players held the server thread past its
+watchdog (E8.3's runs; the snapshot now goes in batches of 20 players and still stalled there), so 100 gates once a
+run there passes. The release carries `loadtest.json` (the next
+release's baseline) and the table at the end of its notes.
+
+The stub measures the server, the bridge, the queue and the runner, not the model. Before a release, the owner also
+runs one real-model run by hand (paid) and puts its row in `docs/releases/<version>.md`:
+
+```sh
+python3 tools/loadtest/loadtest.py run --server ~/lt-server --players 50 --tag real-50 --model real --budget-per-hour 10
+python3 tools/loadtest/analyze.py ~/loadtest-runs/real-50 --md real-50.md   # its first table row goes into the notes
+```
+
+The README's player figure comes from such a run.
+
 ## Running against a server you do not own the process of (lab)
 
 A lab server (scaling X8: a test server under Crafty with a real modpack) is started, stopped and reset by its panel,

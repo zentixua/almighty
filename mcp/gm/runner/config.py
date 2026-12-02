@@ -32,6 +32,9 @@ class Settings:
     # Consolidations at once, and a lane of their own for ones that may carry an agreement for someone else.
     consolidators: int = 3
     urgent_consolidators: int = 2
+    # A second cheap model call (the consolidator's lane) over every agreement for others before it is written: what it
+    # keeps stays the player's own (spike Q11). Off by default; the mod itself only keeps a secret request's (rule 0).
+    agreement_gate: bool = False
     # The owner's spend cap in US dollars per sliding hour (0: none). Reached: no model turn, the server answers.
     budget_per_hour: float = 0.0
     # Credentials come as Claude Code takes them (model_env): the environment, or one of these files (mode 600):
@@ -54,6 +57,13 @@ class Settings:
     worker: str = "runner"
     # A JSON-lines file of every model call's cost, tokens and time (lane, player, request); empty: none.
     ledger: str = ""
+    # How the front lane keeps conversations (E8.2, ADR-10): "stateless", the default since E8.3 (each request on one
+    # of `pool` warm processes, cleared between requests, the mod's `context` its only memory: processes = the pool,
+    # not the players talking), or "kept" (a session per conversation, suspended when idle). Spike Q4.2: same cost and
+    # recall at 10 players with half the memory; E8.1: no recall gap on long conversations, a follow-up, the next day. `pool`: "auto" (from free memory, about 220 MB a process, within max_live
+    # less a reserve for masters and consolidations) or a number.
+    session_mode: str = "stateless"
+    pool: str | int = "auto"
     # Allow state_dir on a network or FUSE filesystem (refused by default: see network_fs).
     allow_network_state_dir: bool = False
 
@@ -95,11 +105,22 @@ def load(path=None, env=None):
         else:
             kw[k] = v
     s = Settings(**kw)
+    # E8.3: the pool is the default, but a config written for kept sessions with max_live = 1 keeps working in kept mode.
+    if "session_mode" not in data and s.max_live < 2:
+        s = dataclasses.replace(s, session_mode="kept")
     if s.api_key_file and s.oauth_token_file:
         raise ValueError("runner.toml: api_key_file or oauth_token_file, not both")
     for lane in LANES:
         if getattr(s, lane).effort not in ("low", "medium", "high", "xhigh", "max"):
             raise ValueError(f"runner.toml: [{lane}] effort is low, medium, high, xhigh or max")
+    if s.session_mode not in ("kept", "stateless"):
+        raise ValueError("runner.toml: session_mode is kept or stateless")
+    if s.session_mode == "stateless" and s.max_live < 2:
+        raise ValueError("runner.toml: stateless mode needs max_live of at least 2 (the pool and a master or consolidation)")
+    if s.pool != "auto" and not (isinstance(s.pool, int) and not isinstance(s.pool, bool) and s.pool >= 1):
+        raise ValueError("runner.toml: pool is \"auto\" or a number of processes (at least 1)")
+    if not isinstance(s.agreement_gate, bool):
+        raise ValueError("runner.toml: agreement_gate is true or false")
     if s.max_live < 1 or s.max_workers < 1 or s.max_starts < 1 or s.consolidators < 1:
         raise ValueError("runner.toml: max_live, max_workers, max_starts and consolidators are at least 1")
     if env.get("ALMIGHTY_URL"):
@@ -107,6 +128,38 @@ def load(path=None, env=None):
     if not s.state_dir:
         s = dataclasses.replace(s, state_dir=os.path.join(os.path.expanduser("~"), ".local", "state", "almighty-runner"))
     return s
+
+
+# One warm model process, measured (spike Q4.1: about 200 MB RSS, 125-200 MB PSS; the load tests saw up to 238 MB).
+PROCESS_MB = 220
+
+
+def reserve(s):
+    """Slots of max_live kept for masters and urgent consolidations when the pool is sized automatically."""
+    return min(s.max_live - 1, 1 + s.urgent_consolidators)
+
+
+def pool_size(s, mem_available_mb=None):
+    """The stateless pool's size: the owner's number, or from free memory (70% of it at PROCESS_MB a process), never
+    more than max_live less the reserve (else masters and consolidations would wait forever for a slot), at least 1."""
+    if s.pool != "auto":
+        return max(1, min(int(s.pool), s.max_live - reserve(s)))
+    if mem_available_mb is None:
+        mem_available_mb = available_mb()
+    by_ram = int(mem_available_mb * 0.7 // PROCESS_MB) if mem_available_mb else s.max_live
+    return max(1, min(by_ram, s.max_live - reserve(s)))
+
+
+def available_mb():
+    """MemAvailable from /proc/meminfo in MB, or None where it cannot be read."""
+    try:
+        with open("/proc/meminfo") as f:
+            for line in f:
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) // 1024
+    except OSError:
+        pass
+    return None
 
 
 NETWORK_FS = ("fuse", "nfs", "cifs", "smb", "9p", "sshfs", "afs", "ceph", "glusterfs")

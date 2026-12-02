@@ -41,6 +41,14 @@ public abstract class Job {
     private String agent = "internal";
     /** The change its writes belong to (the call's), or null. */
     ua.zentix.almighty.audit.Journal.Change change;
+    /** The id of that change, kept after the job ends: {@code undo {job}} reverts it (the one undo, E3.1); 0: none. */
+    long changeId;
+
+    public long changeId() {
+        return changeId;
+    }
+    /** Why its change is not fully undoable, kept once the change is released ({@code truncated}, {@code failed}; E0.11). */
+    String partial;
     private java.util.UUID requester;
     /** The worker the submitting client named ({@code X-Almighty-Worker}), or null. */
     private String worker;
@@ -112,7 +120,7 @@ public abstract class Job {
      */
     protected void payload(JsonObject out) {}
 
-    /** How many positions the job retains in memory (undo snapshots); 0 means none. After completion, only data needed for undo. */
+    /** How much the job retains in memory after completion (a view's image, in pixels); 0 means none. */
     public long retained() {
         return 0;
     }
@@ -130,7 +138,7 @@ public abstract class Job {
         return true;
     }
 
-    /** Discard resources retained after completion (old snapshots when space runs out). */
+    /** Discard what it retains after completion (old images when space runs out). */
     public void dropRetained() {}
 
     protected final void running() {
@@ -174,6 +182,9 @@ public abstract class Job {
         out.addProperty("kind", kind);
         out.addProperty("agent", agent);
         if (change != null) out.addProperty("change", change.id);
+        String why = change != null ? change.partial() : partial;
+        // Not "undo": a build's description uses that key for its own job undo.
+        if (why != null) out.addProperty("undo_partial", ua.zentix.almighty.audit.Journal.partialWords(why));
         out.addProperty("state", state.id());
         if (error != null) out.addProperty("error", error);
         details(out);

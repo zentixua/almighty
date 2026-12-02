@@ -1,16 +1,49 @@
-# Legacy: an install from before rights by effect. policy.toml (version 1) decides everything as it always did:
-# presets, the node ladder, confirmations. Nothing in this profile changes a right; it exists so status names it.
+# Legacy: an install from before world profiles (policy.toml version 1, no world.toml). Since E1.3 it is decided by
+# effect like every other world, with policy.toml's meaning compiled into this template: every role may ask for any
+# kind, and vanilla's permission levels decide what runs (owner 4, admin 3, builder 2, member and guest 0; a player's
+# own op level if higher; under the agent's ceiling), as policy.toml version 1 always did. "mods": a mod command runs at
+# the role's level too. The preset, [safety] ask_admin and confirm_first, quotas and zones keep their meaning.
+# What changed: no requester asks any more ("Allow kill?"), and no anti-nag limits on asks; a command above the
+# player's level is refused before it runs (with the level it needs) instead of failing in the game.
 version = 2
-description = "Legacy: policy.toml version 1 decides as before (presets, nodes, confirmations)"
+description = "Legacy: policy.toml version 1's rights, decided by effect (vanilla levels by role, no requester questions)"
 reach = "policy"
 floor = "policy"
 above_rights = "policy"
-reset_question = true
+reset_question = false
 notify_victim = "never"
 norms_example = ""
+
+[roles.guest]
+kinds = ["read", "chat.reply", "chat.all", "blocks", "self.move", "self.state", "self.creative", "self.items", "spawn",
+    "world.shared", "world.explosive", "others.give", "others.move", "others.prank", "others.take", "others.harm",
+    "world.rules", "server.admin", "code", "mods"]
+max_level = 0
+
+[roles.member]
+kinds = []
+max_level = 0
+
+[roles.builder]
+kinds = []
+max_level = 2
+
+[roles.admin]
+kinds = []
+max_level = 3
 
 [limits]
 
 [style]
 replies = "public"
 public_fallback_at = 0
+
+# What policy.toml version 1 did that is not a right (E1.6): rules made below the owner run on under lag, the permission
+# plugin option almighty.role is not read, a single-player host is not the owner, a chat button's own teleport of its
+# clicker runs at vanilla's /tp level 2, and a mod command runs at the role's level.
+[compat]
+lag_pauses_rules = false
+role_option = false
+host_is_owner = false
+button_teleport_level = 2
+mods_level = "role"

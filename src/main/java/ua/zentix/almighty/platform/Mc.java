@@ -45,6 +45,20 @@ public final class Mc {
         //?}
     }
 
+    /**
+     * The weather a level is set to ({@code thunder}, {@code rain}, {@code clear}): the target the weather command or
+     * cycle set, not {@code Level.isRaining}/{@code isThundering}, which follow the rain and thunder levels as they fade
+     * in over seconds (E0.12: a result right after {@code /weather thunder} said clear).
+     */
+    public static String weather(net.minecraft.server.level.ServerLevel level) {
+        //? if >=26.1 {
+        /*var w = level.getWeatherData();
+        *///?} else {
+        var w = level.getLevelData();
+        //?}
+        return w.isThundering() && w.isRaining() ? "thunder" : w.isRaining() ? "rain" : "clear";
+    }
+
     /** An advancement's shown title. */
     public static String advancementTitle(net.minecraft.advancements.DisplayInfo d) {
         //? if >=26.3 {
@@ -309,6 +323,21 @@ public final class Mc {
         //?}
     }
 
+    /** An entity's full data with its id and passengers, as {@code /summon} takes it (E3.4). */
+    public static net.minecraft.nbt.CompoundTag saveEntity(Entity entity) {
+        //? if >=26.1 {
+        /*try (var reporter = new net.minecraft.util.ProblemReporter.ScopedCollector(entity.problemPath(), com.mojang.logging.LogUtils.getLogger())) {
+            var out = net.minecraft.world.level.storage.TagValueOutput.createWithContext(reporter, entity.registryAccess());
+            entity.saveAsPassenger(out);
+            return out.buildResult();
+        }
+        *///?} else {
+        net.minecraft.nbt.CompoundTag tag = new net.minecraft.nbt.CompoundTag();
+        entity.saveAsPassenger(tag);
+        return tag;
+        //?}
+    }
+
     /** Scoreboard tags of an entity ({@code /tag}). */
     public static java.util.Set<String> tags(Entity entity) {
         //? if >=26.1 {
@@ -367,6 +396,28 @@ public final class Mc {
         *///?} else {
         be.loadWithComponents(tag, registries);
         //?}
+    }
+
+    /**
+     * Put back a block entity from saved data by replacing it, never by loading into the live one: loading merges, so a
+     * name or item added since would survive an undo (E3.3). Its data now is kept in a running change first (an undo of
+     * the undo). False when the block holds no such entity any more (another block stands there).
+     */
+    public static boolean replaceBlockEntity(net.minecraft.server.level.ServerLevel level, net.minecraft.core.BlockPos pos,
+                                             net.minecraft.nbt.CompoundTag tag) {
+        net.minecraft.world.level.block.state.BlockState state = level.getBlockState(pos);
+        net.minecraft.world.level.block.entity.BlockEntity now = level.getBlockEntity(pos);
+        if (now == null || !tag.contains("id")
+                || !java.util.Objects.equals(net.minecraft.core.registries.BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(now.getType()), ResourceLocation.tryParse(string(tag, "id")))) {
+            return false;
+        }
+        ua.zentix.almighty.audit.Journal.beforeEdit(now);
+        net.minecraft.world.level.block.entity.BlockEntity fresh = net.minecraft.world.level.block.entity.BlockEntity.loadStatic(pos, state, tag, level.registryAccess());
+        if (fresh == null) return false;
+        level.setBlockEntity(fresh);
+        fresh.setChanged();
+        level.sendBlockUpdated(pos, state, state, net.minecraft.world.level.block.Block.UPDATE_CLIENTS);
+        return true;
     }
 
     /** The keys of a compound. */

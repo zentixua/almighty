@@ -72,8 +72,11 @@ public final class Observe {
             l.addProperty("entities", entities);
             l.add("top_entities", top(types, 10));
             l.addProperty("day_time", Mc.dayTime(level));
-            l.addProperty("raining", level.isRaining());
-            l.addProperty("thundering", level.isThundering());
+            // The weather it is set to, not the rain level fading in (E0.12); the weather is server-wide, and a dimension
+            // without sky (the Nether, the End) has none.
+            String weather = level.dimensionType().hasSkyLight() ? Mc.weather(level) : "clear";
+            l.addProperty("raining", !weather.equals("clear"));
+            l.addProperty("thundering", weather.equals("thunder"));
             levels.add(l);
         }
         out.add("levels", levels);
@@ -82,6 +85,8 @@ public final class Observe {
         work.addProperty("chunks_held", gm.areas().held());
         work.addProperty("chunk_tickets", gm.areas().ticketed());
         work.addProperty("lag_guard", gm.lagging());
+        // How full the change journal is, and how many kept changes are not fully undoable (E0.11).
+        work.add("journal", gm.journal().pressure());
         if (gm.pause().all()) work.addProperty("paused", "all");
         else if (!gm.pause().agents().isEmpty()) work.add("paused", Json.from(new java.util.ArrayList<>(gm.pause().agents())));
         out.add("gm", work);
@@ -182,8 +187,10 @@ public final class Observe {
         }
         String type = args.string("type", null);
         int limit = args.integer("limit", 50, 0, MAX_ENTITIES);
+        // Alive only, as vanilla's selectors (@e): a mob killed in a chunk that does not tick keeps its body in the level
+        // with no health and never finishes dying; counted, it read as a live mob that a kill had missed (E7.1 replay).
         List<Entity> found = new ArrayList<>(level.getEntities((Entity) null, box,
-                e -> type == null || EntityType.getKey(e.getType()).toString().equals(type) || EntityType.getKey(e.getType()).getPath().equals(type)));
+                e -> e.isAlive() && (type == null || EntityType.getKey(e.getType()).toString().equals(type) || EntityType.getKey(e.getType()).getPath().equals(type))));
         Map<String, Integer> types = new HashMap<>();
         for (Entity e : found) types.merge(EntityType.getKey(e.getType()).toString(), 1, Integer::sum);
         found.sort(Comparator.comparingDouble(e -> e.distanceToSqr(centre)));

@@ -94,9 +94,10 @@ public final class GmGateGameTests {
             gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + ownerId + "\"]"));
             RpcException e = refused(gm, "script", params("{\"code\":\"1 + 1\"}"));
             check(e.status() == 403 && e.code().equals("policy") && e.details().has("allowed"), "unasked script on friends: " + e.getMessage());
-            // Unasked, a command runs at the floor's permission level (member: 0), so vanilla refuses /op itself.
-            JsonArray op = gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"op gate-offline\"]}")).join().getAsJsonArray();
-            check(!op.get(0).getAsJsonObject().get("ok").getAsBoolean(), "unasked /op at the member floor: " + op);
+            // Unasked, a command is decided at the floor (member): /op is server.admin, which a member lacks, so it is
+            // refused before it runs (E1.1: by effect; on legacy it ran at level 0 and vanilla refused it).
+            RpcException op = failed(gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"op gate-offline\"]}")));
+            check(op.status() == 403 && op.code().equals("policy") && op.getMessage().contains("server.admin"), "unasked /op at the member floor: " + op.getMessage());
             // Tickets from the players' own /gm messages.
             String ownerTicket = ticket(h, gm, owner, "run a script");
             // On friends an unverified player is below the floor (member) and never reaches the agent; on public
@@ -138,6 +139,23 @@ public final class GmGateGameTests {
      * Player-written text on pull reads is marked as data (plan 4.11, P4): a named mob's name is listed in
      * untrusted. A free camera (see at) lists no players without observe.players (rights audit M4).
      */
+    /**
+     * entities counts only living entities, as {@code @e} selects them: a body with no health (a mob killed in a chunk
+     * that no longer ticks never finishes dying) is not a mob a kill missed. Promise: Observe.entities' comment.
+     */
+    @GameTest(template = "floor", batch = "gm_gate_dead")
+    public static void entitiesLeaveOutTheDead(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
+        h.spawn(Gt.PIG, new BlockPos(3, 2, 3));
+        net.minecraft.world.entity.LivingEntity dead = h.spawn(Gt.PIG, new BlockPos(4, 2, 3));
+        dead.setHealth(0f);
+        JsonObject list = gm.dispatch().invoke(GM, "entities", params("{\"center\":[%d,%d,%d],\"radius\":6,\"type\":\"minecraft:pig\"}",
+                at.getX(), at.getY(), at.getZ())).join().getAsJsonObject();
+        check(list.get("total").getAsInt() == 1, "only the living pig: " + list);
+        h.succeed();
+    }
+
     @GameTest(template = "floor", batch = "gm_gate_text")
     public static void playerTextIsMarkedAndFreeCamerasHidePlayers(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
@@ -298,6 +316,8 @@ public final class GmGateGameTests {
         ServerPlayer owner = player(h, "norms-owner", ownerId);
         ServerPlayer friend = player(h, "norms-friend", UUID.randomUUID());
         try {
+            // A world without a choice (legacy) first: its replies stay public; then it chooses public.
+            GmGameTests.legacyProfile(h, gm);
             gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + ownerId + "\"]"));
             long seen = gm.feed().read(0, 4096, 0).get("next").getAsLong();
             String ownerTicket = ticket(h, gm, owner, "be reckless from now on");
@@ -333,9 +353,8 @@ public final class GmGateGameTests {
             gm.dispatch().invoke(GM, "file", params("{\"action\":\"undo\",\"path\":\"norms.md\",\"for\":\"%s\"}", ownerTicket)).join();
             check(gm.norms().text().isEmpty(), "undo put the earlier (unset) norms back: " + gm.norms().text());
         } finally {
-            java.nio.file.Files.deleteIfExists(gm.profiles().worldToml());
             java.nio.file.Files.deleteIfExists(gm.norms().file());
-            gm.profiles().refresh(h.getLevel().getServer().getResourceManager(), Long.MAX_VALUE - 1);
+            GmGameTests.restoreProfile(h, gm);
             gm.policies().set(before);
             h.getLevel().getServer().getPlayerList().remove(owner);
             h.getLevel().getServer().getPlayerList().remove(friend);

@@ -6,7 +6,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 
 /**
  * The owner's own app (plan 4.2 "owner client"): at approval the owner may say the app is theirs, and it gets their
@@ -47,15 +46,8 @@ public final class OwnerApp {
         String text = old + (old.isEmpty() || old.endsWith("\n") ? "" : "\n")
                 + "\n# Added by /almighty approve ... owner: the owner's own app, with the owner's rights.\n"
                 + "[agents." + agent + "]\nceiling = \"owner\"\n";
-        try {
-            Policy.parse(text);
-        } catch (Policy.Invalid e) {
-            return policyFile.getFileName() + " would not be valid (" + e.getMessage() + "); edit it by hand";
-        }
-        Files.createDirectories(policyFile.toAbsolutePath().getParent());
-        Path tmp = policyFile.resolveSibling(policyFile.getFileName() + ".tmp");
-        Files.writeString(tmp, text, StandardCharsets.UTF_8);
-        Files.move(tmp, policyFile, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        return null;
+        // Through the document store (E4.1): validated, atomic, the old text kept in policy.history/.
+        String why = ua.zentix.almighty.policy.PolicyFile.write(policyFile, text);
+        return why == null ? null : policyFile.getFileName() + " would not be valid (" + why + "); edit it by hand";
     }
 }

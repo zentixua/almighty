@@ -43,7 +43,13 @@ public final class Decide {
      * lowest level at which the command parses (0: any), and whether a reset asks.
      */
     public record Allowance(String profile, String role, boolean owner, Set<String> kinds, int maxLevel, int opLevel, int ceilingLevel,
-                            int levelNeeded, boolean resetQuestion) {
+                            int levelNeeded, boolean resetQuestion, boolean modsAtRoleLevel) {
+        /** A mod command at the player's own level (every template but one that says otherwise, {@code Profiles.Compat}). */
+        public Allowance(String profile, String role, boolean owner, Set<String> kinds, int maxLevel, int opLevel, int ceilingLevel,
+                         int levelNeeded, boolean resetQuestion) {
+            this(profile, role, owner, kinds, maxLevel, opLevel, ceilingLevel, levelNeeded, resetQuestion, false);
+        }
+
         /** The level a classified command runs at: the role's power (or the player's own, if higher), under the ceiling. */
         public int power() {
             return Math.min(Math.max(maxLevel, opLevel), ceilingLevel);
@@ -107,7 +113,11 @@ public final class Decide {
             return new Decision(Outcome.REFUSE, ALLOWANCE, why, Set.copyOf(missing), 0, trace);
         }
         trace.add(ALLOWANCE + ": pass");
-        int level = mods ? a.ownPower() : a.power();
+        // Where the template runs mod commands at the role's level (legacy: policy.toml v1 ran every command at the role's
+        // level, Profiles.Compat) a role holding "mods" runs them at its role's power; elsewhere, the owner included, at
+        // what the player could type themself (F5).
+        boolean roleMods = a.kinds().contains(Effect.MODS) && a.modsAtRoleLevel();
+        int level = mods && !roleMods ? a.ownPower() : a.power();
         if (a.levelNeeded() > level) {
             String why = "needs permission level " + a.levelNeeded() + ", the call runs at " + level
                     + (mods ? " (an unclassified mod command runs at the player's own level)" : "");

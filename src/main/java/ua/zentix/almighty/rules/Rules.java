@@ -67,10 +67,12 @@ public final class Rules {
     private long next = 1;
     private boolean loading;
 
-    /** While true (the owner paused every agent), rules with a script do not run: the red button stops autopilots too. */
+    /** While true (the owner paused every agent), rules with a script or an agent creator do not run: the red button stops autopilots too. */
     private java.util.function.BooleanSupplier paused = () -> false;
 
     private Guard guard = Guard.OPEN;
+    /** Wake histories by rule name and creator (E5.4), kept across a rule's replacement; server thread. */
+    private final Map<String, WakeBudget> wakeBudgets = new java.util.HashMap<>();
     private java.util.function.LongSupplier clockMillis = System::currentTimeMillis;
 
     /** Who rules act for, asked at every fire (GmServer: the gate, zones and claims). */
@@ -115,6 +117,22 @@ public final class Rules {
         return out;
     }
 
+    /**
+     * The owner's stop (E0.9): every rule made by {@code agent} (null: by any agent) turns off as if it broke a budget:
+     * it stays in {@code rules} with the reason, its listener is gone and the bots it drove stop. The console's and
+     * internal rules (no agent) stay. Returns the names (or ids) turned off. Server thread.
+     */
+    public JsonArray turnOffAgents(String agent, String reason) {
+        JsonArray names = new JsonArray();
+        for (Rule r : List.copyOf(rules.values())) {
+            String by = r.spec.creator().agent();
+            if (r.off != null || by == null || (agent != null && !agent.equals(by))) continue;
+            r.turnOff(reason);
+            names.add(r.spec.name() != null ? r.spec.name() : "#" + r.id);
+        }
+        return names;
+    }
+
     public Rules(MinecraftServer server, GameEvents bus, Feed feed, Map<String, Object> state, Path store) {
         this.server = server;
         this.bus = bus;
@@ -129,7 +147,8 @@ public final class Rules {
                        Declarative.Decl decl, Declarative.Creator creator, long expires) {
         /** Whether fires write the event's fields to the feed: no script, and no then or a then with emit. */
         public boolean writesFields() {
-            return code == null && (decl == null || decl.emits());
+            // A wake hands the agent who and where (names, UUIDs, places), as emit does.
+            return decl == null ? code == null : decl.emits() || !decl.actions("wake").isEmpty();
         }
     }
 
@@ -161,11 +180,18 @@ public final class Rules {
     public static Spec parse(Args a, Declarative.Creator creator, boolean owner, long now) throws RpcException {
         JsonObject params = new JsonObject();
         for (String key : List.of("event", "script", "name", "every", "limit", "priority", "canceled", "budget_ms", "persist",
-                "when", "then", "ttl_hours")) {
+                "when", "then", "ttl_hours", "wakes_per_hour")) {
             if (a.has(key)) params.add(key, a.raw().get(key));
         }
-        Declarative.Decl decl = Declarative.parse(a.raw().get("when"), a.raw().get("then"));
-        if (decl != null && a.has("script")) throw RpcException.badRequest("A rule has either a script or when/then, not both");
+        // One rule lever (E5.1, ADR-5): a script is an action of the declarative rule ("script" in then; alone, or last
+        // when then names no place for it), with when beside it and every action run as the creator in the rule's change.
+        Declarative.Decl decl = Declarative.parse(a.raw().get("when"), a.has("script") && !a.has("then") ? scriptOnly() : a.raw().get("then"));
+        if (a.has("script") && !decl.scripts()) {
+            List<Declarative.Action> then = new java.util.ArrayList<>(decl.then());
+            then.add(new Declarative.Action("script", null, null, null));
+            decl = new Declarative.Decl(decl.when(), List.copyOf(then));
+        }
+        if (decl != null && decl.scripts() && !a.has("script")) throw RpcException.badRequest("then: \"script\" needs the rule's script (script: code)");
         double ttlHours = a.number("ttl_hours", owner ? 0 : TTL_MAX_MS / 3_600_000.0, 0, owner ? 1e6 : TTL_MAX_MS / 3_600_000.0);
         if (!owner && ttlHours <= 0) ttlHours = TTL_MAX_MS / 3_600_000.0;
         long expires = ttlHours > 0 ? now + (long) (ttlHours * 3_600_000) : 0;
@@ -187,6 +213,9 @@ public final class Rules {
         double budget = a.number("budget_ms", 5, 0.1, 1000);
         if (!owner) budget = Math.min(budget, BUDGET_BELOW_OWNER);
         boolean persist = a.bool("persist", false);
+        // A rule may ask for fewer wakes an hour than the owner allows, never more (E5.4): bounded here, capped by the
+        // owner's value at every fire, so a saved rule still loads after the owner lowers it.
+        if (a.has("wakes_per_hour")) a.integer("wakes_per_hour", 0, 0, 3600);
         String code = a.string("script", null);
         Scripts.Compiled script = null;
         if (code != null) {
@@ -199,6 +228,12 @@ public final class Rules {
             }
         }
         return new Spec(params, event, code, script, name, every, limit, priority, canceled, budget, persist, decl, creator, expires);
+    }
+
+    private static com.google.gson.JsonArray scriptOnly() {
+        com.google.gson.JsonArray then = new com.google.gson.JsonArray();
+        then.add("script");
+        return then;
     }
 
     /** The most {@code budget_ms} below owner: one run then stops at 50 ms, as a script does. */
@@ -316,6 +351,10 @@ public final class Rules {
         try {
             for (JsonElement e : saved) {
                 try {
+                    // Imported from another server whose creator agent has no token here (E4.4): kept, never run.
+                    if (e.isJsonObject() && e.getAsJsonObject().get("unloaded") instanceof com.google.gson.JsonPrimitive why) {
+                        throw new IllegalStateException(why.getAsString());
+                    }
                     Spec spec = saved(e.getAsJsonObject(), clockMillis.getAsLong());
                     add(spec);
                 } catch (RpcException | RuntimeException ex) {
@@ -384,6 +423,7 @@ public final class Rules {
         String off;
         long fired, emitted, errors;
         int errorsInRow;
+
         long lastRun = Long.MIN_VALUE;
         /** Counting-window starts (tick number; one window before zero until the first) and error feed reporting. */
         long timeTick = -WINDOW, timeNanos, emitTick = -WINDOW, lastErrorTick = -WINDOW;
@@ -414,8 +454,9 @@ public final class Rules {
 
         void fire(Object event) {
             if (off != null || running) return;
-            // Paused: scripts stop, and so do rules made below the owner (they act for an agent or a player).
-            if (paused.getAsBoolean() && (spec.script() != null || !ownerMade())) return;
+            // Pause of all (hard rule 2, E0.8): scripts stop, and so does every rule an agent made, an owner-floor agent's
+            // too; only the console's and internal rules (no agent) keep running.
+            if (paused.getAsBoolean() && (spec.script() != null || spec.creator().agent() != null)) return;
             // One agent paused: its rules stop too (the console's and internal rules have no agent).
             if (spec.creator().agent() != null && agentPaused.test(spec.creator().agent())) return;
             if (!server.isSameThread()) {
@@ -450,7 +491,8 @@ public final class Rules {
             }
             // Players' private messages (and /gm, /almighty) never reach a rule without a script: its output would
             // put their text in the feed, which the feed itself never shows (FeedListeners.privateCommand).
-            if (spec.script() == null) {
+            // A script alone is the owner's code; any other action (emit, say, command) could carry the text out.
+            if (spec.script() == null || spec.decl().needsFields()) {
                 String command = bus.command(event);
                 if (command != null && ua.zentix.almighty.feed.FeedListeners.privateCommand(command)) return;
             }
@@ -468,25 +510,19 @@ public final class Rules {
             }
             lastRun = tick;
             running = true;
+            // Every fire records into the rule's journal change (E3.5): a script's writes are undoable too.
+            Declarative.Creator creator = spec.creator();
+            String label = spec.name() != null ? spec.name() : "#" + id;
             try {
                 if (spec.decl() != null) {
-                    act(event, fields != null ? fields : Json.fields(event), tick);
-                } else if (spec.script() == null) {
-                    emit(Json.fields(event));
+                    // A script alone reads no fields: they are not built for it (they cost the rule's budget).
+                    JsonObject f = fields != null ? fields : spec.decl().needsFields() ? Json.fields(event) : null;
+                    guard.recorded(creator, label, () -> {
+                        act(event, f, tick);
+                        return null;
+                    });
                 } else {
-                    // Do not retain a departed bot (a new login is a different object) until the rule ends.
-                    driven.removeIf(b -> !b.online());
-                    Set<Bot> outer = Bot.driving(driven);
-                    Scripts.Result r;
-                    try {
-                        r = Scripts.run(spec.script(), Map.of("event", event, "server", server, "gm", api, "state", state, "rule", id));
-                    } finally {
-                        Bot.driving(outer);
-                        // If disabled mid-run (feed overflow), also stop bots the script began controlling afterward.
-                        if (off != null) stopDriven(off);
-                    }
-                    if (r.ok()) errorsInRow = 0;
-                    else error(r.message(), r.line(), r.timedOut(), tick);
+                    emit(Json.fields(event));
                 }
             } finally {
                 running = false;
@@ -544,8 +580,10 @@ public final class Rules {
         /** Declarative actions, in order; a refused or failed action is a rule error (10 in a row turn it off). */
         private void act(Object event, JsonObject fields, long tick) {
             Declarative.Creator c = spec.creator();
+            Declarative.Action current = null;
             try {
                 for (Declarative.Action a : spec.decl().then()) {
+                    current = a;
                     switch (a.kind()) {
                         case "cancel" -> {
                             if (!bus.cancellable(event)) throw new IllegalStateException(spec.event().name() + " cannot be canceled");
@@ -556,14 +594,72 @@ public final class Rules {
                         case "emit" -> emit(fields);
                         case "say" -> guard.say(c, Declarative.fill(a.text(), fields, false), a.to() == null ? null : Declarative.fill(a.to(), fields, true), a.style());
                         case "command" -> guard.command(c, event, Declarative.fill(a.text(), fields, true), spec.name() != null ? spec.name() : "#" + id);
+                        case "wake" -> {
+                            // A wake is a model turn the owner pays for: past the hour's budget the rule turns off (E5.4).
+                            int perHour = wakesPerHour();
+                            long now = clockMillis.getAsLong();
+                            WakeBudget wakeBudget = wakeBudget();
+                            if (!wakeBudget.take(now, perHour)) {
+                                turnOff("wake_budget: more than " + perHour + " wakes in an hour (wakes_per_hour)");
+                                return;
+                            }
+                            guard.wake(c, spec.name() != null ? spec.name() : "#" + id, Declarative.fill(a.text(), fields, false),
+                                    Declarative.key(fields), fields, wakeBudget.used(now), perHour);
+                        }
+                        case "script" -> {
+                            // A failed run is the rule's error (its line, a timeout); the actions after it do not run.
+                            if (!script(event, tick)) return;
+                        }
                         default -> throw new IllegalStateException("unknown action " + a.kind());
                     }
                     if (off != null) return;
                 }
                 errorsInRow = 0;
-            } catch (RpcException | Declarative.Unsafe | RuntimeException e) {
+            } catch (RpcException e) {
+                // A refusal for the creator's rights turns the rule off, but only for a command without fields: one with
+                // fields may be refused for what a fire filled in (another player triggered it), which is an error.
+                if (e.details().has(Guard.TURNS_OFF) && current != null && !Declarative.hasFields(current.text())) {
+                    turnOff(spec.creator().describe() + " may no longer have this rule: " + e.getMessage());
+                } else {
+                    error(e.getMessage(), 0, false, tick);
+                }
+            } catch (Declarative.Unsafe | RuntimeException e) {
                 error(e.getMessage(), 0, false, tick);
             }
+        }
+
+        /**
+         * This rule's wakes over the last hour, kept by name and creator (E5.4): a rule added again under its name
+         * keeps the count (else re-adding would reset the budget); an unnamed rule's by its id.
+         */
+        private WakeBudget wakeBudget() {
+            Declarative.Creator c = spec.creator();
+            String key = (spec.name() != null ? spec.name() : "#" + id) + "|" + c.agent() + "|" + c.player();
+            return wakeBudgets.computeIfAbsent(key, k -> new WakeBudget());
+        }
+
+        /** The owner's wakes an hour, or the rule's own when it asked for fewer (E5.4). */
+        private int wakesPerHour() {
+            int owner = GmConfig.RULE_WAKES_PER_HOUR.get();
+            JsonElement own = spec.params().get("wakes_per_hour");
+            return own != null && own.isJsonPrimitive() ? Math.min(owner, own.getAsInt()) : owner;
+        }
+
+        /** The rule's script as an action (E5.1), with the bots it drives; false after a failed run (reported). */
+        private boolean script(Object event, long tick) {
+            // Do not retain a departed bot (a new login is a different object) until the rule ends.
+            driven.removeIf(b -> !b.online());
+            Set<Bot> outer = Bot.driving(driven);
+            Scripts.Result r;
+            try {
+                r = Scripts.run(spec.script(), Map.of("event", event, "server", server, "gm", api, "state", state, "rule", id));
+            } finally {
+                Bot.driving(outer);
+                // If disabled mid-run (feed overflow), also stop bots the script began controlling afterward.
+                if (off != null) stopDriven(off);
+            }
+            if (!r.ok()) error(r.message(), r.line(), r.timedOut(), tick);
+            return r.ok();
         }
 
         private void error(String message, int line, boolean timedOut, long tick) {

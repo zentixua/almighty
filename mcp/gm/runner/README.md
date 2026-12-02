@@ -74,7 +74,7 @@ All optional; `runner.example.toml` lists them with their defaults. An unknown k
 | `max_starts` | 4 | Process starts at once |
 | `consolidators`, `urgent_consolidators` | 3, 2 | Consolidations at once |
 | `agreement_gate` | false | A second cheap call (the consolidator's model) over every agreement for others before it is written; what it keeps stays the player's own. A gate that fails shares nothing |
-| `budget_per_hour` | 0 (none) | US dollars per sliding hour; reached, no model turn runs and players see that the GM has used its budget. With a `ledger`, a restart reads the last hour back (the cap is never reset by restarting) |
+| `budget_per_hour` | 0 (none) | US dollars per sliding hour; reached, no model turn runs and players see that the GM has used its budget. With a `ledger`, a restart reads the last hour back (the cap is never reset by restarting). The cap is the agent's: each minute the runner tells the server its spend and gets the agent's sum over every runner, and the others' part counts too (G20), so several runners stop together |
 | `tools` | `none` | `none`: only Almighty's tools. `workshop`: also Claude Code's file and shell tools inside its sandbox and the hardened unit (see "Workshop"), with `workshop_domains` (network allow list) and `workshop_deny` (more paths no session may read or write) |
 | `system_prompt` | `preset` | `preset`: the mod's base appended to Claude Code's own system prompt (the measured setup). `plain`: the base alone (spike Q7 with tools off: same behaviour, about 10% fewer prefix tokens) |
 | `api_key_file`, `oauth_token_file` | none | A file (mode 600) holding an API key or a `claude setup-token` token; otherwise the environment (below) |
@@ -82,7 +82,7 @@ All optional; `runner.example.toml` lists them with their defaults. An unknown k
 | `front_timeout`, `master_timeout` | 240 s, 600 s | Longest turn |
 | `state_dir` | `~/.local/state/almighty-runner` | Session files (one Claude config directory per player) |
 | `oom_score_adj` | 1000 | The kernel's OOM killer takes GM processes first, never the server |
-| `worker` | `runner` | The name the bridge counts this runner's calls under |
+| `worker` | unset: `runner-` and a hash of the host and `state_dir` | the name the bridge counts this runner by (its rate limit, its spend in the agent's shared budget): each runner needs its own, and keeps it across restarts |
 | `ledger` | none | A JSON-lines file: one line per model call (lane, player, request, dollars, tokens, start and turn time) and each crossing of the budget; `tools/loadtest` reads it |
 | `session_mode` | `stateless` | `stateless` (the default since E8.3): each request runs on one of `pool` warm processes, cleared between requests, with the server's `context` as its only memory (same cost and recall at 10 players with half the memory, spike Q4.2; no recall gap on long conversations, a follow-up after a build or the next day, E8.1; latency then depends on the pool's size). `kept`: one session per conversation, suspended when idle and resumed by id (a small server may keep it: a warm session answers a follow-up a little cheaper) |
 | `pool` | `auto` | Stateless only: how many warm processes. `auto`: from free memory (70% of it at about 220 MB a process), never more than `max_live` less a reserve for masters and urgent consolidations (a number is capped the same way; stateless needs `max_live` ≥ 2); or a number. A process that dies or hangs is ended and replaced, retried until it starts |

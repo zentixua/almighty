@@ -31,6 +31,7 @@ except ImportError:   # CI runs these tests without httpx: the same shape, not a
 
 class Base(unittest.IsolatedAsyncioTestCase):
     def make(self, **kw):
+        kw.setdefault("worker", "runner")
         self.settings = config.Settings(**kw)
         self.bridge = fakes.FakeBridge()
         self.clock = fakes.Clock()
@@ -926,6 +927,27 @@ class Limits(Base):
         self.clock.t += 61
         await r.report_spend()
         self.assertEqual(2, len(self.bridge.of("requests.limit")))
+
+    async def test_the_budget_is_shared_by_the_agents_runners(self):
+        """G20: the server's sum of every runner's spend comes back, and the others' part counts against this runner's
+        budget, so two runners stop together at the owner's hourly cap."""
+        r = self.make(budget_per_hour=1.0)
+        self.budget.add(0.30)
+        self.bridge.answers["requests.limit"] = {"spend": {"last_hour_usd": 1.05}}
+        self.assertFalse(self.budget.reached(), "alone it is under the cap")
+        await r.report_spend()
+        self.assertTrue(self.budget.reached(), "with the other runner's 0.75 the agent is over")
+        self.clock.t += self.budget.OTHERS_FOR + 1
+        self.assertFalse(self.budget.reached(), "an old sum is forgotten")
+
+    def test_the_default_worker_is_stable_and_distinct(self):
+        """G20 review: two runners never share a worker name by default (the server sums spend per worker), and a
+        restart keeps its own (so its old report is replaced, not counted twice)."""
+        a = config.default_worker("/srv/gm-a", host="h1")
+        self.assertEqual(a, config.default_worker("/srv/gm-a", host="h1"))
+        self.assertNotEqual(a, config.default_worker("/srv/gm-b", host="h1"))
+        self.assertNotEqual(a, config.default_worker("/srv/gm-a", host="h2"))
+        self.assertRegex(a, r"^runner-[0-9a-f]{8}$")
 
     def test_model_limit_text(self):
         from sessions import model_limited

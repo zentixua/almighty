@@ -721,8 +721,11 @@ public final class Api {
                 if (!(usd >= 0)) throw RpcException.badRequest("spend: {last_hour_usd, budget_per_hour_usd?}, dollars");
                 gm.requests().spend(a.caller().name(), a.caller().worker(), usd, budget);
                 if (!a.has("reached") && !a.has("reason")) {
+                    // The caller's own agent, summed over its workers (G20: each runner learns what the others spent, so
+                    // the owner's hourly budget holds for all of them together).
                     JsonObject now = gm.requests().describe(), out = new JsonObject();
-                    out.add("spend", now.has("spend") ? now.getAsJsonObject("spend") : new JsonObject());
+                    JsonObject all = now.has("spend") ? now.getAsJsonObject("spend") : new JsonObject();
+                    out.add("spend", all.has(a.caller().name()) ? all.getAsJsonObject(a.caller().name()) : new JsonObject());
                     return CompletableFuture.completedFuture(out);
                 }
             }

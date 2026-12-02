@@ -806,10 +806,15 @@ class Runner:
         if self.spend_said is not None and now - self.spend_said < every:
             return
         self.spend_said = now
-        spend = {"last_hour_usd": round(self.budget.last_hour(), 4)}
+        mine = round(self.budget.last_hour(), 4)
+        spend = {"last_hour_usd": mine}
         if self.budget.per_hour:
             spend["budget_per_hour_usd"] = self.budget.per_hour
-        await self.safe("requests.limit", {"spend": spend})
+        r = await self.safe("requests.limit", {"spend": spend})
+        # G20: the agent's sum over every runner comes back; the others' part counts against this runner's budget too.
+        total = ((r or {}).get("spend") or {}).get("last_hour_usd")
+        if isinstance(total, (int, float)):
+            self.budget.shared(total, mine)
 
     async def stop(self, timeout=60):
         """Stop taking; let running turns end; suspend every session. Leases not done run out and their requests go

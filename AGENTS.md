@@ -1148,7 +1148,7 @@ a hard bound in bursts too, counting masters and consolidations; `session_mode =
 resumed session's earlier cost never charged again; any exception a failed attempt retried on a fresh process, a request that keeps failing
 requeued twice then told; text without `say` is sent); `handoff` → `requests.handoff` lane `master` (Opus 5.5 medium,
 a fresh session that tells the player); the consolidator (Haiku 5.5 low, 3 at once plus 2 urgent; routine ones wait
-while a reply waits for a slot) through `memory.backlog`/`memory.consolidate`; budget per hour and max workers → `requests.limit`, no model turn; only
+while a reply waits for a slot) through `memory.backlog`/`memory.consolidate`; budget per hour (the agent's, shared by its runners through the server's spend sums, G20) and max workers → `requests.limit`, no model turn; only
 Almighty's MCP tools (`tools=[]`, `ENABLE_TOOL_SEARCH=false`), the `almighty:base` note as the byte-stable prefix (re-read when it changes; `system_prompt` preset or plain), the mod's `almighty:requests` note and the GM's role first in each new session (E7.2, E7.4), the budget window read back from the ledger on restart;
 `oom_score_adj` 1000; settings `runner.toml` (`ledger`: one JSON line per model call, with the first reply's parts, and
 per budget crossing);

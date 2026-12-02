@@ -476,6 +476,8 @@ class RequestsTest {
         Requests.View v = rq.view(id("Ann"));
         assertEquals("tps", v.limit());
         assertEquals(1, v.position());
+        clock.addAndGet(Requests.LAG_LINE_MS);
+        assertNull(rq.view(id("Ann")).limit(), "after its first minute the usual no-taker notice may come");
         rq.lagging(false);
         assertNull(rq.view(id("Ann")).limit());
     }

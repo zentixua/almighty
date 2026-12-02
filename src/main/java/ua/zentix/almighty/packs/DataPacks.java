@@ -76,7 +76,10 @@ public final class DataPacks {
                 String text = Files.readString(worldAlmighty.resolve(doc(name)), StandardCharsets.UTF_8);
                 String why = fenced(text);
                 if (why != null) LOG.warn("Almighty: GM datapack {} not written out: {}", name, why);
-                else if (!text.isBlank()) write(folder, JsonParser.parseString(text).getAsJsonObject());
+                else if (!text.isBlank()) {
+                    write(folder, JsonParser.parseString(text).getAsJsonObject());
+                    keepDisabled(name);
+                }
             }
         } catch (IOException | RuntimeException e) {
             LOG.warn("Almighty: GM datapacks unreadable: {}", e.toString());
@@ -154,12 +157,31 @@ public final class DataPacks {
             } else {
                 write(folder, JsonParser.parseString(Files.readString(docFile, StandardCharsets.UTF_8)).getAsJsonObject());
                 if (enabled) reloads.request(new Reloads.Change(null, true));
+                else server.execute(() -> keepDisabled(name));
             }
             refreshFunctions();
             return null;
         } catch (IOException | RuntimeException e) {
             return "the pack's folder could not follow its document: " + e.getMessage();
         }
+    }
+
+    /**
+     * G11: a GM pack written but not enabled goes on the world's disabled list (saved in {@code level.dat}). Vanilla
+     * enables by itself every world pack in neither list, at start ({@code MinecraftServer.configurePackRepository}) and on
+     * a plain {@code /reload} ({@code ReloadCommand.discoverNewPacks}); only {@code datapack enable} may turn it on. Server
+     * thread.
+     */
+    private void keepDisabled(String name) {
+        String id = packId(name);
+        var world = server.getWorldData();
+        var config = world.getDataConfiguration();
+        var packs = config.dataPacks();
+        if (packs.getEnabled().contains(id) || packs.getDisabled().contains(id)) return;
+        java.util.List<String> disabled = new java.util.ArrayList<>(packs.getDisabled());
+        disabled.add(id);
+        world.setDataConfiguration(new net.minecraft.world.level.WorldDataConfiguration(
+                new net.minecraft.world.level.DataPackConfig(packs.getEnabled(), disabled), config.enabledFeatures()));
     }
 
     private void write(Path folder, JsonObject pack) throws IOException {

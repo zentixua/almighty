@@ -247,6 +247,9 @@ public final class GmRuleGameTests {
         check(writeChange > 0, "the write is a change: " + gm.journal().list(3));
         check(java.nio.file.Files.isRegularFile(server.getWorldPath(net.minecraft.world.level.storage.LevelResource.DATAPACK_DIR)
                 .resolve("almighty-e63/data/e63/function/load.mcfunction")), "written out to the world's datapacks");
+        // G11: written but not enabled, so on the world's disabled list: vanilla never turns it on by itself.
+        check(server.getWorldData().getDataConfiguration().dataPacks().getDisabled().contains("file/almighty-e63"),
+                "a written pack waits disabled: " + server.getWorldData().getDataConfiguration().dataPacks().getDisabled());
         GmGameTests.call(h, "command", GmGameTests.params("{\"commands\":[\"datapack enable \\\"file/almighty-e63\\\"\"]}")).join();
         long change = writeChange;
         int[] stage = {0};

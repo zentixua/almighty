@@ -268,6 +268,13 @@ public final class GmRuleGameTests {
             check("off".equals(state(gm, "wake-budget")), "the 4th wake with a budget of 3 turns the rule off: " + state(gm, "wake-budget"));
             String feed = gm.feed().read(after, 500, 0).toString();
             check(feed.contains("rule.off") && feed.contains("wake_budget"), "rule.off says why: " + feed);
+            // Added again under its name, the rule keeps its count: the next wake turns it off at once.
+            call(gm, "rule.add", String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"wake-budget\",\"wakes_per_hour\":3,"
+                    + "\"then\":[{\"wake\":\"A block was broken\"}]}", Gt.BREAK_EVENT));
+            ServerPlayer again = player(h, "wkbudget9", UUID.randomUUID());
+            players.add(again);
+            breaks(h, at, again);
+            check("off".equals(state(gm, "wake-budget")), "re-adding does not reset the budget: " + state(gm, "wake-budget"));
         } finally {
             try {
                 call(gm, "rule.remove", "{\"name\":\"wake-budget\"}");

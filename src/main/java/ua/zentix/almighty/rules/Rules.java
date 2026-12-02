@@ -71,6 +71,8 @@ public final class Rules {
     private java.util.function.BooleanSupplier paused = () -> false;
 
     private Guard guard = Guard.OPEN;
+    /** Wake histories by rule name and creator (E5.4), kept across a rule's replacement; server thread. */
+    private final Map<String, WakeBudget> wakeBudgets = new java.util.HashMap<>();
     private java.util.function.LongSupplier clockMillis = System::currentTimeMillis;
 
     /** Who rules act for, asked at every fire (GmServer: the gate, zones and claims). */
@@ -195,8 +197,9 @@ public final class Rules {
         double budget = a.number("budget_ms", 5, 0.1, 1000);
         if (!owner) budget = Math.min(budget, BUDGET_BELOW_OWNER);
         boolean persist = a.bool("persist", false);
-        // A rule may ask for fewer wakes an hour than the owner allows, never more (E5.4).
-        if (a.has("wakes_per_hour")) a.integer("wakes_per_hour", 0, 0, GmConfig.RULE_WAKES_PER_HOUR.get());
+        // A rule may ask for fewer wakes an hour than the owner allows, never more (E5.4): bounded here, capped by the
+        // owner's value at every fire, so a saved rule still loads after the owner lowers it.
+        if (a.has("wakes_per_hour")) a.integer("wakes_per_hour", 0, 0, 3600);
         String code = a.string("script", null);
         Scripts.Compiled script = null;
         if (code != null) {
@@ -400,8 +403,7 @@ public final class Rules {
         String off;
         long fired, emitted, errors;
         int errorsInRow;
-        /** Wakes over the last hour (E5.4). */
-        final WakeBudget wakeBudget = new WakeBudget();
+
         long lastRun = Long.MIN_VALUE;
         /** Counting-window starts (tick number; one window before zero until the first) and error feed reporting. */
         long timeTick = -WINDOW, timeNanos, emitTick = -WINDOW, lastErrorTick = -WINDOW;
@@ -575,6 +577,7 @@ public final class Rules {
                             // A wake is a model turn the owner pays for: past the hour's budget the rule turns off (E5.4).
                             int perHour = wakesPerHour();
                             long now = clockMillis.getAsLong();
+                            WakeBudget wakeBudget = wakeBudget();
                             if (!wakeBudget.take(now, perHour)) {
                                 turnOff("wake_budget: more than " + perHour + " wakes in an hour (wakes_per_hour)");
                                 return;
@@ -602,6 +605,16 @@ public final class Rules {
             } catch (Declarative.Unsafe | RuntimeException e) {
                 error(e.getMessage(), 0, false, tick);
             }
+        }
+
+        /**
+         * This rule's wakes over the last hour, kept by name and creator (E5.4): a rule added again under its name
+         * keeps the count (else re-adding would reset the budget); an unnamed rule's by its id.
+         */
+        private WakeBudget wakeBudget() {
+            Declarative.Creator c = spec.creator();
+            String key = (spec.name() != null ? spec.name() : "#" + id) + "|" + c.agent() + "|" + c.player();
+            return wakeBudgets.computeIfAbsent(key, k -> new WakeBudget());
         }
 
         /** The owner's wakes an hour, or the rule's own when it asked for fewer (E5.4). */

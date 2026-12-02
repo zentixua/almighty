@@ -55,7 +55,78 @@ public final class Requests {
     public record Message(String ticket, String text, long time, String via, String input, String dim, int[] pos) {}
 
     /** What a lease binds a call to: the request's player, their newest ticket (null: none alive), the request. */
-    public record Bound(UUID player, String name, String ticket, String request) {}
+    public record Bound(UUID player, String name, String ticket, String request, boolean system, UUID creator) {
+        public Bound(UUID player, String name, String ticket, String request) {
+            this(player, name, ticket, request, false, null);
+        }
+    }
+
+    /** Wakes of one rule closer than this join the open request's last message (E5.3, ADR-5). */
+    public static final long WAKE_MERGE_MS = 1000;
+    /** Key lines one merged message keeps; past it, a count. */
+    static final int MAX_WAKE_KEYS = 64;
+
+    /** A merged message older than this starts a new one (its ticket is minted then, never left to age in the queue). */
+    static final long WAKE_MESSAGE_MS = 5 * 60_000L;
+
+    /**
+     * The subject id of a rule's wakes: one open request per rule, creator and agent (a same-named rule of another
+     * creator never joins it: its rights are another's).
+     */
+    public static UUID ruleSubject(String rule, UUID creator, String creatorAgent) {
+        return UUID.nameUUIDFromBytes(("almighty:rule:" + rule + ":" + creatorAgent + ":" + creator).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    /**
+     * A rule wakes {@code agent} (E5.3): a system request keyed by the rule, its rights the creator's ({@code ticket}:
+     * one minted for the creator player; null: the agent's own or the owner's rule, acted on unasked). It joins the
+     * rule's open request (queued, or held: a follow-up), else opens one. A wake within {@link #WAKE_MERGE_MS} of the
+     * last one adds only its {@code key} line (who and where, never free text) to the last message not yet delivered,
+     * so a burst keeps every player's name; the first message carries the note and the event's fields, clipped.
+     */
+    public String system(String rule, String agent, String creatorAgent, UUID creator, String creatorName,
+                         java.util.function.Supplier<String> ticket, String note, String key, long time) {
+        lock.lock();
+        try {
+            UUID subject = ruleSubject(rule, creator, creatorAgent);
+            Request r = find(subject, agent);
+            if (r != null && !r.messages.isEmpty() && r.delivered < r.messages.size() && time - r.messages.getLast().time() < WAKE_MERGE_MS
+                    && time - r.wakeStarted < WAKE_MESSAGE_MS) {
+                Message last = r.messages.removeLast();
+                r.wakeKeys++;
+                String text = r.wakeKeys <= MAX_WAKE_KEYS ? last.text() + "\n- " + key
+                        : last.text().replaceAll("\n\\(and \\d+ more\\)$", "") + "\n(and " + (r.wakeKeys - MAX_WAKE_KEYS) + " more)";
+                r.messages.add(new Message(last.ticket(), text, time, last.via(), null, null, null));
+                dirty = true;
+                arrived.signalAll();
+                return r.id;
+            }
+            if (r == null) {
+                while (open.size() >= MAX_OPEN) dropOldestQueued();
+                r = new Request("r" + newId(6), nextOrder++, subject, "rule:" + rule, agent, time);
+                r.system = true;
+                r.verified = true;
+                r.named = true;   // stays with the creator's agent
+                r.creator = creator;
+                r.creatorName = creatorName;
+                open.put(r.id, r);
+            }
+            r.wakeKeys = 1;
+            r.wakeStarted = time;
+            // The creator's ticket is minted only for a new message: a burst merges without minting (the ticket table
+            // is shared with every player's messages).
+            r.messages.add(new Message(ticket == null ? null : ticket.get(), clip(note) + "\nEvents (who, where):\n- " + key, time, "rule", null, null, null));
+            while (r.messages.size() > MAX_MESSAGES) {
+                r.messages.removeFirst();
+                r.delivered = Math.max(0, r.delivered - 1);
+            }
+            dirty = true;
+            arrived.signalAll();
+            return r.id;
+        } finally {
+            lock.unlock();
+        }
+    }
 
     static final class Request {
         final String id;
@@ -76,6 +147,13 @@ public final class Requests {
         long lostAt;
         boolean secret, prank;
         boolean verified, named;
+        /** A rule's wake (E5.3): no player asked; its subject is the rule, its rights the creator's. */
+        boolean system;
+        UUID creator;
+        String creatorName;
+        /** Key lines in the last message (merged wakes), and when that message began. */
+        int wakeKeys;
+        long wakeStarted;
 
         Request(String id, long order, UUID player, String name, String agent, long created) {
             this.id = id;
@@ -297,7 +375,8 @@ public final class Requests {
                     if (r.lease != null || (lane != null && !lane.equals(r.lane))) continue;
                     // A message the player addressed to an agent by name stays with that agent.
                     if (r.named && !r.agent.equals(agent)) continue;
-                    if (!mayTake.test(r.agent, r.player)) continue;
+                    // A rule's wake goes to its creator's agent only: it has no player to hear (E5.3).
+                    if (r.system ? !r.agent.equals(agent) : !mayTake.test(r.agent, r.player)) continue;
                     if (next == null || r.order < next.order) next = r;
                 }
                 if (next != null) {
@@ -430,7 +509,7 @@ public final class Requests {
         lock.lock();
         try {
             Request r = leased(lease, agent);
-            return new Bound(r.player, r.name, r.ticket(), r.id);
+            return new Bound(r.player, r.name, r.ticket(), r.id, r.system, r.creator);
         } finally {
             lock.unlock();
         }
@@ -550,6 +629,11 @@ public final class Requests {
         o.addProperty("ticket", r.ticket());
         o.addProperty("created", r.created);
         if (r.attempts > 0) o.addProperty("attempts", r.attempts);
+        if (r.system) {
+            o.addProperty("system", true);
+            if (r.creator != null) o.addProperty("creator", r.creator.toString());
+            if (r.creatorName != null) o.addProperty("creator_name", r.creatorName);
+        }
         if (r.secret || r.prank) o.addProperty("private", r.secret ? "secret" : "prank");
         o.add("messages", messages(r, followUp ? r.delivered : 0));
         if (!followUp && !r.notes.isEmpty()) {
@@ -694,6 +778,7 @@ public final class Requests {
             dirty = false;
             JsonArray a = new JsonArray();
             for (Request r : open.values()) {
+                if (r.system) continue;   // a wake is of the moment: its rule fires again after a restart
                 JsonObject o = new JsonObject();
                 o.addProperty("id", r.id);
                 o.addProperty("order", r.order);

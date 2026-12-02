@@ -32,6 +32,10 @@ TPS 20; about 1 GM core-second per request).
   given up to 180 s on a loaded host before it counts as failed. Any failure in a turn is retried on a fresh process (three attempts; a request that still
   fails goes back to the queue, and after two such rounds the player is told plainly). A turn that ends with text but
   no `say` sends that text.
+- **Rule wakes** (E5.5): a request the server marks `system` (a rule's `wake`, E5.3) is no player's message. The front
+  gets its own prompt ("a rule woke you": the note and the events it saw are data), acts with the lease (the rule
+  creator's rights), says nothing unless the rule asks for it, and the consolidator never runs for it (its subject is
+  a rule).
 - **Master lane** (default Opus 5.5, effort medium): the front's `handoff {task}` passes a big build or multi-step
   work to lane `master` (`requests.handoff`); a fresh master session does it, checks it and tells the player itself.
 - **Consolidator** (default Haiku 5.5, effort low): off the reply path, at most 3 at once plus 2 for turns that

@@ -190,6 +190,36 @@ public final class Effects {
                 a.ceilingLevel(), a.levelNeeded(), a.resetQuestion(), a.modsAtRoleLevel());
     }
 
+    /**
+     * The allowance from the rights table (E2.2, ADR-1): the kinds the subject holds (its rows, a permission plugin's
+     * values for its player, capped by the agent's ceiling), the role's {@code max_level} or the plugin's, and whether a
+     * reset asks an owner (an ask row). A role the profile gives every kind ({@code *}, singleplayer's player) acts as
+     * the owner. {@code s}'s player is null where nobody asked (the agent at its floor). What is not a right comes from
+     * the profile ({@code Profiles.Compat}).
+     */
+    public static Decide.Allowance allowance(ua.zentix.almighty.policy.rights.RightsTable t, Profiles.Profile profile,
+                                             ua.zentix.almighty.policy.rights.RightsTable.Subject s, int levelNeeded, long now) {
+        // "*" is the role's own row, never a plugin's, and never capped (as the owner is not).
+        var role = new ua.zentix.almighty.policy.rights.RightsTable.Subject(s.role(), null, s.verified(), s.agent(), s.ceiling(), s.opLevel());
+        boolean owner = s.role() == Role.OWNER || t.own(role, "*", null, now);
+        Set<String> kinds;
+        int max;
+        if (owner) {
+            kinds = Set.copyOf(EffectTable.KINDS);
+            max = 4;
+        } else {
+            Set<String> held = new java.util.LinkedHashSet<>();
+            for (String k : EffectTable.KINDS) if (t.holds(s, k, null, now)) held.add(k);
+            kinds = Set.copyOf(held);
+            var level = t.limits(s, Set.of("*"), null, now).get("level");
+            max = level == null ? 0 : (int) level.n();
+        }
+        // Whether a reset asks: the ask row the subject meets, held or not (Decide asks only once the kind is held).
+        boolean reset = t.asks(s, Effect.RESET, ua.zentix.almighty.policy.rights.RightsTable.Ask.ON_ALLOW, null, now).contains("owner");
+        return new Decide.Allowance(profile.name(), s.role().id(), owner, kinds, max, s.opLevel(), s.ceiling().commandLevel(), levelNeeded,
+                reset, profile.compat().modsAtRoleLevel());
+    }
+
     /** The template the migration offer's numbers come from: the world's, or the friends template while it is on legacy (F17). */
     public static Profiles.Profile migrationTemplate(Profiles.Loaded profiles) {
         Profiles.Profile active = profiles.active();

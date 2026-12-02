@@ -500,6 +500,23 @@ public final class Journal {
             failed = true;
         }
 
+        /**
+         * A player (a bot) broke the block at {@code pos} during this change (record type 13, E3.6): its drops went to
+         * whoever picks them up, so an undo leaves it broken rather than make it twice.
+         */
+        public void mined(String dim, BlockPos pos) {
+            if (closed || failed) return;
+            try {
+                open();
+                int d = dim(dim);
+                out.writeByte(13);
+                out.writeByte(d);
+                out.writeLong(pos.asLong());
+            } catch (IOException e) {
+                failed(e);
+            }
+        }
+
         /** The hook: one block write of this change. */
         public void record(String dim, BlockPos pos, BlockState before, BlockState after, CompoundTag tagBefore) {
             if (closed || failed) return;
@@ -774,12 +791,13 @@ public final class Journal {
      * {@code contents}: per dimension, what its last build write at a position left in a container (a hash; positions it
      * left empty are absent), for the revert's container rule (E3.1). {@code blockEntities}: block entities it edited
      * without writing their block (E3.3), their data before; {@code globals}: the global settings it changed, in
-     * order (E3.2); {@code killed}: living entities it killed (E3.4).
+     * order (E3.2); {@code killed}: living entities it killed (E3.4); {@code mined}: positions a bot broke during it,
+     * left broken by an undo (E3.6).
      */
     public record Records(List<String> dims, int[] dim, long[] pos, BlockState[] before, BlockState[] after, CompoundTag[] tag, int size,
                           List<CompoundTag> players, List<Summoned> entities, Map<String, Integer> missing,
                           Map<String, it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap> contents, List<Edited> blockEntities, List<Global> globals,
-                          List<Killed> killed) {
+                          List<Killed> killed, Map<String, it.unimi.dsi.fastutil.longs.LongOpenHashSet> mined) {
         /** Whether anything in it can be undone. */
         public boolean empty() {
             return size == 0 && players.isEmpty() && entities.isEmpty() && blockEntities.isEmpty() && globals.isEmpty() && killed.isEmpty();
@@ -1502,7 +1520,8 @@ public final class Journal {
         for (int i = all.size() - 1; i >= 0; i--) {
             JsonObject c = all.get(i);
             if (!madeFor(c, player) || c.get("method").getAsString().equals("undo") || c.has("undone_by")) continue;
-            if (c.has("open") && c.get("method").getAsString().startsWith("rule ")) continue;
+            // A rule's or a bot's change collects writes for up to a minute (E3.6): it is not the player's latest yet.
+            if (c.has("open") && (c.get("method").getAsString().startsWith("rule ") || c.get("method").getAsString().startsWith("bot "))) continue;
             return c.deepCopy();
         }
         return null;
@@ -1605,6 +1624,7 @@ public final class Journal {
         List<Summoned> entities = new ArrayList<>();
         Map<String, it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap> contents = new java.util.HashMap<>();
         Map<String, Integer> missing = new java.util.TreeMap<>();
+        Map<String, it.unimi.dsi.fastutil.longs.LongOpenHashSet> mined = new java.util.HashMap<>();
         List<Killed> killed = new ArrayList<>();
         List<Global> globals = new ArrayList<>();
         List<Edited> edits = new ArrayList<>();
@@ -1645,6 +1665,12 @@ public final class Journal {
                             fileDims.add(g);
                         }
                         case 4 -> in.readUTF();
+                        case 13 -> {
+                            int d = in.readUnsignedByte();
+                            long at = in.readLong();
+                            if (d >= fileDims.size()) throw new IOException("change " + id + " is corrupt");
+                            mined.computeIfAbsent(dims.get(fileDims.get(d)), x -> new it.unimi.dsi.fastutil.longs.LongOpenHashSet()).add(at);
+                        }
                         case 12 -> {
                             int d = in.readUnsignedByte();
                             UUID who = new UUID(in.readLong(), in.readLong());
@@ -1740,7 +1766,7 @@ public final class Journal {
             }
         }
         }
-        return new Records(dims, dim, pos, before, after, tag, n, players, entities, missing, contents, edits, globals, killed);
+        return new Records(dims, dim, pos, before, after, tag, n, players, entities, missing, contents, edits, globals, killed, mined);
     }
 
     /** Records a listed change holds (positions, summoned entities, players). */

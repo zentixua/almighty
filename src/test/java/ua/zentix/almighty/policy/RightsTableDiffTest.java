@@ -217,7 +217,9 @@ class RightsTableDiffTest {
         System.out.println(report);
         long total = diffs.values().stream().mapToInt(Integer::intValue).sum();
         assertEquals(576, intended, "the ceiling-grant cases: " + report);
-        assertEquals(intended, total, "no difference but the ceiling-grant cases: " + report);
+        // E2.2: the gate wired to the table differs from the gate before it in the same intended cases only.
+        assertEquals(576, gateIntended, "the wired gate's ceiling-grant cases: " + report);
+        assertEquals(intended + gateIntended, total, "no difference but the ceiling-grant cases: " + report);
     }
 
     String pass() throws Exception {
@@ -234,6 +236,11 @@ class RightsTableDiffTest {
             Map<UUID, RightsCompiler.Plugin> plugin = sc.plugin() ? Map.of(LP, LP_VALUES) : Map.of();
             Tickets tickets = new Tickets(clock::get);
             Gate gate = new Gate(Policies.of(policy), tickets, Nodes::holds, n -> n.equals("Robo"));
+            // E2.2: the same gate deciding with the live table (the plugin read per player through Nodes, as on a server).
+            Gate wired = new Gate(Policies.of(policy), tickets, Nodes::holds, n -> n.equals("Robo"));
+            ua.zentix.almighty.policy.rights.LiveTable live = new ua.zentix.almighty.policy.rights.LiveTable(() -> policy, () -> null,
+                    roles::kindGrants, Nodes.live(Nodes::holds), clock::get);
+            wired.table(live);
             RightsTable nodeTable = RightsCompiler.compile(policy, null, roles.kindGrants(), plugin);
             Role ceiling = policy.ceiling("gm");
             for (UUID p : players) {
@@ -254,18 +261,16 @@ class RightsTableDiffTest {
                             t = tickets.mint(id, p, name, "gm", 1, Identity.verified(p));
                             params.addProperty("for", id);
                         }
-                        boolean old;
-                        try {
-                            gate.check(gm, call[0], params);
-                            if (box != null) {
-                                int[][] b = BOXES.get(box);
-                                gate.zone(gm, params, gate.nodeOf(call[0], params), "minecraft:overworld", b[0], b[1]);
-                            } else if (params.has(Gate.ZONE_ONLY) || params.has(Gate.ZONE_GRANT)) {
-                                throw new IllegalStateException("zone marker without a box");
-                            }
-                            old = true;
-                        } catch (RpcException e) {
-                            old = false;
+                        JsonObject wiredParams = params.deepCopy();
+                        boolean old = passes(gate, gm, call[0], params, box);
+                        boolean viaGate = passes(wired, gm, call[0], wiredParams, box);
+                        gateCases++;
+                        if (old != viaGate) {
+                            boolean grant = !old && sc.ceiling() == Role.MEMBER && sc.grants() == 1
+                                    && (call[0].equals("area.prepare") || call[0].equals("area.release") || call[0].equals("script") && call[1].contains("name"));
+                            if (grant) gateIntended++;
+                            diff("gate " + (old ? "old allows, wired refuses" : "old refuses, wired allows") + ": " + call[0] + (box == null ? "" : " @" + box)
+                                    + (grant ? " (ceiling grant)" : ""), sc + " who=" + (p == null ? "unasked" : name) + " " + call[0] + call[1]);
                         }
                         Node node = Gate.node(call[0], params, n -> n.equals("Robo"));
                         if (call[0].equals("say") && Gate.replyToRequester(params, t)) node = Node.SPEAK_REPLY;
@@ -290,6 +295,17 @@ class RightsTableDiffTest {
                     Profiles.Profile profile = template(prof);
                     RightsTable table = RightsCompiler.compile(policy, profile, roles.kindGrants(), plugin);
                     Role effective = p == null ? policy.floor("gm") : Role.min(Nodes.role(p), ceiling);
+                    // E2.2: the allowance a command call runs with, before (Effects.allowance by profile, grants and plugin)
+                    // and from the live table, compared whole.
+                    Decide.Allowance before = p == null
+                            ? Effects.allowance(profile, effective, op(p), ceiling, 0, roles.effectKinds(effective))
+                            : Effects.allowance(profile, effective, op(p), ceiling, 0, roles.effectKinds(effective), p);
+                    Decide.Allowance after = Effects.allowance(live.table(profile), profile,
+                            new RightsTable.Subject(effective, p, p == null || Identity.verified(p), "gm", ceiling, op(p)), 0, clock.get());
+                    allowanceCases++;
+                    if (!before.equals(after)) {
+                        diff("allowance differs: profile=" + prof, sc + " who=" + (p == null ? "unasked" : name) + " " + before + " vs " + after);
+                    }
                     for (String kind : EffectTable.KINDS) {
                         for (int needed : new int[]{0, 2, 3, 4}) {
                             effectCases++;
@@ -314,17 +330,65 @@ class RightsTableDiffTest {
                     // ---- Quotas and owner limits: the same 6 charges in a row, old vs table ----
                     if (effective != Role.OWNER && !prof.equals("rp") && !prof.equals("minigames") && !prof.equals("skyblock")) {
                         quotaCases += quotas(gate, table, s, p, profile, sc);
+                        wired.table(new ua.zentix.almighty.policy.rights.LiveTable(() -> policy, () -> profile, roles::kindGrants, Nodes.live(Nodes::holds), clock::get));
+                        quotaCases += charges(gate, wired, p, profile, sc);
+                        wired.table(live);
                     }
                 }
             }
         }
         cases = methodCases + effectCases + quotaCases;
         StringBuilder r = new StringBuilder("Q1 differential: " + methodCases + " method cases, " + effectCases + " effect cases, "
-                + quotaCases + " quota steps; " + diffs.values().stream().mapToInt(Integer::intValue).sum() + " differences in "
+                + quotaCases + " quota steps; E2.2 wired: " + gateCases + " gate cases, " + allowanceCases + " allowances; " + diffs.values().stream().mapToInt(Integer::intValue).sum() + " differences in "
                 + diffs.size() + " classes\n");
         diffs.forEach((k, n) -> r.append(String.format(java.util.Locale.ROOT, "%6d  %s%n        e.g. %s%n", n, k, examples.get(k))));
         assertTrue(cases > 0);
         return r.toString();
+    }
+
+    /** Whether a call passes the gate and, with a box, the zone check there. */
+    static boolean passes(Gate gate, Caller gm, String method, JsonObject params, String box) {
+        try {
+            gate.check(gm, method, params);
+            if (box != null) {
+                int[][] b = BOXES.get(box);
+                gate.zone(gm, params, gate.nodeOf(method, params), "minecraft:overworld", b[0], b[1]);
+            } else if (params.has(Gate.ZONE_ONLY) || params.has(Gate.ZONE_GRANT)) {
+                throw new IllegalStateException("zone marker without a box");
+            }
+            return true;
+        } catch (RpcException e) {
+            return false;
+        }
+    }
+
+    long gateCases, allowanceCases, gateIntended;
+
+    /** The same six charges through the gate before E2.2 and the gate wired to the table (E2.2), each with its own quotas. */
+    long charges(Gate before, Gate wired, UUID p, Profiles.Profile profile, Scenario sc) {
+        AtomicLong clock = new AtomicLong(2_000_000_000L);
+        before.quotas(new Quotas(clock::get));
+        before.ownerLimits(profile::limits);
+        wired.quotas(new Quotas(clock::get));
+        long[][] steps = {{100, 30_000, 50, 5}, {20, 30_000, 40, 10}, {20, 50_000, 30, 10}, {0, 10, 300, 0}, {5, 0, 0, 1}, {200, 0, 0, 0}};
+        long n = 0;
+        for (long[] st : steps) {
+            n++;
+            ContentLimits.Amounts a = new ContentLimits.Amounts(st[0], st[1], st[2]);
+            String old = charged(before, p, a, st[3]), neu = charged(wired, p, a, st[3]);
+            if (!old.equals(neu)) diff("charge differs: " + old + " vs " + neu + " profile=" + profile.name(), sc + " who=" + p + " step " + n);
+            clock.addAndGet(60_000);
+        }
+        return n;
+    }
+
+    static String charged(Gate g, UUID p, ContentLimits.Amounts a, long explosions) {
+        try {
+            g.charge("gm", p, a, explosions, 0);
+            return "ok";
+        } catch (RpcException e) {
+            return e.status() + " " + e.code() + " " + e.getMessage();
+        }
     }
 
     /** Six calls charging blocks, items, summons and explosives: accepted or 429, old (Gate.charge) vs table limits. */

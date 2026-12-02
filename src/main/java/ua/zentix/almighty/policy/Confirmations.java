@@ -163,10 +163,12 @@ public final class Confirmations {
 
     /**
      * GameTest: the hourly cap on admin asks is server-wide and every test shares one server; since E2.7 an ask with
-     * nobody online also counts (it waits in the inbox), so a test of asks starts its hour from none.
+     * nobody online also counts (it waits in the inbox), so a test of asks starts its hour, and each asker's last ask,
+     * from none.
      */
     public synchronized void forgetHourForTests() {
         asks.clear();
+        lastAsk.clear();
     }
     /** Unknown nonces typed per player (wrong guesses), for {@link #guessLocked}. */
     private final Map<UUID, Deque<Long>> wrong = new LinkedHashMap<>();

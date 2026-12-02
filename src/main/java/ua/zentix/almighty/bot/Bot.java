@@ -256,6 +256,12 @@ public final class Bot {
         if (online()) controls.releaseAll(player());
     }
 
+    /** The player whose request the running (or next) program serves, or null: its writes are that request's (E3.6). */
+    java.util.UUID requester() {
+        Program p = current != null ? current : programs.peek();
+        return p == null ? null : p.requester;
+    }
+
     /** Whether a program runs or waits for this bot. */
     boolean busy() {
         return current != null || !programs.isEmpty();

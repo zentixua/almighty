@@ -295,6 +295,56 @@ public final class GmBotGameTests {
                 .thenSucceed();
     }
 
+    /**
+     * E3.6 (ADR-3): what a bot's programs do goes into a change per bot per minute (method {@code bot <name>}), so an
+     * undo of it puts back the stone the bot mined and takes away the dirt it placed. Also times the wrapper per bot
+     * tick (logged for the PR).
+     */
+    @GameTest(template = "floor", batch = "gm_bot_undo", timeoutTicks = 400, skyAccess = true)
+    public static void aBotsWorkIsUndone(GameTestHelper h) {
+        BlockPos stone = new BlockPos(12, GROUND + 1, 10), dirt = new BlockPos(12, GROUND, 10);
+        h.setBlock(stone, Blocks.STONE);
+        Bot bot = spawn(h, "GmTestUndoer", 10.5, 10.5, ",\"gamemode\":\"survival\"");
+        bot.player().setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIAMOND_PICKAXE));
+        CompletableFuture<JsonElement> mine = act(h, "GmTestUndoer",
+                "[{\"look_at\":" + block(h, 12, GROUND + 1, 10) + "},{\"hold\":\"attack\"},{\"wait\":20},{\"release\":\"attack\"}]");
+        AtomicReference<CompletableFuture<JsonElement>> place = new AtomicReference<>();
+        AtomicReference<CompletableFuture<JsonElement>> undo = new AtomicReference<>();
+        h.startSequence()
+                .thenWaitUntil(() -> finished(mine))
+                .thenExecute(() -> {
+                    h.assertBlockPresent(Blocks.AIR, stone);
+                    bot.player().setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIRT, 4));
+                    place.set(act(h, "GmTestUndoer", "[{\"look_at\":" + block(h, 12, GROUND - 1, 10) + "},{\"click\":\"use\"}]"));
+                })
+                .thenWaitUntil(() -> finished(place.get()))
+                .thenExecute(() -> {
+                    h.assertBlockPresent(Blocks.DIRT, dirt);
+                    ua.zentix.almighty.GmServer gm = gm(h);
+                    gm.closeRuleChanges();
+                    JsonObject change = gm.journal().list(1000, c -> c.get("method").getAsString().equals("bot GmTestUndoer")).get(0).getAsJsonObject();
+                    check(change.get("positions").getAsLong() >= 2, "the bot's change: " + change);
+                    try {
+                        undo.set(gm.revert(change.get("id").getAsLong(), null, new JsonObject(), 0));
+                    } catch (ua.zentix.almighty.bridge.RpcException e) {
+                        throw new GameTestAssertException("undo: " + e);
+                    }
+                    // The wrapper's cost per bot tick: finding the bot's open change and entering it.
+                    int n = 20_000;
+                    long t0 = System.nanoTime();
+                    for (int i = 0; i < n; i++) ua.zentix.almighty.audit.Journal.with(gm.botChange("GmTestCost", "internal", null), () -> null);
+                    com.mojang.logging.LogUtils.getLogger().info("Almighty E3.6 bot change cost: {} ns per bot tick",
+                            String.format(java.util.Locale.ROOT, "%.0f", (double) (System.nanoTime() - t0) / n));
+                    gm.closeRuleChanges();
+                })
+                .thenWaitUntil(() -> {
+                    h.assertBlockPresent(Blocks.STONE, stone);
+                    h.assertBlockPresent(Blocks.AIR, dirt);
+                })
+                .thenExecute(() -> leave(h, "GmTestUndoer"))
+                .thenSucceed();
+    }
+
     /** Chest: click opens the menu, Shift-transfer a slot to inventory, close; the inbox sees the screen. */
     @GameTest(template = "floor", batch = "gm_bot_menu", timeoutTicks = 200, skyAccess = true)
     public static void botUsesChest(GameTestHelper h) {

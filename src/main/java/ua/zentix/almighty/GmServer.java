@@ -1485,6 +1485,21 @@ public final class GmServer {
         return change;
     }
 
+    /**
+     * The open change for a bot's work (E3.6, server thread): one per bot, agent and requester, open for up to
+     * {@link #RULE_CHANGE_TICKS} as a rule's (method {@code bot <name>}, the program's requester), so undo reverts what the
+     * bot did for that request.
+     */
+    public Journal.Change botChange(String bot, String agent, java.util.UUID requester) {
+        String key = "bot " + bot + "/" + agent + "/" + (requester == null ? "" : requester);
+        Journal.Change open = ruleChanges.get(key);
+        if (open != null) return open;
+        Journal.Change change = journal.begin(agent, "bot " + bot, requester);
+        ruleChanges.put(key, change);
+        ruleChangeOpened.put(key, (long) server.getTickCount());
+        return change;
+    }
+
     /** Close rule changes older than {@link #RULE_CHANGE_TICKS} (every change when {@code all}), server thread. */
     private void closeRuleChanges(boolean all) {
         if (ruleChanges.isEmpty()) return;

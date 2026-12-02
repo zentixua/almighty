@@ -439,7 +439,9 @@ public final class Bots {
                 String denied = zoneDenies(bot.player());
                 if (denied != null) bot.stop(denied);
             }
-            if (!bot.tick()) {
+            // What a busy bot does (blocks it mines and places, through its packets and its player's tick) goes into a
+            // change per bot per minute (E3.6), so undo reverts it; an idle bot opens none (nothing to record).
+            if (!(bot.busy() ? ua.zentix.almighty.audit.Journal.with(gm.botChange(bot.name(), bot.controller(), bot.requester()), bot::tick) : bot.tick())) {
                 bot.closed();
                 gone(bot);
             }

@@ -45,7 +45,7 @@ public final class RuleUndo {
     }
 
     /** Lists one rule action in the running change (none running: nothing to undo it by, as before). */
-    void record(String op, long id, String name, JsonObject spec, JsonObject replaced) {
+    void record(String op, long id, String name, JsonObject spec, JsonObject replaced, JsonObject unloaded) {
         Journal.Change c = Journal.current();
         if (c == null) return;
         JsonObject e = new JsonObject();
@@ -54,17 +54,41 @@ public final class RuleUndo {
         if (name != null) e.addProperty("name", name);
         e.add("spec", spec.deepCopy());
         if (replaced != null) e.add("replaced", replaced.deepCopy());
+        // A saved rule that did not load (an import's never-run marker included): put back as it was, never live.
+        if (unloaded != null) e.add("unloaded", unloaded.deepCopy());
         try {
             synchronized (this) {
                 Path list = dir.resolve(c.id + ".rules.json");
                 JsonArray all = read(list);
                 all.add(e);
                 write(list, all.toString());
+                prune();
             }
             c.keep();
         } catch (IOException ex) {
             LOG.warn("Almighty rules: change {} cannot record its rule {}: {}", c.id, name == null ? "#" + id : name, ex.toString());
         }
+    }
+
+    /**
+     * The first rule change {@code id} would bring back whose creator is the owner (by {@code owner}: no creator, or an
+     * agent and player at the owner's role), or null: such a rule runs with the owner's rights, no TTL and no re-checks,
+     * so putting it back is the owner's, as writing it was (E5.2 review; documents have the same rule).
+     */
+    public String ownerOnly(long id, java.util.function.Predicate<Declarative.Creator> owner) throws IOException {
+        Path list = dir.resolve(id + ".rules.json");
+        if (!Files.isRegularFile(list)) return null;
+        JsonArray all;
+        synchronized (this) {
+            all = read(list);
+        }
+        for (var el : all) {
+            JsonObject e = el.getAsJsonObject();
+            String label = e.has("name") ? e.get("name").getAsString() : "#" + e.get("id").getAsLong();
+            JsonObject back = e.get("op").getAsString().equals("added") ? (e.has("replaced") ? e.getAsJsonObject("replaced") : null) : e.getAsJsonObject("spec");
+            if (back != null && owner.test(Declarative.Creator.from(back.get("creator")))) return label;
+        }
+        return null;
     }
 
     /** Whether change {@code id} added or removed rules. */
@@ -95,15 +119,10 @@ public final class RuleUndo {
                     case CHANGED -> conflicts.add(label + " (replaced since: kept)");
                     case DONE -> removed.add(label);
                 }
-                if (e.has("replaced")) {
-                    String why = rules.putBack(e.getAsJsonObject("replaced"));
-                    if (why == null) restored.add(label);
-                    else conflicts.add(label + " (the rule it replaced: " + why + ")");
-                }
+                if (e.has("replaced")) back(rules, e.getAsJsonObject("replaced"), null, label + " (the rule it replaced)", restored, conflicts);
+                if (e.has("unloaded")) back(rules, null, e.getAsJsonObject("unloaded"), label + " (the saved rule it replaced)", restored, conflicts);
             } else {
-                String why = rules.putBack(spec);
-                if (why == null) restored.add(label);
-                else conflicts.add(label + " (" + why + ")");
+                back(rules, spec, e.has("unloaded") ? e.getAsJsonObject("unloaded") : null, label, restored, conflicts);
             }
         }
         JsonObject out = new JsonObject();
@@ -111,6 +130,14 @@ public final class RuleUndo {
         out.add("restored", restored);
         out.add("conflicts", conflicts);
         return out;
+    }
+
+    /** One rule back: live from its spec, or into the unloaded list as it was; already there (an undo retried) is skipped. */
+    private static void back(Rules rules, JsonObject spec, JsonObject unloaded, String label, JsonArray restored, JsonArray conflicts) {
+        if (unloaded == null && rules.isLive(spec)) return;
+        String why = unloaded != null ? rules.putBackUnloaded(unloaded) : rules.putBack(spec);
+        if (why == null) restored.add(label);
+        else conflicts.add(label + " (" + why + ")");
     }
 
     /** Lists of changes the journal no longer has go. */

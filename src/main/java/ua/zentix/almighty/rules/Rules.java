@@ -305,10 +305,13 @@ public final class Rules {
         }
         next++;
         if (old != null) drop(old);
-        boolean replacedSaved = spec.name() != null && unloaded.removeIf(u -> spec.name().equals(savedName(u)));
+        JsonObject savedBefore = spec.name() == null ? null : unloaded.stream().filter(u -> spec.name().equals(savedName(u))).findFirst().orElse(null);
+        boolean replacedSaved = savedBefore != null && unloaded.remove(savedBefore);
         rules.put(rule.id, rule);
         LOG.info("GM: rule #{} on {}{}", rule.id, spec.event().name(), spec.code() == null ? "" : ", script:\n" + spec.code());
-        if (undoLog != null && !loading) undoLog.record("added", rule.id, spec.name(), spec.params(), old != null ? old.spec.params() : null);
+        if (undoLog != null && !loading) {
+            undoLog.record("added", rule.id, spec.name(), spec.params(), old != null ? old.spec.params() : null, savedBefore);
+        }
         if (spec.persist() || old != null && old.spec.persist() || replacedSaved) save();
         return rule.describe();
     }
@@ -335,7 +338,7 @@ public final class Rules {
         JsonObject saved = rule == null && name != null ? unloaded.stream().filter(u -> name.equals(savedName(u))).findFirst().orElse(null) : null;
         if (saved != null) {
             unloaded.remove(saved);
-            if (undoLog != null && saved.get("spec").isJsonObject()) undoLog.record("removed", 0, name, saved.getAsJsonObject("spec"), null);
+            if (undoLog != null && saved.get("spec").isJsonObject()) undoLog.record("removed", 0, name, saved.getAsJsonObject("spec"), null, saved);
             save();
             JsonObject out = new JsonObject();
             out.addProperty("removed", name);
@@ -343,7 +346,7 @@ public final class Rules {
         }
         if (rule == null) throw RpcException.notFound("No such rule; the list is in rules");
         drop(rule);
-        if (undoLog != null) undoLog.record("removed", rule.id, rule.spec.name(), rule.spec.params(), null);
+        if (undoLog != null) undoLog.record("removed", rule.id, rule.spec.name(), rule.spec.params(), null, null);
         if (rule.spec.persist()) save();
         JsonObject out = new JsonObject();
         out.addProperty("removed", rule.id);
@@ -359,11 +362,11 @@ public final class Rules {
      */
     Back takeBack(long id, String name, JsonObject spec) {
         Rule rule = rules.get(id);
-        if (rule == null || !rule.spec.params().equals(spec)) rule = name == null ? null : byName(name);
-        if (rule == null) return Back.GONE;
-        if (!rule.spec.params().equals(spec)) return Back.CHANGED;
+        // Ids are this run's (a restart or reload numbers rules again): else the live rule holding exactly that spec.
+        if (rule == null || !rule.spec.params().equals(spec)) rule = live(spec);
+        if (rule == null) return name != null && byName(name) != null ? Back.CHANGED : Back.GONE;
         drop(rule);
-        if (undoLog != null) undoLog.record("removed", rule.id, rule.spec.name(), rule.spec.params(), null);
+        if (undoLog != null) undoLog.record("removed", rule.id, rule.spec.name(), rule.spec.params(), null, null);
         if (rule.spec.persist()) save();
         return Back.DONE;
     }
@@ -378,13 +381,48 @@ public final class Rules {
         String name = n != null && n.isJsonPrimitive() ? n.getAsString() : null;
         if (name != null && (byName(name) != null || unloaded.stream().anyMatch(u -> name.equals(savedName(u))))) return "its name is taken now";
         long now = clockMillis.getAsLong();
-        if (spec.has("expires") && spec.get("expires").getAsLong() <= now) return "it has expired";
         try {
+            if (spec.has("expires") && spec.get("expires").getAsLong() <= now) return "it has expired";
             add(saved(spec.deepCopy(), now));
             return null;
         } catch (RpcException | RuntimeException e) {
+            // A saved rule that no longer loads here (scripts off, an event gone) stays saved, unloaded, as at startup.
+            if (spec.has("persist") && spec.get("persist").isJsonPrimitive() && spec.get("persist").getAsBoolean()) {
+                JsonObject d = new JsonObject();
+                d.add("spec", spec.deepCopy());
+                d.addProperty("error", e.getMessage());
+                unloaded.add(d);
+                save();
+                return "back as unloaded: " + e.getMessage();
+            }
             return e.getMessage();
         }
+    }
+
+    /**
+     * Undo of the removal of a saved rule that did not load (E5.2): it goes back to the unloaded list as it was (an
+     * imported rule's never-run marker included), never live. Null when it is back, else why not.
+     */
+    String putBackUnloaded(JsonObject entry) {
+        String name = savedName(entry);
+        if (name != null && (byName(name) != null || unloaded.stream().anyMatch(u -> name.equals(savedName(u))))) return "its name is taken now";
+        if (unloaded.stream().anyMatch(u -> u.equals(entry))) return null;
+        unloaded.add(entry.deepCopy());
+        save();
+        return null;
+    }
+
+    /** Whether a live rule holds exactly {@code spec} (as saved: creator and expiry included). */
+    boolean isLive(JsonObject spec) {
+        return live(spec) != null;
+    }
+
+    /** The live rule holding exactly {@code spec}, or null. */
+    private Rule live(JsonObject spec) {
+        for (Rule r : rules.values()) {
+            if (r.spec.params().equals(spec)) return r;
+        }
+        return null;
     }
 
     public JsonArray describe() {

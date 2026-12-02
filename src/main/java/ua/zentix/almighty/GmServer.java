@@ -2237,6 +2237,16 @@ public final class GmServer {
             if (ownerDoc != null && gate.rights(caller, params).effective() != ua.zentix.almighty.policy.Role.OWNER) {
                 throw new RpcException(403, "policy", "Change " + id + " wrote " + ownerDoc + ": putting it back needs the owner");
             }
+            // A rule of the owner's would come back with the owner's rights (E5.2 review): the owner's to restore.
+            String ownerRule;
+            try {
+                ownerRule = ruleUndo.ownerOnly(id, c -> c.agent() == null || gate.role(c.agent(), c.player()) == ua.zentix.almighty.policy.Role.OWNER);
+            } catch (java.io.IOException | RuntimeException e) {
+                throw RpcException.notFound("Change " + id + "'s rules cannot be read: " + e.getMessage());
+            }
+            if (ownerRule != null && gate.rights(caller, params).effective() != ua.zentix.almighty.policy.Role.OWNER) {
+                throw new RpcException(403, "policy", "Change " + id + " removed the owner's rule " + ownerRule + ": putting it back needs the owner");
+            }
         }
         if (victim != null && journal.restored(id, victim.player())) {
             throw RpcException.conflict("Change " + id + ": that player's part was already put back");
@@ -2429,7 +2439,7 @@ public final class GmServer {
                 try {
                     JsonObject files = documents.revert(id);
                     if (files != null) others.add("files", files);
-                } catch (java.io.IOException e) {
+                } catch (java.io.IOException | RuntimeException e) {
                     JsonObject files = new JsonObject();
                     files.addProperty("error", e.getMessage());
                     others.add("files", files);
@@ -2438,7 +2448,7 @@ public final class GmServer {
                 try {
                     JsonObject ruled = ruleUndo.revert(id, rules);
                     if (ruled != null) others.add("rules", ruled);
-                } catch (java.io.IOException e) {
+                } catch (java.io.IOException | RuntimeException e) {
                     JsonObject ruled = new JsonObject();
                     ruled.addProperty("error", e.getMessage());
                     others.add("rules", ruled);

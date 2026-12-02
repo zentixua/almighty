@@ -181,8 +181,24 @@ public final class GmDocumentsGameTests {
             check(u.getAsJsonObject("rules").getAsJsonArray("restored").toString().contains("e52-x"), "the replaced rule comes back: " + u);
             String live = call(gm, "rules", "{}").toString();
             check(live.contains("e52-x") && !live.contains("\"every\":5"), "the first rule is live again: " + live);
+
+            // E5.2 review: a rule of the owner's (here the owner-ceiling gm's) comes back only for the owner, or an admin's
+            // undo.any would make owner rules (no TTL, no re-checks).
+            call(gm, "rule.add", String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"e52-own\"}", event));
+            call(gm, "rule.remove", "{\"name\":\"e52-own\"}");
+            long ownRemoved = newest(gm, "rule.remove");
+            boolean refused = false;
+            try {
+                gm.dispatch().invoke(HELPER, "undo", params(String.format(Locale.ROOT, "{\"change\":%d,\"wait\":0}", ownRemoved))).join();
+            } catch (ua.zentix.almighty.bridge.RpcException e) {
+                refused = e.status() == 403 && e.getMessage().contains("needs the owner");
+            }
+            check(refused, "an admin cannot bring the owner's rule back");
+            check(!call(gm, "rules", "{}").toString().contains("e52-own"), "nothing came back");
+            u = call(gm, "undo", String.format(Locale.ROOT, "{\"change\":%d,\"wait\":0}", ownRemoved)).getAsJsonObject();
+            check(u.getAsJsonObject("rules").getAsJsonArray("restored").toString().contains("e52-own"), "the owner's undo brings it back: " + u);
         } finally {
-            for (String n : new String[] {"e52-mem", "e52-saved", "e52-x"}) {
+            for (String n : new String[] {"e52-mem", "e52-saved", "e52-x", "e52-own"}) {
                 try {
                     call(gm, "rule.remove", "{\"name\":\"" + n + "\"}");
                 } catch (Exception ignored) {

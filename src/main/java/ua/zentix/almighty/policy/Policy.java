@@ -174,6 +174,16 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
         }
     }
 
+    /**
+     * Whether any zone guards places (a command's coordinates are then checked and a moving execute refused): a zone's
+     * own deny or agent_may of kinds or build/command, or an agent's {@code deny_in} naming it (E2.11).
+     */
+    public boolean guardsPlaces() {
+        if (Zone.guards(zones.values())) return true;
+        for (AgentRules a : agents.values()) if (!a.denyIn().isEmpty()) return true;
+        return false;
+    }
+
     /** Whether {@code agent}'s token is accepted from {@code address} ({@code [agents.<name>] allow_from}). */
     public boolean allowsFrom(String agent, String address) {
         AgentRules r = agents.get(agent);
@@ -463,7 +473,8 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
             String n = String.valueOf(x).strip().toLowerCase(Locale.ROOT).replaceFirst("^almighty\\.", "");
             boolean known = Profiles.KINDS.contains(n) || ua.zentix.almighty.policy.rights.RightsTable.CONTENT.contains(n);
             for (Node node : Node.values()) if (node.id().equals(n)) known = true;
-            if (!known) errors.add(key + ": no effect kind or node " + x);
+            if (n.equals("mods")) errors.add(key + ": mods is never refused by kind (an unclassified mod command runs at the player's own level); name its effect kind in an effect table");
+            else if (!known) errors.add(key + ": no effect kind or node " + x);
             else out.add(n);
         }
         return Set.copyOf(out);

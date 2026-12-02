@@ -128,8 +128,13 @@ public final class RightsCompiler {
             String agent = e.getKey();
             Policy.AgentRules a = e.getValue();
             String src = "policy.toml agents." + agent;
-            for (String k : a.deny()) rows.add(new Row(new RightsTable.ForAgent(agent, Role.GUEST), agentKey(k), new RightsTable.Anywhere(), null,
-                    RightsTable.Grant.REFUSE, null, src + " deny", 0, false));
+            for (String k : a.deny()) {
+                // Bots cover creative and skinned bots too, as a zone's deny of bots does (Policy.Zone.denies).
+                for (String key : k.equals(Node.BOTS.id()) ? List.of(agentKey(k), node(Node.BOTS_ADMIN)) : List.of(agentKey(k))) {
+                    rows.add(new Row(new RightsTable.ForAgent(agent, Role.GUEST), key, new RightsTable.Always(), null,
+                            RightsTable.Grant.REFUSE, null, src + " deny", 0, false));
+                }
+            }
             for (Map.Entry<Role, java.util.Set<String>> g : a.grant().entrySet()) {
                 for (String k : g.getValue()) rows.add(new Row(new RightsTable.ForAgent(agent, g.getKey()), agentKey(k), new RightsTable.Anywhere(), null,
                         RightsTable.Grant.ALLOW, null, src + " grant", 0, false));

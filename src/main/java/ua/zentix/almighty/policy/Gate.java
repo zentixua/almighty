@@ -661,9 +661,10 @@ public final class Gate implements Dispatch.Check {
     }
 
     /** Why a zone denies {@code node} over this box for these rights; null if none does (or for the owner). */
-    public String zoneDenies(Role effective, Node node, String dim, int[] lo, int[] hi) {
+    public String zoneDenies(Role effective, String agent, Node node, String dim, int[] lo, int[] hi) {
         if (effective == Role.OWNER) return null;
-        var s = new ua.zentix.almighty.policy.rights.RightsTable.Subject(effective, null, true, null, Role.OWNER, 0);
+        // The agent too (E2.11): its own deny_in rows hold for its rules and bots.
+        var s = new ua.zentix.almighty.policy.rights.RightsTable.Subject(effective, null, true, agent, Role.OWNER, 0);
         return zoneRefusal(table().refusedHere(s, ua.zentix.almighty.policy.rights.RightsCompiler.node(node),
                 new ua.zentix.almighty.policy.rights.RightsTable.Place(dim, lo, hi), now()), node);
     }

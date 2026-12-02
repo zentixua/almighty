@@ -77,6 +77,13 @@ public final class PolicyEdits {
                 }
             }
         }
+        // A zone an agent's deny_in names guards as the agent's own rows do (E2.11): moving or removing it narrows them.
+        Set<String> agentZones = new LinkedHashSet<>();
+        for (Policy.AgentRules r : old.agents().values()) agentZones.addAll(r.denyIn().keySet());
+        for (String z : agentZones) {
+            Policy.Zone was = old.zones().get(z), now = neu.zones().get(z);
+            if (was != null && (now == null || !sameBox(was, now))) out.add("zone " + z + " moved (an agent's deny_in names it)");
+        }
         for (Map.Entry<String, Policy.Zone> e : old.zones().entrySet()) {
             Policy.Zone was = e.getValue(), now = neu.zones().get(e.getKey());
             if (was.deny().isEmpty()) continue;

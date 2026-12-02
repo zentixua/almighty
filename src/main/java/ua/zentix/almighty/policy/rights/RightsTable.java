@@ -157,6 +157,15 @@ public final class RightsTable {
         public boolean matches(Place p) { return true; }
     }
 
+    /**
+     * Every place, above any zone (E2.11): an agent's own {@code deny} holds wherever a zone grants the kind (an
+     * {@code agent_may} arena, a plugin's zone grant), so a GM the owner restricted stays restricted in them.
+     */
+    public record Always() implements Where {
+        public int rank() { return 2; }
+        public boolean matches(Place p) { return true; }
+    }
+
     /** A box meeting the zone (a deny reaches every call that touches it). */
     public record Meets(Zone z) implements Where {
         public int rank() { return 1; }
@@ -334,7 +343,7 @@ public final class RightsTable {
      */
     public Row refusedHere(Subject s, String kind, Place p, long now) {
         One o = one(s, kind, p, now);
-        return !o.allowed() && o.by() != null && o.by().grant() == Grant.REFUSE && o.by().where().rank() > 0 ? o.by() : null;
+        return !o.allowed() && o.by() != null && o.by().grant() == Grant.REFUSE && o.by().where() instanceof Meets ? o.by() : null;
     }
 
     private void questions(Subject s, String kind, Place p, long now, String when, Set<String> out) {

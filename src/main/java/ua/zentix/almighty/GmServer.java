@@ -521,25 +521,20 @@ public final class GmServer {
     }
 
     /**
-     * A message addressed to the GM (server thread): its secrecy flags from the player's own words, its request (a
-     * follow-up joins the open one), and the player's transcript. Not for a GM bot's messages.
+     * A message addressed to the GM (server thread): its request (a follow-up joins the open one) and the player's
+     * transcript, with the language of their game. Not for a GM bot's messages. Secrecy is the agent's to say
+     * ({@code keep_private}, ADR-11): the server reads no words for it.
      */
     public void heard(net.minecraft.server.level.ServerPlayer player, JsonObject d, String ticket, String agent, String via, boolean named, boolean verified) {
         String text = d.get("text") instanceof com.google.gson.JsonPrimitive t ? t.getAsString() : "";
         String name = Mc.name(player.getGameProfile());
         long now = System.currentTimeMillis();
-        java.util.Set<String> others = new java.util.LinkedHashSet<>(memory.names());
-        // Players, not the GM's own bots: a message naming a bot is not aimed at anyone.
-        for (var p : server.getPlayerList().getPlayers()) if (bots.of(p) == null) others.add(Mc.name(p.getGameProfile()));
-        others.remove(name);
-        var flags = ua.zentix.almighty.memory.Privacy.classify(text, others);
         int[] pos = {player.getBlockX(), player.getBlockY(), player.getBlockZ()};
         String input = d.get("input") instanceof com.google.gson.JsonPrimitive i ? i.getAsString() : null;
-        String request = requests.message(player.getUUID(), name, agent,
+        requests.message(player.getUUID(), name, agent,
                 new ua.zentix.almighty.feed.Requests.Message(ticket, text, now, via, input, Mc.id(player.level().dimension()).toString(), pos),
-                verified, named, flags);
-        memory.heard(player.getUUID(), name, text, now);
-        if (flags.any()) memory.flag(player.getUUID(), request, flags, now);
+                verified, named);
+        memory.heard(player.getUUID(), name, text, now, ua.zentix.almighty.feed.GmMessages.language(player));
     }
 
     /** A call's ticket ({@code for}), or null. */

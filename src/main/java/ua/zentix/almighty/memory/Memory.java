@@ -88,7 +88,7 @@ public final class Memory {
         String name;
         final Deque<Line> transcript = new ArrayDeque<>();
         final List<Observation> observations = new ArrayList<>();
-        /** The language of the player's last message long enough to tell (kept once seen); null: not yet known. */
+        /** The language of the player's game (their client's locale, in English); null: not known yet. */
         String language;
         /** The time of the last transcript line a consolidation covered (0: none yet). */
         long consolidated;
@@ -156,27 +156,26 @@ public final class Memory {
 
     // ---- writes -------------------------------------------------------------------------------------------------
 
-    /** A player's message to the GM (their own words, clipped). */
-    public void heard(UUID player, String name, String text, long time) {
+    /** A player's message to the GM (their own words, clipped); {@code locale}: their client's language, if known. */
+    public void heard(UUID player, String name, String text, long time, String locale) {
         line(player, name, new Line(time, true, clip(text, LINE)));
+        String lang = Privacy.language(locale);
+        if (lang == null) return;
         synchronized (lock) {
             Person p = person(player, name);
-            String lang = Privacy.language(text, p.language);
-            if (lang != null && !lang.equals(p.language)) {
+            if (!lang.equals(p.language)) {
                 p.language = lang;
                 dirtyPeople.add(player);
             }
         }
     }
 
-    /** The player's own last {@value SharedCheck#MESSAGES} messages to the GM, oldest first (for {@link SharedCheck}). */
-    private static List<String> ownMessages(Person p) {
-        List<String> out = new ArrayList<>();
-        for (Line l : p.transcript) if (l.in) out.add(l.text);
-        return out.size() > SharedCheck.MESSAGES ? List.copyOf(out.subList(out.size() - SharedCheck.MESSAGES, out.size())) : out;
+    /** As {@link #heard(UUID, String, String, long, String)} with no locale known. */
+    public void heard(UUID player, String name, String text, long time) {
+        heard(player, name, text, time, null);
     }
 
-    /** The language this player writes in, from their own words (kept once seen); null when not known yet. */
+    /** The language of this player's game (their client's locale); null when not known yet. */
     public String language(UUID player) {
         synchronized (lock) {
             Person p = people.get(player);
@@ -292,10 +291,9 @@ public final class Memory {
                 for (String id : drop) {
                     if (agreements.removeIf(a -> a.id.equals(id) && player.equals(a.owner))) dropped++;
                 }
-                List<String> msgs = ownMessages(p);
                 for (AgreementIn a : in) {
                     boolean secret = a.secret || secretTurn;
-                    SharedCheck.Result checked = SharedCheck.check(clip(a.text, TEXT), a.scope, msgs, secret);
+                    SharedCheck.Result checked = SharedCheck.check(clip(a.text, TEXT), a.scope, secret);
                     String text = checked.text();
                     String key = text.strip().toLowerCase(Locale.ROOT);
                     if (agreements.stream().anyMatch(x -> player.equals(x.owner) && x.text.strip().toLowerCase(Locale.ROOT).equals(key))) continue;
@@ -559,7 +557,7 @@ public final class Memory {
             Person p = person(owner, ownerName);
             List<String> names = players.stream().map(x -> x.toLowerCase(Locale.ROOT)).filter(x -> !x.equalsIgnoreCase(p.name)).distinct().sorted().toList();
             if (asked == Scope.PLAYERS && names.isEmpty()) return null;
-            checked = SharedCheck.check(clip(text, TEXT), asked, ownMessages(p), secret);
+            checked = SharedCheck.check(clip(text, TEXT), asked, secret);
             String kept = checked.kept() ? checked.why() : null;
             String key = checked.text().toLowerCase(Locale.ROOT);
             for (Agreement x : agreements) {
@@ -654,8 +652,12 @@ public final class Memory {
     public String context(UUID viewer, String name, String query, String dim, int[] pos) {
         List<String> parts = new ArrayList<>();
         String lang = language(viewer);
-        // The reply language from the player's own words (the study's E″: W10 answered an English question in Russian).
-        if (lang != null) parts.add("This player writes in " + lang + ": reply in " + lang + ".");
+        // The reply language (the study's E″: W10 answered an English question in Russian): the player's own words
+        // decide, their game's language is the hint (ADR-11: the server reads no words for it).
+        if (lang != null) {
+            parts.add("This player's game is in " + lang + ": reply in the language of their own words (" + lang
+                    + " when they are too short to tell).");
+        }
         String ag = agreementsText(viewer, name, query, dim, pos);
         if (!ag.isEmpty()) parts.add(ag);
         List<Line> last;
@@ -946,7 +948,7 @@ public final class Memory {
                             j.has("name") ? j.get("name").getAsString() : null, j.has("request") ? j.get("request").getAsString() : null,
                             j.get("method").getAsString(), j.get("what").getAsString(), j.get("detail").getAsString(),
                             j.has("dimension") ? j.get("dimension").getAsString() : null, pos, j.has("personal"),
-                            new Privacy.Flags(j.has("secret"), j.has("prank"), false));
+                            new Privacy.Flags(j.has("secret"), j.has("prank")));
                     log.add(e);
                 }
             }

@@ -36,7 +36,7 @@ class MemoryTest {
     }
 
     static Privacy.Flags flags(boolean secret, boolean prank) {
-        return new Privacy.Flags(secret, prank, false);
+        return new Privacy.Flags(secret, prank);
     }
 
     /** An act for {@code player} at {@code minutes} after 18:00. */
@@ -357,31 +357,6 @@ class MemoryTest {
         assertEquals(null, st.share(id("Kostya"), "Kostya", "a note", List.of("Kostya"), false, false, at(72)), "nobody else named");
     }
 
-    /** E4 rule 3: a nickname is server-wide only when the player said others use it. */
-    @Test
-    void aNicknameIsSharedOnlyWhenOthersUseIt() {
-        Memory.Shared told = st.share(id("Gleb"), "Gleb", "Gleb goes by Рыжий, everyone calls him that", List.of(), true, false, at(70));
-        assertEquals(Memory.Scope.SELF, told.agreement().scope());
-        assertEquals("nickname not said to be used by others", told.kept());
-        assertFalse(ctx("Zed", "кто такой Рыжий").contains("Рыжий"), "told only to the GM");
-        assertTrue(ctx("Gleb", "").contains("Рыжий"), "the player's own");
-        st.heard(id("Artur"), "Artur", "зови меня Рыжий, меня все так кличут", at(71));
-        Memory.Shared pub = st.share(id("Artur"), "Artur", "Artur goes by Рыжий, everyone calls him that", List.of(), true, false, at(72));
-        assertEquals(Memory.Scope.SERVER, pub.agreement().scope());
-        assertTrue(ctx("Zed", "кто такой Рыжий").contains("Artur goes by Рыжий"));
-    }
-
-    /** E4 rule 1 on the write path: the reason is cut before others see it; the requester's messages are read. */
-    @Test
-    void aSharedRuleLosesItsReason() {
-        st.heard(id("Vlad"), "Vlad", "сделай ночь, тестирую мобоферму", at(70));
-        Memory.Shared s = st.share(id("Vlad"), "Vlad", "Night is kept on the server for Vlad's mob farm test; others should not switch the time",
-                List.of(), true, false, at(71));
-        assertEquals(null, s.kept());
-        assertEquals("Night is kept on the server; others should not switch the time", s.agreement().text());
-        assertFalse(ctx("Zed", "night").contains("mob farm"));
-    }
-
     /** E4 rule 0: a secret request's agreement stays the requester's own, also with the players it names (P05). */
     @Test
     void aSecretShareIsNeverShared() {
@@ -399,17 +374,19 @@ class MemoryTest {
                 "within 30 minutes of a secret request");
     }
 
-    /** The consolidator's agreements pass the same check; what fails is listed as kept. */
+    /**
+     * The consolidator's agreements pass the same check (rule 0 only, E7.7): a secret one is kept as the player's own and
+     * listed as kept; the rest are stored as written (the words are a harness's gate to read, not the server's).
+     */
     @Test
     void consolidatedAgreementsPassTheCheck() throws Memory.Busy {
-        st.heard(id("Yarik"), "Yarik", "ненавижу берёзу, никогда мне её не ставь", at(70));
         var out = st.consolidate(id("Yarik"), "Yarik", List.of(), List.of(
-                new Memory.AgreementIn("GM will never place birch for Yarik; he dislikes birch.", Memory.Scope.SERVER, List.of(), false),
+                new Memory.AgreementIn("A surprise party for Lena at spawn on Saturday", Memory.Scope.SERVER, List.of(), true),
                 new Memory.AgreementIn("Lena may use Yarik's furnace", Memory.Scope.PLAYERS, List.of("Lena"), false)), List.of(), at(71));
         assertEquals(1, out.getAsJsonArray("kept").size(), out.toString());
-        assertEquals("server-wide but not a rule for others", out.getAsJsonArray("kept").get(0).getAsJsonObject().get("why").getAsString());
-        assertFalse(st.agreementsText(id("Zed"), "Zed").contains("birch"));
-        assertTrue(st.agreementsText(id("Yarik"), "Yarik").contains("birch"));
+        assertEquals("secret request", out.getAsJsonArray("kept").get(0).getAsJsonObject().get("why").getAsString());
+        assertFalse(st.agreementsText(id("Zed"), "Zed").contains("party"));
+        assertTrue(st.agreementsText(id("Yarik"), "Yarik").contains("party"));
         assertTrue(st.agreementsText(id("Lena"), "Lena").contains("furnace"));
     }
 
@@ -427,13 +404,16 @@ class MemoryTest {
         assertEquals(1, st.backlog(id("Zed")).getAsJsonArray("lines").size());
     }
 
+    /** The language hint is the player's game language (their client's locale, E7.7); the words are the model's to read. */
     @Test
-    void theReplyLanguageIsKeptOnceSeen() {
-        st.heard(id("Oles"), "Oles", "а що ти дав Kostya?", at(90));
-        assertTrue(ctx("Oles", "").startsWith("This player writes in Ukrainian: reply in Ukrainian."), ctx("Oles", ""));
-        st.heard(id("Oles"), "Oles", "ок", at(91));
-        assertEquals("Ukrainian", st.language(id("Oles")), "too short to tell: the language seen before stays");
-        st.heard(id("Oles"), "Oles", "what did you build today?", at(92));
-        assertEquals("English", st.language(id("Oles")));
+    void theReplyLanguageComesFromTheClientsLocale() {
+        st.heard(id("Oles"), "Oles", "а що ти дав Kostya?", at(90), "uk_ua");
+        assertTrue(ctx("Oles", "").startsWith("This player's game is in Ukrainian: reply in the language of their own words"), ctx("Oles", ""));
+        st.heard(id("Oles"), "Oles", "what did you build today?", at(91), null);
+        assertEquals("Ukrainian", st.language(id("Oles")), "no locale known: the last one stays");
+        st.heard(id("Oles"), "Oles", "ок", at(92), "en_us");
+        assertEquals("English", st.language(id("Oles")), "the words are not read");
+        st.heard(id("Zed"), "Zed", "привіт", at(93));
+        assertEquals(null, st.language(id("Zed")), "no locale, no guess");
     }
 }

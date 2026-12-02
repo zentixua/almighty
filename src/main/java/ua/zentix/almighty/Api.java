@@ -123,7 +123,7 @@ public final class Api {
 
     /** Raise {@code request} (and the memory's view of the player's acts) to {@code kind}; returns the request id or null. */
     static String flagPrivate(GmServer gm, java.util.UUID player, String request, String kind) {
-        var flags = new ua.zentix.almighty.memory.Privacy.Flags(kind.equals("secret"), kind.equals("prank"), false);
+        var flags = new ua.zentix.almighty.memory.Privacy.Flags(kind.equals("secret"), kind.equals("prank"));
         if (request != null) gm.requests().flag(request, flags);
         gm.memory().flag(player, request, flags, System.currentTimeMillis());
         return request;

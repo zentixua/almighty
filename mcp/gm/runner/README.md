@@ -34,13 +34,20 @@ TPS 20; about 1 GM core-second per request).
   no `say` sends that text.
 - **Master lane** (default Opus 5.5, effort medium): the front's `handoff {task}` passes a big build or multi-step
   work to lane `master` (`requests.handoff`); a fresh master session does it, checks it and tells the player itself.
-- **Consolidator** (default Haiku 5.5, effort low): off the reply path, at most 3 at once plus 2 for lines that may
-  bind someone else, it turns a player's new lines into dated observations and agreements (`memory.backlog` →
-  `memory.consolidate`), one writer per player. During a turn the front records an agreement for others at once
-  (`notes {share}`: a permission, a relay, a promise, a rule about one's own place, an announcement, a nickname others
-  use). The server's check (`memory/SharedCheck`, the study's E4) keeps a secret request's agreement, reasons,
-  personal facts and private nicknames from other players whatever the model writes.
-- **The reply language** is read from the player's own words by the server and comes with every message.
+- **Consolidator** (default Haiku 5.5, effort low): off the reply path, at most 3 at once plus 2 for turns that
+  bind someone else (the front recorded a `share`, or the player named another player), it turns a player's new lines
+  into dated observations and agreements (`memory.backlog` → `memory.consolidate`), one writer per player. During a
+  turn the front records an agreement for others at once (`notes {share}`: a permission, a relay, a promise, a rule
+  about one's own place, an announcement, a nickname others use).
+- **Privacy** (ADR-11): the front sets `keep_private` (none, secret, prank) on its replies; the server reads no words
+  for it. The server guarantees what code can: a flag only rises, ownership is checked, and nothing from a secret
+  request is shared (rule 0, `memory/SharedCheck`). Whether an agreement carries a private reason, a personal fact, a
+  name told only to the GM or a quote is the front's words and, with `agreement_gate = true`, a second cheap call per
+  consolidation that keeps such agreements the player's own (spike Q11: 10 leaks shared against the old word lists'
+  11, 53 needed agreements held back against 58, over 283 agreements, by a model reviewer). Other harnesses get rule 0
+  and whatever their own model decides.
+- **The reply language**: the server sends the player's game language (their client's locale) with every message;
+  the front replies in the language of the player's own words.
 - **Tools**: only Almighty's MCP tools (the server's `web.read` through `call`, allowed by the server's policy) and the
   runner's `handoff`. No Bash, no file access, no web fetch of its own, no subagents, no settings files; every tool
   definition is sent upfront. The base and default role are the server's `game_master` note (`gm/base.md`, `gm/role.md`), read once at start, so every session
@@ -58,6 +65,7 @@ All optional; `runner.example.toml` lists them with their defaults. An unknown k
 | `max_workers` | 32 | Requests held at once; past it new ones wait and players see "busy, you are #2" |
 | `max_starts` | 4 | Process starts at once |
 | `consolidators`, `urgent_consolidators` | 3, 2 | Consolidations at once |
+| `agreement_gate` | false | A second cheap call (the consolidator's model) over every agreement for others before it is written; what it keeps stays the player's own. A gate that fails shares nothing |
 | `budget_per_hour` | 0 (none) | US dollars per sliding hour; reached, no model turn runs and players see that the GM has used its budget |
 | `api_key_file`, `oauth_token_file` | none | A file (mode 600) holding an API key or a `claude setup-token` token; otherwise the environment (below) |
 | `idle_suspend`, `new_conversation_after`, `context_cap` | 90 s, 600 s, 150 000 tokens | Session keeping |

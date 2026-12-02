@@ -186,7 +186,7 @@
        "secret",
        "prank"
       ],
-      "description": "With a lease (or for): this request is a secret (others never see what it was; a surprise, a hidden place, \"don't tell\") or a prank (the act may be seen, who asked may not). A flag only rises; none or absent leaves the server's own reading of the player's words."
+      "description": "With a lease (or for): this request is a secret (others never see what it was; a surprise, a hidden place, \"don't tell\") or a prank (the act may be seen, who asked may not). Only this flag hides a request: the server reads no words for it. Set it on every reply that is one; a flag only rises, none or absent leaves it as it is."
      }
     }
    }

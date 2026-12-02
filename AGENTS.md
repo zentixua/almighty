@@ -408,6 +408,14 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   code of the server's own line (`GmServer.switchCode`, 30 minutes, once: an owner-ceiling agent can plant any click);
   `undo` goes back to `legacy`. Never on a public preset or single-player. Tests: `PolicyTest.v1MeansTheSame`, `v1ToV2OfferUsesAudit`,
   GameTest `GmSetupGameTests.existingInstallOfferedWithNumbers`.
+- `policy/rights/` (E2.1, ADR-1; landed, not yet wired into any decision): `RightsTable`, one table of rows `who × kind ×
+  where × how_much × grant × ask × source × until` with one precedence (owner short-circuit on the ceiling-capped role,
+  most specific `where`, refusal beats grant, no grant = refused, ceiling cap), indexed by kind, its `trace` built only
+  when asked; `RightsCompiler` builds it from today's sources (Node defaults, policy zones and quotas, the profile, kind
+  grants, a permission plugin's values), each row naming its `source`. `RightsTableDiffTest` is the zero-diff gate
+  against Gate, zones, Effects.allowance, Decide and Gate.charge over 1.29 million cases; the one intended difference
+  (576 cases) is that a kind grant to a role reaches an agent whose ceiling is that role, which today's method path
+  ignores. It also prints the cost per evaluation (about 0.6 µs).
 - `policy/DenyList`: built-in deny list (from `crash_guard.py`), refused for every agent and harness: `stop`, `reload`,
   `save-off`, `save-all flush`, `forceload add`, `tick rate` > 100, `almighty …` (agents and policy are the owner's),
   far commands, builds, areas and bot spawns at Sable plot coordinates (|x| or |z| ≥ 20 000 000), bot chat commands;
@@ -489,7 +497,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   (`/gm @<agent> …` when that agent exists, else `feed.default_agent`) and mints a ticket (`policy/Tickets`: 128 random bits, bound to player UUID, agent and event,
   10 minutes, never extended). Addressed events: `addressed`, `via` (gm, name, conversation, alone), `agent`,
   `ticket`; other chat has `addressed: false`. `events {mine: true}` leaves out messages routed to other agents; a
-  read records the agent's cursor. Away: the target agent made no call for 60 s, or has not read the message after
+  read records the agent's cursor. Away: the target agent made no call for 60 s, or has neither read the message (`events`) nor taken its request (`requests.take`, `requests.heartbeat`; `feed/AwayTimer`; an agent serving requests within 2 minutes is never away: its queue is its limits, which `feed/Status` tells) after
   `feed.away_seconds` (30) → the server tells the player (translated; only for `/gm` and named lines, at most once
   per player in 5 minutes, "paused" counted apart, `feed/Notices`); no bridge (GameTest) → no away replies. A
   message routed by default (not `/gm @<agent>`, event field `named`) whose agent is away belongs to the agent
@@ -698,7 +706,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   off the server thread (recipe types too), what `/reload` replaces (loot table ids, advancements with title and parent)
   snapshotted on it once per reload, recipe details off it; paged.
   Notes are reference, never instructions or rights. Mod-specific hints belong only in that mod's note, not the
-  adapter: the bridge depends on no mod.
+  adapter: the bridge depends on no mod. A note at `notes/mods/<modid>/…` (any namespace) is served only while that mod
+  is installed (`Notes.requiredMod`, E7.5): Almighty's own Immersive Aircraft keys and Sable ship hints live there.
 - Requests and leases (scaling X1, `feed/Requests`): every addressed message (not a GM bot's) joins its player's open
   request with that agent, else opens one at the end of the queue (`GmServer.heard`, from `Inbox.deliver`). A worker
   takes one (`requests.take {lane?, worker?, wait? ≤25}`: first a follow-up to a request this agent and worker hold,
@@ -750,7 +759,9 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   (V7, V23; `Privacy.classify`, the study's `privacy.py`, a natural-language exception to parse-not-match): from the
   player's own words, `secret` (the entry is theirs alone, others see one "something private" line per request) or
   `prank` (also a message naming another known player, not "как у X"/"like X": the act is seen, its author hidden);
-  `memory.keep_private {kind}` adds a flag, nothing lowers one; a flag covers the request's acts and projects, a
+  `memory.keep_private {kind}` adds a flag, as `keep_private: none|secret|prank` on `say` and `requests.done` with
+  a lease or `for` does (ADR-11, E7.6: any harness supplies it; none or absent leaves the classifier's reading); nothing
+  lowers one; a flag covers the request's acts and projects, a
   prank also hides the author of the player's own acts of the last 30 minutes (a secret looks back no further than its
   request: the study's E3, a public greenhouse hidden by a later secret), and a secret makes their agreements written
   within 30 minutes secret. Others see a command's own text, never the agent's summary of it. `memory.project {name, text}`
@@ -803,7 +814,7 @@ plugin), `crash_guard.py` crash-prevention hook (PreToolUse; the bridge now enfo
 methods (Python, Claude Agent SDK, uv-runnable): one dispatcher holds the only `requests.take` loop and renews every
 lease; one kept SDK session per active conversation (front lane, Sonnet 5.5 low; suspended after 90 s idle, resumed by
 id; new from the request's `context` after 10 minutes, a kill or the context cap; `max_live` 24 with LRU suspension,
-a hard bound in bursts too (a new conversation waits for a turn to end); 4 process starts at once, 180 s each; a
+a hard bound in bursts too, counting masters and consolidations (a new conversation waits for a turn to end); 4 process starts at once, 180 s each; a
 resumed session's earlier cost never charged again; any exception a failed attempt retried on a fresh process, a request that keeps failing
 requeued twice then told; text without `say` is sent); `handoff` → `requests.handoff` lane `master` (Opus 5.5 medium,
 a fresh session that tells the player); the consolidator (Haiku 5.5 low, 3 at once plus 2 urgent; routine ones wait
@@ -811,7 +822,7 @@ while a reply waits for a slot) through `memory.backlog`/`memory.consolidate`; b
 Almighty's MCP tools (`tools=[]`, `ENABLE_TOOL_SEARCH=false`), the `game_master` note as the byte-stable prefix;
 `oom_score_adj` 1000; settings `runner.toml` (`ledger`: one JSON line per model call, with the first reply's parts, and
 per budget crossing);
-systemd example. Tests (no model, no server): `python3 -m unittest discover -s mcp/gm/runner/tests`.
+a hardened systemd example (its own user, the server's files out of reach, the token as a credential). Tests (no model, no server): `python3 -m unittest discover -s mcp/gm/runner/tests`.
 `tools/loadtest/` (README, scaling X7): the runner on a real dedicated server with mineflayer players (a fresh flat
 world per run, server and GM pinned apart, host sampled by ancestry), a synthetic five-request scenario graded without
 a model, stub sessions that log their own reply times (the rig's self-check), and `analyze.py` (first reply from the

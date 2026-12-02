@@ -4,6 +4,7 @@ lines into dated observations and scoped agreements, written through the mod (`m
 an agreement for someone else (the study's P08: a permission waited 87 s behind routine ones); one per player at a
 time, and a player marked again while one runs gets another pass after it."""
 import asyncio
+import contextlib
 import re
 import time
 
@@ -19,6 +20,10 @@ AGREE = re.compile(r"нельз|не надо|не взрыв|разреш|мо�
 EVERY = 8   # transcript lines between consolidations while a conversation runs
 
 
+# Seconds one consolidation's model call may take (it holds a process slot meanwhile).
+ONE_SHOT_TIMEOUT = 300
+
+
 def urgent(text, others):
     t = (text or "").lower()
     return bool(AGREE.search(t)) or any(len(n) >= 3 and n.lower() in t for n in others)
@@ -32,6 +37,8 @@ class Consolidator:
         self.tasks, self.dirty, self.lines = {}, set(), {}
         self.running = self.peak = 0
         self.pressure = lambda: False   # the runner sets its own (Runner.pressure)
+        # A process slot inside the runner's max_live (Runner.process; E0.14): a one-shot is a process too.
+        self.slot = lambda urgent=False: contextlib.nullcontext()
         self.yielded = 0
         self.urgent = set()
 
@@ -64,9 +71,10 @@ class Consolidator:
                         return   # a consolidation is a model call too; the backlog stays in the mod for later
                     if not hurry:
                         await self.yield_to_replies(player)
+                    now_urgent = hurry or player in self.urgent
                     self.urgent.discard(player)
                     try:
-                        await self.once(player)
+                        await self.once(player, now_urgent)
                     except Exception as e:   # never fatal: the lines stay in the mod's backlog for the next pass
                         self.log(f"consolidation of {player} failed: {type(e).__name__}: {e}")
             finally:
@@ -80,13 +88,18 @@ class Consolidator:
             self.yielded += 1
             await asyncio.sleep(2)
 
-    async def once(self, player):
+    async def once(self, player, hurry=False):
         backlog = await self.bridge.call("memory.backlog", {"player": player})
         if not backlog.get("lines"):
             return
         t0 = time.time()
-        out, cost = await self.factory.one_shot("consolidator", prompts.CONSOLIDATOR_SYSTEM,
-                                                prompts.consolidator_prompt(backlog), "cons-" + re.sub(r"[^A-Za-z0-9_]", "_", player))
+        # Inside the runner's one process bound: a routine pass waits for a slot like any process; an urgent one goes
+        # first (its own semaphore still reserves it a place among the consolidations).
+        async with self.slot(urgent=hurry):
+            # Bounded: a hung one-shot would hold a max_live slot for good.
+            out, cost = await asyncio.wait_for(self.factory.one_shot(
+                "consolidator", prompts.CONSOLIDATOR_SYSTEM, prompts.consolidator_prompt(backlog),
+                "cons-" + re.sub(r"[^A-Za-z0-9_]", "_", player)), ONE_SHOT_TIMEOUT)
         self.budget.add(cost, lane="consolidator", player=player, turn_s=round(time.time() - t0, 3),
                         lines=len(backlog.get("lines") or []))
         got = prompts.parse_consolidation(out)

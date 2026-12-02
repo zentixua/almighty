@@ -75,6 +75,32 @@ class NotesTest {
         }
     }
 
+    /** E7.5: a note at notes/mods/<modid>/ is served only while that mod is installed. */
+    @Test
+    void aModsNoteOnlyWithTheMod() throws IOException {
+        Path mod = pack("almighty", Map.of(
+                "almighty:mods/immersive_aircraft/flying", "---\nname: flying\ndescription: Flying Immersive Aircraft\n---\nKeys.",
+                "almighty:bots", "---\nname: bots\ndescription: Bots\n---\nAny server."));
+        try (MultiPackResourceManager rm = new MultiPackResourceManager(PackType.SERVER_DATA, List.of(resources("mod/almighty", mod)))) {
+            assertEquals(List.of("almighty:bots"), Notes.fromData(rm, id -> false).stream().map(Notes.Note::id).toList(),
+                    "without Immersive Aircraft its note is absent");
+            assertEquals(List.of("almighty:bots", "almighty:mods/immersive_aircraft/flying"),
+                    Notes.fromData(rm, id -> id.equals("immersive_aircraft")).stream().map(Notes.Note::id).toList(),
+                    "with it, present");
+        }
+        assertEquals("sable", Notes.requiredMod("mods/sable/ships"));
+        assertEquals(null, Notes.requiredMod("bots"));
+        assertEquals(null, Notes.requiredMod("mods"));
+    }
+
+    /** The shipped mod notes sit where their mod's id says (the compat modules' own ids). */
+    @Test
+    void shippedModNotesNameTheirMods() {
+        for (String note : List.of("immersive_aircraft/flying", "sable/ships")) {
+            assertTrue(NotesTest.class.getResource("/data/almighty/almighty/notes/mods/" + note + ".md") != null, note);
+        }
+    }
+
     @Test
     void indexIsShortAndGetReturnsTheWholeNote() throws RpcException {
         String body = "x".repeat(5000);

@@ -40,3 +40,14 @@ To accept the token only from the CI machine, add `allow_from = ["203.0.113.7"]`
 The command line `uv run mcp/almighty.py call status` (and `follow` for the event feed) uses the same token, in
 `ALMIGHTY_TOKEN` or `ALMIGHTY_TOKEN_FILE`. `uv run mcp/almighty.py mcp` is a stdio relay for apps that cannot speak
 HTTP.
+
+## Your app's own tools
+
+Almighty decides only what the app may do **in the game**. The app's own tools, such as running shell commands,
+reading and writing files or fetching web pages, are outside Almighty: the app and the machine it runs on decide
+them. Actions in the outside world are not in Almighty's change journal and cannot be undone with it. Run the app
+where those tools can do no harm (its own user or container, its sandbox on, no access to the server's files), or turn
+them off. The [GM runner](../../../mcp/gm/runner/README.md) does this by default: its model sessions have no built-in tools, and its systemd
+unit runs as its own user with the server's files out of reach.
+
+A headless run has nobody to ask before a tool runs: allow only Almighty's tools in the app's settings.

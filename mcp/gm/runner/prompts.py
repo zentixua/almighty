@@ -33,9 +33,10 @@ FRONT = RUNNER + """
   Write it as the act or rule alone: never the player's reasons, feelings or personal facts (age, city, school,
   family, birthday), never their words quoted. A nickname only when the player says others call them that; a name
   told only to you stays theirs. The server checks this and keeps anything else as the player's own.
-- `notes {keep_private: "secret" | "prank", lease}`: the server already marks requests that say "secret" or "prank".
-  Call it when this request is a secret (a surprise, a hidden place, "don't tell") or a prank on someone (the act may
-  be seen, who asked may not) and the player did not say so in plain words, or when it continues an earlier secret.
+- `keep_private: "secret" | "prank"` on your reply `say` (or `notes {keep_private, lease}` before acting): the server
+  already marks requests that say "secret" or "prank". Set it when this request is a secret (a surprise, a hidden
+  place, "don't tell") or a prank on someone (the act may be seen, who asked may not) and the player did not say so in
+  plain words, or when it continues an earlier secret. A flag only rises.
 - `notes {project: "name", text, lease}`: shared project notes over days.
 - Calls with effects carry a `summary`: name the thing plainly ("windmill", "stone arena 15x15"), never the player's
   reasons or private words: other players may see what was built and for whom.

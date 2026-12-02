@@ -174,6 +174,11 @@ class ToolsTest {
         assertEquals("l1", beat.params().get("lease").getAsString());
         assertEquals("requests.handoff", route("events", "{\"request\":\"handoff\",\"lease\":\"l1\",\"lane\":\"master\",\"note\":\"n\"}").method());
         assertEquals("requests.done", route("events", "{\"request\":\"done\",\"lease\":\"l1\"}").method());
+        assertEquals("secret", route("events", "{\"request\":\"done\",\"lease\":\"l1\",\"keep_private\":\"secret\"}").params()
+                .get("keep_private").getAsString(), "E7.6: done carries keep_private");
+        assertEquals("prank", route("say", "{\"text\":\"ok\",\"lease\":\"l1\",\"keep_private\":\"prank\"}").params()
+                .get("keep_private").getAsString(), "E7.6: say carries keep_private");
+        assertThrows(Tools.ToolError.class, () -> route("events", "{\"keep_private\":\"secret\"}"), "keep_private only with request done");
         assertThrows(Tools.ToolError.class, () -> route("events", "{\"request\":\"handoff\",\"lease\":\"l1\"}"), "handoff needs a lane");
         assertThrows(Tools.ToolError.class, () -> route("events", "{\"lane\":\"talk\"}"), "lane only with request");
         Tools.Call search = route("notes", "{\"memory\":\"furnace\",\"lease\":\"l1\"}");

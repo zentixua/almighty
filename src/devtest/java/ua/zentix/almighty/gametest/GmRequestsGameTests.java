@@ -121,6 +121,41 @@ public final class GmRequestsGameTests {
         h.succeed();
     }
 
+    /**
+     * E0.3: a harness that works through requests and never reads events is not reported away: /gm, then
+     * requests.take, and no away notice is pending for the player; a message nobody takes still awaits one. GameTest
+     * has no bridge, so the test starts each message's away timer itself (no server-wide agents table is swapped:
+     * tests run side by side on 26.x).
+     */
+    @GameTest(template = "floor", batch = "gm_requests_away", timeoutTicks = 100)
+    public static void aTakenRequestGetsNoAwayNotice(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = friends(h, gm);
+        ServerPlayer ann = player(h, "e03-ann", UUID.randomUUID());
+        ServerPlayer bob = player(h, "e03-bob", UUID.randomUUID());
+        long later = System.currentTimeMillis() + 600_000;
+        try {
+            drain(gm);
+            gmCommand(h, ann, "build me a well");
+            gm.inbox().awaitPickup("gm", ann.getUUID(), later);
+            JsonObject r = call(gm, "requests.take", new JsonObject());
+            check(r.get("player").getAsString().equals("e03-ann"), "taken: " + r);
+            check(!gm.inbox().awaitsPickup(ann.getUUID()), "taken: no away notice can follow");
+            gm.inbox().awaitPickup("gm", bob.getUUID(), later);
+            check(gm.inbox().awaitsPickup(bob.getUUID()), "a message nobody took still awaits one");
+            gmCommand(h, ann, "with a roof");
+            gm.inbox().awaitPickup("gm", ann.getUUID(), later);
+            call(gm, "requests.heartbeat", params("{\"lease\":\"%s\"}", r.get("lease").getAsString()));
+            check(!gm.inbox().awaitsPickup(ann.getUUID()), "a follow-up delivered by a heartbeat counts as taken");
+            call(gm, "requests.done", params("{\"lease\":\"%s\"}", r.get("lease").getAsString()));
+            gm.inbox().taken("gm", bob.getUUID());
+            drain(gm);
+        } finally {
+            restore(h, gm, before, ann, bob);
+        }
+        h.succeed();
+    }
+
     /** X2: a lease acts only for its own player: another player's ticket is 400 wrong_requester, the lease alone is its player. */
     @GameTest(template = "floor", batch = "gm_requests_lease_binds", timeoutTicks = 100)
     public static void aLeaseCannotActForAnotherPlayer(GameTestHelper h) throws Exception {
@@ -227,6 +262,42 @@ public final class GmRequestsGameTests {
                     "another player sees neither what nor where:\n" + others);
             check(others.contains("for x1-cid: something private"), "only that something private happened:\n" + others);
         });
+    }
+
+    /**
+     * ADR-11 (E7.6): any harness marks its request private with keep_private on say and requests.done: the flag
+     * rises (none never lowers it), rule 0 holds (a secret request's agreement for others is kept as the player's own).
+     */
+    @GameTest(template = "floor", batch = "gm_requests_keep_private", timeoutTicks = 100)
+    public static void keepPrivateOnSayAndDoneOnlyRaises(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = friends(h, gm);
+        ServerPlayer dan = player(h, "e76-dan", UUID.randomUUID());
+        try {
+            drain(gm);
+            gmCommand(h, dan, "build me a little shed by the lake");
+            JsonObject taken = call(gm, "requests.take", new JsonObject());
+            check(!taken.has("private"), "plain words: not flagged by the server: " + taken);
+            String lease = taken.get("lease").getAsString(), request = taken.get("request").getAsString();
+            call(gm, "say", params("{\"text\":\"On it\",\"keep_private\":\"secret\",\"lease\":\"%s\"}", lease));
+            check(gm.requests().flags(request).secret(), "say's keep_private raised it to secret");
+            call(gm, "say", params("{\"text\":\"Still on it\",\"keep_private\":\"none\",\"lease\":\"%s\"}", lease));
+            check(gm.requests().flags(request).secret(), "none never lowers it");
+            JsonObject shared = call(gm, "memory.share", params("{\"text\":\"e76_eve may use the shed\",\"players\":[\"e76_eve\"],"
+                    + "\"lease\":\"%s\"}", lease));
+            check(shared.has("result") && shared.get("result").getAsString().contains("not shared"), "rule 0: a secret request shares nothing: " + shared);
+            try {
+                gm.dispatch().invoke(GM, "say", params("{\"text\":\"x\",\"keep_private\":\"maybe\",\"lease\":\"%s\"}", lease));
+                throw new GameTestAssertException("an unknown keep_private ran");
+            } catch (RpcException e) {
+                check(e.status() == 400, "unknown value refused: " + e.getMessage());
+            }
+            call(gm, "requests.done", params("{\"lease\":\"%s\",\"keep_private\":\"prank\"}", lease));
+            check(gm.requests().flags(request).prank() && gm.requests().flags(request).secret(), "done's keep_private raised prank too, secret kept");
+        } finally {
+            restore(h, gm, before, dan);
+        }
+        h.succeed();
     }
 
     /**

@@ -468,7 +468,12 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   processes). Checked in `Dispatch` (403 `denied`), again for every GM command at run time (`CommandRunner.run`:
   scripts and rules) and in `Scripts.compile` (rules loaded from a file). An accident guard, not security.
 - Server-thread budget: `GmServer.onMain` from another thread queues the call; queued world calls run at tick end
-  before jobs, sharing `work.ms_per_tick` (at least one call per tick); on the server thread it runs at once; a
+  before jobs, sharing `work.ms_per_tick` (at least one call per tick, except after a call that ran past the tick
+  length: the queue then waits the ticks that repay that overrun, each repaying the tick length less the server's own
+  measured work, at least a tenth, `work/Pacer`, BUG-329: vanilla's watchdog measures how far the server is behind its
+  tick schedule, so back-to-back 1 s scripts, each inside its deadline, stopped a server reporting a 60 s tick;
+  `PacerTest`; only on a dedicated server, where the watchdog runs: never in GameTest or single-player); on the server
+  thread it runs at once; a
   throw completes the call's future, never the tick. Lag guard (`work/LagGuard`): average tick above the target
   tick length (`/tick rate`; 50 ms at 20) for 10 s → GM budget a quarter until 10 s below, and, on a world deciding by
   effect, rules made below the owner pause and the bots they drive stop at once (`Rules.pauseForLag`, F9; legacy rules
@@ -783,7 +788,13 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `singleplayer`, setup done, and the host is the owner (`Nodes.host`). LAN: the first guest emits one `setup` event
   (`kind: "lan_guest"`, `lan = "asked"` in world.toml) telling the agent to ask the host once (`GmSetupGameTests`,
   `SetupSummaryTest`).
-- Policy edits by asking (`policy/ConfigFiles`, `PolicyEdits`): `file` reads and writes only `policy.toml`,
+- Policy edits by asking (`policy/ConfigFiles`, `PolicyEdits`): who may change which file is a rights-table row (E4.5,
+  principle 6): `almighty.file.<area>` (`policy`, `world`, `norms`, `notes`, `roles`, `scripts`;
+  `ConfigFiles.area`, `may`), owner by default in `rights/methods.json`, lowered only by the owner's
+  `config/almighty/rights/`; a request holding one writes that area, a holder below the owner gets the agent's friction
+  for grants (a granting profile only the owner chooses; walking back approvals, roles.json and kind-grants.json stays
+  the owner's); the agent unasked never holds one
+  (`GmGateGameTests.fileAreasAreRows`). `file` reads and writes only `policy.toml`,
   `scripts/<name>.groovy` and the owner's notes `notes/<name>.md` (written only by the owner origin; read by any agent).
   `policy.toml` has a schema `version` (absent = 1, `Policy.VERSION`): a newer one is refused with the reason and the
   last good policy stays; migrations of older schemas go in `Policy.parse` (none yet). Roles by asking: `role`
@@ -819,10 +830,19 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `changes/files/<sha>.txt`) and keeps the change though it wrote no block; a write outside any change (the console, an
   owner command) opens a change of its own. `undo {change}` restores its files newest first through the store, each
   only while it still holds that change's text (else `files.conflicts`: a hand edit or a later write stays), and the
-  reloaders run (`rules.json`: the persisted rules re-created on the server thread, declared by the server's own
-  `Rules`). Putting back an owner-only document (policy, profile, norms, roles, grants, scripts, approvals, the owner's
-  notes) needs the owner; others restore only world notes and `rules.json`, under the usual undo rules. A rule's end or
-  expiry saves `rules.json` unrecorded (`DocumentStore.unrecorded`: history, no pointer). Owners of live state save without
+  reloaders run (`rules.json`, written by an import: the persisted rules re-created on the server thread, declared by
+  the server's own `Rules`). Putting back an owner-only document (policy, profile, norms, roles, grants, scripts,
+  approvals, the owner's notes) needs the owner; others restore only world notes and `rules.json`, under the usual undo
+  rules. Rules are lever state, not documents (ADR-5, E5.2, `rules/RuleUndo`): `rules.json` saves are unrecorded
+  (`DocumentStore.unrecorded`: history, no pointer); each rule a change adds or removes is listed in
+  `changes/<id>.rules.json` (the saved spec with creator and expiry, and the rule a same-named add replaced), and
+  `undo {change}` applies the inverses newest first (`rules {removed, restored, conflicts}`): an added rule goes while
+  it holds that spec (a never-persisted one too), a removed or replaced one comes back with its own creator and expiry
+  while its name is free and it has not expired (a saved rule that did not load, an import's never-run one included,
+  goes back to the unloaded list, never live; one already live again, as when an undo is retried, is skipped); putting
+  back a rule of the owner's (no creator, or a creator at the owner's role) needs the owner, as for owner documents;
+  the inverses record into the undo's own change. A rule's end or
+  expiry is never recorded, so undoing the call that fired it never brings it back. Owners of live state save without
   their reload (`DocumentStore.save`: rules, roles). When the journal drops a change, its pointers go and the documents'
   own history stays (`GmDocumentsGameTests`). Moving to another
   server (E4.4, `documents/Portable`): `/almighty export` (console or a true owner) writes `almighty-export-<time>.zip`

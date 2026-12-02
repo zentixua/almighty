@@ -37,6 +37,14 @@ public enum Node {
     // E6.6: resource packs on players (what everyone sees and hears); a required one disconnects a player who declines.
     PACKS("packs", "put resource packs on players (optional ones: a player may decline)"),
     PACKS_REQUIRED("packs.required", "put required resource packs on players (declining one disconnects them)"),
+    // E4.5 (principle 6): who may change which of Almighty's files is a row of the same table; all owner by default.
+    // A request holding one writes that area through file; the agent unasked keeps its friction (ConfigFiles).
+    FILE_POLICY("file.policy", "ask for policy.toml changes (one that grants still waits for the owner's approval)"),
+    FILE_WORLD("file.world", "choose the world's profile, world.toml (one that grants still waits for the owner's click)"),
+    FILE_NORMS("file.norms", "write the house norms, norms.md"),
+    FILE_NOTES("file.notes", "write the owner's server notes, notes/<name>.md"),
+    FILE_ROLES("file.roles", "write a game master's role, roles/<agent>.md"),
+    FILE_SCRIPTS("file.scripts", "read and write scripts (they run only after the owner approves them)"),
     // A player's own right, not an agent's: the client part's voice to the game master (the owner's speech minutes).
     VOICE("voice", "speak to the game master by voice (the owner's speech-to-text minutes)");
 

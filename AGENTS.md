@@ -639,7 +639,13 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   changed positions through `LevelChunk.setBlockState`, write sections directly and swap section objects. Bounded:
   32 768 copied sections in all, 8 192 block entities per snapshot. `-Dalmighty.strike.measure=true` logs how many
   recorded positions the hook saw (`GmBlastGameTests.strikeWithoutExplosionUndone`, `EffectTableTest.reachReadAndBounded`).
-  Block-entity-only edits (container contents), killed or moved entities and the ender chest are not recorded. Writes are recorded at the start of `setBlockState` (true order; a block that
+  Block-entity-only edits (E3.3): a vanilla container's slot (`mixin/ContainerEditMixin`, `HopperEditMixin`: hoppers
+  override without super) and `data merge|modify block` (`BlockEntityEditMixin` on `loadWithComponents`) keep the entity's
+  data before the change's first edit there (record type 10, `Journal.beforeEdit`); an undo replaces the entity with it
+  (`Mc.replaceBlockEntity`: loading merges, so a name added since would survive; `BuildJob`'s own restore replaces too),
+  only while the same kind of entity stands there; a `setChanged` no hook covered (a mod's container, an item handler)
+  makes the undo partial (`unrecorded`). About 50–150 ns per hopper `setItem` outside GM work, 180–410 ns inside a change
+  (`GmJournalGameTests.blockEntityEditsAreUndone`). Killed or moved entities and the ender chest are not recorded. Writes are recorded at the start of `setBlockState` (true order; a block that
   rewrites itself while placed, such as redstone wire, reverts exactly). The index is saved at most every 5 s
   (tick end) and keeps at most 1000 changes; a change still running cannot be reverted; a revert is split into
   pieces of consecutive writes within 128×128 blocks (so spread-out changes stay within the chunk budget) that run

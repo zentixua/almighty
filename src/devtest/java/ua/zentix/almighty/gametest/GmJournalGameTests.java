@@ -562,4 +562,56 @@ public final class GmJournalGameTests {
         }
         h.succeed();
     }
+
+    /**
+     * E3.3 (ADR-3): a chest's slot (`item replace block`) and its name (`data merge block`) edited by a command are
+     * recorded before the edit and undone by replacing the block entity, so the name the change added does not survive a
+     * merge. Also times the hook on a hopper's setItem outside and inside a change (the PR's cost figure).
+     */
+    @GameTest(template = "floor", batch = "gm_journal_block_entities")
+    public static void blockEntityEditsAreUndone(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        BlockPos at = h.absolutePos(new BlockPos(4, 2, 4));
+        h.getLevel().setBlockAndUpdate(at, Blocks.CHEST.defaultBlockState());
+        var chest = (net.minecraft.world.level.block.entity.ChestBlockEntity) h.getLevel().getBlockEntity(at);
+        chest.setItem(0, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.DIAMOND, 4));
+        GmGameTests.call(h, "command", params("{\"commands\":[\"item replace block %d %d %d container.0 with minecraft:emerald 5\","
+                + "\"data merge block %d %d %d {CustomName:'\\\"Box\\\"'}\"]}", at.getX(), at.getY(), at.getZ(), at.getX(), at.getY(), at.getZ()))
+                .get(1, java.util.concurrent.TimeUnit.SECONDS);
+        var edited = (net.minecraft.world.level.block.entity.ChestBlockEntity) h.getLevel().getBlockEntity(at);
+        check(edited.getItem(0).is(net.minecraft.world.item.Items.EMERALD) && edited.getCustomName() != null, "edited: " + edited.getItem(0) + " " + edited.getCustomName());
+        long change = newest(gm);
+        JsonObject result = gm.revert(change, null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
+        var back = (net.minecraft.world.level.block.entity.ChestBlockEntity) h.getLevel().getBlockEntity(at);
+        check(result.getAsJsonObject("block_entities").get("restored").getAsInt() == 1, "restored: " + result);
+        check(back.getItem(0).is(net.minecraft.world.item.Items.DIAMOND) && back.getItem(0).getCount() == 4, "contents: " + back.getItem(0));
+        check(back.getCustomName() == null, "the name the change added survived: " + back.getCustomName());
+        // The hook's cost on a hopper (a hopper farm calls setItem all the time): outside GM work, and inside a change.
+        BlockPos hopperAt = h.absolutePos(new BlockPos(6, 2, 6));
+        h.getLevel().setBlockAndUpdate(hopperAt, Blocks.HOPPER.defaultBlockState());
+        var hopper = (net.minecraft.world.level.block.entity.HopperBlockEntity) h.getLevel().getBlockEntity(hopperAt);
+        var stack = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STONE);
+        int n = 200_000;
+        for (int k = 0; k < 20_000; k++) hopper.setItem(0, stack);
+        long t0 = System.nanoTime();
+        for (int k = 0; k < n; k++) hopper.setItem(0, stack);
+        long outside = System.nanoTime() - t0;
+        Journal.Change c = gm.journal().begin("gm", "test", null);
+        long inside;
+        try {
+            t0 = System.nanoTime();
+            Journal.with(c, () -> {
+                for (int k = 0; k < n; k++) hopper.setItem(0, stack);
+                return null;
+            });
+            inside = System.nanoTime() - t0;
+        } finally {
+            c.release();
+        }
+        com.mojang.logging.LogUtils.getLogger().info("Almighty E3.3 hook cost: hopper setItem {} ns outside GM work, {} ns inside a change (per call, {} calls)",
+                String.format(java.util.Locale.ROOT, "%.0f", (double) outside / n), String.format(java.util.Locale.ROOT, "%.0f", (double) inside / n), n);
+        h.getLevel().setBlockAndUpdate(hopperAt, Blocks.AIR.defaultBlockState());
+        h.getLevel().setBlockAndUpdate(at, Blocks.AIR.defaultBlockState());
+        h.succeed();
+    }
 }

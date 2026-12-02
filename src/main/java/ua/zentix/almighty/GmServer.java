@@ -2114,6 +2114,17 @@ public final class GmServer {
         });
     }
 
+    /**
+     * Put one edited block entity back (E3.3): by replacing it with its saved data, only while the same kind of block
+     * entity stands there in a loaded chunk; false is a conflict. Server thread.
+     */
+    private boolean restoreEdit(Journal.Edited e) {
+        net.minecraft.server.level.ServerLevel level = ua.zentix.almighty.audit.PlayerSnapshot.level(server, e.dim());
+        net.minecraft.core.BlockPos pos = net.minecraft.core.BlockPos.of(e.pos());
+        if (level == null || level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) == null) return false;
+        return Mc.replaceBlockEntity(level, pos, e.before());
+    }
+
     /** Changes whose revert is running: a second revert of one is refused until the first ends. */
     private final java.util.Set<Long> reverting = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
@@ -2339,7 +2350,26 @@ public final class GmServer {
             Journal.Change now = Journal.current();
             long by = now == null ? 0 : now.id;
             // Marked undone only when every piece has finished; a failed piece leaves the change revertible again.
+            // Block entities it edited without writing their block (E3.3): put back now; where its block writes touched
+            // the same position too, once those are reverted (the earliest data comes last).
+            List<Journal.Edited> afterBlocks = new ArrayList<>();
+            if (only == null && !rec.blockEntities().isEmpty()) {
+                java.util.Set<String> writtenAt = new java.util.HashSet<>();
+                for (int i = 0; i < rec.size(); i++) writtenAt.add(rec.dims().get(rec.dim()[i]) + "|" + rec.pos()[i]);
+                int put = 0, conflicts = 0;
+                for (Journal.Edited e : rec.blockEntities()) {
+                    if (writtenAt.contains(e.dim() + "|" + e.pos())) afterBlocks.add(e);
+                    else if (restoreEdit(e)) put++;
+                    else conflicts++;
+                }
+                JsonObject be = new JsonObject();
+                be.addProperty("restored", put);
+                if (conflicts > 0) be.addProperty("conflicts", conflicts);
+                if (!afterBlocks.isEmpty()) be.addProperty("after_blocks", afterBlocks.size());
+                others.add("block_entities", be);
+            }
             CompletableFuture.allOf(started.stream().map(Job::done).toArray(CompletableFuture[]::new)).thenRun(() -> server.execute(() -> {
+                if (started.stream().allMatch(j -> j.state() == Job.State.DONE)) afterBlocks.forEach(this::restoreEdit);
                 if (whole && started.stream().allMatch(j -> j.state() == Job.State.DONE)) journal.undone(id, by);
                 reverting.remove(id);
                 journal.reverting(id, false);

@@ -430,6 +430,10 @@ public final class GmDecideGameTests {
             check(allOk(run(gm, commands(ticket(h, gm, alex, "kill the cow"), "kill @e[type=cow,tag=p5cow]"))), "a cow's kill runs without a question");
             // The owner's own request: the owner asking is the permission.
             check(allOk(run(gm, commands(ticket(h, gm, artem, "set bob's spawn"), "spawnpoint dc-p5bob"))), "the owner's own request runs");
+            // Also through an agent whose ceiling is below the owner (the role is capped, the requester is still the owner).
+            byEffect(h, gm, "survival-friends", owner, "[agents.gm]\nceiling = \"admin\"");
+            check(allOk(run(gm, commands(ticket(h, gm, artem, "set bob's spawn"), "spawnpoint dc-p5bob"))), "the owner's own request through an admin-ceiling agent runs");
+            byEffect(h, gm, "survival-friends", owner);
             // No owner online: refused, saying who can allow it and that they are not online.
             server.getPlayerList().remove(artem);
             ua.zentix.almighty.policy.Nodes.refresh(server);

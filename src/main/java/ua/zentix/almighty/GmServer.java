@@ -1757,12 +1757,15 @@ public final class GmServer {
                 throw e;
             }
             case ASK_OWNER -> {
-                // Only an owner's yes to this very call passes (a requester's or an admin's answer to another question
-                // does not; an owner's [Allow] from the inbox runs with the owner's rights, which are never asked).
+                // The owner asking is the permission: a request whose player is an owner runs, whatever the agent's
+                // ceiling caps its role to (the allowance was decided with the capped role). So does an owner's [Allow]
+                // from the inbox, whose run carries the deciding owner's ticket. Otherwise only an owner's yes to this very
+                // call passes (a requester's or an admin's answer to another question does not).
                 Confirmations.Pending running = Confirmations.running();
+                boolean ownersOwn = r.ticket() != null && Nodes.role(r.ticket().player()) == ua.zentix.almighty.policy.Role.OWNER;
                 boolean ownersYes = running != null && method.equals(running.method) && running.kind == Confirmations.Kind.REQUESTER
                         && running.confirmer != null && Nodes.role(running.confirmer) == ua.zentix.almighty.policy.Role.OWNER;
-                if (!ownersYes) {
+                if (!ownersOwn && !ownersYes) {
                     if (!mayAsk) throw RpcException.conflict("Not run: " + d.reason() + ", and a function asks only before its first line; send it as a call of its own");
                     askOwner(caller, r, method, params, d);
                 }

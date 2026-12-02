@@ -13,6 +13,8 @@ import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The choke point: checks run before every method; idempotency keys make a retry return the first result. */
 class DispatchTest {
@@ -127,5 +129,38 @@ class DispatchTest {
         assertEquals(409, ended.status());
         assertEquals(json("{\"lease\":\"dead\"}"), d.invoke(gm, "requests.heartbeat", json("{\"lease\":\"dead\"}")).get(),
                 "the requests methods take the lease as their subject");
+    }
+
+    /** E0.11: a call whose change is not fully undoable says so in its result (on a copy: results can be shared). */
+    @Test
+    void aPartlyRecordedChangeIsSaidInTheResult() throws Exception {
+        JsonObject shared = json("{\"done\":true}");
+        java.util.concurrent.atomic.AtomicReference<String> why = new java.util.concurrent.atomic.AtomicReference<>("truncated");
+        Dispatch d = new Dispatch(Map.of("fill", a -> CompletableFuture.completedFuture(shared)), List.of(), (m, p) -> false, clock::get);
+        d.around(new Dispatch.Around() {
+            public Object begin(Caller caller, String method, JsonObject params) {
+                return "token";
+            }
+
+            public <T, E extends Exception> T within(Object token, Dispatch.ThrowingSupplier<T, E> work) throws E {
+                return work.get();
+            }
+
+            public void end(Object token) {}
+
+            public long id(Object token) {
+                return 7;
+            }
+
+            public String partial(Object token) {
+                return why.get();
+            }
+        });
+        JsonObject out = d.invoke(gm, "fill", json("{}")).get().getAsJsonObject();
+        assertEquals("partial", out.get("undo").getAsString(), out.toString());
+        assertTrue(out.get("undo_partial").getAsString().contains("only the first"), out.toString());
+        assertFalse(shared.has("undo"), "the shared result is not changed");
+        why.set(null);
+        assertFalse(d.invoke(gm, "fill", json("{}")).get().getAsJsonObject().has("undo"), "a whole change says nothing");
     }
 }

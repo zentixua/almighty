@@ -350,6 +350,11 @@ public final class GmServer {
             public long id(Object token) {
                 return ((Journal.Change) token).id;
             }
+
+            @Override
+            public String partial(Object token) {
+                return ((Journal.Change) token).partial();
+            }
         });
         // Receipts (plan 4.2, lead's P2/P11): one per request, once every job its calls started has finished.
         dispatch.listen((caller, method, params, text, result, error, nanos, change) -> {
@@ -625,7 +630,13 @@ public final class GmServer {
         }
         // @s of a request is the requester (it runs as their own source).
         var facts = ua.zentix.almighty.policy.Facts.of(lead.method(), lead.params(), Mc.name(p.getGameProfile()));
-        p.sendSystemMessage(ua.zentix.almighty.policy.Prompts.receipt(summary, facts, exact.toString(), undoable,
+        // A change of it that is not fully undoable (truncated, failed: E0.11) is said beside [Undo].
+        boolean partial = false;
+        for (var c : done.calls()) {
+            JsonObject meta = c.change() > 0 ? journal.describe(c.change()) : null;
+            if (meta != null && meta.has("undo")) partial = true;
+        }
+        p.sendSystemMessage(ua.zentix.almighty.policy.Prompts.receipt(summary, facts, exact.toString(), undoable, partial,
                 ua.zentix.almighty.feed.GmMessages.language(p)));
         ua.zentix.almighty.feed.Status.chime(p, false);
         // The receipt is a real answer: a line still showing ends with it.

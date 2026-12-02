@@ -412,4 +412,52 @@ public final class GmJournalGameTests {
                 })
                 .thenSucceed();
     }
+
+    /**
+     * E0.11: a change that alone outgrows the journal's position budget is kept, truncated and marked (undo: partial),
+     * never deleted; a change whose file cannot be written is kept and marked failed; the receipt says it is not fully
+     * undoable. On a journal of its own with a small budget: the server's journal is shared by tests running beside it.
+     */
+    @GameTest(template = "floor", batch = "gm_journal_truncated")
+    public static void anOversizedChangeIsKeptTruncatedAndAFailedOneMarked(GameTestHelper h) throws Exception {
+        java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("almighty-journal-test");
+        BlockPos base = h.absolutePos(new BlockPos(2, 2, 2));
+        try {
+            Journal j = new Journal(dir);
+            j.budget(4);
+            Journal.Change big = j.begin("gm", "command", null);
+            Journal.with(big, () -> {
+                for (int x = 0; x < 10; x++) h.getLevel().setBlockAndUpdate(base.offset(x, 0, 0), Blocks.STONE.defaultBlockState());
+                return null;
+            });
+            check("truncated".equals(big.partial()), "over the budget: " + big.partial());
+            big.release();
+            JsonObject meta = j.describe(big.id);
+            check(meta != null, "the newest change was dropped by the budget");
+            check(meta.has("truncated") && meta.get("undo").getAsString().equals("partial") && meta.get("positions").getAsLong() == 4, "marked: " + meta);
+            check(j.pressure().get("partial").getAsLong() == 1, "status counts it: " + j.pressure());
+            Journal.Change broken = j.begin("gm", "command", null);
+            // Its file cannot be opened (a directory stands where it goes): the write fails.
+            java.nio.file.Files.createDirectories(dir.resolve(broken.id + ".bin"));
+            Journal.with(broken, () -> {
+                h.getLevel().setBlockAndUpdate(base.offset(0, 0, 2), Blocks.GOLD_BLOCK.defaultBlockState());
+                return null;
+            });
+            check("failed".equals(broken.partial()), "an IO failure: " + broken.partial());
+            broken.release();
+            JsonObject failed = j.describe(broken.id);
+            check(failed != null && failed.has("failed") && failed.get("undo").getAsString().equals("partial"), "kept and marked failed: " + failed);
+            String line = ua.zentix.almighty.policy.Prompts.receipt("a wall", java.util.List.of(), "fill", 5L, true, "en_us").getString();
+            check(line.contains("not fully undoable"), "the receipt says it: " + line);
+            check(!ua.zentix.almighty.policy.Prompts.receipt("a wall", java.util.List.of(), "fill", 5L, "en_us").getString().contains("not fully"),
+                    "a whole change's receipt says nothing");
+        } finally {
+            for (int x = 0; x < 10; x++) h.getLevel().setBlockAndUpdate(base.offset(x, 0, 0), Blocks.AIR.defaultBlockState());
+            h.getLevel().setBlockAndUpdate(base.offset(0, 0, 2), Blocks.AIR.defaultBlockState());
+            try (var walk = java.nio.file.Files.walk(dir)) {
+                walk.sorted(java.util.Comparator.reverseOrder()).forEach(f -> f.toFile().delete());
+            }
+        }
+        h.succeed();
+    }
 }

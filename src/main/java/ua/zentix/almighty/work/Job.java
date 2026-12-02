@@ -41,6 +41,8 @@ public abstract class Job {
     private String agent = "internal";
     /** The change its writes belong to (the call's), or null. */
     ua.zentix.almighty.audit.Journal.Change change;
+    /** Why its change is not fully undoable, kept once the change is released ({@code truncated}, {@code failed}; E0.11). */
+    String partial;
     private java.util.UUID requester;
     /** The worker the submitting client named ({@code X-Almighty-Worker}), or null. */
     private String worker;
@@ -174,6 +176,10 @@ public abstract class Job {
         out.addProperty("kind", kind);
         out.addProperty("agent", agent);
         if (change != null) out.addProperty("change", change.id);
+        String why = change != null ? change.partial() : partial;
+        if (why != null) {
+            out.addProperty("undo_partial", why);
+        }
         out.addProperty("state", state.id());
         if (error != null) out.addProperty("error", error);
         details(out);

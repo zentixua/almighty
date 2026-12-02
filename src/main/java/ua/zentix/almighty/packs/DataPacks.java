@@ -152,6 +152,8 @@ public final class DataPacks {
     }
 
     private void write(Path folder, JsonObject pack) throws IOException {
+        // Absolute and normalized: the world path may hold "./", and each file's path is checked against it.
+        folder = folder.toAbsolutePath().normalize();
         Path tmp = folder.resolveSibling(folder.getFileName() + ".tmp");
         deleteTree(tmp);
         Files.createDirectories(tmp);

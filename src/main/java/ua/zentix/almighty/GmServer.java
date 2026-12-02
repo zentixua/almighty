@@ -607,6 +607,8 @@ public final class GmServer {
         // [Undo] (and /gm undo) reverts the whole request, newest change first, not just the last call's change.
         List<Long> group = List.copyOf(changes);
         for (long id : group) requestChanges.put(id, group);
+        // Kept in the journal's index too: [Undo] after a restart still reverts the whole request (E3.11).
+        journal.group(group);
         for (var it = requestChanges.keySet().iterator(); requestChanges.size() > 4000 && it.hasNext(); ) {
             it.next();
             it.remove();
@@ -653,12 +655,19 @@ public final class GmServer {
     /** Each change of a receipt's request → all of that request's undoable changes, newest first (bounded). */
     private final Map<Long, List<Long>> requestChanges = new LinkedHashMap<>();
 
+    /** Tests: forget the request groups held in memory, as a restart does (the journal's index keeps them). */
+    public void forgetRequestGroups() {
+        requestChanges.clear();
+    }
+
     /**
      * The changes one undo of change {@code id} reverts, newest first: every undoable change of the request whose
      * receipt it was on, or the change alone. Server thread.
      */
     public List<Long> requestChanges(long id) {
-        return requestChanges.getOrDefault(id, List.of(id));
+        List<Long> group = requestChanges.get(id);
+        if (group == null) group = journal.groupOf(id);
+        return group == null || group.isEmpty() ? List.of(id) : group;
     }
 
     /** Receipts sent this run (tests). */

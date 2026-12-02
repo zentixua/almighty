@@ -487,7 +487,11 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   attributes, armor stands aside): `live_mobs` per requester (`Journal.summonTags`) and `live_mobs_area` per 4×4
   chunks around each command's own place and dimension (any GM summon tag), over loaded mobs with AI (scanned once
   per tick, again after a call that passed); NoAI ones (and `{NoAI:1b}` summons) do not count; over → 429 `limit`
-  with `try`. Rules' filled commands are read into effects at each fire on a world with limits. Tests: `QuotasTest`,
+  with `try`. Rules' filled commands are read into effects at each fire on a world with limits.
+  One `how_much` column (E2.5): `[quotas]` (hourly, `bot_minutes` too), a plugin's per-player quotas and `max_level`,
+  the profile's `[limits]` (10 minutes) and live caps are rows of the rights table (`rate` counter/n/window, `max`,
+  `live`), the most specific `who` per counter; `Gate.amounts` reads them for one subject, `Gate.chargeCounters`
+  charges every `rate` row (`Bots` charges its minutes there) and `liveCaps` reads the `live` ones. Tests: `QuotasTest`,
   `EffectTableTest.sizeArgumentNamed`, GameTest `GmCapsGameTests`. Idempotency: `/rpc` body `key` (≤ 128 characters): the same agent's repeat of a call
   with effects within 10 minutes returns the first result (joining it if still running); the same key for a
   different call → 409; read-only calls (`Api.readOnly`; `notes` with `text` writes) ignore keys (images are never kept); a failed call

@@ -106,6 +106,8 @@ public final class RightsCompiler {
         rows.add(quota("give.items", l.giveItems()));
         rows.add(quota("build.blocks", l.buildBlocks()));
         rows.add(quota("summons", l.summons()));
+        // The agent's bots spawned below owner: online minutes per hour, charged to the agent (Bots.chargeMinute).
+        rows.add(quota("bot_minutes", l.botMinutes()));
         // 6. A permission plugin's explicit values: the most specific who.
         plugin.forEach((id, p) -> {
             RightsTable.Player who = new RightsTable.Player(id);

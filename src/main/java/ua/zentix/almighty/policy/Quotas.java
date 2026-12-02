@@ -26,33 +26,9 @@ public final class Quotas {
         this.clockMillis = clockMillis;
     }
 
-    /** Charge {@code amount} of {@code counter} to {@code player}, at most {@code perHour}; 429 if it would exceed it. */
-    public void charge(UUID player, String counter, long amount, long perHour) throws RpcException {
-        charge(player.toString(), counter, amount, perHour);
-    }
-
-    /**
-     * Charge to {@code who}: a player's UUID, or {@code agent:<name>} for the agent's own initiative (its calls
-     * without a ticket are charged too, or dropping the ticket would lift the quota).
-     */
-    public synchronized void charge(String who, String counter, long amount, long perHour) throws RpcException {
-        RpcException[] over = new RpcException[1];
-        // Atomic per key with prune(): a window pruned while being charged would lose the charge.
-        uses.compute(who + "/" + counter, (k, d) -> {
-            if (d == null) d = new ArrayDeque<>();
-            long now = clockMillis.getAsLong();
-            while (!d.isEmpty() && now - d.peekFirst().time >= HOUR_MS) d.pollFirst();
-            long used = 0;
-            for (Use u : d) used += u.amount;
-            if (used + amount > perHour) {
-                over[0] = new RpcException(429, "quota", "Over the hourly quota " + counter + " (" + used + " of " + perHour
-                        + " used in the last hour)");
-            } else {
-                d.addLast(new Use(now, amount));
-            }
-            return d;
-        });
-        if (over[0] != null) throw over[0];
+    /** Charge {@code amount} of {@code counter} to {@code who} over the hour, at most {@code perHour}: {@link #chargeAll} of one. */
+    public void charge(String who, String counter, long amount, long perHour) throws RpcException {
+        chargeAll(who, java.util.List.of(new Charge(counter, amount, perHour)));
     }
 
     /**

@@ -56,6 +56,17 @@ class Timings(unittest.TestCase):
         self.assertEqual(r["per"][1]["recall"], 1.0)   # tags gone before matching
         self.assertEqual((r["lost"], r["silent"], r["done"]), (0, 0, 2))
 
+    def test_busy_refusals_count_per_request_type(self):
+        busy = {"t": T0 + 2, "method": "command", "outcome": "busy", "status": 409, "requester": U}
+        other = dict(busy, requester="someone-else")
+        late = dict(busy, t=T0 + 40)
+        d = run(steps=[step(0, T0), step(3, T0 + 30)], audit=[busy, dict(busy, t=T0 + 3), other, late, say(T0 + 4, "Hi")],
+                events=[gm(T0 + 0.1), gm(T0 + 30.1)])
+        r = analyze.analyze("x", d)
+        self.assertEqual([p["busy"] for p in r["per"]], [2, 1])
+        self.assertEqual(r["busy_by_type"], {r["per"][0]["type"]: 2, r["per"][1]["type"]: 1})
+        self.assertIn("409 busy by type", analyze.markdown([r]))
+
     def test_a_reply_never_shown_to_the_player_is_counted(self):
         d = run(steps=[step(0, T0)], audit=[say(T0 + 2, "Hi!")], events=[gm(T0 + 0.1)])
         r = analyze.analyze("x", d)

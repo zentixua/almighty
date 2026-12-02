@@ -177,4 +177,73 @@ class EffectTableTest {
         EffectTable.Match m = t.lookup(List.of(path));
         return t.undoable(m, target, m.entry().kind(target)).id();
     }
+
+    /**
+     * E8.6 (ADR-12): conflicts come from the tables. The shipped table puts time, weather, a game rule (named by two
+     * nodes), the difficulty and the world border in the lane, keeps scores, teams, storage and forceloads out, and
+     * holds what writes blocks; queries and unclassified commands do neither.
+     */
+    @Test
+    void shippedConflicts() throws IOException {
+        String text;
+        try (InputStream in = EffectTableTest.class.getResourceAsStream("/data/minecraft/almighty/effects/vanilla.json")) {
+            text = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        List<String> errors = new ArrayList<>();
+        EffectTable t = EffectTable.parse(Map.of("minecraft:almighty/effects/vanilla.json", text), errors);
+        assertTrue(errors.isEmpty(), errors.toString());
+        assertEquals(1, c(t, "time", "set").laneDepth());
+        assertEquals(1, c(t, "weather", "clear").laneDepth());
+        assertEquals(2, c(t, "gamerule", "keepInventory").laneDepth());
+        assertEquals(1, c(t, "difficulty").laneDepth());
+        assertEquals(1, c(t, "worldborder", "set").laneDepth());
+        assertEquals(1, c(t, "setworldspawn").laneDepth());
+        for (List<String> out : List.of(List.of("time", "query"), List.of("worldborder", "get"), List.of("scoreboard", "players", "set"),
+                List.of("scoreboard", "objectives", "add"), List.of("team", "add"), List.of("data", "modify", "storage"),
+                List.of("forceload", "add"), List.of("fill"), List.of("say"), List.of("somemod", "terraform"))) {
+            assertEquals(0, t.conflicts(out).laneDepth(), "not in the lane: " + out);
+        }
+        for (String block : List.of("fill", "setblock", "clone", "place", "fillbiome")) assertTrue(c(t, block).holds(), block);
+        assertTrue(c(t, "data", "merge", "block").holds());
+        assertTrue(c(t, "loot", "replace", "block").holds());
+        for (List<String> free : List.of(List.of("summon"), List.of("teleport"), List.of("time", "set"), List.of("data", "merge", "entity"),
+                List.of("somemod", "terraform"))) {
+            assertTrue(!t.conflicts(free).holds(), "holds nothing: " + free);
+        }
+    }
+
+    /** A mod's or datapack's table joins by data: kind defaults, entry overrides, a later file's say; mistakes named. */
+    @Test
+    void conflictsAreData() {
+        Map<String, String> files = new LinkedHashMap<>();
+        files.put("minecraft:almighty/effects/vanilla.json", """
+                {"lane": {"world.shared": true}, "holds": {"blocks": true},
+                 "commands": {"time": "world.shared", "fill": "blocks"}}""");
+        files.put("seasons:almighty/effects/seasons.json", """
+                {"lane": {"world.rules": true},
+                 "commands": {"seasons": "world.shared", "seasons.query": "read", "zone.rule": {"kind": "world.rules", "lane": 3},
+                              "zone.list": {"kind": "world.rules", "lane": false}, "terra.raise": {"kind": "spawn", "holds": true, "reach": 16},
+                              "paint": {"self": "blocks", "none": "blocks", "holds": false}}}""");
+        List<String> errors = new ArrayList<>();
+        EffectTable t = EffectTable.parse(files, errors);
+        assertTrue(errors.isEmpty(), errors.toString());
+        assertEquals(1, c(t, "seasons", "set").laneDepth());
+        assertEquals(0, c(t, "seasons", "query").laneDepth());
+        assertEquals(3, c(t, "zone", "rule", "pvp").laneDepth());
+        assertEquals(0, c(t, "zone", "list").laneDepth());
+        assertTrue(c(t, "terra", "raise").holds());
+        assertEquals(16, c(t, "terra", "raise").reach());
+        assertTrue(!c(t, "paint").holds(), "an entry by target overrides its kind's holds");
+        assertTrue(c(t, "fill").holds());
+        errors.clear();
+        EffectTable.parse(Map.of("x.json", """
+                {"lane": {"world.shared": "yes", "nonsense": true}, "holds": [],
+                 "commands": {"a": {"kind": "world.rules", "lane": 0}, "b": {"kind": "blocks", "holds": 1}, "c": {"kind": "world.rules", "lane": true}}}"""),
+                errors);
+        assertEquals(6, errors.size(), errors.toString());
+    }
+
+    private static EffectTable.Conflicts c(EffectTable t, String... path) {
+        return t.conflicts(List.of(path));
+    }
 }

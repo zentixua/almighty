@@ -1079,7 +1079,7 @@ public final class GmServer {
             if (!e.parsed()) continue;
             // Where it acts, as one box: what it writes (CommandZones.shape: fill/clone/place extents), else the hull of
             // the points it names, else its source. A deny meets the box; an agent_may grant must hold all of it.
-            var shape = ua.zentix.almighty.policy.CommandZones.shape(dispatcher, parseAs, e.command());
+            var shape = ua.zentix.almighty.policy.CommandZones.shape(dispatcher, parseAs, e.command(), ua.zentix.almighty.policy.effect.EffectTable.EMPTY);
             int[] lo, hi;
             if (shape != null && shape.lo() != null) {
                 lo = shape.lo();

@@ -145,6 +145,7 @@ public final class Consistency {
     public List<CommandZones.Shape> commands(Caller caller, JsonObject params, CommandSourceStack source, List<String> lines,
                                              boolean owner) throws RpcException {
         var dispatcher = gm.server().getCommands().getDispatcher();
+        var table = gm.effects().table();
         List<CommandZones.Shape> shapes = new ArrayList<>();
         List<Box> boxes = new ArrayList<>();
         for (String line : lines) {
@@ -155,12 +156,12 @@ public final class Consistency {
             }
             CommandZones.Shape s;
             try {
-                s = CommandZones.shape(dispatcher, source, t);
+                s = CommandZones.shape(dispatcher, source, t, table);
             } catch (RuntimeException e) {
                 s = null;
             }
             shapes.add(s);
-            if (s != null && s.boxKnown()) boxes.add(new Box("command " + root(s), s.dim(), s.lo(), s.hi()));
+            if (s != null && s.boxKnown()) boxes.add(new Box("command " + root(s), s.dim(), s.holdLo(), s.holdHi()));
         }
         claim(caller, params, owner, boxes);
         return shapes;
@@ -442,6 +443,8 @@ public final class Consistency {
                 s.addProperty("center_z", level.getWorldBorder().getCenterZ());
             }
             default -> {
+                // Another lane setting (a mod's, a datapack's, the spawn point): the lane knows only the command that set it.
+                if (!kind.startsWith("gamerule ")) break;
                 // A game rule: vanilla's own query answers, whatever the version's rule API looks like.
                 JsonArray r = CommandRunner.runAs(server, level, Vec3.ZERO, List.of(kind), CommandRunner.As.GM);
                 if (r.size() > 0 && r.get(0) instanceof JsonObject o && o.get("output") instanceof JsonArray lines && !lines.isEmpty()) {

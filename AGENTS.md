@@ -747,7 +747,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   document's `<name>.history/` is never served as a note (`DocumentStoreTest`, `DocumentWritersTest`). Moving to another
   server (E4.4, `documents/Portable`): `/almighty export` (console or a true owner) writes `almighty-export-<time>.zip`
   in the server folder: a manifest (format, the agents' names, the server's UUID kind `online|offline`, each file's
-  hash) and the documents of `config/almighty` (policy, roles, grants, owner notes, scripts and approvals, profiles,
+  hash) and the documents of `config/almighty` (policy, roles, grants, owner notes, scripts (never their approvals: imported scripts wait for this owner), profiles,
   effect tables, roles) and `<world>/almighty` (world.toml, norms, rules, world notes, memory, mutes), never a token,
   key, sign-in state, the journal or histories; `/almighty import <file>` refuses a different UUID kind (owners, roles
   and creators would point at others), writes each file through the store (the replaced text keeps history), marks

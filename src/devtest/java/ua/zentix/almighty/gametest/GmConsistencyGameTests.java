@@ -448,7 +448,7 @@ public final class GmConsistencyGameTests {
         dispatcher.register(net.minecraft.commands.Commands.literal("almightytestpaint").then(net.minecraft.commands.Commands
                 .argument("at", net.minecraft.commands.arguments.coordinates.BlockPosArgument.blockPos()).executes(c -> {
                     c.getSource().getLevel().setBlockAndUpdate(net.minecraft.commands.arguments.coordinates.BlockPosArgument.getBlockPos(c, "at"),
-                            Blocks.RED_WOOL.defaultBlockState());
+                            Blocks.GOLD_BLOCK.defaultBlockState());
                     return 1;
                 })));
         try {
@@ -475,10 +475,10 @@ public final class GmConsistencyGameTests {
                     "reading setworldspawn's state leaves the spawn where it was");
             BlockPos spot = abs(h, 3, 2, 3);
             check(GmDecideGameTests.allOk(GmDecideGameTests.run(gm, GmDecideGameTests.commands(ta, "almightytestpaint " + xyz(spot)))), "Alex paints");
-            check(h.getLevel().getBlockState(spot).is(Blocks.RED_WOOL), "painted");
+            check(h.getLevel().getBlockState(spot).is(Blocks.GOLD_BLOCK), "painted");
             RpcException busy = GmDecideGameTests.refused(gm, "command", GmDecideGameTests.commands(tb, "fill " + xyz(spot) + " " + xyz(spot) + " minecraft:dirt"));
             check(busy.status() == 409 && busy.code().equals("busy"), "a datapack's blocks command holds its place: " + busy.getMessage());
-            check(h.getLevel().getBlockState(spot).is(Blocks.RED_WOOL), "nothing of Bob's written");
+            check(h.getLevel().getBlockState(spot).is(Blocks.GOLD_BLOCK), "nothing of Bob's written");
             h.succeed();
         } finally {
             gm.consistency().testHolds(false, held);

@@ -98,7 +98,7 @@ public final class GmConfig {
         FEED_DEFAULT_AGENT = b.string("default_agent", "gm", "Agent that receives messages addressed to the game master while it has made a call in the last minute. Otherwise they go to the most recently active agent with an owner ceiling, if it called within the last minute; if none is, they wait for this agent. /gm @<agent> <text> picks another.");
         FEED_AWAY_SECONDS = b.integer("away_seconds", 30, 5, 3600, "If the agent has not read a message this many seconds after it arrived, the server tells the player",
                         "the game master is away (the message is kept).");
-        MAX_OPEN_REQUESTS = b.integer("max_open_requests", 512, 16, 65_536, "Players' requests open at once (queued or being answered). Past it the oldest queued one is",
+        MAX_OPEN_REQUESTS = b.integer("max_open_requests", 512, 16, 8192, "Players' requests open at once (queued or being answered). Past it the oldest queued one is",
                         "dropped and its player told; with all of them being answered, the new message is. Each costs memory and a line",
                         "in <world>/almighty/requests.json.");
         REQUEST_IDLE_MINUTES = b.integer("request_idle_minutes", 60, 1, 10_080, "A queued request nobody took, with no new message for this many minutes, is dropped and its player told.");

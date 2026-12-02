@@ -433,7 +433,7 @@ public final class GmServer {
         requests.tickets(tickets);
         // E8.5: the owner's ceilings; the tickets of every open request stay held whatever the ceiling.
         requests.ceilings(GmConfig.MAX_OPEN_REQUESTS.get(), GmConfig.REQUEST_IDLE_MINUTES.get() * 60_000L);
-        tickets.capacity(requests.maxOpen() * ua.zentix.almighty.feed.Requests.MAX_MESSAGES + 8192);
+        if (requests.maxOpen() > 512) tickets.capacity(requests.maxOpen() * ua.zentix.almighty.feed.Requests.MAX_MESSAGES + 8192);
         int restored = requests.load(tickets::restore);
         if (restored > 0) LOG.info("Almighty: {} open requests from the last run are back in the queue", restored);
         this.memory = new ua.zentix.almighty.memory.Memory(test ? null : worldAlmighty.resolve("memory"),

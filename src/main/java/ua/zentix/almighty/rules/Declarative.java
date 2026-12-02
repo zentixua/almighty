@@ -221,6 +221,11 @@ public final class Declarative {
         return out.toString();
     }
 
+    /** Whether {@code template} has a {@code {path}} field that a fire fills in (not JSON or SNBT braces). */
+    public static boolean hasFields(String template) {
+        return FIELD.matcher(template).find();
+    }
+
     /** A field value that cannot go into a command or a player name. */
     public static final class Unsafe extends Exception {
         public Unsafe(String field) {

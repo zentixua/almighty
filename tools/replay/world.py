@@ -82,6 +82,9 @@ def clear_world_notes():
 BASE_RESET = [
     "kill @e[type=!player]", "clear @a", "effect clear @a", "gamemode survival @a", "xp set @a 0 levels",
     "time set 18000", "weather rain 100000",
+    # Only the scenario's own mobs: night and rain would spawn more. (serious_stop's "6 zombies left" in E9.1's baseline
+    # and E7.1's first run were bodies of mobs killed in chunks that no longer tick, counted by entities until E7.1.)
+    "gamerule doMobSpawning false",
     # the area around Badger (0,0), Artem (100,100) and Lena's outside spot (-45,0) back to air above the grass
     "fill -30 -60 -30 -15 -30 30 air", "fill -14 -60 -30 1 -30 30 air", "fill 2 -60 -30 17 -30 30 air",
     "fill 18 -60 -30 30 -30 30 air", "fill 85 -60 85 115 -40 115 air", "fill -56 -60 -15 -20 -35 15 air",

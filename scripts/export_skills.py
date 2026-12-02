@@ -18,6 +18,12 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 NOTES = ROOT / "src/main/resources/data/almighty/almighty/notes"
+# The base (ADR-9) is not a note: a jar resource the mod serves as the first note, almighty:game_master (knowledge/Base),
+# followed by the default role until per-GM roles. The skill carries the same text.
+GM = ROOT / "src/main/resources/data/almighty/almighty/gm"
+BASE_DESCRIPTION = ("The base every Almighty game master follows, then the default role: doing what is asked within the "
+                    "server's rights, its answers and undo, a serious stop, honesty, who speaks, house norms, the loop, "
+                    "chat buttons, memory, settings. Read first in every GM session.")
 SKILLS = ROOT / "plugin/almighty/skills"
 NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 
@@ -50,6 +56,10 @@ def render():
         out[name] = (f"---\nname: {name}\ndescription: {json.dumps(description, ensure_ascii=False)}\n---\n\n"
                      f"<!-- Generated from {source} by scripts/export_skills.py; edit the note, not this file. -->\n\n"
                      f"{body}\n")
+    base = (GM / "base.md").read_text(encoding="utf-8").strip() + "\n\n" + (GM / "role.md").read_text(encoding="utf-8").strip()
+    out["game-master"] = (f"---\nname: game-master\ndescription: {json.dumps(BASE_DESCRIPTION, ensure_ascii=False)}\n---\n\n"
+                          f"<!-- Generated from src/main/resources/data/almighty/almighty/gm/base.md and role.md by "
+                          f"scripts/export_skills.py; edit those, not this file. -->\n\n{base}\n")
     return out
 
 

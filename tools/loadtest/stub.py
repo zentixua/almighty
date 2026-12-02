@@ -102,6 +102,9 @@ class StubSession:
         truth(kind="say", lane="front", player=d["player"], resumed=self.resumed)
         return TurnResult(said=True, cost=COST)
 
+    async def clear(self):
+        await asyncio.sleep(0.1)   # stateless pool (E8.2): /clear took 0.03-0.16 s (spike Q4.1)
+
     def kill(self):
         self.alive = False
 

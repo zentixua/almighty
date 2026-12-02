@@ -294,9 +294,15 @@ public final class Prompts {
      * there is no summary), in the player's language; facts and the exact call on hover.
      */
     public static Component receipt(String summary, List<Facts.Fact> facts, String exact, Long job, String lang) {
+        return receipt(summary, facts, exact, job, false, lang);
+    }
+
+    /** The same; {@code partial}: a change of it is not fully undoable (E0.11), said after the button. */
+    public static Component receipt(String summary, List<Facts.Fact> facts, String exact, Long job, boolean partial, String lang) {
         MutableComponent c = start().append(t("almighty.receipt.done", lang, done(summary, facts, exact, lang)).withStyle(ChatFormatting.GRAY));
         if (job != null) c.append(button(t("almighty.receipt.undo", lang), "/almighty undo " + job, ChatFormatting.AQUA,
                 t("almighty.receipt.undo_hover", lang)));
+        if (partial) c.append(Component.literal(" ").append(t("almighty.receipt.partial", lang).withStyle(ChatFormatting.YELLOW)));
         return c;
     }
 }

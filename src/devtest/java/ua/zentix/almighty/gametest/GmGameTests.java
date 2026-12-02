@@ -65,7 +65,49 @@ public final class GmGameTests {
     static GmServer gm(GameTestHelper h) {
         GmServer gm = GmServer.of(h.getLevel().getServer());
         if (gm == null) throw new GameTestAssertException("game master is not running");
+        startOnProfile(h, gm);
         return gm;
+    }
+
+    /**
+     * The profile every test runs on unless it picks another (E1.1): CI proves the by-effect path the vision keeps, not
+     * legacy. A test that needs another profile writes it and puts this one back with {@link #restoreProfile}; a test
+     * of legacy-only behaviour (requester questions, the teleport partner, the level pre-check, askAdmin; deleted in
+     * E1.5/E1.6) runs on {@link #legacyProfile}.
+     */
+    static final String DEFAULT_PROFILE = "survival-friends";
+
+    /** The server whose world was put on {@link #DEFAULT_PROFILE} (once per GameTest server, by the first test). */
+    private static GmServer started;
+
+    private static synchronized void startOnProfile(GameTestHelper h, GmServer gm) {
+        if (started == gm) return;
+        started = gm;
+        restoreProfile(h, gm);
+    }
+
+    /** The world back on {@link #DEFAULT_PROFILE} (setup done), read at once. */
+    static void restoreProfile(GameTestHelper h, GmServer gm) {
+        useProfile(h, gm, DEFAULT_PROFILE);
+    }
+
+    /** The world on legacy (policy.toml decides): for the legacy-only tests until E1.5/E1.6 delete them. */
+    static void legacyProfile(GameTestHelper h, GmServer gm) {
+        useProfile(h, gm, ua.zentix.almighty.policy.Profiles.LEGACY);
+    }
+
+    /** The world on {@code profile} (world.toml, setup done), read at once. */
+    static void useProfile(GameTestHelper h, GmServer gm, String profile) {
+        try {
+            ua.zentix.almighty.policy.Setup.write(gm.profiles().worldToml(), new ua.zentix.almighty.policy.Setup.World(profile, false, false));
+        } catch (IOException e) {
+            throw new GameTestAssertException("world.toml: " + e);
+        }
+        gm.profiles().reread();
+        gm.profiles().refresh(h.getLevel().getServer().getResourceManager(), System.currentTimeMillis());
+        if (!gm.profiles().active().name().equals(profile)) {
+            throw new GameTestAssertException("the world is not on " + profile + ": " + gm.profiles().active().name() + " " + gm.profiles().errors());
+        }
     }
 
     static CompletableFuture<JsonElement> call(GameTestHelper h, String method, JsonObject params) {

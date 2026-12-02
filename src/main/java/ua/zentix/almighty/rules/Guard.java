@@ -8,6 +8,12 @@ import ua.zentix.almighty.bridge.RpcException;
  * scripts and rules of the owner) allows everything.
  */
 public interface Guard {
+    /**
+     * A refusal from {@link #command} whose details carry this key (true) is about the creator's rights (E1.2: a kind or
+     * level they no longer hold): the rule turns off at that fire, as when they lose {@code almighty.rules}.
+     */
+    String TURNS_OFF = "turns_off";
+
     /** Null if the creator still holds {@code node} (rules, engine for script rules, command); else why the rule turns off. */
     String lacks(Declarative.Creator c, ua.zentix.almighty.policy.Node node);
 

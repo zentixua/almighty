@@ -65,8 +65,7 @@ class DenyListTest {
             "tick rate 100", "tick rate 20", "tick freeze", "tp @s 19999999 64 0", "say stop the server",
             "give @s stone 20000000", "time set 20000000", "execute as @a run say hi",
             "say don't run stop", "tellraw @a \"run reload now\"",
-            // E6.2: on their own the server runs them off the tick.
-            "reload", "/reload", "datapack enable \"file/x\"", "datapack disable \"file/x\"", "datapack list"})
+            "datapack list"})
     void allowedCommands(String command) {
         assertNull(DenyList.command(command), command);
     }
@@ -140,7 +139,12 @@ class DenyListTest {
     void reloadInsideAFunctionIsRefused() {
         assertNotNull(DenyList.reason("function", json("{\"lines\": [\"say hi\", \"reload\"]}")));
         assertNotNull(DenyList.reason("function", json("{\"lines\": [\"datapack enable \\\"file/x\\\"\"]}")));
-        assertNull(DenyList.reason("command", json("{\"commands\": [\"reload\"]}")));
+        // E6.2: on their own the server runs them off the tick; any other shape stays refused.
+        for (String c : new String[]{"reload", "/reload", "datapack enable \\\"file/x\\\"", "datapack disable \\\"file/x\\\""}) {
+            assertNull(DenyList.reason("command", json("{\"commands\": [\"" + c + "\"]}")), c);
+        }
+        assertNotNull(DenyList.reason("command", json("{\"commands\": [\" reload\"]}")), "a leading space");
+        assertNotNull(DenyList.command("reload"), "a GM command not taken by the wrapper (a script's, a rule's that did not parse)");
         assertNotNull(DenyList.reason("bot.act", json("{\"name\": \"b\", \"actions\": [{\"chat\": \"/reload\"}]}")), "a bot's /reload runs vanilla's way");
     }
 }

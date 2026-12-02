@@ -61,6 +61,8 @@ public final class DenyList {
                 // The one stop that passes: a command call whose only line is stop (E6.1, the restart wrapper).
                 if (cs.size() == 1 && plainStop(cs.get(0))) return null;
                 for (String c : cs) {
+                    // E6.2: a plain reload or datapack enable|disable line runs off the tick (act/Reloads).
+                    if (plainReload(c)) continue;
                     String why = command(c);
                     if (why != null) return why;
                 }
@@ -125,7 +127,7 @@ public final class DenyList {
     /** The reason a command (with or without {@code /}, {@code execute … run} chains included) is refused, or null. */
     public static String command(String command) {
         List<String> segs = segments(command);
-        for (int i = 1; i < segs.size(); i++) if (RELOAD.matcher(segs.get(i)).find()) return "\"" + clip(segs.get(i)) + "\": " + RELOAD_WHY;
+        for (String seg : segs) if (RELOAD.matcher(seg).find()) return "\"" + clip(seg) + "\": " + RELOAD_WHY;
         for (String seg : segs) {
             for (Rule r : COMMANDS) {
                 if (r.pattern.matcher(seg).find()) return "\"" + clip(seg) + "\": " + r.why;
@@ -138,6 +140,17 @@ public final class DenyList {
             if (r != null) return r.command();
         }
         return null;
+    }
+
+    /**
+     * Whether a command line is a plain {@code reload} or {@code datapack enable|disable …} (E6.2): written as the game
+     * reads it, with no control or format characters and nothing before it, so the reload wrapper's parse sees exactly
+     * what vanilla would run; any other shape stays refused (vanilla would run it the blocking way).
+     */
+    static boolean plainReload(String command) {
+        if (command == null || command.codePoints().anyMatch(c -> Character.isISOControl(c) || Character.getType(c) == Character.FORMAT)) return false;
+        String c = command.startsWith("/") ? command.substring(1) : command;
+        return !c.isEmpty() && !Character.isWhitespace(c.charAt(0)) && RELOAD.matcher(c).find();
     }
 
     /**

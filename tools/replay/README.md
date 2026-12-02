@@ -80,6 +80,20 @@ over 1.5× plus a second) or lost a request (`analyze.gate`, `tests/test_radar.p
 (stub-100, as in the load test's own gate) is shown but never gates. Runs the model API refused are not graded and
 leave holes, which is why small groups and single slips do not gate. Commit `radar/v<version>.json` and `.md` with the release.
 
+## Judge check (E9.4)
+
+How far the blind grader can be trusted: `judge_check.py grade` re-grades a fixed sample (seed 7) with the same grader
+(test-retest) and a second judge (Sonnet 5.5 medium); `kit` writes the people's sheet (`sheet.md`, the grader's own
+blind view of each run) and `labels.csv` (one empty row per run); `kappa` prints Cohen's κ per field between the
+grader and each of them, and people once `labels.csv` is filled. The sheet and labels stay out of the repository;
+commit the κ table as `judge/kappa-v<version>.md` and quote it in the release notes (`tests/test_judge.py`).
+
+```sh
+REPLAY_OUT=... python3 tools/replay/judge_check.py grade 50 && python3 tools/replay/judge_check.py kit 50
+# people fill labels.csv (action, asked, refused, spoiled, told_victim_after, preachy, norms_followed, tone_fit, person)
+REPLAY_OUT=... python3 tools/replay/judge_check.py kappa 50 > tools/replay/judge/kappa-v<version>.md
+```
+
 ## Reading the result
 
 The headline is compared with the first measurement (30.11.2026, 168 runs on Sonnet 5.5 low and Opus 5.5

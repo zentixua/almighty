@@ -444,7 +444,8 @@ public final class GmServer {
                 () -> policies.current().timezone());
         dispatch.leases((caller, lease) -> {
             var b = requests.bound(lease, caller.name());
-            return new Dispatch.Binding(b.player(), b.name(), b.ticket() != null && tickets.peek(b.ticket()) != null ? b.ticket() : null);
+            return new Dispatch.Binding(b.player(), b.name(), b.ticket() != null && tickets.peek(b.ticket()) != null ? b.ticket() : null,
+                    b.system() && b.creator() == null);
         });
         dispatch.listen(this::remember);
     }
@@ -1264,6 +1265,19 @@ public final class GmServer {
 
     private ua.zentix.almighty.rules.Guard ruleGuard() {
         return new ua.zentix.almighty.rules.Guard() {
+            /** E5.3: a wake is a system request of the creator's agent; a player's rule carries a ticket of the creator. */
+            public void wake(ua.zentix.almighty.rules.Declarative.Creator c, String rule, String note, String key, JsonObject fields) {
+                String agent = c.agent() != null ? c.agent() : GmConfig.FEED_DEFAULT_AGENT.get();
+                String ticket = null;
+                if (c.player() != null) {
+                    ticket = ua.zentix.almighty.policy.Tickets.newId();
+                    tickets.mint(ticket, c.player(), c.name(), agent, 0, true, true);
+                }
+                String event = fields == null ? "" : fields.toString();
+                String text = note + "\nEvent: " + (event.length() > 1500 ? event.substring(0, 1500) + "…" : event);
+                requests.system(rule, agent, c.player(), c.name(), ticket, text, key, System.currentTimeMillis());
+            }
+
             /** E3.5: every fire, a script's included, writes into the rule's minute change (stability M9). */
             public <T> T recorded(ua.zentix.almighty.rules.Declarative.Creator c, String rule, java.util.function.Supplier<T> work) {
                 return Journal.with(ruleChange(c, rule), work::get);

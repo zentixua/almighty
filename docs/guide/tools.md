@@ -93,7 +93,7 @@ Make the server react to a game event by itself, in the same tick, while you are
 | `event` | string | add: event class, callback or "tick" |
 | `script` | string | add: Groovy with event, rule and the script variables (owner); event.canceled = true cancels, gm.emit writes to the feed |
 | `when` | object | add: conditions on the event's fields, {"path": value} or {"path": {"ne|lt|gt|in|contains|exists": x}}; dotted paths such as pos.1 |
-| `then` | array | add: actions in order - "cancel", "emit", "script" (the rule's script, where it runs), {"say": "text with {path}", "to"?, "style"?}, {"command": "..."}; to and commands take only plain names, ids and numbers from {path} |
+| `then` | array | add: actions in order - "cancel", "emit", "script" (the rule's script, where it runs), {"say": "text with {path}", "to"?, "style"?}, {"command": "..."}, {"wake": "note with {path}"} (wakes you: a system request of this rule in events {request: take}, with the rule creator's rights; a burst merges into one, listing who and where; prefer say or command when there is nothing to decide); to and commands take only plain names, ids and numbers from {path} |
 | `name` | string | add: replaces a rule of the same name; remove: the rule to remove |
 | `every` | integer | add: at most once per N ticks |
 | `limit` | integer | add: remove the rule after N runs |

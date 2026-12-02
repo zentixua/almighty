@@ -566,6 +566,8 @@ public final class Rules {
                         case "emit" -> emit(fields);
                         case "say" -> guard.say(c, Declarative.fill(a.text(), fields, false), a.to() == null ? null : Declarative.fill(a.to(), fields, true), a.style());
                         case "command" -> guard.command(c, event, Declarative.fill(a.text(), fields, true), spec.name() != null ? spec.name() : "#" + id);
+                        case "wake" -> guard.wake(c, spec.name() != null ? spec.name() : "#" + id, Declarative.fill(a.text(), fields, false),
+                                Declarative.key(fields), fields);
                         case "script" -> {
                             // A failed run is the rule's error (its line, a timeout); the actions after it do not run.
                             if (!script(event, tick)) return;

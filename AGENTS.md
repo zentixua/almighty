@@ -862,7 +862,13 @@ checked at add and at each fire: the fields carry players' names and places); a 
 
 Declarative rules (`rules/Declarative`, plan 4.12; node `almighty.rules`, builder): `when` (conditions on the
 event's fields as a rule without a script reports them: equal, `ne`, `lt`, `gt`, `in`, `contains`, `exists`) and
-`then` (`cancel`, `emit`, `script`, `{say, to?, style?}`, `{command}`). One rule lever (E5.1, ADR-5): a Groovy
+`then` (`cancel`, `emit`, `script`, `{say, to?, style?}`, `{command}`, `{wake}`). `{wake: note}` (E5.3, ADR-5) opens or
+joins a system request of the creator's agent (`Requests.system`: subject `rule:<name>`, named, taken only by that
+agent; `system`, `creator` in `requests.take`): a player's rule mints a ticket for its creator, so the agent acts with
+the creator's rights; the agent's own or the owner's rule has none and the lease acts unasked (`Dispatch.Binding.system`).
+Wakes within a second (`Requests.WAKE_MERGE_MS`) add only their key line (who and where, `Declarative.key`, 64 at most,
+then a count) to the open request's last undelivered message, so a burst keeps every name; the note and event fields
+are clipped. Wakes are not saved in `requests.json` (`GmRuleGameTests.aBurstOfWakesIsOneRequestWithEveryName`). One rule lever (E5.1, ADR-5): a Groovy
 script is the `script` action of a declarative rule (`rule.add {script}` alone is `then: ["script"]`; with `then` it
 runs where `"script"` stands, else last), so `when` stands beside it, every action runs as the creator through the
 same per-fire rights check (`engine` for a script) inside the rule's journal change, and a script alone builds no

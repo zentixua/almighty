@@ -204,6 +204,52 @@ public final class GmRuleGameTests {
         h.succeed();
     }
 
+    /**
+     * E5.3 (ADR-5): a rule's wake opens one system request for the creator's agent, and a burst merges into it with
+     * every event's key fields: 10 players breaking a block within a moment give one request listing all 10 names;
+     * the agent answers with the lease (say) and closes it (requests.done).
+     */
+    @GameTest(template = "floor", batch = "gm_rules_wake", timeoutTicks = 200)
+    public static void aBurstOfWakesIsOneRequestWithEveryName(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        java.util.List<ServerPlayer> players = new java.util.ArrayList<>();
+        BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
+        try {
+            // Drain what other tests left (each closed, as GmRequestsGameTests does).
+            for (int i = 0; i < 100; i++) {
+                JsonObject r = call(gm, "requests.take", "{\"wait\":0}").getAsJsonObject();
+                if (!r.has("lease") || r.get("lease").isJsonNull()) break;
+                if (!r.has("follow_up")) call(gm, "requests.done", String.format(Locale.ROOT, "{\"lease\":\"%s\"}", r.get("lease").getAsString()));
+            }
+            call(gm, "rule.add", String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"wake-burst\",\"then\":[{\"wake\":\"A block was broken\"}]}",
+                    Gt.BREAK_EVENT));
+            for (int i = 0; i < 10; i++) {
+                ServerPlayer p = player(h, "wkburst" + i, UUID.randomUUID());
+                players.add(p);
+                breaks(h, at, p);
+            }
+            JsonObject taken = call(gm, "requests.take", "{\"wait\":0}").getAsJsonObject();
+            check(taken.has("lease") && taken.has("system"), "a system request for the rule: " + taken);
+            String text = taken.getAsJsonArray("messages").toString();
+            for (int i = 0; i < 10; i++) check(text.contains("wkburst" + i), "every player's name is kept: wkburst" + i + " in " + text);
+            check(taken.getAsJsonArray("messages").size() == 1, "one message: the burst merged into it");
+            JsonObject again = call(gm, "requests.take", "{\"wait\":0}").getAsJsonObject();
+            check(!again.has("lease") || again.get("lease").isJsonNull(), "one request for the burst, not ten: " + again);
+            String lease = taken.get("lease").getAsString();
+            call(gm, "say", String.format(Locale.ROOT, "{\"text\":\"Welcome!\",\"to\":\"wkburst0\",\"lease\":\"%s\"}", lease));
+            JsonObject done = call(gm, "requests.done", String.format(Locale.ROOT, "{\"lease\":\"%s\"}", lease)).getAsJsonObject();
+            check(done.toString().contains("true"), "closed: " + done);
+        } finally {
+            try {
+                call(gm, "rule.remove", "{\"name\":\"wake-burst\"}");
+            } catch (Exception ignored) {
+                // Not added.
+            }
+            for (ServerPlayer p : players) h.getLevel().getServer().getPlayerList().remove(p);
+        }
+        h.succeed();
+    }
+
     /** Final audit M1: below owner, a rule that writes event fields to the feed (they carry players' places) needs observe.players. */
     @GameTest(template = "floor", batch = "gm_rules_fields")
     public static void fieldRulesNeedObservePlayers(GameTestHelper h) throws Exception {

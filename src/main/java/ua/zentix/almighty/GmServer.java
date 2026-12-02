@@ -1544,12 +1544,14 @@ public final class GmServer {
             if (d == null) throw RpcException.badRequest("duration such as 30m, 3h, 2d");
             until = System.currentTimeMillis() + d.toMillis();
         }
-        String words = (node == null ? ua.zentix.almighty.policy.effect.Effect.words(kind) + " (" + kind + ")" : node.description() + " (" + node.key() + ")")
-                + " for " + role.id() + "s and up, " + (until == 0 ? "always" : "until "
-                + java.time.Instant.ofEpochMilli(until).atZone(zone).toLocalDateTime().withSecond(0).withNano(0).toString().replace('T', ' '));
         Confirmations.Pending approved = Confirmations.running();
         boolean ownerApproved = approved != null && approved.kind == Confirmations.Kind.ADMIN && approved.method.equals("grant")
                 && approved.node == ua.zentix.almighty.policy.Node.POLICY_APPROVE && approved.decider != null;
+        // The end the owner was shown, fixed when it was proposed (server-set; never from the agent's own call).
+        if (ownerApproved && a.raw().get(GRANT_UNTIL) instanceof com.google.gson.JsonPrimitive u) until = u.getAsLong();
+        String words = (node == null ? ua.zentix.almighty.policy.effect.Effect.words(kind) + " (" + kind + ")" : node.description() + " (" + node.key() + ")")
+                + " for " + role.id() + "s and up, " + (until == 0 ? "always" : "until "
+                + java.time.Instant.ofEpochMilli(until).atZone(zone).toLocalDateTime().withSecond(0).withNano(0).toString().replace('T', ' '));
         boolean ownersRequest = a.caller().requester() != null
                 && gate.rights(a.caller(), a.raw()).effective() == ua.zentix.almighty.policy.Role.OWNER;
         String by;
@@ -1558,7 +1560,9 @@ public final class GmServer {
         else if (ownersRequest) by = gate.rights(a.caller(), a.raw()).ticket().name() + "'s words via " + a.caller().name();
         else {
             // Any other origin: the owner's own click on the server's summary, never the agent's words.
-            Confirmations.Pending pending = decisions.confirmations().ask(Confirmations.Kind.ADMIN, a.caller(), "grant", a.raw().deepCopy(),
+            JsonObject proposal = a.raw().deepCopy();
+            proposal.addProperty(GRANT_UNTIL, until);
+            Confirmations.Pending pending = decisions.confirmations().ask(Confirmations.Kind.ADMIN, a.caller(), "grant", proposal,
                     null, ua.zentix.almighty.policy.Node.POLICY_APPROVE, null, "the agent", "grant: the agent proposes " + words);
             if (pending.count() == 1) decisions.prompt(pending);
             throw Confirmations.waiting(pending, "the owner (it grants a right)");
@@ -1587,6 +1591,9 @@ public final class GmServer {
         if (change != null) out.addProperty("change", change.id);
         return out;
     }
+
+    /** The end of a proposed grant as the owner was shown it (set by the server at ask time, read at the approved replay). */
+    static final String GRANT_UNTIL = "_grant_until";
 
     /** The UUID a role proposal was made for (set by the server at ask time, checked at the approved replay). */
     static final String ROLE_PLAYER = "_role_player";

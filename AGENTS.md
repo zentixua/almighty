@@ -1121,7 +1121,10 @@ and in the file until removed by name; move an unreadable rules file aside (`rul
   it before confirming (`Bot.acceptTeleport`; otherwise "moved too quickly", a teleport back and a new
   confirmation, endlessly within one tick). Chat signatures are optional (bots acknowledge only signed messages,
   send an empty one). Saved block states name their fields `id`/`properties` (`Mc.blockStateName`, which also
-  renames journal entries written before). Entity type constants moved to `EntityTypes`.
+  renames journal entries written before). Entity type constants moved to `EntityTypes`. Inline loot functions (`item modify … {…}`) name their
+  function with `type`, not `function` (a 1.21.1-style one does not parse there, so a check on it never runs); text
+  components on 26.x are SNBT with `click_event {action, command}`, not 1.21.1's `clickEvent {action, value}`: tests
+  that feed a forged component write it per version (`GmLimitsGameTests.clicked`).
 - Fabric: Fabric API's GameTest server reports itself dedicated; the bridge checks for `GameTestServer` itself.
   Player join and leave come from `ServerPlayerEvents.JOIN`/`LEAVE` (`PlayerList.placeNewPlayer` end, `remove`
   start, as NeoForge's logged-in/out events; connection events never fire for bots or test players). A rule's

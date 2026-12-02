@@ -235,6 +235,13 @@ public final class GmDocumentsGameTests {
             }
             check(refused, "the agent unasked never writes a rights table");
             gm.dispatch().invoke(Caller.INTERNAL, "file", params("{\"action\":\"write\",\"path\":\"%s\",\"text\":\"{\\\"defaults\\\":{\\\"rules\\\":\\\"owner\\\"}}\"}", path)).join();
+            boolean undoRefused = false;
+            try {
+                call(gm, "file", "{\"action\":\"undo\",\"path\":\"" + path + "\"}");
+            } catch (ua.zentix.almighty.bridge.RpcException | java.util.concurrent.CompletionException e) {
+                undoRefused = true;
+            }
+            check(undoRefused, "a step back may grant: never the agent's");
             gm.dispatch().invoke(Caller.INTERNAL, "file", params("{\"action\":\"undo\",\"path\":\"%s\"}", path)).join();
             String now = java.nio.file.Files.readString(ua.zentix.almighty.platform.Platform.get().configDir().resolve(Almighty.ID).resolve(path));
             check(now.contains("admin"), "the undo put the earlier text back: " + now);

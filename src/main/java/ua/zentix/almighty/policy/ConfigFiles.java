@@ -368,7 +368,8 @@ public final class ConfigFiles {
     private JsonObject undoDocument(Args a, String path) throws IOException, RpcException {
         // Approvals, granted roles and grants to roles: a step back may bring a revoked grant back, so the owner's alone
         // whatever row is lowered (E4.5 review); notes, roles and scripts follow their area's row.
-        if (OWNER_DOCUMENTS.contains(path) ? !owner(a) : !may(a, area(path))) throw new RpcException(403, "policy", path + " is walked back only when the owner asks");
+        // The owner's rights, effect and profile tables decide rights: a step back may grant, so the owner's alone (G15).
+        if (OWNER_DOCUMENTS.contains(path) || TABLE.matcher(path).matches() ? !owner(a) : !may(a, area(path))) throw new RpcException(403, "policy", path + " is walked back only when the owner asks");
         try {
             var r = store(path, NOTE.matcher(path).matches() || ROLE.matcher(path).matches() || TABLE.matcher(path).matches()).undo(path);
             if (r == null) throw RpcException.notFound("No earlier " + path + " saved");
@@ -510,10 +511,15 @@ public final class ConfigFiles {
 
     /** A setup proposal (world.toml) the owner applied with their own click (F16). */
     private static boolean applied() {
+        return applied(WORLD);
+    }
+
+    /** A proposal for {@code path} the owner applied with their own click (F16; G15 for the active profile's table). */
+    private static boolean applied(String path) {
         Confirmations.Pending running = Confirmations.running();
         return running != null && running.kind == Confirmations.Kind.REQUESTER && running.method.equals("file")
                 && running.confirmer != null && running.confirmer.equals(running.requester)
-                && WORLD.equals(running.params.has("path") ? running.params.get("path").getAsString() : null);
+                && path.equals(running.params.has("path") ? running.params.get("path").getAsString() : null);
     }
 
     /** This exact call was allowed in game by a holder of almighty.policy.approve (the owner's digest), not any admin ask. */
@@ -558,6 +564,29 @@ public final class ConfigFiles {
             if (!text.isEmpty()) {
                 String why = tableError(path, text);
                 if (why != null) throw RpcException.badRequest(path + " refused, the current one stays: " + why);
+            }
+            // The world's active profile edited so that it grants: the same owner's click a granting profile choice needs
+            // (F16: the owner's words may be misread), with the server's own rendered summary. Another profile grants
+            // nothing until chosen, and choosing it is decided then.
+            if (path.startsWith("profiles/") && profiles != null && a.caller().agent() != null) {
+                String name = path.substring("profiles/".length(), path.length() - ".toml".length());
+                Profiles.Profile old = profiles.all().get(name);
+                if (old != null && profiles.active() != null && name.equals(profiles.active().name())) {
+                    Profiles.Profile neu;
+                    try {
+                        neu = text.isEmpty() ? null : Profiles.parse(name, "config", text);
+                    } catch (Profiles.Invalid e) {
+                        throw RpcException.badRequest(path + " refused: " + e.getMessage());
+                    }
+                    // Removing the owner's copy brings the template back, which may grant too: asked the same way.
+                    String grants = neu == null ? "the template's own rows instead of the owner's copy" : Setup.grants(old, neu);
+                    if (grants != null && !applied(path)) {
+                        JsonObject proposal = a.raw().deepCopy();
+                        proposal.remove(Summary.PARAM);
+                        throw asker.propose(new Args(proposal, a.caller()), "Change the " + name + " profile this world uses", grants,
+                                "the owner (the world's own profile)");
+                    }
+                }
             }
             if (text.isEmpty()) {
                 if (Files.exists(p)) store(path, true).write(path, "");

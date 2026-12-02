@@ -107,6 +107,12 @@ public final class DocumentStore {
         return this;
     }
 
+    /** Null when {@code text} passes the document's validator (none: any text), else why not (E4.4: checked before writing). */
+    public String validate(String path, String text) {
+        Kind kind = kinds.get(path);
+        return kind == null || kind.validate == null ? null : kind.validate.apply(text);
+    }
+
     /** Whether a document is declared here. */
     public boolean has(String path) {
         return kinds.containsKey(path);

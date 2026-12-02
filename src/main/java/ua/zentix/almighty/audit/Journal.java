@@ -182,6 +182,8 @@ public final class Journal {
         /** Positions its block writes touched, per dimension index, up to {@link #WRITTEN_MAX} ({@link #covers}). */
         private final Map<Integer, it.unimi.dsi.fastutil.longs.LongOpenHashSet> written = new java.util.HashMap<>();
         private int writtenCount;
+        /** Positions this change's build writes left a full container at ({@link #left}): an emptying later is recorded. */
+        private final java.util.Set<String> leftFull = new java.util.HashSet<>();
 
         /** Why this change is not fully undoable ({@code failed}, {@code truncated}), or null. */
         public String partial() {
@@ -357,6 +359,29 @@ public final class Journal {
             if (clearedTags.size() >= 65_536) return;
             clearedTags.put(key, tag);
             clearedDims.put(key, dim);
+        }
+
+        /**
+         * What a build write left in a container at {@code pos} (a hash of its contents; 0: none): record type 8 (E3.1).
+         * An undo puts such a container back only while it still holds exactly that, so a chest someone filled since
+         * stays, while one the change itself filled (an undo that brought it back full) is no conflict.
+         */
+        public void left(String dim, BlockPos pos, int contents) {
+            if (closed || failed || truncated) return;
+            // Only what carries something: a container left full, or emptied again after this change filled it there.
+            String key = dim + "|" + pos.asLong();
+            if (contents != 0) leftFull.add(key);
+            else if (!leftFull.remove(key)) return;
+            try {
+                open();
+                int d = dim(dim);
+                out.writeByte(8);
+                out.writeByte(d);
+                out.writeLong(pos.asLong());
+                out.writeInt(contents);
+            } catch (IOException e) {
+                failed(e);
+            }
         }
 
         /** The data to record for a write at {@code pos}: what {@link #cleared} kept, else the entity as it is. */
@@ -673,10 +698,13 @@ public final class Journal {
      * deltas ({@link PlayerSnapshot.Delta}, still encoded) and summoned entities, in record order. A block whose mod is
      * gone (its saved name no longer in the registry) is a null state in {@code before}/{@code after}; {@code missing}
      * counts those positions by block name (hole 8, E0.10): the revert skips them as conflicts and reverts the rest.
-     * {@code blockEntities}: block entities it edited without writing their block (E3.3), their data before.
+     * {@code contents}: per dimension, what its last build write at a position left in a container (a hash; positions it
+     * left empty are absent), for the revert's container rule (E3.1). {@code blockEntities}: block entities it edited
+     * without writing their block (E3.3), their data before.
      */
     public record Records(List<String> dims, int[] dim, long[] pos, BlockState[] before, BlockState[] after, CompoundTag[] tag, int size,
-                          List<CompoundTag> players, List<Summoned> entities, Map<String, Integer> missing, List<Edited> blockEntities) {
+                          List<CompoundTag> players, List<Summoned> entities, Map<String, Integer> missing,
+                          Map<String, it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap> contents, List<Edited> blockEntities) {
         /** Whether anything in it can be undone. */
         public boolean empty() {
             return size == 0 && players.isEmpty() && entities.isEmpty() && blockEntities.isEmpty();
@@ -1306,6 +1334,7 @@ public final class Journal {
         CompoundTag[] tag = new CompoundTag[cap];
         List<CompoundTag> players = new ArrayList<>();
         List<Summoned> entities = new ArrayList<>();
+        Map<String, it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap> contents = new java.util.HashMap<>();
         Map<String, Integer> missing = new java.util.TreeMap<>();
         List<Edited> edits = new ArrayList<>();
         // The change's own file, then what happened afterwards ({@link #extend}: explosions, fire), each file with
@@ -1363,6 +1392,15 @@ public final class Journal {
                                 if (e.pos() == at && e.dim().equals(where)) edits.set(i, new Edited(e.dim(), e.pos(), e.before(), after11));
                             }
                         }
+                        case 8 -> {
+                            int d = in.readUnsignedByte();
+                            long at = in.readLong();
+                            int hash = in.readInt();
+                            if (d >= fileDims.size()) throw new IOException("change " + id + " is corrupt");
+                            var byPos = contents.computeIfAbsent(dims.get(fileDims.get(d)), x -> new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap());
+                            if (hash == 0) byPos.remove(at);
+                            else byPos.put(at, hash);
+                        }
                         case 5 -> players.add(NbtIo.read(in, NbtAccounter.unlimitedHeap()));
                         case 6, 7 -> {
                             int d = in.readUnsignedByte();
@@ -1407,7 +1445,7 @@ public final class Journal {
             }
         }
         }
-        return new Records(dims, dim, pos, before, after, tag, n, players, entities, missing, edits);
+        return new Records(dims, dim, pos, before, after, tag, n, players, entities, missing, contents, edits);
     }
 
     /** Drop the oldest changes beyond the budgets; never {@code ending} (the change ending now) nor the newest (E0.11). */

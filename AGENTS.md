@@ -777,24 +777,24 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `memory.share {text, players | everyone}` (with `lease` or `for`, node `notes.write`; the study's `remember_for`)
   records the requester's agreement for others at once: a permission, relay or promise to named players, or a rule
   about their own place or things or an announcement for everyone. Every agreement for others, from `memory.share` or
-  `memory.consolidate`, passes `memory/SharedCheck` (the study's E4; plain stems, its reason in the class comment):
-  a secret request's is never shared, not even with the players it names (rule 0, by the request's flag); reasons
-  are cut; personal facts, a nickname the requester never said others use, a server-wide quote of the requester and
-  a server-wide line that is no rule for others stay the requester's own (share answers "kept as this player's own
-  agreement (<why>); not shared"; `SharedCheckTest`). A request's `context`, in a fixed order: the reply language ("This player writes in X:
-  reply in X", `Privacy.language` from the player's own words and their last language, Ukrainian also by words only it has, kept once seen;
-  also `language` beside take, follow-ups and heartbeats), agreements that concern the player (own; `players` naming
+  `memory.consolidate`, passes `memory/SharedCheck`, rule 0 only (ADR-11, E7.7): a secret request's is never
+  shared, not even with the players it names, and stays the requester's own (share answers "kept as this player's own
+  agreement (secret request); not shared"; `SharedCheckTest`). What an agreement says (a reason, a personal fact, a
+  private nickname, a quote) is the harness's to judge: the study's RU/EN stems are gone; the shipped runner has an
+  optional model gate (`agreement_gate`, its README "Privacy"). A request's `context`, in a fixed order: the game
+  language ("This player's game is in X: reply in the language of their own words", `Privacy.language` from the
+  client's locale, no words read; kept until another locale arrives; also `language` beside take, follow-ups and
+  heartbeats), agreements that concern the player (own; `players` naming
   them; of others' `server` ones the 6 most relevant: naming the player, made by a player whose last act was near
   them, sharing words with the message, near-duplicates dropped; secret ones only for their owner), observations, the last 10 exchanges verbatim, what the GM did within 150 blocks,
   the last 8 log entries, 5 related memories (search on the message), the 3 most related projects. `memory.search
   {query, limit?}` (with `lease` or `for`): the player's own transcript, the log as they may see it, agreements that
-  concern them, projects; tokens of 3+ letters cut to 5, names with a digit or `_` whole (`Tokens`). Secrecy in code
-  (V7, V23; `Privacy.classify`, the study's `privacy.py`, a natural-language exception to parse-not-match): from the
-  player's own words, `secret` (the entry is theirs alone, others see one "something private" line per request) or
-  `prank` (also a message naming another known player, not "как у X"/"like X": the act is seen, its author hidden);
-  `memory.keep_private {kind}` adds a flag, as `keep_private: none|secret|prank` on `say` and `requests.done` with
-  a lease or `for` does (ADR-11, E7.6: any harness supplies it; none or absent leaves the classifier's reading); nothing
-  lowers one; a flag covers the request's acts and projects, a
+  concern them, projects; tokens of 3+ letters cut to 5, names with a digit or `_` whole (`Tokens`). Secrecy
+  (V7, V23, ADR-11; `Privacy`): the agent's contract parameter, never read from words (E7.7: the stems went after
+  spike Q11 measured the model's flag alone at the same 5 of 143 leaks): `secret` (the entry is theirs alone, others
+  see one "something private" line per request) or `prank` (the act is seen, its author hidden), set by
+  `memory.keep_private {kind}` or `keep_private: none|secret|prank` on `say` and `requests.done` with a lease or
+  `for`; none or absent leaves the flag as it is; nothing lowers one; a flag covers the request's acts and projects, a
   prank also hides the author of the player's own acts of the last 30 minutes (a secret looks back no further than its
   request: the study's E3, a public greenhouse hidden by a later secret), and a secret makes their agreements written
   within 30 minutes secret. Others see a command's own text, never the agent's summary of it. `memory.project {name, text}`

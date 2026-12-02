@@ -32,6 +32,9 @@ class Settings:
     # Consolidations at once, and a lane of their own for ones that may carry an agreement for someone else.
     consolidators: int = 3
     urgent_consolidators: int = 2
+    # A second cheap model call (the consolidator's lane) over every agreement for others before it is written: what it
+    # keeps stays the player's own (spike Q11). Off by default; the mod itself only keeps a secret request's (rule 0).
+    agreement_gate: bool = False
     # The owner's spend cap in US dollars per sliding hour (0: none). Reached: no model turn, the server answers.
     budget_per_hour: float = 0.0
     # Credentials come as Claude Code takes them (model_env): the environment, or one of these files (mode 600):
@@ -113,6 +116,8 @@ def load(path=None, env=None):
         raise ValueError("runner.toml: stateless mode needs max_live of at least 2 (the pool and a master or consolidation)")
     if s.pool != "auto" and not (isinstance(s.pool, int) and not isinstance(s.pool, bool) and s.pool >= 1):
         raise ValueError("runner.toml: pool is \"auto\" or a number of processes (at least 1)")
+    if not isinstance(s.agreement_gate, bool):
+        raise ValueError("runner.toml: agreement_gate is true or false")
     if s.max_live < 1 or s.max_workers < 1 or s.max_starts < 1 or s.consolidators < 1:
         raise ValueError("runner.toml: max_live, max_workers, max_starts and consolidators are at least 1")
     if env.get("ALMIGHTY_URL"):

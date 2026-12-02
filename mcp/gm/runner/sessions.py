@@ -33,6 +33,7 @@ class TurnResult:
     tool_s: float = 0.0             # time between each tool call and its result (the bridge, through MCP)
     say_s: float | None = None      # from the turn's start to the first say reaching the player
     tool_say_s: float | None = None # of it, tool calls (the say's own included); the rest is the model
+    shared: bool = False            # the turn recorded an agreement for others (`notes {share}`): consolidate soon
 
 
 def options(settings, lane, system, token, worker, env, cfg_dir, resume=None, runner_tools=False):
@@ -91,6 +92,14 @@ def turn_cost(total, seen):
     was seen (a CLI that counts per process) is this process's own spend."""
     total = total or 0.0
     return (total - seen if total >= seen else total), total
+
+
+def _shared(name, inp):
+    """A `notes {share}` call (or `call` of `memory.share`): the front recorded an agreement that binds someone else."""
+    short = name.split("__")[-1]
+    if short == "call":
+        return inp.get("method") == "memory.share"
+    return short == "notes" and isinstance(inp, dict) and bool(inp.get("share"))
 
 
 def _said(name, inp, player):
@@ -174,6 +183,8 @@ class Session:
                                 res.tools += 1
                                 now = time.time()
                                 res.tool_s += now - used_at.pop(c.tool_use_id, now)
+                                if not c.is_error and _shared(name, inp):
+                                    res.shared = True
                                 if not c.is_error and _said(name, inp, self.player):
                                     res.said = True
                                     if res.say_s is None:

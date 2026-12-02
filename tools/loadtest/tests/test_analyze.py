@@ -193,7 +193,7 @@ class Gate(unittest.TestCase):
 
     def rep(self, **kw):
         r = {"tag": "stub-10", "lost": 0, "silent": 0, "not_sent": 0, "truth": {"mismatched": 0}, "tps_min": 20.0,
-             "first_p90": 4.0}
+             "first_p90": 4.0, "requests": 50}
         r.update(kw)
         return r
 
@@ -206,12 +206,17 @@ class Gate(unittest.TestCase):
 
     def test_the_stubs_record_must_agree(self):
         self.assertTrue(analyze.gate(self.rep(truth={"mismatched": 1})))
+        self.assertTrue(analyze.gate(self.rep(model="stub", truth=None)), "a stub run without its own record")
 
     def test_tps_and_the_last_release(self):
         self.assertTrue(analyze.gate(self.rep(tps_min=15.0)))
         self.assertTrue(analyze.gate(self.rep(first_p90=7.1), {"first_p90": 4.0}), "p90 over 1.5x + 1 s of the last")
         self.assertTrue(analyze.gate(self.rep(tps_min=18.5), {"tps_min": 20.0}), "TPS down by more than one")
         self.assertEqual([], analyze.gate(self.rep(first_p90=None), {"first_p90": 4.0}))
+
+    def test_a_run_that_measured_nothing_fails(self):
+        self.assertTrue(analyze.gate(self.rep(requests=0)), "no request sent")
+        self.assertTrue(analyze.gate(self.rep(tps_min=None)), "no TPS sample")
 
 
 if __name__ == "__main__":

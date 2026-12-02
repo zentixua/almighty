@@ -120,7 +120,7 @@ VS Code, opencode, Gemini CLI, Antigravity, a local model app, or your own scrip
 writing at once lost nothing and the server kept 20 TPS (the memory study's run, first reply p50 4.6 s); on two GM
 cores the runner's own load test answered 50 players at p50 17.8 s with 21 live sessions, and 20 players at p50 3.6 s
 with every conversation live. Every release runs the load test
-with 10, 50 and 100 bot players (stub model sessions) as a release gate: nothing lost, nobody left in silence, no worse
+with 10, 50 and 100 bot players (stub model sessions; 10 and 50 gate the release, 100 is reported): nothing lost, nobody left in silence, no worse
 than the last release; its table is in the release notes ([tools/loadtest](tools/loadtest/README.md)).
 
 ## About the AI

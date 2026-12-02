@@ -126,7 +126,7 @@ CI (GitHub Actions) checks every PR and push to `main`: GM toolkit once, then bu
 node in parallel (`versions/*`); each node's jar is the `almighty-<node>` artifact; the required check is "Сборка и
 тесты", which waits for all of them. Release: bump `mod_version` (`gradle.properties`) and both `plugin/almighty` manifests (CI checks), write `docs/releases/<version>.md`, merge
 into `main` and manually run `build` on `main` with `release=true`; the workflow runs the load test gate (stub 10/50/100 on
-a real server, `tools/loadtest/README.md` "Release"; nothing lost or silent, TPS held, no worse than the last release's
+a real server, 100 reported but not gating until the session pool is the default, `tools/loadtest/README.md` "Release"; nothing lost or silent, TPS held, no worse than the last release's
 `loadtest.json`) and releases `v<version>` with every node's jar, the gate file and the load table in the notes; one
 real-model run is a manual step whose row goes into `docs/releases/<version>.md`.
 open-skies-friends picks the jar up by itself (its `update` workflow, every 3 hours; run it manually to get it at once).

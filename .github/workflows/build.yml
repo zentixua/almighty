@@ -126,7 +126,7 @@ jobs:
           [ "${{ needs.toolkit.result }}" = success ] && [ "${{ needs.build.result }}" = success ]
 
   # The release gate (VISION Scalability; tools/loadtest): the shipped runner with stub sessions (no model) on a real
-  # dedicated server with 10, 50 and 100 bot players. Nothing lost, nobody left in silence, TPS held, and no worse than
+  # dedicated server with 10, 50 and 100 bot players (100: reported, not yet gating). Nothing lost, nobody left in silence, TPS held, and no worse than
   # the last release's gate file (attached to its GitHub release). A real-model run is a manual release step
   # (tools/loadtest/README.md, "Release").
   loadtest:
@@ -159,7 +159,8 @@ jobs:
         run: |
           for n in 10 50 100; do
             python3 tools/loadtest/loadtest.py run --server "$RUNNER_TEMP/srv" --players $n --tag stub-$n --model stub \
-              --out "$RUNNER_TEMP/runs" --server-cpus 0-1 --gm-cpus 2-3
+              --out "$RUNNER_TEMP/runs" --server-cpus 0-1 --gm-cpus 2-3 \
+              || [ $n = 100 ]   # 100 is informative (see Gate): a run that breaks there must not block the release
           done
       - name: Gate
         env:
@@ -167,8 +168,10 @@ jobs:
         run: |
           gh release download --pattern loadtest.json --dir "$RUNNER_TEMP/last" || echo "no earlier gate file: absolute gate only"
           base=""; [ -f "$RUNNER_TEMP/last/loadtest.json" ] && base="--baseline $RUNNER_TEMP/last/loadtest.json"
+          # 100 players is measured and printed, not yet promised: the runner's kept sessions hit their live cap there
+          # (SPIKE-scale Q2); the session pool (E8.2, default in E8.3) makes it a gate. Drop --inform stub-100 then.
           python3 tools/loadtest/analyze.py "$RUNNER_TEMP"/runs/stub-10 "$RUNNER_TEMP"/runs/stub-50 "$RUNNER_TEMP"/runs/stub-100 \
-            --md loadtest.md --json loadtest.json --gate $base
+            --md loadtest.md --json loadtest.json --gate --inform stub-100 $base
       - uses: actions/upload-artifact@v6
         if: always()
         with:

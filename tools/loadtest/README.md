@@ -70,9 +70,10 @@ and the request queue every 5 s), `host.jsonl`, `runner.log`, `server.out`, `rep
 Every release runs this as a gate (`.github/workflows/build.yml`, job "Нагрузочный тест", only with `release=true`):
 `prepare` on a fresh runner with the release's own 1.21.1 jar, then stub runs with 10, 50 and 100 players, then
 `analyze.py … --gate --baseline <the last release's loadtest.json>`. The gate fails the release when a run lost a
-request, left one in silence, did not send one, when the stub's own record disagrees with the analysis, when TPS
-fell below 18, or, against the last release's same run, when the first reply's p90 grew past 1.5× plus a second or
-TPS fell by more than one (`analyze.gate`, `tests/test_analyze.py`). The release carries `loadtest.json` (the next
+request, left one in silence, did not send one, when the stub's own record disagrees with the analysis or is missing,
+when a run measured nothing (no request, no TPS sample), when TPS fell below 18, or, against the last release's same run, when the first reply's p90 grew past 1.5× plus a second or
+TPS fell by more than one (`analyze.gate`, `tests/test_analyze.py`). The 100-player run is reported but does not gate yet (`--inform stub-100`): the runner's kept sessions hit their
+live cap there; it gates once the session pool is the runner's default. The release carries `loadtest.json` (the next
 release's baseline) and the table at the end of its notes.
 
 The stub measures the server, the bridge, the queue and the runner, not the model. Before a release, the owner also

@@ -388,6 +388,42 @@ public final class GmBotGameTests {
     }
 
     /**
+     * G5 (principle 5 at the bot's decision point): a GM bot hitting another player is harm undo cannot bring back, so
+     * below the owner an owner decides first: an admin-floor agent's bot, which holds others.harm on survival-friends,
+     * is refused (the inbox says why); minigames lifts the row and the same hit is allowed.
+     */
+    @GameTest(template = "floor", batch = "gm_bot_unrestorable", timeoutTicks = 200, skyAccess = true)
+    public static void aBotsHitOnAPlayerAsksTheOwnerFirst(GameTestHelper h) throws Exception {
+        ua.zentix.almighty.GmServer gm = gm(h);
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        ua.zentix.almighty.bridge.Caller agent = new ua.zentix.almighty.bridge.Caller(
+                ua.zentix.almighty.bridge.Agents.of(java.util.Map.of("gm", "g".repeat(32))).get("gm"), "test");
+        net.minecraft.server.level.ServerPlayer victim = GmGameTests.player(h, "g5-victim", java.util.UUID.randomUUID());
+        try {
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"admin\"\nfloor = \"admin\"\n"));
+            JsonObject spawned = gm.dispatch().invoke(agent, "bot.spawn", params("{\"name\":\"GmTestG5\",\"pos\":%s,\"gamemode\":\"survival\"}",
+                    vec(h, 10.5, GROUND, 10.5))).join().getAsJsonObject();
+            check(spawned.get("bot").getAsBoolean(), "bot.spawn: " + spawned);
+            Bot bot = gm.bots().find("GmTestG5");
+            // A hit always comes from a program the agent gave (its agent and requester drive the decision).
+            gm.dispatch().invoke(agent, "bot.act", params("{\"name\":\"GmTestG5\",\"actions\":[{\"wait\":150}],\"wait\":0}"));
+            BlockPos at = victim.blockPosition();
+            String why = gm.bots().refusal(bot.player(), ua.zentix.almighty.bot.Bots.Act.ATTACK, h.getLevel(), at, victim);
+            check(why != null && why.contains("owner decides first"), "an admin's bot hitting a player waits for the owner: " + why);
+            JsonObject state = now(call(h, "bot", params("{\"name\":\"GmTestG5\"}"))).getAsJsonObject();
+            check(state.toString().contains("\"kind\":\"refused\"") && state.toString().contains("cannot be undone"), "the inbox says why: " + state);
+            GmGameTests.useProfile(h, gm, "minigames");
+            check(gm.bots().refusal(bot.player(), ua.zentix.almighty.bot.Bots.Act.ATTACK, h.getLevel(), at, victim) == null, "minigames lifts the row");
+        } finally {
+            GmGameTests.restoreProfile(h, gm);
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(victim);
+            leave(h, "GmTestG5");
+        }
+        h.succeed();
+    }
+
+    /**
      * E3.6 (ADR-3): what a bot's programs do goes into a change per bot per minute (method {@code bot <name>}), so an
      * undo of it takes away the dirt it placed; the stone it mined stays mined (its drop went to the bot: putting it back
      * would make it twice). Also times the wrapper per bot tick (logged for the PR).

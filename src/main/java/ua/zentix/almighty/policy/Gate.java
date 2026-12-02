@@ -790,6 +790,25 @@ public final class Gate implements Dispatch.Check {
         return null;
     }
 
+    /**
+     * Principle 5 at the bot's decision point (G5): what undo cannot bring back, done to another player, is the owner's to
+     * decide first unless the profile lifts that row ({@code owner_decides_unrestorable}). Null for the owner's own
+     * request (the requester's own role, whatever the agent's ceiling caps it to, as in {@code GmServer.decide}) and
+     * where the row does not ask; else why the act is refused.
+     */
+    public String unrestorableRefusal(String agent, UUID requester, String kind) {
+        Policy pol = policies.current();
+        Role ceiling = pol.ceiling(agent);
+        if (requester != null && Nodes.role(requester) == Role.OWNER) return null;
+        Role role = requester == null ? pol.floor(agent) : Role.min(Nodes.role(requester), ceiling);
+        if (role == Role.OWNER) return null;
+        var s = new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, requester, requester == null || Identity.verified(requester), agent, ceiling, 0);
+        if (!table().asks(s, ua.zentix.almighty.policy.effect.Effect.UNRESTORABLE, ua.zentix.almighty.policy.rights.RightsTable.Ask.ON_ALLOW, null, now())
+                .contains("owner")) return null;
+        return ua.zentix.almighty.policy.effect.Effect.words(kind) + " (" + kind + ") cannot be undone, so an owner decides first: ask an owner to"
+                + " do it, or to lift the row (owner_decides_unrestorable)";
+    }
+
     /** What concerns {@code player} (E10.1): kinds others may use on them and grants lifted for them, with sources. */
     public java.util.List<String[]> concerning(UUID player) {
         Policy pol = policies.current();

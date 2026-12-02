@@ -489,6 +489,12 @@ public final class Bots {
         // Zones denying bots hold for every act there, as the old standing check did; zones denying build for what
         // touches blocks (an item's use can pour or place).
         String why = gm.gate().actorRefusal(agent, requester, kind, ua.zentix.almighty.policy.Node.BOTS, dim, at);
+        // Principle 5 (G5, E3.9's row at this decision point): hitting another player is harm undo cannot bring back, so
+        // below the owner an owner decides first; the event cannot wait for an answer, so it is refused, saying so.
+        if (why == null && kind != null && kind.startsWith("others.")
+                && gm.effects().table().undoable(kind) == ua.zentix.almighty.policy.effect.EffectTable.Undoable.NONE) {
+            why = gm.gate().unrestorableRefusal(agent, requester, kind);
+        }
         if (why == null && act != Act.ATTACK && act != Act.USE_ENTITY) {
             why = gm.gate().actorRefusal(agent, requester, null, ua.zentix.almighty.policy.Node.BUILD, dim, at);
         }

@@ -342,7 +342,9 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   its agent's ceiling, else the agent unasked at its floor (the console's and in-process programs act as the owner): the
   kind (`blocks` for break and place, `others.harm` for hitting another non-bot player) at that place in the rights
   table, zones denying `bots` (every act) or `build` (block and item acts), and the claims the requester may build in (unasked: unclaimed only) (`Bots.refusal`,
-  `Gate.actorRefusal`); a refused act is cancelled and the bot's inbox gets a `refused` line saying why (one per
+  `Gate.actorRefusal`); hitting another player, harm undo cannot bring back, also meets principle 5's row: below the
+  owner (the requester's own role) it is refused unless the profile lifts `owner_decides_unrestorable`, since the event
+  cannot wait for an answer (G5, `Gate.unrestorableRefusal`, `GmBotGameTests.aBotsHitOnAPlayerAsksTheOwnerFirst`); a refused act is cancelled and the bot's inbox gets a `refused` line saying why (one per
   refusal, not per repeat of a held key)
   (`GmBotGameTests.botActsAreDecidedAtWorldEvents`; about 2–3 µs per event). `[quotas] build_blocks, give_items` per player per hour
   below owner (`policy/Quotas`; 429; a permission plugin's integer node `almighty.quota.build_blocks|give_items`, LuckPerms

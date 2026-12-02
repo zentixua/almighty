@@ -107,9 +107,10 @@ public final class Decide {
             return new Decision(Outcome.REFUSE, ALLOWANCE, why, Set.copyOf(missing), 0, trace);
         }
         trace.add(ALLOWANCE + ": pass");
-        // A role holding the kind "mods" runs them at its own power (the legacy template: policy.toml v1 ran every command
-        // at the role's level); otherwise at what the player could type themself.
-        int level = mods && !a.kinds().contains(Effect.MODS) ? a.ownPower() : a.power();
+        // On the legacy template a role holding the kind "mods" runs them at its role's power (policy.toml v1 ran every
+        // command at the role's level); elsewhere, the owner included, at what the player could type themself (F5).
+        boolean legacyMods = a.kinds().contains(Effect.MODS) && ua.zentix.almighty.policy.Profiles.LEGACY.equals(a.profile());
+        int level = mods && !legacyMods ? a.ownPower() : a.power();
         if (a.levelNeeded() > level) {
             String why = "needs permission level " + a.levelNeeded() + ", the call runs at " + level
                     + (mods ? " (an unclassified mod command runs at the player's own level)" : "");

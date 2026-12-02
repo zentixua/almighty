@@ -41,6 +41,37 @@ public final class DocumentChanges implements DocumentStore.Listener {
         this.dir = dir;
         this.serverThread = serverThread;
         this.onServerThread = onServerThread;
+        // A crash between a document write and its change's end leaves a pointer list the rebuilt journal does not
+        // know; its id may be handed out again: the list goes now, never attached to a new change.
+        try {
+            synchronized (lock) {
+                prune();
+            }
+        } catch (IOException e) {
+            LOG.warn("Almighty documents: {}", e.toString());
+        }
+    }
+
+    /**
+     * The first document change {@code id} wrote that only the owner may put back (policy, profile, norms, roles,
+     * grants, scripts, approvals, the owner's notes): a step back may grant, and writing them is the owner's. Null
+     * when every document is one others may restore under the usual undo rules (world notes, rules.json).
+     */
+    public String ownerOnly(long id) throws IOException {
+        Path list = dir.resolve(id + ".files.json");
+        if (!Files.isRegularFile(list)) return null;
+        JsonArray all;
+        synchronized (lock) {
+            all = read(list);
+        }
+        Path world = dir.toAbsolutePath().normalize().getParent();
+        for (var e : all) {
+            JsonObject p = e.getAsJsonObject();
+            String path = p.get("path").getAsString();
+            boolean worldDoc = Path.of(p.get("root").getAsString()).toAbsolutePath().normalize().equals(world);
+            if (!(worldDoc && (path.startsWith("notes/") || path.equals("rules.json")))) return path;
+        }
+        return null;
     }
 
     @Override

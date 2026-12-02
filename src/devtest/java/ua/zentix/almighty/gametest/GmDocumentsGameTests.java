@@ -34,6 +34,9 @@ public final class GmDocumentsGameTests {
 
     private static final Caller GM = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
 
+    /** Not listed in policy.toml: the default ceiling, admin (undo.any, never owner). */
+    private static final Caller HELPER = new Caller(Agents.of(Map.of("e43helper", "h".repeat(32))).get("e43helper"), "test");
+
     private static void check(boolean ok, String what) {
         if (!ok) throw new GameTestAssertException(what);
     }
@@ -49,6 +52,34 @@ public final class GmDocumentsGameTests {
             if (o.get("method").getAsString().equals(method)) return o.get("id").getAsLong();
         }
         throw new GameTestAssertException("no change of " + method);
+    }
+
+    /**
+     * E4.3 review: an owner's document write outside any call opens a change of its own, and putting an owner-only
+     * document back needs the owner: an admin's undo.any is no way around the norms' (or policy's) origin rule.
+     */
+    @GameTest(template = "floor", batch = "gm_documents_owner", timeoutTicks = 100)
+    public static void ownerDocumentsComeBackOnlyForTheOwner(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        String before = gm.norms().text();
+        try {
+            gm.norms().write("E43: creative friends.", true);
+            long change = newest(gm, "file norms.md");
+            boolean refused = false;
+            try {
+                gm.dispatch().invoke(HELPER, "undo", params(String.format(Locale.ROOT, "{\"change\":%d,\"wait\":0}", change))).join();
+            } catch (ua.zentix.almighty.bridge.RpcException e) {
+                refused = e.status() == 403 && e.getMessage().contains("needs the owner");
+            }
+            check(refused, "an admin cannot put the owner's norms back");
+            check(gm.norms().text().equals("E43: creative friends."), "nothing changed");
+            JsonObject u = call(gm, "undo", String.format(Locale.ROOT, "{\"change\":%d,\"wait\":0}", change)).getAsJsonObject();
+            check(u.getAsJsonObject("files").getAsJsonArray("restored").size() == 1, "the owner's undo restores it: " + u);
+            check(gm.norms().text().equals(before), "the earlier norms are back");
+        } finally {
+            if (!gm.norms().text().equals(before)) gm.norms().write(before, true);
+        }
+        h.succeed();
     }
 
     @GameTest(template = "floor", batch = "gm_documents_undo", timeoutTicks = 200)
@@ -75,7 +106,6 @@ public final class GmDocumentsGameTests {
             check(u.getAsJsonObject("files").getAsJsonArray("restored").toString().contains("rules.json"), "rules.json restored: " + u);
             // No rules.json before the rule: the undo removes it again.
             check(!Files.exists(rules) || !Files.readString(rules, StandardCharsets.UTF_8).contains("e43-persisted"), "the file follows");
-            check(!call(gm, "rules", "{}").toString().contains("e43-persisted"), "and the live rules follow: " + call(gm, "rules", "{}"));
 
             // A hand edit since: a conflict, and the edit stays.
             call(gm, "notes", "{\"id\":\"world:e43-doc\",\"text\":\"The farm is gone.\"}");
@@ -90,14 +120,26 @@ public final class GmDocumentsGameTests {
             try (var s = Files.list(almighty.resolve("notes").resolve("e43-doc.history"))) {
                 check(s.filter(p -> p.toString().endsWith(".md")).count() >= 3, "the note's history is the store's, not the journal's");
             }
-        } finally {
+        } catch (Throwable e) {
+            // Failed before the undo took the rule away: it must not outlive the test (the bus is shared).
             try {
                 call(gm, "rule.remove", "{\"name\":\"e43-persisted\"}");
             } catch (Exception ignored) {
-                // Undone already.
+                // Not there.
             }
+            throw e;
+        } finally {
             Files.deleteIfExists(note);
         }
-        h.succeed();
+        // The live rules follow; the reload runs on the server thread, at once there or as its next task (26.x).
+        h.succeedWhen(() -> {
+            try {
+                check(!call(gm, "rules", "{}").toString().contains("e43-persisted"), "the live rules follow the restored rules.json");
+            } catch (GameTestAssertException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new GameTestAssertException(e.toString());
+            }
+        });
     }
 }

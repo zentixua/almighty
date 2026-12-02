@@ -121,8 +121,14 @@ public final class Rules {
         this.feed = feed;
         this.state = state;
         this.store = store;
-        // rules.json is a document (E4.3): its writes keep history, and an undo of a change that wrote it (undo
-        // {change}) re-creates the persisted rules from the restored file, on the server thread.
+    }
+
+    /**
+     * Declares rules.json as the server's live document (E4.3): an undo of a change that wrote it ({@code undo
+     * {change}}) re-creates the persisted rules from the restored file, on the server thread. Called by the server for
+     * its own rules only: another instance on the same file (a test's copy) must not take the reload over.
+     */
+    public void declareDocument() {
         if (store != null) {
             ua.zentix.almighty.documents.DocumentStore.at(store.toAbsolutePath().getParent()).register(store.getFileName().toString(), null, () -> {
                 if (server == null || server.isSameThread()) reloadPersisted();
@@ -555,7 +561,9 @@ public final class Rules {
             JsonObject d = who();
             d.addProperty("reason", reason);
             feed.add("rule.off", d);
-            if (spec.persist()) save();
+            // Bookkeeping, not the act of the call that happened to make it fire: history, no change pointer (E4.3),
+            // so undoing that call never brings an ended rule back.
+            if (spec.persist()) ua.zentix.almighty.documents.DocumentStore.unrecorded(Rules.this::save);
         }
 
         /** Declarative actions, in order; a refused or failed action is a rule error (10 in a row turn it off). */

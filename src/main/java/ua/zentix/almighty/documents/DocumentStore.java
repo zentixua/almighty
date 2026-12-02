@@ -51,9 +51,23 @@ public final class DocumentStore {
         listener = l;
     }
 
+    private static final ThreadLocal<Boolean> UNRECORDED = new ThreadLocal<>();
+
+    /** Runs {@code work} with its document writes kept in history but told to no listener (bookkeeping saves). */
+    public static void unrecorded(Runnable work) {
+        Boolean before = UNRECORDED.get();
+        UNRECORDED.set(Boolean.TRUE);
+        try {
+            work.run();
+        } finally {
+            if (before == null) UNRECORDED.remove();
+            else UNRECORDED.set(before);
+        }
+    }
+
     private void told(String path, String before, String after) {
         Listener l = listener;
-        if (l == null) return;
+        if (l == null || UNRECORDED.get() != null) return;
         try {
             l.changed(this, path, before, after);
         } catch (RuntimeException e) {

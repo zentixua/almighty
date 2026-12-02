@@ -165,6 +165,7 @@ public final class GmServer {
                 (GmServer.configDir == null ? server.getServerDirectory().resolve("config").resolve("almighty") : GmServer.configDir).resolve("effects"));
         this.journal = new Journal(server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("changes"));
         this.strikeShots = new ua.zentix.almighty.audit.StrikeShots(journal, areas);
+        rules.declareDocument();
         // Document writes become file pointers of the change that made them (E4.3): undo {change} restores files too.
         this.documents = new ua.zentix.almighty.documents.DocumentChanges(journal,
                 server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("changes"), server::execute, server::isSameThread);
@@ -2077,6 +2078,19 @@ public final class GmServer {
             if (victim == null && meta.get("method").getAsString().equals("undo")
                     && gate.rights(caller, params).effective() != ua.zentix.almighty.policy.Role.OWNER) {
                 throw new RpcException(403, "policy", "Reverting an undo (a redo) needs the owner");
+            }
+        }
+        // Documents only the owner writes (policy, profile, norms, roles, grants, scripts) come back only for the owner
+        // (E4.3 review): an undo of a console or owner change is no way around their origin rules.
+        if (victim == null && caller != null && caller.agent() != null) {
+            String ownerDoc;
+            try {
+                ownerDoc = documents.ownerOnly(id);
+            } catch (java.io.IOException e) {
+                throw RpcException.notFound("Change " + id + "'s documents cannot be read: " + e.getMessage());
+            }
+            if (ownerDoc != null && gate.rights(caller, params).effective() != ua.zentix.almighty.policy.Role.OWNER) {
+                throw new RpcException(403, "policy", "Change " + id + " wrote " + ownerDoc + ": putting it back needs the owner");
             }
         }
         if (victim != null && journal.restored(id, victim.player())) {

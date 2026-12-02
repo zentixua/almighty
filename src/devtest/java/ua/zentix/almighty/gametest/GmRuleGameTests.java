@@ -37,6 +37,12 @@ import static ua.zentix.almighty.gametest.GmGameTests.player;
 public final class GmRuleGameTests {
     private GmRuleGameTests() {}
 
+    /*
+     * Ticks for a test that waits for reloads, which run in wall time: an idle 26.x GameTest tick is about 0.1 ms, so one
+     * reload of about a second burns some 10 000 ticks (26.3 CI: two reloads took 19 400, 20 600 timed a test out).
+     */
+    private static final int RELOAD_TICKS = 200_000;
+
     /** A tellraw component with a run_command click, JSON-escaped for a rule's command (26.x reads SNBT with click_event). */
     private static final String CLICK =
             //? if >=26.1 {
@@ -114,7 +120,7 @@ public final class GmRuleGameTests {
      * the call answers at once ("started"), the pack's function then exists, a rule fires across the reload (the bus is
      * untouched), and disabling removes the function again; each run ends in a reload feed event with its time.
      */
-    @GameTest(template = "floor", batch = "gm_rules_reload", timeoutTicks = 20000)
+    @GameTest(template = "floor", batch = "gm_rules_reload", timeoutTicks = RELOAD_TICKS)
     public static void reloadRunsOffTheTickAndRulesSurvive(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         var server = h.getLevel().getServer();
@@ -199,7 +205,7 @@ public final class GmRuleGameTests {
      * function runs (recorded into the pack's change); {@code undo} of the write takes the pack away and its function is
      * gone after the reload.
      */
-    @GameTest(template = "floor", batch = "gm_rules_datapack", timeoutTicks = 20000)
+    @GameTest(template = "floor", batch = "gm_rules_datapack", timeoutTicks = RELOAD_TICKS)
     public static void aGmDatapackIsTheOwnersFencedAndUndone(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         var server = h.getLevel().getServer();

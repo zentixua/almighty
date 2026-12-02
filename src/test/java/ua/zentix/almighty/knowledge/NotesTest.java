@@ -232,8 +232,8 @@ class NotesTest {
         List<Notes.Note> all = Knowledge.withNorms(List.of(new Notes.Note(Norms.ID, "server", Frontmatter.parse("an old file note"), null),
                 new Notes.Note("almighty:game_master", "mod:almighty", Frontmatter.parse("x"), null),
                 new Notes.Note(Base.BASE_ID, "datapack:evil", Frontmatter.parse("x"), null)), norms, "## Your role: Chaos");
-        assertEquals(List.of(Base.NOTE_ID, Norms.ID), all.stream().map(Notes.Note::id).toList(),
-                "ADR-9's order: the base with the asking GM's role, then the norms, once each; almighty:base by id only");
+        assertEquals(List.of(Base.NOTE_ID, Norms.ID, GmRoles.NOTE_ID), all.stream().map(Notes.Note::id).toList(),
+                "ADR-9's order: the base with the asking GM's role, then the norms, once each, then the role templates (G8); almighty:base by id only");
         String first = Notes.get(all, Base.NOTE_ID).get("text").getAsString();
         assertTrue(first.startsWith(Base.whole().strip()) && first.endsWith("## Your role: Chaos"), "the base, then the role the server resolved");
         assertEquals("Creative friends, war without rules. Be reckless.", Notes.get(all, Norms.ID).get("text").getAsString());

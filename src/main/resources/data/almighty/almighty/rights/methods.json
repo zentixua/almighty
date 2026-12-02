@@ -21,6 +21,8 @@
     "approve": "admin",
     "policy": "guest",
     "policy.approve": "owner",
+    "packs": "admin",
+    "packs.required": "owner",
     "file.policy": "owner",
     "file.world": "owner",
     "file.norms": "owner",

@@ -84,16 +84,16 @@ class LadderTest {
     void hourlyQuota() throws Exception {
         Quotas q = new Quotas(now::get);
         UUID a = UUID.randomUUID();
-        q.charge(a, "build.blocks", 8, 10);
-        assertEquals(429, assertThrows(ua.zentix.almighty.bridge.RpcException.class, () -> q.charge(a, "build.blocks", 3, 10)).status());
-        q.charge(UUID.randomUUID(), "build.blocks", 10, 10);
+        q.charge(a.toString(), "build.blocks", 8, 10);
+        assertEquals(429, assertThrows(ua.zentix.almighty.bridge.RpcException.class, () -> q.charge(a.toString(), "build.blocks", 3, 10)).status());
+        q.charge(UUID.randomUUID().toString(), "build.blocks", 10, 10);
         q.charge("agent:gm", "build.blocks", 10, 10);
         assertEquals(429, assertThrows(ua.zentix.almighty.bridge.RpcException.class, () -> q.charge("agent:gm", "build.blocks", 1, 10)).status(),
                 "the agent's own builds have a budget too");
         q.prune();
-        assertEquals(429, assertThrows(ua.zentix.almighty.bridge.RpcException.class, () -> q.charge(a, "build.blocks", 3, 10)).status(), "prune keeps live windows");
+        assertEquals(429, assertThrows(ua.zentix.almighty.bridge.RpcException.class, () -> q.charge(a.toString(), "build.blocks", 3, 10)).status(), "prune keeps live windows");
         now.addAndGet(Quotas.HOUR_MS);
-        q.charge(a, "build.blocks", 10, 10);
+        q.charge(a.toString(), "build.blocks", 10, 10);
     }
 
     /** Feedback F2: a command that gives and summons is charged all or nothing, so a refusal takes nothing. */

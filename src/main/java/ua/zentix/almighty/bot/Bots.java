@@ -338,7 +338,8 @@ public final class Bots {
     static final int MINUTE_TICKS = 1200;
 
     private void chargeMinute(String agent) throws RpcException {
-        gm.quotas().charge("agent:" + agent, "bot_minutes", 1, gm.policies().current().limits().botMinutes());
+        // A row of the rights table's how_much column ([quotas] bot_minutes), charged like every other amount.
+        gm.gate().chargeCounters(agent, null, java.util.Map.of("bot_minutes", 1L));
     }
 
     /** Whether {@code agent} is paused by the owner (its bots get no new programs). */

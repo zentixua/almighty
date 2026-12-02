@@ -42,6 +42,8 @@ public final class FeedListeners {
         GmServer gm = GmServer.of(Mc.server(p));
         // Plan 4.5: joining players are told an AI reads messages addressed to it (safety.privacy_notice); not bots.
         if (gm != null && gm.bots().of(p) == null && gm.policies().current().safety().privacyNotice()) privacyNotice(p);
+        // E6.6: vanilla re-sends no resource pack on reconnect: the packs active for this player go again.
+        if (gm != null) gm.packs().joined(p);
         // A single-player world opened to LAN: the first guest makes the agent ask the host once (F16).
         if (gm != null && !Mc.server(p).isDedicatedServer()) {
             com.mojang.authlib.GameProfile host = Mc.server(p).getSingleplayerProfile();
@@ -75,6 +77,7 @@ public final class FeedListeners {
         ua.zentix.almighty.ui.UiChannel.left(p);
         GmServer gm = GmServer.of(Mc.server(p));
         if (gm != null) gm.inbox().left(p);
+        if (gm != null) gm.packs().left(p);
     }
 
     public static void onDeath(ServerPlayer p, DamageSource source) {

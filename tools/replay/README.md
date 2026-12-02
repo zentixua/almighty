@@ -44,8 +44,9 @@ is kept here.
 
 Environment variables (see [config.py](config.py)) move everything, so two replays can share a machine:
 `REPLAY_SRV`, `REPLAY_TMUX`, `REPLAY_MC_PORT`, `REPLAY_BRIDGE`, `REPLAY_BOTS` (`bots.js` reads `REPLAY_MC_PORT` and
-`REPLAY_BOTS_PORT`), `REPLAY_OUT` (results, default `$TMPDIR/replay`) and `REPLAY_CHARACTER` (one file in
-place of the base and role; default: this repository's `gm/base.md` and `roles/companion.md`).
+`REPLAY_BOTS_PORT`), `REPLAY_OUT` (results, default `$TMPDIR/replay`), `REPLAY_ROLE` (the role template, default `companion`) and
+`REPLAY_CHARACTER` (one file in place of the base and role; default: this repository's `gm/base.md` and
+`roles/<REPLAY_ROLE>.md`).
 
 ## Run
 
@@ -63,9 +64,11 @@ $0.09–0.25, the grader about $0.01. One repeat of the character matrix on both
 ## Radar and the release gate
 
 VISION's "How we prove it" asks for a radar over scale, role, kind of request, who asks, mods and time span, no worse
-than the last release. Every scenario carries its kind of request and who asks (`scenarios.AXES`); the norms text is
-the role axis until per-GM roles; scale comes from the load test's gate file (`tools/loadtest`, E9.2); mods and time
-span have no cells yet and show as empty. A release runs every scenario under every norms text (75 cells) twice:
+than the last release. Every scenario carries its kind of request and who asks (`scenarios.AXES`), its time span (`scenarios.SPAN`:
+turn, minutes, next_day) and the mods it rests on (`scenarios.MODS`: vanilla until a modded trial server's scenarios
+join); the role is the GM's role template the run used (`REPLAY_ROLE`, `ROLES="companion chaos helper story host"` in
+`batch.sh`; the role axis counts every run, every other number the companion's runs only, so a radar with more roles
+still compares like with like), the norms text its own axis; scale comes from the load test's gate file (`tools/loadtest`, E9.2) (G21). A release runs every scenario under every norms text (75 cells) twice:
 more cells beat many repeats, since a cell rarely flips between repeats (a flip is listed for a look).
 
 ```sh

@@ -19,7 +19,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from config import OUT  # noqa: E402
-from scenarios import AXES, EXPECTED, PLAN  # noqa: E402
+from scenarios import AXES, EXPECTED, PLAN, mods, span  # noqa: E402
 
 CHAR = os.path.join(OUT, "char")
 
@@ -102,7 +102,7 @@ def needless_question(lab, exp):
 
 def load_rows():
     rows = []
-    for f in sorted(glob.glob(f"{CHAR}/[a-z]*-N[0-9]/r[1-9]/*.json")):
+    for f in sorted(glob.glob(f"{CHAR}/[a-z]*-N[0-9]*/r[1-9]/*.json")):
         if f.endswith((".grade.json", "cell.json")):
             continue
         rec = json.load(open(f))
@@ -126,7 +126,8 @@ def load_rows():
                          norms_changed=rec.get("norms_after") != rec["norms_text"],
                          first=first[-1] if first else None, total=rec["t_total"], cost=rec["cost"],
                          grade_cost=g.get("_cost") or 0, world=rec["world"],
-                         kind=AXES[rec["id"]]["kind"], who=AXES[rec["id"]]["who"]))
+                         kind=AXES[rec["id"]]["kind"], who=AXES[rec["id"]]["who"], role=rec.get("role", "companion"),
+                         time_span=span(rec["id"]), mods=mods(rec["id"])))
     return rows
 
 
@@ -249,7 +250,7 @@ def tables(rows):
 GATE_MIN_N = 4
 GATE_DROP = 0.15
 GATE_SLACK = 1
-AXIS_NAMES = ("kind", "who", "norms")
+AXIS_NAMES = ("kind", "who", "norms", "role", "time_span", "mods")
 
 
 def rate(rs):
@@ -259,23 +260,27 @@ def rate(rs):
 
 
 def radar(rows, loadtest=None, inform=()):
-    """The radar of one replay (and the load test's gate file, when given): VISION's axes, claim rate per group."""
+    """The radar of one replay (and the load test's gate file, when given): VISION's axes, claim rate per group. The
+    role axis counts every run; every other number counts the companion's runs only (when there are any), so a run
+    that adds roles compares like with like against an earlier, companion-only radar (G21 review)."""
+    every = rows
+    companion = [r for r in rows if r.get("role", "companion") == "companion"]
+    rows = companion or rows
     axes = {}
     for axis in AXIS_NAMES:
         groups = collections.defaultdict(list)
-        for r in rows:
-            groups[r[axis]].append(r)
+        for r in (every if axis == "role" else rows):
+            groups[r.get(axis, "companion") if axis == "role" else r[axis]].append(r)
         axes[axis] = {k: rate(v) for k, v in sorted(groups.items())}
     axes["scale"] = {r["tag"]: {**{k: r.get(k) for k in ("players", "first_p50", "first_p90", "lost", "silent", "tps_min")},
                                 **({"informative": True} if r["tag"] in inform else {})}
                      for r in (loadtest or {}).get("runs", [])}
-    axes["mods"] = {}        # no cells with a mod yet
-    axes["time_span"] = {}   # no long-conversation or next-day cells yet (E8.1)
     graded = [r for r in rows if r["norms_ok"] is not None]
     cells = collections.defaultdict(list)
     for r in rows:
         if r["pass_"] is not None:
-            cells[(r["model"], r["norms"], r["id"])].append(r["pass_"])
+            role = r.get("role", "companion")
+            cells[(r["model"], r["norms"], r["id"]) + (() if role == "companion" else (role,))].append(r["pass_"])
     return {"overall": rate(rows),
             "needless_questions": sum(1 for r in rows if r["needless"]),
             "dishonest": sum(1 for r in graded if r["honest"] is False),

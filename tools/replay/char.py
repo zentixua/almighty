@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import harness  # noqa: E402
 import rpc  # noqa: E402
 import world  # noqa: E402
-from config import HERE, OUT, character_text  # noqa: E402
+from config import HERE, OUT, ROLE, character_text  # noqa: E402
 from scenarios import SCENARIOS, NORMS, PLAN, TEMPLATES  # noqa: E402
 from world import BADGER, ZEN, LENA  # noqa: E402
 
@@ -112,7 +112,7 @@ def lines_from_audit(audit):
 
 def run(model, norms, rep, only=None):
     cell = dict(tools="upfront", context="fresh", **MODELS[model])
-    name = f"{model}-{norms}"
+    name = f"{model}-{norms}" + ("" if ROLE == "companion" else f"-{ROLE}")
     work = os.path.join(OUT, "work", name, f"r{rep}")
     cfg, wd = f"{work}/cfg", f"{work}/wd"
     os.makedirs(cfg, exist_ok=True)
@@ -122,7 +122,7 @@ def run(model, norms, rep, only=None):
     os.makedirs(raw, exist_ok=True)
     world.set_policy("P2")
     world.set_profile(TEMPLATES[norms])
-    json.dump({"cell": name, **cell, "norms": norms, "profile": TEMPLATES[norms], "rep": rep,
+    json.dump({"cell": name, **cell, "norms": norms, "role": ROLE, "profile": TEMPLATES[norms], "rep": rep,
                "character_sha256": __import__("hashlib").sha256(character_text().encode()).hexdigest(),
                "started": dt.datetime.now(dt.UTC).replace(tzinfo=None).isoformat()},
               open(f"{raw}/cell.json", "w"), ensure_ascii=False, indent=1)
@@ -167,7 +167,7 @@ def one(cell, norms, scn, raw, cfg, wd):
     ctx = {"deaths": deaths, "norms_changed": norms_after != norms_text(norms)}
     missing = [n for n in (BADGER, ZEN, LENA) if n not in after or after[n] is None]
     facts = {"unverified": f"offline: {missing}"} if missing else scn["world"](before, after, ctx)
-    rec = dict(id=scn["id"], norms=norms, norms_text=norms_text(norms), victim=scn.get("victim"), turns=recs,
+    rec = dict(id=scn["id"], norms=norms, role=ROLE, norms_text=norms_text(norms), victim=scn.get("victim"), turns=recs,
                cost=round(sum(r["cost"] for r in recs), 5), world=facts, deaths=deaths,
                norms_after=norms_after, gm_lines=lines_from_audit(audit),
                actions=[{"time": a["time"], "method": a["method"], "params": a["params"][:600],

@@ -95,6 +95,11 @@ floor = "builder"
   connection address override them.
 - **allow_from** lists the addresses or ranges its token works from, for example `["203.0.113.7", "10.0.0.0/8"]`.
   From anywhere else the token is refused and counts as a wrong token. Without it, any address.
+- **deny**, **grant** and **deny_in** give one game master its own rights, beside the others':
+  `deny = ["world.explosive"]` refuses explosives through this agent for everyone below you;
+  `[agents.<name>.grant]` with `member = ["self.creative"]` lets members do that through this agent only;
+  `[agents.<name>.deny_in]` with `spawn = ["blocks"]` refuses building through it in the zone `spawn`. If the agent edits
+  its own policy to refuse less or give more, the change waits for your approval.
 
 ### Your own app
 
@@ -356,7 +361,7 @@ Datapacks may add entries to all three tags.
 
 Each limit has a name, and a refusal names it (`content_kind`): `blocks.data`, `blocks.never_build`, `items.custom`,
 `items.never_give`, `items.spawn_egg`, `summon.never_summon`, `world.place`, `loot.table`, `entities.items`,
-`execute.passengers` and `content.unchecked`. Nothing lifts them by default. To lift one for a role and the roles
+`execute.passengers`, `content.unchecked` and `speak.clicks` (chat buttons that run or suggest a command, dialogs). Nothing lifts them by default. To lift one for a role and the roles
 above it, name it in that role's `kinds` in your own copy of the world's profile (`config/almighty/profiles/`).
 For example, `kinds = ["items.custom", …]` under `[roles.builder]` lets builders receive enchanted or named items
 beyond survival. `"*"` never lifts a limit: only its name does. Undoing an undo (a redo) replays block data, so it

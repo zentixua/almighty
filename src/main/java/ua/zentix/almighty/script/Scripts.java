@@ -19,7 +19,6 @@ import org.codehaus.groovy.control.customizers.ImportCustomizer;
 import org.codehaus.groovy.runtime.InvokerHelper;
 import org.codehaus.groovy.runtime.InvokerInvocationException;
 
-import ua.zentix.almighty.policy.DenyList;
 
 import java.io.IOException;
 import java.io.PrintWriter;
@@ -93,13 +92,11 @@ public final class Scripts {
 
     /** {@code name} is the name in error stacks (letters and digits). */
     public static Compiled compile(String name, String code, long timeoutMs) throws CompileError {
-        // Accident guard (plan 4.11): calls known to crash or freeze the server are refused before compiling.
-        String denied = DenyList.script(code);
-        if (denied != null) throw new CompileError("denied: " + denied);
         CompilerConfiguration config = new CompilerConfiguration();
         ImportCustomizer imports = new ImportCustomizer();
         imports.addImports(IMPORTS);
-        config.addCompilationCustomizers(imports, new ASTTransformationCustomizer(
+        // Accident guard (plan 4.11, E2.9): calls known to crash or freeze the server are refused from the parse.
+        config.addCompilationCustomizers(new ScriptGuard(), imports, new ASTTransformationCustomizer(
                 Map.of("value", expiredCondition(), "thrown", TimeoutException.class), ConditionalInterrupt.class));
         GroovyClassLoader loader = new GroovyClassLoader(Scripts.class.getClassLoader(), config);
         String file = name + "_" + NEXT.getAndIncrement() + ".groovy";

@@ -38,6 +38,14 @@ public final class Compat {
         return new ua.zentix.almighty.world.Claims(s);
     }
 
+    /** Regions the installed mods declare unsafe to load or build in (E2.9): Sable's ship plots. */
+    public static List<ua.zentix.almighty.world.UnsafeRegions.Region> unsafeRegions() {
+        List<ua.zentix.almighty.world.UnsafeRegions.Region> out = new ArrayList<>(1);
+        //? if sable
+        if (Platform.get().isModLoaded(SableShips.MOD_ID)) out.add(ua.zentix.almighty.compat.sable.SablePlots.REGION);
+        return out;
+    }
+
     /** Physics-mod ships: Sable (Create Aeronautics); null without the mod (or on a game version Sable has no build for). */
     public static Ships.Source ships() {
         //? if sable {

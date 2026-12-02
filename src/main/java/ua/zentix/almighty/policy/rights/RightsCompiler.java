@@ -43,6 +43,12 @@ public final class RightsCompiler {
     /** Whom an ask row asks: the requester, an admin who holds the right, the owners (and admins holding it) at once (not the map reset's "owner"). */
     public static final String ASK_REQUESTER = "requester", ASK_ADMIN = "admin", ASK_OWNER = "owner_now";
 
+    /** An agent row's key: an effect or content kind as itself, a node name as its method kind. */
+    static String agentKey(String k) {
+        if (Profiles.KINDS.contains(k) || RightsTable.CONTENT.contains(k)) return k;
+        return NODE + k;
+    }
+
     public static String node(Node n) {
         return NODE + n.id();
     }
@@ -115,6 +121,31 @@ public final class RightsCompiler {
         if (profile != null && "ask_owner_now".equals(profile.aboveRights())) {
             rows.add(new Row(new Below(Role.OWNER), "*", new RightsTable.Anywhere(), null, null,
                     new RightsTable.Ask(RightsTable.Ask.ON_REFUSE, ASK_OWNER), "profile " + profile.name() + " above_rights", 0, false));
+        }
+        // 4c. Each agent's own rows (E2.11, layer 4): kinds refused through it below the owner, granted through it to a
+        // role and up, refused through it where a named zone meets the call.
+        for (Map.Entry<String, Policy.AgentRules> e : policy.agents().entrySet()) {
+            String agent = e.getKey();
+            Policy.AgentRules a = e.getValue();
+            String src = "policy.toml agents." + agent;
+            for (String k : a.deny()) {
+                // Bots cover creative and skinned bots too, as a zone's deny of bots does (Policy.Zone.denies).
+                for (String key : k.equals(Node.BOTS.id()) ? List.of(agentKey(k), node(Node.BOTS_ADMIN)) : List.of(agentKey(k))) {
+                    rows.add(new Row(new RightsTable.ForAgent(agent, Role.GUEST), key, new RightsTable.Always(), null,
+                            RightsTable.Grant.REFUSE, null, src + " deny", 0, false));
+                }
+            }
+            for (Map.Entry<Role, java.util.Set<String>> g : a.grant().entrySet()) {
+                for (String k : g.getValue()) rows.add(new Row(new RightsTable.ForAgent(agent, g.getKey()), agentKey(k), new RightsTable.Anywhere(), null,
+                        RightsTable.Grant.ALLOW, null, src + " grant", 0, false));
+            }
+            for (Map.Entry<String, java.util.Set<String>> d : a.denyIn().entrySet()) {
+                Policy.Zone z = policy.zones().get(d.getKey());
+                if (z == null) continue;
+                RightsTable.Zone zone = new RightsTable.Zone(z.name(), z.dim(), z.from(), z.to());
+                for (String k : d.getValue()) rows.add(new Row(new RightsTable.ForAgent(agent, Role.GUEST), agentKey(k), new RightsTable.Meets(zone), null,
+                        RightsTable.Grant.REFUSE, null, src + " deny_in " + z.name(), 0, false));
+            }
         }
         // 5. policy.toml [quotas]: per player per hour below owner.
         Policy.Limits l = policy.limits();

@@ -149,14 +149,17 @@ public final class GmMarkupGameTests {
             ChatActions.clock(() -> now + ChatActions.TTL_MS + 1);
             check(ChatActions.act(alex.createCommandSourceStack(), old) == 0 && at(alex, start), "expired after 10 minutes");
             ChatActions.clock(null);
-            // A Sable plot coordinate: the deny list refuses the teleport as it refuses the agent's own command.
-            gm.dispatch().invoke(GM, "say", params("{\"text\": \"<action:tp 20000100 64 0>far</action>\", \"to\": [\"markup-alex\"]}")).join();
-            click(h, alex, ChatActions.newest().id());
-            check(at(alex, start), "a far coordinate is refused: " + alex.position());
-            var last = gm.audit().recent(1, e -> e.get("method").getAsString().equals("command"));
-            check(!last.isEmpty() && last.get(0).getAsJsonObject().get("outcome").getAsString().equals("denied")
-                    && last.get(0).getAsJsonObject().get("requester").getAsString().equals(alex.getUUID().toString()),
-                    "by the deny list, as the player's request: " + last);
+            // A Sable plot coordinate: the deny list refuses the teleport as it refuses the agent's own command (the band
+            // is Sable's compat declaration, E2.9: only on nodes that run Sable).
+            if (ua.zentix.almighty.world.UnsafeRegions.at(20000100) != null) {
+                gm.dispatch().invoke(GM, "say", params("{\"text\": \"<action:tp 20000100 64 0>far</action>\", \"to\": [\"markup-alex\"]}")).join();
+                click(h, alex, ChatActions.newest().id());
+                check(at(alex, start), "a far coordinate is refused: " + alex.position());
+                var last = gm.audit().recent(1, e -> e.get("method").getAsString().equals("command"));
+                check(!last.isEmpty() && last.get(0).getAsJsonObject().get("outcome").getAsString().equals("denied")
+                        && last.get(0).getAsJsonObject().get("requester").getAsString().equals(alex.getUUID().toString()),
+                        "by the deny list, as the player's request: " + last);
+            }
             // A line said for Alex's request but sent to Bob: Bob's click is Bob's request, not Alex's (receipts,
             // journal, friction), and its ticket ends with the call.
             bob.teleportTo(start.getX() + 0.5, start.getY(), start.getZ() + 0.5);

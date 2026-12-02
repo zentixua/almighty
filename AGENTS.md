@@ -55,8 +55,8 @@ home-made versions of them.** Every rule below follows from that.
 - **Parse, do not pattern-match.** Commands, text components, NBT, scripts and config are read with their real
   parser (Brigadier, `ComponentSerialization`, `TagParser`, the Groovy AST, NightConfig), not with regular
   expressions over their text. A regex is for plain tokens (names, ids, numbers). Today's text-level guards
-  (`DenyList`, `Forgery`, `Confirmations` selector checks, `CommandVolume`) are known exceptions due to move onto
-  the parsers; new checks do not copy them.
+  (`DenyList`'s command entries, `Forgery`'s letters check) are known exceptions: the script guard reads the Groovy
+  AST, components and the fill volume Brigadier's parse (E2.9, E2.10); new checks do not copy the text level.
 - **One mechanism per job.** Before adding a helper, search for the one that exists and extend it; no parallel
   versions of one thing (two text renderers, two selector checks). A class does one job; a file past about 500 lines
   or a method past one screen is a sign to split it.
@@ -305,11 +305,16 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   every 10 minutes, never for a merged repeat; an admin joining later finds it in the inbox), the rest in one digest line at most every 10 minutes and
   `/almighty inbox`; it runs as the requester with the admin's rights for that one call (`Pending.decider`; no
   ticket is minted). Owners' requests apply at once. Below owner, commands may not carry
-  clicks that act as whoever clicks, dialogs, or `[Almighty]` (forged prompts via tellraw, signs, books), checked by
-  `policy/Forgery` on the command's folded letters after undoing every escape (`\u`, `\U`, `\x`, `\N{}`), so split parts,
-  selectors, translation keys and look-alike letters do not hide them; text parts that show the world's own text (a
-  `selector` that can match non-players: a named mob; any `nbt` part) are refused below owner; function continuation lines are joined and lines
-  trimmed as the game trims them
+  clicks that act as whoever clicks, dialogs, or `[Almighty]` (forged prompts via tellraw, signs, books). Two halves
+  (E2.10): `policy/ComponentCheck` reads every component the game's parse gives the command (`ContentLimits.command`:
+  `Component` arguments, an item's components, NBT and its strings of component JSON, a mod's JSON string argument),
+  re-encoded canonical by `ComponentSerialization`: a click other than `open_url`/`copy_to_clipboard`/`change_page`
+  and the `dialog` command are the content kind `speak.clicks` (refused by default, liftable by name, E2.6); parts that
+  show the world's own text (a `selector` that can match non-players, `nbt`, `keybind`), translation format codes and
+  shown text spelling the marker or the GM's name as a speaker are hard. `policy/Forgery` keeps the hard text half:
+  the marker in the command's folded letters after undoing every escape (`\u`, `\U`, `\x`, `\N{}`), the speaker
+  shape, vanilla say under the marker's name (`ComponentCheckTest`, `GmLimitsGameTests.forgedTextIsReadOnTheParse`);
+  function continuation lines are joined and lines trimmed as the game trims them
   (`DenyList.logicalLines`, which the deny list reads too); an agent's function `args` must be a JSON object. `/gm` and
   `/almighty confirm|deny` accept only the player's own typing (`source.source == player`); `/gm` is on the deny
   list for GM commands (a GM bot's own `/gm` chat is allowed); `/almighty …` stays out of the feed. The agent
@@ -383,7 +388,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   Datapacks may add to the tags. `BuildPlan` keeps a refusal's status (403) and details instead of turning it into 400.
   Liftable defaults (E2.6): every refusal names a content kind (`content_kind`: `blocks.data`, `blocks.never_build`,
   `items.custom`, `items.never_give`, `items.spawn_egg`, `summon.never_summon`, `world.place`, `loot.table`,
-  `entities.items`, `execute.passengers`, `content.unchecked`; `RightsTable.CONTENT`). No row grants one by default,
+  `entities.items`, `execute.passengers`, `content.unchecked`, `speak.clicks` (E2.10); `RightsTable.CONTENT`). No row grants one by default,
   so below the owner they are refused as described here; a row that names one (a profile role's `kinds`, the owner's
   copy) lifts it for that role and up, and a profile's `*` never does. The checks run inside
   `ContentLimits.lifting(Gate.contentLifted(rights))` (commands, functions, rules as their creator, `build`,
@@ -475,7 +480,12 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   ceiling-capped role, most specific `where`, refusal beats grant, no grant = refused, ceiling cap; an unclassified mod
   command is never refused by kind and a profile's `*` never reaches a method node, hard rules), indexed by kind, its
   `trace` built only when asked; `RightsCompiler` builds it from the sources (method defaults, policy zones and quotas,
-  the profile, kind grants), each row naming its `source`; a permission plugin is a `RightsTable.Live` source read per
+  the profile, kind grants, each agent's own rows), each row naming its `source`. E2.11 (layer 4, several GMs):
+  `[agents.<name>] deny = [kinds or nodes]` (refused through that agent below the owner), `[agents.<name>.grant]
+  <role> = [kinds]` (given through it to that role and up, content kinds too) and `[agents.<name>.deny_in] <zone> =
+  [kinds]` are rows whose `who` is `RightsTable.ForAgent`; the ceiling cap keeps the agent, so its rows bound its
+  ceiling too; an agent's own policy edit that refuses less or gives more is a grant (`PolicyEdits`;
+  `RightsTableSwitchTest.agentRowsArePerGm`, `GmDecideGameTests.agentRowsDecidePerGm`). A permission plugin is a `RightsTable.Live` source read per
   player at evaluation (`Nodes.live`: node answers as `Nodes.holds`, `almighty.kind.<kind>`, `almighty:zone` grants,
   quotas, `max_level`), the most specific `who`. Method defaults (`MethodDefaults`, `Node.defaultRole`): the mod's
   `data/almighty/almighty/rights/methods.json` (`{"defaults": {"<node>": "<role>"}}`, read from the class path, every
@@ -499,10 +509,14 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   with them (`RightsViewTest`, `GmGateGameTests.rightsViewMatchesCheck`).
 - `policy/DenyList`: built-in deny list (from `crash_guard.py`), refused for every agent and harness: `stop`, `reload`,
   `save-off`, `save-all flush`, `forceload add`, `tick rate` > 100, `almighty …` (agents and policy are the owner's),
-  far commands, builds, areas and bot spawns at Sable plot coordinates (|x| or |z| ≥ 20 000 000), bot chat commands;
-  script accident guard (tickets, `getChunk`, threads and deferred tasks, bus listeners, sleeping, JVM exit,
-  processes). Checked in `Dispatch` (403 `denied`), again for every GM command at run time (`CommandRunner.run`:
-  scripts and rules) and in `Scripts.compile` (rules loaded from a file). An accident guard, not security.
+  far commands, builds, areas and bot spawns in a region a compat module declares unsafe (`world/UnsafeRegions`, set
+  at start from `Compat.unsafeRegions`: Sable's plots, |x| or |z| ≥ 20 000 000, `compat/sable/SablePlots`, only while
+  Sable is installed; E2.9), bot chat commands; script accident guard (tickets, `getChunk`, threads and deferred tasks,
+  bus listeners, sleeping, JVM exit, processes), read from the Groovy parse (`script/ScriptGuard`, a compilation
+  customizer at conversion, so a comment or string naming a call is not refused; E2.9). Below the crash cap, `tick
+  rate` is decided by effect as any command (kind `world.rules`). Checked in `Dispatch` (403 `denied`), again for every
+  GM command at run time (`CommandRunner.run`: scripts and rules) and in `Scripts.compile` (rules loaded from a file).
+  An accident guard, not security.
 - Server-thread budget: `GmServer.onMain` from another thread queues the call; queued world calls run at tick end
   before jobs, sharing `work.ms_per_tick` (at least one call per tick, except after a call that ran past the tick
   length: the queue then waits the ticks that repay that overrun, each repaying the tick length less the server's own
@@ -533,9 +547,11 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   with effects within 10 minutes returns the first result (joining it if still running); the same key for a
   different call → 409; read-only calls (`Api.readOnly`; `notes` with `text` writes) ignore keys (images are never kept); a failed call
   forgets its key. Vanilla caps one `fill`/`clone` at 32 768 blocks; one agent call may fill/clone/fillbiome at most 131 072
-  positions in all (`act/CommandVolume`, 400 "use build"): larger work uses `build`. Below owner, a fill/clone/fillbiome
-  under an `execute` that repeats per entity (`as|at @e|@a` without `limit=1`, `on passengers`) is refused, and a
-  rule's command gets the same bound at each fire.
+  positions in all (`act/CommandVolume`, 400 "use build"): larger work uses `build`. The volume is read from the parse
+  (E2.10): each box from its parsed corners per `execute` fork, summed over the forks (`Amounts.volume`, set by
+  `EffectReader`), so a write repeated per entity counts once per entity it runs for; checked in `GmServer.decide` for
+  the owner too, a function's lines cumulatively as they are decided, and a rule's command at each fire
+  (`GmLimitsGameTests.fillVolumeCountsEveryFork`).
 - `act/`: commands and functions (`CommandRunner`), messages to players (`Chat`). Chat markup (`Markup`): an agent's
   `say {text}` in MiniMessage, parsed by Kyori Adventure's own MiniMessage bundled in the jar and relocated to
   `ua.zentix.almighty.lib.adventure` (`gradle/adventure.gradle`, Shadow; adventure-platform-mod has no 1.21.1 build),
@@ -1130,7 +1146,10 @@ and in the file until removed by name; move an unreadable rules file aside (`rul
   it before confirming (`Bot.acceptTeleport`; otherwise "moved too quickly", a teleport back and a new
   confirmation, endlessly within one tick). Chat signatures are optional (bots acknowledge only signed messages,
   send an empty one). Saved block states name their fields `id`/`properties` (`Mc.blockStateName`, which also
-  renames journal entries written before). Entity type constants moved to `EntityTypes`.
+  renames journal entries written before). Entity type constants moved to `EntityTypes`. Inline loot functions (`item modify … {…}`) name their
+  function with `type`, not `function` (a 1.21.1-style one does not parse there, so a check on it never runs); text
+  components on 26.x are SNBT with `click_event {action, command}`, not 1.21.1's `clickEvent {action, value}`: tests
+  that feed a forged component write it per version (`GmLimitsGameTests.clicked`).
 - Fabric: Fabric API's GameTest server reports itself dedicated; the bridge checks for `GameTestServer` itself.
   Player join and leave come from `ServerPlayerEvents.JOIN`/`LEAVE` (`PlayerList.placeNewPlayer` end, `remove`
   start, as NeoForge's logged-in/out events; connection events never fire for bots or test players). A rule's

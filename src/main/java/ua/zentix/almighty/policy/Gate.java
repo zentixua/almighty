@@ -400,6 +400,11 @@ public final class Gate implements Dispatch.Check {
                     // Chat and sign lines are text, not commands (a bot's "say hi" in chat is just words).
                     String why = Forgery.text(t);
                     if (why != null) throw new RpcException(403, "policy", why);
+                    // A bot's own slash command is not decided by effect (it runs as the bot): a click action named in
+                    // it is refused here, by its plain token (review of E2.10).
+                    if (t.startsWith("/") && Forgery.clickToken(t)) {
+                        throw new RpcException(403, "policy", "Below owner, a bot's command may not carry clicks that act as whoever clicks");
+                    }
                 }
             }
         }
@@ -667,9 +672,10 @@ public final class Gate implements Dispatch.Check {
     }
 
     /** Why a zone denies {@code node} over this box for these rights; null if none does (or for the owner). */
-    public String zoneDenies(Role effective, Node node, String dim, int[] lo, int[] hi) {
+    public String zoneDenies(Role effective, String agent, Node node, String dim, int[] lo, int[] hi) {
         if (effective == Role.OWNER) return null;
-        var s = new ua.zentix.almighty.policy.rights.RightsTable.Subject(effective, null, true, null, Role.OWNER, 0);
+        // The agent too (E2.11): its own deny_in rows hold for its rules and bots.
+        var s = new ua.zentix.almighty.policy.rights.RightsTable.Subject(effective, null, true, agent, Role.OWNER, 0);
         return zoneRefusal(table().refusedHere(s, ua.zentix.almighty.policy.rights.RightsCompiler.node(node),
                 new ua.zentix.almighty.policy.rights.RightsTable.Place(dim, lo, hi), now()), node);
     }

@@ -206,7 +206,13 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
      * the defaults decide).
      */
     /** {@code allowFrom}: addresses the agent's token is accepted from; empty: any (plan 9.1, F1). */
-    public record AgentRules(Role ceiling, Role floor, String profile, Boolean images, List<AddressRange> allowFrom) {
+    /**
+     * E2.11 (layer 4: several GMs, each with its own rights): {@code deny} kinds or nodes refused through this agent for
+     * every role below the owner; {@code grant} kinds given through it to a role and up; {@code denyIn} kinds refused
+     * through it where a named zone meets the call. Rows of the rights table with the agent as {@code who}.
+     */
+    public record AgentRules(Role ceiling, Role floor, String profile, Boolean images, List<AddressRange> allowFrom,
+                             Set<String> deny, Map<Role, Set<String>> grant, Map<String, Set<String>> denyIn) {
         public AgentRules(Role ceiling, Role floor) {
             this(ceiling, floor, null, null, List.of());
         }
@@ -215,12 +221,26 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
             this(ceiling, floor, profile, images, List.of());
         }
 
+        public AgentRules(Role ceiling, Role floor, String profile, Boolean images, List<AddressRange> allowFrom) {
+            this(ceiling, floor, profile, images, allowFrom, Set.of(), Map.of(), Map.of());
+        }
+
         /** Whether the agent's token is accepted from {@code address}. */
         public boolean allows(String address) {
             if (allowFrom.isEmpty()) return true;
             for (AddressRange r : allowFrom) if (r.contains(address)) return true;
             return false;
         }
+    }
+
+    /**
+     * Whether any zone guards places (a command's coordinates are then checked and a moving execute refused): a zone's
+     * own deny or agent_may of kinds or build/command, or an agent's {@code deny_in} naming it (E2.11).
+     */
+    public boolean guardsPlaces() {
+        if (Zone.guards(zones.values())) return true;
+        for (AgentRules a : agents.values()) if (!a.denyIn().isEmpty()) return true;
+        return false;
     }
 
     /** Whether {@code agent}'s token is accepted from {@code address} ({@code [agents.<name>] allow_from}). */
@@ -336,7 +356,9 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                     continue;
                 }
                 for (Config.Entry k : t.entrySet()) {
-                    if (!Set.of("ceiling", "floor", "profile", "images", "allow_from").contains(k.getKey())) errors.add("agents." + name + ": unknown key " + k.getKey());
+                    if (!Set.of("ceiling", "floor", "profile", "images", "allow_from", "deny", "grant", "deny_in").contains(k.getKey())) {
+                        errors.add("agents." + name + ": unknown key " + k.getKey());
+                    }
                 }
                 Role ceiling = role(t.get("ceiling"), "agents." + name + ".ceiling", errors);
                 Role floor = role(t.get("floor"), "agents." + name + ".floor", errors);
@@ -368,7 +390,31 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                 } else if (from != null) {
                     errors.add("agents." + name + ".allow_from: a list of addresses or ranges such as [\"203.0.113.7\", \"10.0.0.0/8\"]");
                 }
-                agents.put(name, new AgentRules(ceiling, floor, profile, images, List.copyOf(allowFrom)));
+                // E2.11: the agent's own rows.
+                Set<String> deny = agentKinds(t.get("deny"), "agents." + name + ".deny", errors);
+                Map<Role, Set<String>> grant = new java.util.EnumMap<>(Role.class);
+                Object g = t.get("grant");
+                if (g instanceof Config gt) {
+                    for (Config.Entry ge : gt.entrySet()) {
+                        Role r = role(ge.getKey(), "agents." + name + ".grant", errors);
+                        if (r == null) continue;
+                        if (r == Role.OWNER) {
+                            errors.add("agents." + name + ".grant.owner: the owner holds every kind already");
+                            continue;
+                        }
+                        grant.put(r, agentKinds(ge.getValue(), "agents." + name + ".grant." + ge.getKey(), errors));
+                    }
+                } else if (g != null) {
+                    errors.add("agents." + name + ".grant: a table such as [agents." + name + ".grant] member = [\"others.give\"]");
+                }
+                Map<String, Set<String>> denyIn = new LinkedHashMap<>();
+                Object di = t.get("deny_in");
+                if (di instanceof Config dt) {
+                    for (Config.Entry de : dt.entrySet()) denyIn.put(de.getKey(), agentKinds(de.getValue(), "agents." + name + ".deny_in." + de.getKey(), errors));
+                } else if (di != null) {
+                    errors.add("agents." + name + ".deny_in: a table such as [agents." + name + ".deny_in] spawn = [\"world.explosive\"]");
+                }
+                agents.put(name, new AgentRules(ceiling, floor, profile, images, List.copyOf(allowFrom), deny, Map.copyOf(grant), Map.copyOf(denyIn)));
             }
         } else if (a != null) {
             errors.add("agents: tables such as [agents.gm]");
@@ -458,6 +504,11 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                 errors.add("timezone: a zone such as \"Europe/Warsaw\" or \"UTC\", not " + tz);
             }
         }
+        for (Map.Entry<String, AgentRules> e : agents.entrySet()) {
+            for (String named : e.getValue().denyIn().keySet()) {
+                if (!zones.containsKey(named)) errors.add("agents." + e.getKey() + ".deny_in: no zone " + named + " (define it as [zones." + named + "])");
+            }
+        }
         if (!errors.isEmpty()) throw new Invalid(String.join("; ", errors));
         return new Policy(preset, Set.copyOf(owners), identity, Map.copyOf(agents), safety, Map.copyOf(zones), limits, zone, defaults);
     }
@@ -508,6 +559,25 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
             for (Node node : Node.values()) if (node.id().equals(n)) known = true;
             if (!known) errors.add(key + ": no node or effect kind " + x);
             else if (!allowed.contains(n)) errors.add(key + ": " + n + " is not checked by zones (only " + String.join(", ", new java.util.TreeSet<>(allowed)) + ")");
+            else out.add(n);
+        }
+        return Set.copyOf(out);
+    }
+
+    /** An agent's row keys (E2.11): effect kinds, content kinds, or node names. */
+    private static Set<String> agentKinds(Object v, String key, List<String> errors) {
+        if (v == null) return Set.of();
+        if (!(v instanceof List<?> l)) {
+            errors.add(key + ": a list of effect kinds or node names such as [\"world.explosive\", \"bots\"]");
+            return Set.of();
+        }
+        Set<String> out = new LinkedHashSet<>();
+        for (Object x : l) {
+            String n = String.valueOf(x).strip().toLowerCase(Locale.ROOT).replaceFirst("^almighty\\.", "");
+            boolean known = Profiles.KINDS.contains(n) || ua.zentix.almighty.policy.rights.RightsTable.CONTENT.contains(n);
+            for (Node node : Node.values()) if (node.id().equals(n)) known = true;
+            if (n.equals("mods")) errors.add(key + ": mods is never refused by kind (an unclassified mod command runs at the player's own level); name its effect kind in an effect table");
+            else if (!known) errors.add(key + ": no effect kind or node " + x);
             else out.add(n);
         }
         return Set.copyOf(out);

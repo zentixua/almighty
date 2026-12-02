@@ -70,7 +70,7 @@ Messages to players: style chat (with the game master's name), title, subtitle o
 | `style` | string | one of `chat`, `title`, `subtitle`, `actionbar`; default `"chat"` |
 | `done` | boolean | With for: this line closes that request. If its work has all finished, this line is the player's receipt (the server adds [Undo] for what can be undone and sends no "Done for you" line of its own); while work still runs, the server's receipt comes when it ends. Only a chat line that reaches the requester can be the receipt. The result's request says which: closed, working, kept (the line does not reach them as chat: the server's receipt stays) or none. |
 | `ask` | boolean | Mark a line that asks the player something back before you act (which place, which of two very different things). The server counts these per player (status friction): within the player's rights a question back is usually needless, so ask only when the request has two very different meanings. |
-| `keep_private` | string | one of `none`, `secret`, `prank`; With a lease (or for): this request is a secret (others never see what it was; a surprise, a hidden place, "don't tell") or a prank (the act may be seen, who asked may not). A flag only rises; none or absent leaves the server's own reading of the player's words. |
+| `keep_private` | string | one of `none`, `secret`, `prank`; With a lease (or for): this request is a secret (others never see what it was; a surprise, a hidden place, "don't tell") or a prank (the act may be seen, who asked may not). Only this flag hides a request: the server reads no words for it. Set it on every reply that is one; a flag only rises, none or absent leaves it as it is. |
 
 ## script
 

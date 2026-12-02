@@ -67,7 +67,7 @@ public final class Rules {
     private long next = 1;
     private boolean loading;
 
-    /** While true (the owner paused every agent), rules with a script do not run: the red button stops autopilots too. */
+    /** While true (the owner paused every agent), rules with a script or an agent creator do not run: the red button stops autopilots too. */
     private java.util.function.BooleanSupplier paused = () -> false;
 
     private Guard guard = Guard.OPEN;
@@ -113,6 +113,22 @@ public final class Rules {
         out.add("paused_rules", names);
         if (!bots.isEmpty()) out.add("bots_stopped", bots);
         return out;
+    }
+
+    /**
+     * The owner's stop (E0.9): every rule made by {@code agent} (null: by any agent) turns off as if it broke a budget:
+     * it stays in {@code rules} with the reason, its listener is gone and the bots it drove stop. The console's and
+     * internal rules (no agent) stay. Returns the names (or ids) turned off. Server thread.
+     */
+    public JsonArray turnOffAgents(String agent, String reason) {
+        JsonArray names = new JsonArray();
+        for (Rule r : List.copyOf(rules.values())) {
+            String by = r.spec.creator().agent();
+            if (r.off != null || by == null || (agent != null && !agent.equals(by))) continue;
+            r.turnOff(reason);
+            names.add(r.spec.name() != null ? r.spec.name() : "#" + r.id);
+        }
+        return names;
     }
 
     public Rules(MinecraftServer server, GameEvents bus, Feed feed, Map<String, Object> state, Path store) {
@@ -428,8 +444,9 @@ public final class Rules {
 
         void fire(Object event) {
             if (off != null || running) return;
-            // Paused: scripts stop, and so do rules made below the owner (they act for an agent or a player).
-            if (paused.getAsBoolean() && (spec.script() != null || !ownerMade())) return;
+            // Pause of all (hard rule 2, E0.8): scripts stop, and so does every rule an agent made, an owner-floor agent's
+            // too; only the console's and internal rules (no agent) keep running.
+            if (paused.getAsBoolean() && (spec.script() != null || spec.creator().agent() != null)) return;
             // One agent paused: its rules stop too (the console's and internal rules have no agent).
             if (spec.creator().agent() != null && agentPaused.test(spec.creator().agent())) return;
             if (!server.isSameThread()) {

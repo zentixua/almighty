@@ -287,11 +287,18 @@ public final class GmRuleGameTests {
             gm.pause().resume("gm");
             breaks(h, at, p);
             check(emits(gm, after) == 1, "the rule after resume: " + emits(gm, after));
-            // Pause of all stops scripts and rules made below the owner; this one is the owner's (private, unasked).
+            // Pause of all stops every rule an agent made, this owner-floor agent's too (hard rule 2, E0.8); a rule the
+            // server itself made (internal: the console's, no agent) runs on. The pause of all lasts within this one call
+            // on the server thread, so batches running side by side (26.x) never see it.
+            BlockPos mark = h.absolutePos(new BlockPos(6, 2, 6));
+            GmGameTests.call(h, "rule.add", GmGameTests.params("{\"event\":\"%s\",\"name\":\"watch-break-internal\",\"then\":"
+                    + "[{\"command\":\"setblock %d %d %d minecraft:gold_block\"}]}", Gt.BREAK_EVENT, mark.getX(), mark.getY(), mark.getZ()))
+                    .get(1, TimeUnit.SECONDS);
             gm.pause().pause(null);
             breaks(h, at, p);
             GmGameTests.endPauseOfAll(gm, kept);
-            check(emits(gm, after) == 2, "an owner-made rule stopped on pause of all: " + emits(gm, after));
+            check(emits(gm, after) == 1, "an owner-floor agent's rule ran on pause of all: " + emits(gm, after));
+            check(h.getLevel().getBlockState(mark).is(Blocks.GOLD_BLOCK), "an internal rule stopped on pause of all");
             //? if neoforge {
             call(gm, "rule.add", "{\"event\":\"CommandEvent\",\"name\":\"watch-commands\"}");
             after = gm.feed().read(0, 4096, 0).get("next").getAsLong();
@@ -302,7 +309,7 @@ public final class GmRuleGameTests {
             check(emits(gm, after) == 1 && !feed.contains("a secret"), "private message in a rule's output: " + feed);
             //?}
         } finally {
-            for (String name : new String[] {"watch-break", "watch-commands"}) {
+            for (String name : new String[] {"watch-break", "watch-commands", "watch-break-internal"}) {
                 try {
                     call(gm, "rule.remove", "{\"name\":\"" + name + "\"}");
                 } catch (Exception ignored) {

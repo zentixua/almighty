@@ -375,6 +375,25 @@ class MemoryTest {
     }
 
     /**
+     * Rule 0 after the fact (E7.7 review): the agent shares during the turn and says keep_private secret only on its
+     * closing say; the flag takes that request's agreement back to the requester's own, and only that request's.
+     */
+    @Test
+    void aShareBeforeTheSecretFlagIsTakenBack() {
+        Memory.Shared s = st.share(id("Stas"), "Stas", "Nikita may use the farm", List.of("Nikita"), false, false, "R1", at(70));
+        Memory.Shared other = st.share(id("Stas"), "Stas", "Nikita may use the boat", List.of("Nikita"), false, false, "R0", at(70));
+        assertEquals(Memory.Scope.PLAYERS, s.agreement().scope());
+        assertTrue(ctx("Nikita", "farm").contains("farm"), "shared while the request was not yet secret");
+        st.flag(id("Stas"), "R1", flags(true, false), at(71));
+        assertFalse(ctx("Nikita", "farm").contains("farm"), "taken back when the request is flagged secret");
+        assertTrue(ctx("Stas", "farm").contains("farm"), "still the requester's own");
+        assertTrue(ctx("Nikita", "boat").contains("boat"), "another request's agreement stays shared");
+        st.flag(id("Stas"), "R0", flags(false, true), at(72));
+        assertTrue(ctx("Nikita", "boat").contains("boat"), "a prank does not take an agreement back");
+        assertEquals(Memory.Scope.PLAYERS, other.agreement().scope());
+    }
+
+    /**
      * The consolidator's agreements pass the same check (rule 0 only, E7.7): a secret one is kept as the player's own and
      * listed as kept; the rest are stored as written (the words are a harness's gate to read, not the server's).
      */

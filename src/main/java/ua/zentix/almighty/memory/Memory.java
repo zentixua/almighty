@@ -100,8 +100,9 @@ public final class Memory {
     }
 
     /** An agreement: {@code players} are names as written (lower case for matching). */
+    /** {@code request}: the request a turn's {@code memory.share} made it for (null: a consolidation or before E7.7). */
     public record Agreement(String id, UUID owner, String ownerName, String text, Scope scope, List<String> players, long time,
-                            boolean secret) {}
+                            boolean secret, String request) {}
 
     /** What the GM did: {@code what} the agent's words or the server's, {@code detail} the server's own description. */
     public static final class Entry {
@@ -233,6 +234,18 @@ public final class Memory {
                     dirtyLog = true;
                 }
             }
+            if (f.secret() && request != null) {
+                // Rule 0 after the fact: an agreement this request shared before the agent said it is a secret goes
+                // back to the requester's own (the flag may come with the turn's closing say, after its share).
+                for (var it = agreements.listIterator(); it.hasNext(); ) {
+                    Agreement a = it.next();
+                    if (player.equals(a.owner) && request.equals(a.request) && (a.scope != Scope.SELF || !a.secret)) {
+                        it.set(new Agreement(a.id, a.owner, a.ownerName, a.text, Scope.SELF, List.of(), a.time, true, a.request));
+                        dirtyShared = true;
+                        LOG.info("Almighty memory: agreement {} asked {}, stored self (secret request, flagged later)", a.id, a.scope.id());
+                    }
+                }
+            }
             if (f.secret()) {
                 for (var it = projects.entrySet().iterator(); it.hasNext(); ) {
                     var en = it.next();
@@ -299,7 +312,7 @@ public final class Memory {
                     if (agreements.stream().anyMatch(x -> player.equals(x.owner) && x.text.strip().toLowerCase(Locale.ROOT).equals(key))) continue;
                     List<String> names = checked.scope() == Scope.PLAYERS
                             ? a.players.stream().map(n -> n.toLowerCase(Locale.ROOT)).distinct().sorted().toList() : List.of();
-                    Agreement made = new Agreement("a" + nextAgreement++, player, p.name, text, checked.scope(), names, now, secret);
+                    Agreement made = new Agreement("a" + nextAgreement++, player, p.name, text, checked.scope(), names, now, secret, null);
                     agreements.add(made);
                     added.add(made.id);
                     if (checked.why() != null) logCheck(made, a.scope, checked);
@@ -549,6 +562,15 @@ public final class Memory {
      * and is not for everyone. Duplicates of the owner's own text are not added again.
      */
     public Shared share(UUID owner, String ownerName, String text, List<String> players, boolean everyone, boolean secretRequest, long now) {
+        return share(owner, ownerName, text, players, everyone, secretRequest, null, now);
+    }
+
+    /**
+     * As above, for {@code request}: if that request is flagged secret later in the turn (the agent's keep_private on
+     * its closing say), {@link #flag} takes the agreement back to the requester's own (rule 0, ADR-11).
+     */
+    public Shared share(UUID owner, String ownerName, String text, List<String> players, boolean everyone, boolean secretRequest,
+                        String request, long now) {
         boolean secret = secretRequest || now - secretAt.getOrDefault(owner, Long.MIN_VALUE / 2) <= FLAG_BACK_MS;
         Scope asked = everyone ? Scope.SERVER : Scope.PLAYERS;
         Agreement made;
@@ -564,7 +586,7 @@ public final class Memory {
                 if (owner.equals(x.owner) && x.text.strip().toLowerCase(Locale.ROOT).equals(key)) return new Shared(x, kept);
             }
             made = new Agreement("a" + nextAgreement++, owner, p.name, checked.text(), checked.scope(),
-                    checked.scope() == Scope.PLAYERS ? names : List.of(), now, secret);
+                    checked.scope() == Scope.PLAYERS ? names : List.of(), now, secret, request);
             agreements.add(made);
             List<Agreement> own = agreements.stream().filter(x -> owner.equals(x.owner)).toList();
             for (int i = 0; i < own.size() - OWN_AGREEMENTS; i++) agreements.remove(own.get(i));
@@ -844,6 +866,7 @@ public final class Memory {
             j.add("players", names);
             j.addProperty("time", x.time);
             if (x.secret) j.addProperty("secret", true);
+            if (x.request != null) j.addProperty("request", x.request);
             a.add(j);
         }
         o.add("agreements", a);
@@ -925,7 +948,8 @@ public final class Memory {
                     j.getAsJsonArray("players").forEach(n -> names.add(n.getAsString()));
                     agreements.add(new Agreement(j.get("id").getAsString(), UUID.fromString(j.get("owner").getAsString()),
                             j.get("owner_name").getAsString(), j.get("text").getAsString(), Scope.of(j.get("scope").getAsString()),
-                            List.copyOf(names), j.get("time").getAsLong(), j.has("secret")));
+                            List.copyOf(names), j.get("time").getAsLong(), j.has("secret"),
+                            j.has("request") ? j.get("request").getAsString() : null));
                 }
                 for (JsonElement e : shared.getAsJsonArray("projects")) {
                     JsonObject j = e.getAsJsonObject();

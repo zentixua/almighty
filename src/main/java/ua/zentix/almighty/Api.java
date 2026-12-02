@@ -753,7 +753,7 @@ public final class Api {
             if (names.isEmpty() && !everyone) throw RpcException.badRequest("memory.share: name the players it is for, or everyone: true");
             String request = gm.requests().currentFor(player);
             boolean secret = request != null && gm.requests().flags(request).secret();
-            var shared = gm.memory().share(player, requesterName(gm, a), text, names, everyone, secret, System.currentTimeMillis());
+            var shared = gm.memory().share(player, requesterName(gm, a), text, names, everyone, secret, request, System.currentTimeMillis());
             if (shared == null) throw RpcException.badRequest("memory.share: name the other players it is for, or everyone: true");
             var made = shared.agreement();
             JsonObject out = new JsonObject();

@@ -253,6 +253,21 @@ class Retry(Base):
         self.assertEqual([], self.bridge.of("say"), "nothing said for a turn that decided nothing was needed")
         self.assertEqual(1, len(self.bridge.of("requests.done")), "closed")
 
+    async def test_a_rule_is_never_consolidated_nor_told_of_a_failure(self):
+        """E5.5 review: no path consolidates a rule (suspend and new sessions call soon too), and a wake whose every
+        attempt fails closes without a say to rule:<name>."""
+        self.make()
+        self.cons.soon("rule:door_watch")
+        self.assertNotIn("rule:door_watch", self.cons.tasks)
+        r = self.runner
+        self.factory.script = lambda s, t: RuntimeError("down")
+        t = fakes.take("rule:door_watch", "l9", text="wake")
+        t["system"] = True
+        for _ in range(5):
+            r.accept(dict(t))
+            await self.settle()
+        self.assertEqual([], [p for p in self.bridge.of("say") if "rule:door_watch" in str(p.get("to"))], "no say to a rule")
+
     async def test_a_request_that_keeps_failing_is_requeued_then_told(self):
         r = self.make()
         self.factory.script = lambda s, t: RuntimeError("down")

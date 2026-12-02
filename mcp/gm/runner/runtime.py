@@ -253,8 +253,9 @@ class Runner:
             await self.release(item)
             return False
         self.failures.pop(item.request, None)
-        await self.safe("say", {"text": FAILED.get(item.language or "", FAILED["English"]), "to": [item.player],
-                                "lease": item.lease})
+        if not item.system:   # a rule's wake has no player to tell (E5.5); it closes as any
+            await self.safe("say", {"text": FAILED.get(item.language or "", FAILED["English"]), "to": [item.player],
+                                    "lease": item.lease})
         return True
 
     async def done(self, lease, h):

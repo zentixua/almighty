@@ -486,7 +486,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   (`/gm @<agent> …` when that agent exists, else `feed.default_agent`) and mints a ticket (`policy/Tickets`: 128 random bits, bound to player UUID, agent and event,
   10 minutes, never extended). Addressed events: `addressed`, `via` (gm, name, conversation, alone), `agent`,
   `ticket`; other chat has `addressed: false`. `events {mine: true}` leaves out messages routed to other agents; a
-  read records the agent's cursor. Away: the target agent made no call for 60 s, or has not read the message after
+  read records the agent's cursor. Away: the target agent made no call for 60 s, or has neither read the message (`events`) nor taken its request (`requests.take`, `requests.heartbeat`; `feed/AwayTimer`; an agent serving requests within 2 minutes is never away: its queue is its limits, which `feed/Status` tells) after
   `feed.away_seconds` (30) → the server tells the player (translated; only for `/gm` and named lines, at most once
   per player in 5 minutes, "paused" counted apart, `feed/Notices`); no bridge (GameTest) → no away replies. A
   message routed by default (not `/gm @<agent>`, event field `named`) whose agent is away belongs to the agent

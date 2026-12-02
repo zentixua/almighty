@@ -121,6 +121,41 @@ public final class GmRequestsGameTests {
         h.succeed();
     }
 
+    /**
+     * E0.3: a harness that works through requests and never reads events is not reported away: /gm, then
+     * requests.take, and no away notice is pending for the player; a message nobody takes still awaits one. GameTest
+     * has no bridge, so the test starts each message's away timer itself (no server-wide agents table is swapped:
+     * tests run side by side on 26.x).
+     */
+    @GameTest(template = "floor", batch = "gm_requests_away", timeoutTicks = 100)
+    public static void aTakenRequestGetsNoAwayNotice(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = friends(h, gm);
+        ServerPlayer ann = player(h, "e03-ann", UUID.randomUUID());
+        ServerPlayer bob = player(h, "e03-bob", UUID.randomUUID());
+        long later = System.currentTimeMillis() + 600_000;
+        try {
+            drain(gm);
+            gmCommand(h, ann, "build me a well");
+            gm.inbox().awaitPickup("gm", ann.getUUID(), later);
+            JsonObject r = call(gm, "requests.take", new JsonObject());
+            check(r.get("player").getAsString().equals("e03-ann"), "taken: " + r);
+            check(!gm.inbox().awaitsPickup(ann.getUUID()), "taken: no away notice can follow");
+            gm.inbox().awaitPickup("gm", bob.getUUID(), later);
+            check(gm.inbox().awaitsPickup(bob.getUUID()), "a message nobody took still awaits one");
+            gmCommand(h, ann, "with a roof");
+            gm.inbox().awaitPickup("gm", ann.getUUID(), later);
+            call(gm, "requests.heartbeat", params("{\"lease\":\"%s\"}", r.get("lease").getAsString()));
+            check(!gm.inbox().awaitsPickup(ann.getUUID()), "a follow-up delivered by a heartbeat counts as taken");
+            call(gm, "requests.done", params("{\"lease\":\"%s\"}", r.get("lease").getAsString()));
+            gm.inbox().taken("gm", bob.getUUID());
+            drain(gm);
+        } finally {
+            restore(h, gm, before, ann, bob);
+        }
+        h.succeed();
+    }
+
     /** X2: a lease acts only for its own player: another player's ticket is 400 wrong_requester, the lease alone is its player. */
     @GameTest(template = "floor", batch = "gm_requests_lease_binds", timeoutTicks = 100)
     public static void aLeaseCannotActForAnotherPlayer(GameTestHelper h) throws Exception {

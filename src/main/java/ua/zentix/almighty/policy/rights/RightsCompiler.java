@@ -74,6 +74,11 @@ public final class RightsCompiler {
                 if (z.agentMay().contains(n.id())) rows.add(new Row(new RightsTable.Unasked(null), node(n), new RightsTable.Inside(zone), null,
                         RightsTable.Grant.ALLOW, null, "zone " + z.name() + " agent_may", 0, false));
             }
+            // E2.4: the same rows keyed by effect kind ("no explosives at spawn"; an arena where the agent may spawn).
+            for (String k : z.deniedKinds()) rows.add(new Row(new Below(Role.OWNER), k, new RightsTable.Meets(zone), null,
+                    RightsTable.Grant.REFUSE, null, "zone " + z.name(), 0, false));
+            for (String k : z.mayKinds()) rows.add(new Row(new RightsTable.Unasked(null), k, new RightsTable.Inside(zone), null,
+                    RightsTable.Grant.ALLOW, null, "zone " + z.name() + " agent_may", 0, false));
         }
         // 4. The profile: kinds per role (cumulative), the command level per role, the reset question, owner limits.
         if (profile != null) {

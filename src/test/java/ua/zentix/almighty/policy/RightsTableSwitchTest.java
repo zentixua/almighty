@@ -81,4 +81,40 @@ class RightsTableSwitchTest {
         assertTrue(t.evaluate(admin, Set.of("others.harm"), null, 0).allowed(), "every effect kind");
         assertEquals(Set.of(), t.evaluate(admin, Set.of("world.reset"), null, 0).missing());
     }
+
+    /** E2.4: zones keyed by an effect kind compile to rows: a deny where it meets, an agent_may wholly inside. */
+    @Test
+    void zonesKeyedByKind() throws Exception {
+        Policy policy = Policy.parse("""
+                preset = "friends"
+                [zones.spawn]
+                from = [-10, -64, -10]
+                to = [10, 320, 10]
+                deny = ["world.explosive", "build"]
+                [zones.arena]
+                from = [100, 0, 100]
+                to = [200, 100, 200]
+                agent_may = ["spawn"]
+                """);
+        assertEquals(Set.of("world.explosive"), policy.zones().get("spawn").deniedKinds());
+        assertTrue(Policy.Zone.guards(policy.zones().values()));
+        assertTrue(Policy.Zone.guards(List.of(Policy.parse("[zones.a]\nfrom = [0, 0, 0]\nto = [1, 1, 1]\nagent_may = [\"world.explosive\"]\n").zones().get("a"))),
+                "an arena's kind guards too: a command granted there cannot move out (review)");
+        assertTrue(Policy.Zone.guards(List.of(Policy.parse("[zones.z]\nfrom = [0, 0, 0]\nto = [1, 1, 1]\ndeny = [\"spawn\"]\n").zones().get("z"))),
+                "a kind alone guards: moving executes are refused");
+        RightsTable t = RightsCompiler.compile(policy, RightsTableDiffTest.template("creative-friends"), List.of(), Map.of());
+        RightsTable.Subject member = new RightsTable.Subject(Role.MEMBER, null, true, "gm", Role.OWNER, 0);
+        RightsTable.Place spawn = new RightsTable.Place("minecraft:overworld", new int[]{0, 64, 0}, new int[]{0, 64, 0});
+        RightsTable.Place far = new RightsTable.Place("minecraft:overworld", new int[]{900, 64, 0}, new int[]{900, 64, 0});
+        assertTrue(t.refusedHere(member, "world.explosive", spawn, 0) != null, "no explosives at spawn");
+        assertEquals(null, t.refusedHere(member, "world.explosive", far, 0), "elsewhere a member may");
+        assertEquals(null, t.refusedHere(member, "blocks", spawn, 0), "building by kind is untouched there");
+        RightsTable.Subject unasked = new RightsTable.Subject(Role.GUEST, null, true, "gm", Role.OWNER, 0);
+        RightsTable.Place inArena = new RightsTable.Place("minecraft:overworld", new int[]{150, 10, 150}, new int[]{150, 10, 150});
+        assertTrue(t.evaluate(unasked, Set.of("spawn"), inArena, 0).allowed(), "the agent may spawn in its arena");
+        assertFalse(t.evaluate(unasked, Set.of("spawn"), far, 0).allowed(), "not outside it");
+        Exception bad = org.junit.jupiter.api.Assertions.assertThrows(Exception.class,
+                () -> Policy.parse("[zones.z]\nfrom = [0, 0, 0]\nto = [1, 1, 1]\ndeny = [\"nope\"]\n"));
+        assertTrue(bad.getMessage().contains("no node or effect kind nope"), bad.getMessage());
+    }
 }

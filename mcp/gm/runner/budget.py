@@ -19,6 +19,27 @@ class Budget:
         self.tripped_at = None             # (time, dollars in the last hour) when the cap was first reached
         self.over = False
 
+    def restore(self):
+        """Rebuilds the sliding hour from the ledger after a restart (E7.4): a restart never resets the owner's cap."""
+        if not self.ledger:
+            return 0
+        now, n = self.clock(), 0
+        try:
+            with open(self.ledger) as f:
+                for line in f:
+                    try:
+                        d = json.loads(line)
+                    except ValueError:
+                        continue   # a line cut by a crash
+                    t, cost = d.get("t"), d.get("cost") or 0
+                    if isinstance(t, (int, float)) and cost > 0 and now - t <= self.WINDOW:
+                        self.spent.append((t, cost))
+                        self.total += cost
+                        n += 1
+        except OSError:
+            return 0
+        return n
+
     def add(self, dollars, **info):
         if dollars and dollars > 0:
             self.spent.append((self.clock(), dollars))

@@ -36,7 +36,12 @@ def norms_text(n):
 
 
 def write_claude_md(wd):
-    with open(f"{wd}/CLAUDE.md", "w", encoding="utf-8") as g:
+    # REPLAY_SYSTEM=plain (E7.4's arm): the same text as the whole system prompt (SYSTEM.md), no CLAUDE.md on the preset.
+    name = "SYSTEM.md" if os.environ.get("REPLAY_SYSTEM") == "plain" else "CLAUDE.md"
+    for other in ("SYSTEM.md", "CLAUDE.md"):
+        if other != name and os.path.exists(f"{wd}/{other}"):
+            os.remove(f"{wd}/{other}")
+    with open(f"{wd}/{name}", "w", encoding="utf-8") as g:
         g.write(character_text() + SERVER_FACTS)
 
 
@@ -81,7 +86,8 @@ def turn(cell, wd, cfg, player, text, digest, stream_path):
         msg += "House norms (served by the server with this message): " + norms.get("text", "") + "\n"
     if digest:
         msg += "Recent (from earlier turns): " + digest + "\n"
-    msg += json.dumps(line, ensure_ascii=False) + "\nAnswer each player as CLAUDE.md says, then end your turn."
+    msg += json.dumps(line, ensure_ascii=False) + ("\nAnswer each player as your instructions say, then end your turn." if os.environ.get("REPLAY_SYSTEM") == "plain"
+                                                       else "\nAnswer each player as CLAUDE.md says, then end your turn.")
     t_claude = time.time()
     lines, wall, err = harness.run_claude(cell, cfg, wd, None, msg, stream_path)
     st = harness.summarize_stream(lines)

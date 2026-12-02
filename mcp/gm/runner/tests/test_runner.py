@@ -3,6 +3,7 @@ brief's list: start limiter, suspend/resume, new session after a gap or the cont
 language, lease on every turn, rescue, follow-ups, handoff to the master, budget and max workers, tools.
 Run: python3 -m unittest discover -s mcp/gm/runner/tests"""
 import asyncio
+import json
 import os
 import sys
 import tempfile
@@ -43,7 +44,8 @@ class Base(unittest.IsolatedAsyncioTestCase):
     async def settle(self):
         for _ in range(200):
             await asyncio.sleep(0)
-            tasks = [c.task for c in self.runner.convs.values() if c.task and not c.task.done()] + list(self.runner.masters)
+            tasks = ([c.task for c in self.runner.convs.values() if c.task and not c.task.done()] + list(self.runner.masters)
+                     + list(self.runner.closes))
             if not tasks:
                 return
         self.fail("runner did not settle")
@@ -264,6 +266,90 @@ class Retry(Base):
         self.assertTrue(first.startswith("Your role on this server:"), first[:80])
         self.assertLess(first.index("## Your role: Chaos"), first.index("New message from the game"))
 
+    async def test_with_the_mods_guide_the_system_prompt_is_the_base_alone(self):
+        """E7.4 (ADR-9): when the mod serves almighty:requests, the system prompt is the base alone and the guide leads
+        each new session (after it, the role); a changed base rebuilds the system prompt for new sessions."""
+        r = self.make()
+        r.guide = "# Working through requests\nGUIDE"
+        r.refresh_character("BASE\n")
+        self.assertEqual("BASE\n", r.front_system)
+        self.assertEqual("BASE\n", r.master_system)
+        texts = []
+        self.factory.script = lambda s, text: texts.append(text)
+        t = fakes.take("Ann", "l1")
+        t["role"] = "ROLE"
+        r.accept(t)
+        await self.settle()
+        self.assertTrue(texts[0].lstrip().startswith(prompts.RUNNER_FRONT.strip()[:40]), texts[0][:60])
+        self.assertLess(texts[0].index("GUIDE"), texts[0].index("ROLE"))
+        r.refresh_character("BASE2\n")
+        self.assertEqual("BASE2\n", r.front_system)
+
+    def test_without_the_guide_the_runners_words_stay_in_the_system_prompt(self):
+        self.make()
+        self.assertTrue(self.runner.front_system.endswith(prompts.FRONT), "a mod before E7.4")
+
+    def test_the_workshop_runs_in_claude_codes_sandbox_never_bypassing(self):
+        """E8.7 (spike Q9): tools = "workshop" gives a session Claude Code's file and shell tools in dontAsk inside its
+        sandbox (unsandboxed commands off, the network only to workshop_domains), denies the runner's state, the bridge
+        token, the model credential files and workshop_deny, and allows writes only in the session's own folder;
+        without it nothing changes."""
+        import tempfile
+        from sessions import options, WORKSHOP_TOOLS
+        with tempfile.TemporaryDirectory() as d:
+            s = config.Settings(state_dir=os.path.join(d, "state"), token_file="/etc/almighty/gm.token", api_key_file="/etc/almighty/model.key",
+                                tools="workshop", workshop_domains=("pypi.org",), workshop_deny=("/srv/minecraft",))
+            cfg = os.path.join(d, "state", "cfg", "front-Ann")
+            o = options(s, "front", "SYS", "TOKEN", "w", {}, cfg)
+            self.assertEqual("dontAsk", o["permission_mode"], "never bypassPermissions in the workshop")
+            self.assertTrue(o["sandbox"]["enabled"])
+            self.assertFalse(o["sandbox"]["allowUnsandboxedCommands"])
+            self.assertEqual(["pypi.org"], o["sandbox"]["network"]["allowedDomains"])
+            self.assertEqual(WORKSHOP_TOOLS, o["tools"])
+            for t in ("WebFetch", "WebSearch", "Task", "Agent", "Skill"):
+                self.assertIn(t, o["disallowed_tools"], t)
+            rules = json.loads(o["settings"])["permissions"]
+            for p in (os.path.join(d, "state"), "/etc/almighty/gm.token", "/etc/almighty/model.key", "/srv/minecraft"):
+                self.assertIn(f"Read(/{os.path.abspath(p)}/**)", rules["deny"], p)
+                self.assertIn(f"Edit(/{os.path.abspath(p)}/**)", rules["deny"], p)
+            self.assertFalse(o["cwd"].startswith(os.path.join(d, "state") + os.sep), "the work folder is outside the state")
+            self.assertTrue(os.path.isdir(o["cwd"]))
+            self.assertIn(f"Edit(/{o['cwd']}/**)", rules["allow"])
+            self.assertIn("Read(//etc/almighty/**)", rules["deny"], "the token's whole folder (other agents' tokens, sign-in state)")
+            self.assertEqual("1", o["env"]["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"], "Claude Code strips the model credential from tools")
+            o2 = options(s, "front", "SYS", "TOKEN", "w", {"ALMIGHTY_TOKEN": "t", "PATH": "/bin"}, cfg)
+            self.assertNotIn("ALMIGHTY_TOKEN", o2["env"], "the bridge token never reaches the tools' environment")
+            self.assertEqual("/bin", o2["env"]["PATH"])
+            plain = options(config.Settings(state_dir=os.path.join(d, "state")), "front", "SYS", "TOKEN", "w", {}, cfg)
+            self.assertEqual([], plain["tools"], "tools = none: only Almighty's")
+            self.assertNotIn("sandbox", plain)
+
+    def test_workshop_settings_are_checked(self):
+        import tempfile
+        for bad in ('tools = "all"\n', 'workshop_domains = "x"\n', 'workshop_deny = [1]\n', 'tools = "workshop"\n'):
+            with tempfile.NamedTemporaryFile("w", suffix=".toml", delete=False) as f:
+                f.write(bad)
+            with self.assertRaises(ValueError, msg=bad):
+                config.load(f.name, env={})
+
+    def test_the_budget_window_survives_a_restart(self):
+        """E7.4: the last hour's spend comes back from the ledger, so a restart never resets the owner's cap."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "ledger.jsonl")
+            clock = fakes.Clock()
+            b = Budget(1.0, clock=clock, ledger=path)
+            b.add(0.6, lane="front")
+            clock.t += 1800
+            b.add(0.5, lane="front")
+            clock.t += 1900   # the first is now over an hour old
+            again = Budget(1.0, clock=clock, ledger=path)
+            self.assertEqual(1, again.restore())
+            self.assertAlmostEqual(0.5, again.last_hour())
+            with open(path, "a") as f:
+                f.write("{cut by a crash\n")
+            self.assertEqual(1, Budget(1.0, clock=clock, ledger=path).restore(), "a broken line is skipped")
+
     async def test_a_rules_wake_is_one_turn_with_the_wake_prompt_and_no_consolidation(self):
         """E5.5 (ADR-5): a system request (a rule woke the GM) gets the wake prompt, never a player's; it is not
         consolidated (its subject is a rule, not a player) and a turn without say sends nothing to anyone."""
@@ -312,8 +398,22 @@ class Retry(Base):
             r.accept(t)
             await self.settle()
         self.assertEqual(9, r.stats["failed_attempts"])
-        self.assertEqual([{"lease": "l3", "seen": 1}], self.bridge.of("requests.done"))
-        self.assertIn("Не получилось", self.bridge.of("say")[0]["text"], "told plainly, in their language")
+        self.assertEqual([{"lease": "l3", "seen": 1, "failed": True}], self.bridge.of("requests.done"),
+                         "the server tells the player plainly, in their language (E8.4)")
+        self.assertEqual([], self.bridge.of("say"), "no text of the runner's own")
+
+
+class CapacityLimit(Base):
+    async def test_capacity_holds_take_and_is_reported(self):
+        """E8.4: conversations waiting for a live process: no new take; the server hears `capacity`."""
+        r = self.make()
+        r.cap_waiting = 1
+        self.assertIsNone(await r.dispatch_once(wait=0))
+        self.assertEqual([], self.bridge.of("requests.take"))
+        self.assertEqual([{"reached": True, "reason": "capacity"}], self.bridge.of("requests.limit"))
+        r.cap_waiting = 0
+        await r.dispatch_once(wait=0)
+        self.assertEqual({"reached": False}, self.bridge.of("requests.limit")[-1], "cleared once there is room")
 
 
 class Stateless(Base):
@@ -653,6 +753,34 @@ class Messages(Base):
         self.assertIn("make it red", seen[1])
         self.assertIn('"lease": "l1"', seen[1])
         self.assertEqual(1, len(self.bridge.of("requests.done")))
+
+
+class Answered(Base):
+    """E0.5: the server's `answered` count: a new holder never repeats an answer."""
+
+    async def test_all_answered_closes_without_a_reply(self):
+        r = self.make()
+        t = fakes.take("Ann", "l2")
+        t["answered"] = 1
+        r.accept(t)
+        await self.settle()
+        self.assertEqual([], self.bridge.of("say"), "no second reply")
+        self.assertEqual(0, self.factory.started, "no model turn")
+        self.assertEqual([{"lease": "l2", "seen": 1}], self.bridge.of("requests.done"))
+
+    async def test_only_the_new_messages_are_answered(self):
+        r = self.make()
+        seen = []
+        self.factory.script = lambda s, text: seen.append(text)
+        t = fakes.take("Ann", "l2", text="build me a tower")
+        t["messages"].append({"text": "make it taller", "time": 2})
+        t["answered"] = 1
+        r.accept(t)
+        await self.settle()
+        self.assertEqual(1, len(seen))
+        self.assertIn("make it taller", seen[0])
+        self.assertNotIn("build me a tower", seen[0].split("Last messages")[0], "the answered message is not asked again")
+        self.assertEqual([{"lease": "l2", "seen": 2}], self.bridge.of("requests.done"), "both counted on done")
 
 
 class Master(Base):

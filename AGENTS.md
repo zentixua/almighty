@@ -186,7 +186,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `bridge.integrated` starts the bridge on single-player/LAN worlds, loopback only.
 - `bridge/`: Java's own HTTP (`com.sun.net.httpserver`): `POST /rpc` `{"method", "params"}` → `{"ok": true, "result"}`
   or `{"ok": false, "error": {code, message}}`. Threads: a 4-thread accept pool checks the request and hands it to one
-  of three bounded pools (`bridge/Lanes`, `Api.LANES`; VISION V21, E1): calls (8 threads), waits for jobs and answers
+  of three bounded pools (`bridge/Lanes`, `Api.LANES`; VISION V21, E1): calls (8 threads; every pool's threads and queue are owner defaults in `[bridge]`, E8.5), waits for jobs and answers
   (64: `build`, `map`, `look`, `see`, `undo`, `area.prepare`, `bot.act`, `bot.spawn`, `job`, `pending`, `web.read`)
   and parked polls (128: `events`, `requests.take`), so standing polls never starve a build's wait (`BridgeTest.pollersCannotStarveJobWaits`);
   threads start on demand; a full queue (64; feed polls 128, so an event re-sending every standing poll at once fits) → 503 `busy`; jobs waiting or running are bounded per worker (32, `Jobs.MAX_PER_WORKER`) and per agent (256); `status` has `bridge` (`Bridge.saturation`: per pool
@@ -320,7 +320,14 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   call's box and denying its node refuses it (`Gate.zone`, called by `build` with the plan's bounds, `area.prepare`,
   `bot.spawn`, and commands at their source position); unasked above the floor, `build`/`area.prepare`/`bot.spawn`
   pass the gate only with an internal marker (`Gate.ZONE_ONLY`, dropped from incoming parameters) and must lie
-  wholly inside a zone whose `agent_may` lists the node. A bot spawned below owner that stands in a zone
+  wholly inside a zone whose `agent_may` lists the node. `deny` and `agent_may` take effect kinds too (E2.4, rows of the
+  rights table keyed by kind): a command decided by effect is refused below owner where a zone denies a kind it has
+  and meets the box it acts in (what it writes, `CommandZones.shape`: a fill across the zone counts; else the hull of
+  its named coordinates, else its source; `GmServer.kindZones`, layer `zone`; rules' commands too), and unasked a kind
+  the agent lacks is held for that call when that box lies wholly inside a zone whose `agent_may` lists it and the
+  command neither moves nor forks; a zone denying or granting a kind guards like `build` (moving `execute` refused;
+  `GmDecideGameTests.zoneDeniesExplosivesAtSpawn`).
+  A bot spawned below owner that stands in a zone
   denying `bots` or `build` has its programs stopped (`Bots.zoneDenies`, checked every second while it is busy). `[quotas] build_blocks, give_items` per player per hour
   below owner (`policy/Quotas`; 429; a permission plugin's integer node `almighty.quota.build_blocks|give_items`, LuckPerms
   meta, sets one verified online player's own limit, `Nodes.quota`); F15 on profile worlds: the option
@@ -461,6 +468,11 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   difference (576 cases each) is that a kind grant to a role reaches an agent whose ceiling is that role. Cost: about
   0.6 µs per evaluation, the allowance 11–15 µs per call (once per call, not per fork;
   `GmDecideGameTests.tableDecidesAHundredForkExecute` logs it). GameTest `GmGateGameTests.dataRowsChangeMethodDefaults`.
+  One view (E2.13, `RightsView`): `/almighty rights [player <p> | role <r> | agent <a>] [kind]` (level 4) lists the
+  compiled rows that apply (`RightsTable.applying`: who matches, not expired; that kind and `*`), each with what it does,
+  who, where, how much, `source` and `until`; `status {rows: true[, kind]}` returns the same rows in `rights.rows`.
+  A permission plugin's per-player values are read at evaluation, not compiled, so `/almighty check` shows decisions
+  with them (`RightsViewTest`, `GmGateGameTests.rightsViewMatchesCheck`).
 - `policy/DenyList`: built-in deny list (from `crash_guard.py`), refused for every agent and harness: `stop`, `reload`,
   `save-off`, `save-all flush`, `forceload add`, `tick rate` > 100, `almighty …` (agents and policy are the owner's),
   far commands, builds, areas and bot spawns at Sable plot coordinates (|x| or |z| ≥ 20 000 000), bot chat commands;
@@ -521,8 +533,10 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   request is no answer), `requests.done` (closed), `/gm stop`, logout or stop. It turns to "Almighty is on it…" at once
   on `requests.handoff` or when work for them starts (a job, a script, any call with effects), and to "Almighty is
   busy · you are #2 in line" (or "has used its budget") only while the harness reports its owner's limits with
-  `requests.limit {reached, reason: workers|budget, lane?}` (`feed/Limits`, 60 s unless repeated; the place among
-  that agent's waiting requests). While a worker holds the lease the line stays; otherwise it lasts 60 s from its
+  `requests.limit {reached, reason: workers|budget|model_limit|tps|capacity, lane?}` (`feed/Limits`, 60 s unless
+  repeated; per worker, E8.4: shown only while every live worker of the agent reports a limit, with the most binding
+  reason and its own line; the place among that agent's waiting requests). A harness whose every attempt failed closes
+  with `requests.done {failed: true}` and the server tells the player in their language (`almighty.request.failed`). While a worker holds the lease the line stays; otherwise it lasts 60 s from its
   last change. Where the agent works through requests (it took, renewed or reported limits within 2 minutes,
   `Requests.View.served`) the end is never silent: a lease lost with no new holder within 5 s (`lost`) or a request
   nobody took in time (`waiting`) is told in plain words (chat once per 5 minutes, else the actionbar); a request
@@ -890,9 +904,13 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   renews it for 60 s (`Requests.LEASE_MS`) and brings follow-ups; `requests.handoff {lease, lane, note}` puts it back in
   another lane with the note; `requests.done {lease, seen?}` closes it, except that a follow-up its holder never
   got (or, with `seen`, the count of messages from the first it answered: one never answered) stays open. A lease not renewed in time ends (`tick` every second): the request goes back at its place (its order), the
-  whole request goes to the next holder, `attempts` counts lost leases, and calls with the old lease are refused, so
+  whole request goes to the next holder with `answered` (E0.5: messages from the first that a `say` with the request's
+  ticket to its player, up to what the holder's take gave it, or a `done` answered, each marked `answered: true`, saved with the request; the runner answers
+  only the rest, and closes at once when nothing is new), `attempts` counts lost leases, and calls with the old lease are refused, so
   a killed worker's late reply never reaches the player twice. Queued requests idle for an hour are dropped; at most
-  512 open. Open requests are saved to `<world>/almighty/requests.json` (every 5 s when changed, and at stop; no ticket
+  512 open (both owner defaults: `feed.request_idle_minutes`, `feed.max_open_requests`; job bounds `work.jobs_per_*`) (the oldest queued one dropped for a new one; with all 512 leased the new message is); a leased request is
+  never dropped, and every drop is told to its player in their language (`almighty.request.dropped.capacity|idle`,
+  `GmServer.tellDrops`, through the notices' throttle; `dropped` by reason in `status.requests`). Open requests are saved to `<world>/almighty/requests.json` (every 5 s when changed, and at stop; no ticket
   on disk) and restored queued, each message's ticket minted again with its original time and held
   while the request is open (`Tickets.restore`). `requests` in `status`, `/almighty requests` (owner). The `requests.*` methods and
   `memory.search` are read-only for the journal, audit and pause (they change the queue, not the world); node
@@ -964,7 +982,7 @@ one note, or `{entries, total, next_offset?, notes}`; `audit {limit?, agent?, me
 `give {item, count?, for}`, `changes {limit?}`, `undo {change}`, `file {action: list|read|write|undo, path?, text?}`,
 `role {player, role (guest|member|builder|admin|clear), duration? | until? ("HH:MM", the policy's timezone)}`,
 `requests.take {lane?, worker?, wait?}`, `requests.heartbeat {lease}`, `requests.done {lease, seen?}`, `requests.handoff {lease, lane, note?}`,
-`requests.limit {reached?, reason (workers|budget), lane?}`,
+`requests.limit {reached?, reason (workers|budget|model_limit|tps|capacity), lane?}`, `requests.done {…, failed?}`,
 `memory.search {query, limit?}`, `memory.keep_private {kind}`, `memory.project {name, text}`,
 `memory.share {text, players? | everyone?}`, `memory.consolidate {player, observations?, agreements?, drop?, upto?}`,
 `memory.backlog {player?}`, `pack {action: add|remove|list, name, files | zip_base64, players?, required?, prompt?}`. Any call may carry `for` (the ticket of the
@@ -994,7 +1012,7 @@ resumed session's earlier cost never charged again; any exception a failed attem
 requeued twice then told; text without `say` is sent); `handoff` → `requests.handoff` lane `master` (Opus 5.5 medium,
 a fresh session that tells the player); the consolidator (Haiku 5.5 low, 3 at once plus 2 urgent; routine ones wait
 while a reply waits for a slot) through `memory.backlog`/`memory.consolidate`; budget per hour and max workers → `requests.limit`, no model turn; only
-Almighty's MCP tools (`tools=[]`, `ENABLE_TOOL_SEARCH=false`), the `game_master` note as the byte-stable prefix;
+Almighty's MCP tools (`tools=[]`, `ENABLE_TOOL_SEARCH=false`), the `almighty:base` note as the byte-stable prefix (re-read when it changes; `system_prompt` preset or plain), the mod's `almighty:requests` note and the GM's role first in each new session (E7.2, E7.4), the budget window read back from the ledger on restart;
 `oom_score_adj` 1000; settings `runner.toml` (`ledger`: one JSON line per model call, with the first reply's parts, and
 per budget crossing);
 a hardened systemd example (its own user, the server's files out of reach, the token as a credential). Tests (no model, no server): `python3 -m unittest discover -s mcp/gm/runner/tests`.

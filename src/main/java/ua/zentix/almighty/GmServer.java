@@ -175,6 +175,7 @@ public final class GmServer {
                 : GmServer.configDir.resolve("pause.json"));
         this.server = server;
         this.jobs = new Jobs(feed, GmServer::jobNanos);
+        jobs.bounds(GmConfig.JOBS_PER_WORKER.get(), GmConfig.JOBS_PER_AGENT.get());
         this.areas = new Areas(GmConfig.MAX_CHUNKS.get());
         this.rules = new Rules(server, ua.zentix.almighty.platform.Platform.get().events(), feed, state,
                 server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("rules.json"));
@@ -377,6 +378,8 @@ public final class GmServer {
                 else if (params.get("to") instanceof com.google.gson.JsonPrimitive one) to.add(one.getAsString());
                 String ticket = caller.requester() != null ? ticket(params) : null;
                 if (ticket != null) inbox.friction().replied(ticket);
+                // The request's messages up to this one are answered: a new holder after a lost lease never repeats it.
+                if (ticket != null) requests().answered(ticket, to);
                 // A question back to the player before acting (say {ask: true}): counted, so needless ones show.
                 if (caller.requester() != null && params.get("ask") instanceof com.google.gson.JsonPrimitive ask
                         && ask.isBoolean() && ask.getAsBoolean()) {
@@ -447,6 +450,9 @@ public final class GmServer {
         this.requests = new ua.zentix.almighty.feed.Requests(System::currentTimeMillis, test ? null : worldAlmighty.resolve("requests.json"));
         status.requests(requests::view);
         requests.tickets(tickets);
+        // E8.5: the owner's ceilings; the tickets of every open request stay held whatever the ceiling.
+        requests.ceilings(GmConfig.MAX_OPEN_REQUESTS.get(), GmConfig.REQUEST_IDLE_MINUTES.get() * 60_000L);
+        if (requests.maxOpen() > 512) tickets.capacity(requests.maxOpen() * ua.zentix.almighty.feed.Requests.MAX_MESSAGES + 8192);
         int restored = requests.load(tickets::restore);
         if (restored > 0) LOG.info("Almighty: {} open requests from the last run are back in the queue", restored);
         this.memory = new ua.zentix.almighty.memory.Memory(test ? null : worldAlmighty.resolve("memory"),
@@ -545,18 +551,33 @@ public final class GmServer {
     /**
      * A message addressed to the GM (server thread): its request (a follow-up joins the open one) and the player's
      * transcript, with the language of their game. Not for a GM bot's messages. Secrecy is the agent's to say
-     * ({@code keep_private}, ADR-11): the server reads no words for it.
+     * ({@code keep_private}, ADR-11): the server reads no words for it. False when the message was dropped (every open
+     * request is being worked on: told to the player at once, nothing else should follow).
      */
-    public void heard(net.minecraft.server.level.ServerPlayer player, JsonObject d, String ticket, String agent, String via, boolean named, boolean verified) {
+    public boolean heard(net.minecraft.server.level.ServerPlayer player, JsonObject d, String ticket, String agent, String via, boolean named, boolean verified) {
         String text = d.get("text") instanceof com.google.gson.JsonPrimitive t ? t.getAsString() : "";
         String name = Mc.name(player.getGameProfile());
         long now = System.currentTimeMillis();
         int[] pos = {player.getBlockX(), player.getBlockY(), player.getBlockZ()};
         String input = d.get("input") instanceof com.google.gson.JsonPrimitive i ? i.getAsString() : null;
-        requests.message(player.getUUID(), name, agent,
+        String request = requests.message(player.getUUID(), name, agent,
                 new ua.zentix.almighty.feed.Requests.Message(ticket, text, now, via, input, Mc.id(player.level().dimension()).toString(), pos),
                 verified, named);
         memory.heard(player.getUUID(), name, text, now, ua.zentix.almighty.feed.GmMessages.language(player));
+        // A capacity drop of this very message: told at once.
+        if (request == null) tellDrops();
+        return request != null;
+    }
+
+    /**
+     * Tell each player whose request was dropped without an answer, in their language (ADR-6): once per drop, through
+     * the notices' throttle; an offline player's drop is only logged (by {@code Requests}).
+     */
+    public void tellDrops() {
+        for (var d : requests.drops()) {
+            var p = server.getPlayerList().getPlayer(d.player());
+            if (p != null) inbox.notice(p, "almighty.request.dropped." + d.reason());
+        }
     }
 
     /** A call's ticket ({@code for}), or null. */
@@ -736,7 +757,7 @@ public final class GmServer {
                     LOG.warn("Almighty bridge listens on {} without TLS (bridge.allow_plain_http_off_loopback): tokens and calls cross"
                             + " the network in plain text, so keep that address reachable only from this machine", GmConfig.BRIDGE_HOST.get());
                 }
-                gm.bridge = new Bridge(address, agents, gm.dispatch, Api.LANES, new HashSet<>(GmConfig.BRIDGE_ALLOWED_ORIGINS.get()), tls);
+                gm.bridge = new Bridge(address, agents, gm.dispatch, lanes(), new HashSet<>(GmConfig.BRIDGE_ALLOWED_ORIGINS.get()), tls);
                 gm.mcp = Mcp.mount(server, gm.bridge, configDir, GmConfig.BRIDGE_HOST.get(), GmConfig.BRIDGE_PUBLIC_URL.get(),
                         new HashSet<>(GmConfig.BRIDGE_ALLOWED_ORIGINS.get()));
                 gm.bridge.start();
@@ -839,7 +860,10 @@ public final class GmServer {
         if (server.getTickCount() % 20 == 0) journal.limits(journalBytes(), journalAge());
         journal.flush();
         inbox.tick(server.getTickCount());
-        if (server.getTickCount() % 20 == 0) requests.tick(System.currentTimeMillis());
+        if (server.getTickCount() % 20 == 0) {
+            requests.tick(System.currentTimeMillis());
+            tellDrops();
+        }
         if (server.getTickCount() % 100 == 0) requests.saveSoon();
         status.tick(server.getTickCount(), jobs.active());
         // Settled global changes answer before receipts are due (VISION V22).
@@ -945,6 +969,16 @@ public final class GmServer {
         return feed;
     }
 
+    /** The bridge's lanes at the owner's sizes ({@code [bridge]} in almighty-common.toml, E8.5). */
+    static ua.zentix.almighty.bridge.Lanes lanes() {
+        java.util.Map<ua.zentix.almighty.bridge.Lanes.Lane, ua.zentix.almighty.bridge.Lanes.Size> sizes =
+                new java.util.EnumMap<>(ua.zentix.almighty.bridge.Lanes.Lane.class);
+        sizes.put(ua.zentix.almighty.bridge.Lanes.Lane.CALL, new ua.zentix.almighty.bridge.Lanes.Size(GmConfig.BRIDGE_CALL_THREADS.get(), GmConfig.BRIDGE_CALL_QUEUE.get()));
+        sizes.put(ua.zentix.almighty.bridge.Lanes.Lane.WAIT, new ua.zentix.almighty.bridge.Lanes.Size(GmConfig.BRIDGE_WAIT_THREADS.get(), GmConfig.BRIDGE_WAIT_QUEUE.get()));
+        sizes.put(ua.zentix.almighty.bridge.Lanes.Lane.POLL, new ua.zentix.almighty.bridge.Lanes.Size(GmConfig.BRIDGE_POLL_THREADS.get(), GmConfig.BRIDGE_POLL_QUEUE.get()));
+        return Api.LANES.sized(sizes);
+    }
+
     public ua.zentix.almighty.feed.Requests requests() {
         return requests;
     }
@@ -1005,6 +1039,77 @@ public final class GmServer {
         var s = new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, requester,
                 requester == null || ua.zentix.almighty.policy.Identity.verified(requester), agent, ceiling, op);
         return ua.zentix.almighty.policy.effect.Effects.allowance(rights.table(profile), profile, s, needed, rights.now());
+    }
+
+    /**
+     * E2.4, the {@code where} column by kind: below the owner, a zone denying a kind the command has where it acts (its
+     * named coordinates, else its source's place) refuses it (403 {@code policy}, layer {@code zone}); unasked, a kind
+     * the agent lacks is held for this call when every place of every effect with it lies wholly inside a zone whose
+     * {@code agent_may} lists it. Commands that move where they run are refused before this while a zone denies a kind
+     * ({@code Policy.Zone.guards}, {@code CommandZones}). Server thread.
+     */
+    ua.zentix.almighty.policy.effect.Decide.Allowance kindZones(ua.zentix.almighty.policy.Profiles.Profile profile,
+                                                                ua.zentix.almighty.policy.effect.Decide.Allowance a,
+                                                                ua.zentix.almighty.policy.rights.RightsTable.Subject s,
+                                                                java.util.List<ua.zentix.almighty.policy.effect.Effect> list,
+                                                                net.minecraft.commands.CommandSourceStack source) throws RpcException {
+        if (a.owner() || policies.current().zones().isEmpty()) return a;
+        var t = rights.table(profile);
+        long now = rights.now();
+        net.minecraft.world.phys.Vec3 at = source.getPosition();
+        int[] here = {(int) Math.floor(at.x), (int) Math.floor(at.y), (int) Math.floor(at.z)};
+        java.util.Set<String> held = new java.util.LinkedHashSet<>(a.kinds());
+        java.util.Map<String, Boolean> inside = new java.util.HashMap<>();
+        var dispatcher = server.getCommands().getDispatcher();
+        // The shape is read as the parse alone sees it (level 4: a level-2 summon parses), with the call's own source.
+        var parseAs = Mc.withLevel(source, 4);
+        for (var e : list) {
+            if (!e.parsed()) continue;
+            // Where it acts, as one box: what it writes (CommandZones.shape: fill/clone/place extents), else the hull of
+            // the points it names, else its source. A deny meets the box; an agent_may grant must hold all of it.
+            var shape = ua.zentix.almighty.policy.CommandZones.shape(dispatcher, parseAs, e.command());
+            int[] lo, hi;
+            if (shape != null && shape.lo() != null) {
+                lo = shape.lo();
+                hi = shape.hi();
+            } else {
+                java.util.List<int[]> pts = shape != null && !shape.points().isEmpty() ? shape.points()
+                        : !e.places().isEmpty() ? e.places() : java.util.List.of(here);
+                lo = pts.get(0).clone();
+                hi = pts.get(0).clone();
+                for (int[] p : pts) {
+                    for (int i = 0; i < 3; i++) {
+                        lo[i] = Math.min(lo[i], p[i]);
+                        hi[i] = Math.max(hi[i], p[i]);
+                    }
+                }
+            }
+            // A command that moves where it runs or forks is not known to stay in the box: never granted by a zone.
+            boolean pinned = shape != null && !shape.moved() && e.forks() <= 1;
+            var place = new ua.zentix.almighty.policy.rights.RightsTable.Place(e.dim(), lo, hi);
+            for (String k : e.kinds()) {
+                var row = t.refusedHere(s, k, place, now);
+                if (row != null) {
+                    String zone = row.where() instanceof ua.zentix.almighty.policy.rights.RightsTable.Meets m ? m.z().name() : row.source();
+                    RpcException x = new RpcException(403, "policy", "Not allowed: zone " + zone + " denies "
+                            + ua.zentix.almighty.policy.effect.Effect.words(k) + " (" + k + ") at " + lo[0] + " " + lo[1] + " " + lo[2]
+                            + (java.util.Arrays.equals(lo, hi) ? "" : " .. " + hi[0] + " " + hi[1] + " " + hi[2]));
+                    x.detail("layer", "zone");
+                    com.google.gson.JsonArray kinds = new com.google.gson.JsonArray();
+                    kinds.add(k);
+                    x.detail("kinds", kinds);
+                    x.detail("zone", zone);
+                    throw x;
+                }
+                if (s.player() == null && !held.contains(k)) {
+                    inside.merge(k, pinned && t.evaluate(s, java.util.Set.of(k), place, now).allowed(), Boolean::logicalAnd);
+                }
+            }
+        }
+        boolean more = false;
+        for (var e : inside.entrySet()) if (e.getValue() && held.add(e.getKey())) more = true;
+        return !more ? a : new ua.zentix.almighty.policy.effect.Decide.Allowance(a.profile(), a.role(), false, java.util.Set.copyOf(held),
+                a.maxLevel(), a.opLevel(), a.ceilingLevel(), a.levelNeeded(), a.resetQuestion(), a.modsAtRoleLevel());
     }
 
     /** The owner's method defaults directory ({@code config/almighty/rights/}, E2.3). */
@@ -1287,6 +1392,9 @@ public final class GmServer {
         int op = player == null ? 0 : Mc.opLevel(server, player.getGameProfile());
         var profile = profile();
         var allowance = allowance(profile, role, op, policies.current().ceiling(c.agent()), effects.levelNeeded(probe, cmds), c.player(), c.agent());
+        allowance = kindZones(profile, allowance, new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, c.player(),
+                c.player() == null || ua.zentix.almighty.policy.Identity.verified(c.player()), c.agent(), policies.current().ceiling(c.agent()), op),
+                list, ua.zentix.almighty.act.CommandRunner.sourceFor(server, level, pos, new ua.zentix.almighty.act.CommandRunner.As(0, player)));
         var d = ua.zentix.almighty.policy.effect.Decide.decide(list, allowance);
         if (d.outcome() != ua.zentix.almighty.policy.effect.Decide.Outcome.RUN) {
             boolean reset = d.outcome() == ua.zentix.almighty.policy.effect.Decide.Outcome.ASK_RESET;
@@ -1729,6 +1837,8 @@ public final class GmServer {
                     allowance.kinds(), buttonLevel, allowance.opLevel(), allowance.ceilingLevel(),
                     allowance.levelNeeded(), allowance.resetQuestion(), allowance.modsAtRoleLevel());
         }
+        allowance = kindZones(profile, allowance, new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, requester,
+                requester == null || ua.zentix.almighty.policy.Identity.verified(requester), r.agent(), r.ceiling(), op), list, source);
         var d = ua.zentix.almighty.policy.effect.Decide.decide(list, allowance);
         decidedAt = server.getTickCount();
         switch (d.outcome()) {

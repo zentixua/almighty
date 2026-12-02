@@ -48,12 +48,30 @@ public final class Status {
     /** The line a player reads. */
     public enum Line {
         THINKING("almighty.status.thinking"), ON_IT("almighty.status.on_it"),
-        QUEUED("almighty.status.queued"), QUEUED_BUDGET("almighty.status.queued_budget");
+        QUEUED("almighty.status.queued"), QUEUED_BUDGET("almighty.status.queued_budget"),
+        QUEUED_MODEL("almighty.status.queued_model"), QUEUED_TPS("almighty.status.queued_tps"),
+        QUEUED_CAPACITY("almighty.status.queued_capacity");
 
         final String key;
 
         Line(String key) {
             this.key = key;
+        }
+
+        /** A place-in-line line (the request waits behind the owner's limits). */
+        boolean queued() {
+            return this != THINKING && this != ON_IT;
+        }
+
+        /** The line for a limit's reason ({@code Limits.REASONS}): the player reads which limit holds them. */
+        static Line queued(String reason) {
+            return switch (reason == null ? "" : reason) {
+                case "budget" -> QUEUED_BUDGET;
+                case "model_limit" -> QUEUED_MODEL;
+                case "tps" -> QUEUED_TPS;
+                case "capacity" -> QUEUED_CAPACITY;
+                default -> QUEUED;
+            };
         }
     }
 
@@ -91,18 +109,18 @@ public final class Status {
     static Outcome step(Shown s, Requests.View v, long now) {
         if (v == null || !v.served()) return now >= s.until ? Outcome.END : Outcome.KEEP;
         if (v.leased()) {
-            if (s.line == Line.QUEUED || s.line == Line.QUEUED_BUDGET) s.set(Line.THINKING, now);
+            if (s.line.queued()) s.set(Line.THINKING, now);
             s.until = Math.max(s.until, now + HOLD_MS);
             return Outcome.KEEP;
         }
         if (v.position() > 0) {
             if (s.position != v.position()) s.dirty = true;
             s.position = v.position();
-            s.set("budget".equals(v.limit()) ? Line.QUEUED_BUDGET : Line.QUEUED, now);
+            s.set(Line.queued(v.limit()), now);
             return Outcome.KEEP;
         }
         // The limit was lifted: waiting to be taken, no longer behind it.
-        if (s.line == Line.QUEUED || s.line == Line.QUEUED_BUDGET) s.set(Line.THINKING, now);
+        if (s.line.queued()) s.set(Line.THINKING, now);
         if (v.lostAt() > 0 && now - v.lostAt() >= LOST_GRACE_MS) return Outcome.LOST;
         return now >= s.until ? Outcome.WAITING : Outcome.KEEP;
     }
@@ -145,7 +163,7 @@ public final class Status {
     public void heard(ServerPlayer player) {
         // A follow-up while the owner's limits hold the request: the place in line stays.
         Line now = line(player.getUUID());
-        if (now == Line.QUEUED || now == Line.QUEUED_BUDGET) return;
+        if (now != null && now.queued()) return;
         show(player, Line.THINKING);
     }
 
@@ -194,7 +212,7 @@ public final class Status {
 
     /** A line's text in the player's language. */
     public static Component text(Line line, int position, String lang) {
-        return line == Line.QUEUED || line == Line.QUEUED_BUDGET
+        return line.queued()
                 ? GmMessages.get(line.key, lang, name(), String.format(Locale.ROOT, "%d", position))
                 : GmMessages.get(line.key, lang, name());
     }
@@ -225,7 +243,7 @@ public final class Status {
     /** The player's place in line while the owner's limits hold their request (0: not queued). */
     public int position(UUID player) {
         Shown s = lines.get(player);
-        return s == null || (s.line != Line.QUEUED && s.line != Line.QUEUED_BUDGET) ? 0 : s.position;
+        return s == null || !s.line.queued() ? 0 : s.position;
     }
 
     /** When the player was last told their request was lost or left waiting (status clock), 0 if never. */

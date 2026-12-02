@@ -57,6 +57,13 @@ public final class Jobs {
     public static final int MAX_PER_WORKER = 32;
     /** The most jobs all of one agent's workers may have together: 8 × the per-worker bound, still bounded memory. */
     public static final int MAX_PER_AGENT = 256;
+    /** The owner's bounds ({@code work.jobs_per_worker}, {@code work.jobs_per_agent}; E8.5): the defaults above until set. */
+    private volatile int perWorker = MAX_PER_WORKER, perAgent = MAX_PER_AGENT;
+
+    public void bounds(int perWorker, int perAgent) {
+        this.perWorker = Math.max(1, perWorker);
+        this.perAgent = Math.max(1, perAgent);
+    }
 
     /**
      * Before making a job for the calling agent: 429 when its worker already has {@value #MAX_PER_WORKER} in the
@@ -75,12 +82,12 @@ public final class Jobs {
             own++;
             if (java.util.Objects.equals(j.worker(), worker)) mine++;
         }
-        if (mine >= MAX_PER_WORKER) {
+        if (mine >= perWorker) {
             throw new ua.zentix.almighty.bridge.RpcException(429, "jobs", "Agent " + agent
                     + (worker == null ? "" : " worker " + worker) + " has " + mine
                     + " jobs waiting or running: wait for them (job {id, wait}) or cancel some");
         }
-        if (own >= MAX_PER_AGENT) {
+        if (own >= perAgent) {
             throw new ua.zentix.almighty.bridge.RpcException(429, "jobs", "Agent " + agent + " has " + own
                     + " jobs waiting or running across all its workers: wait for them (job {id, wait}) or cancel some");
         }

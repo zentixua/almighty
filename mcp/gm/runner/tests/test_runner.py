@@ -234,6 +234,22 @@ class Retry(Base):
         self.assertIn("Agreements that concern", calls[1].texts[0], "the fresh process gets the memory again")
         self.assertEqual(1, len(self.bridge.of("requests.done")))
 
+    async def test_the_character_is_the_base_alone_with_a_fallback_for_an_older_mod(self):
+        """E7.2: the runner's system prompt is almighty:base (one prefix for every GM); a mod before E7.2 answers 404
+        there and its game_master note (base and default role) stands in."""
+        import runner as runner_main
+        from bridge import BridgeError
+        self.make()
+        self.bridge.answers["notes"] = lambda p: {"text": "BASE"} if p["id"] == "almighty:base" else {"text": "BASE+ROLE"}
+        self.assertEqual("BASE", await runner_main.character(self.bridge))
+
+        def old(p):
+            if p["id"] == "almighty:base":
+                raise BridgeError(404, "not_found", "No note almighty:base; notes {} lists them")
+            return {"text": "BASE+ROLE"}
+        self.bridge.answers["notes"] = old
+        self.assertEqual("BASE+ROLE", await runner_main.character(self.bridge))
+
     async def test_the_role_leads_a_new_session_and_follows_a_change(self):
         """E7.2 (ADR-9): the GM's role from the mod is the first thing a new session reads, before the request; a
         session that already has it is not sent it again until the owner changes it."""

@@ -88,6 +88,8 @@ public final class Knowledge {
             return gm.onMain(() -> fromData(server)).thenApplyAsync(data -> {
                 List<Notes.Note> all = withNorms(Notes.all(data, serverNotes(), worldDir), gm.norms(), role(gm, a));
                 try {
+                    // The base alone, by id only (the runner's system prompt; ADR-9).
+                    if (Base.BASE_ID.equals(id)) return Base.baseNote().full();
                     if (id != null) return Notes.get(all, id);
                 } catch (RpcException e) {
                     throw new CompletionException(e);
@@ -118,17 +120,16 @@ public final class Knowledge {
 
     /**
      * The notes in ADR-9's order: the base first ({@link Base#NOTE_ID}, from the jar: a datapack or mod note with that id
-     * is dropped, so nothing shadows it), then the asking agent's role ({@link GmRoles#NOTE_ID}, E7.2), then the world's
-     * house norms as {@code server:norms}, then the rest.
+     * is dropped, so nothing shadows it), with the asking agent's role after the base in the same note ({@link GmRoles},
+     * E7.2), then the world's house norms as {@code server:norms}, then the rest.
      */
     static List<Notes.Note> withNorms(List<Notes.Note> notes, Norms norms, String role) {
         List<Notes.Note> out = new java.util.ArrayList<>();
-        out.add(Base.note());
-        if (role != null) out.add(GmRoles.note(role));
+        out.add(Base.note(role));
         Notes.Note n = Norms.note(norms.text());
         if (n != null) out.add(n);
         for (Notes.Note o : notes) {
-            if (!o.id().equals(Norms.ID) && !o.id().equals(Base.NOTE_ID) && !o.id().equals(GmRoles.NOTE_ID)) out.add(o);
+            if (!o.id().equals(Norms.ID) && !o.id().equals(Base.NOTE_ID) && !o.id().equals(Base.BASE_ID)) out.add(o);
         }
         return out;
     }

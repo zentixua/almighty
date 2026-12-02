@@ -6,17 +6,18 @@
   "mixins": [
     "BlockEntityEditMixin",
     "ClearableMixin",
-    "EntityKillMixin",
     "ContainerEditMixin",
+    "EntityKillMixin",
     "ExplosionMixin",
     "FireBlockMixin",
     "FurnaceEditMixin",
     "HopperEditMixin",
     "LevelChunkMixin",
-    "LivingEntityDeathMixin",
     "LevelMixin",
+    "LivingEntityDeathMixin",
     "LootContainerEditMixin",
     "PlayerListMixin",
+    "ServerFunctionManagerMixin",
     "ServerLevelMixin"
   ],
   "injectors": {

@@ -154,6 +154,8 @@ public final class GmServer {
     private final LagGuard lagGuard = new LagGuard();
     /** E6.2: the GM's reload and datapack enable|disable, off the server thread; each run ends in a reload feed event. */
     private final ua.zentix.almighty.act.Reloads reloads;
+    /** E6.3: the GM's datapacks, documents of the world's store written out to {@code <world>/datapacks}. */
+    private final ua.zentix.almighty.packs.DataPacks dataPacks;
     private volatile boolean stopped;
     /** A drain of world calls is queued with the server's task queue (runs between ticks). */
     private final java.util.concurrent.atomic.AtomicBoolean drainQueued = new java.util.concurrent.atomic.AtomicBoolean();
@@ -296,8 +298,10 @@ public final class GmServer {
         this.packs = new ua.zentix.almighty.packs.Packs(server, worldAlmighty, GmConfig.PACKS_PUBLIC_URL::get, p -> bots.of(p) != null);
         this.profiles = new ua.zentix.almighty.policy.Profiles.Loaded(almightyConfig.resolve("profiles"), worldAlmighty.resolve("world.toml"));
         this.rightsDir = almightyConfig.resolve("rights");
+        this.dataPacks = new ua.zentix.almighty.packs.DataPacks(server, worldAlmighty, server.getWorldPath(LevelResource.DATAPACK_DIR),
+                reloads, this::packChange);
         this.files = new ua.zentix.almighty.policy.ConfigFiles(almightyConfig, policies, gate, ua.zentix.almighty.policy.ConfigFiles.digest(decisions))
-                .world(norms, profiles);
+                .world(norms, profiles).datapacks(dataPacks);
         // Read the profiles once now (server thread), so a profile can be chosen before anything asks for one.
         profiles.refresh(server.getResourceManager(), System.currentTimeMillis());
         // F10, E2.7: what a request beyond the player's rights does on this world's profile is a row of the ask column.
@@ -700,11 +704,15 @@ public final class GmServer {
         return receiptsSent;
     }
 
-    /** This server's game master; null if the server has not started yet or has already stopped. */
     public ua.zentix.almighty.act.Reloads reloads() {
         return reloads;
     }
 
+    public ua.zentix.almighty.packs.DataPacks dataPacks() {
+        return dataPacks;
+    }
+
+    /** This server's game master; null if the server has not started yet or has already stopped. */
     public static GmServer of(MinecraftServer server) {
         GmServer gm = current;
         return gm != null && gm.server == server ? gm : null;
@@ -929,6 +937,7 @@ public final class GmServer {
      */
     void stop() {
         reloads.stop();
+        dataPacks.stop();
         stopped = true;
         ua.zentix.almighty.packs.PackHost.uninstall();
         ua.zentix.almighty.documents.DocumentStore.listen(null);
@@ -1649,6 +1658,20 @@ public final class GmServer {
     /** Open journal changes of declarative rules, by creator and rule; closed after {@link #RULE_CHANGE_TICKS}. */
     private final java.util.Map<String, Journal.Change> ruleChanges = new java.util.HashMap<>();
     private final java.util.Map<String, Long> ruleChangeOpened = new java.util.HashMap<>();
+
+    /**
+     * The open change for a GM datapack's functions (E6.3, server thread): one per pack, open for up to
+     * {@link #RULE_CHANGE_TICKS} as a rule's (method {@code pack <name>}, the owner's: packs are written by the owner).
+     */
+    private Journal.Change packChange(String pack) {
+        String key = "pack/" + pack;
+        Journal.Change open = ruleChanges.get(key);
+        if (open != null) return open;
+        Journal.Change change = journal.begin(ua.zentix.almighty.bridge.Caller.INTERNAL.name(), "pack " + pack, null);
+        ruleChanges.put(key, change);
+        ruleChangeOpened.put(key, (long) server.getTickCount());
+        return change;
+    }
 
     /** The open change for this rule's writes (server thread), opening one if none is open. */
     private Journal.Change ruleChange(ua.zentix.almighty.rules.Declarative.Creator c, String rule) {
@@ -3024,6 +3047,8 @@ public final class GmServer {
         out.addProperty("bots_stopped", pause(agent));
         out.addProperty("jobs_cancelled", cancelJobs(agent, false));
         out.add("rules_off", rules.turnOffAgents(agent, "stopped by the owner (/almighty stop)"));
+        // E6.3: the GM's datapacks are the owner's, so only a stop of every agent turns their functions off.
+        if (agent == null) out.addProperty("datapacks_disabled", dataPacks.disableAll());
         // Its bots' and rules' open changes close now, so /almighty undo reverts their work at once (E3.6).
         for (var it = ruleChanges.entrySet().iterator(); it.hasNext(); ) {
             var entry = it.next();

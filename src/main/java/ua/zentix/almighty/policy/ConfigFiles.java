@@ -81,6 +81,65 @@ public final class ConfigFiles {
         return this;
     }
 
+    /** The game master's datapacks (E6.3): {@code datapacks/<name>} under {@code file}, written only with {@code packs.write}. */
+    private ua.zentix.almighty.packs.DataPacks dataPacks;
+
+    public ConfigFiles datapacks(ua.zentix.almighty.packs.DataPacks packs) {
+        this.dataPacks = packs;
+        return this;
+    }
+
+    /**
+     * {@code file} on {@code datapacks/<name>} (E6.3): the pack as one document ({@code {"files": {"data/<ns>/…": text}}}),
+     * read by any agent, written and walked back only by a holder of {@code almighty.packs.write} (the owner by
+     * default: a pack's functions run every tick at level 2); the fence refuses Almighty's own data.
+     */
+    private JsonObject packFile(Args a, String action, String path) throws IOException, RpcException {
+        if (dataPacks == null) throw RpcException.notFound("No datapacks on this server");
+        String name = path.substring(ua.zentix.almighty.packs.DataPacks.DIR.length());
+        String doc;
+        try {
+            doc = ua.zentix.almighty.packs.DataPacks.doc(name);
+        } catch (IllegalArgumentException e) {
+            throw RpcException.badRequest("path: datapacks/<name>: " + e.getMessage());
+        }
+        var store = dataPacks.declared(name);
+        Path file = store.root().resolve(doc);
+        try {
+            switch (action) {
+                case "read" -> {
+                    if (!Files.isRegularFile(file)) throw RpcException.notFound("No pack " + name);
+                    JsonObject out = new JsonObject();
+                    out.addProperty("path", path);
+                    out.addProperty("text", Files.readString(file, StandardCharsets.UTF_8));
+                    return out;
+                }
+                case "write" -> {
+                    if (!may(a, Node.PACKS_WRITE)) throw new RpcException(403, "policy", "Datapacks are written only when the owner asks ("
+                            + Node.PACKS_WRITE.key() + "): their functions run on the server at level 2");
+                    var r = store.write(doc, a.string("text"));
+                    if (r.reload() != null) throw new RpcException(500, "reload", r.reload());
+                    JsonObject out = done(path, "write", "written to datapacks/" + ua.zentix.almighty.packs.DataPacks.PREFIX + name
+                            + "; enable it with the command datapack enable \"" + ua.zentix.almighty.packs.DataPacks.packId(name) + "\"");
+                    out.addProperty("pack", ua.zentix.almighty.packs.DataPacks.packId(name));
+                    return out;
+                }
+                case "undo" -> {
+                    if (!may(a, Node.PACKS_WRITE)) throw new RpcException(403, "policy", "Datapacks are walked back only when the owner asks");
+                    var r = store.undo(doc);
+                    if (r == null) throw RpcException.notFound("No earlier " + path + " saved");
+                    if (r.reload() != null) throw new RpcException(500, "reload", r.reload());
+                    return done(path, "undo", "the earlier pack is back");
+                }
+                default -> throw RpcException.badRequest("action: read, write or undo (" + path + ")");
+            }
+        } catch (ua.zentix.almighty.documents.DocumentStore.Invalid e) {
+            throw RpcException.badRequest(e.getMessage());
+        } catch (ua.zentix.almighty.documents.DocumentStore.Conflict e) {
+            throw RpcException.conflict(e.getMessage());
+        }
+    }
+
     static final String NORMS = "norms.md";
     static final String WORLD = "world.toml";
 
@@ -285,6 +344,7 @@ public final class ConfigFiles {
         try {
             String path = a.has("path") ? a.string("path") : null;
             if (NORMS.equals(path) || WORLD.equals(path)) return worldFile(a, action, path);
+            if (path != null && path.startsWith(ua.zentix.almighty.packs.DataPacks.DIR)) return packFile(a, action, path);
             return switch (action) {
                 case "list" -> list();
                 case "read" -> read(a, a.string("path"));

@@ -192,6 +192,93 @@ public final class GmRuleGameTests {
     }
     //?}
 
+    /**
+     * E6.3 (ADR-8): a GM datapack is a document the owner writes through {@code file}: a player's request for it is
+     * refused (owner by default), the fence refuses a pack touching Almighty's own data (here emptying {@code never_build}),
+     * the owner's pack is written out to {@code <world>/datapacks}, enabled through the reload lever and its {@code #load}
+     * function runs (recorded into the pack's change); {@code undo} of the write takes the pack away and its function is
+     * gone after the reload.
+     */
+    @GameTest(template = "floor", batch = "gm_rules_datapack", timeoutTicks = 20000)
+    public static void aGmDatapackIsTheOwnersFencedAndUndone(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        BlockPos mark = h.absolutePos(new BlockPos(5, 2, 5));
+        Policy before = gm.policies().current();
+        ServerPlayer member = player(h, "pack-member", UUID.randomUUID());
+        try {
+            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\""));
+            String t = ticket(h, gm, member);
+            String pack = "{\"files\":{\"data/e63/function/load.mcfunction\":\"setblock " + mark.getX() + " " + mark.getY() + " " + mark.getZ()
+                    + " minecraft:gold_block\\n\",\"data/minecraft/tags/function/load.json\":\"{\\\"values\\\":[\\\"e63:load\\\"]}\"}}";
+            JsonObject write = new JsonObject();
+            write.addProperty("action", "write");
+            write.addProperty("path", "datapacks/e63");
+            write.addProperty("text", pack);
+            write.addProperty("for", t);
+            check(refused(gm, "file", write.toString()).status() == 403, "a member's request writes no datapack");
+            JsonObject fenced = new JsonObject();
+            fenced.addProperty("action", "write");
+            fenced.addProperty("path", "datapacks/e63fence");
+            fenced.addProperty("text", "{\"files\":{\"data/almighty/tags/block/never_build.json\":\"{\\\"replace\\\":true,\\\"values\\\":[]}\"}}");
+            RpcException fence = assertRefused(() -> gm.dispatch().invoke(ua.zentix.almighty.bridge.Caller.INTERNAL, "file", fenced).join());
+            check(fence.status() == 400 && fence.getMessage().contains("never writes Almighty's own data"), "the fence: " + fence.getMessage());
+        } finally {
+            gm.policies().set(before);
+            server.getPlayerList().remove(member);
+        }
+        JsonObject owner = new JsonObject();
+        owner.addProperty("action", "write");
+        owner.addProperty("path", "datapacks/e63");
+        owner.addProperty("text", "{\"files\":{\"data/e63/function/load.mcfunction\":\"setblock " + mark.getX() + " " + mark.getY() + " " + mark.getZ()
+                + " minecraft:gold_block\\n\",\"data/minecraft/tags/function/load.json\":\"{\\\"values\\\":[\\\"e63:load\\\"]}\"}}");
+        GmGameTests.call(h, "file", owner).join();
+        long writeChange = -1;
+        for (JsonElement c : gm.journal().list(10)) {
+            JsonObject o = c.getAsJsonObject();
+            if (o.get("method").getAsString().equals("file") && writeChange < 0) writeChange = o.get("id").getAsLong();
+        }
+        check(writeChange > 0, "the write is a change: " + gm.journal().list(3));
+        check(java.nio.file.Files.isRegularFile(server.getWorldPath(net.minecraft.world.level.storage.LevelResource.DATAPACK_DIR)
+                .resolve("almighty-e63/data/e63/function/load.mcfunction")), "written out to the world's datapacks");
+        GmGameTests.call(h, "command", GmGameTests.params("{\"commands\":[\"datapack enable \\\"file/almighty-e63\\\"\"]}")).join();
+        long change = writeChange;
+        int[] stage = {0};
+        h.succeedWhen(() -> {
+            try {
+                if (stage[0] == 0) {
+                    // The reload runs in wall time; the pack's #load runs once it applied.
+                    check(hasFunction(server, "e63:load") && h.getLevel().getBlockState(mark).is(Blocks.GOLD_BLOCK), "the pack's #load ran");
+                    GmGameTests.call(h, "undo", GmGameTests.params("{\"change\":%d}", change)).join();
+                    stage[0] = 1;
+                    throw new GameTestAssertException("undoing");
+                }
+                check(!hasFunction(server, "e63:load"), "undone: the pack is gone after the reload");
+                check(!java.nio.file.Files.exists(server.getWorldPath(net.minecraft.world.level.storage.LevelResource.DATAPACK_DIR).resolve("almighty-e63")),
+                        "its folder is gone");
+                h.getLevel().setBlockAndUpdate(mark, Blocks.AIR.defaultBlockState());
+            } catch (GameTestAssertException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new GameTestAssertException(e.toString());
+            }
+        });
+    }
+
+    private static RpcException assertRefused(java.util.concurrent.Callable<?> call) {
+        try {
+            call.call();
+        } catch (RpcException e) {
+            return e;
+        } catch (java.util.concurrent.CompletionException e) {
+            if (e.getCause() instanceof RpcException r) return r;
+            throw new GameTestAssertException("refused with " + e.getCause());
+        } catch (Exception e) {
+            throw new GameTestAssertException("refused with " + e);
+        }
+        throw new GameTestAssertException("allowed");
+    }
+
     private static void deleteTree(java.nio.file.Path root) throws java.io.IOException {
         try (var walk = java.nio.file.Files.walk(root)) {
             for (java.nio.file.Path f : walk.sorted(java.util.Comparator.reverseOrder()).toList()) java.nio.file.Files.deleteIfExists(f);

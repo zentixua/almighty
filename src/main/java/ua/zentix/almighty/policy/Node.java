@@ -39,6 +39,8 @@ public enum Node {
     // E6.6: resource packs on players (what everyone sees and hears); a required one disconnects a player who declines.
     PACKS("packs", "put resource packs on players (optional ones: a player may decline)"),
     PACKS_REQUIRED("packs.required", "put required resource packs on players (declining one disconnects them)"),
+    // E6.3, ADR-8: a datapack's functions run on the server every tick at level 2, so writing one is code-equivalent.
+    PACKS_WRITE("packs.write", "write the game master's datapacks (their functions run on the server at level 2)"),
     // E4.5 (principle 6): who may change which of Almighty's files is a row of the same table; all owner by default.
     // A request holding one writes that area through file; the agent unasked keeps its friction (ConfigFiles).
     FILE_POLICY("file.policy", "ask for policy.toml changes (one that grants still waits for the owner's approval)"),

@@ -2341,8 +2341,16 @@ public final class GmServer {
         private final Map<String, it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<List<Journal.MinedBreak>>> breaks = new java.util.HashMap<>();
         private final Map<String, it.unimi.dsi.fastutil.longs.Long2BooleanOpenHashMap> decided = new java.util.HashMap<>();
 
+        /** What each mined position held before the change first wrote it. */
+        private final Map<String, it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<net.minecraft.world.level.block.state.BlockState>> first = new java.util.HashMap<>();
+
         TakeBack(long id, Journal.Records rec) {
             this.id = id;
+            for (int i = 0; i < rec.size(); i++) {
+                if (rec.before()[i] == null) continue;
+                first.computeIfAbsent(rec.dims().get(rec.dim()[i]), k -> new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>())
+                        .putIfAbsent(rec.pos()[i], rec.before()[i]);
+            }
             for (Journal.MinedBreak br : rec.breaks()) {
                 breaks.computeIfAbsent(br.dim(), k -> new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>())
                         .computeIfAbsent(br.pos(), k -> new ArrayList<>()).add(br);
@@ -2355,6 +2363,14 @@ public final class GmServer {
             if (list == null) return true;
             var seen = decided.computeIfAbsent(dim, k -> new it.unimi.dsi.fastutil.longs.Long2BooleanOpenHashMap());
             if (seen.containsKey(at)) return seen.get(at);
+            // Already as it was before the change (a block the bot placed and mined again): nothing to put back, and
+            // taking the drop would cost the bot what it placed. Left as it is.
+            net.minecraft.server.level.ServerLevel lv = ua.zentix.almighty.audit.PlayerSnapshot.level(server, dim);
+            var was = first.get(dim);
+            if (lv != null && was != null && was.get(at) != null && lv.getBlockState(net.minecraft.core.BlockPos.of(at)) == was.get(at)) {
+                seen.put(at, false);
+                return false;
+            }
             boolean ok = takeAll(dim, list);
             seen.put(at, ok);
             return ok;
@@ -2368,10 +2384,14 @@ public final class GmServer {
             ua.zentix.almighty.bot.Bot bot = method.startsWith("bot ") ? bots.find(method.substring(4)) : null;
             net.minecraft.server.level.ServerPlayer player = bot == null ? null : bot.player();
             List<net.minecraft.world.entity.Entity> lying = new ArrayList<>();
-            Map<Integer, Integer> items = new java.util.HashMap<>();
+            Map<Integer, Integer> items = new java.util.HashMap<>(), byType = new java.util.HashMap<>();
             int xp = 0;
             for (Journal.MinedBreak br : list) {
                 for (Journal.Drop d : br.items()) {
+                    if (Journal.HELD.equals(d.uuid())) {
+                        byType.merge(d.hash(), d.count(), Integer::sum);
+                        continue;
+                    }
                     net.minecraft.world.entity.Entity e = level.getEntity(d.uuid());
                     if (e instanceof net.minecraft.world.entity.item.ItemEntity item && !e.isRemoved()
                             && net.minecraft.world.item.ItemStack.hashItemAndComponents(item.getItem()) == d.hash() && item.getItem().getCount() == d.count()) {
@@ -2386,11 +2406,29 @@ public final class GmServer {
                     else xp += o.count();
                 }
             }
-            if ((!items.isEmpty() || xp > 0) && player == null) return false;
+            if ((!items.isEmpty() || !byType.isEmpty() || xp > 0) && player == null) return false;
             if (!items.isEmpty() && !holds(player.getInventory(), items)) return false;
+            if (!byType.isEmpty()) {
+                Map<Integer, Integer> have = Journal.counts(player.getInventory());
+                for (var n : byType.entrySet()) if (have.getOrDefault(n.getKey(), 0) < n.getValue()) return false;
+            }
             if (xp > 0 && player.totalExperience < xp) return false;
             lying.forEach(net.minecraft.world.entity.Entity::discard);
             if (!items.isEmpty()) GmServer.take(player.getInventory(), items);
+            if (!byType.isEmpty()) {
+                var inv = player.getInventory();
+                Map<Integer, Integer> left = new java.util.HashMap<>(byType);
+                for (int i = 0; i < inv.getContainerSize(); i++) {
+                    net.minecraft.world.item.ItemStack st = inv.getItem(i);
+                    if (st.isEmpty()) continue;
+                    int k = Journal.typeKey(st), want = left.getOrDefault(k, 0);
+                    if (want <= 0) continue;
+                    int n = Math.min(want, st.getCount());
+                    st.shrink(n);
+                    left.put(k, want - n);
+                }
+                inv.setChanged();
+            }
             if (xp > 0) player.giveExperiencePoints(-xp);
             return true;
         }

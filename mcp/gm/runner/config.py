@@ -105,6 +105,9 @@ def load(path=None, env=None):
         else:
             kw[k] = v
     s = Settings(**kw)
+    # E8.3: the pool is the default, but a config written for kept sessions with max_live = 1 keeps working in kept mode.
+    if "session_mode" not in data and s.max_live < 2:
+        s = dataclasses.replace(s, session_mode="kept")
     if s.api_key_file and s.oauth_token_file:
         raise ValueError("runner.toml: api_key_file or oauth_token_file, not both")
     for lane in LANES:

@@ -243,7 +243,7 @@ class Runner:
                 res = await self.turn(c, item)
                 shared = res.shared
                 answered = len(item.messages)
-                if h and not res.err:
+                if h and not res.err and not item.handed_off:
                     await self.seen(item.lease, h, h.base + answered)
                 while h and h.extra and not res.err and not item.handed_off:
                     # Follow-ups that came during the turn: answered in the same conversation, same lease.
@@ -763,7 +763,9 @@ class Runner:
         queue: forgotten here, the request comes again through take."""
         for lease, h in list(self.held.items()):
             try:
-                r = await self.bridge.call("requests.heartbeat", {"lease": lease, "seen": h.answered})
+                # A master-held lease counts only what the conversation answered beside it: no seen (the master redoes
+                # the whole request if its lease is lost).
+                r = await self.bridge.call("requests.heartbeat", {"lease": lease, "seen": h.answered} if h.holder == "front" else {"lease": lease})
             except BridgeError as e:
                 # A lease closed by done or a handoff while this call was on its way is not lost (X7 counted 3 so).
                 if e.status in (403, 409) and self.held.pop(lease, None) is not None:

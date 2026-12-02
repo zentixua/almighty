@@ -172,6 +172,11 @@ public final class Requests {
         int answered;
         /** Messages the current holder's take gave it (what its first turn saw); 0 while queued. */
         int given;
+        /**
+         * Messages trimmed from the front since the current holder's take (G9): the holder counts {@code seen} from the
+         * request as it took it, so its count is shifted by these before it indexes the messages now held.
+         */
+        int trimmedSinceTake;
         String lease, worker, leaseAgent;
         long expires;
         int attempts;
@@ -328,6 +333,7 @@ public final class Requests {
             r.delivered = Math.max(0, r.delivered - 1);
             r.answered = Math.max(0, r.answered - 1);
             r.given = Math.max(0, r.given - 1);
+            if (r.lease != null) r.trimmedSinceTake++;
         }
         if (unanswered && tell) drop(new Drop(r.player, r.name, r.id, "trimmed"));
     }
@@ -535,6 +541,7 @@ public final class Requests {
                     JsonObject out = describe(next, false);
                     next.delivered = next.messages.size();
                     next.given = next.delivered;
+                    next.trimmedSinceTake = 0;
                     return out;
                 }
                 if (left <= 0) return null;
@@ -570,8 +577,9 @@ public final class Requests {
         lock.lock();
         try {
             Request r = leased(lease, agent);
-            if (seen > r.answered) {
-                r.answered = Math.max(r.answered, Math.min(seen, r.delivered));
+            int now = seen - r.trimmedSinceTake;   // the holder's count, on the messages held now
+            if (now > r.answered) {
+                r.answered = Math.max(r.answered, Math.min(now, r.delivered));
                 dirty = true;
             }
             r.expires = clock.getAsLong() + LEASE_MS;
@@ -631,7 +639,7 @@ public final class Requests {
             JsonObject out = new JsonObject();
             out.addProperty("request", r.id);
             // What an earlier holder answered counts too: a new holder that finds nothing new closes the request.
-            int answered = Math.max(Math.min(r.answered, r.messages.size()), seen < 0 ? r.delivered : Math.min(r.delivered, seen));
+            int answered = Math.max(Math.min(r.answered, r.messages.size()), seen < 0 ? r.delivered : Math.min(r.delivered, Math.max(0, seen - r.trimmedSinceTake)));
             int unseen = r.messages.size() - answered;
             if (unseen > 0) {
                 // The follow-ups alone stay open: what the holder answered is done.
@@ -663,6 +671,7 @@ public final class Requests {
         // The next holder gets the whole request.
         r.delivered = 0;
         r.given = 0;
+        r.trimmedSinceTake = 0;
         dirty = true;
     }
 

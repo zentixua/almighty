@@ -38,13 +38,11 @@ class NodesTest {
         Nodes.start(null, () -> friends);
         Nodes.snapshot(Map.of(PLAYER, "Player", OWNER, "Owner"), Map.of(), true);
         Nodes.handler(h);
-        Nodes.roleOption(() -> true);
     }
 
     @AfterEach
     void tearDown() {
         Nodes.handler(null);
-        Nodes.roleOption(() -> false);
         Identity.mode(Identity.Mode.AUTO);
     }
 
@@ -66,9 +64,6 @@ class NodesTest {
             }
         });
         assertEquals(Role.BUILDER, Nodes.role(PLAYER), "the plugin's role over the preset's member");
-        Nodes.roleOption(() -> false);
-        assertEquals(Role.MEMBER, Nodes.role(PLAYER), "on legacy (policy.toml v1) the meta changes nothing");
-        Nodes.roleOption(() -> true);
         assertEquals(Role.OWNER, Nodes.role(OWNER), "policy owners stay owners whatever the plugin says");
         assertEquals(Role.GUEST, Nodes.role(UNVERIFIED), "an unverified player is a guest whatever the plugin says");
         role[0] = "owner";

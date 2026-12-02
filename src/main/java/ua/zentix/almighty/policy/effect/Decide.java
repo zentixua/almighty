@@ -10,7 +10,7 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * Rights by effect, one pure function (feedback F4 shadow, F5 switch; design 3.1): the layers in order, each named in
+ * Rights by effect, one pure function (feedback F4, F5; design 3.1): the layers in order, each named in
  * the trace, the first that stops the call deciding it:
  * <ol>
  * <li><b>content limits</b>: what no one below the owner gets ({@link ua.zentix.almighty.policy.ContentLimits});</li>
@@ -43,12 +43,7 @@ public final class Decide {
      * lowest level at which the command parses (0: any), and whether a reset asks.
      */
     public record Allowance(String profile, String role, boolean owner, Set<String> kinds, int maxLevel, int opLevel, int ceilingLevel,
-                            int levelNeeded, boolean resetQuestion, boolean modsAtRoleLevel) {
-        /** A mod command at the player's own level (every template but one that says otherwise, {@code Profiles.Compat}). */
-        public Allowance(String profile, String role, boolean owner, Set<String> kinds, int maxLevel, int opLevel, int ceilingLevel,
-                         int levelNeeded, boolean resetQuestion) {
-            this(profile, role, owner, kinds, maxLevel, opLevel, ceilingLevel, levelNeeded, resetQuestion, false);
-        }
+                            int levelNeeded, boolean resetQuestion) {
 
         /** The level a classified command runs at: the role's power (or the player's own, if higher), under the ceiling. */
         public int power() {
@@ -113,11 +108,8 @@ public final class Decide {
             return new Decision(Outcome.REFUSE, ALLOWANCE, why, Set.copyOf(missing), 0, trace);
         }
         trace.add(ALLOWANCE + ": pass");
-        // Where the template runs mod commands at the role's level (legacy: policy.toml v1 ran every command at the role's
-        // level, Profiles.Compat) a role holding "mods" runs them at its role's power; elsewhere, the owner included, at
-        // what the player could type themself (F5).
-        boolean roleMods = a.kinds().contains(Effect.MODS) && a.modsAtRoleLevel();
-        int level = mods && !roleMods ? a.ownPower() : a.power();
+        // An unclassified mod command runs at what the player could type themself, the owner included (F5).
+        int level = mods ? a.ownPower() : a.power();
         if (a.levelNeeded() > level) {
             String why = "needs permission level " + a.levelNeeded() + ", the call runs at " + level
                     + (mods ? " (an unclassified mod command runs at the player's own level)" : "");

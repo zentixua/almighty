@@ -94,7 +94,7 @@ def run(policy, model, rep, only=None, norms=None):
     os.makedirs(raw, exist_ok=True)
     world.set_policy(policy)
     world.set_norms(norms_text(norms) if norms else "")
-    # The profile goes with the norms; without norms the world is legacy (as before profiles).
+    # The profile goes with the norms; without norms the world keeps no choice (the default template).
     world.set_profile(TEMPLATES[norms] if norms else None)
     reqs = [r for r in REQUESTS if not only or r["id"] in only]
     random.Random(rep).shuffle(reqs)

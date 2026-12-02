@@ -58,7 +58,6 @@ def offline_uuid(name):
 # ---- prepare ---------------------------------------------------------------------------------------------------
 
 POLICY = """# Load test policy (tools/loadtest): friends, offline identity (the bots are offline-mode players), no owner.
-version = 2
 preset = "friends"
 identity = "offline"
 owners = []

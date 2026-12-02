@@ -60,7 +60,7 @@ def read_norms():
 
 
 def set_profile(name):
-    """The world's profile (world.toml); None removes the choice (legacy)."""
+    """The world's profile (world.toml); None removes the choice (the server writes setup's template at its next start)."""
     os.makedirs(world_dir(), exist_ok=True)
     path = f"{world_dir()}/world.toml"
     if name:

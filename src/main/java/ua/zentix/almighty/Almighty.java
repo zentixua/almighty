@@ -51,6 +51,18 @@ public final class Almighty {
         if (c != null && level instanceof net.minecraft.server.level.ServerLevel l) c.mined(ua.zentix.almighty.platform.Mc.id(l.dimension()).toString(), pos);
     }
 
+    /**
+     * A player's world act at the loader's interaction event (E2.12, ADR-15): true when it must be cancelled (a GM bot's
+     * act the driving subject may not do; never a real player's).
+     */
+    public static boolean botActRefused(net.minecraft.world.entity.player.Player player, ua.zentix.almighty.bot.Bots.Act act,
+                                        net.minecraft.world.level.LevelAccessor level, net.minecraft.core.BlockPos pos,
+                                        net.minecraft.world.entity.Entity target) {
+        if (!(player instanceof net.minecraft.server.level.ServerPlayer p) || !(level instanceof net.minecraft.server.level.ServerLevel l)) return false;
+        GmServer gm = GmServer.of(l.getServer());
+        return gm != null && gm.bots().refusal(p, act, l, pos, target) != null;
+    }
+
     /** A player used the block at {@code pos} (the loader's event): a container's copy is stale (F8b). */
     public static void playerUsed(net.minecraft.world.level.Level level, net.minecraft.core.BlockPos pos) {
         GmServer gm = level instanceof net.minecraft.server.level.ServerLevel l ? GmServer.of(l.getServer()) : null;

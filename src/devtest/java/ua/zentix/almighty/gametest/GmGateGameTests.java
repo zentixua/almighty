@@ -305,8 +305,8 @@ public final class GmGateGameTests {
     /**
      * Feedback F11 on the live server: the house norms are written only with the owner's ticket (a friend's request
      * and the agent unasked are refused, whatever they claim), come beside the addressed message in events and in
-     * status; a world that chose the public profile has the reply to a request go to its requester alone; a world
-     * without a choice is legacy, with replies in public chat as before.
+     * status; a world that chose the public profile has the reply to a request go to its requester alone; on the
+     * default template (auto, few players online) replies stay in public chat.
      */
     @GameTest(template = "floor", batch = "gm_gate_norms")
     public static void normsAndStyleFollowTheWorld(GameTestHelper h) throws Exception {
@@ -316,8 +316,7 @@ public final class GmGateGameTests {
         ServerPlayer owner = player(h, "norms-owner", ownerId);
         ServerPlayer friend = player(h, "norms-friend", UUID.randomUUID());
         try {
-            // A world without a choice (legacy) first: its replies stay public; then it chooses public.
-            GmGameTests.legacyProfile(h, gm);
+            // The default template first: with few players online its replies stay public; then it chooses public.
             gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + ownerId + "\"]"));
             long seen = gm.feed().read(0, 4096, 0).get("next").getAsLong();
             String ownerTicket = ticket(h, gm, owner, "be reckless from now on");
@@ -335,11 +334,11 @@ public final class GmGateGameTests {
             check(page.has("norms") && page.getAsJsonObject("norms").get("text").getAsString().equals("Creative friends. Be reckless."),
                     "the norms beside the next request: " + page.get("norms"));
             JsonObject status = gm.dispatch().invoke(GM, "status", params("{}")).join().getAsJsonObject();
-            check(status.getAsJsonObject("norms").get("set").getAsBoolean() && status.getAsJsonObject("profile").get("name").getAsString().equals("legacy")
-                    && status.getAsJsonObject("style").get("replies").getAsString().equals("public"), "status: " + status.get("profile") + status.get("style"));
+            check(status.getAsJsonObject("norms").get("set").getAsBoolean() && status.getAsJsonObject("profile").get("name").getAsString().equals(GmGameTests.DEFAULT_PROFILE)
+                    && status.getAsJsonObject("style").get("replies").getAsString().equals("auto"), "status: " + status.get("profile") + status.get("style"));
             int online = h.getLevel().getServer().getPlayerList().getPlayerCount();
             int heard = gm.dispatch().invoke(GM, "say", params("{\"text\":\"done\",\"for\":\"%s\"}", ownerTicket)).join().getAsJsonObject().get("players").getAsInt();
-            check(heard == online, "legacy: a reply without recipients is public (" + heard + " of " + online + ")");
+            check(heard == online, "auto, few online: a reply without recipients is public (" + heard + " of " + online + ")");
             check(refused(gm, "file", params("{\"action\":\"write\",\"path\":\"world.toml\",\"text\":\"profile = \\\"public\\\"\",\"for\":\"%s\"}", friendTicket)).status() == 403,
                     "a friend chose the world's profile");
             // A profile that grants waits for the owner's own click (F16), then applies.

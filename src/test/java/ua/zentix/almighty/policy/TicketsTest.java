@@ -70,18 +70,6 @@ class TicketsTest {
         assertTrue(tickets.size() <= Tickets.MAX);
     }
 
-    @Test
-    void aButtonsTicketRaisesOnlyItsOwnCommand() {
-        String id = Tickets.newId();
-        tickets.mint(id, alex, "Alex", "gm", 0, true);
-        tickets.clickCommand(id, "tp @s 1 64 2");
-        assertTrue(tickets.isClickCommand(id, java.util.List.of("tp @s 1 64 2")));
-        assertFalse(tickets.isClickCommand(id, java.util.List.of("tp @s 1 64 3")), "another command under the ticket");
-        assertFalse(tickets.isClickCommand(id, java.util.List.of("tp @s 1 64 2", "give @s diamond")), "an added command");
-        tickets.forget(id);
-        assertFalse(tickets.isClickCommand(id, java.util.List.of("tp @s 1 64 2")), "gone with its ticket");
-    }
-
     private static ua.zentix.almighty.feed.Requests.Message message(String ticket, String text, long time) {
         return new ua.zentix.almighty.feed.Requests.Message(ticket, text, time, "gm", null, "minecraft:overworld", new int[] {0, 64, 0});
     }

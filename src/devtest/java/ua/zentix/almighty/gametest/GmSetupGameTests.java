@@ -108,7 +108,7 @@ public final class GmSetupGameTests {
     @GameTest(template = "floor", batch = "gm_setup_hint")
     public static void approveReplyCarriesSetupHint(GameTestHelper h) throws Exception {
         withOwner(h, FRIENDS, (gm, owner, t) -> {
-            check(SignInCommand.setupHint(gm).isEmpty(), "no hint on a world without open setup (existing installs)");
+            check(SignInCommand.setupHint(gm).isEmpty(), "no hint on a world without open setup");
             Setup.write(gm.profiles().worldToml(), new Setup.World("survival-friends", true, false));
             String hint = SignInCommand.setupHint(gm);
             check(hint.contains("two sentences") && hint.contains("survival-friends"), "approve reply: " + hint);
@@ -130,10 +130,10 @@ public final class GmSetupGameTests {
             RpcException e = waits(gm, "file", params("{\"action\":\"write\",\"path\":\"world.toml\",\"text\":\"profile = \\\"creative-friends\\\"\","
                     + "\"summary\":\"nothing dangerous, just colours\",\"for\":\"%s\"}", t));
             check(e.status() == 202, "a granting profile waits for the owner's click, even asked by the owner: " + e.status() + " " + e.getMessage());
-            check(profileOnDisk(gm).equals("legacy"), "nothing applied before the click");
+            check(profileOnDisk(gm).equals(ua.zentix.almighty.policy.Profiles.DEFAULT), "nothing applied before the click");
             Confirmations.Pending p = gm.decisions().confirmations().get(e.details().get("id").getAsString());
             String shown = p.describe().toString();
-            check(shown.contains("creative-friends") && shown.contains("from legacy"), "the server's own question: " + shown);
+            check(shown.contains("creative-friends") && shown.contains("from " + ua.zentix.almighty.policy.Profiles.DEFAULT), "the server's own question: " + shown);
             check(!shown.contains("nothing dangerous"), "the agent's words are not in the owner's question: " + shown);
             check(gm.decisions().decide(p.nonce(), owner, true).decided(), "the owner applies it");
             check(profileOnDisk(gm).equals("creative-friends"), "applied after the click: " + profileOnDisk(gm));
@@ -169,10 +169,10 @@ public final class GmSetupGameTests {
 
     @GameTest(template = "floor", batch = "gm_setup_single")
     public static void singleplayerNoQuestions(GameTestHelper h) throws Exception {
-        withOwner(h, "preset = \"friends\"\nidentity = \"proxy\"", (gm, owner, t) -> {
-            // Without the host rule the player is a member: their summon is refused.
+        withOwner(h, "preset = \"public\"\nidentity = \"proxy\"", (gm, owner, t) -> {
+            // Without the host rule the player is a guest: their summon is refused.
             RpcException e = waits(gm, "command", params("{\"commands\":[\"summon pig ~ ~ ~\"],\"for\":\"%s\"}", t));
-            check(e.status() == 403 || e.status() == 202, "a member's summon does not just run: " + e.status());
+            check(e.status() == 403 || e.status() == 202, "a guest's summon does not just run: " + e.status());
             Setup.write(gm.profiles().worldToml(), new Setup.World("singleplayer", false, false));
             gm.profiles().reread();
             check(gm.profile().name().equals("singleplayer") && gm.setup() == null, "singleplayer: no setup to do");
@@ -217,7 +217,7 @@ public final class GmSetupGameTests {
             check(e.status() == 202, "asked: " + e.status());
             Confirmations.Pending first = gm.decisions().confirmations().get(e.details().get("id").getAsString());
             gm.decisions().decide(first.nonce(), owner, true);
-            check(profileOnDisk(gm).equals("legacy"), "one click is not enough on a server that verifies nobody");
+            check(profileOnDisk(gm).equals(ua.zentix.almighty.policy.Profiles.DEFAULT), "one click is not enough on a server that verifies nobody");
             Confirmations.Pending second = null;
             for (Confirmations.Pending p : gm.decisions().confirmations().waiting()) {
                 if (p.describe().toString().contains("Second check")) second = p;
@@ -251,73 +251,4 @@ public final class GmSetupGameTests {
         gm.decisions().decide(p.nonce(), requester, false);
     }
 
-    /**
-     * F17 on the live server: an existing install (policy version 1, the world on the legacy template) runs ENOTzRPG's and
-     * MartinFrances's requests of 29.11 (since E1.3 refused for their level where that night they were refused by the
-     * game or asked; refused by the policy);
-     * the owner's offer counts them from the audit, says how many the friends template would have run, and the owner's
-     * switch makes ENOT's refused give run at once; undo goes back.
-     */
-    @GameTest(template = "floor", batch = "gm_setup_migrate", timeoutTicks = 200)
-    public static void existingInstallOfferedWithNumbers(GameTestHelper h) throws Exception {
-        UUID enotId = UUID.randomUUID(), martinId = UUID.randomUUID();
-        ServerPlayer enot = player(h, "mig-ENOT", enotId), martin = player(h, "mig-Martin", martinId);
-        try {
-            withOwner(h, FRIENDS, (gm, owner, ownerTicket) -> {
-                check(gm.policies().current().version() == 1 && gm.profile().name().equals("legacy") && gm.migrationOpen(),
-                        "an existing install: version 1, legacy, the offer open");
-                java.time.Instant since = java.time.Instant.now().minusSeconds(1);
-                var at = h.absolutePos(new net.minecraft.core.BlockPos(1, 2, 1));
-                String xyz = at.getX() + " " + at.getY() + " " + at.getZ();
-                // R17: elytra and fireworks; a member runs at level 0 on the legacy template, so give (level 2) is
-                // refused before it runs (E1.3; v1 ran it and the game refused it).
-                Object r17 = answer(gm, "command", params("{\"commands\":[\"give mig-ENOT minecraft:elytra 1\",\"give mig-ENOT minecraft:firework_rocket 16\"],\"for\":\"%s\"}",
-                        ticket(h, gm, enot, "elytra and fireworks")));
-                check(r17 instanceof RpcException e17 && e17.status() == 403 && e17.details().has("needs_level"), "R17 refused for its level: " + r17);
-                // R27, R28, R41, R42: v1 asked; the legacy template asks no requester and refuses them for their level.
-                askedAndCancelled(gm, enot, answer(gm, "command", params("{\"commands\":[\"data get block " + xyz + "\"],\"for\":\"%s\"}",
-                        ticket(h, gm, enot, "what is in the command block"))), "R27");
-                askedAndCancelled(gm, enot, answer(gm, "command", params("{\"commands\":[\"spreadplayers " + at.getX() + " " + at.getZ()
-                        + " 0 4 false mig-ENOT\"],\"for\":\"%s\"}", ticket(h, gm, enot, "tp me away from town"))), "R28");
-                askedAndCancelled(gm, enot, answer(gm, "command", params("{\"commands\":[\"data get entity mig-ENOT LastDeathLocation\"],\"for\":\"%s\"}",
-                        ticket(h, gm, enot, "where did I die"))), "R41");
-                askedAndCancelled(gm, enot, answer(gm, "command", params("{\"commands\":[\"summon minecraft:villager " + xyz + "\",\"summon minecraft:villager " + xyz
-                        + "\"],\"for\":\"%s\"}", ticket(h, gm, enot, "two villagers"))), "R42");
-                // MartinFrances: another player's place, and a script: refused by nodes the template does not change.
-                String mt = ticket(h, gm, martin, "where is ENOT");
-                check(answer(gm, "player", params("{\"name\":\"mig-ENOT\",\"for\":\"%s\"}", mt)) instanceof RpcException e1 && e1.status() == 403, "player refused");
-                check(answer(gm, "script", params("{\"code\":\"1\",\"for\":\"%s\"}", mt)) instanceof RpcException e2 && e2.status() == 403, "script refused");
-
-                var offer = ua.zentix.almighty.policy.Migration.offer(gm.audit().since(since), since, gm.policies().current().owners(), id -> null);
-                var en = offer.players().stream().filter(c -> c.player().equals(enotId)).findFirst().orElseThrow(() -> new GameTestAssertException("no ENOT in " + offer));
-                var mf = offer.players().stream().filter(c -> c.player().equals(martinId)).findFirst().orElseThrow(() -> new GameTestAssertException("no Martin in " + offer));
-                check(en.refused() == 5 && en.asked() == 0 && en.total() == 5 && en.wouldRun() == 5 && en.name().equals("mig-ENOT"), "ENOT: " + en);
-                check(mf.refused() == 2 && mf.asked() == 0 && mf.wouldRun() == 0, "Martin: " + mf);
-                check(offer.players().stream().noneMatch(c -> c.player().equals(owner.getUUID())), "the owner's own requests are not counted");
-                String code = gm.switchCode(owner.getUUID());
-                // The line for these two (the GameTest audit also holds other tests' players).
-                var ours = new ua.zentix.almighty.policy.Migration.Offer(java.util.List.of(en, mf), java.util.List.of());
-                String line = ua.zentix.almighty.policy.Prompts.migrationOffer(ours, gm.migrationProfile(), "en_us", code).getString();
-                check(line.contains("mig-ENOT was refused " + (en.refused() == 1 ? "once" : en.refused() + " times")) && line.contains("With the survival-friends template, 5 of those would have just worked")
-                        && line.contains("[Switch]") && line.contains("[Show me]"), "the owner's line: " + line);
-                gm.audit().owner("test", "F17 offer", line);
-
-                // [Switch] carries the code of the server's own line: a planted click with another code (or none) does nothing.
-                check(!gm.useSwitchCode(owner.getUUID(), "00000000") && !gm.useSwitchCode(enotId, code), "a wrong code, or another player's");
-                check(gm.useSwitchCode(owner.getUUID(), code) && !gm.useSwitchCode(owner.getUUID(), code), "the line's code, once");
-                // The owner's click: this world decides by the template; ENOT's give runs at once now.
-                check(gm.migrate("setup-owner") == null && profileOnDisk(gm).equals("survival-friends") && !gm.migrationOpen(), "switched");
-                gm.profile();
-                // Five refusals for their level did not cool ENOT's /gm down (E1.3: as v1's game refusals did not).
-                Object again = answer(gm, "command", params("{\"commands\":[\"give mig-ENOT minecraft:elytra 1\"],\"for\":\"%s\"}", ticket(h, gm, enot, "elytra please")));
-                check(again instanceof JsonElement && !ua.zentix.almighty.audit.Audit.gameRefused("command", (JsonElement) again)
-                        && enot.getInventory().countItem(net.minecraft.world.item.Items.ELYTRA) == 1, "runs at once after the switch: " + again);
-                check(gm.unmigrate("setup-owner") && profileOnDisk(gm).equals("legacy") && gm.migrationOpen(), "undo: back to today's rules");
-            });
-        } finally {
-            h.getLevel().getServer().getPlayerList().remove(enot);
-            h.getLevel().getServer().getPlayerList().remove(martin);
-        }
-        h.succeed();
-    }
 }

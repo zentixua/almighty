@@ -52,17 +52,30 @@ public final class CommandZones {
      * every coordinate it names, and the global setting it changes ({@link #global}: null if none). Null as a whole if
      * the command does not parse (vanilla refuses it when it runs).
      */
-    public record Shape(List<String> literals, boolean moved, String dim, int[] here, List<int[]> points, int[] lo, int[] hi, String global) {
+    public record Shape(List<String> literals, boolean moved, String dim, int[] here, List<int[]> points, int[] lo, int[] hi, String global,
+                        String lane, boolean holdable) {
         /**
-         * Whether the command writes blocks ({@link #BLOCK_EDITS}) in a box known before it runs: no execute modifier
-         * moves it first. The box holds for its request.
+         * Whether the command holds a box known before it runs: its kind is one the effect tables name in {@code holds}
+         * (E8.6, ADR-12; without a table, the vanilla commands that write blocks, {@link #BLOCK_EDITS}), and no execute
+         * modifier moves it first. The box holds for its request.
          */
         public boolean boxKnown() {
-            return lo != null && !moved && literals.stream().anyMatch(BLOCK_EDITS::contains);
+            return lo != null && !moved && holdable;
         }
     }
 
+    /** As {@link #shape(CommandDispatcher, CommandSourceStack, String, EffectTable)} without the effect tables. */
     public static Shape shape(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command) {
+        return shape(dispatcher, source, command, null);
+    }
+
+    /**
+     * {@code table} (null: vanilla's own command lists) decides, from the kind of the command that runs (what
+     * {@code execute … run} runs), whether it holds the places it names and whether it is a shared setting in the
+     * global lane ({@link Shape#lane}): E8.6, ADR-12, so a mod's or datapack's commands join by their table entries.
+     */
+    public static Shape shape(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command,
+                              ua.zentix.almighty.policy.effect.EffectTable table) {
         String text = command.startsWith("/") ? command.substring(1) : command;
         Vec3 at = source.getPosition();
         int[] here = {(int) Math.floor(at.x), (int) Math.floor(at.y), (int) Math.floor(at.z)};
@@ -89,9 +102,16 @@ public final class CommandZones {
                 }
             }
         }
+        int run = literals.lastIndexOf("run");
+        List<String> runs = literals.subList(run >= 0 ? run + 1 : 0, literals.size());
+        var match = table == null || runs.isEmpty() ? null
+                : table.lookup(runs.stream().map(x -> x.toLowerCase(java.util.Locale.ROOT)).toList());
+        String kind = match == null ? null : match.entry().kind(ua.zentix.almighty.policy.effect.EffectTable.Target.NONE);
+        boolean holdable = table != null ? table.holds(kind) : runs.stream().anyMatch(BLOCK_EDITS::contains);
         int[] lo = null, hi = null;
         boolean edits = literals.stream().anyMatch(EDITS::contains)
-                || literals.contains("block") && literals.stream().anyMatch(WRITES::contains);
+                || literals.contains("block") && literals.stream().anyMatch(WRITES::contains)
+                || holdable && !points.isEmpty();
         if (edits) {
             List<int[]> box = points.isEmpty() ? List.of(here) : points;
             lo = box.get(0).clone();
@@ -108,7 +128,12 @@ public final class CommandZones {
                 }
             }
         }
-        return new Shape(List.copyOf(literals), moved, Dims.id(source.getLevel()), here, points, lo, hi, global(last, text));
+        String global = global(last, text);
+        // The lane: vanilla's shared settings by their own key (what the journal restores, E3.2; a query is none); any
+        // other command whose table entry says global, by the entry's path.
+        String root = runs.isEmpty() ? null : runs.get(0);
+        String lane = root != null && GLOBAL.contains(root) ? global : match != null && match.entry().global() ? match.prefix() : null;
+        return new Shape(List.copyOf(literals), moved, Dims.id(source.getLevel()), here, points, lo, hi, global, lane, holdable);
     }
 
     /** Settings the whole server shares, by the command that sets them (the global lane, VISION V22). */

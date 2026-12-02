@@ -31,6 +31,11 @@ import java.util.TreeMap;
  * Files apply in id order, so a later file's path replaces an earlier one's. The longest path prefix decides
  * ({@code data.get.entity} → {@code data.get}); a command no entry names is {@code mods}.
  *
+ * <p>Conflicts are settled from the same data (E8.6, ADR-12): an entry with {@code "global": true} is a setting the whole
+ * server shares, so its command runs in the global lane ({@code world/GlobalLane}, keyed by the entry's path; vanilla's
+ * time, weather, game rules, difficulty and border keep their finer keys); the top-level {@code "holds": [kinds]}
+ * names the kinds whose commands hold the places they name for their request ({@code world/Holds}).
+ *
  * <p>{@code undoable} (E3.8, ADR-2) says what an undo of the command's change can bring back: {@code journal} (all of
  * it, while nothing changed since), {@code partial} (some of it: say what is left), {@code none} (nothing). The
  * top-level object gives each kind's default (later files override per kind; a kind no file names is {@code none});
@@ -89,9 +94,9 @@ public final class EffectTable {
      * One path's kind: the same for any target, or by target; {@code undoable} by target overrides the kind's default
      * (empty: the default).
      */
-    public record Entry(String kind, Map<Target, String> byTarget, String size, int reach, Map<Target, Undoable> undoable) {
+    public record Entry(String kind, Map<Target, String> byTarget, String size, int reach, Map<Target, Undoable> undoable, boolean global) {
         public Entry(String kind, Map<Target, String> byTarget) {
-            this(kind, byTarget, null, 0, Map.of());
+            this(kind, byTarget, null, 0, Map.of(), false);
         }
 
         /** The entry's own undoable for a target; null: the kind's default. */
@@ -119,14 +124,25 @@ public final class EffectTable {
     /** A path found in the table: the prefix that matched and its entry. */
     public record Match(String prefix, Entry entry) {}
 
-    public static final EffectTable EMPTY = new EffectTable(Map.of(), Map.of());
+    public static final EffectTable EMPTY = new EffectTable(Map.of(), Map.of(), Set.of());
 
     private final Map<String, Entry> paths;
     private final Map<String, Undoable> kindUndoable;
+    private final Set<String> holds;
 
-    EffectTable(Map<String, Entry> paths, Map<String, Undoable> kindUndoable) {
+    EffectTable(Map<String, Entry> paths, Map<String, Undoable> kindUndoable, Set<String> holds) {
         this.paths = Map.copyOf(paths);
         this.kindUndoable = Map.copyOf(kindUndoable);
+        this.holds = Set.copyOf(holds);
+    }
+
+    /**
+     * Whether a command of {@code kind} holds the places it names for its request (E8.6, ADR-12: conflicts are settled
+     * from effect kinds): the tables' top-level {@code "holds": [kinds]}, the union over every file (vanilla's: blocks,
+     * world.explosive), so a mod's or datapack's kind joins by naming it.
+     */
+    public boolean holds(String kind) {
+        return kind != null && holds.contains(kind);
     }
 
     /** A kind's default undoable; {@code none} when no file names it (never promise what is not tested). */
@@ -186,6 +202,7 @@ public final class EffectTable {
     public static EffectTable parse(Map<String, String> files, List<String> errors) {
         Map<String, Entry> out = new LinkedHashMap<>();
         Map<String, Undoable> kinds = new LinkedHashMap<>();
+        Set<String> holds = new java.util.LinkedHashSet<>();
         files.forEach((name, text) -> {
             JsonObject root;
             try {
@@ -209,8 +226,21 @@ public final class EffectTable {
                     errors.add(name + ": undoable: an object of kinds");
                 }
             }
+            if (root.has("holds")) {
+                if (root.get("holds") instanceof com.google.gson.JsonArray h) {
+                    for (JsonElement k : h) {
+                        try {
+                            holds.add(kind(k.getAsString()));
+                        } catch (RuntimeException e) {
+                            errors.add(name + ": holds: " + k + ": " + e.getMessage());
+                        }
+                    }
+                } else {
+                    errors.add(name + ": holds: a list of kinds");
+                }
+            }
             if (!(root.get("commands") instanceof JsonObject commands)) {
-                if (!root.has("undoable")) errors.add(name + ": no \"commands\" object");
+                if (!root.has("undoable") && !root.has("holds")) errors.add(name + ": no \"commands\" object");
                 return;
             }
             for (Map.Entry<String, JsonElement> c : commands.entrySet()) {
@@ -222,7 +252,7 @@ public final class EffectTable {
                 }
             }
         });
-        return new EffectTable(out, kinds);
+        return new EffectTable(out, kinds, holds);
     }
 
     private static Map<Target, Undoable> undoable(JsonElement v) {
@@ -251,8 +281,8 @@ public final class EffectTable {
         if (v.getAsJsonObject().has("kind")) {
             JsonObject o = v.getAsJsonObject();
             for (String k : o.keySet()) {
-                if (!k.equals("kind") && !k.equals("size") && !k.equals("reach") && !k.equals("undoable")) {
-                    throw new IllegalArgumentException("unknown key " + k + " (kind, size, reach, undoable)");
+                if (!k.equals("kind") && !k.equals("size") && !k.equals("reach") && !k.equals("undoable") && !k.equals("global")) {
+                    throw new IllegalArgumentException("unknown key " + k + " (kind, size, reach, undoable, global)");
                 }
             }
             if (!o.get("kind").isJsonPrimitive()) throw new IllegalArgumentException("kind: a kind");
@@ -268,7 +298,12 @@ public final class EffectTable {
                 }
                 reach = o.get("reach").getAsInt();
             }
-            return new Entry(kind(o.get("kind").getAsString()), Map.of(), size, reach, o.has("undoable") ? undoable(o.get("undoable")) : Map.of());
+            boolean global = false;
+            if (o.has("global")) {
+                if (!(o.get("global") instanceof com.google.gson.JsonPrimitive g) || !g.isBoolean()) throw new IllegalArgumentException("global: true or false");
+                global = g.getAsBoolean();
+            }
+            return new Entry(kind(o.get("kind").getAsString()), Map.of(), size, reach, o.has("undoable") ? undoable(o.get("undoable")) : Map.of(), global);
         }
         Map<Target, String> by = new java.util.EnumMap<>(Target.class);
         Map<Target, Undoable> undo = Map.of();
@@ -282,7 +317,7 @@ public final class EffectTable {
             by.put(target, kind(t.getValue().getAsString()));
         }
         if (by.isEmpty()) throw new IllegalArgumentException("no kinds");
-        return new Entry(null, by, null, 0, undo);
+        return new Entry(null, by, null, 0, undo, false);
     }
 
     private static String kind(String k) {

@@ -89,6 +89,15 @@ class Outcomes(unittest.TestCase):
         r = analyze.analyze("x", d)
         self.assertEqual([p["done"] for p in r["per"]], [True, False, False])
 
+    def test_busy_refusals_by_request_type(self):
+        """E8.6 (ADR-12): 409 busy refusals for a player's request count toward its type, the false-conflict gate."""
+        busy = {"t": T0 + 3, "method": "build", "outcome": "busy", "status": 409, "requester": U}
+        d = run(steps=[step(4, T0), step(0, T0 + 100)], audit=[busy, dict(busy, t=T0 + 4), dict(busy, t=T0 + 101, requester="other")],
+                events=[gm(T0), gm(T0 + 100)])
+        r = analyze.analyze("x", d)
+        self.assertEqual([p["busy"] for p in r["per"]], [2, 0])
+        self.assertEqual(r["busy_by_type"][r["per"][0]["type"]], 2)
+
     def test_an_unloaded_area_never_counts_as_built(self):
         d = run(steps=[step(4, T0)], before={"p1": {"blocks": -1000000}}, after={"p1": {"blocks": 25}})
         self.assertFalse(analyze.analyze("x", d)["per"][0]["done"])

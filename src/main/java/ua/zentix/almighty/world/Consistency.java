@@ -155,7 +155,7 @@ public final class Consistency {
             }
             CommandZones.Shape s;
             try {
-                s = CommandZones.shape(dispatcher, source, t);
+                s = CommandZones.shape(dispatcher, source, t, gm.effects().table());
             } catch (RuntimeException e) {
                 s = null;
             }
@@ -285,7 +285,7 @@ public final class Consistency {
      * branch ({@code ran: false}), changed nothing.
      */
     public void global(Caller caller, JsonObject params, CommandZones.Shape s, String line, JsonObject r) {
-        if (s == null || s.global() == null) return;
+        if (s == null || s.lane() == null) return;
         if (!(r.get("ok") instanceof com.google.gson.JsonPrimitive ok && ok.getAsBoolean())) return;
         if (r.get("ran") instanceof com.google.gson.JsonPrimitive ran && !ran.getAsBoolean()) return;
         String key = Holds.owner(caller.requester(), caller.name());
@@ -295,7 +295,7 @@ public final class Consistency {
         if (command.startsWith("/")) command = command.substring(1);
         List<GlobalLane.Entry> tell = new ArrayList<>();
         String ticket = caller.requester() != null && params.get("for") instanceof com.google.gson.JsonPrimitive t ? t.getAsString() : null;
-        GlobalLane.Entry e = lane.changed(s.global(), command, key, caller.requester(), ticket, player, caller.name(), tell);
+        GlobalLane.Entry e = lane.changed(s.lane(), command, key, caller.requester(), ticket, player, caller.name(), tell);
         JsonObject g = new JsonObject();
         g.addProperty("kind", e.kind);
         g.addProperty("lane", e.seq);

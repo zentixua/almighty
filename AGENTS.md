@@ -729,9 +729,11 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   tasks, player packets included) is recorded into that call's change; scripts must not load chunks (deny list).
 - Consistency under parallel workers (VISION V22, brief X3; `world/Consistency`, `Holds`, `GlobalLane`): block work for
   one request holds its box while its journal change is open and `consistency.hold_seconds` (60) after it ends;
-  `build` (plan bounds; claimed before the block quota is charged) and a `command`'s or `function`'s
-  fill/setblock/clone/place (`CommandZones.shape`, the same Brigadier walk as the zone check; `BLOCK_EDITS`, not
-  summon, loot or fillbiome; boxes known only without a moving `execute`), held
+  `build` (plan bounds; claimed before the block quota is charged) and a `command`'s or `function`'s command whose
+  effect-table kind is one the tables' top-level `holds` names (E8.6, ADR-12: conflicts from effect kinds; vanilla:
+  `blocks`, `world.explosive`, so fill/setblock/clone/place, fillbiome, block data, item and loot edits; a mod's or
+  datapack's file adds its kinds; `CommandZones.shape` with the effect table, the same Brigadier walk as the zone
+  check; the box from the places it names; boxes known only without a moving `execute`), held
   one hold per box (never their hull; at most 256 per change) and never dropped while their change is open, meeting
   another owner's hold are refused 409 `busy` with `holder` (player, agent, what, where, change, `running`/`free_in_seconds`; never the agent's
   summary, V23) and write nothing. Owner = the requester, else the agent unasked: the same owner never blocks itself;
@@ -739,8 +741,10 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   writes (scripts, moving `execute`, macro lines) are held from the change's written bounds once it ends
   (`Journal.onEnd`) unless 128 blocks wide or more (writes far apart); a change that wrote nothing holds nothing; on the
   GameTest server only the owners a test names hold and meet holds (`Consistency.testHolds`: tests run side by side on
-  26.x and share one agent and nearby places). Global settings (time set/add, weather, gamerule with a
-  value, difficulty with a value, worldborder but get; parsed, the command `execute … run` runs; an `execute` whose
+  26.x and share one agent and nearby places). Global settings (an effect-table entry with `"global": true`, keyed by
+  its path, so mods' and datapacks' settings join; vanilla's time set/add, weather, gamerule with a value, difficulty
+  with a value, worldborder but get keep their own keys, which the journal restores, and defaultgamemode,
+  setworldspawn and tick join by their entries; parsed, the command `execute … run` runs; an `execute` whose
   condition ran no branch, `ran: false`, changed nothing) run one at a time on the server thread and are numbered in
   the lane as each line runs (`Consistency.runRecorded`: a later line refused at run time loses none); each result gets `global {kind, lane, state}` and answers after
   `consistency.global_settle_ms` (1000, counted as server ticks: 20, run at tick end in the caller's scope, so a
@@ -754,7 +758,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   their creator, and policy edits already compare-and-swap (409). The recent changes view is not a second mechanism:
   workers read what the GM did, where and for whom from the memory action log (a request's `context`,
   `memory.search`, privacy by `Privacy`) and their player's own changes from `changes {mine: true}`. Tests:
-  `HoldsTest`, `GlobalLaneTest`, GameTest `GmConsistencyGameTests`.
+  `HoldsTest`, `GlobalLaneTest`, `EffectTableTest.globalAndHoldsAreData`, GameTest `GmConsistencyGameTests`
+  (`dataKindsJoinTheLaneAndHold`); the load test reports 409 `busy` per request type (`analyze.py` `busy_by_type`).
 - Base, house norms, profiles (feedback F11, ADR-9 / E7.1): the base is `data/almighty/almighty/gm/base.md`
   (`knowledge/Base`), one instruction for every GM and world that outranks the role, norms, notes and players' words;
   a jar resource read from the class path, never from server data (a datapack or mod note at its id is dropped,

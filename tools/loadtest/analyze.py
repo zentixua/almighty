@@ -111,9 +111,12 @@ def compute(data):
     windows(steps, t_end)
     followup_start = {s["player"]: s.get("blocks_at_send") for s in steps if s["type"] == "followup"}
     says = defaultdict(list)          # uuid -> [(t, text)]
+    busy = defaultdict(list)          # uuid -> [t] of 409 busy refusals (E8.6: false conflicts per request type)
     for e in data["audit"]:
         if e.get("method") == "say" and e.get("outcome") == "ok" and e.get("requester"):
             says[e["requester"]].append((e["t"], say_text(e)))
+        if e.get("outcome") == "busy" and e.get("requester"):
+            busy[e["requester"]].append(e["t"])
     gm_events = defaultdict(list)     # uuid or name -> [t]
     for e in data["events"]:
         if e.get("type") == "gm":
@@ -174,7 +177,7 @@ def compute(data):
         per.append({"player": p, "step": s["step"], "type": typ, "sent": s.get("sent", True), "reached": reached,
                     "first": first, "first_seen": first_seen, "replied": bool(mine), "told": bool(told),
                     "done": bool(done), "recall": score, "blocks_added": s.get("blocks_added"),
-                    "t_send": s["t_send"], "says": len(mine)})
+                    "t_send": s["t_send"], "says": len(mine), "busy": sum(1 for t in busy.get(uid, []) if t0 <= t < t1)})
     return per
 
 
@@ -366,6 +369,8 @@ def analyze(d, data=None):
         # lost: never reached the GM, or reached it and the player neither got an answer nor was told it is held
         "lost": sum(1 for r in per if r["sent"] and not r["reached"]) + sum(1 for r in reached if not r["replied"] and not r["told"]),
         "done": sum(1 for r in per if r["done"]), "done_share": round(sum(1 for r in per if r["done"]) / n, 3) if n else None,
+        # E8.6 (ADR-12): 409 busy refusals per request type, the false-conflict gate's figure
+        "busy_by_type": {t: sum(r.get("busy", 0) for r in per if r["type"] == t) for t in dict.fromkeys(r["type"] for r in per)},
         "done_by_type": {t: f"{sum(1 for r in per if r['type'] == t and r['done'])}/{sum(1 for r in per if r['type'] == t)}"
                          for t in dict.fromkeys(r["type"] for r in per)},
         "recall": round(statistics.mean(recall), 3) if recall else None,
@@ -449,7 +454,7 @@ def markdown(reps):
             f"{fmt(h.get('rss_per_session_mb_median'))} MB", f"{fmt(h.get('mem_avail_min_mb'))} MB",
             fmt(r["mspt_max"]), fmt(r["tps_min"])]) + " |")
     for r in reps:
-        out += ["", f"**{r['tag']}**: done by type {r['done_by_type']}; first reply by message "
+        out += ["", f"**{r['tag']}**: done by type {r['done_by_type']}; 409 busy by type {r.get('busy_by_type')}; first reply by message "
                 + ", ".join(f"{k} {v['p50']}/{v['p90']}" for k, v in r["by_step"].items())
                 + "; by session " + ", ".join(f"{k} n{v['n']} {v['p50']}/{v['p90']}" for k, v in r["by_session"].items())
                 + (f"; recall by kind {r['recall_by']}" if r.get("recall_by") else "")

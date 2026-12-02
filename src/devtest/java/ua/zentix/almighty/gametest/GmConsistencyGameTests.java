@@ -430,6 +430,61 @@ public final class GmConsistencyGameTests {
     }
 
     /**
+     * E8.6 (ADR-12): conflicts are settled from effect kinds, so a datapack's commands join by their table entries
+     * (the devtest's {@code effects/gametest.json}): its season command, a {@code global} {@code world.shared} entry,
+     * enters the lane keyed by its path, and Bob's later season over Alex's is an override; its paint command, of
+     * kind {@code blocks} (in the tables' {@code holds}), holds its place, so Bob's fill there is busy.
+     */
+    @GameTest(template = "floor", batch = "gm_consistency_data_kinds", timeoutTicks = 400, skyAccess = true)
+    public static void dataKindsJoinTheLaneAndHold(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "cons-dk-alex", UUID.randomUUID()), bob = player(h, "cons-dk-bob", UUID.randomUUID());
+        String[] held = {ua.zentix.almighty.world.Holds.owner(alex.getUUID(), "gm"), ua.zentix.almighty.world.Holds.owner(bob.getUUID(), "gm")};
+        gm.consistency().testHolds(true, held);
+        var dispatcher = h.getLevel().getServer().getCommands().getDispatcher();
+        dispatcher.register(net.minecraft.commands.Commands.literal("almightytestseason").then(net.minecraft.commands.Commands
+                .argument("season", com.mojang.brigadier.arguments.StringArgumentType.word()).executes(c -> 1)));
+        dispatcher.register(net.minecraft.commands.Commands.literal("almightytestpaint").then(net.minecraft.commands.Commands
+                .argument("at", net.minecraft.commands.arguments.coordinates.BlockPosArgument.blockPos()).executes(c -> {
+                    c.getSource().getLevel().setBlockAndUpdate(net.minecraft.commands.arguments.coordinates.BlockPosArgument.getBlockPos(c, "at"),
+                            Blocks.RED_WOOL.defaultBlockState());
+                    return 1;
+                })));
+        try {
+            GmDecideGameTests.byEffect(h, gm, "survival-friends", UUID.randomUUID());
+            ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+            loadNow(h, 0, 0, 12, 12);
+            String ta = ticket(h, gm, alex, "make it winter"), tb = ticket(h, gm, bob, "make it summer");
+            long seen = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+            JsonObject winter = GmDecideGameTests.run(gm, GmDecideGameTests.commands(ta, "almightytestseason winter")).getAsJsonArray().get(0).getAsJsonObject();
+            check(winter.has("global") && winter.getAsJsonObject("global").get("kind").getAsString().equals("almightytestseason"),
+                    "a datapack's global setting enters the lane: " + winter);
+            JsonObject summer = GmDecideGameTests.run(gm, GmDecideGameTests.commands(tb, "almightytestseason summer")).getAsJsonArray().get(0).getAsJsonObject();
+            check(summer.has("global"), "Bob's too: " + summer);
+            boolean overrides = false;
+            for (JsonElement e : gm.feed().read(seen, 200, 0).getAsJsonArray("events")) {
+                JsonObject o = e.getAsJsonObject();
+                if (o.get("type").getAsString().equals("global") && o.get("kind").getAsString().equals("almightytestseason")
+                        && o.has("overrides") && o.getAsJsonArray("overrides").toString().contains("almightytestseason winter")) overrides = true;
+            }
+            check(overrides, "Bob's season overrides Alex's in the lane");
+            BlockPos spot = abs(h, 3, 2, 3);
+            check(GmDecideGameTests.allOk(GmDecideGameTests.run(gm, GmDecideGameTests.commands(ta, "almightytestpaint " + xyz(spot)))), "Alex paints");
+            check(h.getLevel().getBlockState(spot).is(Blocks.RED_WOOL), "painted");
+            RpcException busy = GmDecideGameTests.refused(gm, "command", GmDecideGameTests.commands(tb, "fill " + xyz(spot) + " " + xyz(spot) + " minecraft:dirt"));
+            check(busy.status() == 409 && busy.code().equals("busy"), "a datapack's blocks command holds its place: " + busy.getMessage());
+            check(h.getLevel().getBlockState(spot).is(Blocks.RED_WOOL), "nothing of Bob's written");
+            h.succeed();
+        } finally {
+            gm.consistency().testHolds(false, held);
+            GmDecideGameTests.restore(h, gm, before);
+            h.getLevel().getServer().getPlayerList().remove(alex);
+            h.getLevel().getServer().getPlayerList().remove(bob);
+        }
+    }
+
+    /**
      * A busy build charges nothing (the box is claimed before the quota): with 4 blocks an hour, Bob's 3-block build over
      * Alex's is busy, and his 4-block build beside it still fits. A command whose later line throws at run time keeps
      * its earlier line's global change in the lane.

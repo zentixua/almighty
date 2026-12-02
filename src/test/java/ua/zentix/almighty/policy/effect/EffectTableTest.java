@@ -95,6 +95,34 @@ class EffectTableTest {
     }
 
     /**
+     * E8.6 (ADR-12): conflicts from data. An entry's {@code global} puts its command in the lane; the top-level
+     * {@code holds} names the kinds that hold their places, the union of every file (a mod's file adds its kind); the
+     * shipped vanilla table holds blocks and explosives and marks the shared settings global.
+     */
+    @Test
+    void globalAndHoldsAreData() throws Exception {
+        Map<String, String> files = new LinkedHashMap<>();
+        files.put("a.json", "{\"holds\": [\"blocks\"], \"commands\": {\"m.season\": {\"kind\": \"world.shared\", \"global\": true}, \"m.paint\": \"blocks\"}}");
+        files.put("b.json", "{\"holds\": [\"spawn\", \"nope\"], \"commands\": {\"m.bad\": {\"kind\": \"spawn\", \"global\": 1}}}");
+        java.util.List<String> errors = new java.util.ArrayList<>();
+        EffectTable t = EffectTable.parse(files, errors);
+        org.junit.jupiter.api.Assertions.assertTrue(t.lookup(java.util.List.of("m", "season")).entry().global());
+        org.junit.jupiter.api.Assertions.assertFalse(t.lookup(java.util.List.of("m", "paint")).entry().global());
+        org.junit.jupiter.api.Assertions.assertTrue(t.holds("blocks") && t.holds("spawn") && !t.holds("self.move"), "the union of the files");
+        org.junit.jupiter.api.Assertions.assertTrue(errors.stream().anyMatch(e -> e.contains("nope")) && errors.stream().anyMatch(e -> e.contains("global")), errors.toString());
+        String vanilla;
+        try (var in = EffectTableTest.class.getResourceAsStream("/data/minecraft/almighty/effects/vanilla.json")) {
+            vanilla = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+        EffectTable v = EffectTable.parse(Map.of("vanilla.json", vanilla), errors);
+        org.junit.jupiter.api.Assertions.assertTrue(v.holds("blocks") && v.holds("world.explosive") && !v.holds("spawn"));
+        for (String g : java.util.List.of("time", "weather", "gamerule", "difficulty", "worldborder", "defaultgamemode", "setworldspawn", "tick")) {
+            org.junit.jupiter.api.Assertions.assertTrue(v.lookup(java.util.List.of(g)).entry().global(), g);
+        }
+        org.junit.jupiter.api.Assertions.assertFalse(v.lookup(java.util.List.of("time", "query")).entry().global(), "a query is no setting");
+    }
+
+    /**
      * E3.8 (ADR-2): undoable is data. A kind's default comes from the top-level object (a later file overrides it per
      * kind; an unnamed kind is none), an entry overrides it as one value or by target, and a kind the reader raises
      * (a harmful effect) keeps the entry's own value.

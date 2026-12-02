@@ -492,10 +492,14 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   with them (`RightsViewTest`, `GmGateGameTests.rightsViewMatchesCheck`).
 - `policy/DenyList`: built-in deny list (from `crash_guard.py`), refused for every agent and harness: `stop`, `reload`,
   `save-off`, `save-all flush`, `forceload add`, `tick rate` > 100, `almighty …` (agents and policy are the owner's),
-  far commands, builds, areas and bot spawns at Sable plot coordinates (|x| or |z| ≥ 20 000 000), bot chat commands;
-  script accident guard (tickets, `getChunk`, threads and deferred tasks, bus listeners, sleeping, JVM exit,
-  processes). Checked in `Dispatch` (403 `denied`), again for every GM command at run time (`CommandRunner.run`:
-  scripts and rules) and in `Scripts.compile` (rules loaded from a file). An accident guard, not security.
+  far commands, builds, areas and bot spawns in a region a compat module declares unsafe (`world/UnsafeRegions`, set
+  at start from `Compat.unsafeRegions`: Sable's plots, |x| or |z| ≥ 20 000 000, `compat/sable/SablePlots`, only while
+  Sable is installed; E2.9), bot chat commands; script accident guard (tickets, `getChunk`, threads and deferred tasks,
+  bus listeners, sleeping, JVM exit, processes), read from the Groovy parse (`script/ScriptGuard`, a compilation
+  customizer at conversion, so a comment or string naming a call is not refused; E2.9). Below the crash cap, `tick
+  rate` is decided by effect as any command (kind `world.rules`). Checked in `Dispatch` (403 `denied`), again for every
+  GM command at run time (`CommandRunner.run`: scripts and rules) and in `Scripts.compile` (rules loaded from a file).
+  An accident guard, not security.
 - Server-thread budget: `GmServer.onMain` from another thread queues the call; queued world calls run at tick end
   before jobs, sharing `work.ms_per_tick` (at least one call per tick, except after a call that ran past the tick
   length: the queue then waits the ticks that repay that overrun, each repaying the tick length less the server's own

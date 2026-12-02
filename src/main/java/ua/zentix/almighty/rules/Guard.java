@@ -42,9 +42,11 @@ public interface Guard {
      * Wake the creator's agent to think (E5.3, ADR-5): a system request keyed by {@code rule} with the creator's rights
      * (a ticket minted for the creator player; none for the agent's own or the owner's rule: the agent acts unasked).
      * {@code note} is filled from the event; {@code key} is who and where ({@link Declarative#key}), kept for every
-     * wake that merges into the open request. The default does nothing (no server).
+     * wake that merges into the open request; {@code used} of {@code perHour} wakes this hour (E5.4), told to the harness
+     * so it can count them in the owner's budget. The default does nothing (no server).
      */
-    default void wake(Declarative.Creator c, String rule, String note, String key, com.google.gson.JsonObject fields) throws RpcException {}
+    default void wake(Declarative.Creator c, String rule, String note, String key, com.google.gson.JsonObject fields, int used, int perHour)
+            throws RpcException {}
 
     /** Whether the creator is the owner (no TTL, no re-checks). */
     boolean owner(Declarative.Creator c);

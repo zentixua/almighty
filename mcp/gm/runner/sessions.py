@@ -248,7 +248,8 @@ class Factory:
                                   strict_mcp_config=True, system_prompt=system, cwd=cfg,
                                   env=dict(self.env, CLAUDE_CONFIG_DIR=cfg))
         out, cost = "", 0.0
-        # Not under the start limiter: it would hold a start slot for the whole call; consolidations are capped apart.
+        # Not under the start limiter (it would hold a start slot for the whole call): the consolidator holds one of the
+        # runner's max_live process slots around it instead (Runner.process).
         async for m in query(prompt=prompt, options=opts):
             if isinstance(m, AssistantMessage):
                 out += "".join(c.text for c in m.content if isinstance(c, TextBlock))

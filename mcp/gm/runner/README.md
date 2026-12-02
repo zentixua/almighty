@@ -26,7 +26,8 @@ TPS 20; about 1 GM core-second per request).
 - **Front lane: one kept session per active conversation** (default Sonnet 5.5, effort low). Follow-ups go to the same
   session. A session idle for 90 s is suspended (its process ends) and resumed by id at the player's next message; a
   gap of 10 minutes, a kill, a restart or a full context starts a new session from the server's memory of that player.
-  At most `max_live` processes live at once (the least recently used idle one is suspended past it; when all are busy,
+  At most `max_live` processes live at once, masters and consolidations included (the least recently used idle
+  conversation is suspended past it; when all are busy,
   as in a burst, a new conversation waits for the first turn to end) and at most `max_starts` start at once, each
   given up to 180 s on a loaded host before it counts as failed. Any failure in a turn is retried on a fresh process (three attempts; a request that still
   fails goes back to the queue, and after two such rounds the player is told plainly). A turn that ends with text but
@@ -53,7 +54,7 @@ All optional; `runner.example.toml` lists them with their defaults. An unknown k
 |---|---|---|
 | `url`, `token_file` | `http://127.0.0.1:25650`, none | The bridge and the agent token (or `ALMIGHTY_URL`, `ALMIGHTY_TOKEN`, `ALMIGHTY_TOKEN_FILE`) |
 | `[front]`, `[master]`, `[consolidator]` | Sonnet 5.5 low, Opus 5.5 medium, Haiku 5.5 low | `model` and `effort` per lane |
-| `max_live` | 24 | Live front processes (about 200–250 MB each): the GM's memory bound, also in a burst |
+| `max_live` | 24 | Live model processes of every lane (about 200–250 MB each): the GM's memory bound, also in a burst |
 | `max_workers` | 32 | Requests held at once; past it new ones wait and players see "busy, you are #2" |
 | `max_starts` | 4 | Process starts at once |
 | `consolidators`, `urgent_consolidators` | 3, 2 | Consolidations at once |
@@ -96,7 +97,8 @@ is an example systemd unit.
 
 The load test of this runner (`tools/loadtest`, X7) measured one live session at 170–210 MB and the GM's CPU at about
 0.3 core-seconds per model turn plus 0.9 per process start (a new or resumed session). Set `max_live` to what the
-GM's memory holds (it bounds the processes, bursts included); below the number of players talking at once, every
+GM's memory holds (it bounds every model process, conversations, masters and consolidations alike, bursts included;
+an urgent consolidation goes first); below the number of players talking at once, every
 message is a resume (a process start), so replies slow down but nothing is lost: on two GM cores, 20 players with every
 conversation live answered at p50 3.6 s / p90 9.3 s, while 50 players on 21 live sessions took p50 17.8 s. For the
 speed the owner wants, give the GM about 200 MB per player who talks at once. Routine consolidation waits while

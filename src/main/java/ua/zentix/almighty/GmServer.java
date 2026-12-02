@@ -388,9 +388,9 @@ public final class GmServer {
             String answers = Api.readOnly(method, params) ? null : ticket(params);
             try {
                 if (error instanceof RpcException r && r.status() == 403 && r.code().equals("policy")) {
-                    // F3: only refusals of what the GM tried to do for the player count toward their /gm cool-down; the
-                    // GM's own lookups (reads) never shut a player out (29.11: 5 cool-downs in 40 normal requests).
-                    // A request the owner was asked about (F10, asked: true) is not the player misbehaving either.
+                    // F3: only refusals of what the GM tried to do for the player count as friction; the GM's own
+                    // lookups (reads) never do. A request the owner was asked about (F10, asked: true) is not the
+                    // player misbehaving either.
                     boolean asked = r.details().get("asked") instanceof com.google.gson.JsonPrimitive a && a.isBoolean() && a.getAsBoolean();
                     // Nor a command above the player's vanilla level: refused before it runs, as the game would refuse it.
                     boolean level = r.details().get("layer") instanceof com.google.gson.JsonPrimitive l

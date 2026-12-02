@@ -591,8 +591,8 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
 
                 [safety]
                 # The only kinds of request that may reach an admin when the player (or the agent acting on its own) lacks
-                # the right (effect kinds such as "others.harm", or methods such as "build"); batched into one quiet line every
-                # 10 minutes; owners are told each decision. Empty: none ever.
+                # the right (effect kinds such as "others.harm", or methods such as "build"); batched into one quiet line every digest_minutes
+                # ([defaults]); owners are told each decision. Empty: none ever.
                 ask_admin = []
                 # What the requesting player must confirm even when allowed: effect kinds (for example "others.move") or methods ("build").
                 confirm_first = []

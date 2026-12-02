@@ -147,4 +147,31 @@ class RightsTableSwitchTest {
         RightsTable withPlugin = RightsCompiler.compile(policy, RightsTableDiffTest.template("creative-friends"), List.of(), Map.of(), plugin);
         assertEquals(2, withPlugin.limits(s, Set.of("*"), null, 0).get("summons@" + RightsCompiler.HOUR).n());
     }
+
+    /** E2.6: a content kind is refused below owner by default; a role row naming it lifts it; "*" never does. */
+    @Test
+    void contentKindsLiftOnlyByName() throws Exception {
+        String base;
+        try (var in = RightsTableSwitchTest.class.getResourceAsStream("/data/almighty/almighty/profiles/survival-friends.toml")) {
+            base = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+        Profiles.Profile lifted = Profiles.parse("lift", "test", base
+                .replace("kinds = [\"self.creative\",", "kinds = [\"items.custom\", \"self.creative\",")
+                .replace("kinds = [\"others.harm\",", "kinds = [\"*\", \"others.harm\","));
+        Policy policy = Policy.parse("preset = \"friends\"\n");
+        RightsTable t = RightsCompiler.compile(policy, lifted, List.of(), Map.of());
+        RightsTable plain = RightsCompiler.compile(policy, RightsTableDiffTest.template("survival-friends"), List.of(), Map.of());
+        java.util.function.BiFunction<RightsTable, Role, Boolean> holds = (table, role) ->
+                table.evaluate(new RightsTable.Subject(role, java.util.UUID.randomUUID(), true, "gm", Role.OWNER, 0), Set.of("items.custom"), null, 0).allowed();
+        for (Role r : List.of(Role.GUEST, Role.MEMBER, Role.BUILDER, Role.ADMIN)) assertFalse(holds.apply(plain, r), "refused by default: " + r);
+        assertTrue(holds.apply(plain, Role.OWNER), "the owner holds every kind");
+        assertFalse(holds.apply(t, Role.MEMBER), "below the row");
+        assertTrue(holds.apply(t, Role.BUILDER), "the row names it for builders");
+        assertTrue(holds.apply(t, Role.ADMIN), "and up the ladder");
+        assertFalse(t.evaluate(new RightsTable.Subject(Role.ADMIN, java.util.UUID.randomUUID(), true, "gm", Role.OWNER, 0), Set.of("blocks.data"), null, 0).allowed(),
+                "the admins' \"*\" never reaches a content kind");
+        assertTrue(t.evaluate(new RightsTable.Subject(Role.ADMIN, java.util.UUID.randomUUID(), true, "gm", Role.OWNER, 0), Set.of("code"), null, 0).allowed(),
+                "\"*\" still reaches effect kinds");
+        org.junit.jupiter.api.Assertions.assertThrows(Profiles.Invalid.class, () -> Profiles.parse("bad", "test", base.replace("kinds = [\"self.creative\",", "kinds = [\"items.nope\",")));
+    }
 }

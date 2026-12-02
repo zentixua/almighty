@@ -203,7 +203,16 @@ public final class AlmightyCommand {
         CommandSourceStack as = Mc.withLevel(player.createCommandSourceStack(), runLevel);
         var effects = gm.effects();
         List<String> commands = List.of(command);
-        var list = effects.read(as, commands, player.getUUID());
+        // E2.6: the content kinds a row lifts for this player are shown as they would be decided.
+        java.util.List<ua.zentix.almighty.policy.effect.Effect> list;
+        try {
+            list = ua.zentix.almighty.policy.ContentLimits.lifting(gm.gate().contentLifted(new ua.zentix.almighty.policy.rights.RightsTable.Subject(
+                    role, player.getUUID(), ua.zentix.almighty.policy.Identity.verified(player.getUUID()), agent, ceiling, op)),
+                    () -> effects.read(as, commands, player.getUUID()));
+        } catch (ua.zentix.almighty.bridge.RpcException e) {
+            // Reading effects records a refusal in the effect; it never throws one.
+            throw new IllegalStateException(e);
+        }
         int needed = effects.levelNeeded(as, commands);
         gm.profile();
         var profile = gm.profiles().active();

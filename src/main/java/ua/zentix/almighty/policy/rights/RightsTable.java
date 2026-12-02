@@ -240,8 +240,9 @@ public final class RightsTable {
         if (s.role() == Role.OWNER) return new One(true, null);
         Pick pick = new Pick();
         // A "*" row is a profile's every effect kind (singleplayer's player); it never reaches a method (node:) kind,
-        // whose rights are the nodes' own (an admin given "*" in a profile is not given engine).
-        for (List<Row> list : kind.startsWith(NODE_PREFIX) ? List.of(of(grants, kind)) : List.of(of(grants, kind), of(grants, "*"))) {
+        // whose rights are the nodes' own (an admin given "*" in a profile is not given engine), nor a content kind,
+        // which only a row naming it lifts (E2.6).
+        for (List<Row> list : kind.startsWith(NODE_PREFIX) || CONTENT.contains(kind) ? List.of(of(grants, kind)) : List.of(of(grants, kind), of(grants, "*"))) {
             for (Row r : list) if (r.matches(s, p, now)) pick.add(r);
         }
         if (s.player() != null && s.verified() && live != Live.NONE) {
@@ -280,6 +281,15 @@ public final class RightsTable {
 
     /** Method kinds ({@code RightsCompiler.NODE}). */
     static final String NODE_PREFIX = "node:";
+
+    /**
+     * The content kinds (E2.6, {@code ContentLimits}): what the content limits refuse below the owner, each liftable by a
+     * row that names it (a profile role's kinds; zones take none); no default row grants one and {@code *}
+     * never reaches one.
+     */
+    public static final Set<String> CONTENT = Set.of("blocks.data", "blocks.never_build", "items.custom", "items.never_give",
+            "items.spawn_egg", "summon.never_summon", "world.place", "loot.table", "entities.items", "execute.passengers",
+            "content.unchecked");
 
     /**
      * Whether a grant row allows {@code kind} to the subject wholly inside zone {@code z} (an {@code agent_may} or a

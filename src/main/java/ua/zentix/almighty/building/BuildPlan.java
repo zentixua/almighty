@@ -120,7 +120,12 @@ public final class BuildPlan<B> {
                 op = op(new Args(e.getAsJsonObject()), cached);
             } catch (RpcException x) {
                 // Keep a refusal a refusal (403 policy); only parse errors become 400.
-                if (x.status() != 400) throw new RpcException(x.status(), x.code(), "ops[" + i + "]: " + x.getMessage());
+                if (x.status() != 400) {
+                    RpcException kept = new RpcException(x.status(), x.code(), "ops[" + i + "]: " + x.getMessage());
+                    // A content refusal's kind (E2.6) and any other detail go with it.
+                    if (x.details() != null) x.details().entrySet().forEach(d -> kept.detail(d.getKey(), d.getValue()));
+                    throw kept;
+                }
                 throw RpcException.badRequest("ops[" + i + "]: " + x.getMessage());
             }
             int[] b = op.bounds();

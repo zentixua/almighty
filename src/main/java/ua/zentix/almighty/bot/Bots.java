@@ -445,7 +445,7 @@ public final class Bots {
     }
 
     /** What a bot does in the world, as the loaders' interaction events report it (E2.12, ADR-15). */
-    public enum Act { BREAK, PLACE, USE_BLOCK, ATTACK, USE_ENTITY }
+    public enum Act { BREAK, PLACE, USE_BLOCK, USE_ITEM, ATTACK, USE_ENTITY }
 
     /**
      * The second decision point (ADR-15): a GM bot's break, place, use or attack, decided at the loader's event with the
@@ -468,10 +468,14 @@ public final class Bots {
             case ATTACK -> target instanceof ServerPlayer p && of(p) == null && !p.getUUID().equals(requester) ? "others.harm" : null;
             default -> null;
         };
-        ua.zentix.almighty.policy.Node node = act == Act.ATTACK ? null : ua.zentix.almighty.policy.Node.BUILD;
         String dim = ua.zentix.almighty.world.Dims.id(level);
         int[] at = {pos.getX(), pos.getY(), pos.getZ()};
-        String why = gm.gate().actorRefusal(agent, requester, kind, node, dim, at);
+        // Zones denying bots hold for every act there, as the old standing check did; zones denying build for what
+        // touches blocks (an item's use can pour or place).
+        String why = gm.gate().actorRefusal(agent, requester, kind, ua.zentix.almighty.policy.Node.BOTS, dim, at);
+        if (why == null && act != Act.ATTACK && act != Act.USE_ENTITY) {
+            why = gm.gate().actorRefusal(agent, requester, null, ua.zentix.almighty.policy.Node.BUILD, dim, at);
+        }
         if (why == null && gm.claims().active() && gm.gate().role(agent, requester) != ua.zentix.almighty.policy.Role.OWNER) {
             why = gm.claims().refusal(requester, level, at[0], at[2], at[0], at[2]);
         }

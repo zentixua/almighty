@@ -111,7 +111,17 @@ public final class AlmightyNeoForge {
                     && Almighty.botActRefused(p, ua.zentix.almighty.bot.Bots.Act.PLACE, e.getLevel(), e.getPos(), null)) e.setCanceled(true);
         });
         bus.addListener(EventPriority.HIGHEST, (net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.RightClickBlock e) -> {
-            if (Almighty.botActRefused(e.getEntity(), ua.zentix.almighty.bot.Bots.Act.USE_BLOCK, e.getLevel(), e.getPos(), null)) e.setCanceled(true);
+            if (Almighty.botActRefused(e.getEntity(), ua.zentix.almighty.bot.Bots.Act.USE_BLOCK, e.getLevel(), e.getPos(), null)) {
+                // FAIL, not the default PASS: a PASS lets the click go on to use the held item (a bucket pours).
+                e.setCanceled(true);
+                e.setCancellationResult(net.minecraft.world.InteractionResult.FAIL);
+            }
+        });
+        bus.addListener(EventPriority.HIGHEST, (net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.RightClickItem e) -> {
+            if (Almighty.botActRefused(e.getEntity(), ua.zentix.almighty.bot.Bots.Act.USE_ITEM, e.getLevel(), e.getEntity().blockPosition(), null)) {
+                e.setCanceled(true);
+                e.setCancellationResult(net.minecraft.world.InteractionResult.FAIL);
+            }
         });
         bus.addListener(EventPriority.HIGHEST, (net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.EntityInteract e) -> {
             if (Almighty.botActRefused(e.getEntity(), ua.zentix.almighty.bot.Bots.Act.USE_ENTITY, e.getLevel(), e.getTarget().blockPosition(), e.getTarget())) e.setCanceled(true);

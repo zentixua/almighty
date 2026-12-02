@@ -542,6 +542,9 @@ public final class Bot {
 
     /** A world act the rights refused (E2.12): cancelled at its event, told in the inbox as the server's own line. */
     void refused(String text) {
+        // Holding a key repeats the act every few ticks: one line per refusal, not per repeat.
+        if (!inbox.isEmpty() && "refused".equals(inbox.peekLast().get("kind").getAsString())
+                && text.equals(inbox.peekLast().get("text").getAsString())) return;
         JsonObject m = new JsonObject();
         m.addProperty("n", ++inboxSeq);
         m.addProperty("tick", bots.tickNow());

@@ -68,9 +68,14 @@ public final class AlmightyFabric implements ModInitializer {
         // A player's own breaking and use are never a strike's to take back (F8b); the use callback only listens (PASS).
         net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents.AFTER.register((level, player, pos, state, be) -> Almighty.playerBroke(level, pos));
         net.fabricmc.fabric.api.event.player.UseBlockCallback.EVENT.register((player, level, hand, hit) -> {
-            // E2.12 (ADR-15): a GM bot's use (placing included: Fabric API has no place event) decided first.
+            // E2.12 (ADR-15): a GM bot's use decided first; Fabric API has no place event, so a block in hand is also decided
+            // as a placement where it would land (the clicked block, or the one beside it when that is not replaceable).
             if (Almighty.botActRefused(player, ua.zentix.almighty.bot.Bots.Act.USE_BLOCK, level, hit.getBlockPos(), null)) {
                 return net.minecraft.world.InteractionResult.FAIL;
+            }
+            if (player.getItemInHand(hand).getItem() instanceof net.minecraft.world.item.BlockItem) {
+                net.minecraft.core.BlockPos lands = new net.minecraft.world.item.context.BlockPlaceContext(player, hand, player.getItemInHand(hand), hit).getClickedPos();
+                if (Almighty.botActRefused(player, ua.zentix.almighty.bot.Bots.Act.PLACE, level, lands, null)) return net.minecraft.world.InteractionResult.FAIL;
             }
             Almighty.playerUsed(level, hit.getBlockPos());
             return net.minecraft.world.InteractionResult.PASS;
@@ -79,6 +84,9 @@ public final class AlmightyFabric implements ModInitializer {
                 !Almighty.botActRefused(player, ua.zentix.almighty.bot.Bots.Act.BREAK, level, pos, null));
         net.fabricmc.fabric.api.event.player.AttackEntityCallback.EVENT.register((player, level, hand, entity, hit) ->
                 Almighty.botActRefused(player, ua.zentix.almighty.bot.Bots.Act.ATTACK, level, entity.blockPosition(), entity)
+                        ? net.minecraft.world.InteractionResult.FAIL : net.minecraft.world.InteractionResult.PASS);
+        net.fabricmc.fabric.api.event.player.UseItemCallback.EVENT.register((player, level, hand) ->
+                Almighty.botActRefused(player, ua.zentix.almighty.bot.Bots.Act.USE_ITEM, level, player.blockPosition(), null)
                         ? net.minecraft.world.InteractionResult.FAIL : net.minecraft.world.InteractionResult.PASS);
         net.fabricmc.fabric.api.event.player.UseEntityCallback.EVENT.register((player, level, hand, entity, hit) ->
                 Almighty.botActRefused(player, ua.zentix.almighty.bot.Bots.Act.USE_ENTITY, level, entity.blockPosition(), entity)

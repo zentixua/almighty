@@ -160,6 +160,14 @@ public final class Confirmations {
     private final Map<String, Pending> byId = new LinkedHashMap<>();
     private final Map<UUID, Long> lastAsk = new LinkedHashMap<>();
     private final Deque<Long> asks = new ArrayDeque<>();
+
+    /**
+     * GameTest: the hourly cap on admin asks is server-wide and every test shares one server; since E2.7 an ask with
+     * nobody online also counts (it waits in the inbox), so a test of asks starts its hour from none.
+     */
+    public synchronized void forgetHourForTests() {
+        asks.clear();
+    }
     /** Unknown nonces typed per player (wrong guesses), for {@link #guessLocked}. */
     private final Map<UUID, Deque<Long>> wrong = new LinkedHashMap<>();
     /** A nonce is 8 hex characters: short to type, and with expiry, binding and the guess limit enough. */

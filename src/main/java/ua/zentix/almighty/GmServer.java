@@ -297,8 +297,7 @@ public final class GmServer {
                 .world(norms, profiles);
         // Read the profiles once now (server thread), so a profile can be chosen before anything asks for one.
         profiles.refresh(server.getResourceManager(), System.currentTimeMillis());
-        // F10: what a request beyond the player's rights does on this world's profile (the active one is volatile).
-        gate.aboveRights(() -> profiles.active().aboveRights());
+        // F10, E2.7: what a request beyond the player's rights does on this world's profile is a row of the ask column.
         // E2.2, ADR-1: one rights table decides nodes, zones, kinds, levels and amounts; a permission plugin is read per
         // player at evaluation. Rebuilt when the policy, a role, a grant or the profile changes.
         this.rights = new ua.zentix.almighty.policy.rights.LiveTable(policies::current, profiles::active, roles::kindGrants,
@@ -427,6 +426,18 @@ public final class GmServer {
         // Requests and memory (scaling X1): GameTest keeps them in memory, as the audit.
         boolean test = server instanceof net.minecraft.gametest.framework.GameTestServer;
         this.requests = new ua.zentix.almighty.feed.Requests(System::currentTimeMillis, test ? null : worldAlmighty.resolve("requests.json"));
+        // E2.7, ADR-2: an ask with nobody online who could allow it: the player hears it at once, their request ends.
+        gate.notOnline((ticket, names) -> {
+            boolean closed = requests.closeQueued(ticket.player(), ticket.agent());
+            server.execute(() -> {
+                var player = server.getPlayerList().getPlayer(ticket.player());
+                if (player == null) return;
+                status.end(ticket.player(), true);
+                player.sendSystemMessage(ua.zentix.almighty.feed.GmMessages.get("almighty.ask.not_online",
+                        ua.zentix.almighty.feed.GmMessages.language(player), names));
+            });
+            return closed;
+        });
         status.requests(requests::view);
         requests.tickets(tickets);
         // E8.5: the owner's ceilings; the tickets of every open request stay held whatever the ceiling.
@@ -1249,7 +1260,7 @@ public final class GmServer {
                 new ua.zentix.almighty.act.CommandRunner.As(0, player));
         var list = effects.read(probe, cmds, c.player());
         // The owner's [safety] confirm_first: nobody is there to confirm when a rule fires.
-        String listed = ua.zentix.almighty.policy.effect.Effects.listed(policies.current().safety().confirmFirst(), list);
+        String listed = ua.zentix.almighty.policy.effect.Effects.listed(gate.confirmFirst(), list);
         if (listed != null) {
             throw new RpcException(403, "policy", "Not in a rule: \"" + command + "\" is something the owner wants confirmed each time (confirm_first: " + listed + ")");
         }
@@ -1708,7 +1719,7 @@ public final class GmServer {
                 // decides with their own rights for that one call.
                 if (mayAsk && deciderOp < 0 && r.ticket() != null && Confirmations.running() == null
                         && (d.layer().equals(ua.zentix.almighty.policy.effect.Decide.ALLOWANCE) || d.layer().equals(ua.zentix.almighty.policy.effect.Decide.LEVEL))
-                        && ua.zentix.almighty.policy.effect.Effects.listed(policies.current().safety().askAdmin(), list) != null) {
+                        && ua.zentix.almighty.policy.effect.Effects.listed(gate.askAdmin(), list) != null) {
                     gate.askAdmins(caller, method, params, r, ua.zentix.almighty.policy.Node.APPROVE);
                 }
                 RpcException e = new RpcException(403, "policy", "Not allowed: " + d.reason());
@@ -1912,7 +1923,7 @@ public final class GmServer {
      */
     private void confirmFirst(ua.zentix.almighty.bridge.Caller caller, Gate.Rights r, String method, JsonObject params,
                               java.util.List<ua.zentix.almighty.policy.effect.Effect> list, boolean mayAsk) throws RpcException {
-        java.util.Set<String> first = policies.current().safety().confirmFirst();
+        java.util.Set<String> first = gate.confirmFirst();
         if (first.isEmpty() || r.ticket() == null || Nodes.role(r.ticket().player()) == ua.zentix.almighty.policy.Role.OWNER) return;
         String listed = ua.zentix.almighty.policy.effect.Effects.listed(first, list);
         if (listed == null) return;

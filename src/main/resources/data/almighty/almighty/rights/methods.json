@@ -23,6 +23,7 @@
     "policy.approve": "owner",
     "packs": "admin",
     "packs.required": "owner",
+    "packs.write": "owner",
     "file.policy": "owner",
     "file.world": "owner",
     "file.norms": "owner",

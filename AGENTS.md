@@ -522,6 +522,19 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   (`ok`, `applied_ms`, `packs`, `errors`). Behind `execute … run` or in a function they would run vanilla's way, so
   `DenyList` refuses them there; kinds stay `server.admin` (vanilla table). Rules survive (the bus is untouched)
   (`GmRuleGameTests.reloadRunsOffTheTickAndRulesSurvive`, `DenyListTest`).
+- GM datapacks (E6.3, ADR-8, `packs/DataPacks`): `file {path: "datapacks/<name>"}` reads and writes a pack as one
+  document of the world's store, `<world>/almighty/datapacks/almighty-<name>.json` (`{"description"?, "files":
+  {"data/<ns>/…": text}}`, at most 512 files and 1 MB; its history lives there, outside the pack, where vanilla would
+  load it); the reloader writes it out to `<world>/datapacks/almighty-<name>/` with the running version's
+  `pack.mcmeta` and, while the pack is enabled, reloads off the tick (E6.2), a removed pack disabled first. Writing
+  needs `almighty.packs.write` (owner by default: a pack's functions run every tick at level 2; a request holding the
+  row, or the owner's; the agent unasked never). The fence refuses Almighty's own data (`data/almighty/…`: every
+  classifier tag, the base, notes; `data/<ns>/almighty/…`: effect tables, rights, profiles) and anything outside
+  `data/`. Enabling is the reload lever's `datapack enable "file/almighty-<name>"`. The call's change points at the
+  document, so `undo {change}` takes the pack away (or back). What its functions write on the tick records into one
+  change per pack and minute (method `pack <name>`, `mixin/ServerFunctionManagerMixin` around vanilla's
+  `ServerFunctionManager.execute`: no loader event wraps a function call). `/almighty stop` (all) disables every GM pack
+  (`GmRuleGameTests.aGmDatapackIsTheOwnersFencedAndUndone`).
 - Restart wrapper (E6.1, ADR-8, `work/Restart`): an agent's `command` call whose only line is `stop` is decided as any
   command (kind `server.restart`, in no template: the owner's, liftable by an owner's profile copy; never given by a
   click) and then runs `GmServer.stopServer`, not vanilla's `stop` at once: a translated countdown line to every player

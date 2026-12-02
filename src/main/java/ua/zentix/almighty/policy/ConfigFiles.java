@@ -224,10 +224,41 @@ public final class ConfigFiles {
         }
     }
 
+    private String rel(Path p) {
+        return dir.relativize(p).toString().replace('\\', '/');
+    }
+
     private Path resolve(String path) throws RpcException {
         if (path.equals("policy.toml") || SCRIPT.matcher(path).matches() || NOTE.matcher(path).matches()) return dir.resolve(path);
         throw RpcException.badRequest("path: policy.toml, scripts/<name>.groovy, notes/<name>.md (lowercase letters, digits, - and _), "
                 + NORMS + " or " + WORLD);
+    }
+
+    static final String APPROVED = "scripts/approved.json";
+    /** Documents only the owner undoes through {@code file} (their history is the store's, E4.2): a step back may grant. */
+    private static final java.util.Set<String> OWNER_DOCUMENTS = java.util.Set.of(APPROVED, "roles.json", "kind-grants.json");
+
+    private ua.zentix.almighty.documents.DocumentStore store(String path, boolean emptyDeletes) {
+        return ua.zentix.almighty.documents.DocumentStore.at(dir).declare(path, emptyDeletes);
+    }
+
+    /**
+     * {@code file {action: "undo", path}} for a document other than policy.toml (E4.2): the owner's notes, scripts,
+     * script approvals, granted roles and grants to roles. Only the owner: putting back an earlier text may grant
+     * (a revoked approval, an expired role) and scripts are the owner's code. Refused (409) after a hand edit since.
+     */
+    private JsonObject undoDocument(Args a, String path) throws IOException, RpcException {
+        if (!owner(a)) throw new RpcException(403, "policy", path + " is walked back only when the owner asks");
+        try {
+            var r = store(path, NOTE.matcher(path).matches()).undo(path);
+            if (r == null) throw RpcException.notFound("No earlier " + path + " saved");
+            if (r.reload() != null) throw new RpcException(500, "reload", r.reload());
+            return done(path, "undo", "the earlier text is back");
+        } catch (ua.zentix.almighty.documents.DocumentStore.Invalid e) {
+            throw RpcException.badRequest(e.getMessage());
+        } catch (ua.zentix.almighty.documents.DocumentStore.Conflict e) {
+            throw RpcException.conflict(e.getMessage());
+        }
     }
 
     /** {@code file {action: list | read | write | undo, path?, text?}}. Bridge thread (small files). */
@@ -240,11 +271,16 @@ public final class ConfigFiles {
                 case "list" -> list();
                 case "read" -> read(a, a.string("path"));
                 case "write" -> write(a, a.string("path"), a.string("text"), "write");
-                case "undo" -> undo(a);
+                case "undo" -> path == null || path.equals("policy.toml") ? undo(a)
+                        : OWNER_DOCUMENTS.contains(path) ? undoDocument(a, path) : undoDocument(a, rel(resolve(path)));
                 default -> throw RpcException.badRequest("action: list, read, write or undo");
             };
         } catch (IOException e) {
             throw new RpcException(500, "io", e.getMessage());
+        } catch (ua.zentix.almighty.documents.DocumentStore.Invalid e) {
+            throw RpcException.badRequest(e.getMessage());
+        } catch (ua.zentix.almighty.documents.DocumentStore.Conflict e) {
+            throw RpcException.conflict(e.getMessage());
         }
     }
 
@@ -334,7 +370,8 @@ public final class ConfigFiles {
      * is bound to that text), with the same friction. The restored entry leaves the history; the undone version is
      * kept in {@code policy.history/undone/}.
      */
-    private JsonObject undo(Args a) throws IOException, RpcException {
+    private JsonObject undo(Args a) throws IOException, RpcException,
+            ua.zentix.almighty.documents.DocumentStore.Invalid, ua.zentix.almighty.documents.DocumentStore.Conflict {
         synchronized (PolicyFile.LOCK) {
             List<Path> h = history();
             if (h.isEmpty()) throw RpcException.notFound("No earlier policy saved");
@@ -349,7 +386,8 @@ public final class ConfigFiles {
         }
     }
 
-    private JsonObject write(Args a, String path, String text, String what) throws IOException, RpcException {
+    private JsonObject write(Args a, String path, String text, String what) throws IOException, RpcException,
+            ua.zentix.almighty.documents.DocumentStore.Invalid, ua.zentix.almighty.documents.DocumentStore.Conflict {
         Path p = resolve(path);
         boolean owner = owner(a);
         if (!owner && a.caller().requester() != null && !approved()) {
@@ -360,20 +398,16 @@ public final class ConfigFiles {
             // agent's own notes go to world notes (notes {id: "world:<name>", text}), with provenance.
             if (!owner) throw new RpcException(403, "policy", "Server notes are written only when the owner asks; write a world note instead (notes {id: \"world:<name>\", text})");
             if (text.isEmpty()) {
-                Files.deleteIfExists(p);
+                if (Files.exists(p)) store(path, true).write(path, "");
                 return done(path, what, "removed");
             }
-            Files.createDirectories(p.getParent());
-            Path tmp = p.resolveSibling(p.getFileName() + ".tmp");
-            Files.writeString(tmp, text, StandardCharsets.UTF_8);
-            Files.move(tmp, p, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            store(path, true).write(path, text);
             return done(path, what, "written; served as server:" + path.substring("notes/".length(), path.length() - 3));
         }
         if (!path.equals("policy.toml")) {
             // Scripts run code in the server JVM: only the owner writes them (and approves them to run, step 11).
             if (!owner) throw new RpcException(403, "policy", "Scripts are written only when the owner asks");
-            Files.createDirectories(p.getParent());
-            Files.writeString(p, text, StandardCharsets.UTF_8);
+            store(path, false).write(path, text);
             return done(path, what, "written; it runs only after the owner approves it (/almighty script approve)");
         }
         Policy neu;
@@ -422,7 +456,8 @@ public final class ConfigFiles {
         try {
             undo(new Args(p, ua.zentix.almighty.bridge.Caller.INTERNAL));
             return null;
-        } catch (IOException | RpcException e) {
+        } catch (IOException | RpcException | ua.zentix.almighty.documents.DocumentStore.Invalid
+                 | ua.zentix.almighty.documents.DocumentStore.Conflict e) {
             return e.getMessage();
         }
     }
@@ -475,11 +510,11 @@ public final class ConfigFiles {
                 } else if (all.remove(name) == null) {
                     return "Script " + name + " was not approved";
                 }
-                Path f = dir.resolve("scripts").resolve("approved.json");
-                Files.createDirectories(f.getParent());
-                Files.writeString(f, new com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(all), StandardCharsets.UTF_8);
+                // A document with history (E4.2): the pins an approval or a revoke replaced can be walked back.
+                store(APPROVED, false).write(APPROVED, new com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(all));
                 return null;
-            } catch (IOException | RpcException e) {
+            } catch (IOException | RpcException | ua.zentix.almighty.documents.DocumentStore.Invalid
+                     | ua.zentix.almighty.documents.DocumentStore.Conflict e) {
                 return e.getMessage();
             }
         }
@@ -520,7 +555,7 @@ public final class ConfigFiles {
         out.addProperty("done", what);
         out.addProperty("how", how);
         if (path.equals("policy.toml")) out.addProperty("undo", "file {action: \"undo\"} or /almighty policy undo");
-        else out.addProperty("undo", "write the previous text back (read it first)");
+        else out.addProperty("undo", "file {action: \"undo\", path: \"" + path + "\"} (the owner)");
         return out;
     }
 }

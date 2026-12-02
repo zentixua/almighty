@@ -313,6 +313,14 @@ public final class Profiles {
         public Loaded(Path ownerDir, Path worldToml) {
             this.ownerDir = ownerDir;
             this.worldToml = worldToml;
+            // A write or an undo of world.toml through the store is read at the next refresh (E4.2).
+            if (worldToml != null) {
+                ua.zentix.almighty.documents.DocumentStore.at(worldToml.toAbsolutePath().getParent())
+                        .register(worldToml.getFileName().toString(), Setup::invalid, () -> {
+                            reread();
+                            return null;
+                        }, false);
+            }
         }
 
         public Path worldToml() {

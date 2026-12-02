@@ -17,7 +17,8 @@ import java.util.regex.Pattern;
 /**
  * Almighty's own files, read and written by the agent when asked (plan 4.10, step 10): {@code policy.toml} and
  * {@code scripts/<name>.groovy}, nothing else. Files stay the single source of truth; every policy write is
- * validated (the old file stays on any error), saved to {@code policy.history/} first and applied live. Friction
+ * validated (the old file stays on any error), written through the config root's document store (E4.1: the old text
+ * in {@code policy.history/}, an undo refused after a hand edit) and applied live. Friction
  * follows origin:
  * <ul>
  * <li>the owner (an owner's request, the console, an owner client) — applied at once; only host-level changes
@@ -28,7 +29,6 @@ import java.util.regex.Pattern;
  * </ul>
  */
 public final class ConfigFiles {
-    static final int HISTORY = 50;
     private static final Pattern SCRIPT = Pattern.compile("scripts/[a-z0-9_-]{1,40}\\.groovy");
     /** The owner's server-wide notes ({@code server:<name>} in {@code notes}), plan 4.10. */
     private static final Pattern NOTE = Pattern.compile("notes/[a-z0-9_-]{1,40}(/[a-z0-9_-]{1,40})?\\.md");
@@ -300,14 +300,7 @@ public final class ConfigFiles {
     }
 
     private List<Path> history() throws IOException {
-        Path h = dir.resolve("policy.history");
-        List<Path> out = new ArrayList<>();
-        if (!Files.isDirectory(h)) return out;
-        try (DirectoryStream<Path> s = Files.newDirectoryStream(h, "*.toml")) {
-            s.forEach(out::add);
-        }
-        out.sort(null);
-        return out;
+        return PolicyFile.store(dir.resolve("policy.toml")).history("policy.toml");
     }
 
     /**
@@ -413,26 +406,10 @@ public final class ConfigFiles {
             if (Confirmations.running() != null && a.raw().has(BASE) && !a.raw().get(BASE).getAsString().equals(base)) {
                 throw RpcException.conflict("policy.toml changed after this was proposed: not applied; the agent proposes it again against the current file");
             }
-            Path saved = apply(p, text);
+            apply(p, text, a.raw().has("undo_of") ? a.raw().get("undo_of").getAsString() : null);
             if (!owner && !approved) {
                 asker.told("The agent " + a.caller().name() + " changed policy.toml on its own (only restricting; sha256 " + sha(text)
                         + "). Undo: /almighty policy undo");
-            }
-            // An undo: the restored entry leaves the walk (only if it is still that text and the newest entry, so a
-            // plain write naming an older entry deletes nothing: rights audit m4); the undone version is kept.
-            List<Path> walk = history();
-            if (a.raw().has("undo_of") && saved != null && walk.size() >= 2) {
-                Path entry = dir.resolve("policy.history").resolve(a.raw().get("undo_of").getAsString()).normalize();
-                // The newest entry before this write's own (apply just saved the old file as the newest).
-                if (entry.equals(walk.get(walk.size() - 2).normalize()) && Files.isRegularFile(entry)
-                        && Files.readString(entry, StandardCharsets.UTF_8).equals(text)) {
-                    Files.deleteIfExists(entry);
-                    if (saved != null) {
-                        Path undone = dir.resolve("policy.history").resolve("undone");
-                        Files.createDirectories(undone);
-                        Files.move(saved, undone.resolve(saved.getFileName()), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                    }
-                }
             }
         }
         return done(path, what, owner ? "applied (asked by the owner)" : approved ? "applied (approved by the owner)" : "applied (it only restricts)");
@@ -450,25 +427,21 @@ public final class ConfigFiles {
         }
     }
 
-    /** Write the new text, keeping the old file in history first; returns the history copy (null if none). */
-    private Path apply(Path p, String text) throws IOException, RpcException {
-        Path h = dir.resolve("policy.history");
-        Files.createDirectories(h);
-        Path copy = null;
-        if (Files.isRegularFile(p)) {
-            copy = h.resolve(stamp(h));
-            Files.copy(p, copy);
-        }
-        List<Path> all = history();
-        for (int i = 0; i + HISTORY < all.size(); i++) Files.deleteIfExists(all.get(i));
-        String why = PolicyFile.write(p, text);
-        if (why != null) {
-            if (copy != null) Files.deleteIfExists(copy);
-            throw RpcException.badRequest(why);
+    /**
+     * Write the new text through the document store: the old text kept in history, or, with {@code undoOf} naming the
+     * newest entry holding exactly this text, that entry's undo (it leaves the history; the undone text goes to
+     * {@code policy.history/undone/}; refused after a hand edit since).
+     */
+    private void apply(Path p, String text, String undoOf) throws IOException, RpcException {
+        try {
+            PolicyFile.write(p, text, undoOf);
+        } catch (ua.zentix.almighty.documents.DocumentStore.Invalid e) {
+            throw RpcException.badRequest(e.getMessage());
+        } catch (ua.zentix.almighty.documents.DocumentStore.Conflict e) {
+            throw RpcException.conflict(e.getMessage());
         }
         String reloaded = policies.reload();
         if (reloaded != null) throw new RpcException(500, "reload", reloaded);
-        return copy;
     }
 
     /**
@@ -539,26 +512,6 @@ public final class ConfigFiles {
         } catch (java.security.NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }
-    }
-
-    /** A unique, sortable history name (two writes in one millisecond must not collide). */
-    private static String stamp(Path h) {
-        long t = System.currentTimeMillis();
-        // Never before the newest entry (a clock that went back would misorder the walk).
-        try {
-            List<Path> all = new ArrayList<>();
-            try (DirectoryStream<Path> s = Files.newDirectoryStream(h, "*.toml")) {
-                s.forEach(all::add);
-            }
-            for (Path q : all) {
-                String n = q.getFileName().toString().replace(".toml", "");
-                if (n.matches("\\d{15}")) t = Math.max(t, Long.parseLong(n) + 1);
-            }
-        } catch (IOException e) {
-            // Best effort: the time alone.
-        }
-        while (Files.exists(h.resolve(String.format(java.util.Locale.ROOT, "%015d.toml", t)))) t++;
-        return String.format(java.util.Locale.ROOT, "%015d.toml", t);
     }
 
     private static JsonObject done(String path, String what, String how) {

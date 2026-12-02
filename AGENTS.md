@@ -729,7 +729,13 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   lock (`PolicyFile.LOCK`) covers compare, history, write and reload. An agent raised to an owner ceiling only by the console editing the file. The last owner cannot be
   removed. Every write is validated (`Policy.parse`, then `PolicyFile.write`, atomic); the old file goes to
   `policy.history/` (50 kept); `/almighty policy undo` or `file {action: "undo"}` walks back. Scripts are read
-  and written only by the owner. Hand edits with `/almighty reload` keep no history.
+  and written only by the owner. Hand edits with `/almighty reload` keep no history, and an undo after one is 409
+  (the hand edit stays). Documents (E4.1, ADR-7, `documents/DocumentStore`): one store per root (`config/almighty/`,
+  `<world>/almighty/`): validate → compare-and-swap (a base hash) → atomic write → the document's reloader; history by
+  count (50) beside the document (`<name>.history/`, entries `<stamp>.<ext>` with a `<stamp>.sha` of the text that
+  replaced them, older entries without one stay readable and undoable); undo restores the newest entry, keeps the
+  replaced text in `undone/`, and refuses (409) after a hand edit. `policy.toml` (every writer: `file`, `/almighty owner`,
+  sign-in's first owner, the owner app) and `norms.md` go through it (`DocumentStoreTest`).
 - `knowledge/`: what the agent learns about this server, one method `notes`. `Notes`: notes from mods and
   datapacks (`data/<namespace>/almighty/notes/<name>.md` in the server's current data, refreshed after `/reload`,
   id `<namespace>:<name>`; a datapack overrides a mod note at the same path, an empty file removes it), the

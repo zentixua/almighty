@@ -321,10 +321,12 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `bot.spawn`, and commands at their source position); unasked above the floor, `build`/`area.prepare`/`bot.spawn`
   pass the gate only with an internal marker (`Gate.ZONE_ONLY`, dropped from incoming parameters) and must lie
   wholly inside a zone whose `agent_may` lists the node. `deny` and `agent_may` take effect kinds too (E2.4, rows of the
-  rights table keyed by kind): a command decided by effect is refused below owner where a zone denies a kind it has at
-  a place it acts (its named coordinates, else its source; `GmServer.kindZones`, layer `zone`; rules' commands too),
-  and unasked a kind the agent lacks is held for that call when every such place lies inside a zone whose `agent_may`
-  lists it; a kind-denying zone guards like `build` (moving `execute` refused; `GmDecideGameTests.zoneDeniesExplosivesAtSpawn`).
+  rights table keyed by kind): a command decided by effect is refused below owner where a zone denies a kind it has
+  and meets the box it acts in (what it writes, `CommandZones.shape`: a fill across the zone counts; else the hull of
+  its named coordinates, else its source; `GmServer.kindZones`, layer `zone`; rules' commands too), and unasked a kind
+  the agent lacks is held for that call when that box lies wholly inside a zone whose `agent_may` lists it and the
+  command neither moves nor forks; a zone denying or granting a kind guards like `build` (moving `execute` refused;
+  `GmDecideGameTests.zoneDeniesExplosivesAtSpawn`).
   A bot spawned below owner that stands in a zone
   denying `bots` or `build` has its programs stopped (`Bots.zoneDenies`, checked every second while it is busy). `[quotas] build_blocks, give_items` per player per hour
   below owner (`policy/Quotas`; 429; a permission plugin's integer node `almighty.quota.build_blocks|give_items`, LuckPerms

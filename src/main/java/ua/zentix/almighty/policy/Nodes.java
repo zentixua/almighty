@@ -327,6 +327,55 @@ public final class Nodes {
     }
 
     /**
+     * F15: the explicit value of the node {@code almighty.kind.<kind>} for a verified online player below owner (a
+     * permission plugin's), or null: unset, an owner, an unverified or an offline player, or a kind with no node.
+     */
+    public static Boolean kindValue(UUID id, String kind) {
+        if (id == null || !KIND_NODES.contains(kind) || !Identity.verified(id) || role(id) == Role.OWNER) return null;
+        Handler h = handler;
+        Boolean v = h == null ? null : h.kind(id, kind);
+        if (v != null) return v;
+        ServerPlayer player = server == null ? null : online.get(id);
+        return Platform.present() && player != null ? Platform.get().kind(player, kind) : null;
+    }
+
+    /** The node a rights-table kind {@code node:<id>} names, or null. */
+    public static Node node(String kind) {
+        if (!kind.startsWith(ua.zentix.almighty.policy.rights.RightsCompiler.NODE)) return null;
+        String id = kind.substring(ua.zentix.almighty.policy.rights.RightsCompiler.NODE.length());
+        for (Node n : Node.values()) if (n.id().equals(id)) return n;
+        return null;
+    }
+
+    /**
+     * The permission handler's answers as the rights table's per-player rows (E2.2, ADR-1: LuckPerms stays a source):
+     * a node is {@code holds} (the handler, the offline query, else the ladder: the same answer the gate read before),
+     * an effect kind its node's explicit value, {@code almighty:zone} grants, quotas and {@code max_level}.
+     */
+    public static ua.zentix.almighty.policy.rights.RightsTable.Live live(java.util.function.BiPredicate<UUID, Node> holds) {
+        return new ua.zentix.almighty.policy.rights.RightsTable.Live() {
+            public Boolean value(UUID player, String kind) {
+                Node n = node(kind);
+                if (n != null) return holds.test(player, n);
+                return kindValue(player, kind);
+            }
+
+            public boolean valueIn(UUID player, String kind, String zone) {
+                Node n = node(kind);
+                return n != null && holdsIn(player, n, zone);
+            }
+
+            public Integer quota(UUID player, String counter) {
+                return quotaValue(player, counter);
+            }
+
+            public Integer maxLevel(UUID player) {
+                return Nodes.maxLevel(player);
+            }
+        };
+    }
+
+    /**
      * Whether a player holds every right an agent at this trust floor has unasked: each node the floor's role holds,
      * and its command permission level (as {@code GmServer.commandAs}: max of op level and role level). Only such a
      * player may reach the agent (plan 4.2: the floor is the rights of the least-trusted player whose text can reach
@@ -375,13 +424,18 @@ public final class Nodes {
      * {@code fallback} (the policy's {@code [quotas]}). Any thread.
      */
     public static long quota(UUID id, String counter, long fallback) {
-        if (id == null || !Identity.verified(id)) return fallback;
+        Integer v = quotaValue(id, counter);
+        return v != null ? Math.max(0, v) : fallback;
+    }
+
+    /** The handler's {@code almighty.quota.<counter>} for a verified online player, or null when unset. */
+    public static Integer quotaValue(UUID id, String counter) {
+        if (id == null || !Identity.verified(id)) return null;
         Handler h = handler;
         Integer forced = h == null ? null : h.quota(id, counter);
-        if (forced != null) return Math.max(0, forced);
+        if (forced != null) return forced;
         ServerPlayer player = server == null ? null : online.get(id);
-        Integer v = Platform.present() && player != null ? Platform.get().quota(player, counter) : null;
-        return v != null ? Math.max(0, v) : fallback;
+        return Platform.present() && player != null ? Platform.get().quota(player, counter) : null;
     }
 
     /** Whether a player holds a node: the permission handler for an online player, the offline query otherwise. */

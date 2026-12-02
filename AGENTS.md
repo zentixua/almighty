@@ -434,14 +434,22 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   code of the server's own line (`GmServer.switchCode`, 30 minutes, once: an owner-ceiling agent can plant any click);
   `undo` goes back to `legacy`. Never on a public preset or single-player. Tests: `PolicyTest.v1MeansTheSame`, `v1ToV2OfferUsesAudit`,
   GameTest `GmSetupGameTests.existingInstallOfferedWithNumbers`.
-- `policy/rights/` (E2.1, ADR-1; landed, not yet wired into any decision): `RightsTable`, one table of rows `who × kind ×
-  where × how_much × grant × ask × source × until` with one precedence (owner short-circuit on the ceiling-capped role,
-  most specific `where`, refusal beats grant, no grant = refused, ceiling cap), indexed by kind, its `trace` built only
-  when asked; `RightsCompiler` builds it from today's sources (Node defaults, policy zones and quotas, the profile, kind
-  grants, a permission plugin's values), each row naming its `source`. `RightsTableDiffTest` is the zero-diff gate
-  against Gate, zones, Effects.allowance, Decide and Gate.charge over 1.29 million cases; the one intended difference
-  (576 cases) is that a kind grant to a role reaches an agent whose ceiling is that role, which today's method path
-  ignores. It also prints the cost per evaluation (about 0.6 µs).
+- `policy/rights/` (E2.1, ADR-1; E2.2: the one evaluator): `RightsTable`, one table of rows `who × kind × where ×
+  how_much × grant × ask × source × until` with one precedence (owner short-circuit on the ceiling-capped role, most
+  specific `where`, refusal beats grant, no grant = refused, ceiling cap; an unclassified mod command is never refused
+  by kind, a hard rule), indexed by kind, its `trace` built only when asked; `RightsCompiler` builds it from the
+  sources (Node defaults, policy zones and quotas, the profile, kind grants), each row naming its `source`; a permission
+  plugin is a `RightsTable.Live` source read per player at evaluation (`Nodes.live`: node answers as `Nodes.holds`,
+  `almighty.kind.<kind>`, `almighty:zone` grants, quotas, `max_level`), the most specific `who`. `LiveTable` is the
+  server's table, rebuilt when `Policies.CHANGES` (policy, roles, grants), the policy or the profile changes; the gate
+  (`Gate.holds`, `zone`, `zoneDenies`, `charge`), the allowance by effect (`GmServer.allowance` → `Effects.allowance`
+  over the table: kinds, `max_level`, the reset ask row; `Decide` reads it) and `/almighty check` (`rights:` lines,
+  the deciding row per kind) use it; `-Dalmighty.rights=old` puts back the paths before E2.2 for this release only,
+  as `RightsTableDiffTest`'s oracle (they go with E2.3). `RightsTableDiffTest` is the zero-diff gate over 1.29 million
+  cases, the gate wired to the table against the gate before it (120 000 calls), whole allowances (13 440) and quota
+  charges; the one intended difference (576 cases each) is that a kind grant to a role reaches an agent whose ceiling
+  is that role, which the method path before E2.2 ignored. Cost: about 0.6 µs per evaluation, the allowance a few µs
+  per call (once per call, not per fork; `GmDecideGameTests.tableDecidesAHundredForkExecute` logs it).
 - `policy/DenyList`: built-in deny list (from `crash_guard.py`), refused for every agent and harness: `stop`, `reload`,
   `save-off`, `save-all flush`, `forceload add`, `tick rate` > 100, `almighty …` (agents and policy are the owner's),
   far commands, builds, areas and bot spawns at Sable plot coordinates (|x| or |z| ≥ 20 000 000), bot chat commands;

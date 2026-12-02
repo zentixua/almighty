@@ -194,8 +194,10 @@ public final class Inbox {
         if (!bot) tickets.mint(id, player.getUUID(), Mc.name(player.getGameProfile()), agentName, seq, verified, named);
         if (!bot) friction.asked(player.getUUID(), Mc.name(player.getGameProfile()), id);
         // Scaling X1: the message joins its player's request (a follow-up joins the open one) and their transcript.
-        if (!bot && ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm) {
-            gm.heard(player, d, id, agentName, via.name().toLowerCase(java.util.Locale.ROOT), named, verified);
+        if (!bot && ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm
+                && !gm.heard(player, d, id, agentName, via.name().toLowerCase(java.util.Locale.ROOT), named, verified)) {
+            // Dropped (every open request is being worked on): the player was told so; no "thinking" or away line.
+            return;
         }
         Agents known = agents.get();
         // Away replies only for messages the player clearly meant for the GM (/gm or its name).
@@ -314,6 +316,16 @@ public final class Inbox {
     /** When the player was last told this notice ({@code almighty.gm.away} or {@code almighty.gm.paused}), 0 if never. */
     public long toldAt(java.util.UUID player, String key) {
         return told.at(player, key);
+    }
+
+    /** A gray server notice to the player in their language ({@code key} in the lang files), throttled as away. */
+    public void notice(ServerPlayer player, String key) {
+        tell(player, key);
+    }
+
+    /** A gray server notice to the player in their language, every time (each one stands for one request). */
+    public void noticeAlways(ServerPlayer player, String key) {
+        player.sendSystemMessage(GmMessages.get(key, lang(player)).copy().withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC));
     }
 
     /** A gray server line to the player, each notice at most once per {@link #AWAY_EVERY_MS}. */

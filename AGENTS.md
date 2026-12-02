@@ -186,7 +186,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `bridge.integrated` starts the bridge on single-player/LAN worlds, loopback only.
 - `bridge/`: Java's own HTTP (`com.sun.net.httpserver`): `POST /rpc` `{"method", "params"}` → `{"ok": true, "result"}`
   or `{"ok": false, "error": {code, message}}`. Threads: a 4-thread accept pool checks the request and hands it to one
-  of three bounded pools (`bridge/Lanes`, `Api.LANES`; VISION V21, E1): calls (8 threads), waits for jobs and answers
+  of three bounded pools (`bridge/Lanes`, `Api.LANES`; VISION V21, E1): calls (8 threads; every pool's threads and queue are owner defaults in `[bridge]`, E8.5), waits for jobs and answers
   (64: `build`, `map`, `look`, `see`, `undo`, `area.prepare`, `bot.act`, `bot.spawn`, `job`, `pending`, `web.read`)
   and parked polls (128: `events`, `requests.take`), so standing polls never starve a build's wait (`BridgeTest.pollersCannotStarveJobWaits`);
   threads start on demand; a full queue (64; feed polls 128, so an event re-sending every standing poll at once fits) → 503 `busy`; jobs waiting or running are bounded per worker (32, `Jobs.MAX_PER_WORKER`) and per agent (256); `status` has `bridge` (`Bridge.saturation`: per pool
@@ -468,7 +468,12 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   processes). Checked in `Dispatch` (403 `denied`), again for every GM command at run time (`CommandRunner.run`:
   scripts and rules) and in `Scripts.compile` (rules loaded from a file). An accident guard, not security.
 - Server-thread budget: `GmServer.onMain` from another thread queues the call; queued world calls run at tick end
-  before jobs, sharing `work.ms_per_tick` (at least one call per tick); on the server thread it runs at once; a
+  before jobs, sharing `work.ms_per_tick` (at least one call per tick, except after a call that ran past the tick
+  length: the queue then waits the ticks that repay that overrun, each repaying the tick length less the server's own
+  measured work, at least a tenth, `work/Pacer`, BUG-329: vanilla's watchdog measures how far the server is behind its
+  tick schedule, so back-to-back 1 s scripts, each inside its deadline, stopped a server reporting a 60 s tick;
+  `PacerTest`; only on a dedicated server, where the watchdog runs: never in GameTest or single-player); on the server
+  thread it runs at once; a
   throw completes the call's future, never the tick. Lag guard (`work/LagGuard`): average tick above the target
   tick length (`/tick rate`; 50 ms at 20) for 10 s → GM budget a quarter until 10 s below, and, on a world deciding by
   effect, rules made below the owner pause and the bots they drive stop at once (`Rules.pauseForLag`, F9; legacy rules
@@ -516,8 +521,10 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   request is no answer), `requests.done` (closed), `/gm stop`, logout or stop. It turns to "Almighty is on it…" at once
   on `requests.handoff` or when work for them starts (a job, a script, any call with effects), and to "Almighty is
   busy · you are #2 in line" (or "has used its budget") only while the harness reports its owner's limits with
-  `requests.limit {reached, reason: workers|budget, lane?}` (`feed/Limits`, 60 s unless repeated; the place among
-  that agent's waiting requests). While a worker holds the lease the line stays; otherwise it lasts 60 s from its
+  `requests.limit {reached, reason: workers|budget|model_limit|tps|capacity, lane?}` (`feed/Limits`, 60 s unless
+  repeated; per worker, E8.4: shown only while every live worker of the agent reports a limit, with the most binding
+  reason and its own line; the place among that agent's waiting requests). A harness whose every attempt failed closes
+  with `requests.done {failed: true}` and the server tells the player in their language (`almighty.request.failed`). While a worker holds the lease the line stays; otherwise it lasts 60 s from its
   last change. Where the agent works through requests (it took, renewed or reported limits within 2 minutes,
   `Requests.View.served`) the end is never silent: a lease lost with no new holder within 5 s (`lost`) or a request
   nobody took in time (`waiting`) is told in plain words (chat once per 5 minutes, else the actionbar); a request
@@ -783,7 +790,13 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `singleplayer`, setup done, and the host is the owner (`Nodes.host`). LAN: the first guest emits one `setup` event
   (`kind: "lan_guest"`, `lan = "asked"` in world.toml) telling the agent to ask the host once (`GmSetupGameTests`,
   `SetupSummaryTest`).
-- Policy edits by asking (`policy/ConfigFiles`, `PolicyEdits`): `file` reads and writes only `policy.toml`,
+- Policy edits by asking (`policy/ConfigFiles`, `PolicyEdits`): who may change which file is a rights-table row (E4.5,
+  principle 6): `almighty.file.<area>` (`policy`, `world`, `norms`, `notes`, `roles`, `scripts`;
+  `ConfigFiles.area`, `may`), owner by default in `rights/methods.json`, lowered only by the owner's
+  `config/almighty/rights/`; a request holding one writes that area, a holder below the owner gets the agent's friction
+  for grants (a granting profile only the owner chooses; walking back approvals, roles.json and kind-grants.json stays
+  the owner's); the agent unasked never holds one
+  (`GmGateGameTests.fileAreasAreRows`). `file` reads and writes only `policy.toml`,
   `scripts/<name>.groovy` and the owner's notes `notes/<name>.md` (written only by the owner origin; read by any agent).
   `policy.toml` has a schema `version` (absent = 1, `Policy.VERSION`): a newer one is refused with the reason and the
   last good policy stays; migrations of older schemas go in `Policy.parse` (none yet). Roles by asking: `role`
@@ -819,10 +832,19 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `changes/files/<sha>.txt`) and keeps the change though it wrote no block; a write outside any change (the console, an
   owner command) opens a change of its own. `undo {change}` restores its files newest first through the store, each
   only while it still holds that change's text (else `files.conflicts`: a hand edit or a later write stays), and the
-  reloaders run (`rules.json`: the persisted rules re-created on the server thread, declared by the server's own
-  `Rules`). Putting back an owner-only document (policy, profile, norms, roles, grants, scripts, approvals, the owner's
-  notes) needs the owner; others restore only world notes and `rules.json`, under the usual undo rules. A rule's end or
-  expiry saves `rules.json` unrecorded (`DocumentStore.unrecorded`: history, no pointer). Owners of live state save without
+  reloaders run (`rules.json`, written by an import: the persisted rules re-created on the server thread, declared by
+  the server's own `Rules`). Putting back an owner-only document (policy, profile, norms, roles, grants, scripts,
+  approvals, the owner's notes) needs the owner; others restore only world notes and `rules.json`, under the usual undo
+  rules. Rules are lever state, not documents (ADR-5, E5.2, `rules/RuleUndo`): `rules.json` saves are unrecorded
+  (`DocumentStore.unrecorded`: history, no pointer); each rule a change adds or removes is listed in
+  `changes/<id>.rules.json` (the saved spec with creator and expiry, and the rule a same-named add replaced), and
+  `undo {change}` applies the inverses newest first (`rules {removed, restored, conflicts}`): an added rule goes while
+  it holds that spec (a never-persisted one too), a removed or replaced one comes back with its own creator and expiry
+  while its name is free and it has not expired (a saved rule that did not load, an import's never-run one included,
+  goes back to the unloaded list, never live; one already live again, as when an undo is retried, is skipped); putting
+  back a rule of the owner's (no creator, or a creator at the owner's role) needs the owner, as for owner documents;
+  the inverses record into the undo's own change. A rule's end or
+  expiry is never recorded, so undoing the call that fired it never brings it back. Owners of live state save without
   their reload (`DocumentStore.save`: rules, roles). When the journal drops a change, its pointers go and the documents'
   own history stays (`GmDocumentsGameTests`). Moving to another
   server (E4.4, `documents/Portable`): `/almighty export` (console or a true owner) writes `almighty-export-<time>.zip`
@@ -855,9 +877,13 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   renews it for 60 s (`Requests.LEASE_MS`) and brings follow-ups; `requests.handoff {lease, lane, note}` puts it back in
   another lane with the note; `requests.done {lease, seen?}` closes it, except that a follow-up its holder never
   got (or, with `seen`, the count of messages from the first it answered: one never answered) stays open. A lease not renewed in time ends (`tick` every second): the request goes back at its place (its order), the
-  whole request goes to the next holder, `attempts` counts lost leases, and calls with the old lease are refused, so
+  whole request goes to the next holder with `answered` (E0.5: messages from the first that a `say` with the request's
+  ticket to its player, up to what the holder's take gave it, or a `done` answered, each marked `answered: true`, saved with the request; the runner answers
+  only the rest, and closes at once when nothing is new), `attempts` counts lost leases, and calls with the old lease are refused, so
   a killed worker's late reply never reaches the player twice. Queued requests idle for an hour are dropped; at most
-  512 open. Open requests are saved to `<world>/almighty/requests.json` (every 5 s when changed, and at stop; no ticket
+  512 open (both owner defaults: `feed.request_idle_minutes`, `feed.max_open_requests`; job bounds `work.jobs_per_*`) (the oldest queued one dropped for a new one; with all 512 leased the new message is); a leased request is
+  never dropped, and every drop is told to its player in their language (`almighty.request.dropped.capacity|idle`,
+  `GmServer.tellDrops`, through the notices' throttle; `dropped` by reason in `status.requests`). Open requests are saved to `<world>/almighty/requests.json` (every 5 s when changed, and at stop; no ticket
   on disk) and restored queued, each message's ticket minted again with its original time and held
   while the request is open (`Tickets.restore`). `requests` in `status`, `/almighty requests` (owner). The `requests.*` methods and
   `memory.search` are read-only for the journal, audit and pause (they change the queue, not the world); node
@@ -929,7 +955,7 @@ one note, or `{entries, total, next_offset?, notes}`; `audit {limit?, agent?, me
 `give {item, count?, for}`, `changes {limit?}`, `undo {change}`, `file {action: list|read|write|undo, path?, text?}`,
 `role {player, role (guest|member|builder|admin|clear), duration? | until? ("HH:MM", the policy's timezone)}`,
 `requests.take {lane?, worker?, wait?}`, `requests.heartbeat {lease}`, `requests.done {lease, seen?}`, `requests.handoff {lease, lane, note?}`,
-`requests.limit {reached?, reason (workers|budget), lane?}`,
+`requests.limit {reached?, reason (workers|budget|model_limit|tps|capacity), lane?}`, `requests.done {…, failed?}`,
 `memory.search {query, limit?}`, `memory.keep_private {kind}`, `memory.project {name, text}`,
 `memory.share {text, players? | everyone?}`, `memory.consolidate {player, observations?, agreements?, drop?, upto?}`,
 `memory.backlog {player?}`. Any call may carry `for` (the ticket of the

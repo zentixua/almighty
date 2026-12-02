@@ -48,14 +48,23 @@ public final class Requests {
     private static final Logger LOG = LogUtils.getLogger();
     /** A lease ends when not renewed for this long: heartbeat at least every 20 s. */
     public static final long LEASE_MS = 60_000;
-    /** A queued request nobody took, with no message for this long, is dropped. */
+    /** A queued request nobody took, with no message for this long, is dropped (and its player told): the default. */
     public static final long IDLE_MS = 60 * 60_000L;
     public static final String DEFAULT_LANE = "talk";
-    static final int MAX_OPEN = 512, MAX_MESSAGES = 50, TEXT = 2000;
+    /** The default ceiling of open requests (E8.5: the owner's {@code feed.max_open_requests}). */
+    static final int MAX_OPEN = 512;
+    public static final int MAX_MESSAGES = 50;
+    static final int TEXT = 2000;
+    /** The owner's ceilings ({@link #ceilings}); the defaults until set. */
+    private volatile int maxOpen = MAX_OPEN;
+    private volatile long idleMs = IDLE_MS;
     private static final SecureRandom RANDOM = new SecureRandom();
 
     /** One message of a request: its ticket is null after a restart until minted again. */
     public record Message(String ticket, String text, long time, String via, String input, String dim, int[] pos) {}
+
+    /** A request dropped without an answer ({@code capacity}: too many open; {@code idle}: nobody took it in time). */
+    public record Drop(UUID player, String name, String request, String reason) {}
 
     /** What a lease binds a call to: the request's player, their newest ticket (null: none alive), the request. */
     public record Bound(UUID player, String name, String ticket, String request, boolean system, UUID creator) {
@@ -151,6 +160,13 @@ public final class Requests {
         final List<String> notes = new ArrayList<>();
         /** Messages the lease holder has been given. */
         int delivered;
+        /**
+         * Messages, from the first, some holder answered (a {@code say} with this request's ticket to its player, or
+         * {@code requests.done}): kept across lost leases and restarts, so a new holder never answers them again.
+         */
+        int answered;
+        /** Messages the current holder's take gave it (what its first turn saw); 0 while queued. */
+        int given;
         String lease, worker, leaseAgent;
         long expires;
         int attempts;
@@ -196,8 +212,13 @@ public final class Requests {
     private long nextOrder = 1;
     private boolean dirty;
     private long taken, closed, requeued;
+    /** Drops not told to their players yet ({@link #drops}), and how many of each reason this run. */
+    private final List<Drop> drops = new ArrayList<>();
+    private final Map<String, Long> dropped = new LinkedHashMap<>();
     /** Agent → when it last took, renewed or reported its limits: it works through requests (V2's status follows them). */
     private final Map<String, Long> served = new java.util.HashMap<>();
+    /** Agent → worker (its {@code X-Almighty-Worker}; "" unnamed) → when it last took, renewed or reported limits. */
+    private final Map<String, Map<String, Long>> servedBy = new java.util.HashMap<>();
     private final Limits limits = new Limits();
     /** An agent that took, renewed or reported nothing for this long no longer counts as working through requests. */
     static final long SERVED_MS = 2 * LEASE_MS;
@@ -209,6 +230,20 @@ public final class Requests {
     public Requests(LongSupplier clock, Path file) {
         this.clock = clock;
         this.file = file;
+    }
+
+    /**
+     * The owner's ceilings (E8.5, {@code feed.max_open_requests}, {@code feed.request_idle_minutes}): how many requests
+     * may be open at once (bounded: every one is memory and a line in requests.json) and how long a queued one waits.
+     */
+    public void ceilings(int maxOpen, long idleMs) {
+        if (maxOpen < 1 || idleMs < 60_000) throw new IllegalArgumentException("at least one request and one minute");
+        this.maxOpen = maxOpen;
+        this.idleMs = idleMs;
+    }
+
+    public int maxOpen() {
+        return maxOpen;
     }
 
     /** Hold the tickets of open requests' messages in {@code t} (set before {@link #load}). */
@@ -234,14 +269,24 @@ public final class Requests {
 
     /**
      * An addressed message: joins the player's open request with that agent (a follow-up, delivered to its holder),
-     * else opens a request at the end of the queue. Returns the request's id.
+     * else opens a request at the end of the queue. Returns the request's id; null when the ceiling of requests
+     * are open and every one is leased (the message is then dropped, and told, as a capacity drop).
      */
     public String message(UUID player, String name, String agent, Message m, boolean verified, boolean named) {
         lock.lock();
         try {
             Request r = find(player, agent);
             if (r == null) {
-                while (open.size() >= MAX_OPEN) dropOldestQueued();
+                while (open.size() >= maxOpen) {
+                    if (!dropOldestQueued()) {
+                        // Every open request is being worked on: a leased one is never dropped, so this one is.
+                        drop(new Drop(player, name, null, "capacity"));
+                        LOG.info("Almighty: a message of {} dropped: {} requests open, all being worked on", name, maxOpen);
+                        Tickets t = tickets;
+                        if (t != null && m.ticket() != null) t.release(m.ticket());
+                        return null;
+                    }
+                }
                 r = new Request("r" + newId(6), nextOrder++, player, name, agent, m.time());
                 open.put(r.id, r);
             }
@@ -251,6 +296,8 @@ public final class Requests {
             while (r.messages.size() > MAX_MESSAGES) {
                 release(r.messages.removeFirst());
                 r.delivered = Math.max(0, r.delivered - 1);
+                r.answered = Math.max(0, r.answered - 1);
+                r.given = Math.max(0, r.given - 1);
             }
             r.verified = verified;
             r.named |= named;
@@ -267,12 +314,34 @@ public final class Requests {
         return null;
     }
 
-    private void dropOldestQueued() {
+    /** Drop the oldest queued request to make room; false when every open request is leased (none is dropped). */
+    private boolean dropOldestQueued() {
         Request oldest = null;
         for (Request r : open.values()) if (r.lease == null && (oldest == null || r.order < oldest.order)) oldest = r;
-        if (oldest == null) oldest = open.values().iterator().next();
+        if (oldest == null) return false;
         remove(oldest);
-        LOG.info("Almighty: request {} of {} dropped: {} requests open", oldest.id, oldest.name, MAX_OPEN);
+        drop(new Drop(oldest.player, oldest.name, oldest.id, "capacity"));
+        LOG.info("Almighty: request {} of {} dropped: {} requests open", oldest.id, oldest.name, maxOpen);
+        return true;
+    }
+
+    private void drop(Drop d) {
+        drops.add(d);
+        // Bounded: the server tells them every second; a backlog beyond this is counted, not kept.
+        while (drops.size() > maxOpen) drops.removeFirst();
+        dropped.merge(d.reason(), 1L, Long::sum);
+    }
+
+    /** The drops since the last call, each once, to tell their players (ADR-6: no request vanishes silently). */
+    public List<Drop> drops() {
+        lock.lock();
+        try {
+            List<Drop> out = List.copyOf(drops);
+            drops.clear();
+            return out;
+        } finally {
+            lock.unlock();
+        }
     }
 
     private void remove(Request r) {
@@ -281,7 +350,7 @@ public final class Requests {
         // when the player allows it after done; a message older than a ticket's own life ends at once.
         r.messages.forEach(this::release);
         recentlyClosed.addLast(new Closed(r.id, r.player, r.secret, r.prank, clock.getAsLong()));
-        while (recentlyClosed.size() > MAX_OPEN) recentlyClosed.removeFirst();
+        while (recentlyClosed.size() > maxOpen) recentlyClosed.removeFirst();
         if (r.lease != null) byLease.remove(r.lease);
         dirty = true;
     }
@@ -425,6 +494,7 @@ public final class Requests {
                     dirty = true;
                     JsonObject out = describe(next, false);
                     next.delivered = next.messages.size();
+                    next.given = next.delivered;
                     return out;
                 }
                 if (left <= 0) return null;
@@ -507,7 +577,8 @@ public final class Requests {
             Request r = leased(lease, agent);
             JsonObject out = new JsonObject();
             out.addProperty("request", r.id);
-            int answered = seen < 0 ? r.delivered : Math.min(r.delivered, seen);
+            // What an earlier holder answered counts too: a new holder that finds nothing new closes the request.
+            int answered = Math.max(Math.min(r.answered, r.messages.size()), seen < 0 ? r.delivered : Math.min(r.delivered, seen));
             int unseen = r.messages.size() - answered;
             if (unseen > 0) {
                 // The follow-ups alone stay open: what the holder answered is done.
@@ -515,6 +586,7 @@ public final class Requests {
                 r.messages.subList(0, answered).forEach(this::release);
                 r.messages.clear();
                 r.messages.addAll(rest);
+                r.answered = 0;
                 release(r);
                 arrived.signalAll();
                 out.addProperty("closed", false);
@@ -537,7 +609,37 @@ public final class Requests {
         r.leaseAgent = null;
         // The next holder gets the whole request.
         r.delivered = 0;
+        r.given = 0;
         dirty = true;
+    }
+
+    /**
+     * A {@code say} carrying {@code ticket} reached the request's player ({@code to} empty, or naming them): every
+     * message up to that ticket's counts as answered, but while leased never beyond what the holder's take gave it: a
+     * lease binds a call to the newest ticket, which may be a follow-up the holder received by heartbeat but its model
+     * has not seen yet. Follow-ups count through {@code requests.done {seen}} (a lost lease may then repeat an answer
+     * to a follow-up, never lose one). Returns the request's answered count, or -1 when no open request holds it.
+     */
+    public int answered(String ticket, List<String> to) {
+        if (ticket == null) return -1;
+        lock.lock();
+        try {
+            for (Request r : open.values()) {
+                for (int i = 0; i < r.messages.size(); i++) {
+                    if (!ticket.equals(r.messages.get(i).ticket())) continue;
+                    if (!to.isEmpty() && to.stream().noneMatch(n -> n.equalsIgnoreCase(r.name))) return r.answered;
+                    int k = r.lease != null ? Math.min(i + 1, r.given) : i + 1;
+                    if (k > r.answered) {
+                        r.answered = k;
+                        dirty = true;
+                    }
+                    return r.answered;
+                }
+            }
+            return -1;
+        } finally {
+            lock.unlock();
+        }
     }
 
     /**
@@ -564,20 +666,43 @@ public final class Requests {
         }
     }
 
-    /**
-     * The harness's word on its owner's limits ({@code requests.limit}): {@code reached} with a reason ({@code workers}
-     * or {@code budget}) for {@code lane} (null: every lane) holds for {@value Limits#TTL_MS} ms unless repeated; not
-     * reached clears it. Returns how many of this agent's requests wait behind it.
-     */
-    public JsonObject limit(String agent, String lane, String reason, boolean reached) throws RpcException {
-        if (reached && (reason == null || !Limits.REASONS.contains(reason))) {
-            throw RpcException.badRequest("reason: workers (all of the owner's workers are busy) or budget (the owner's budget is spent for now)");
-        }
+    /** A worker of {@code agent} took, renewed or reported: it works through requests (E8.4: limits count per worker). */
+    public void alive(String agent, String worker) {
         lock.lock();
         try {
             long now = clock.getAsLong();
             served.put(agent, now);
-            limits.set(agent, lane, reason, reached, now);
+            servedBy.computeIfAbsent(agent, a -> new java.util.HashMap<>()).put(worker == null ? "" : worker, now);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** The workers of {@code agent} seen within {@link #SERVED_MS}. */
+    private java.util.Set<String> live(String agent, long now) {
+        Map<String, Long> by = servedBy.get(agent);
+        if (by == null) return java.util.Set.of();
+        by.values().removeIf(t -> now - t > SERVED_MS);
+        return new java.util.HashSet<>(by.keySet());
+    }
+
+    /**
+     * A worker's word on its owner's limits ({@code requests.limit}): {@code reached} with a reason
+     * ({@link Limits#REASONS}) for {@code lane} (null: every lane) holds for {@value Limits#TTL_MS} ms unless repeated;
+     * not reached clears it. The agent's requests wait behind limits only while every live worker reports one.
+     * Returns how many of this agent's requests wait.
+     */
+    public JsonObject limit(String agent, String worker, String lane, String reason, boolean reached) throws RpcException {
+        if (reached && (reason == null || !Limits.REASONS.contains(reason))) {
+            throw RpcException.badRequest("reason: workers (all of the owner's workers are busy), budget (the owner's budget is spent "
+                    + "for now), model_limit (the model's provider limits it), tps (the server's tick rate), or capacity (no room "
+                    + "for another live session)");
+        }
+        alive(agent, worker);
+        lock.lock();
+        try {
+            long now = clock.getAsLong();
+            limits.set(agent, worker, lane, reason, reached, now);
             int waiting = 0;
             for (Request r : open.values()) if (r.lease == null && r.agent.equals(agent) && (lane == null || lane.equals(r.lane))) waiting++;
             JsonObject out = new JsonObject();
@@ -623,13 +748,14 @@ public final class Requests {
             Long seen = served.get(mine.agent);
             boolean serving = seen != null && now - seen <= SERVED_MS;
             if (mine.lease != null) return new View(serving, true, 0, 0, null);
-            Limits.Limit l = serving ? limits.of(mine.agent, mine.lane, now) : null;
+            java.util.Set<String> workers = live(mine.agent, now);
+            Limits.Limit l = serving ? limits.of(mine.agent, mine.lane, now, workers) : null;
             int position = 0;
             if (l != null) {
                 position = 1;
                 for (Request r : open.values()) {
                     if (r != mine && r.lease == null && r.agent.equals(mine.agent) && r.order < mine.order
-                            && limits.of(r.agent, r.lane, now) == l) position++;
+                            && limits.of(r.agent, r.lane, now, workers) == l) position++;
                 }
             }
             return new View(serving, false, mine.lostAt, position, l == null ? null : l.reason());
@@ -658,8 +784,11 @@ public final class Requests {
                 r.attempts++;
                 requeued++;
                 back = true;
-            } else if (r.lease == null && now - r.last() > IDLE_MS) {
+            } else if (r.lease == null && now - r.last() > idleMs) {
+                // Only a queued request: a leased one is never dropped (its lease ending puts it back in the queue).
                 remove(r);
+                drop(new Drop(r.player, r.name, r.id, "idle"));
+                LOG.info("Almighty: request {} of {} dropped: nobody took it within {} minutes", r.id, r.name, idleMs / 60_000);
             }
         }
         if (back) arrived.signalAll();
@@ -678,6 +807,8 @@ public final class Requests {
         o.addProperty("ticket", r.ticket());
         o.addProperty("created", r.created);
         if (r.attempts > 0) o.addProperty("attempts", r.attempts);
+        // Messages an earlier holder already answered (each marked answered: true): reply only to the rest.
+        if (r.answered > 0) o.addProperty("answered", Math.min(r.answered, r.messages.size()));
         if (r.system) {
             o.addProperty("system", true);
             if (r.creator != null) o.addProperty("creator", r.creator.toString());
@@ -699,9 +830,11 @@ public final class Requests {
 
     private static JsonArray messages(Request r, int from) {
         JsonArray a = new JsonArray();
-        for (Message m : r.messages.subList(Math.min(from, r.messages.size()), r.messages.size())) {
+        for (int i = Math.min(from, r.messages.size()); i < r.messages.size(); i++) {
+            Message m = r.messages.get(i);
             JsonObject j = new JsonObject();
             j.addProperty("text", m.text());
+            if (i < r.answered) j.addProperty("answered", true);
             j.addProperty("time", m.time());
             if (m.via() != null) j.addProperty("via", m.via());
             if (m.input() != null) j.addProperty("input", m.input());
@@ -753,6 +886,9 @@ public final class Requests {
             o.addProperty("taken", taken);
             o.addProperty("closed", closed);
             o.addProperty("requeued", requeued);
+            JsonObject d = new JsonObject();
+            dropped.forEach(d::addProperty);
+            o.add("dropped", d);
             return o;
         } finally {
             lock.unlock();
@@ -839,6 +975,7 @@ public final class Requests {
                 o.addProperty("lane", r.lane);
                 o.addProperty("created", r.created);
                 o.addProperty("attempts", r.attempts + (r.lease != null ? 1 : 0));
+                if (r.answered > 0) o.addProperty("answered", r.answered);
                 if (r.secret) o.addProperty("secret", true);
                 if (r.prank) o.addProperty("prank", true);
                 if (r.verified) o.addProperty("verified", true);
@@ -901,6 +1038,7 @@ public final class Requests {
                         o.get("name").getAsString(), o.get("agent").getAsString(), o.get("created").getAsLong());
                 r.lane = o.get("lane").getAsString();
                 r.attempts = o.get("attempts").getAsInt();
+                r.answered = o.has("answered") ? o.get("answered").getAsInt() : 0;
                 r.secret = o.has("secret");
                 r.prank = o.has("prank");
                 r.verified = o.has("verified");

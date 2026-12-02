@@ -128,6 +128,7 @@ public final class GmServer {
     private final ua.zentix.almighty.world.Claims claims = ua.zentix.almighty.compat.Compat.claims();
     private final Journal journal;
     private final ua.zentix.almighty.documents.DocumentChanges documents;
+    private final ua.zentix.almighty.rules.RuleUndo ruleUndo;
     /** Box holds and the global lane (VISION V22): requests never silently overwrite each other. */
     private final ua.zentix.almighty.world.Consistency consistency;
     private final Policies policies;
@@ -154,13 +155,25 @@ public final class GmServer {
     private final java.util.concurrent.atomic.AtomicBoolean drainQueued = new java.util.concurrent.atomic.AtomicBoolean();
     /** World-call time spent since this tick started (server thread only). */
     private long usedThisTick;
+    /** Server thread: waits out a world call that ran past the tick length (BUG-329). */
+    private final ua.zentix.almighty.work.Pacer pacer = new ua.zentix.almighty.work.Pacer();
+    /**
+     * Whether queued calls are paced: only where vanilla's watchdog runs, a dedicated server (Fabric's GameTest server
+     * reports itself dedicated, so it is named). GameTest and single-player have no watchdog, and on 26.x GameTests run
+     * side by side: the server's own heavy ticks would hold the queue far past a test's timeout (BUG-329's CI run).
+     */
+    private final boolean paced;
+    /** When this tick started (server thread): the server's own work in it ends where ours begins. */
+    private long tickStartNanos;
 
     private GmServer(MinecraftServer server) {
+        this.paced = server.isDedicatedServer() && !(server instanceof net.minecraft.gametest.framework.GameTestServer);
         // The owner's pause survives a restart (E0.9); GameTest keeps it in memory, so a failed run never pauses the next.
         this.pause = new Pause(server instanceof net.minecraft.gametest.framework.GameTestServer || GmServer.configDir == null ? null
                 : GmServer.configDir.resolve("pause.json"));
         this.server = server;
         this.jobs = new Jobs(feed, GmServer::jobNanos);
+        jobs.bounds(GmConfig.JOBS_PER_WORKER.get(), GmConfig.JOBS_PER_AGENT.get());
         this.areas = new Areas(GmConfig.MAX_CHUNKS.get());
         this.rules = new Rules(server, ua.zentix.almighty.platform.Platform.get().events(), feed, state,
                 server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("rules.json"));
@@ -188,6 +201,9 @@ public final class GmServer {
         this.documents = new ua.zentix.almighty.documents.DocumentChanges(journal,
                 server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("changes"), server::execute, server::isSameThread);
         ua.zentix.almighty.documents.DocumentStore.listen(documents);
+        // Rules added or removed by a change are undone by the action's inverse (E5.2, ADR-5).
+        this.ruleUndo = new ua.zentix.almighty.rules.RuleUndo(journal, server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("changes"));
+        rules.undoLog(ruleUndo);
 
         // Which chunks a change wrote in were claimed then (F7: only those can be a victim's claim later).
         journal.claims((dim, key) -> {
@@ -359,6 +375,8 @@ public final class GmServer {
                 else if (params.get("to") instanceof com.google.gson.JsonPrimitive one) to.add(one.getAsString());
                 String ticket = caller.requester() != null ? ticket(params) : null;
                 if (ticket != null) inbox.friction().replied(ticket);
+                // The request's messages up to this one are answered: a new holder after a lost lease never repeats it.
+                if (ticket != null) requests().answered(ticket, to);
                 // A question back to the player before acting (say {ask: true}): counted, so needless ones show.
                 if (caller.requester() != null && params.get("ask") instanceof com.google.gson.JsonPrimitive ask
                         && ask.isBoolean() && ask.getAsBoolean()) {
@@ -429,6 +447,9 @@ public final class GmServer {
         this.requests = new ua.zentix.almighty.feed.Requests(System::currentTimeMillis, test ? null : worldAlmighty.resolve("requests.json"));
         status.requests(requests::view);
         requests.tickets(tickets);
+        // E8.5: the owner's ceilings; the tickets of every open request stay held whatever the ceiling.
+        requests.ceilings(GmConfig.MAX_OPEN_REQUESTS.get(), GmConfig.REQUEST_IDLE_MINUTES.get() * 60_000L);
+        if (requests.maxOpen() > 512) tickets.capacity(requests.maxOpen() * ua.zentix.almighty.feed.Requests.MAX_MESSAGES + 8192);
         int restored = requests.load(tickets::restore);
         if (restored > 0) LOG.info("Almighty: {} open requests from the last run are back in the queue", restored);
         this.memory = new ua.zentix.almighty.memory.Memory(test ? null : worldAlmighty.resolve("memory"),
@@ -527,18 +548,33 @@ public final class GmServer {
     /**
      * A message addressed to the GM (server thread): its request (a follow-up joins the open one) and the player's
      * transcript, with the language of their game. Not for a GM bot's messages. Secrecy is the agent's to say
-     * ({@code keep_private}, ADR-11): the server reads no words for it.
+     * ({@code keep_private}, ADR-11): the server reads no words for it. False when the message was dropped (every open
+     * request is being worked on: told to the player at once, nothing else should follow).
      */
-    public void heard(net.minecraft.server.level.ServerPlayer player, JsonObject d, String ticket, String agent, String via, boolean named, boolean verified) {
+    public boolean heard(net.minecraft.server.level.ServerPlayer player, JsonObject d, String ticket, String agent, String via, boolean named, boolean verified) {
         String text = d.get("text") instanceof com.google.gson.JsonPrimitive t ? t.getAsString() : "";
         String name = Mc.name(player.getGameProfile());
         long now = System.currentTimeMillis();
         int[] pos = {player.getBlockX(), player.getBlockY(), player.getBlockZ()};
         String input = d.get("input") instanceof com.google.gson.JsonPrimitive i ? i.getAsString() : null;
-        requests.message(player.getUUID(), name, agent,
+        String request = requests.message(player.getUUID(), name, agent,
                 new ua.zentix.almighty.feed.Requests.Message(ticket, text, now, via, input, Mc.id(player.level().dimension()).toString(), pos),
                 verified, named);
         memory.heard(player.getUUID(), name, text, now, ua.zentix.almighty.feed.GmMessages.language(player));
+        // A capacity drop of this very message: told at once.
+        if (request == null) tellDrops();
+        return request != null;
+    }
+
+    /**
+     * Tell each player whose request was dropped without an answer, in their language (ADR-6): once per drop, through
+     * the notices' throttle; an offline player's drop is only logged (by {@code Requests}).
+     */
+    public void tellDrops() {
+        for (var d : requests.drops()) {
+            var p = server.getPlayerList().getPlayer(d.player());
+            if (p != null) inbox.notice(p, "almighty.request.dropped." + d.reason());
+        }
     }
 
     /** A call's ticket ({@code for}), or null. */
@@ -716,7 +752,7 @@ public final class GmServer {
                     LOG.warn("Almighty bridge listens on {} without TLS (bridge.allow_plain_http_off_loopback): tokens and calls cross"
                             + " the network in plain text, so keep that address reachable only from this machine", GmConfig.BRIDGE_HOST.get());
                 }
-                gm.bridge = new Bridge(address, agents, gm.dispatch, Api.LANES, new HashSet<>(GmConfig.BRIDGE_ALLOWED_ORIGINS.get()), tls);
+                gm.bridge = new Bridge(address, agents, gm.dispatch, lanes(), new HashSet<>(GmConfig.BRIDGE_ALLOWED_ORIGINS.get()), tls);
                 gm.mcp = Mcp.mount(server, gm.bridge, configDir, GmConfig.BRIDGE_HOST.get(), GmConfig.BRIDGE_PUBLIC_URL.get(),
                         new HashSet<>(GmConfig.BRIDGE_ALLOWED_ORIGINS.get()));
                 gm.bridge.start();
@@ -750,6 +786,7 @@ public final class GmServer {
     /** Tick start: a pause longer than {@code lag_ms} since the previous tick emits a {@code lag} event. */
     void tickStart() {
         usedThisTick = 0;
+        tickStartNanos = System.nanoTime();
         testTick = server.getTickCount();
         long now = System.nanoTime();
         if (lastTick != 0) {
@@ -794,6 +831,8 @@ public final class GmServer {
     }
 
     void tickEnd() {
+        // One long tick (an autosave, a GC pause) counts as at most two tick lengths: it never stretches the next wait.
+        if (tickStartNanos != 0) pacer.own(Math.min(System.nanoTime() - tickStartNanos, 2 * server.tickRateManager().nanosecondsPerTick()));
         bots.tick();
         // The gate reads the last profile read (bridge threads): keep it within 5 s of world.toml and /reload.
         if (server.getTickCount() % 100 == 0) profile();
@@ -816,7 +855,10 @@ public final class GmServer {
         if (server.getTickCount() % 20 == 0) journal.limits(journalBytes(), journalAge());
         journal.flush();
         inbox.tick(server.getTickCount());
-        if (server.getTickCount() % 20 == 0) requests.tick(System.currentTimeMillis());
+        if (server.getTickCount() % 20 == 0) {
+            requests.tick(System.currentTimeMillis());
+            tellDrops();
+        }
         if (server.getTickCount() % 100 == 0) requests.saveSoon();
         status.tick(server.getTickCount(), jobs.active());
         // Settled global changes answer before receipts are due (VISION V22).
@@ -847,16 +889,27 @@ public final class GmServer {
     static final int REVERT_PIECES = 64;
 
     /**
-     * Run queued world calls while {@code nanos} last; {@code atLeastOne} at tick end, so the queue always progresses.
+     * Run queued world calls while {@code nanos} last; {@code atLeastOne} at tick end, so the queue always progresses,
+     * except while it waits out a call that ran past the tick length ({@link Pacer}: the server catches up meanwhile,
+     * so back-to-back heavy calls cannot push it behind its tick schedule until vanilla's watchdog stops it, BUG-329).
      * Time used counts against this tick's GM budget.
      */
     private void runWorldCalls(long nanos, boolean atLeastOne) {
         if (worldCalls.isEmpty() || (!atLeastOne && nanos <= 0)) return;
         long start = System.nanoTime();
+        if (paced && !pacer.ready(server.getTickCount())) return;
+        long tick = server.tickRateManager().nanosecondsPerTick();
         Runnable call;
         while ((call = worldCalls.poll()) != null) {
+            long t = System.nanoTime();
             call.run();
-            if (System.nanoTime() - start >= nanos) break;
+            long end = System.nanoTime();
+            long wait = paced ? pacer.ran(t, end, tick, server.getTickCount()) : 0;
+            if (end - t >= 1_000_000_000L) {
+                LOG.info("Almighty: a call held the server thread {} ms; queued calls wait {} ticks so the server catches up",
+                        (end - t) / 1_000_000L, wait);
+            }
+            if (end - start >= nanos || wait > 0) break;
         }
         usedThisTick += System.nanoTime() - start;
     }
@@ -908,6 +961,16 @@ public final class GmServer {
 
     public Feed feed() {
         return feed;
+    }
+
+    /** The bridge's lanes at the owner's sizes ({@code [bridge]} in almighty-common.toml, E8.5). */
+    static ua.zentix.almighty.bridge.Lanes lanes() {
+        java.util.Map<ua.zentix.almighty.bridge.Lanes.Lane, ua.zentix.almighty.bridge.Lanes.Size> sizes =
+                new java.util.EnumMap<>(ua.zentix.almighty.bridge.Lanes.Lane.class);
+        sizes.put(ua.zentix.almighty.bridge.Lanes.Lane.CALL, new ua.zentix.almighty.bridge.Lanes.Size(GmConfig.BRIDGE_CALL_THREADS.get(), GmConfig.BRIDGE_CALL_QUEUE.get()));
+        sizes.put(ua.zentix.almighty.bridge.Lanes.Lane.WAIT, new ua.zentix.almighty.bridge.Lanes.Size(GmConfig.BRIDGE_WAIT_THREADS.get(), GmConfig.BRIDGE_WAIT_QUEUE.get()));
+        sizes.put(ua.zentix.almighty.bridge.Lanes.Lane.POLL, new ua.zentix.almighty.bridge.Lanes.Size(GmConfig.BRIDGE_POLL_THREADS.get(), GmConfig.BRIDGE_POLL_QUEUE.get()));
+        return Api.LANES.sized(sizes);
     }
 
     public ua.zentix.almighty.feed.Requests requests() {
@@ -2318,6 +2381,16 @@ public final class GmServer {
             if (ownerDoc != null && gate.rights(caller, params).effective() != ua.zentix.almighty.policy.Role.OWNER) {
                 throw new RpcException(403, "policy", "Change " + id + " wrote " + ownerDoc + ": putting it back needs the owner");
             }
+            // A rule of the owner's would come back with the owner's rights (E5.2 review): the owner's to restore.
+            String ownerRule;
+            try {
+                ownerRule = ruleUndo.ownerOnly(id, c -> c.agent() == null || gate.role(c.agent(), c.player()) == ua.zentix.almighty.policy.Role.OWNER);
+            } catch (java.io.IOException | RuntimeException e) {
+                throw RpcException.notFound("Change " + id + "'s rules cannot be read: " + e.getMessage());
+            }
+            if (ownerRule != null && gate.rights(caller, params).effective() != ua.zentix.almighty.policy.Role.OWNER) {
+                throw new RpcException(403, "policy", "Change " + id + " removed the owner's rule " + ownerRule + ": putting it back needs the owner");
+            }
         }
         if (victim != null && journal.restored(id, victim.player())) {
             throw RpcException.conflict("Change " + id + ": that player's part was already put back");
@@ -2377,8 +2450,8 @@ public final class GmServer {
             } catch (java.io.IOException e) {
                 throw RpcException.notFound("Change " + id + " cannot be read: " + e.getMessage());
             }
-            // A change that wrote only documents (E4.3) has file pointers to restore and no block record.
-            if (r.empty() && (only != null || !documents.has(id))) throw RpcException.conflict("Change " + id + " changed nothing that can be undone");
+            // A change that wrote only documents (E4.3) or rules (E5.2) has those to put back and no block record.
+            if (r.empty() && (only != null || !documents.has(id) && !ruleUndo.has(id))) throw RpcException.conflict("Change " + id + " changed nothing that can be undone");
             rec = r;
             // Block entities it edited whose block it did not write too (E3.3): a write there holds the data before the
             // edit itself. Found here, off the server thread, by long keys (a change can hold millions of writes).
@@ -2529,10 +2602,19 @@ public final class GmServer {
                 try {
                     JsonObject files = documents.revert(id);
                     if (files != null) others.add("files", files);
-                } catch (java.io.IOException e) {
+                } catch (java.io.IOException | RuntimeException e) {
                     JsonObject files = new JsonObject();
                     files.addProperty("error", e.getMessage());
                     others.add("files", files);
+                }
+                // Rules it added or removed: the inverse of each, newest first (E5.2).
+                try {
+                    JsonObject ruled = ruleUndo.revert(id, rules);
+                    if (ruled != null) others.add("rules", ruled);
+                } catch (java.io.IOException | RuntimeException e) {
+                    JsonObject ruled = new JsonObject();
+                    ruled.addProperty("error", e.getMessage());
+                    others.add("rules", ruled);
                 }
             }
             // Block entities it edited without writing their block (E3.3): each back while it holds what the change left;

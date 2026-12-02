@@ -313,7 +313,7 @@ public final class GmStatusGameTests {
 
     private static void removeAll(GameTestHelper h, GmServer gm, Policy before, ServerPlayer... players) {
         try {
-            gm.requests().limit("gm", null, null, false);
+            gm.requests().limit("gm", null, null, null, false);
         } catch (ua.zentix.almighty.bridge.RpcException e) {
             throw new GameTestAssertException("limit: " + e);
         }

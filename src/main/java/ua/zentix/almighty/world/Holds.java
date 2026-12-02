@@ -169,6 +169,12 @@ public final class Holds {
     }
 
     /** Live holds, oldest first. */
+    /** Whether no hold is live (the per-command check's fast path, G13). */
+    public boolean empty() {
+        prune();
+        return holds.isEmpty();
+    }
+
     public JsonArray describe() {
         prune();
         long now = clock.getAsLong();

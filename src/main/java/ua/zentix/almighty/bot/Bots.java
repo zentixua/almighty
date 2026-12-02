@@ -499,7 +499,8 @@ public final class Bots {
             why = gm.gate().actorRefusal(agent, requester, null, ua.zentix.almighty.policy.Node.BUILD, dim, at);
         }
         // G13: a bot's break or placement inside another request's hold, as a build there would be (409 busy).
-        if (why == null && (act == Act.BREAK || act == Act.PLACE) && gm.consistency() != null) {
+        if (why == null && (act == Act.BREAK || act == Act.PLACE) && gm.consistency() != null
+                && gm.gate().role(agent, requester) != ua.zentix.almighty.policy.Role.OWNER) {
             why = gm.consistency().heldAgainst(ua.zentix.almighty.world.Holds.owner(requester, agent), dim, pos);
         }
         if (why == null && gm.claims().active() && gm.gate().role(agent, requester) != ua.zentix.almighty.policy.Role.OWNER) {

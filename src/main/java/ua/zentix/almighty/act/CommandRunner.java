@@ -213,8 +213,6 @@ public final class CommandRunner {
             }
             Capture capture = new Capture();
             String text = command.startsWith("/") ? command.substring(1) : command;
-            if (quiet) LOG.debug("GM: /{}", text);
-            else LOG.info("GM: /{}", text);
             CommandSourceStack source = source(server, level, pos, capture, who);
             if (as != null && as.level() instanceof ServerLevel own) {
                 source = source.withEntity(as).withLevel(own).withPosition(as.position()).withRotation(as.getRotationVector());
@@ -234,6 +232,8 @@ public final class CommandRunner {
                     continue;
                 }
             }
+            if (quiet) LOG.debug("GM: /{}", text);
+            else LOG.info("GM: /{}", text);
             CommandSourceStack from = source.withCallback(capture.callback());
             outsideCurrentExecution(() -> server.getCommands().performPrefixedCommand(from, command));
             JsonObject result = capture.describe("command", command);

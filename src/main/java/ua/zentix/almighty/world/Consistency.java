@@ -93,7 +93,7 @@ public final class Consistency {
      * here; its writes are held after its change ends, as any undeclared write. Server thread.
      */
     public String heldAgainst(String owner, CommandSourceStack source, String command) {
-        if (!holding(owner)) return null;
+        if (!holding(owner) || holds.empty()) return null;
         CommandZones.Shape s;
         try {
             s = CommandZones.shape(gm.server().getCommands().getDispatcher(), source, command, gm.effects().table());

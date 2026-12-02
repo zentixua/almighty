@@ -47,7 +47,12 @@ public final class GmDecideGameTests {
 
     /** The world on {@code profile} (world.toml), with friends, verified players and one owner. */
     static void byEffect(GameTestHelper h, GmServer gm, String profile, UUID owner) throws Exception {
-        gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + owner + "\"]"));
+        byEffect(h, gm, profile, owner, "");
+    }
+
+    /** As {@link #byEffect(GameTestHelper, GmServer, String, UUID)} with {@code extra} policy.toml lines (quotas). */
+    static void byEffect(GameTestHelper h, GmServer gm, String profile, UUID owner, String extra) throws Exception {
+        gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + owner + "\"]\n" + extra));
         Files.createDirectories(gm.profiles().worldToml().getParent());
         Files.writeString(gm.profiles().worldToml(), "profile = \"" + profile + "\"\n");
         gm.profiles().refresh(h.getLevel().getServer().getResourceManager(), Long.MAX_VALUE / 2);
@@ -395,6 +400,79 @@ public final class GmDecideGameTests {
             gm.effects().reread();
             legacy(h, gm, before);
             remove(h, artem, alex);
+        }
+        h.succeed();
+    }
+
+    /**
+     * E0.6: by effect, a member's level-2 commands (give, fill, summon) are charged to the hourly quotas as they run.
+     * They were read at a probe level 0, where they cannot run, and charged nothing (130 items of 128 ran).
+     */
+    @GameTest(template = "floor", batch = "gm_decide_quotas")
+    public static void memberQuotasChargedByEffect(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "dc-quota", UUID.randomUUID());
+        BlockPos a = h.absolutePos(new BlockPos(1, 2, 1));
+        BlockPos pig = h.absolutePos(new BlockPos(4, 2, 4));
+        String summon = "summon minecraft:pig " + xyz(pig) + " {NoAI:1b}";
+        try {
+            byEffect(h, gm, "survival-friends", UUID.randomUUID(), "[quotas]\ngive_items = 128\nbuild_blocks = 30\nsummons = 2");
+            String t = ticket(h, gm, alex, "supplies");
+            // 64 + 64 = 128 of 128; the next item brings the hour over the quota.
+            check(allOk(run(gm, commands(t, "give @s minecraft:bread 64"))), "first give");
+            check(allOk(run(gm, commands(t, "give @s minecraft:bread 64"))), "second give, 128 of 128");
+            RpcException items = refused(gm, "command", commands(t, "give @s minecraft:bread 2"));
+            check(items.status() == 429 && items.code().equals("quota") && items.getMessage().contains("give.items"), "over give_items: " + items.getMessage());
+            check(alex.getInventory().countItem(Items.BREAD) == 128, "nothing given over the quota: " + alex.getInventory().countItem(Items.BREAD));
+            // 3 x 3 x 3 = 27 of 30 blocks; 2 x 1 x 2 more is over.
+            check(allOk(run(gm, commands(t, "fill " + xyz(a) + " " + xyz(a.offset(2, 2, 2)) + " minecraft:stone"))), "27 blocks");
+            RpcException blocks = refused(gm, "command", commands(t, "fill " + xyz(a.offset(0, 3, 0)) + " " + xyz(a.offset(1, 3, 1)) + " minecraft:dirt"));
+            check(blocks.status() == 429 && blocks.code().equals("quota") && blocks.getMessage().contains("build.blocks"), "over build_blocks: " + blocks.getMessage());
+            check(h.getLevel().getBlockState(a.offset(0, 3, 0)).isAir(), "nothing filled over the quota");
+            // Two summons of 2; a third is over.
+            check(allOk(run(gm, commands(t, summon, summon))), "two summons");
+            RpcException summons = refused(gm, "command", commands(t, summon));
+            check(summons.status() == 429 && summons.code().equals("quota") && summons.getMessage().contains("summons"), "over summons: " + summons.getMessage());
+        } finally {
+            for (net.minecraft.world.entity.Entity e : h.getLevel().getEntities((net.minecraft.world.entity.Entity) null,
+                    new net.minecraft.world.phys.AABB(pig).inflate(8), e -> Mc.tags(e).stream().anyMatch(t -> t.startsWith("almighty.c")))) e.discard();
+            legacy(h, gm, before);
+            remove(h, alex);
+        }
+        h.succeed();
+    }
+
+    /** E0.6: the profile's {@code [limits] blocks} (an owner's copy with a small one) is charged by effect too. */
+    @GameTest(template = "floor", batch = "gm_decide_limit_blocks")
+    public static void memberProfileBlocksLimitChargedByEffect(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "dc-limit", UUID.randomUUID());
+        BlockPos a = h.absolutePos(new BlockPos(1, 2, 1));
+        java.nio.file.Path file = gm.profiles().ownerDir().resolve("limits-test.toml");
+        try {
+            String shipped;
+            var res = h.getLevel().getServer().getResourceManager().getResource(
+                    net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(Almighty.ID, "almighty/profiles/survival-friends.toml"));
+            check(res.isPresent(), "the shipped survival-friends profile");
+            try (var in = res.get().open()) {
+                shipped = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            }
+            check(shipped.contains("blocks = 100000"), "the shipped blocks limit");
+            Files.createDirectories(file.getParent());
+            Files.writeString(file, shipped.replace("blocks = 100000", "blocks = 10"));
+            byEffect(h, gm, "limits-test", UUID.randomUUID());
+            String t = ticket(h, gm, alex, "walls");
+            // 3 x 1 x 3 = 9 of 10; 2 more is over the 10-minute limit.
+            check(allOk(run(gm, commands(t, "fill " + xyz(a) + " " + xyz(a.offset(2, 0, 2)) + " minecraft:stone"))), "9 blocks");
+            RpcException over = refused(gm, "command", commands(t, "fill " + xyz(a.offset(0, 1, 0)) + " " + xyz(a.offset(1, 1, 0)) + " minecraft:dirt"));
+            check(over.status() == 429 && over.code().equals("limit") && over.getMessage().contains("10"), "over the blocks limit: " + over.getMessage());
+            check(h.getLevel().getBlockState(a.offset(0, 1, 0)).isAir(), "nothing filled over the limit");
+        } finally {
+            Files.deleteIfExists(file);
+            legacy(h, gm, before);
+            remove(h, alex);
         }
         h.succeed();
     }

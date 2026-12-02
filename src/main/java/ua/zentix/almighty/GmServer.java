@@ -1603,8 +1603,15 @@ public final class GmServer {
         long explosions = 0, live = 0;
         double size = 0;
         if (role != ua.zentix.almighty.policy.Role.OWNER) {
+            // The effects were read with a probe source at level 0, where a level-2 command (give, fill, setblock, clone,
+            // summon) cannot run, so its amounts read as nothing (ContentLimits.command charges only what the source can
+            // run). What it takes is what it takes as it will run: read the amounts again at the decided level (E0.6).
+            var dispatcher = server.getCommands().getDispatcher();
+            net.minecraft.commands.CommandSourceStack runs = d.level() == probe.level() ? source
+                    : ua.zentix.almighty.act.CommandRunner.sourceFor(server, new ua.zentix.almighty.bridge.Args(params, caller),
+                    new ua.zentix.almighty.act.CommandRunner.As(d.level(), player));
             for (var e : list) {
-                takes = takes.plus(e.amounts());
+                takes = takes.plus(runs == source ? e.amounts() : ua.zentix.almighty.policy.ContentLimits.command(dispatcher, server, runs, e.command()));
                 explosions += e.explosions();
                 size += e.size();
                 live += e.liveSummons();

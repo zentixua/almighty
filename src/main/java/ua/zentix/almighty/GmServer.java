@@ -1319,6 +1319,9 @@ public final class GmServer {
         }
     }
 
+    /** The last wake event told per request and rule (server thread): a burst within the merge window is told once. */
+    private final java.util.Map<String, Long> wakesTold = new java.util.LinkedHashMap<>();
+
     private ua.zentix.almighty.rules.Guard ruleGuard() {
         return new ua.zentix.almighty.rules.Guard() {
             /** E5.3: a wake is a system request of the creator's agent; a player's rule carries a ticket of the creator. */
@@ -1333,9 +1336,14 @@ public final class GmServer {
                 };
                 String event = fields == null ? "" : fields.toString();
                 String text = note + "\nEvent: " + (event.length() > 1500 ? event.substring(0, 1500) + "…" : event);
-                String request = requests.system(rule, agent, c.agent(), c.player(), c.name(), ticket, text, key, System.currentTimeMillis(), used, perHour);
+                long now = System.currentTimeMillis();
+                String request = requests.system(rule, agent, c.agent(), c.player(), c.name(), ticket, text, key, now, used, perHour);
                 // E5.6: a harness that follows the feed (the chat channel) wakes its session on this; the request itself
-                // is taken with requests.take (only by this agent).
+                // is taken with requests.take (only by this agent). A burst merged into one request wakes it once.
+                String last = request + "@" + rule;
+                Long seen = wakesTold.put(last, now);
+                if (seen != null && now - seen < ua.zentix.almighty.feed.Requests.WAKE_MERGE_MS) return;
+                wakesTold.keySet().removeIf(k -> !k.equals(last) && wakesTold.size() > 256);
                 JsonObject e = new JsonObject();
                 e.addProperty("agent", agent);
                 e.addProperty("rule", rule);

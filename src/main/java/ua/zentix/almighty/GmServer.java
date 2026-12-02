@@ -127,6 +127,7 @@ public final class GmServer {
     private final ua.zentix.almighty.policy.Roles roles;
     private final ua.zentix.almighty.world.Claims claims = ua.zentix.almighty.compat.Compat.claims();
     private final Journal journal;
+    private final ua.zentix.almighty.documents.DocumentChanges documents;
     /** Box holds and the global lane (VISION V22): requests never silently overwrite each other. */
     private final ua.zentix.almighty.world.Consistency consistency;
     private final Policies policies;
@@ -164,6 +165,10 @@ public final class GmServer {
                 (GmServer.configDir == null ? server.getServerDirectory().resolve("config").resolve("almighty") : GmServer.configDir).resolve("effects"));
         this.journal = new Journal(server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("changes"));
         this.strikeShots = new ua.zentix.almighty.audit.StrikeShots(journal, areas);
+        // Document writes become file pointers of the change that made them (E4.3): undo {change} restores files too.
+        this.documents = new ua.zentix.almighty.documents.DocumentChanges(journal,
+                server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("changes"), server::execute, server::isSameThread);
+        ua.zentix.almighty.documents.DocumentStore.listen(documents);
 
         // Which chunks a change wrote in were claimed then (F7: only those can be a victim's claim later).
         journal.claims((dim, key) -> {
@@ -866,6 +871,7 @@ public final class GmServer {
      */
     void stop() {
         stopped = true;
+        ua.zentix.almighty.documents.DocumentStore.listen(null);
         if (bridge != null) bridge.stop();
         bridge = null;
         for (Runnable call; (call = worldCalls.poll()) != null; ) call.run();
@@ -2126,7 +2132,8 @@ public final class GmServer {
             } catch (java.io.IOException e) {
                 throw RpcException.notFound("Change " + id + " cannot be read: " + e.getMessage());
             }
-            if (r.empty()) throw RpcException.conflict("Change " + id + " changed nothing that can be undone");
+            // A change that wrote only documents (E4.3) has file pointers to restore and no block record.
+            if (r.empty() && (only != null || !documents.has(id))) throw RpcException.conflict("Change " + id + " changed nothing that can be undone");
             rec = r;
 
             // Pieces of consecutive writes, each within one dimension and 128×128 blocks: a change spread over the map is
@@ -2224,6 +2231,17 @@ public final class GmServer {
             }
             // Entities and players at once, once the block pieces are queued (newest record first).
             JsonObject others = only == null ? revertOthers(rec, id) : restoreFor(rec, id, only);
+            // Documents it wrote, newest first, each only while it still holds what the change left (E4.3).
+            if (only == null) {
+                try {
+                    JsonObject files = documents.revert(id);
+                    if (files != null) others.add("files", files);
+                } catch (java.io.IOException e) {
+                    JsonObject files = new JsonObject();
+                    files.addProperty("error", e.getMessage());
+                    others.add("files", files);
+                }
+            }
             boolean whole = only == null && !others.has("incomplete");
             Journal.Change now = Journal.current();
             long by = now == null ? 0 : now.id;

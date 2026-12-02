@@ -121,6 +121,24 @@ public final class Rules {
         this.feed = feed;
         this.state = state;
         this.store = store;
+        // rules.json is a document (E4.3): its writes keep history, and an undo of a change that wrote it (undo
+        // {change}) re-creates the persisted rules from the restored file, on the server thread.
+        if (store != null) {
+            ua.zentix.almighty.documents.DocumentStore.at(store.toAbsolutePath().getParent()).register(store.getFileName().toString(), null, () -> {
+                if (server == null || server.isSameThread()) reloadPersisted();
+                else server.execute(this::reloadPersisted);
+                return null;
+            }, true);
+        }
+    }
+
+    /** Re-reads the persisted rules (server thread): those from the file replace the persisted ones live; others stay. */
+    void reloadPersisted() {
+        for (Rule r : List.copyOf(rules.values())) {
+            if (r.spec.persist()) drop(r);
+        }
+        unloaded.clear();
+        load();
     }
 
     /** Parsed rule: original parameters (for persistence), event and script. */
@@ -366,11 +384,10 @@ public final class Rules {
         JsonObject root = new JsonObject();
         root.add("rules", list);
         try {
-            Files.createDirectories(store.getParent());
-            Path tmp = store.resolveSibling(store.getFileName() + ".tmp");
-            Files.writeString(tmp, new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(root), StandardCharsets.UTF_8);
-            Files.move(tmp, store, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } catch (IOException e) {
+            // Through the world's document store: atomic, history kept, the change's file pointer recorded (E4.3).
+            ua.zentix.almighty.documents.DocumentStore.at(store.toAbsolutePath().getParent())
+                    .save(store.getFileName().toString(), new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(root));
+        } catch (IOException | ua.zentix.almighty.documents.DocumentStore.Invalid | ua.zentix.almighty.documents.DocumentStore.Conflict e) {
             LOG.error("GM rules could not be saved to {}", store, e);
         }
     }

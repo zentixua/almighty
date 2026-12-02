@@ -39,6 +39,29 @@ public final class DocumentStore {
 
     private static final Map<Path, DocumentStore> STORES = new ConcurrentHashMap<>();
 
+    /** Told of every write and undo that changed a document (E4.3: the journal's file pointers), inside the store's lock. */
+    public interface Listener {
+        void changed(DocumentStore store, String path, String before, String after);
+    }
+
+    private static volatile Listener listener;
+
+    /** The server's listener (null: none, as in unit tests). */
+    public static void listen(Listener l) {
+        listener = l;
+    }
+
+    private void told(String path, String before, String after) {
+        Listener l = listener;
+        if (l == null) return;
+        try {
+            l.changed(this, path, before, after);
+        } catch (RuntimeException e) {
+            // A pointer not recorded never fails the write itself: the document's own history still has it.
+            org.slf4j.LoggerFactory.getLogger(DocumentStore.class).warn("Almighty documents: {} not recorded in the journal: {}", path, e.toString());
+        }
+    }
+
     /** The store of one root (one per absolute folder, shared by every writer there). */
     public static DocumentStore at(Path root) {
         return STORES.computeIfAbsent(root.toAbsolutePath().normalize(), DocumentStore::new);
@@ -131,6 +154,15 @@ public final class DocumentStore {
         }
     }
 
+    /**
+     * Writes a text the live state already holds (the owner of that state saving itself: rules, roles): history,
+     * pointer and atomic write as {@link #write}, without the reloader, which is for texts the live state does not
+     * hold yet (an undo, a revert, another writer).
+     */
+    public Result save(String path, String text) throws IOException, Invalid, Conflict {
+        return write(path, text, null, null, false);
+    }
+
     /** As {@link #write(String, String, String, String)} without a base or undo. */
     public Result write(String path, String text) throws IOException, Invalid, Conflict {
         return write(path, text, null, null);
@@ -143,6 +175,10 @@ public final class DocumentStore {
      * the class comment), else a plain write (a caller naming an older entry never drops it).
      */
     public Result write(String path, String text, String base, String undoOf) throws IOException, Invalid, Conflict {
+        return write(path, text, base, undoOf, true);
+    }
+
+    private Result write(String path, String text, String base, String undoOf, boolean reload) throws IOException, Invalid, Conflict {
         Kind kind = kinds.get(path);
         if (kind != null && kind.validate != null) {
             String why = kind.validate.apply(text);
@@ -167,7 +203,8 @@ public final class DocumentStore {
             Path saved = exists || emptyDeletes ? save(path, now, sha(text)) : null;
             put(path, text, kind);
             prune(path);
-            return new Result(path, true, saved, before, sha(text), reload(kind), false);
+            told(path, now, text);
+            return new Result(path, true, saved, before, sha(text), reload ? reload(kind) : null, false);
         }
     }
 
@@ -206,6 +243,7 @@ public final class DocumentStore {
         put(path, back, kind);
         Files.deleteIfExists(entry);
         Files.deleteIfExists(mark);
+        told(path, now, back);
         return new Result(path, true, null, sha(now), sha(back), reload(kind), true);
     }
 

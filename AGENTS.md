@@ -726,7 +726,15 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   (`notes/<name>.md`), the owner's notes and scripts (`file`), `scripts/approved.json` (the SHA pin stays),
   `roles.json` and `kind-grants.json` (their reloads swap the live grants in). `file {action: "undo", path}` walks
   any of them back, owner only (a step back may grant); `world.toml` changes go through its profile choice. A
-  document's `<name>.history/` is never served as a note (`DocumentStoreTest`, `DocumentWritersTest`).
+  document's `<name>.history/` is never served as a note (`DocumentStoreTest`, `DocumentWritersTest`). Change records
+  point at document history (E4.3, `documents/DocumentChanges`): every document write the store makes inside a journal
+  change is listed in `changes/<id>.files.json` (`root`, `path`, `before`/`after` hashes; texts once each in
+  `changes/files/<sha>.txt`) and keeps the change though it wrote no block; a write outside any change (the console, an
+  owner command) opens a change of its own. `undo {change}` restores its files newest first through the store, each
+  only while it still holds that change's text (else `files.conflicts`: a hand edit or a later write stays), and the
+  reloaders run (`rules.json`: the persisted rules re-created on the server thread). Owners of live state save without
+  their reload (`DocumentStore.save`: rules, roles). When the journal drops a change, its pointers go and the documents'
+  own history stays (`GmDocumentsGameTests`).
 - `knowledge/`: what the agent learns about this server, one method `notes`. `Notes`: notes from mods and
   datapacks (`data/<namespace>/almighty/notes/<name>.md` in the server's current data, refreshed after `/reload`,
   id `<namespace>:<name>`; a datapack overrides a mod note at the same path, an empty file removes it), the

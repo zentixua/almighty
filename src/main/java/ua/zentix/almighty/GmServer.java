@@ -1664,7 +1664,8 @@ public final class GmServer {
 
     /**
      * The open change for a GM datapack's functions (E6.3, server thread): one per pack, open for up to
-     * {@link #RULE_CHANGE_TICKS} as a rule's (method {@code pack <name>}, the owner's: packs are written by the owner).
+     * {@link #RULE_CHANGE_TICKS} as a rule's (method {@code pack <name>}, agent {@code internal}: the pack is the owner's,
+     * what its functions do is the GM's work, so {@code undo since … all} reverts it).
      */
     private Journal.Change packChange(String pack) {
         String key = "pack/" + pack;
@@ -2229,8 +2230,9 @@ public final class GmServer {
      * {@code force}: the owner's force for blocks whose mod is gone (see {@link #revert}). Server thread.
      */
     public CompletableFuture<JsonObject> undoSince(long since, String agent, boolean force) {
-        // G4: the minute-changes of rules, bots and GM datapacks close now (the next fire opens a new one), so their
-        // writes so far are reverted, not skipped; what is still open after that (a running job or call) is named.
+        // G4: every open minute-change of rules, bots and GM datapacks closes now, any agent's (harmless: the next fire
+        // opens a new one), so their writes so far are reverted, not skipped; what is still open after that (a running
+        // job or call) is named.
         closeRuleChanges(true);
         java.util.function.Predicate<JsonObject> concerned = e -> e.get("time").getAsLong() >= since && !e.has("undone_by")
                 && !e.get("method").getAsString().equals("undo")

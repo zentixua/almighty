@@ -50,7 +50,7 @@ def first_for_oom(adj):
 
 
 async def character(bridge):
-    """The mod's character and craft note, as-is: one byte-stable prefix for every session (feedback F11)."""
+    """The mod's base and default role (the game_master note), as-is: one byte-stable prefix for every session (ADR-9)."""
     note = await bridge.call("notes", {"id": CHARACTER_NOTE})
     text = (note or {}).get("text") or ""
     if not text:

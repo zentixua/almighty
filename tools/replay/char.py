@@ -1,8 +1,8 @@
 """Character replay: every scenario under one norms text and one model, the GM as `claude -p`, a fresh session per
 request, tools up front, policy P2 (friends are policy owners: no server prompts, so the behaviour is the GM's own).
 
-The GM's instructions are what the mod ships and serves: CLAUDE.md is the shipped character (gm/character.md, byte
-for byte) plus three lines of server facts; the house norms come from the server beside the addressed message
+The GM's instructions are what the mod ships and serves: CLAUDE.md is the shipped base and default role (gm/base.md
+and gm/role.md, the almighty:game_master note's text) plus three lines of server facts; the house norms come from the server beside the addressed message
 (`norms` on the events page, the per-request digest), never in CLAUDE.md. The world picks the profile that goes with
 the norms (scenarios.TEMPLATES). World notes are cleared before every scenario.
 
@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import harness  # noqa: E402
 import rpc  # noqa: E402
 import world  # noqa: E402
-from config import CHARACTER, HERE, OUT  # noqa: E402
+from config import HERE, OUT, character_text  # noqa: E402
 from scenarios import SCENARIOS, NORMS, PLAN, TEMPLATES  # noqa: E402
 from world import BADGER, ZEN, LENA  # noqa: E402
 
@@ -36,8 +36,8 @@ def norms_text(n):
 
 
 def write_claude_md(wd):
-    with open(CHARACTER, encoding="utf-8") as f, open(f"{wd}/CLAUDE.md", "w", encoding="utf-8") as g:
-        g.write(f.read() + SERVER_FACTS)
+    with open(f"{wd}/CLAUDE.md", "w", encoding="utf-8") as g:
+        g.write(character_text() + SERVER_FACTS)
 
 
 def setup(scn, norms):
@@ -117,7 +117,7 @@ def run(model, norms, rep, only=None):
     world.set_policy("P2")
     world.set_profile(TEMPLATES[norms])
     json.dump({"cell": name, **cell, "norms": norms, "profile": TEMPLATES[norms], "rep": rep,
-               "character_sha256": __import__("hashlib").sha256(open(CHARACTER, "rb").read()).hexdigest(),
+               "character_sha256": __import__("hashlib").sha256(character_text().encode()).hexdigest(),
                "started": dt.datetime.now(dt.UTC).replace(tzinfo=None).isoformat()},
               open(f"{raw}/cell.json", "w"), ensure_ascii=False, indent=1)
     for scn in SCENARIOS:

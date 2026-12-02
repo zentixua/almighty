@@ -13,5 +13,15 @@ BRIDGE = os.environ.get("REPLAY_BRIDGE", "http://127.0.0.1:25650")
 BOTS = os.environ.get("REPLAY_BOTS", "http://127.0.0.1:25700")
 # Raw runs, grades and tables.
 OUT = os.path.expanduser(os.environ.get("REPLAY_OUT", os.path.join(os.environ.get("TMPDIR", "/tmp"), "replay")))
-# The character the mod ships (the runner's byte-stable prefix).
-CHARACTER = os.environ.get("REPLAY_CHARACTER", os.path.join(REPO, "src/main/resources/data/almighty/almighty/gm/character.md"))
+# What the mod ships as the runner's byte-stable prefix: the base, then the default role (ADR-9, knowledge/Base;
+# the almighty:game_master note). REPLAY_CHARACTER replaces both with one file (an arm under test).
+GM_DIR = os.path.join(REPO, "src/main/resources/data/almighty/almighty/gm")
+CHARACTER = os.environ.get("REPLAY_CHARACTER")
+
+
+def character_text():
+    if CHARACTER:
+        return open(CHARACTER, encoding="utf-8").read()
+    base = open(os.path.join(GM_DIR, "base.md"), encoding="utf-8").read().strip()
+    role = open(os.path.join(GM_DIR, "role.md"), encoding="utf-8").read().strip()
+    return base + "\n\n" + role + "\n"

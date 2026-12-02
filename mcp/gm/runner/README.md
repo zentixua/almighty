@@ -43,7 +43,7 @@ TPS 20; about 1 GM core-second per request).
 - **The reply language** is read from the player's own words by the server and comes with every message.
 - **Tools**: only Almighty's MCP tools (the server's `web.read` through `call`, allowed by the server's policy) and the
   runner's `handoff`. No Bash, no file access, no web fetch of its own, no subagents, no settings files; every tool
-  definition is sent upfront. The character is the server's `game_master` note, read once at start, so every session
+  definition is sent upfront. The base and default role are the server's `game_master` note (`gm/base.md`, `gm/role.md`), read once at start, so every session
   shares one byte-stable prompt prefix (cached); the house norms come from the server with each request.
 
 ## Settings (`runner.toml`)

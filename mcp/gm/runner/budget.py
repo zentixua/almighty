@@ -18,6 +18,8 @@ class Budget:
         self.ledger = ledger               # a path, or None
         self.tripped_at = None             # (time, dollars in the last hour) when the cap was first reached
         self.over = False
+        # G20: what the agent's other runners spent in the last hour, as the server summed it (their reports), and when.
+        self.others, self.others_at = 0.0, None
 
     def restore(self):
         """Rebuilds the sliding hour from the ledger after a restart (E7.4): a restart never resets the owner's cap."""
@@ -58,10 +60,22 @@ class Budget:
             self.spent.popleft()
         return sum(d for _, d in self.spent)
 
+    OTHERS_FOR = 180.0
+
+    def shared(self, agent_last_hour, mine):
+        """G20: the server's sum for this agent (every runner's report) less this runner's own: the budget is the
+        agent's, so several runners stop together. Forgotten after OTHERS_FOR seconds without a new sum."""
+        self.others = max(0.0, (agent_last_hour or 0.0) - (mine or 0.0))
+        self.others_at = self.clock()
+
+    def last_hour_all(self):
+        others = self.others if self.others_at is not None and self.clock() - self.others_at <= self.OTHERS_FOR else 0.0
+        return self.last_hour() + others
+
     def reached(self):
         if self.per_hour <= 0:
             return False
-        spent = self.last_hour()
+        spent = self.last_hour_all()
         over = spent >= self.per_hour
         if over != self.over:   # each crossing once, both ways, in the ledger
             self.over = over

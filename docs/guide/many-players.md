@@ -24,7 +24,9 @@ uv run mcp/gm/runner/runner.py --config runner.toml
 ```
 
 `mcp/gm/runner/almighty-gm-runner.service` is a systemd unit to keep it running, hardened by default: its own
-user, no access to the server's files or home directories ([Your app's own tools](security.md#your-apps-own-tools)). Run only one runner per server.
+user, no access to the server's files or home directories ([Your app's own tools](security.md#your-apps-own-tools)). Several runners may serve one game
+master (each with its own `worker` name): `budget_per_hour` is the game master's, and each runner counts what the others
+spent, as the server sums it every minute.
 Players use the GM as before: `/gm <text>`, its name in chat, or a conversation.
 
 ## Who pays: API credits or a subscription

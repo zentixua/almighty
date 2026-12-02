@@ -74,7 +74,7 @@ All optional; `runner.example.toml` lists them with their defaults. An unknown k
 | `max_starts` | 4 | Process starts at once |
 | `consolidators`, `urgent_consolidators` | 3, 2 | Consolidations at once |
 | `agreement_gate` | false | A second cheap call (the consolidator's model) over every agreement for others before it is written; what it keeps stays the player's own. A gate that fails shares nothing |
-| `budget_per_hour` | 0 (none) | US dollars per sliding hour; reached, no model turn runs and players see that the GM has used its budget. With a `ledger`, a restart reads the last hour back (the cap is never reset by restarting) |
+| `budget_per_hour` | 0 (none) | US dollars per sliding hour; reached, no model turn runs and players see that the GM has used its budget. With a `ledger`, a restart reads the last hour back (the cap is never reset by restarting). The cap is the agent's: each minute the runner tells the server its spend and gets the agent's sum over every runner, and the others' part counts too (G20), so several runners stop together |
 | `tools` | `none` | `none`: only Almighty's tools. `workshop`: also Claude Code's file and shell tools inside its sandbox and the hardened unit (see "Workshop"), with `workshop_domains` (network allow list) and `workshop_deny` (more paths no session may read or write) |
 | `system_prompt` | `preset` | `preset`: the mod's base appended to Claude Code's own system prompt (the measured setup). `plain`: the base alone (spike Q7 with tools off: same behaviour, about 10% fewer prefix tokens) |
 | `api_key_file`, `oauth_token_file` | none | A file (mode 600) holding an API key or a `claude setup-token` token; otherwise the environment (below) |

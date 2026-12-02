@@ -927,6 +927,18 @@ class Limits(Base):
         await r.report_spend()
         self.assertEqual(2, len(self.bridge.of("requests.limit")))
 
+    async def test_the_budget_is_shared_by_the_agents_runners(self):
+        """G20: the server's sum of every runner's spend comes back, and the others' part counts against this runner's
+        budget, so two runners stop together at the owner's hourly cap."""
+        r = self.make(budget_per_hour=1.0)
+        self.budget.add(0.30)
+        self.bridge.answers["requests.limit"] = {"spend": {"last_hour_usd": 1.05}}
+        self.assertFalse(self.budget.reached(), "alone it is under the cap")
+        await r.report_spend()
+        self.assertTrue(self.budget.reached(), "with the other runner's 0.75 the agent is over")
+        self.clock.t += self.budget.OTHERS_FOR + 1
+        self.assertFalse(self.budget.reached(), "an old sum is forgotten")
+
     def test_model_limit_text(self):
         from sessions import model_limited
         for t in ("Error code: 429 rate_limit_error", "overloaded_error", "API Error: 529", "Rate limit reached"):

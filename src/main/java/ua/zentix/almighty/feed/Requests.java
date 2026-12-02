@@ -782,7 +782,7 @@ public final class Requests {
             for (double[] w : a.getValue().values()) {
                 if (now - (long) w[2] > SPEND_TTL_MS) continue;
                 usd += w[0];
-                budget += w[1];
+                budget = Math.max(budget, w[1]);
                 workers++;
             }
             if (workers == 0) continue;

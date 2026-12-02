@@ -567,7 +567,11 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   thread (world calls via `GmServer.onMain`, and its jobs, which retain the change) are appended to
   `<world>/almighty/changes/<id>.bin` (header, block-state palette, position, state before and after, block entity
   data before), flushed every tick, so a crash mid-build leaves an undoable change (`index.json`, rebuilt from file
-  headers after a crash: `interrupted`). Kept up to 4 million positions, oldest dropped. `undo {change}` /
+  headers after a crash: `interrupted`). Kept up to 4 million positions, oldest dropped; the newest change and the one ending are never dropped: one
+  that alone outgrows half the budget stops recording and is kept `truncated`, a change whose file write fails is kept `failed` (both
+  `undo: partial` in the index and `changes`, `undo_partial` in the call's result and its jobs, "not fully undoable" on
+  the receipt; `status.gm.journal` gives the pressure; E0.11, `DispatchTest.aPartlyRecordedChangeIsSaidInTheResult`,
+  `GmJournalGameTests.anOversizedChangeIsKeptTruncatedAndAFailedOneMarked`). `undo {change}` /
   `/almighty undo <change>` revert in reverse write order, conflict-aware: a position goes back only if it still
   holds what the change put there; the rest are `conflicts` in the job (`BuildJob.revert`). Another agent's or
   requester's change needs `undo.any`; reverting an undo (a redo) needs the owner. `changes {limit?}` lists them;

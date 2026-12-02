@@ -100,6 +100,11 @@ floor = "builder"
   `[agents.<name>.grant]` with `member = ["self.creative"]` lets members do that through this agent only;
   `[agents.<name>.deny_in]` with `spawn = ["blocks"]` refuses building through it in the zone `spawn`. If the agent edits
   its own policy to refuse less or give more, the change waits for your approval.
+- **names**, **typo_names** and **display_name** say how players call this game master and what its lines are signed
+  with: `names = ["chaos", "хаос"]` sends "Chaos, …" in public chat to this agent, `typo_names` are also heard with one
+  typo (use only names no real word is one letter away from), and `display_name = "Chaos"` (2 to 24 letters, digits,
+  spaces, `_`, `'` or `-`) starts its lines. Without them the default agent is called "almighty" or "алмайти" and
+  signs "Almighty"; another agent is reached with `/gm @<name>`. All game masters share one memory of the players.
 
 ### Your own app
 

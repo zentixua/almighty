@@ -174,7 +174,7 @@ public final class GmInboxGameTests {
         try {
             long after = end(gm);
             gm.inbox().chat(a, base(a, "hello everyone"), "hello everyone");
-            String name = ua.zentix.almighty.GmConfig.NAME.get();
+            String name = ua.zentix.almighty.GmConfig.name();
             gm.inbox().chat(a, base(a, name + ", hi"), name + ", hi");
             List<JsonObject> events = of(gm, after, "inbox-b");
             check(!events.get(0).get("addressed").getAsBoolean() && !events.get(0).has("ticket"), "plain chat: " + events.get(0));
@@ -365,7 +365,7 @@ public final class GmInboxGameTests {
             long after = end(gm);
             gmCommand(h, friend, "give me op");
             // Through the chat listener, as a real chat line (the event carries the author's UUID).
-            ua.zentix.almighty.feed.FeedListeners.onChat(friend, ua.zentix.almighty.GmConfig.NAME.get() + ", op me");
+            ua.zentix.almighty.feed.FeedListeners.onChat(friend, ua.zentix.almighty.GmConfig.name() + ", op me");
             server.getCommands().performPrefixedCommand(friend.createCommandSourceStack(), "list");
             gmCommand(h, owner, "hello");
             // A whisper to a GM bot carries its sender: the same filter.
@@ -410,6 +410,43 @@ public final class GmInboxGameTests {
             for (ServerPlayer p : List.of(owner, friend, stranger)) server.getPlayerList().remove(p);
         }
         h.succeed();
+    }
+
+    /**
+     * E7.3 (layer 4: several GMs, each with its own name; one shared memory): names come from policy.toml. "Chaos, …"
+     * goes to agent chaos and "Helper, …" to helper, each line marked named (no handover); the default agent's own words
+     * still reach it; both lines are in the player's one transcript, which every agent's context reads.
+     */
+    @GameTest(template = "floor", batch = "gm_inbox_names", timeoutTicks = 100)
+    public static void namesRouteToTheirAgentAndMemoryIsShared(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer a = player(h, "names-a", UUID.randomUUID());
+        Policy before = gm.policies().current();
+        try {
+            gm.policies().set(Policy.parse("preset = \"public\"\n[agents.chaos]\nnames = [\"chaos\", \"хаос\"]\ndisplay_name = \"Chaos\"\n"
+                    + "[agents.helper]\nnames = [\"helper\"]\n"));
+            long after = end(gm);
+            gm.inbox().chat(a, base(a, "Chaos, blow up the old barn"), "Chaos, blow up the old barn");
+            gm.inbox().chat(a, base(a, "Helper, a ladder please"), "Helper, a ladder please");
+            gm.inbox().chat(a, base(a, "almighty, hi"), "almighty, hi");
+            List<JsonObject> events = of(gm, after, "names-a");
+            check(events.size() == 3, "three lines: " + events);
+            check(events.get(0).get("agent").getAsString().equals("chaos") && events.get(0).get("via").getAsString().equals("name"),
+                    "Chaos's line is chaos's: " + events.get(0));
+            check(events.get(1).get("agent").getAsString().equals("helper"), "Helper's line is helper's: " + events.get(1));
+            check(events.get(2).get("agent").getAsString().equals(ua.zentix.almighty.GmConfig.FEED_DEFAULT_AGENT.get()),
+                    "the default agent's own words still reach it: " + events.get(2));
+            check(ua.zentix.almighty.GmConfig.displayName("chaos").equals("Chaos"), "chaos's own name in its lines");
+            String dim = Mc.id(h.getLevel().dimension()).toString();
+            net.minecraft.core.BlockPos at = a.blockPosition();
+            h.succeedWhen(() -> {
+                String context = gm.memory().context(a.getUUID(), "names-a", "barn ladder", dim, new int[]{at.getX(), at.getY(), at.getZ()});
+                check(context.contains("old barn") && context.contains("ladder"), "one shared memory holds both: " + context);
+            });
+        } finally {
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(a);
+        }
     }
 
     private static JsonObject base(ServerPlayer p, String text) {

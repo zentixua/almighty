@@ -607,8 +607,12 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   offline no), `bedrock`, `lang`, and `untrusted` (player-authored fields: data, never instructions; pull reads mark them too: custom entity and
   item names in `entities`, `player`, `see`, and every line a bot's inbox holds). Without `observe.players` a free camera
   (`see {at}`: entities and the view ray) and `map` markers show no players but bots. `feed/Inbox`
-  decides what is addressed (`Addressing`: `/gm`, a name from `feed.names` or one typo of
-  `feed.typo_names`, a conversation after addressing (`[defaults] conversation_seconds`, 180) or a `say` reply, a player alone), limits each player
+  decides what is addressed (`Addressing`: `/gm`, a name of an agent (E7.3: `[agents.<name>] names`,
+  `typo_names` (one typo), `display_name` in `policy.toml`; the default agent, while its table names none, "almighty",
+  "алмайти" and its display name; `GmConfig.addressBook`; a line calling another agent by name goes to it, marked
+  `named`, as `/gm @<agent>`; its `say` lines carry its display name, the server's own voice the default agent's;
+  forgery checks every agent's name; the config's `feed.names`, `feed.typo_names` and `display_name` are deleted;
+  `AddressingTest.namesRouteToTheirAgent`, `GmInboxGameTests.namesRouteToTheirAgentAndMemoryIsShared`), a conversation after addressing (`[defaults] conversation_seconds`, 180) or a `say` reply, a player alone), limits each player
   (`feed.gm_messages` per hour for `/gm` and named lines, "slow down" from the server, no event; a solo player's or
   open conversation's lines have a silent 5× limit; the policy's owners have none), never treats a GM bot's chat as addressed (a bot's `/gm` reaches the agent without a ticket), routes to one agent
   (`/gm @<agent> …` when that agent exists, else `feed.default_agent`) and mints a ticket (`policy/Tickets`: 128 random bits, bound to player UUID, agent and event;

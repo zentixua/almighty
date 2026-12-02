@@ -28,8 +28,10 @@ public final class Addressing {
 
     public enum Via { GM, NAME, CONVERSATION, ALONE }
 
-    private final List<String> names;
-    private final List<String> typoNames;
+    /** The words that call each agent (E7.3), the default agent first; key "" in tests built with one list. */
+    private record Book(List<String> names, List<String> typoNames) {}
+
+    private volatile Map<String, Book> book;
     private final LongSupplier clockMillis;
     private final Map<UUID, Long> talked = new HashMap<>();
     private final Map<UUID, Deque<Long>> sent = new HashMap<>();
@@ -37,16 +39,37 @@ public final class Addressing {
     private static final Pattern WORD = Pattern.compile("\\p{L}+");
 
     public Addressing(Collection<String> names, Collection<String> typoNames, LongSupplier clockMillis) {
-        // Blank names (a new list entry in a config editor) would match nothing or throw: dropped.
-        this.typoNames = typoNames.stream().map(Addressing::fold).filter(n -> !n.isBlank()).toList();
-        this.names = java.util.stream.Stream.concat(names.stream().map(Addressing::fold).filter(n -> !n.isBlank()),
-                this.typoNames.stream()).toList();
         this.clockMillis = clockMillis;
+        this.book = Map.of("", book(names, typoNames));
+    }
+
+    /** Words per agent ({@code GmConfig.addressBook}: agent → {names, typo names}), replacing the last ones. */
+    public void book(Map<String, List<List<String>>> byAgent) {
+        Map<String, Book> out = new java.util.LinkedHashMap<>();
+        byAgent.forEach((agent, w) -> out.put(agent, book(w.get(0), w.get(1))));
+        this.book = out;
+    }
+
+    private static Book book(Collection<String> names, Collection<String> typoNames) {
+        // Blank names (a new list entry in a config editor) would match nothing or throw: dropped.
+        List<String> typo = typoNames.stream().map(Addressing::fold).filter(n -> !n.isBlank()).toList();
+        return new Book(java.util.stream.Stream.concat(names.stream().map(Addressing::fold).filter(n -> !n.isBlank()), typo.stream()).toList(), typo);
+    }
+
+    /**
+     * The agent a chat line calls by name (E7.3: "Chaos, …" is chaos's), or null: an exact name of any agent first, then
+     * a typo, in the book's order (the default agent first).
+     */
+    public String named(String text) {
+        Map<String, Book> b = book;
+        for (var e : b.entrySet()) if (addressed(text, e.getValue().names(), List.of())) return e.getKey();
+        for (var e : b.entrySet()) if (addressed(text, List.of(), e.getValue().typoNames())) return e.getKey();
+        return null;
     }
 
     /** How a chat line reaches the GM, or null if it does not. */
     public Via chat(UUID player, String text, boolean alone) {
-        if (addressed(text, names, typoNames)) return Via.NAME;
+        if (named(text) != null) return Via.NAME;
         Long since = talked.get(player);
         if (since != null && clockMillis.getAsLong() - since < conversationMs()) return Via.CONVERSATION;
         return alone ? Via.ALONE : null;

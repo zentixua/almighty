@@ -10,8 +10,10 @@ server's event feed. Each app has its own way to keep a session running; the ser
 
 - **`/gm <text>`** is a private message to the game master. The player sees it echoed as "You → Almighty: <text>" (in their game language); other
   players and operators do not see it, and the agent can answer that player alone. With several agents, `/gm @<agent> <text>` picks one.
-- **Its name in public chat** (`display_name`, or the words in `feed.names`, "almighty" and "алмайти" by default) addresses it too, even with stretched letters
-  or, for names in `feed.typo_names`, one typo.
+- **Its name in public chat** addresses it too, even with stretched letters or, for names in `typo_names`, one typo:
+  "almighty" and "алмайти" by default, or the `names` and `display_name` of its `[agents.<name>]` table in
+  `policy.toml`. With several game masters, each has its own names: "Chaos, …" goes to the one called Chaos, and they
+  all share one memory of the players.
 - **A conversation** stays open for 3 minutes after a player addressed the game master or got an answer: their lines
   reach it without the name.
 - **A player alone on the server** reaches it with any chat line.

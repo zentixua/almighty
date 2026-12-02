@@ -64,6 +64,21 @@ class AddressingTest {
         }
     }
 
+    /** E7.3: each agent is called by its own words; the default agent's come first, an exact name beats a typo. */
+    @Test
+    void namesRouteToTheirAgent() {
+        Addressing x = new Addressing(List.of(), List.of(), () -> 0);
+        x.book(java.util.Map.of("gm", List.of(List.of("almighty"), List.of("almighty")), "chaos", List.of(List.of("chaos", "хаос"), List.of()),
+                "helper", List.of(List.of("helper"), List.of("helper"))));
+        assertEquals("chaos", x.named("Chaos, blow it up"));
+        assertEquals("chaos", x.named("ХАОС давай"));
+        assertEquals("helper", x.named("helper: a ladder please"));
+        assertEquals("helper", x.named("helpr, a ladder"), "a typo of a typo-tolerant name");
+        assertEquals("gm", x.named("almighty hi"));
+        assertNull(x.named("chaotic weather"));
+        assertEquals(Addressing.Via.NAME, x.chat(sam, "Chaos, hi", false));
+    }
+
     @Test
     void aloneOnTheServer() {
         assertEquals(Addressing.Via.ALONE, a.chat(sam, "кто-нибудь тут?", true));

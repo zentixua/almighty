@@ -220,7 +220,8 @@ public final class Api {
                             r.effective() == ua.zentix.almighty.policy.Role.OWNER);
                     gm.gate().charge(a.caller().name(), a.caller().requester(), decided.takes(), decided.explosions(), decided.size());
                     // F8: the strike window opens before the lines run (strikes is evaluated first).
-                    return explosions(gm.strikes(a.caller(), "command", a.raw(), decided.as()), commandsRecorded(gm, a, decided.as(), shapes, lines));
+                    return explosions(gm.strikes(a.caller(), "command", a.raw(), decided.as()),
+                            undoable(decided.effects(), commandsRecorded(gm, a, decided.as(), shapes, lines)));
                 }
                 // In-process (the console, the server, GameTest): level 4, nothing decided or charged.
                 CommandRunner.As as = gm.commandAs(null);
@@ -1218,6 +1219,37 @@ public final class Api {
         return out;
     }
 
+    /**
+     * E3.8 (ADR-2): each command's result says what an undo of its change can bring back, its effect's table value
+     * ({@code journal|partial|none}); a result that is not one per command (the owner's function) gets the weakest.
+     */
+    private static JsonElement undoable(List<ua.zentix.almighty.policy.effect.Effect> effects, JsonElement out) {
+        if (out instanceof JsonArray list) {
+            Map<String, String> by = new java.util.HashMap<>();
+            for (var e : effects) if (e.undoable() != null) by.putIfAbsent(bare(e.command()), e.undoable());
+            for (JsonElement r : list) {
+                if (r instanceof JsonObject o && o.has("command") && o.get("command").isJsonPrimitive()) {
+                    String u = by.get(bare(o.get("command").getAsString()));
+                    if (u != null) o.addProperty("undoable", u);
+                }
+            }
+        } else if (out instanceof JsonObject o) {
+            ua.zentix.almighty.policy.effect.EffectTable.Undoable weakest = null;
+            for (var e : effects) {
+                if (e.undoable() == null) continue;
+                weakest = ua.zentix.almighty.policy.effect.EffectTable.Undoable.min(weakest,
+                        ua.zentix.almighty.policy.effect.EffectTable.Undoable.valueOf(e.undoable().toUpperCase(java.util.Locale.ROOT)));
+            }
+            if (weakest != null) o.addProperty("undoable", weakest.id());
+        }
+        return out;
+    }
+
+    private static String bare(String command) {
+        String t = command.strip();
+        return t.startsWith("/") ? t.substring(1) : t;
+    }
+
     private static JsonElement functionByEffect(GmServer gm, Args a, ua.zentix.almighty.policy.Gate.Rights r) throws RpcException {
         MinecraftServer server = gm.server();
         java.util.List<String> lines = new ArrayList<>();
@@ -1232,7 +1264,7 @@ public final class Api {
             // Box holds (VISION V22): the owner's own work holds its boxes too (it is not refused by them).
             var shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, decided.as()), lines, true);
             // E3.2: the global settings its lines change go into its change (one go: vanilla runs the function).
-            return gm.consistency().recordAround(shapes, () -> CommandRunner.function(server, a, decided.as()));
+            return undoable(decided.effects(), gm.consistency().recordAround(shapes, () -> CommandRunner.function(server, a, decided.as())));
         }
         JsonArray results = new JsonArray();
         boolean ok = true;
@@ -1265,8 +1297,8 @@ public final class Api {
             gm.gate().charge(a.caller().name(), a.caller().requester(), decided.takes(), decided.explosions(), decided.size());
             final GmServer.ByEffect lineDecided = decided;
             // The lane and the journal (E3.2): the line's global setting is numbered and recorded once it ran.
-            for (JsonElement res : gm.consistency().runRecorded(a.caller(), a.raw(), shapes, java.util.List.of(line),
-                    i -> CommandRunner.commands(server, lineArgs, lineDecided.as()).getAsJsonArray())) {
+            for (JsonElement res : undoable(lineDecided.effects(), gm.consistency().runRecorded(a.caller(), a.raw(), shapes, java.util.List.of(line),
+                    i -> CommandRunner.commands(server, lineArgs, lineDecided.as()).getAsJsonArray())).getAsJsonArray()) {
                 results.add(res);
                 if (res.isJsonObject() && !res.getAsJsonObject().get("ok").getAsBoolean()) ok = false;
             }

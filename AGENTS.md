@@ -373,7 +373,12 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   profiles resolved per fork: the requester and their pets or vehicle, another player and theirs, a named mob counts
   as someone's, else entities; bots are entities), places, quota amounts, explosives (`#almighty:explosive`), a
   harmful effect on another player as `others.prank` (≤ 30 s, not instant damage, wither or poison above I) or
-  `others.harm`, and the content limit that refuses it. `Decide` is the pure decision by layers (content limits →
+  `others.harm`, the content limit that refuses it, and `undoable` (E3.8, ADR-2: `journal|partial|none`, what an
+  undo of its change brings back; a kind's default in the tables' top-level `undoable`, an entry's own value or values
+  by target win; an unnamed kind is none; shown in `/almighty check`, the effect JSON and each command's result line).
+  Every kind marked journal somewhere has a GameTest that performs and reverts it, marked `@UndoCase`
+  (`GmUndoKindGameTests.everyJournalKindHasATest` reads each marked command and fails on a kind without one;
+  `EffectTableTest.shippedUndoable`). `Decide` is the pure decision by layers (content limits →
   allowance by kind in the profile → command level: the role's `max_level`, never below the player's own op level,
   under the ceiling; `mods` only at the player's own level → owner limits → map reset asks an owner, the owner too →
   run). The owner's own tables `config/almighty/effects/*.json` load after the data ones and win (read again when a
@@ -594,7 +599,9 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `/almighty undo <change>` revert in reverse write order, conflict-aware: a position goes back only if it still
   holds the block the change put there (any state of it: wire power, a door opened), and a container only while it
   holds what the change's build write left in it (journal record type 8, a contents hash); the rest are `conflicts`
-  in the job (`BuildJob.revert`). `undo {job}` is the same revert of the job's change (one undo, E3.1). Another agent's or
+  in the job (`BuildJob.revert`). Every revert result carries `report` (`audit/RevertReport`, E3.8): `restored`,
+  `kept` (changed since, left), `missed` (unloaded, offline, a gone mod's blocks, what the journal did not record) by
+  part, blocks `pending` until the pieces finish (a wait waits for the last piece). `undo {job}` is the same revert of the job's change (one undo, E3.1). Another agent's or
   requester's change needs `undo.any`; reverting an undo (a redo) needs the owner. `changes {limit?}` lists them;
   receipts and audit lines carry the change id. A rule's writes, every fire of it (a declarative rule's commands and,
   since E3.5, a script rule's own writes, through `Guard.recorded`), go to one change per rule (method `rule <name>`,

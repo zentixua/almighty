@@ -77,6 +77,10 @@ public final class EffectReader {
         Object[] effect = {null, null, null}; // MobEffect holder, seconds, amplifier
         boolean[] infinite = {false};
         boolean[] targeted = {false};
+        // E3.8: what the journal does not record although the entry says journal: a target that is no player (a pet, a
+        // vehicle, a named mob: only players are snapshot), a slot outside a player's own inventory (the ender chest).
+        boolean[] unrecorded = {false};
+        boolean[] oddSlot = {false};
         List<String> segments = new ArrayList<>();
         java.util.Set<String> also = new java.util.LinkedHashSet<>();
         // Numeric arguments by name, summed over forks (a table's size argument, F9), and mobs summoned with AI.
@@ -120,10 +124,15 @@ public final class EffectReader {
                         segments.add(mode.getName());
                     }
                     if (v instanceof EntitySelector || v instanceof GameProfileArgument.Result) targeted[0] = true;
+                    // A slot outside a player's own inventory, or one this reader cannot resolve (26.3's slot sources).
+                    if ((name.equals("slot") || name.equals("slots")) && !(v instanceof Integer sl && snapshotSlot(sl))) oddSlot[0] = true;
                     if (v instanceof EntitySelector s) {
                         for (CommandSourceStack src : at.sources()) {
                             try {
-                                for (Entity e : s.findEntities(src)) whom(e, requester, isBot, others, seen);
+                                for (Entity e : s.findEntities(src)) {
+                                    whom(e, requester, isBot, others, seen);
+                                    if (!(e instanceof net.minecraft.server.level.ServerPlayer)) unrecorded[0] = true;
+                                }
                             } catch (CommandSyntaxException ex) {
                                 // A selector the source may not use matches nothing when it runs either.
                             }
@@ -187,7 +196,27 @@ public final class EffectReader {
         if (match != null && match.entry().size() != null) size = numbers.getOrDefault(match.entry().size(), 0.0);
         return new Effect(text, true, List.copyOf(path), match == null ? null : match.prefix(), kind, java.util.Set.copyOf(also), target,
                 Map.copyOf(others), unknown[0], dim, List.copyOf(places), amounts, explosives[0], w.sources().size(), refusal, size,
-                Math.max(0, live[0]));
+                Math.max(0, live[0]), undoable(table, match, target, kind, unrecorded[0] || oddSlot[0] && path.contains("entity")).id());
+    }
+
+    /**
+     * What an undo of this command brings back (E3.8): the table's value; when the reader raised the kind (a harmful
+     * effect, a summoned explosive) no more than the raised kind's default; and journal becomes partial when the command
+     * reaches what the journal does not record ({@code unrecorded}).
+     */
+    static EffectTable.Undoable undoable(EffectTable table, EffectTable.Match match, EffectTable.Target target, String kind, boolean unrecorded) {
+        EffectTable.Undoable u = table.undoable(match, target, kind);
+        if (match != null && !kind.equals(match.entry().kind(target))) u = EffectTable.Undoable.min(u, table.undoable(kind));
+        if (unrecorded && u == EffectTable.Undoable.JOURNAL) u = EffectTable.Undoable.PARTIAL;
+        return u;
+    }
+
+    /**
+     * Whether an {@code item}/{@code loot} slot argument names a slot of a player's own inventory, which the journal's
+     * player snapshot records: container, hotbar and inventory slots, the hands and the armour.
+     */
+    static boolean snapshotSlot(int slot) {
+        return slot >= 0 && slot < 36 || slot >= 98 && slot <= 103;
     }
 
     /**

@@ -2493,14 +2493,46 @@ public final class GmServer {
                 journal.reverting(id, false);
             }
         });
+        // E3.8 (ADR-2): every revert result says what it restored, kept and missed; blocks once their pieces finished
+        // (the pieces run one after another, so waiting for the last waits for all), else pending.
+        String partial = partialReason(id);
         return result.thenCompose(o -> {
             JsonArray jobs = o.getAsJsonArray("jobs");
-            if (jobs.isEmpty() || waitSeconds == 0) return CompletableFuture.completedFuture((JsonElement) o);
-            return onMain(() -> jobs().get(jobs.get(0).getAsLong())).thenCompose(j -> await(j, waitSeconds)).thenApply(d -> {
-                o.add("job", d);
-                return (JsonElement) o;
-            });
+            if (jobs.isEmpty() || waitSeconds == 0) {
+                if (jobs.isEmpty()) {
+                    o.add("report", ua.zentix.almighty.audit.RevertReport.of(o, List.of(), partial));
+                    return CompletableFuture.completedFuture((JsonElement) o);
+                }
+                return onMain(() -> jobDescriptions(jobs)).thenApply(ds -> {
+                    o.add("report", ua.zentix.almighty.audit.RevertReport.of(o, ds, partial));
+                    return (JsonElement) o;
+                });
+            }
+            return onMain(() -> jobs().get(jobs.get(jobs.size() - 1).getAsLong())).thenCompose(j -> await(j, waitSeconds))
+                    .thenCompose(last -> onMain(() -> jobDescriptions(jobs))).thenApply(ds -> {
+                        if (!ds.isEmpty()) o.add("job", ds.get(0));
+                        o.add("report", ua.zentix.almighty.audit.RevertReport.of(o, ds, partial));
+                        return (JsonElement) o;
+                    });
         });
+    }
+
+    /** The descriptions of a revert's block jobs still in the history (server thread). */
+    private List<JsonObject> jobDescriptions(JsonArray ids) {
+        List<JsonObject> out = new ArrayList<>();
+        for (JsonElement i : ids) {
+            Job j = jobs().get(i.getAsLong());
+            if (j != null) out.add(j.describe());
+        }
+        return out;
+    }
+
+    /** Why change {@code id} is only partly recorded (truncated, unrecorded, failed), from its index entry; null if whole. */
+    private String partialReason(long id) {
+        JsonObject d = journal.describe(id);
+        if (d == null) return null;
+        for (String why : List.of("failed", "truncated", "unrecorded")) if (d.has(why) && d.get(why).getAsBoolean()) return why;
+        return null;
     }
 
     /**

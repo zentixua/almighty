@@ -42,7 +42,7 @@ public final class DataPacks {
     private static final Logger LOG = LoggerFactory.getLogger("almighty");
     /** The document folder in the world's store, and the prefix of a pack's folder in {@code <world>/datapacks}. */
     public static final String DIR = "datapacks/", PREFIX = "almighty-";
-    private static final Pattern NAME = Pattern.compile("[a-z0-9_-]{1,40}");
+    public static final Pattern NAME = Pattern.compile("[a-z0-9_-]{1,40}");
     /** A file in a pack: data only, lowercase as vanilla's resource paths. */
     private static final Pattern FILE = Pattern.compile("data/[a-z0-9_.-]{1,64}/[a-z0-9_./-]{1,200}");
     static final int MAX_FILES = 512;
@@ -66,10 +66,19 @@ public final class DataPacks {
         this.store = DocumentStore.at(worldAlmighty);
         changes = changeFor;
         // Packs written in an earlier run: their documents get their fence and reloader again, so an undo restores
-        // the folder too.
+        // the folder too. A document without its folder (an import, G6) is written out now, disabled until the owner
+        // enables it; one the fence refuses (a hand edit) is left unwritten and named in the log.
         try {
-            for (String name : names()) declared(name);
-        } catch (IOException e) {
+            for (String name : names()) {
+                declared(name);
+                Path folder = datapacks.resolve(PREFIX + name);
+                if (Files.exists(folder)) continue;
+                String text = Files.readString(worldAlmighty.resolve(doc(name)), StandardCharsets.UTF_8);
+                String why = fenced(text);
+                if (why != null) LOG.warn("Almighty: GM datapack {} not written out: {}", name, why);
+                else if (!text.isBlank()) write(folder, JsonParser.parseString(text).getAsJsonObject());
+            }
+        } catch (IOException | RuntimeException e) {
             LOG.warn("Almighty: GM datapacks unreadable: {}", e.toString());
         }
         refreshFunctions();
@@ -253,7 +262,8 @@ public final class DataPacks {
         if (!Files.isDirectory(dir)) return List.of();
         try (var s = Files.list(dir)) {
             return s.map(x -> x.getFileName().toString()).filter(f -> f.startsWith(PREFIX) && f.endsWith(".json"))
-                    .map(f -> f.substring(PREFIX.length(), f.length() - ".json".length())).sorted().toList();
+                    .map(f -> f.substring(PREFIX.length(), f.length() - ".json".length()))
+                    .filter(n -> NAME.matcher(n).matches()).sorted().toList();   // a stray file never stops a start
         }
     }
 

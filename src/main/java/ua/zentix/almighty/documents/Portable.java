@@ -39,6 +39,10 @@ public final class Portable {
     public static final int FORMAT = 1;
     static final String MANIFEST = "manifest.json";
 
+    /** Files that travel as bytes, not through a document store: resource packs, named by their SHA-1. */
+    static final Pattern BINARY = Pattern.compile("packs/[0-9a-f]{40}\\.zip");
+    /** A GM datapack's document; its name as {@code DataPacks.NAME}. */
+    static final Pattern DATAPACK = Pattern.compile("datapacks/almighty-[a-z0-9_-]{1,40}\\.json");
     /** What goes: paths under each root, as regular expressions over the path with {@code /}. */
     static final Map<String, List<Pattern>> INCLUDE = Map.of(
             "config", List.of(Pattern.compile("policy\\.toml"), Pattern.compile("roles\\.json"), Pattern.compile("kind-grants\\.json"),
@@ -46,7 +50,10 @@ public final class Portable {
                     Pattern.compile("notes/.+\\.md"), Pattern.compile("scripts/[^/]+\\.groovy"),
                     Pattern.compile("profiles/[^/]+\\.toml"), Pattern.compile("effects/[^/]+\\.json"), Pattern.compile("roles/[^/]+\\.md")),
             "world", List.of(Pattern.compile("world\\.toml"), Pattern.compile("norms\\.md"), Pattern.compile("rules\\.json"),
-                    Pattern.compile("notes/.+\\.md"), Pattern.compile("memory/.+\\.json"), Pattern.compile("mutes\\.json")));
+                    Pattern.compile("notes/.+\\.md"), Pattern.compile("memory/.+\\.json"), Pattern.compile("mutes\\.json"),
+                    // G6: the GM's datapacks (documents; written out and left disabled on the new server until its owner
+                    // enables them) and resource packs (the state and its content-addressed files).
+                    DATAPACK, Pattern.compile("packs\\.json"), BINARY));
     /** Never, whatever the patterns say: secrets, sign-in state, the journal, histories. */
     static final Pattern NEVER = Pattern.compile("(^|/)(token|voice\\.key|agents|oauth|changes)(/|$)|\\.token$|\\.key$|\\.history/|(^|/)undone/");
 
@@ -76,7 +83,7 @@ public final class Portable {
                     JsonObject f = new JsonObject();
                     f.addProperty("root", root.getKey());
                     f.addProperty("path", rel);
-                    f.addProperty("sha", DocumentStore.sha(new String(bytes, StandardCharsets.UTF_8)));
+                    f.addProperty("sha", BINARY.matcher(rel).matches() ? sha1(bytes) : DocumentStore.sha(new String(bytes, StandardCharsets.UTF_8)));
                     files.add(f);
                 }
             }
@@ -134,6 +141,7 @@ public final class Portable {
         JsonArray imported = new JsonArray(), unloaded = new JsonArray(), scripts = new JsonArray();
         // Everything is read and checked first; nothing is written unless every file passes (no half-applied import).
         List<String[]> todo = new ArrayList<>();
+        List<Object[]> binaries = new ArrayList<>();
         for (JsonElement el : manifest.getAsJsonArray("files")) {
             JsonObject f = el.getAsJsonObject();
             String root = f.get("root").getAsString(), rel = f.get("path").getAsString();
@@ -144,6 +152,12 @@ public final class Portable {
             }
             byte[] bytes = entries.get(root + "/" + rel);
             if (bytes == null) continue;
+            if (BINARY.matcher(rel).matches()) {
+                // Content-addressed: the bytes must be the pack the name says, or a hand-made archive could swap one in.
+                if (!rel.equals("packs/" + sha1(bytes) + ".zip")) throw new Refused(root + "/" + rel + " in the export does not match its SHA-1; nothing was imported");
+                binaries.add(new Object[] {roots.get(root).resolve(rel), bytes, root + "/" + rel});
+                continue;
+            }
             String text = new String(bytes, StandardCharsets.UTF_8);
             if (root.equals("world") && rel.equals("rules.json")) {
                 try {
@@ -152,10 +166,24 @@ public final class Portable {
                     throw new Refused("world/rules.json in the export cannot be read: " + e.getMessage());
                 }
             }
-            String why = DocumentStore.at(roots.get(root)).validate(rel, text);
+            // A datapack's fence is checked here: its store kind is declared only for packs this server already has.
+            String why = root.equals("world") && DATAPACK.matcher(rel).matches() ? ua.zentix.almighty.packs.DataPacks.fenced(text)
+                    : DocumentStore.at(roots.get(root)).validate(rel, text);
             if (why != null) throw new Refused(root + "/" + rel + " in the export is not valid here: " + why + "; nothing was imported");
             todo.add(new String[] {root, rel, text});
             if (root.equals("config") && rel.startsWith("scripts/")) scripts.add(rel.substring("scripts/".length(), rel.length() - ".groovy".length()));
+        }
+        // Pack files first: packs.json's reloader pushes what it names. Written only after every document passed; a
+        // later write failure may leave a pack file behind, which is content-addressed and inert.
+        for (Object[] b : binaries) {
+            Path target = (Path) b[0];
+            if (!Files.exists(target)) {
+                Files.createDirectories(target.getParent());
+                Path tmp = target.resolveSibling(target.getFileName() + ".tmp");
+                Files.write(tmp, (byte[]) b[1]);
+                Files.move(tmp, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            }
+            imported.add((String) b[2]);
         }
         for (String[] t : todo) {
             try {
@@ -171,6 +199,14 @@ public final class Portable {
         out.add("scripts_to_approve", scripts);
         out.add("agents_in_export", manifest.get("agents"));
         return out;
+    }
+
+    static String sha1(byte[] bytes) {
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-1").digest(bytes));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /** rules.json with every rule of an agent this server does not know marked unloaded (it stays, removable by name). */

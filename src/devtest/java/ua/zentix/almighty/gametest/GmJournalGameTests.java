@@ -564,6 +564,97 @@ public final class GmJournalGameTests {
     }
 
     /**
+     * E3.2 (ADR-3): one call sets the time, the weather, three game rules, the difficulty, the world border and adds an
+     * objective; `undo {change}` puts every one back and reports `globals.restored`. All in this one call on the server
+     * thread (the revert of globals needs no tick), so tests running beside it on 26.x never see the changed world.
+     */
+    @GameTest(template = "floor", batch = "gm_journal_globals")
+    public static void undoRestoresGlobalSettings(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        java.util.List<String> kinds = new java.util.ArrayList<>(java.util.List.of("time", "weather", "difficulty", "worldborder"));
+        for (String rule : Gt.RULES) kinds.add("gamerule " + rule);
+        java.util.Map<String, String> before = new java.util.LinkedHashMap<>();
+        for (String k : kinds) before.put(k, ua.zentix.almighty.world.Globals.fingerprint(server, k));
+        String objective = "e32undo";
+        check(!ua.zentix.almighty.world.Globals.objectives(server).contains(objective), "the objective exists already");
+        String weather = before.get("weather").equals("thunder") ? "clear" : "thunder";
+        String difficulty = server.getWorldData().getDifficulty().getSerializedName().equals("hard") ? "easy" : "hard";
+        boolean keep = ua.zentix.almighty.world.Globals.fingerprint(server, "gamerule " + Gt.RULES[0]).equals("1");
+        JsonObject p = params("{\"commands\":[\"time set 13000\",\"weather %s\",\"gamerule %s %s\",\"gamerule %s 7\",\"gamerule %s 31\","
+                + "\"difficulty %s\",\"worldborder center 5 5\",\"worldborder set 1000\",\"scoreboard objectives add %s dummy\"]}",
+                weather, Gt.RULES[0], !keep, Gt.RULES[1], Gt.RULES[2], difficulty, objective);
+        JsonObject result;
+        long change;
+        // Out of the global lane: lane tests run beside this one on 26.x (the journal records it all the same).
+        String owner = ua.zentix.almighty.world.Holds.owner(null, ua.zentix.almighty.bridge.Caller.INTERNAL.name());
+        gm.consistency().testLaneQuiet(true, owner);
+        try {
+            GmGameTests.call(h, "command", p).get(1, java.util.concurrent.TimeUnit.SECONDS);
+            change = newest(gm);
+            for (String k : kinds) check(!ua.zentix.almighty.world.Globals.fingerprint(server, k).equals(before.get(k)) || k.equals("time"), "not set: " + k);
+            result = gm.revert(change, null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
+        } finally {
+            gm.consistency().testLaneQuiet(false, owner);
+            // Whatever happened, the world goes back now (tests beside this one share it).
+            for (String k : kinds) {
+                if (!ua.zentix.almighty.world.Globals.fingerprint(server, k).equals(before.get(k)) && !k.equals("time")) {
+                    server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), restoreLine(k, before.get(k)));
+                }
+            }
+            if (ua.zentix.almighty.world.Globals.objectives(server).contains(objective)) {
+                server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "scoreboard objectives remove " + objective);
+            }
+        }
+        JsonObject g = result.getAsJsonObject("globals");
+        check(g != null && !g.has("conflicts") && g.getAsJsonArray("restored").size() == 9, "globals.restored (time, weather, 3 rules, difficulty, 2 border lines, objective): " + result);
+        for (String k : kinds) {
+            if (k.equals("time")) continue;
+            check(ua.zentix.almighty.world.Globals.fingerprint(server, k).equals(before.get(k)), k + " not restored: "
+                    + ua.zentix.almighty.world.Globals.fingerprint(server, k) + " vs " + before.get(k));
+        }
+        check(!ua.zentix.almighty.world.Globals.objectives(server).contains(objective), "the objective is still there");
+        String time = ua.zentix.almighty.world.Globals.fingerprint(server, "time"), was = before.get("time");
+        check(time.substring(0, time.indexOf('/')).equals(was.substring(0, was.indexOf('/'))), "time: " + time + " vs " + was);
+        h.succeed();
+    }
+
+    /** E3.2: a function's global settings go into its change too (the whole function runs in one go). */
+    @GameTest(template = "floor", batch = "gm_journal_globals_function")
+    public static void undoRestoresAFunctionsGlobalSettings(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        String before = ua.zentix.almighty.world.Globals.fingerprint(server, "difficulty");
+        String difficulty = before.equals("hard") ? "easy" : "hard";
+        String owner = ua.zentix.almighty.world.Holds.owner(null, ua.zentix.almighty.bridge.Caller.INTERNAL.name());
+        gm.consistency().testLaneQuiet(true, owner);
+        JsonObject result;
+        try {
+            GmGameTests.call(h, "function", params("{\"lines\":[\"difficulty %s\"]}", difficulty)).get(1, java.util.concurrent.TimeUnit.SECONDS);
+            check(ua.zentix.almighty.world.Globals.fingerprint(server, "difficulty").equals(difficulty), "the function set the difficulty");
+            result = gm.revert(newest(gm), null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
+        } finally {
+            gm.consistency().testLaneQuiet(false, owner);
+            if (!ua.zentix.almighty.world.Globals.fingerprint(server, "difficulty").equals(before)) {
+                server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "difficulty " + before);
+            }
+        }
+        check(result.getAsJsonObject("globals").getAsJsonArray("restored").toString().contains("difficulty"), "restored: " + result);
+        check(ua.zentix.almighty.world.Globals.fingerprint(server, "difficulty").equals(before), "the difficulty is back");
+        h.succeed();
+    }
+
+    /** A fallback for the test's cleanup only: the command that sets {@code kind} back to a fingerprint. */
+    private static String restoreLine(String kind, String fingerprint) {
+        return switch (kind) {
+            case "weather" -> "weather " + fingerprint;
+            case "difficulty" -> "difficulty " + fingerprint;
+            case "worldborder" -> "worldborder set " + fingerprint.substring(fingerprint.lastIndexOf(',') + 1);
+            default -> "gamerule " + kind.substring("gamerule ".length()) + " " + (kind.endsWith(Gt.RULES[0]) ? String.valueOf(fingerprint.equals("1")) : fingerprint);
+        };
+    }
+
+    /**
      * E3.3 (ADR-3): a chest's slot (`item replace block`) and its name (`data merge block`) edited by a command are
      * recorded before the edit and undone by replacing the block entity, so the name the change added does not survive a
      * merge. Also times the hook on a hopper's setItem outside and inside a change (the PR's cost figure).

@@ -43,6 +43,7 @@ public final class Consistency {
         this.gm = gm;
         this.testOwners = gm.server() instanceof net.minecraft.gametest.framework.GameTestServer
                 ? java.util.concurrent.ConcurrentHashMap.newKeySet() : null;
+        this.testQuiet = testOwners == null ? null : java.util.concurrent.ConcurrentHashMap.newKeySet();
         this.holds = new Holds(System::currentTimeMillis, () -> GmConfig.HOLD_SECONDS.get() * 1000L,
                 id -> gm.journal().describe(id) instanceof JsonObject m && m.has("open"));
         this.lane = new GlobalLane(System::currentTimeMillis, () -> GmConfig.GLOBAL_WINDOW_SECONDS.get() * 1000L);
@@ -56,6 +57,20 @@ public final class Consistency {
             if (on) testOwners.add(o);
             else testOwners.remove(o);
         }
+    }
+
+    /**
+     * GameTest only: owners whose global changes stay out of the lane while a test names them (a test of something
+     * else that sets globals, such as undo, must not appear as a later change in the lane tests running beside it on
+     * 26.x). The journal still records them. Null in production.
+     */
+    private final java.util.Set<String> testQuiet;
+
+    /** GameTest: this owner's global changes stay out of the lane ({@code on}), or enter it again. */
+    public void testLaneQuiet(boolean on, String owner) {
+        if (testQuiet == null) return;
+        if (on) testQuiet.add(owner);
+        else testQuiet.remove(owner);
     }
 
     private boolean holding(String owner) {
@@ -169,12 +184,98 @@ public final class Consistency {
     public JsonArray runRecorded(Caller caller, JsonObject params, List<CommandZones.Shape> shapes, List<String> lines, LineRunner run)
             throws RpcException {
         JsonArray out = new JsonArray();
+        MinecraftServer server = gm.server();
         for (int i = 0; i < lines.size(); i++) {
+            CommandZones.Shape shape = i < shapes.size() ? shapes.get(i) : null;
+            // E3.2: what the line's global setting was before it, so its change can put it back on undo.
+            Journal.Change change = Journal.current();
+            Globals.Recorded before = change != null && shape != null && shape.global() != null
+                    ? Globals.before(server, Globals.kind(shape.global(), shape.dim())) : null;
+            java.util.Set<String> objectives = change != null && shape != null && objectiveAdd(shape) ? Globals.objectives(server) : null;
             JsonArray r = run.run(i);
-            if (i < shapes.size() && r.size() > 0 && r.get(0) instanceof JsonObject first) global(caller, params, shapes.get(i), lines.get(i), first);
+            if (r.size() > 0 && r.get(0) instanceof JsonObject first) {
+                if (shape != null) global(caller, params, shape, lines.get(i), first);
+                if (change != null && changed(first)) record(server, change, shape, before, objectives);
+            }
             out.addAll(r);
         }
         return out;
+    }
+
+    /**
+     * E3.2 for a whole function the owner runs in one go (vanilla's function execution, not line by line): the settings
+     * its parsed lines name are read before and after it, and what changed goes into its change.
+     */
+    public JsonElement recordAround(List<CommandZones.Shape> shapes, Dispatch.ThrowingSupplier<JsonElement, RpcException> work) throws RpcException {
+        Journal.Change change = Journal.current();
+        if (change == null) return work.get();
+        MinecraftServer server = gm.server();
+        java.util.Map<String, Globals.Recorded> before = new java.util.LinkedHashMap<>();
+        boolean objectives = false, unrecorded = false;
+        for (CommandZones.Shape s : shapes) {
+            if (s == null) continue;
+            if (s.global() != null) before.computeIfAbsent(Globals.kind(s.global(), s.dim()), k -> Globals.before(server, k));
+            objectives |= objectiveAdd(s);
+            unrecorded |= unrecorded(s);
+        }
+        java.util.Set<String> names = objectives ? Globals.objectives(server) : null;
+        JsonElement out = work.get();
+        for (Globals.Recorded b : before.values()) record(server, change, null, b, null);
+        record(server, change, null, null, names);
+        if (unrecorded) change.unrecorded();
+        return out;
+    }
+
+    /** Whether a command's result says it ran (not failed, not an {@code execute} whose condition ran no branch). */
+    private static boolean changed(JsonObject r) {
+        return r.get("ok") instanceof com.google.gson.JsonPrimitive ok && ok.getAsBoolean()
+                && !(r.get("ran") instanceof com.google.gson.JsonPrimitive ran && !ran.getAsBoolean());
+    }
+
+    /**
+     * E3.2: a global setting a line changed goes into its change (record type 9) with what restores the value before; an
+     * objective it added, as its removal; scores, teams and boss bars, which nothing records, make the change's undo
+     * partial.
+     */
+    private static void record(MinecraftServer server, Journal.Change change, CommandZones.Shape shape, Globals.Recorded before,
+                               java.util.Set<String> objectives) {
+        if (before != null) {
+            String after = Globals.fingerprint(server, before.kind());
+            if (!after.equals(before.after())) change.global(before.kind(), after, before.restore());
+        }
+        if (objectives != null) {
+            for (String name : Globals.objectives(server)) {
+                if (!objectives.contains(name)) change.global("objective " + name, "exists", List.of("scoreboard objectives remove " + name));
+            }
+        }
+        if (shape != null && unrecorded(shape)) change.unrecorded();
+    }
+
+    /** The literal after the command's root (what {@code execute … run} runs), or null. */
+    private static String second(CommandZones.Shape s) {
+        int run = s.literals().lastIndexOf("run");
+        int at = run >= 0 ? run + 2 : 1;
+        return at < s.literals().size() ? s.literals().get(at) : null;
+    }
+
+    private static boolean objectiveAdd(CommandZones.Shape s) {
+        int run = s.literals().lastIndexOf("run");
+        int at = run >= 0 ? run + 1 : 0;
+        return s.literals().size() > at + 2 && s.literals().get(at).equals("scoreboard") && s.literals().get(at + 1).equals("objectives")
+                && s.literals().get(at + 2).equals("add");
+    }
+
+    /** Scoreboard players and objective edits other than add, teams and boss bars: undo does not put them back. */
+    private static boolean unrecorded(CommandZones.Shape s) {
+        String root = root(s), next = second(s);
+        if (next == null) return false;
+        return switch (root) {
+            case "scoreboard" -> !objectiveAdd(s) && !(next.equals("objectives") && s.literals().contains("list"))
+                    && !(next.equals("players") && (s.literals().contains("get") || s.literals().contains("list")));
+            case "team" -> !next.equals("list");
+            case "bossbar" -> !next.equals("list") && !next.equals("get");
+            default -> false;
+        };
     }
 
     /**
@@ -188,6 +289,7 @@ public final class Consistency {
         if (!(r.get("ok") instanceof com.google.gson.JsonPrimitive ok && ok.getAsBoolean())) return;
         if (r.get("ran") instanceof com.google.gson.JsonPrimitive ran && !ran.getAsBoolean()) return;
         String key = Holds.owner(caller.requester(), caller.name());
+        if (testQuiet != null && testQuiet.contains(key)) return;
         String player = player(caller, params);
         String command = line.strip();
         if (command.startsWith("/")) command = command.substring(1);

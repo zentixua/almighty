@@ -2147,6 +2147,27 @@ public final class GmServer {
     }
 
     /**
+     * Put back the global settings a change set (E3.2), newest first: each through vanilla's own commands, only while the
+     * setting still holds what the change left; the rest are conflicts. Server thread.
+     */
+    private JsonObject revertGlobals(List<Journal.Global> globals) {
+        JsonArray restored = new JsonArray(), conflicts = new JsonArray();
+        for (int i = globals.size() - 1; i >= 0; i--) {
+            Journal.Global g = globals.get(i);
+            var recorded = new ua.zentix.almighty.world.Globals.Recorded(g.kind(), g.after(), g.restore());
+            if (ua.zentix.almighty.world.Globals.holds(server, g.kind(), g.after()) && ua.zentix.almighty.world.Globals.restore(server, recorded)) {
+                restored.add(g.kind());
+            } else {
+                conflicts.add(g.kind());
+            }
+        }
+        JsonObject out = new JsonObject();
+        out.add("restored", restored);
+        if (!conflicts.isEmpty()) out.add("conflicts", conflicts);
+        return out;
+    }
+
+    /**
      * Put one edited block entity back (E3.3) by replacing it with its data before, only while it still holds exactly
      * what the change left there (its after-record): items taken out or put in since are neither duplicated nor lost,
      * as a block write's revert never empties a container filled since. 1 restored, 0 a conflict, -1 its chunk is not
@@ -2311,7 +2332,7 @@ public final class GmServer {
                 if (only == null || only.block(rec.dims().get(rec.dim()[i]), rec.pos()[i])) kept.add(i);
             }
             missingSkipped = skipped;
-            if (only == null && kept.isEmpty() && skipped > 0 && rec.players().isEmpty() && rec.entities().isEmpty()) {
+            if (only == null && kept.isEmpty() && skipped > 0 && rec.players().isEmpty() && rec.entities().isEmpty() && rec.globals().isEmpty()) {
                 throw RpcException.conflict("Change " + id + " wrote only blocks whose mod is gone: " + rec.missing());
             }
             for (int i : kept) {
@@ -2399,6 +2420,8 @@ public final class GmServer {
             }
             // Entities and players at once, once the block pieces are queued (newest record first).
             JsonObject others = only == null ? revertOthers(rec, id) : restoreFor(rec, id, only);
+            // Global settings it set (E3.2), newest first, each only while it still holds what the change left.
+            if (only == null && !rec.globals().isEmpty()) others.add("globals", revertGlobals(rec.globals()));
             // Block entities it edited without writing their block (E3.3): each back while it holds what the change left;
             // one in an unloaded chunk leaves the change revertible (undo it again once that chunk is loaded).
             int editsPut = 0, editsConflict = 0, editsUnloaded = 0;

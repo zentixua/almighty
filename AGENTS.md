@@ -643,6 +643,14 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   changed positions through `LevelChunk.setBlockState`, write sections directly and swap section objects. Bounded:
   32 768 copied sections in all, 8 192 block entities per snapshot. `-Dalmighty.strike.measure=true` logs how many
   recorded positions the hook saw (`GmBlastGameTests.strikeWithoutExplosionUndone`, `EffectTableTest.reachReadAndBounded`).
+  Global settings (E3.2, `world/Globals`): a `command` or `function` line the global lane parses as time, weather, a game rule,
+  difficulty or the world border records (type 9) the fingerprint it left and the vanilla commands that restore the value
+  before it (commands, not the settings' Java APIs, which differ between 1.21.1 and 26.x); an objective it adds records
+  its removal; an undo runs them newest first while the setting still holds what the change left (`globals.restored`,
+  `conflicts`); score, team and boss bar edits make the change's undo partial (`unrecorded`). Rules' and scripts' commands
+  are not recorded; a function the owner runs in one go records the settings its lines name, read around the whole run
+  (`Consistency.recordAround`); the border is per dimension on 26.x (`worldborder <dim>`), its size the target it moves to
+  (`GmJournalGameTests.undoRestoresGlobalSettings`, `undoRestoresAFunctionsGlobalSettings`).
   Block-entity-only edits (E3.3): a vanilla container's slot (`mixin/ContainerEditMixin`, `HopperEditMixin`: hoppers
   override without super) and `data merge|modify block` (`BlockEntityEditMixin` on `loadWithComponents`) keep the entity's
   data before the change's first edit there (record type 10, `Journal.beforeEdit`; loot containers before their loot rolls,

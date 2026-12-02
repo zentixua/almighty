@@ -80,6 +80,13 @@ public final class AlmightyCommand {
                         .executes(c -> owners(c.getSource(), StringArgumentType.getString(c, "player"), false)))));
         root.then(Commands.literal("undo").then(Commands.argument("change", IntegerArgumentType.integer(1))
                 .executes(c -> undo(c.getSource(), IntegerArgumentType.getInteger(c, "change")))));
+        // Hard rule 2 at incident scale (E0.10): everything an agent (or every agent: "all") did since a time.
+        root.then(Commands.literal("undo").then(owner("since").then(Commands.argument("time", StringArgumentType.word())
+                .executes(c -> undoSince(c.getSource(), StringArgumentType.getString(c, "time"), null, false))
+                .then(Commands.argument("name", StringArgumentType.word()).suggests(AGENTS)
+                        .executes(c -> undoSince(c.getSource(), StringArgumentType.getString(c, "time"), StringArgumentType.getString(c, "name"), false))
+                        .then(Commands.literal("force")
+                                .executes(c -> undoSince(c.getSource(), StringArgumentType.getString(c, "time"), StringArgumentType.getString(c, "name"), true)))))));
         // A victim's restore of their part of a change (F7): anyone may type it; the server checks it touched them.
         root.then(Commands.literal("restore").then(Commands.argument("change", IntegerArgumentType.integer(1))
                 .executes(c -> ua.zentix.almighty.feed.Restore.run(c.getSource(), IntegerArgumentType.getInteger(c, "change")))));
@@ -339,6 +346,48 @@ public final class AlmightyCommand {
         source.sendSuccess(() -> Component.literal("Stopped " + who + ": " + r.get("jobs_cancelled").getAsInt() + " job(s) cancelled, "
                 + r.get("bots_stopped").getAsInt() + " bot(s) stopped, " + rules + " rule(s) off; paused until /almighty resume"
                 + (agent == null ? "" : " " + agent) + " (also after a restart). /almighty log" + (agent == null ? "" : " " + agent) + " shows its changes; /almighty undo <change> reverts one"), true);
+        return 1;
+    }
+
+    /**
+     * {@code /almighty undo since <time> [agent|all] [force]}: {@code time} is a duration back from now ({@code 30m},
+     * {@code 1h30m}, {@code 2d}) or the last {@code HH:MM} in the policy's timezone. Every change of that agent (or of
+     * every agent) since then, newest first; one summary line when the last one ends.
+     */
+    private static int undoSince(CommandSourceStack source, String time, String agent, boolean force) {
+        GmServer gm = GmServer.of(source.getServer());
+        if (gm == null) return 0;
+        long since;
+        java.time.Duration back = ua.zentix.almighty.policy.Roles.parse(time);
+        if (back != null) {
+            since = System.currentTimeMillis() - back.toMillis();
+        } else {
+            try {
+                since = ua.zentix.almighty.policy.RoleCalls.until(time, gm.policies().current().timezone(), java.time.Instant.now()) - 86_400_000L;
+            } catch (ua.zentix.almighty.bridge.RpcException e) {
+                source.sendFailure(Component.literal("Since when: a duration (30m, 1h30m, 2d) or a time of day HH:MM, not " + time));
+                return 0;
+            }
+        }
+        String who = agent == null || agent.equals("all") ? null : agent;
+        gm.audit().owner(source.getTextName(), "undo since", time + " " + (who == null ? "all" : who) + (force ? " force" : ""));
+        String what = (who == null ? "every agent's changes" : "agent " + who + "'s changes") + " since " + time;
+        source.sendSuccess(() -> Component.literal("Undoing " + what + ", newest first…"), true);
+        gm.undoSince(since, who, force).whenComplete((r, e) -> source.getServer().execute(() -> {
+            if (e != null) {
+                source.sendFailure(Component.literal("Undo since " + time + " stopped: " + e.getMessage()));
+                return;
+            }
+            int all = r.getAsJsonArray("changes").size(), done = r.getAsJsonArray("reverted").size();
+            StringBuilder line = new StringBuilder(all == 0 ? "Nothing to undo: no change of " + what
+                    : "Undone " + done + " of " + all + " change(s) (" + what + ")");
+            long conflicts = r.get("conflicts").getAsLong();
+            if (conflicts > 0) line.append("; ").append(conflicts).append(" position(s) changed since were left (conflicts)");
+            if (r.has("missing_mod")) line.append("; skipped blocks whose mod is gone: ").append(r.get("missing_mod"))
+                    .append(force ? "" : " (force reverts those whose new block is gone)");
+            if (r.has("failed")) line.append("; could not undo: ").append(r.get("failed"));
+            source.sendSuccess(() -> Component.literal(line.toString()), true);
+        }));
         return 1;
     }
 

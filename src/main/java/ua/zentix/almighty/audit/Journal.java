@@ -506,8 +506,13 @@ public final class Journal {
      * A change read back for undo: positions with their states, in write order ({@code size} of them); the player
      * deltas ({@link PlayerSnapshot.Delta}, still encoded) and summoned entities, in record order.
      */
+    /**
+     * A change's records. A block whose mod is gone (its saved name no longer in the registry) is a null state in
+     * {@code before}/{@code after}; {@code missing} counts those positions by block name (hole 8, E0.10): the revert
+     * skips them as conflicts and reverts the rest, instead of refusing the whole change.
+     */
     public record Records(List<String> dims, int[] dim, long[] pos, BlockState[] before, BlockState[] after, CompoundTag[] tag, int size,
-                          List<CompoundTag> players, List<Summoned> entities) {
+                          List<CompoundTag> players, List<Summoned> entities, Map<String, Integer> missing) {
         /** Whether anything in it can be undone. */
         public boolean empty() {
             return size == 0 && players.isEmpty() && entities.isEmpty();
@@ -1063,12 +1068,14 @@ public final class Journal {
         CompoundTag[] tag = new CompoundTag[cap];
         List<CompoundTag> players = new ArrayList<>();
         List<Summoned> entities = new ArrayList<>();
+        Map<String, Integer> missing = new java.util.TreeMap<>();
         // The change's own file, then what happened afterwards ({@link #extend}: explosions, fire), each file with
         // its own palette and dimensions.
         for (int k = 0; ; k++) {
         Path f = dir.resolve(k == 0 ? id + ".bin" : id + "." + k + ".bin");
         if (k > 0 && !Files.isRegularFile(f)) break;
         List<BlockState> palette = new ArrayList<>();
+        List<String> paletteNames = new ArrayList<>();
         List<Integer> fileDims = new ArrayList<>();
         try (InputStream raw = Files.newInputStream(f); DataInputStream in = new DataInputStream(new java.io.BufferedInputStream(raw))) {
             while (true) {
@@ -1084,11 +1091,10 @@ public final class Journal {
                             CompoundTag t = NbtIo.read(in, NbtAccounter.unlimitedHeap());
                             String name = Mc.blockStateName(t);
                             BlockState st = states.apply(t);
-                            // A block whose mod is gone reads back as air: refuse rather than write air over the world.
-                            if (st.isAir() && !name.endsWith("air")) {
-                                throw new IOException("change " + id + " has a block that no longer exists: " + name);
-                            }
-                            palette.add(st);
+                            // A block whose mod is gone reads back as air: never write air for it; its positions are
+                            // skipped and named (null here, counted in missing below).
+                            palette.add(st.isAir() && !name.endsWith("air") ? null : st);
+                            paletteNames.add(name);
                         }
                         case 1 -> {
                             String d = in.readUTF();
@@ -1130,6 +1136,8 @@ public final class Journal {
                             if (bi < 0 || bi >= palette.size() || ai < 0 || ai >= palette.size()) throw new IOException("change " + id + " is corrupt");
                             before[n] = palette.get(bi);
                             after[n] = palette.get(ai);
+                            if (before[n] == null) missing.merge(paletteNames.get(bi), 1, Integer::sum);
+                            else if (after[n] == null) missing.merge(paletteNames.get(ai), 1, Integer::sum);
                             tag[n] = type == 3 ? NbtIo.read(in, NbtAccounter.unlimitedHeap()) : null;
                             n++;
                         }
@@ -1142,7 +1150,7 @@ public final class Journal {
             }
         }
         }
-        return new Records(dims, dim, pos, before, after, tag, n, players, entities);
+        return new Records(dims, dim, pos, before, after, tag, n, players, entities, missing);
     }
 
     private void trim() {

@@ -1925,6 +1925,93 @@ public final class GmServer {
         return gate;
     }
 
+    /** At most this many changes per {@code /almighty undo since} (the journal keeps 1000). */
+    static final int UNDO_SINCE_MAX = 1000;
+
+    /**
+     * {@code /almighty undo since <time> [agent]} (hard rule 2 at incident scale, E0.10): every change by {@code agent}
+     * (null: by any agent, not the owner's own {@code internal} ones) made at or after {@code since} (epoch ms), not yet
+     * undone and not itself an undo, reverted newest first, each after the one before has finished (the same chained
+     * revert as a request's [Undo]). A change that cannot be reverted is reported and the rest go on. Completes on the
+     * server thread with one summary: {@code changes}, {@code reverted}, {@code conflicts}, {@code missing_mod},
+     * {@code failed}. {@code force}: the owner's force for blocks whose mod is gone (see {@link #revert}).
+     */
+    public CompletableFuture<JsonObject> undoSince(long since, String agent, boolean force) {
+        JsonArray found = journal.list(UNDO_SINCE_MAX, e -> e.get("time").getAsLong() >= since && !e.has("undone_by") && !e.has("open")
+                && !e.get("method").getAsString().equals("undo")
+                && (agent != null ? e.get("agent").getAsString().equals(agent)
+                        : !e.get("agent").getAsString().equals(ua.zentix.almighty.bridge.Caller.INTERNAL.name())));
+        List<Long> ids = new ArrayList<>();
+        for (JsonElement e : found) ids.add(e.getAsJsonObject().get("id").getAsLong());
+        JsonObject summary = new JsonObject();
+        JsonArray reverted = new JsonArray(), failed = new JsonArray();
+        JsonObject missing = new JsonObject();
+        long[] conflicts = {0};
+        JsonArray listed = new JsonArray();
+        ids.forEach(listed::add);
+        summary.add("changes", listed);
+        JsonObject params = new JsonObject();
+        if (force) params.addProperty("force", true);
+        CompletableFuture<Void> chain = CompletableFuture.completedFuture(null);
+        for (long id : ids) {
+            chain = chain.thenCompose(v -> CompletableFuture.supplyAsync(() -> {
+                try {
+                    return revert(id, null, params, 0);
+                } catch (RpcException e) {
+                    throw new java.util.concurrent.CompletionException(e);
+                }
+            }).thenCompose(f -> f).handle((started, e) -> {
+                CompletableFuture<Void> ended = new CompletableFuture<>();
+                server.execute(() -> {
+                    Throwable cause = e instanceof java.util.concurrent.CompletionException c && c.getCause() != null ? c.getCause() : e;
+                    if (cause != null) {
+                        JsonObject f = new JsonObject();
+                        f.addProperty("change", id);
+                        f.addProperty("error", String.valueOf(cause.getMessage()));
+                        failed.add(f);
+                        ended.complete(null);
+                        return;
+                    }
+                    JsonObject r = started.getAsJsonObject();
+                    if (r.has("missing_mod")) {
+                        for (var m : r.getAsJsonObject("missing_mod").entrySet()) {
+                            missing.addProperty(m.getKey(), (missing.has(m.getKey()) ? missing.get(m.getKey()).getAsInt() : 0) + m.getValue().getAsInt());
+                        }
+                    }
+                    List<Job> pieces = new ArrayList<>();
+                    for (JsonElement j : r.getAsJsonArray("jobs")) {
+                        Job job = jobs.get(j.getAsLong());
+                        if (job != null) pieces.add(job);
+                    }
+                    CompletableFuture.allOf(pieces.stream().map(Job::done).toArray(CompletableFuture[]::new)).thenRun(() -> server.execute(() -> {
+                        boolean ok = true;
+                        for (Job job : pieces) {
+                            JsonObject d = job.describe();
+                            if (d.has("conflicts")) conflicts[0] += d.get("conflicts").getAsLong();
+                            if (job.state() != Job.State.DONE) ok = false;
+                        }
+                        if (ok) reverted.add(id);
+                        else {
+                            JsonObject f = new JsonObject();
+                            f.addProperty("change", id);
+                            f.addProperty("error", "a piece of its revert did not finish");
+                            failed.add(f);
+                        }
+                        ended.complete(null);
+                    }));
+                });
+                return ended;
+            }).thenCompose(f -> f));
+        }
+        return chain.thenApply(v -> {
+            summary.add("reverted", reverted);
+            summary.addProperty("conflicts", conflicts[0]);
+            if (!missing.isEmpty()) summary.add("missing_mod", missing);
+            if (!failed.isEmpty()) summary.add("failed", failed);
+            return summary;
+        });
+    }
+
     /** Changes whose revert is running: a second revert of one is refused until the first ends. */
     private final java.util.Set<Long> reverting = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
@@ -2043,8 +2130,16 @@ public final class GmServer {
             int minX = 0, maxX = 0, minZ = 0, maxZ = 0, pieceDim = -1;
             if (only != null && !only.own().isEmpty()) built(rec, only);
             List<Integer> kept = new ArrayList<>();
+            // Hole 8 (E0.10): a block whose mod is gone is skipped and named (missing_mod), the rest reverts. The owner's
+            // force (console or an owner command, never an agent) also reverts positions whose new block is gone (what
+            // stands there now is unknown to the world), never one whose old block is gone (it cannot be written).
+            boolean force = caller == null && params != null && params.has("force") && params.get("force").getAsBoolean();
             for (int i = 0; i < rec.size(); i++) {
+                if (rec.before()[i] == null || (rec.after()[i] == null && !force)) continue;
                 if (only == null || only.block(rec.dims().get(rec.dim()[i]), rec.pos()[i])) kept.add(i);
+            }
+            if (kept.isEmpty() && !rec.missing().isEmpty() && rec.players().isEmpty() && rec.entities().isEmpty()) {
+                throw RpcException.conflict("Change " + id + " wrote only blocks whose mod is gone: " + rec.missing());
             }
             for (int i : kept) {
                 long pp = rec.pos()[i];
@@ -2145,6 +2240,12 @@ public final class GmServer {
             out.add("jobs", jobs);
             out.addProperty("positions", pieces.stream().mapToInt(p -> (int) p[5]).sum());
             if (only != null) out.addProperty("part_of", only.player().toString());
+            if (!rec.missing().isEmpty()) {
+                // Positions skipped because their block's mod is gone, by block name (hole 8, E0.10).
+                JsonObject missing = new JsonObject();
+                rec.missing().forEach(missing::addProperty);
+                out.add("missing_mod", missing);
+            }
             for (String k : others.keySet()) out.add(k, others.get(k));
             out.addProperty("note", "what changed since is left: positions as conflicts in each job, player slots and effects as conflicts per player; "
                     + "summoned entities in unloaded chunks (entities.missing) or holding what a player gave them (entities.kept) stay"
@@ -2251,6 +2352,7 @@ public final class GmServer {
     private void built(Journal.Records rec, Journal.Part part) {
         Map<String, Map<Long, net.minecraft.world.level.block.state.BlockState>> first = new java.util.HashMap<>();
         for (int i = 0; i < rec.size(); i++) {
+            if (rec.before()[i] == null) continue;
             first.computeIfAbsent(rec.dims().get(rec.dim()[i]), d -> new java.util.HashMap<>()).putIfAbsent(rec.pos()[i], rec.before()[i]);
         }
         Map<String, Map<Long, net.minecraft.world.level.block.state.BlockState>> left = new java.util.HashMap<>();
@@ -2267,7 +2369,7 @@ public final class GmServer {
             for (int j = 0; j < o.size(); j++) {
                 String d = o.dims().get(o.dim()[j]);
                 Map<Long, net.minecraft.world.level.block.state.BlockState> f = first.get(d);
-                if (f != null && f.containsKey(o.pos()[j])) left.computeIfAbsent(d, x -> new java.util.HashMap<>()).put(o.pos()[j], o.after()[j]);
+                if (f != null && f.containsKey(o.pos()[j]) && o.after()[j] != null) left.computeIfAbsent(d, x -> new java.util.HashMap<>()).put(o.pos()[j], o.after()[j]);
             }
         }
         for (var byDim : left.entrySet()) {

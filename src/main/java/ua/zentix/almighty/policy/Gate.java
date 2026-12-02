@@ -371,7 +371,7 @@ public final class Gate implements Dispatch.Check {
         params.remove(ZONE_ONLY);
         params.remove(ZONE_GRANT);
         Node node = node(method, params, isBot);
-        if (node == null) throw new RpcException(403, "policy", "No permission node for " + method + ": refused by default");
+        if (node == null) throw RpcException.hard("No permission node for " + method + ": refused by default");
         Rights r = rights(caller, params);
         if (method.equals("say") && replyToRequester(params, r.ticket)) node = Node.SPEAK_REPLY;
         node = selfScoped(method, params, r.ticket, node);
@@ -595,6 +595,14 @@ public final class Gate implements Dispatch.Check {
      */
     public static void explain(RpcException e, java.util.List<String> owners) {
         JsonObject d = e.details();
+        if (d != null && d.has("hard")) {
+            if (!d.has("who_can_allow")) e.detail("who_can_allow", new JsonArray());
+            if (!d.has("plain")) {
+                String why = e.getMessage() == null ? "Refused" : e.getMessage().strip();
+                e.detail("plain", (why.endsWith(".") ? why : why + ".") + " No right on this server allows it.");
+            }
+            return;
+        }
         if (d == null || !d.has("who_can_allow")) {
             JsonArray who = new JsonArray();
             for (String n : owners) if (n != null) who.add(n);

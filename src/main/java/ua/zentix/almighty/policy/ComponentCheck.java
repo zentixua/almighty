@@ -45,17 +45,17 @@ public final class ComponentCheck {
         walk(e, 0, shown);
         String folded = Forgery.fold(shown.toString());
         if (Forgery.lettersOf(folded).contains("almighty")) {
-            throw new RpcException(403, "policy", "Below owner, commands may not carry [Almighty] (reserved for the server's own messages)");
+            throw RpcException.hard("Below owner, commands may not carry [Almighty] (reserved for the server's own messages)");
         }
         if (Forgery.speakerAny(folded)) {
-            throw new RpcException(403, "policy", "Below owner, text may not write the game master's name as a speaker ("
+            throw RpcException.hard("Below owner, text may not write the game master's name as a speaker ("
                     + ua.zentix.almighty.GmConfig.name() + ": …): that is the shape of its own lines");
         }
     }
 
     private static void walk(JsonElement e, int depth, StringBuilder shown) throws RpcException {
         if (e == null || e.isJsonNull()) return;
-        if (depth > MAX_DEPTH) throw new RpcException(403, "policy", "Below owner, text nested too deep to check: needs the owner");
+        if (depth > MAX_DEPTH) throw RpcException.hard("Below owner, text nested too deep to check: needs the owner");
         if (e.isJsonArray()) {
             for (JsonElement x : e.getAsJsonArray()) walk(x, depth + 1, shown);
             return;
@@ -95,19 +95,19 @@ public final class ComponentCheck {
             }
         }
         if (o.has("nbt")) {
-            throw new RpcException(403, "policy", "Below owner, text may not show stored nbt (an entity's, block's or storage's data can spell [Almighty]); write the text itself");
+            throw RpcException.hard("Below owner, text may not show stored nbt (an entity's, block's or storage's data can spell [Almighty]); write the text itself");
         }
         if (o.has("keybind")) {
-            throw new RpcException(403, "policy", "Below owner, text may not show key bindings (a key's name can complete [Almighty]); write the text itself");
+            throw RpcException.hard("Below owner, text may not show key bindings (a key's name can complete [Almighty]); write the text itself");
         }
         if (o.get("selector") != null && o.get("selector").isJsonPrimitive() && !playersOnly(o.get("selector").getAsString())) {
-            throw new RpcException(403, "policy", "Below owner, text may show selected players only (a mob's or item's name can spell [Almighty]):"
+            throw RpcException.hard("Below owner, text may show selected players only (a mob's or item's name can spell [Almighty]):"
                     + " use @a, @p or @r, or a player's name");
         }
         for (String k : new String[] {"translate", "fallback"}) {
             if (o.get(k) != null && o.get(k).isJsonPrimitive()) {
                 String v = o.get(k).getAsString();
-                if (v.indexOf('%') >= 0) throw new RpcException(403, "policy", "Below owner, translation keys may not carry format codes (%)");
+                if (v.indexOf('%') >= 0) throw RpcException.hard("Below owner, translation keys may not carry format codes (%)");
             }
         }
         for (Map.Entry<String, JsonElement> x : o.entrySet()) {

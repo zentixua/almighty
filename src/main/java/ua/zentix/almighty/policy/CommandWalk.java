@@ -132,7 +132,7 @@ public final class CommandWalk {
                 }
                 for (Entity e : found) {
                     if (out.size() >= MAX_FORKS) {
-                        throw new RpcException(403, "policy", "This execute would run its command more than " + MAX_FORKS
+                        throw RpcException.hard("This execute would run its command more than " + MAX_FORKS
                                 + " times; below the owner, narrow the selector");
                     }
                     CommandSourceStack next;

@@ -28,6 +28,14 @@ public final class RpcException extends Exception {
         return new RpcException(503, "unavailable", message);
     }
 
+    /**
+     * A policy refusal no right lifts (a hard check, a stability cap): {@code hard: true}, so the explanation the
+     * choke point adds says nobody can allow it rather than naming the owner (G18).
+     */
+    public static RpcException hard(String message) {
+        return new RpcException(403, "policy", message).detail("hard", new com.google.gson.JsonPrimitive(true));
+    }
+
     /** Extra fields for the error object (for example the {@code allowed} hint of a policy refusal). */
     public RpcException detail(String key, com.google.gson.JsonElement value) {
         if (details == null) details = new com.google.gson.JsonObject();

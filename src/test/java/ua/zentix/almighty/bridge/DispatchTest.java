@@ -220,6 +220,7 @@ class DispatchTest {
                     throw ua.zentix.almighty.policy.ContentLimits.refusal("blocks.data", "a build below the owner takes block states only");
                 },
                 "ok", a -> CompletableFuture.completedFuture(new JsonPrimitive(1)),
+                "hard", a -> CompletableFuture.failedFuture(RpcException.hard("a stability cap")),
                 "later", a -> CompletableFuture.failedFuture(new RpcException(403, "policy", "inside a zone that denies build")),
                 "said", a -> CompletableFuture.failedFuture(new RpcException(403, "policy", "x")
                         .detail("who_can_allow", new com.google.gson.JsonArray()).detail("plain", "Its own words."))),
@@ -240,6 +241,10 @@ class DispatchTest {
         java.util.concurrent.ExecutionException said = assertThrows(java.util.concurrent.ExecutionException.class,
                 () -> d.invoke(gm, "said", json("{}")).get());
         assertEquals("Its own words.", ((RpcException) said.getCause()).details().get("plain").getAsString());
+        java.util.concurrent.ExecutionException hard = assertThrows(java.util.concurrent.ExecutionException.class,
+                () -> d.invoke(gm, "hard", json("{}")).get());
+        assertEquals("[]", ((RpcException) hard.getCause()).details().get("who_can_allow").toString(), "nobody lifts a hard check");
+        assertTrue(((RpcException) hard.getCause()).details().get("plain").getAsString().endsWith("No right on this server allows it."));
         RpcException other = assertThrows(RpcException.class, () -> dispatch.invoke(gm, "count", json("{\"forbidden\":1}")));
         assertTrue(other.details() == null || !other.details().has("plain"), "only policy refusals are explained");
     }

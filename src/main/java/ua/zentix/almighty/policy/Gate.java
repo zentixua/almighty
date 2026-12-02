@@ -510,11 +510,24 @@ public final class Gate implements Dispatch.Check {
             return;
         }
         java.util.List<String> deciders = Nodes.onlineDeciders(node, needed, r.ticket.player());
-        com.google.gson.JsonElement who = e.details().get("who_can_allow");
         // ADR-2 (E2.7): nobody who could allow it is online. Not a wait for nobody: the refusal says so, the ask waits in
         // their inbox (/almighty inbox, the digest when they come back), and the player is told and their request closed.
+        // Whoever could allow it are the owners (named once seen this run, else "the server owner") and, for rights an
+        // admin may give, the admins; someone of them online who cannot decide (no approve) is not "away": the plain
+        // refusal stands then, as before.
         boolean nobodyOnline = deciders.isEmpty();
-        if (nobodyOnline && (who == null || !who.isJsonArray() || who.getAsJsonArray().isEmpty())) return;
+        java.util.List<String> offline = new java.util.ArrayList<>();
+        if (nobodyOnline) {
+            java.util.List<String> could = Nodes.deciders(needed, r.ticket.player());
+            if (could.isEmpty()) return;
+            boolean unnamed = false;
+            for (String n : could) {
+                if (n == null) unnamed = true;
+                else if (Nodes.online(n)) return;
+                else offline.add(n);
+            }
+            if (unnamed && offline.isEmpty()) offline.add("the server owner");
+        }
         Confirmations.Pending p;
         try {
             p = confirmations.ask(Confirmations.Kind.ADMIN, caller, method, params, null, node, r.ticket.player(), r.ticket.name());
@@ -539,16 +552,15 @@ public final class Gate implements Dispatch.Check {
             prompter.prompt(p);
         }
         if (nobodyOnline) {
-            java.util.List<String> offline = new java.util.ArrayList<>();
-            for (com.google.gson.JsonElement n : who.getAsJsonArray()) offline.add(n.getAsString());
             String names = String.join(" or ", offline);
-            boolean closed = notOnline.tell(r.ticket, names);
+            // A merged repeat (the agent asking again) neither tells the player again nor closes anything.
+            boolean closed = p.count == 1 && notOnline.tell(r.ticket, names);
             e.detail("asked", new com.google.gson.JsonPrimitive(false));
             e.detail("not_online", new com.google.gson.JsonPrimitive(true));
             e.detail("inbox", new com.google.gson.JsonPrimitive(true));
             e.detail("id", p.id);
             e.detail("request_closed", new com.google.gson.JsonPrimitive(closed));
-            e.detail("plain", plain + " " + (offline.size() == 1 ? "They are" : "None of them is") + " online now; the request waits in "
+            e.detail("plain", plain + " " + (offline.size() == 1 ? "They are not" : "None of them is") + " online now; the request waits in "
                     + (offline.size() == 1 ? "their" : "the") + " inbox, and " + r.ticket.name() + " was told so.");
             return;
         }

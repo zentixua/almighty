@@ -84,6 +84,7 @@ public final class GmGrantGameTests {
         check(gm.profile().name().equals(profile), "the world's profile: " + gm.profile().name());
         gm.policies().set(Policy.parse("preset = \"" + preset + "\"\nidentity = \"proxy\"\nowners = [\"" + owner + "\"]"));
         Nodes.refresh(h.getLevel().getServer());
+        gm.decisions().confirmations().forgetHourForTests();
         return before;
     }
 
@@ -167,7 +168,8 @@ public final class GmGrantGameTests {
         GmServer gm = gm(h);
         Policy policy = gm.policies().current();
         UUID ownerId = UUID.randomUUID();
-        ServerPlayer owner = player(h, "away-owner", ownerId), friend = player(h, "away-friend", UUID.randomUUID());
+        ServerPlayer owner = player(h, "away-owner", ownerId), friend = player(h, "away-friend", UUID.randomUUID()),
+                second = player(h, "away-second", UUID.randomUUID());
         String toml = setUp(h, gm, "survival-friends", ownerId, "friends");
         // The owner was seen this run, then left: named, but not online to decide.
         h.getLevel().getServer().getPlayerList().remove(owner);
@@ -180,16 +182,23 @@ public final class GmGrantGameTests {
             check(e.status() == 403 && e.details().get("not_online").getAsBoolean() && !e.details().get("asked").getAsBoolean(),
                     "refused, nobody online: " + e.details());
             check(e.details().getAsJsonArray("who_can_allow").toString().contains("away-owner"), "names who can allow it: " + e.details());
-            check(e.details().get("plain").getAsString().contains("online now"), "says they are not online: " + e.details().get("plain"));
+            check(e.details().get("plain").getAsString().contains("They are not online now"), "says they are not online: " + e.details().get("plain"));
             Confirmations.Pending p = gm.decisions().confirmations().get(e.details().get("id").getAsString());
             check(p != null && p.kind == Confirmations.Kind.ADMIN, "the ask waits in the inbox");
             check(gm.decisions().promptedFor(p.id).isEmpty(), "nobody was prompted");
             check(e.details().get("request_closed").getAsBoolean() && gm.requests().openFor(friend.getUUID(), "gm") == null,
                     "the request is closed: " + e.details());
+            // After a restart nobody has seen the owner yet: still said, as "the server owner" (review of E2.7).
+            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + UUID.randomUUID() + "\"]"));
+            Nodes.refresh(h.getLevel().getServer());
+            String t2 = ticket(h, gm, second, "keep this area loaded too");
+            RpcException unseen = refused(gm, "area.prepare", params(area(h, t2)));
+            check(unseen.details().has("not_online") && unseen.details().get("plain").getAsString().contains("server owner"),
+                    "an owner never seen this run: " + unseen.details());
         } finally {
             gm.decisions().digestSeen();
             releaseAreas(gm, held);
-            tearDown(h, gm, toml, policy, friend);
+            tearDown(h, gm, toml, policy, friend, second);
         }
         h.succeed();
     }

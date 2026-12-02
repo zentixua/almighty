@@ -80,38 +80,6 @@ public final class GmConfirmGameTests {
         Gt.deop(h.getLevel().getServer(), p.getGameProfile());
     }
 
-    @GameTest(template = "floor", batch = "gm_confirm")
-    public static void requestsRunAsTheRequester(GameTestHelper h) throws Exception {
-        GmServer gm = gm(h);
-        Policy before = gm.policies().current();
-        // The legacy template (E1.3): policy.toml v1's levels by role, decided by effect (survival-friends: GmDecideGameTests).
-        GmGameTests.legacyProfile(h, gm);
-        ServerPlayer alex = player(h, "confirm-alex", UUID.randomUUID());
-        try {
-            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\""));
-            Nodes.refresh(h.getLevel().getServer());
-            String t = ticket(h, gm, alex, "make it day");
-            RpcException member = failed(gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"time set day\"],\"for\":\"%s\"}", t)));
-            check(member.status() == 403 && member.details().get("needs_level").getAsInt() == 2, "a member cannot set the time (vanilla needs level 2): "
-                    + member.getMessage());
-            op(h, alex, 2);
-            JsonArray ok = gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"time set day\"],\"for\":\"%s\"}", t)).join().getAsJsonArray();
-            check(ok.get(0).getAsJsonObject().get("ok").getAsBoolean(), "as a level-2 operator it runs: " + ok);
-            // Unasked, the agent runs commands at its floor (member: level 0); the refusal names the level (time needs 2).
-            RpcException floor = failed(gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"time set day\"]}")));
-            check(floor.status() == 403 && floor.details().has("needs_level") && floor.details().get("needs_level").getAsInt() == 2,
-                    "unasked at the member floor, with the level it needs: " + floor.getMessage());
-            JsonArray typo = gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"tiem set day\"]}")).join().getAsJsonArray();
-            check(!typo.get(0).getAsJsonObject().has("needs_level"), "a real typo gets no level hint: " + typo);
-        } finally {
-            deop(h, alex);
-            GmGameTests.restoreProfile(h, gm);
-            gm.policies().set(before);
-            h.getLevel().getServer().getPlayerList().remove(alex);
-        }
-        h.succeed();
-    }
-
     /**
      * Lead's N1: at first setup the app approved with the plain command the sign-in page shows is the owner's own app
      * (ceiling owner), so players' /gm reaches it (the route takes only an owner-ceiling app); an agent policy.toml
@@ -340,14 +308,13 @@ public final class GmConfirmGameTests {
     public static void askAdminOnlyForListedKinds(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
-        // The legacy template: v1's levels by role; ask_admin by kind or command name (E1.6: the one admin-ask outcome).
-        GmGameTests.legacyProfile(h, gm);
+        // ask_admin by effect kind (time set: world.shared, which a guest lacks here) or method (E1.6: the one admin-ask outcome).
         ServerPlayer guest = player(h, "confirm-guest", UUID.randomUUID());
         ServerPlayer admin = player(h, "confirm-admin", UUID.randomUUID());
         ServerPlayer second = player(h, "confirm-guest2", UUID.randomUUID());
         ServerPlayer third = player(h, "confirm-guest3", UUID.randomUUID());
         try {
-            gm.policies().set(Policy.parse("preset = \"public\"\nidentity = \"proxy\"\n[safety]\nask_admin = [\"area.prepare\", \"time\"]"));
+            gm.policies().set(Policy.parse("preset = \"public\"\nidentity = \"proxy\"\n[safety]\nask_admin = [\"area.prepare\", \"world.shared\"]"));
             op(h, admin, 3);
             String t = ticket(h, gm, guest, "load the arena");
             try {
@@ -437,12 +404,11 @@ public final class GmConfirmGameTests {
     public static void adminRequestsAreAskedDirectlyWithinLimits(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
-        // The legacy template: v1's levels by role; ask_admin by kind or command name (E1.6: the one admin-ask outcome).
-        GmGameTests.legacyProfile(h, gm);
+        // ask_admin by effect kind (time set: world.shared, which a guest lacks here) or method (E1.6: the one admin-ask outcome).
         ServerPlayer admin = player(h, "direct-admin", UUID.randomUUID());
         java.util.List<ServerPlayer> guests = new java.util.ArrayList<>();
         try {
-            gm.policies().set(Policy.parse("preset = \"public\"\nidentity = \"proxy\"\n[safety]\nask_admin = [\"time\"]"));
+            gm.policies().set(Policy.parse("preset = \"public\"\nidentity = \"proxy\"\n[safety]\nask_admin = [\"world.shared\"]"));
             op(h, admin, 3);
             // The digest flag is server-wide: an earlier test's spill-over must not count as this test's.
             gm.decisions().digestSeen();

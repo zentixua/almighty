@@ -76,7 +76,6 @@ public final class PolicyEdits {
         if (old.safety().privacyNotice() && !neu.safety().privacyNotice()) out.add("joining players no longer told an AI reads their messages (privacy_notice)");
         if (neu.limits().wider(old.limits())) out.add("larger quotas");
         // F17: version 2 starts new worlds on a profile template instead of today's rules.
-        if (neu.version() >= 2 && old.version() < 2) out.add("new worlds start on a profile template (version 2)");
         return out.isEmpty() ? null : String.join("; ", out);
     }
 

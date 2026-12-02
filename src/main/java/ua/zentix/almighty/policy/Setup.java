@@ -14,7 +14,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-import static ua.zentix.almighty.policy.Profiles.LEGACY;
+import static ua.zentix.almighty.policy.Profiles.DEFAULT;
 import static ua.zentix.almighty.policy.Profiles.NAME;
 import static ua.zentix.almighty.policy.Profiles.ROLES;
 import static ua.zentix.almighty.policy.Profiles.keys;
@@ -59,7 +59,7 @@ public final class Setup {
             if (strict && !Set.of("profile", "setup", "lan").contains(key)) throw new Profiles.Invalid("world.toml: unknown key " + key + " (profile, setup, lan)");
         }
         Object p = c.get("profile");
-        String profile = LEGACY;
+        String profile = DEFAULT;
         if (p != null) {
             if (!(p instanceof String s) || !NAME.matcher(s).matches()) throw new Profiles.Invalid("world.toml: profile = \"<name>\"");
             profile = s;
@@ -72,7 +72,7 @@ public final class Setup {
     }
 
     public static World world(Path worldToml) throws Profiles.Invalid {
-        if (worldToml == null || !Files.isRegularFile(worldToml)) return new World(LEGACY, false, false);
+        if (worldToml == null || !Files.isRegularFile(worldToml)) return new World(DEFAULT, false, false);
         try {
             return world(Files.readString(worldToml, StandardCharsets.UTF_8), false);
         } catch (IOException e) {
@@ -143,7 +143,7 @@ public final class Setup {
             Set<String> now = new LinkedHashSet<>(neu.kinds(role));
             now.removeAll(was);
             if (!now.isEmpty()) out.add(cap(role) + "s can now also: " + plain(now));
-            // The command level a role runs at grants too (E1.3: the legacy template gives every kind, by level).
+            // The command level a role runs at grants too.
             int before = level(old, role), after = level(neu, role);
             if (after > before) out.add(cap(role) + "s' command level: " + before + " → " + after);
         }

@@ -83,7 +83,7 @@ final class BeforeTable {
             }
         }
         return new Decide.Allowance(profile.name(), role.id(), owner, kinds, max, opLevel, ceiling.commandLevel(), levelNeeded,
-                profile.resetQuestion(), profile.compat().modsAtRoleLevel());
+                profile.resetQuestion());
     }
 
     /** The same for a requesting player: a plugin's kind values and max_level, capped by the ceiling's kinds. */
@@ -106,7 +106,7 @@ final class BeforeTable {
         }
         Integer max = Nodes.maxLevel(player);
         return new Decide.Allowance(a.profile(), a.role(), false, Set.copyOf(kinds), max == null ? a.maxLevel() : max, a.opLevel(),
-                a.ceilingLevel(), a.levelNeeded(), a.resetQuestion(), a.modsAtRoleLevel());
+                a.ceilingLevel(), a.levelNeeded(), a.resetQuestion());
     }
 
     /** The quota charge before E2.2: the policy's hourly quotas (a plugin's per player) and the profile's owner limits. */

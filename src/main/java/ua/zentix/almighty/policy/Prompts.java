@@ -241,19 +241,6 @@ public final class Prompts {
                 .append(button(t("almighty.inbox.show", lang), "/almighty inbox", ChatFormatting.AQUA, Component.literal("/almighty inbox")));
     }
 
-    /**
-     * F17: the owner's one line offering the switch to rights by profile, with numbers from the audit:
-     * "In the last day ENOT was refused 5 times and asked 4 times. With the survival-friends template, 6 of those
-     * would have just worked. [Switch] [Show me]".
-     */
-    public static Component migrationOffer(Migration.Offer o, String profile, String lang, String switchCode) {
-        return line(t("almighty.migrate.offer", lang, Migration.who(o, lang), profile, String.valueOf(o.wouldRun())))
-                .copy().append(" ").append(button(t("almighty.migrate.switch", lang), "/almighty migrate switch " + switchCode, ChatFormatting.GREEN,
-                        t("almighty.migrate.switch_hover", lang, profile)))
-                .append(" ").append(button(t("almighty.migrate.show", lang), "/almighty migrate show", ChatFormatting.GRAY,
-                        t("almighty.migrate.show_hover", lang)));
-    }
-
     /** A plain server line in English (owners' and the console's lines). */
     public static Component line(String text) {
         return line(Component.literal(text));

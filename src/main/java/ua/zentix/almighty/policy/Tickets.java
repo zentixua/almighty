@@ -64,8 +64,6 @@ public final class Tickets {
     private final Map<String, Ticket> byId = new ConcurrentHashMap<>();
     /** Tickets of messages in open requests: they live while the request does, whatever their age. */
     private final java.util.Set<String> held = ConcurrentHashMap.newKeySet();
-    /** A chat button's ticket and the one command the server built for it (see {@link #clickCommand}). */
-    private final Map<String, String> clicks = new ConcurrentHashMap<>();
 
     public Tickets(LongSupplier clockMillis) {
         this.clockMillis = clockMillis;
@@ -164,22 +162,6 @@ public final class Tickets {
     public void forget(String id) {
         byId.remove(id);
         held.remove(id);
-        clicks.remove(id);
-    }
-
-    /**
-     * Bind a chat button's ticket to the one command the server built from the button's own checked arguments (a
-     * teleport of the clicking player: {@code ChatActions.TP}). Only that exact command, under that ticket, runs at
-     * the teleport level ({@code GmServer.commandAs}); anything else under the ticket runs at the player's own level.
-     */
-    public void clickCommand(String id, String command) {
-        clicks.put(id, command);
-    }
-
-    /** True when this ticket is a chat button's and {@code commands} is exactly the command bound to it. */
-    public boolean isClickCommand(String id, java.util.List<String> commands) {
-        String bound = clicks.get(id);
-        return bound != null && commands.size() == 1 && bound.equals(commands.get(0)) && peek(id) != null;
     }
 
     public int size() {

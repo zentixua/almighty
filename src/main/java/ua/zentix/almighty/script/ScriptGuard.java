@@ -63,6 +63,8 @@ public final class ScriptGuard extends CompilationCustomizer {
     @Override
     public void call(SourceUnit source, GeneratorContext context, ClassNode classNode) throws CompilationFailedException {
         Visitor v = new Visitor(source);
+        String imported = imports(source.getAST());
+        if (imported != null) v.deny(imported, classNode);
         v.visitClass(classNode);
         if (v.why != null) {
             source.getErrorCollector().addError(new SyntaxErrorMessage(new SyntaxException("denied: " + v.why,
@@ -81,10 +83,36 @@ public final class ScriptGuard extends CompilationCustomizer {
             // CompilationFailedException among them: the real compile reports a syntax error.
             return null;
         }
+        String imported = imports(source.getAST());
+        if (imported != null) return imported;
         for (ClassNode c : unit.getAST().getClasses()) {
             Visitor v = new Visitor(source);
             v.visitClass(c);
             if (v.why != null) return v.why;
+        }
+        return null;
+    }
+
+    /** Types whose import under another name, or whose static members imported, would hide a refused call. */
+    private static final Set<String> HIDDEN = Set.of("Thread", "Timer", "ProcessBuilder", "Runtime", "System");
+
+    /**
+     * Imports that hide a refused name (review of E2.9): any import of a refused class ({@link #NAMES}), and an alias or
+     * a static import of {@link #HIDDEN} ({@code import static java.lang.Thread.sleep as nap}).
+     */
+    private static String imports(org.codehaus.groovy.ast.ModuleNode module) {
+        if (module == null) return null;
+        java.util.List<org.codehaus.groovy.ast.ImportNode> all = new java.util.ArrayList<>(module.getImports());
+        all.addAll(module.getStaticImports().values());
+        all.addAll(module.getStaticStarImports().values());
+        for (org.codehaus.groovy.ast.ImportNode i : all) {
+            if (i.getType() == null) continue;
+            String type = i.getType().getNameWithoutPackage();
+            if (NAMES.containsKey(type)) return NAMES.get(type);
+            boolean renamed = i.getAlias() != null && !i.getAlias().equals(i.isStatic() ? i.getFieldName() : type);
+            if (HIDDEN.contains(type) && (i.isStatic() || i.isStar() || renamed)) {
+                return type.equals("Thread") ? SLEEP + "; nor start threads" : type.equals("Timer") ? THREADS : EXIT;
+            }
         }
         return null;
     }
@@ -130,8 +158,8 @@ public final class ScriptGuard extends CompilationCustomizer {
             if (method != null) {
                 if (METHODS.containsKey(method)) deny(METHODS.get(method), call);
                 else if (ON_RECEIVER.containsKey(method) && !call.isImplicitThis()) deny(ON_RECEIVER.get(method), call);
-                else if (method.equals("start") && "Thread".equals(on)) deny(THREADS, call);
-                else if (method.equals("sleep") && (call.isImplicitThis() || "Thread".equals(on))) deny(SLEEP, call);
+                else if (method.startsWith("start") && "Thread".equals(on)) deny(THREADS, call);
+                else if (method.equals("sleep") && (call.isImplicitThis() || "Thread".equals(on) || "this".equals(on))) deny(SLEEP, call);
                 else if (method.equals("wait") && arguments(call.getArguments()) == 0) deny(SLEEP, call);
                 else if (method.equals("exit") && "System".equals(on)) deny(EXIT, call);
                 else if (Set.of("exec", "exit", "halt").contains(method)

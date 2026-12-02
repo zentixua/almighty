@@ -76,7 +76,11 @@ class DenyListTest {
             "CompletableFuture.runAsync { }", "server.execute { }", "server.submit({ })", "pool.schedule(r)",
             "NeoForge.EVENT_BUS.post(e)", "bus.addListener(x)", "bus.register(this)",
             "Thread.sleep(1000)", "sleep(100)", "lock.wait()",
-            "System.exit(0)", "Runtime.getRuntime().exec('ls')", "Runtime.getRuntime().halt(1)", "new ProcessBuilder('sh')"})
+            "System.exit(0)", "Runtime.getRuntime().exec('ls')", "Runtime.getRuntime().halt(1)", "new ProcessBuilder('sh')",
+            // E2.9 review: Groovy's own thread starters, an explicit this, and imports that hide a name.
+            "Thread.startDaemon { gm.command('say hi') }", "Thread.startVirtualThread { }", "this.sleep(1000)",
+            "import static java.lang.Thread.sleep as nap\nnap(1000)", "import java.util.concurrent.Executors as E\nE.newCachedThreadPool()",
+            "import java.lang.Thread as T\nnew T({ }).start()"})
     void deniedScripts(String code) {
         assertNotNull(DenyList.script(code), code);
     }

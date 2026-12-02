@@ -468,7 +468,12 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   processes). Checked in `Dispatch` (403 `denied`), again for every GM command at run time (`CommandRunner.run`:
   scripts and rules) and in `Scripts.compile` (rules loaded from a file). An accident guard, not security.
 - Server-thread budget: `GmServer.onMain` from another thread queues the call; queued world calls run at tick end
-  before jobs, sharing `work.ms_per_tick` (at least one call per tick); on the server thread it runs at once; a
+  before jobs, sharing `work.ms_per_tick` (at least one call per tick, except after a call that ran past the tick
+  length: the queue then waits the ticks that repay that overrun, each repaying the tick length less the server's own
+  measured work, at least a tenth, `work/Pacer`, BUG-329: vanilla's watchdog measures how far the server is behind its
+  tick schedule, so back-to-back 1 s scripts, each inside its deadline, stopped a server reporting a 60 s tick;
+  `PacerTest`; only on a dedicated server, where the watchdog runs: never in GameTest or single-player); on the server
+  thread it runs at once; a
   throw completes the call's future, never the tick. Lag guard (`work/LagGuard`): average tick above the target
   tick length (`/tick rate`; 50 ms at 20) for 10 s → GM budget a quarter until 10 s below, and, on a world deciding by
   effect, rules made below the owner pause and the bots they drive stop at once (`Rules.pauseForLag`, F9; legacy rules

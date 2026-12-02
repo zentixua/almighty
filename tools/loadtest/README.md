@@ -95,9 +95,10 @@ Every release runs this as a gate (`.github/workflows/build.yml`, job "Нагр�
 request, left one in silence, did not send one, when the stub's own record disagrees with the analysis or is missing,
 when a run measured nothing (no request, no TPS sample), when TPS fell below 18, or, against the last release's same run, when the first reply's p90 grew past 1.5× plus a second or
 TPS fell by more than one (`analyze.gate`, `tests/test_analyze.py`). The 100-player run is reported but does not gate yet (`--inform stub-100`). The session pool is the runner's default
-since E8.3, but on a shared 4-core host the rig's own world snapshot at 100 players held the server thread past its
-watchdog (E8.3's runs; the snapshot now goes in batches of 20 players and still stalled there), so 100 gates once a
-run there passes. The release carries `loadtest.json` (the next
+since E8.3, but on a shared 4-core host E8.3's 100-player runs were stopped by vanilla's watchdog: the rig's snapshot
+scripts (about 1 s each, inside their deadline) ran one per tick back to back, and the watchdog counts how far the
+server is behind its tick schedule, not one tick (BUG-329; queued calls now wait out such an overrun, `work/Pacer`).
+100 gates once a run there passes. The release carries `loadtest.json` (the next
 release's baseline) and the table at the end of its notes.
 
 The stub measures the server, the bridge, the queue and the runner, not the model. Before a release, the owner also

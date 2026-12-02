@@ -181,6 +181,22 @@ public final class Journal {
         public final String agent;
         public final String method;
         public final UUID requester;
+        /**
+         * G13: this change's commands are checked against other owners' holds before each runs (a script call's or a
+         * rule's below the owner, {@code act/CommandRunner}): one whose box meets another's hold does not run, and the
+         * first such refusal is kept here for the call to answer busy.
+         */
+        public volatile boolean guarded;
+        private volatile String heldOff;
+
+        /** The first command this change was kept from (another owner's hold), or null. */
+        public String heldOff() {
+            return heldOff;
+        }
+
+        public void heldOff(String why) {
+            if (heldOff == null) heldOff = why;
+        }
         public final long time;
         private final Path file;
         private DataOutputStream out;

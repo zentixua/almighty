@@ -1021,6 +1021,14 @@ public final class Api {
                 if (!r.output().isEmpty()) out.addProperty("output", r.output());
                 out.addProperty("ms", Math.round(r.nanos() / 1e4) / 100.0);
                 if (capped) out.addProperty("timeout_ms", belowOwner);
+                // G13: a command inside another request's hold did not run: the result says busy, naming the holder.
+                ua.zentix.almighty.audit.Journal.Change ch = ua.zentix.almighty.audit.Journal.current();
+                if (ch != null && ch.heldOff() != null) {
+                    // Answered, not thrown: the script ran and what it did elsewhere stays, with its change for undo.
+                    out.addProperty("busy", ch.heldOff() + ". Tell your player whose work is there and choose another place, or ask"
+                            + " again after it is free; what the script did elsewhere stays (undo {change: " + ch.id + "}).");
+                    out.addProperty("change", ch.id);
+                }
                 return out;
             } finally {
                 compiled.close();

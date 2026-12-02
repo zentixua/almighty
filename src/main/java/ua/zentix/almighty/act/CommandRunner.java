@@ -172,6 +172,17 @@ public final class CommandRunner {
         return !parse.getReader().canRead() && parse.getExceptions().isEmpty() && parse.getContext().getCommand() != null;
     }
 
+    /** G13: whose hold a guarded change's command (its parsed box) meets, as a refusal line, or null; set by the server. */
+    public interface HoldCheck {
+        String apply(ua.zentix.almighty.audit.Journal.Change change, CommandSourceStack source, String command);
+    }
+
+    private static volatile HoldCheck holdCheck;
+
+    public static void holdCheck(HoldCheck check) {
+        holdCheck = check;
+    }
+
     private static JsonArray run(MinecraftServer server, ServerLevel level, Vec3 pos, Entity as, List<String> commands, boolean quiet, As who) {
         JsonArray results = new JsonArray();
         for (String command : commands) {
@@ -202,12 +213,27 @@ public final class CommandRunner {
             }
             Capture capture = new Capture();
             String text = command.startsWith("/") ? command.substring(1) : command;
-            if (quiet) LOG.debug("GM: /{}", text);
-            else LOG.info("GM: /{}", text);
             CommandSourceStack source = source(server, level, pos, capture, who);
             if (as != null && as.level() instanceof ServerLevel own) {
                 source = source.withEntity(as).withLevel(own).withPosition(as.position()).withRotation(as.getRotationVector());
             }
+            // G13: a script's or rule's command below the owner whose box meets another request's hold does not run,
+            // decided from its parse before it writes anything (never a write cut halfway: drops, cleared chests).
+            ua.zentix.almighty.audit.Journal.Change guarded = ua.zentix.almighty.audit.Journal.current();
+            if (guarded != null && guarded.guarded && holdCheck != null) {
+                String held = holdCheck.apply(guarded, source, text);
+                if (held != null) {
+                    guarded.heldOff(held);
+                    JsonObject busy = new JsonObject();
+                    busy.addProperty("command", command);
+                    busy.addProperty("ok", false);
+                    busy.addProperty("busy", held);
+                    results.add(busy);
+                    continue;
+                }
+            }
+            if (quiet) LOG.debug("GM: /{}", text);
+            else LOG.info("GM: /{}", text);
             CommandSourceStack from = source.withCallback(capture.callback());
             outsideCurrentExecution(() -> server.getCommands().performPrefixedCommand(from, command));
             JsonObject result = capture.describe("command", command);

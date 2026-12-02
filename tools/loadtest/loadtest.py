@@ -602,6 +602,9 @@ class Run:
         for k, st in enumerate(steps):
             rec = {"player": p, "uuid": uid, "index": i, "step": k, "type": st["type"], "text": st["text"],
                    "expect": st["expect"]}
+            if st["type"] == "followup":
+                # its own effect is graded from here (E8.1): the build alone may already place more than a layer
+                rec["blocks_at_send"] = ((await asyncio.to_thread(self.snapshot)).get(p) or {}).get("blocks")
             t_send = time.time()
             try:
                 r = await asyncio.to_thread(self.bots.req, "/chat", {"player": p, "text": "/gm " + st["text"]})
@@ -625,6 +628,8 @@ class Run:
                 await asyncio.sleep(2)
                 snap = await asyncio.to_thread(self.snapshot)
                 rec["effects"] = (snap.get(p) or {}).get("effects")
+            if st["type"] in ("build", "followup"):
+                rec["blocks"] = ((await asyncio.to_thread(self.snapshot)).get(p) or {}).get("blocks")
             self.steps_out.write(json.dumps(rec, ensure_ascii=False) + "\n")
             self.steps_out.flush()
             await asyncio.sleep(self.rng.uniform(*self.a.think))
@@ -675,6 +680,9 @@ class Run:
                 log("next day: restarting the runner")
                 await asyncio.sleep(a.settle)
                 await asyncio.to_thread(self.stop, "runner", signal.SIGTERM, 180)
+                meta["survivors_day1"] = await asyncio.to_thread(self.survivors, "runner")
+                if meta["survivors_day1"]:
+                    log(f"the first runner left {len(meta['survivors_day1'])} processes: {meta['survivors_day1']}")
                 await asyncio.to_thread(self.start_runner)
                 meta["t_next_day"] = time.time()
                 await asyncio.gather(*(self.play(i, p, scenario.next_day(i)) for i, p in enumerate(self.players)))

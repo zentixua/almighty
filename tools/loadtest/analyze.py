@@ -109,6 +109,7 @@ def compute(data):
     meta = data.get("meta") or {}
     t_end = meta.get("t_end") or max([s["t_send"] for s in steps] or [0]) + 3600
     windows(steps, t_end)
+    followup_start = {s["player"]: s.get("blocks_at_send") for s in steps if s["type"] == "followup"}
     says = defaultdict(list)          # uuid -> [(t, text)]
     for e in data["audit"]:
         if e.get("method") == "say" and e.get("outcome") == "ok" and e.get("requester"):
@@ -152,9 +153,17 @@ def compute(data):
             done = scenario.answered(reply, exp.get("answers", []))
         elif typ == "chat":
             done = scenario.answered(reply, exp["answers"]) if exp.get("answers") else bool(mine)
-        elif typ in ("build", "followup"):
-            # whole-run blocks around the player's home: the follow-up's second layer doubles the build's count
+        elif typ == "followup":
+            # its own blocks (E8.1): from its sending to its end, never the build's (which alone may place 25)
+            b0, b1 = s.get("blocks_at_send"), s.get("blocks")
+            done = b0 is not None and b1 is not None and b0 >= 0 and b1 - b0 >= exp.get("blocks", 9)
+            s["blocks_added"] = None if b0 is None or b1 is None else b1 - b0
+        elif typ == "build":
+            # whole-run blocks around the player's home; in the long scenario up to the follow-up's sending (a
+            # handed-off build may finish after its own window, but the follow-up's own blocks are not the build's)
             b0, b1 = (before.get(p) or {}).get("blocks"), (after.get(p) or {}).get("blocks")
+            if s.get("blocks") is not None:
+                b1 = max(s["blocks"], followup_start.get(p, s["blocks"]) or s["blocks"])
             done = b0 is not None and b1 is not None and b0 >= 0 and b1 - b0 >= exp.get("blocks", 9)
             s["blocks_added"] = None if b0 is None or b1 is None else b1 - b0
         elif typ in scenario.RECALLS:

@@ -78,7 +78,7 @@ def script(i):
 
 # E8.1 (ADR-10's gate before the pool becomes the default; REVIEW I7): a long conversation per player. The facts come
 # first, then ten more exchanges, so the recall falls outside the mod's verbatim window (the last 10 exchanges of
-# `context`); then a build and a follow-up after it ("make it taller"); with --next-day the runner restarts after the
+# `context`); then a build and a follow-up after it ("make it taller": graded on the blocks it adds itself); with --next-day the runner restarts after the
 # run (kept sessions gone, only the mod's memory left) and each player asks the facts again.
 CHAT = ["what's a good name for a pet parrot?", "is it going to rain tonight in game?", "how long is a minecraft day?",
         "what do villagers like to trade?", "any tips for a first night in survival?", "which is better, oak or birch?",
@@ -100,7 +100,7 @@ def long_script(i):
     steps.append({"type": "recall_long", "text": "memory check: what is my cat called, what is my favourite colour and where am I from?",
                   "expect": {"facts": [pet, colour, town]}})
     steps.append({"type": "build", "text": BUILDS[i % len(BUILDS)], "expect": {"blocks": BUILD_MIN_BLOCKS}})
-    steps.append({"type": "followup", "text": FOLLOWUP, "expect": {"blocks": 2 * BUILD_MIN_BLOCKS}})
+    steps.append({"type": "followup", "text": FOLLOWUP, "expect": {"blocks": BUILD_MIN_BLOCKS}})
     return steps
 
 

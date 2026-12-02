@@ -346,6 +346,10 @@ public final class Rules {
         try {
             for (JsonElement e : saved) {
                 try {
+                    // Imported from another server whose creator agent has no token here (E4.4): kept, never run.
+                    if (e.isJsonObject() && e.getAsJsonObject().get("unloaded") instanceof com.google.gson.JsonPrimitive why) {
+                        throw new IllegalStateException(why.getAsString());
+                    }
                     Spec spec = saved(e.getAsJsonObject(), clockMillis.getAsLong());
                     add(spec);
                 } catch (RpcException | RuntimeException ex) {

@@ -267,7 +267,7 @@ public final class GmRuleGameTests {
 
     /**
      * E6.4 (ADR-8, review I1): what a GM pack defines is classified when it is written, with the mod's own classifiers,
-     * so the kinds exist before anyone lifts the pack row: a recipe outputting a command block is
+     * so the kinds exist before anyone lifts the pack row, whoever is online when it is written: a recipe outputting a command block is
      * {@code items.never_give}; a {@code #minecraft:tick} function summoning a wither is {@code summon.never_summon} and
      * runs every tick; {@code file read} and {@code /almighty check pack} show the same.
      */
@@ -277,7 +277,7 @@ public final class GmRuleGameTests {
         JsonObject files = new JsonObject();
         files.addProperty("data/e64/recipe/cb.json", "{\"type\":\"minecraft:crafting_shapeless\",\"ingredients\":[{\"item\":\"minecraft:dirt\"}],"
                 + "\"result\":{\"id\":\"minecraft:command_block\",\"count\":1}}");
-        files.addProperty("data/e64/function/tick.mcfunction", "# every tick\nsummon minecraft:wither ~ ~300 ~\n");
+        files.addProperty("data/e64/function/tick.mcfunction", "# every tick\nsummon minecraft:wither ~ ~300 ~\nkill @a[tag=e64nobody]\n");
         files.addProperty("data/minecraft/tags/function/tick.json", "{\"values\":[\"e64:tick\"]}");
         JsonObject pack = new JsonObject();
         pack.add("files", files);
@@ -292,6 +292,8 @@ public final class GmRuleGameTests {
             String kinds = c.get("kinds").toString();
             check(kinds.contains("items.never_give"), "a command block from a recipe: " + c);
             check(kinds.contains("summon.never_summon"), "a wither from a function: " + c);
+            // Whoever is online when it is written, a selector over players may hit others when it runs (review of E6.4).
+            check(kinds.contains("others.harm"), "kill @a matching nobody now still harms others later: " + c);
             check(c.getAsJsonObject("files").get("data/e64/recipe/cb.json").toString().contains("items.never_give"), "per file: " + c);
             check(c.getAsJsonObject("runs").get("tick").toString().contains("e64:tick"), "runs every tick: " + c);
             JsonObject read = new JsonObject();

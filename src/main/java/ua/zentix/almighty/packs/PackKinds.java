@@ -53,6 +53,7 @@ public final class PackKinds {
      * has), {@code files} (path → its kinds), {@code runs} ({@code tick}/{@code load} → functions the pack puts there).
      */
     public static JsonObject classify(MinecraftServer server, Effects effects, JsonObject files) {
+        Budget budget = new Budget(System.nanoTime() + BUDGET_NANOS);
         Map<String, Set<String>> byFile = new TreeMap<>();
         Map<String, Set<String>> runs = new TreeMap<>();
         CommandSourceStack source = server.createCommandSourceStack().withSuppressedOutput();
@@ -68,14 +69,15 @@ public final class PackKinds {
             } else if (folder.equals("loot_table") || folder.equals("loot_tables")) {
                 loot(server, json(text), kinds, 0);
             } else if ((folder.equals("function") || folder.equals("functions")) && path.endsWith(".mcfunction")) {
-                function(server, effects, source, text, kinds);
+                function(server, effects, source, text, kinds, budget);
             } else if (folder.equals("tags") && seg[1].equals("minecraft") && (seg[3].startsWith("function/") || seg[3].startsWith("functions/"))) {
                 String tag = seg[3].substring(seg[3].indexOf('/') + 1);
                 if (tag.equals("tick.json") || tag.equals("load.json")) {
                     String when = tag.substring(0, tag.length() - ".json".length());
                     if (json(text) instanceof JsonObject o && o.get("values") instanceof JsonArray values) {
                         for (JsonElement v : values) {
-                            String id = v.isJsonPrimitive() ? v.getAsString() : v instanceof JsonObject vo && vo.has("id") ? vo.get("id").getAsString() : null;
+                            String id = v.isJsonPrimitive() ? v.getAsString()
+                                    : v instanceof JsonObject vo && vo.get("id") != null && vo.get("id").isJsonPrimitive() ? vo.get("id").getAsString() : null;
                             if (id != null) runs.computeIfAbsent(when, k -> new LinkedHashSet<>()).add(id);
                         }
                     }
@@ -103,6 +105,8 @@ public final class PackKinds {
             r.add(when, a);
         });
         out.add("runs", r);
+        if (budget.cut) out.addProperty("cut_short", "past " + MAX_LINES + " function lines or " + BUDGET_NANOS / 1_000_000
+                + " ms of the server thread: the rest is content.unchecked");
         return out;
     }
 
@@ -160,7 +164,30 @@ public final class PackKinds {
         });
     }
 
-    private static void function(MinecraftServer server, Effects effects, CommandSourceStack source, String text, Set<String> kinds) {
+    /**
+     * A bound on one classification, which runs on the server thread: a pack may hold 1 MB of function text. Past it
+     * the rest is {@code content.unchecked} (nothing can be said of it first), never a stalled tick.
+     */
+    static final int MAX_LINES = 2048;
+    static final long BUDGET_NANOS = 50_000_000L;
+
+    private static final class Budget {
+        final long deadline;
+        int lines;
+        boolean cut;
+
+        Budget(long deadline) {
+            this.deadline = deadline;
+        }
+
+        boolean spent() {
+            if (++lines > MAX_LINES || System.nanoTime() > deadline) cut = true;
+            return cut;
+        }
+    }
+
+    private static void function(MinecraftServer server, Effects effects, CommandSourceStack source, String text, Set<String> kinds,
+                                 Budget budget) {
         var dispatcher = server.getCommands().getDispatcher();
         List<String> lines = new ArrayList<>();
         for (String raw : ua.zentix.almighty.policy.DenyList.logicalLines(List.of(text.split("\n", -1)))) {
@@ -170,12 +197,25 @@ public final class PackKinds {
                 kinds.add(ContentLimits.UNCHECKED);
                 continue;
             }
+            if (budget.spent()) {
+                kinds.add(ContentLimits.UNCHECKED);
+                break;
+            }
             lines.add(line);
             all(kinds, () -> ContentLimits.command(dispatcher, server, source, line));
         }
+        var table = effects.table();
         for (Effect e : effects.read(source, lines, null)) {
             if (e.kind() != null) kinds.add(e.kind());
             kinds.addAll(e.also());
+            // Whom a selector matches depends on who is online when the pack is written (with nobody on, "kill @a" reads
+            // as the source's own): a pack runs later, for whoever is there, so every kind its table entry names for any
+            // target counts (review of E6.4).
+            var match = e.path() == null ? null : table.lookup(e.path());
+            if (match != null) {
+                if (match.entry().kind() != null) kinds.add(match.entry().kind());
+                kinds.addAll(match.entry().byTarget().values());
+            }
         }
     }
 

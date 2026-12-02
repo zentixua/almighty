@@ -5,7 +5,7 @@ description = "Public server: polite help with each player's own things; others'
 reach = "public"
 floor = "guest"
 above_rights = "refuse"
-reset_question = true
+owner_decides_unrestorable = true
 notify_victim = "immediately"
 norms_example = "Public survival server, 100+ players, many newcomers. Players get help with their own things. Never touch other people's bases or items; griefing and complaints are for the moderators. Pranks only on someone who agreed."
 

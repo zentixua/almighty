@@ -5,7 +5,7 @@ description = "Singleplayer: the player is the owner; the GM just plays along, n
 reach = "owner"
 floor = "owner"
 above_rights = "refuse"
-reset_question = false
+owner_decides_unrestorable = false
 notify_victim = "never"
 norms_example = "Just me, survival, building a big castle by the sea. Help me with materials and the boring parts, surprise me sometimes."
 

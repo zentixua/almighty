@@ -5,7 +5,7 @@ description = "Survival with friends: the GM helps with your own things; others'
 reach = "friends"
 floor = "member"
 above_rights = "ask_owner_now"
-reset_question = true
+owner_decides_unrestorable = true
 notify_victim = "never"
 norms_example = "Survival with a few friends. Help everyone with their own things; small pranks are fine, but nobody's base gets blown up without asking me first."
 

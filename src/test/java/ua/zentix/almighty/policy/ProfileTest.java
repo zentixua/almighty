@@ -78,7 +78,7 @@ class ProfileTest {
     @Test
     void mistakesAreNamed() {
         String base = "version = 2\ndescription = \"x\"\nreach = \"friends\"\nfloor = \"member\"\nabove_rights = \"refuse\"\n"
-                + "reset_question = true\nnotify_victim = \"never\"\n";
+                + "owner_decides_unrestorable = true\nnotify_victim = \"never\"\n";
         for (String[] bad : new String[][]{
                 {base + "[roles.member]\nkinds = [\"fly\"]\nmax_level = 2\n", "unknown kind fly"},
                 {base + "[roles.member]\nkinds = []\nmax_level = 7\n", "max_level is 0 to 4"},

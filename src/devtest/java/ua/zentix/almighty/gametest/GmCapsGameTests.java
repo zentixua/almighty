@@ -47,7 +47,7 @@ public final class GmCapsGameTests {
             reach = "friends"
             floor = "member"
             above_rights = "refuse"
-            reset_question = true
+            owner_decides_unrestorable = true
             notify_victim = "never"
             norms_example = "test"
 

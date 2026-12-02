@@ -408,8 +408,14 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   (`GmUndoKindGameTests.everyJournalKindHasATest` reads each marked command and fails on a kind without one;
   `EffectTableTest.shippedUndoable`). `Decide` is the pure decision by layers (content limits →
   allowance by kind in the profile → command level: the role's `max_level`, never below the player's own op level,
-  under the ceiling; `mods` only at the player's own level → owner limits → map reset asks an owner, the owner too →
-  run). The owner's own tables `config/almighty/effects/*.json` load after the data ones and win (read again when a
+  under the ceiling; `mods` only at the player's own level → owner limits → undo cannot restore (principle 5, E3.9,
+  ADR-2: below the owner, an effect whose `undoable` is `none` and that lands on another player or the world, a world kind
+  with no entity target, `Effect.unrestorable`, asks an owner first: the rights table's row `undoable.none`, compiled
+  from the profile's `owner_decides_unrestorable`, which minigames and single-player lift; never the owner's own request;
+  a cow killed or `time set` runs at once) → run). The ask goes to the first owner online, whose yes runs that very call
+  (`GmServer.askOwner`); with none online it is a 403 naming them in `who_can_allow` with `not_online`, a player's
+  request kept in the owners' inbox (an ask only an owner decides) and the player told, their request closed
+  (`Gate.ownerDecidesOffline`; `GmDecideGameTests.whatUndoCannotRestoreAsksTheOwner`, `CheckCommandTest`). The owner's own tables `config/almighty/effects/*.json` load after the data ones and win (read again when a
   file changes). Every world decides by effect from its profile (ADR-4); a world without one gets setup's suggestion
   at start (`GmServer.setupFresh`), and an unreadable or unknown profile is the built-in `locked` one (only the owner
   acts). A command above the decided level is refused before it runs (403 with `needs_level`; not counted toward the
@@ -424,8 +430,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   runs it (selectors resolved once), as the requester's own source at `Decision.level` (a chat button's own tp too:
   the clicker's request, kind `self.move`, E0.7); a `function` below the owner runs line by line (at most `CommandRunner.MAX_LINES`), each line
   decided at its turn: a refused first line refuses the call, a later one stops the rest and the call answers with
-  what ran (`ok: false`, `stopped` with `ran_lines`); a map reset asks an owner once (only the owner's yes to that
-  call passes), never after other lines of a function (409). Refusals are 403
+  what ran (`ok: false`, `stopped` with `ran_lines`); what undo cannot restore asks an owner once (only the owner's yes to
+  that call passes), never after other lines of a function (409). Refusals are 403
   `policy` with `layer`, `kinds` and F10's `missing` (the kinds in plain words, `Effect.WORDS`), `who_can_allow` and
   `plain`. Methods other than command and function keep their nodes. `/almighty check <player> <command>` shows the
   effect, today's answer and every layer. Tests: `EffectTableTest`, `CheckCommandTest`, `DecideTest`,
@@ -1073,7 +1079,7 @@ where the creator may build (`build`, zones, claims; an event without a block or
 add time); say with `speak.reply` or `speak.all`; commands as the creator (their own source and level under the
 ceiling, the agent at its floor's level at the event's place), through the deny list and `CommandZones`; on a
 by-effect world the filled command is decided by effect as the creator (`GmServer.decideRule`: kinds in the profile
-with the owner's grants, the role's level, content limits, amounts read at that level; a map reset is refused), and a
+with the owner's grants, the role's level, content limits, amounts read at that level; what undo cannot restore is refused, an owner's question at each fire), and a
 refusal for rights turns the rule off at that fire (`Guard.TURNS_OFF`; E1.2, `GmRuleGameTests.ruleCommandsAreDecidedByEffect`). Below
 admin, `rule.remove` (and a same-named `rule.add`) touches only rules made for you. The creator's rights are
 cached per rule for a second or until the policy or a role changes (`Policies.CHANGES`); a script rule needs

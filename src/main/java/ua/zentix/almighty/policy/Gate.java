@@ -585,6 +585,48 @@ public final class Gate implements Dispatch.Check {
     }
 
     /**
+     * Principle 5 with no owner online (E3.9, ADR-2): what undo cannot restore waits for an owner, and none is here. Not a
+     * wait for nobody: the refusal names the owners ({@code who_can_allow}) and says they are not online now; a player's
+     * request is kept in the owners' inbox (an ask only an owner decides, {@code /almighty inbox}, the digest when they
+     * come back), the player is told and their request closed. The agent's own initiative has nobody to tell: the
+     * refusal alone. A merged repeat neither tells nor closes again.
+     */
+    public void ownerDecidesOffline(Caller caller, String method, JsonObject params, Rights r, String what, RpcException e) {
+        java.util.List<String> could = Nodes.deciders(Role.OWNER, r.ticket == null ? null : r.ticket.player());
+        java.util.List<String> named = new java.util.ArrayList<>();
+        for (String n : could) if (n != null) named.add(n);
+        JsonArray who = new JsonArray();
+        named.forEach(who::add);
+        String names = named.isEmpty() ? "the server owner" : String.join(" or ", named);
+        e.detail("missing", what);
+        e.detail("who_can_allow", who);
+        e.detail("asked", new com.google.gson.JsonPrimitive(false));
+        e.detail("not_online", new com.google.gson.JsonPrimitive(true));
+        boolean closed = false, kept = false;
+        if (r.ticket != null && confirmations != null) {
+            try {
+                Confirmations.Pending p = confirmations.ask(Confirmations.Kind.ADMIN, caller, method, params, null, Node.COMMAND,
+                        r.ticket.player(), r.ticket.name());
+                kept = true;
+                e.detail("id", p.id);
+                if (p.count == 1) {
+                    p.needed = Role.OWNER;
+                    p.what = what;
+                    prompter.prompt(p);
+                    closed = notOnline.tell(r.ticket, names);
+                }
+            } catch (RpcException limit) {
+                // The ask limits (per player, per hour) were reached: the refusal alone.
+            }
+        }
+        e.detail("inbox", new com.google.gson.JsonPrimitive(kept));
+        e.detail("request_closed", new com.google.gson.JsonPrimitive(closed));
+        e.detail("plain", "Undo cannot bring this back (" + what + "), so " + names + " decides first, and "
+                + (named.size() > 1 ? "none of them is" : "they are not") + " online now"
+                + (kept ? "; the request waits in " + (named.size() > 1 ? "the" : "their") + " inbox, and " + r.ticket.name() + " was told so." : "."));
+    }
+
+    /**
      * F10: what a "not yours" refusal tells the agent to relay. {@code missing}: the right in plain words;
      * {@code who_can_allow}: who could give it (names of the owners and the admins online on a private or friends
      * server; {@code ["staff"]} on a public one, whose staff are not named to strangers; nobody in single-player);

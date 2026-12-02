@@ -71,8 +71,7 @@ class DecideTest {
                     cells++;
                     Decide.Decision d = Decide.decide(List.of(effect(kind)), Effects.allowance(p, role, 0, Role.OWNER, 0));
                     Decide.Outcome expected;
-                    if (kind.equals(Effect.RESET)) expected = role == Role.OWNER ? Decide.Outcome.ASK_RESET : Decide.Outcome.REFUSE;
-                    else if (kind.equals(Effect.MODS) || role == Role.OWNER || held.contains(kind)) expected = Decide.Outcome.RUN;
+                    if (kind.equals(Effect.MODS) || role == Role.OWNER || held.contains(kind)) expected = Decide.Outcome.RUN;
                     else expected = Decide.Outcome.REFUSE;
                     if (d.outcome() != expected) wrong.add(t.getKey() + " " + role.id() + " " + kind + ": " + d.outcome() + " (" + d.reason() + ")");
                     if (expected == Decide.Outcome.REFUSE && d.outcome() == Decide.Outcome.REFUSE && !d.missing().contains(kind)) {

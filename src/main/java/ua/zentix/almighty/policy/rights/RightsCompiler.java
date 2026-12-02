@@ -19,7 +19,7 @@ import java.util.UUID;
 /**
  * Today's sources compiled into rows of one {@link RightsTable} (E2.1; wired by {@link LiveTable}, E2.2), each row naming its
  * {@code source}. Sources: the {@link Node} enum's default roles, {@code policy.toml} (zones, quotas), the world's
- * profile (kinds and {@code max_level} per role, {@code reset_question}, {@code [limits]}), {@code kind-grants.json}
+ * profile (kinds and {@code max_level} per role, {@code owner_decides_unrestorable}, {@code [limits]}), {@code kind-grants.json}
  * (node and effect grants to roles, with their expiry) and a permission plugin's explicit values per player
  * (LuckPerms: node and kind values, {@code almighty:zone} grants, quotas, {@code max_level}). What stays outside: who
  * has which role (owners, op levels, presets, {@code roles.json}, verification: the identity layer), content limits,
@@ -40,7 +40,7 @@ public final class RightsCompiler {
         public static final Plugin NONE = new Plugin(Map.of(), Map.of(), Map.of(), Map.of(), null);
     }
 
-    /** Whom an ask row asks: the requester, an admin who holds the right, the owners (and admins holding it) at once (not the map reset's "owner"). */
+    /** Whom an ask row asks: the requester, an admin who holds the right, the owners (and admins holding it) at once (not principle 5's "owner", E3.9). */
     public static final String ASK_REQUESTER = "requester", ASK_ADMIN = "admin", ASK_OWNER = "owner_now";
 
     public static String node(Node n) {
@@ -95,8 +95,10 @@ public final class RightsCompiler {
                         "profile " + profile.name(), 0, false));
             }
             // An unclassified mod command is never refused by kind: a hard rule in RightsTable.evaluate (design 2.5).
-            if (profile.resetQuestion()) rows.add(new Row(new AtLeast(Role.GUEST), "world.reset", new RightsTable.Anywhere(), null, null,
-                    new RightsTable.Ask(RightsTable.Ask.ON_ALLOW, "owner"), "profile " + profile.name(), 0, false));
+            // Principle 5's default row (E3.9, ADR-2): below the owner, what undo cannot restore on others or the world
+            // asks an owner first; a profile where that is normal play (minigames) lifts it.
+            if (profile.ownerDecidesUnrestorable()) rows.add(new Row(new Below(Role.OWNER), ua.zentix.almighty.policy.effect.Effect.UNRESTORABLE,
+                    new RightsTable.Anywhere(), null, null, new RightsTable.Ask(RightsTable.Ask.ON_ALLOW, "owner"), "profile " + profile.name(), 0, false));
             for (var e : profile.limits().entrySet()) {
                 boolean isLive = e.getKey().startsWith("live_mobs");
                 rows.add(new Row(new Below(Role.OWNER), "*", new RightsTable.Anywhere(),

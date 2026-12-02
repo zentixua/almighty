@@ -274,15 +274,14 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   undoable change of that request, newest first, each after the one before finished (`GmServer.requestChanges`; the group is kept in the journal's index (`group`),
   so [Undo] still reverts the whole request after a restart: the newest change holds the list, members name it in
   `group_of`, E3.11); `/almighty undo
-  <job>` works for that player or level 4, answering in their language, once (N7, N8). `policy/Confirmations` + `Decisions` + `Prompts`: a request's command
-  waits for that player's confirmation unless every command in it is in the allowlist `SAFE` (time, weather, say,
-  msg, setblock, fill, clone, place …) or `SELF_ONLY` (tp, give, effect, clear, gamemode, kill …) aimed only at
-  the requester (`@s`, their name or UUID; no other selector, name, quoted name, short or Floodgate name, UUID in any
-  spelling, or `execute on`; a rule's filled command is checked the same way at every fire); everything else (any
-  mod command, data, summon, function, schedule, ban …) is confirmed. A call that is one teleport between the
-  requester and one other player (`tp Bob`, `tp @s Bob`, `tp Bob Me`) waits for that other player instead
-  (`Confirmations.teleportPartner`, scenario P10; offline → 409). Function macros are expanded before the
-  check and in the prompt. Also any kind in `[safety] confirm_first`. → 202 `pending` with an id; the server asks
+  <job>` works for that player or level 4, answering in their language, once (N7, N8). `policy/Confirmations` + `Decisions` + `Prompts`: the one requester
+  question (ADR-4, E1.5; the default questions, `SAFE`/`SELF_ONLY`, the teleport partner and the level pre-check are
+  deleted) is the owner's `[safety] confirm_first`: effect kinds, methods, or command names written before kinds (still
+  matched, warned at parse, `Policy.warnCommandNames`); a command call meeting it is asked where it is decided
+  (`GmServer.confirmFirst`, `Effects.confirmFirst` over the effects read: a kind, a kind beside it, the command's name
+  as typed or with aliases resolved), a function only for its first line (a later one 409), a rule's command refused,
+  other methods in the gate (`Gate.ownersConfirm`); never an owner's request or an unasked call (`ConfirmFirstTest`,
+  `GmDecideGameTests.ownersConfirmFirstStillAsks`). Function macros are expanded in the prompt. → 202 `pending` with an id; the server asks
   that player in a sentence (`policy/Prompts`): the agent's optional `summary` (any call; `policy/Summary`: one
   line of at most 80 characters, no formatting, brackets or quotes, dropped when it spells the mod's name or its own
   labels in either language) in quotes, marked as the agent's words, then always the server's own facts
@@ -290,15 +289,15 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   not resolved), `[Allow]`/`[Deny]`/`[Details]` (the line ends there for clients that click; the typed `/almighty confirm|deny|show
   <nonce>`, 8 hex characters, five unknown ones in 10 minutes lock that player's lookups, and the exact call written
   out only without clicks: Bedrock, the console); the exact call on hover and behind `show`; the requester's question
-  ends with "You can undo it." for journaled block writes (`build`, setblock/fill/clone), "It cannot be undone." for
-  what is asked as irreversible for others, nothing for a `confirm_first` kind or a teleport (`Confirmations.undo`); on 26.x also a vanilla confirmation dialog with the same
+  ends with "You can undo it." for a `build` or a command whose every effect is `blocks` (no `destroy`, no `execute
+  store`; set by `GmServer.confirmFirst`), nothing otherwise (`Confirmations.undo`; E3.8 makes it data per kind); on 26.x also a vanilla confirmation dialog with the same
   buttons and the exact call, `Mc.confirmDialog`, except for Bedrock players; never clipped: a call too long to show
   is refused). Outcomes name the call the same way; a receipt shows the summary alone ("Done for you: <summary>
   [Undo]", lead's note) with the facts and exact call on hover, or the facts when there is no summary (`FactsTest`, `SummaryTest`,
   `GmConfirmGameTests.aQuestionShowsTheServersFactsBesideTheSummary`); only that player may answer; at most 3 waiting per player and 20 per agent;
   2 minutes. A request above the player's rights (or the agent's own call above its floor, for methods; limited per agent
   the same way) whose kind is in `[safety] ask_admin` → 202 for an admin; the owners online are told every admin decision (for
-  commands: when the player's own source cannot parse it, which then skips the requester's own question; the decider needs `almighty.approve` and the call's own node): merged with an
+  commands: when the player's own source cannot parse it; the decider needs `almighty.approve` and the call's own node): merged with an
   identical waiting one, 1 per player per 10 minutes, 20 per hour; put straight to the deciders online as a chat
   question with the facts and the exact call (`Decisions.direct`: at most 3 per admin and 1 per requester or agent
   every 10 minutes, never for a merged repeat; an admin joining later finds it in the inbox), the rest in one digest line at most every 10 minutes and
@@ -392,8 +391,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   not a decision: rules made below the owner run on under lag, the option `almighty.role` is ignored, a single-player
   host is not the owner, replies stay public. The decision: the gate marks the call
   (`Gate.BY_EFFECT`, dropped from incoming parameters; the method follows the mark), and asks no requester anything
-  but what the owner listed in `[safety] confirm_first` (`Confirmations.SAFE`/`SELF_ONLY`, the teleport partner and
-  the level pre-check retire there); a `command` call is decided by `GmServer.decide` in the server task that then
+  but what the owner listed in `[safety] confirm_first` (the default questions are deleted, E1.5); a `command` call is decided by `GmServer.decide` in the server task that then
   runs it (selectors resolved once), as the requester's own source at `Decision.level` (a chat button's own tp too:
   the clicker's request, kind `self.move`, E0.7); a `function` below the owner runs line by line (at most `CommandRunner.MAX_LINES`), each line
   decided at its turn: a refused first line refuses the call, a later one stops the rest and the call answers with
@@ -801,7 +799,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   (the requester's transcript, or each player in `to`, at most 8), the action listener (`GmServer.remember`: an
   agent's successful call with effects, not bookkeeping, `requests.*`, `memory.*`, `file`, `role`: who it was for,
   the agent's `summary` or the server's facts, the exact commands, where: `pos`, a build's first point, else the
-  requester's last message's place; personal when `give` or `Confirmations.personal`: only self-only commands aimed
+  requester's last message's place; personal when `give` or `memory/Personal`: only self-only commands aimed
   at the requester), and `memory.consolidate {player, observations ≤20, agreements ≤10 [{text, scope:
   self|players|server, players (names as written, also unseen), secret?}], drop?}`: the harness's background
   consolidator, unasked (never with `for` or `lease`), one writer per player (409 `busy`); node `notes.write`; it
@@ -1142,9 +1140,8 @@ Before planning or changing bot or vision behavior (including compatibility driv
 - GameTest (`src/devtest`, `almighty:floor` template from `scripts/gen_test_structures.py`): one batch per test
   (job clock and GM tickets are shared server-wide). The test world decides by effect on `survival-friends`
   (`GmGameTests.DEFAULT_PROFILE`, written by the first `gm(h)`; E1.1); a test that needs another profile sets it with
-  `GmGameTests.useProfile` and puts the default back with `restoreProfile`; tests of what only legacy does (requester
-  questions, the teleport partner, the level pre-check, askAdmin, the level-2 click) start with `legacyProfile`, marked
-  "Legacy-only" until E1.5/E1.6 delete them. `GmReplayRightsGameTests` replays the 29.11 Open Skies calls under legacy and
+  `GmGameTests.useProfile` and puts the default back with `restoreProfile`; tests of what only legacy does (askAdmin,
+  the level-2 click, v1's levels) start with `legacyProfile`, marked "Legacy-only" until E1.6 deletes them. `GmReplayRightsGameTests` replays the 29.11 Open Skies calls under legacy and
   profiles and fails on any changed outcome class (the template replay gate). Hold the job clock (`GmServer.testClock(ticks)`, 1 ms per
   reading on top of real time, never backwards) for per-tick slices without wall-clock timing, and release it at the
   end; a hold also ends by itself at its end tick, so a failed test never leaves it on for later tests, and tests

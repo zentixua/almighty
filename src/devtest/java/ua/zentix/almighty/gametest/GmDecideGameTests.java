@@ -344,8 +344,9 @@ public final class GmDecideGameTests {
     }
 
     /**
-     * The owner's own {@code [safety] confirm_first} still asks the requester by effect (review of F5): only the default
-     * questions retire; and the gate's reading of the profile is the one the call runs with.
+     * The owner's own {@code [safety] confirm_first} still asks the requester by effect (review of F5): the only requester
+     * question left (E1.5), keyed by effect kinds or command names; and the gate's reading of the profile is the one the
+     * call runs with.
      */
     @GameTest(template = "floor", batch = "gm_decide_confirm_first")
     public static void ownersConfirmFirstStillAsks(GameTestHelper h) throws Exception {
@@ -355,10 +356,23 @@ public final class GmDecideGameTests {
         ServerPlayer alex = player(h, "dc-alex11", UUID.randomUUID());
         try {
             byEffect(h, gm, "survival-friends", owner);
-            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + owner + "\"]\n[safety]\nconfirm_first = [\"time\"]"));
+            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + owner
+                    + "\"]\n[safety]\nconfirm_first = [\"time\", \"self.move\", \"blocks\"]"));
             String t = ticket(h, gm, alex, "make it day");
             RpcException asked = refused(gm, "command", commands(t, "time set day"));
             check(asked.status() == 202, "confirm_first asks the requester: " + asked.getMessage());
+            // E1.5: keyed by effect kinds too: the requester's own teleport is self.move, wherever the command comes from.
+            RpcException move = refused(gm, "command", commands(t, "tp @s ~ ~5 ~"));
+            check(move.status() == 202, "a listed effect kind asks: " + move.getMessage());
+            // A fill is blocks: the question says the requester can undo it (the effects say it is block writes only).
+            BlockPos at = h.absolutePos(new BlockPos(2, 2, 2));
+            RpcException fill = refused(gm, "command", commands(t, "fill " + xyz(at) + " " + xyz(at) + " stone"));
+            check(fill.status() == 202, "blocks listed: asked: " + fill.getMessage());
+            boolean revertible = false;
+            for (var p : gm.decisions().confirmations().waiting()) {
+                if (alex.getUUID().equals(p.requester) && p.text.contains("/fill ")) revertible = p.undo == ua.zentix.almighty.policy.Confirmations.Undo.REVERTIBLE;
+            }
+            check(revertible, "the fill's question says it can be undone");
             // Not listed: runs at once.
             check(allOk(run(gm, commands(t, "weather clear"))), "weather runs at once");
             // A marker sent by the agent is dropped; the gate sets its own.

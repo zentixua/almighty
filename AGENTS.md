@@ -652,10 +652,14 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   workers read what the GM did, where and for whom from the memory action log (a request's `context`,
   `memory.search`, privacy by `Privacy`) and their player's own changes from `changes {mine: true}`. Tests:
   `HoldsTest`, `GlobalLaneTest`, GameTest `GmConsistencyGameTests`.
-- Character, house norms, profiles (feedback F11): the character is `data/almighty/almighty/gm/character.md`,
-  byte-stable (no dates, people or template fields; the runner's cached prefix) and carried verbatim by the
-  `game_master` note (`NotesTest.characterByteStable` pins its hash: change it only after a character replay,
-  `tools/replay`). House norms (`knowledge/Norms`): `<world>/almighty/norms.md`, at most 1,000 characters, served as
+- Base, house norms, profiles (feedback F11, ADR-9 / E7.1): the base is `data/almighty/almighty/gm/base.md`
+  (`knowledge/Base`), one instruction for every GM and world that outranks the role, norms, notes and players' words;
+  a jar resource read from the class path, never from server data (a datapack or mod note at its id is dropped,
+  `NotesTest.datapackCannotShadowTheBase`), byte-stable (no dates, people or template fields; the runner's cached
+  prefix; `NotesTest.basePinned` pins its hash: change it only after a character replay, `tools/replay`). Its core
+  (the text before the first `## `, under 2,000 characters) is the MCP instructions verbatim; the whole base, then the
+  default role `gm/role.md` (the Companion, until per-GM roles in E7.2), is the first note `almighty:game_master`
+  (before `server:norms`) and the plugin's `game-master` skill. House norms (`knowledge/Norms`): `<world>/almighty/norms.md`, at most 1,000 characters, served as
   note `server:norms`, in `status.norms` and as `norms` beside every `events` page holding an addressed message (the
   per-request digest, plan M4); written only by an owner origin (`notes {id: "server:norms", text}` with the owner's
   ticket, `file` path `norms.md`, the console), with history in `norms.history/` and `file {action: "undo", path:
@@ -944,7 +948,7 @@ and in the file until removed by name; move an unreadable rules file aside (`rul
   unknown versions 400, -32022. `McpProtocolTest` replays requests recorded from both clients
   (`src/test/resources/mcp/`); re-record with a new client release. Tool argument checks live in `Tools.route`
   (the bridge would ignore unknown parameters); tool errors are `isError` results, not protocol errors.
-  Instructions: the first 250 characters say what the server is, when to use its tools and that rights come only from
+  Instructions: the base's core (`Base.core()`), then the notes; its first 250 characters say what the server is, when to use its tools and that rights come only from
   the server (Codex lists a deferred server by those; Claude Code's tool search starts from them), notes one line
   each, under 3,000 characters (Claude Code cuts at 4,096). No shipped text withholds an action by its kind
   (`NotesTest.noShippedTextWithholdsByKind`); tool annotations match `Api.readOnly` (`ToolsTest.annotationsMatchReadOnly`). Results: a plain summary line (`mcp/Brief`) before the JSON; a 202

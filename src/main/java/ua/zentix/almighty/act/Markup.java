@@ -340,6 +340,13 @@ public final class Markup {
             ChatActions.Kind kind = ChatActions.KINDS.get(kindName);
             if (kind == null) return null;
             List<String> rest = List.copyOf(words.subList(1, words.size()));
+            if (kindName.equals("run")) {
+                // A command keeps its colons and spacing: MiniMessage splits arguments at ':' (quote it to keep one).
+                String raw = String.join(":", values(args)).strip();
+                int space = raw.indexOf(' '), colon = raw.indexOf(':');
+                int cut = space < 0 ? colon : colon < 0 ? space : Math.min(space, colon);
+                rest = cut < 0 ? List.of() : List.of(raw.substring(cut + 1).strip());
+            }
             if (!kind.valid(rest)) return null;
             String id = idFor == null ? null : idFor.apply(new Spec(kindName, rest));
             if (id == null) return null;

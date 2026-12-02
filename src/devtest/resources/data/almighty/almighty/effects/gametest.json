@@ -2,7 +2,7 @@
   "_comment": "GameTest only. E3.10: a datapack-declared command of a kind other than world.explosive that names a reach gets an area snapshot (GmBlastGameTests.reachKindGetsSnapshot). E8.6: a datapack's global setting enters the lane and its block command holds its place (GmConsistencyGameTests.dataKindsJoinTheLaneAndHold).",
   "commands": {
     "almightytestterraform": {"kind": "blocks", "reach": 16},
-    "almightytestseason": {"kind": "world.shared", "global": true},
-    "almightytestpaint": "blocks"
+    "gmtestseason": {"kind": "world.shared", "global": true},
+    "gmtestpaint": "blocks"
   }
 }

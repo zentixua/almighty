@@ -443,9 +443,9 @@ public final class GmConsistencyGameTests {
         String[] held = {ua.zentix.almighty.world.Holds.owner(alex.getUUID(), "gm"), ua.zentix.almighty.world.Holds.owner(bob.getUUID(), "gm")};
         gm.consistency().testHolds(true, held);
         var dispatcher = h.getLevel().getServer().getCommands().getDispatcher();
-        dispatcher.register(net.minecraft.commands.Commands.literal("almightytestseason").then(net.minecraft.commands.Commands
+        dispatcher.register(net.minecraft.commands.Commands.literal("gmtestseason").then(net.minecraft.commands.Commands
                 .argument("season", com.mojang.brigadier.arguments.StringArgumentType.word()).executes(c -> 1)));
-        dispatcher.register(net.minecraft.commands.Commands.literal("almightytestpaint").then(net.minecraft.commands.Commands
+        dispatcher.register(net.minecraft.commands.Commands.literal("gmtestpaint").then(net.minecraft.commands.Commands
                 .argument("at", net.minecraft.commands.arguments.coordinates.BlockPosArgument.blockPos()).executes(c -> {
                     c.getSource().getLevel().setBlockAndUpdate(net.minecraft.commands.arguments.coordinates.BlockPosArgument.getBlockPos(c, "at"),
                             Blocks.GOLD_BLOCK.defaultBlockState());
@@ -457,16 +457,16 @@ public final class GmConsistencyGameTests {
             loadNow(h, 0, 0, 12, 12);
             String ta = ticket(h, gm, alex, "make it winter"), tb = ticket(h, gm, bob, "make it summer");
             long seen = gm.feed().read(0, 4096, 0).get("next").getAsLong();
-            JsonObject winter = GmDecideGameTests.run(gm, GmDecideGameTests.commands(ta, "almightytestseason winter")).getAsJsonArray().get(0).getAsJsonObject();
-            check(winter.has("global") && winter.getAsJsonObject("global").get("kind").getAsString().equals("almightytestseason"),
+            JsonObject winter = GmDecideGameTests.run(gm, GmDecideGameTests.commands(ta, "gmtestseason winter")).getAsJsonArray().get(0).getAsJsonObject();
+            check(winter.has("global") && winter.getAsJsonObject("global").get("kind").getAsString().equals("gmtestseason"),
                     "a datapack's global setting enters the lane: " + winter);
-            JsonObject summer = GmDecideGameTests.run(gm, GmDecideGameTests.commands(tb, "almightytestseason summer")).getAsJsonArray().get(0).getAsJsonObject();
+            JsonObject summer = GmDecideGameTests.run(gm, GmDecideGameTests.commands(tb, "gmtestseason summer")).getAsJsonArray().get(0).getAsJsonObject();
             check(summer.has("global"), "Bob's too: " + summer);
             boolean overrides = false;
             for (JsonElement e : gm.feed().read(seen, 200, 0).getAsJsonArray("events")) {
                 JsonObject o = e.getAsJsonObject();
-                if (o.get("type").getAsString().equals("global") && o.get("kind").getAsString().equals("almightytestseason")
-                        && o.has("overrides") && o.getAsJsonArray("overrides").toString().contains("almightytestseason winter")) overrides = true;
+                if (o.get("type").getAsString().equals("global") && o.get("kind").getAsString().equals("gmtestseason")
+                        && o.has("overrides") && o.getAsJsonArray("overrides").toString().contains("gmtestseason winter")) overrides = true;
             }
             check(overrides, "Bob's season overrides Alex's in the lane");
             // A lane key that is not a game rule is never run to read its state (review: setworldspawn would move the spawn).
@@ -474,7 +474,7 @@ public final class GmConsistencyGameTests {
             check(gm.consistency().state("setworldspawn").isJsonObject() && ua.zentix.almighty.platform.Mc.spawnPos(h.getLevel().getServer().overworld()).equals(spawn),
                     "reading setworldspawn's state leaves the spawn where it was");
             BlockPos spot = abs(h, 3, 2, 3);
-            check(GmDecideGameTests.allOk(GmDecideGameTests.run(gm, GmDecideGameTests.commands(ta, "almightytestpaint " + xyz(spot)))), "Alex paints");
+            check(GmDecideGameTests.allOk(GmDecideGameTests.run(gm, GmDecideGameTests.commands(ta, "gmtestpaint " + xyz(spot)))), "Alex paints");
             check(h.getLevel().getBlockState(spot).is(Blocks.GOLD_BLOCK), "painted");
             RpcException busy = GmDecideGameTests.refused(gm, "command", GmDecideGameTests.commands(tb, "fill " + xyz(spot) + " " + xyz(spot) + " minecraft:dirt"));
             check(busy.status() == 409 && busy.code().equals("busy"), "a datapack's blocks command holds its place: " + busy.getMessage());

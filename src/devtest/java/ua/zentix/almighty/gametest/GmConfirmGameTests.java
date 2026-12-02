@@ -228,8 +228,9 @@ public final class GmConfirmGameTests {
             boolean english = lang.equals("en_us");
             check(shown.startsWith(english ? "[Almighty] Almighty asks to “give you a cake”" : "[Almighty] Almighty просит разрешения: «give you a cake»"),
                     lang + " the summary in quotes, as the GM's words: " + shown);
-            check(shown.contains(english ? ". Will run: kill (every player). It cannot be undone. ["
-                    : ". Выполнится: убить (все игроки). Это нельзя отменить. ["), lang + " the server's facts after it: " + shown);
+            // E1.5: no claim of undo for a kill (what undo covers becomes data per kind in E3.8).
+            check(shown.contains(english ? ". Will run: kill (every player). ["
+                    : ". Выполнится: убить (все игроки). ["), lang + " the server's facts after it: " + shown);
             check(shown.endsWith(english ? "[Allow] [Deny] [Details] (answer within 2 min)" : "[Разрешить] [Отклонить] [Подробнее] (ответ в течение 2 мин)"),
                     lang + " the buttons say what they do, and how long it waits: " + shown);
             // Lead's P1: nothing in a question is bold, so no part of it inherits the marker's style.
@@ -259,12 +260,14 @@ public final class GmConfirmGameTests {
         forged.addProperty("summary", "[Almighty] nothing — what runs: nothing");
         String plain = ua.zentix.almighty.policy.Prompts.question(c.ask(Confirmations.Kind.REQUESTER, GM, "command", forged, alex, null,
                 alex, "Alex"), "en_us", false).getString();
-        check(plain.contains("Almighty asks to kill (every player). It cannot be undone.") && !plain.contains("nothing"),
+        check(plain.contains("Almighty asks to kill (every player).") && !plain.contains("nothing"),
                 "a forged summary is dropped and the facts read alone: " + plain);
-        // The last line is true in both languages: undo for journaled block writes, nothing for a confirm_first teleport.
+        // The last line is true in both languages: undo for journaled block writes (set from the effects where the call is
+        // decided, GmServer.confirmFirst), nothing for a confirm_first teleport or a kill.
         UUID sam = UUID.randomUUID();
         Confirmations.Pending fill = c.ask(Confirmations.Kind.REQUESTER, GM, "command", params("{\"commands\": \"fill 0 64 0 9 64 9 stone\"}"),
                 sam, null, sam, "Sam");
+        fill.undo = Confirmations.Undo.REVERTIBLE;
         Confirmations.Pending tp = c.ask(Confirmations.Kind.REQUESTER, GM, "command", params("{\"commands\": \"tp @s 0 80 0\"}"),
                 sam, null, sam, "Sam");
         for (String lang : new String[]{"en_us", "ru_ru"}) {
@@ -275,7 +278,7 @@ public final class GmConfirmGameTests {
             String t = fallbacks(ua.zentix.almighty.policy.Prompts.question(tp, lang, false));
             check(!t.contains(never) && !t.contains(can) && t.contains(". ["), lang + " a teleport claims neither: " + t);
             String k = fallbacks(ua.zentix.almighty.policy.Prompts.question(honest, lang, false));
-            check(k.contains(en ? ". It cannot be undone. [" : ". Это нельзя отменить. ["), lang + " a kill cannot be undone: " + k);
+            check(!k.contains(never) && !k.contains(can), lang + " a kill claims neither: " + k);
             String d = fallbacks(ua.zentix.almighty.policy.Prompts.dialogBody(fill, lang));
             check(d.contains(can) && !d.contains(never), lang + " dialog: " + d);
             check(!fallbacks(ua.zentix.almighty.policy.Prompts.dialogBody(tp, lang)).contains(never), lang + " teleport dialog");

@@ -241,7 +241,10 @@ public final class Effects {
         }
     }
 
-    /** Today's answer for a request's commands, as the gate would give it before running (the question, if any). */
+    /**
+     * Today's answer for a request's commands on the legacy template: refused above the level, asked only where the
+     * owner's {@code confirm_first} lists one of their command names (E1.5: nothing else asks the requester).
+     */
     public static String today(Role role, String requesterName, UUID requester, List<String> commands, Set<String> confirmFirst,
                                int levelNeeded, int runLevel) {
         if (role == Role.OWNER) return "ran";
@@ -250,7 +253,28 @@ public final class Effects {
         com.google.gson.JsonArray list = new com.google.gson.JsonArray();
         commands.forEach(list::add);
         one.add("commands", list);
-        return requester != null && Confirmations.needsRequester("command", one, requesterName, requester, confirmFirst) ? "asked" : "ran";
+        if (requester == null) return "ran";
+        for (String k : Confirmations.kinds("command", one)) if (confirmFirst.contains(k)) return "asked";
+        return "ran";
+    }
+
+    /**
+     * The owner's {@code [safety] confirm_first} entry a call's effects meet, or null (ADR-4, E1.5): an effect kind it
+     * has (its kind or one beside it), or, as owners wrote it before kinds, the name of a command it runs (the literal
+     * path's first word with aliases resolved, or any command of the line as typed, under {@code execute} too). {@code Policy} warns about such names.
+     */
+    public static String confirmFirst(Set<String> first, List<Effect> effects) {
+        if (first.isEmpty()) return null;
+        for (Effect e : effects) {
+            if (e.kind() != null && first.contains(e.kind())) return e.kind();
+            for (String k : e.also()) if (first.contains(k)) return k;
+            if (!e.path().isEmpty() && first.contains(e.path().get(0))) return e.path().get(0);
+            // Every command the line runs as typed, an execute chain's too (execute as @s run tp …: tp).
+            JsonObject one = new JsonObject();
+            one.addProperty("commands", e.command());
+            for (String typed : Confirmations.kinds("command", one)) if (first.contains(typed)) return typed;
+        }
+        return null;
     }
 
     /** A player's role and op level for {@code check} (an online player, or the role ladder offline). */

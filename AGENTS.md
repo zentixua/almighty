@@ -206,7 +206,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
 - `work/`: job queue, processed in order at tick end (`ServerTickEvent.Post`) while time remains (`work.ms_per_tick`,
   3 ms); the first job gets at least one slice. With several agents' jobs each agent gets an equal share and one slice,
   the first turn rotating per tick (`JobsTest`). Completion emits a `job` feed event (except snapshots). History:
-  last 50 jobs, undo snapshots totaling at most 4 million positions.
+  last 50 jobs, views' images totaling at most 4 million pixels; a job keeps nothing for undo (E3.1): `undo {job}`
+  reverts the journal change it wrote into (`Job.changeId`, still known for 10 000 jobs after they leave the history).
 - `world/Areas`: GM chunks, leased as a chunk rectangle with a one-chunk ring of neighbors.
 - `building/`: plan (`BuildPlan`: fill/set/layers, no world needed for unit tests) and build/undo job (`BuildJob`).
 - `view/`: top-down map (`MapView`, like a vanilla map), side/top/bottom view (`LookView`), blocks as text
@@ -585,7 +586,9 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   the receipt; `status.gm.journal` gives the pressure; E0.11, `DispatchTest.aPartlyRecordedChangeIsSaidInTheResult`,
   `GmJournalGameTests.anOversizedChangeIsKeptTruncatedAndAFailedOneMarked`). `undo {change}` /
   `/almighty undo <change>` revert in reverse write order, conflict-aware: a position goes back only if it still
-  holds what the change put there; the rest are `conflicts` in the job (`BuildJob.revert`). Another agent's or
+  holds the block the change put there (any state of it: wire power, a door opened), and a container only while it
+  holds what the change's build write left in it (journal record type 8, a contents hash); the rest are `conflicts`
+  in the job (`BuildJob.revert`). `undo {job}` is the same revert of the job's change (one undo, E3.1). Another agent's or
   requester's change needs `undo.any`; reverting an undo (a redo) needs the owner. `changes {limit?}` lists them;
   receipts and audit lines carry the change id. A rule's writes, every fire of it (a declarative rule's commands and,
   since E3.5, a script rule's own writes, through `Guard.recorded`), go to one change per rule (method `rule <name>`,
@@ -958,9 +961,8 @@ and in the file until removed by name; move an unreadable rules file aside (`rul
   (Incoming's `StopDrain`); otherwise they would also wait on GM tickets. Limit: `work.max_chunks` (1500), including rings.
 - Read only through `getChunkNow` and `LevelChunk` itself: snapshots and `blocks` never load unloaded chunks
   (checkerboard, `?`); use `area.prepare` to load. Entities: `getEntities` by bounding box (loaded sections, list snapshot).
-- Undo, both kinds, is conflict-aware: a job's undo puts a position back only while it holds the block the job left
-  (any state of it), a journal revert only while it holds the exact state; neither empties a container someone
-  filled since (`jobUndoLeavesLaterWork`). The journal keeps a container's data from before it was emptied for the
+- Undo is one mechanism, the journal's (E3.1), and conflict-aware: a position goes back only while it holds the block
+  the change left (any state of it); it never empties a container someone filled since (`jobUndoLeavesLaterWork`). The journal keeps a container's data from before it was emptied for the
   write (`Journal.Change.cleared`: a build's own clear, `mixin/ClearableMixin` for 1.21.1's `/fill`, `/setblock`,
   `/clone`; `changeUndoRestoresChestContents`).
 - Building places positions as `/fill` (`FillCommand`): first `getBlockEntity` (initializes a fresh chunk's pending

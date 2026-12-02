@@ -76,6 +76,10 @@ class PolicyTest {
                 {"[agents.gm]\nceiling = \"god\"", "agents.gm.ceiling"},
                 {"[agents.gm]\nceiling = \"member\"\nfloor = \"admin\"", "above its ceiling"},
                 {"[agents.gm]\nlimit = 3", "agents.gm: unknown key limit"},
+                // PURGE-345: no aliases or old keys: a command name in [safety] and policy.toml's version are mistakes.
+                {"[safety]\nconfirm_first = [\"tp\"]", "not an effect kind or method: tp"},
+                {"[safety]\nask_admin = [\"time\"]", "not an effect kind or method: time"},
+                {"version = 2", "unknown key version"},
                 {"preset = ", "not valid TOML"}}) {
             Policy.Invalid e = assertThrows(Policy.Invalid.class, () -> Policy.parse(c[0]), c[0]);
             assertTrue(e.getMessage().contains(c[1]), c[0] + " → " + e.getMessage());

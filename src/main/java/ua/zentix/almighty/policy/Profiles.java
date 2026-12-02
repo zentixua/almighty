@@ -60,7 +60,7 @@ public final class Profiles {
     static final Pattern NAME = Pattern.compile("[a-z0-9_-]{1,40}");
     private static final Pattern UUID_TEXT = Pattern.compile("(?i)[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}");
     private static final Set<String> KEYS = Set.of("version", "description", "reach", "floor", "above_rights", "reset_question",
-            "notify_victim", "norms_example", "roles", "limits", "style", "compat");
+            "notify_victim", "norms_example", "roles", "limits", "style");
 
     private Profiles() {}
 

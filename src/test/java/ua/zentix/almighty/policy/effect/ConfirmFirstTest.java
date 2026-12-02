@@ -17,17 +17,14 @@ class ConfirmFirstTest {
                 "minecraft:overworld", List.of(), ContentLimits.Amounts.NONE, 0, 1, null);
     }
 
+    /** Only effect kinds match (PURGE-345: a command name is a mistake the policy names, never matched). */
     @Test
-    void kindsAndCommandNamesMatch() {
+    void kindsMatch() {
         Effect tp = effect("tp Bob", List.of("teleport", "targets"), "others.move", Set.of());
         assertEquals("others.move", Effects.listed(Set.of("others.move"), List.of(tp)), "an effect kind");
-        assertEquals("tp", Effects.listed(Set.of("tp"), List.of(tp)), "the name as typed");
-        assertEquals("teleport", Effects.listed(Set.of("teleport"), List.of(tp)), "the alias resolved");
+        assertNull(Effects.listed(Set.of("tp", "teleport"), List.of(tp)), "command names do not match");
         Effect give = effect("minecraft:give Bob diamond", List.of("give"), "others.give", Set.of("spawn"));
         assertEquals("spawn", Effects.listed(Set.of("spawn"), List.of(tp, give)), "a kind beside the main one");
-        assertEquals("give", Effects.listed(Set.of("give"), List.of(give)), "a namespaced command's name");
-        Effect chained = effect("execute as @s run tp Bob", List.of("teleport", "targets"), "others.move", Set.of());
-        assertEquals("tp", Effects.listed(Set.of("tp"), List.of(chained)), "a name under execute (review)");
         assertNull(Effects.listed(Set.of("world.rules", "build"), List.of(tp, give)), "nothing listed it");
         assertNull(Effects.listed(Set.of(), List.of(tp)));
     }

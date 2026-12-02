@@ -261,7 +261,7 @@ public final class Effects {
     /**
      * The owner's {@code [safety] confirm_first} entry a call's effects meet, or null (ADR-4, E1.5): an effect kind it
      * has (its kind or one beside it), or, as owners wrote it before kinds, the name of a command it runs (the literal
-     * path's first word with aliases resolved, or the word as typed). {@code Policy} warns about such names.
+     * path's first word with aliases resolved, or any command of the line as typed, under {@code execute} too). {@code Policy} warns about such names.
      */
     public static String confirmFirst(Set<String> first, List<Effect> effects) {
         if (first.isEmpty()) return null;
@@ -269,9 +269,10 @@ public final class Effects {
             if (e.kind() != null && first.contains(e.kind())) return e.kind();
             for (String k : e.also()) if (first.contains(k)) return k;
             if (!e.path().isEmpty() && first.contains(e.path().get(0))) return e.path().get(0);
-            String typed = e.command().strip().replaceFirst("^[/$]+", "").split("\\s+", 2)[0].toLowerCase(java.util.Locale.ROOT);
-            if (typed.contains(":")) typed = typed.substring(typed.indexOf(':') + 1);
-            if (first.contains(typed)) return typed;
+            // Every command the line runs as typed, an execute chain's too (execute as @s run tp …: tp).
+            JsonObject one = new JsonObject();
+            one.addProperty("commands", e.command());
+            for (String typed : Confirmations.kinds("command", one)) if (first.contains(typed)) return typed;
         }
         return null;
     }

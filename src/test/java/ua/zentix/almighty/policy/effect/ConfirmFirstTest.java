@@ -26,6 +26,8 @@ class ConfirmFirstTest {
         Effect give = effect("minecraft:give Bob diamond", List.of("give"), "others.give", Set.of("spawn"));
         assertEquals("spawn", Effects.confirmFirst(Set.of("spawn"), List.of(tp, give)), "a kind beside the main one");
         assertEquals("give", Effects.confirmFirst(Set.of("give"), List.of(give)), "a namespaced command's name");
+        Effect chained = effect("execute as @s run tp Bob", List.of("teleport", "targets"), "others.move", Set.of());
+        assertEquals("tp", Effects.confirmFirst(Set.of("tp"), List.of(chained)), "a name under execute (review)");
         assertNull(Effects.confirmFirst(Set.of("world.rules", "build"), List.of(tp, give)), "nothing listed it");
         assertNull(Effects.confirmFirst(Set.of(), List.of(tp)));
     }

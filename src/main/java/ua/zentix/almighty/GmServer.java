@@ -1852,15 +1852,18 @@ public final class GmServer {
         if (first.isEmpty() || r.ticket() == null || Nodes.role(r.ticket().player()) == ua.zentix.almighty.policy.Role.OWNER) return;
         String listed = ua.zentix.almighty.policy.effect.Effects.confirmFirst(first, list);
         if (listed == null) return;
+        // The confirmed call itself: the requester's own yes, or an owner's or admin's [Allow] on an ask (that run carries
+        // the decider's ticket; the decider read the facts and the exact call, as the requester would have).
         Confirmations.Pending running = Confirmations.running();
-        if (running != null && running.kind == Confirmations.Kind.REQUESTER && method.equals(running.method)
-                && r.ticket().player().equals(running.requester)) return;
+        if (running != null && method.equals(running.method)
+                && (running.kind == Confirmations.Kind.ADMIN || r.ticket().player().equals(running.requester))) return;
         if (!mayAsk) throw RpcException.conflict("Not run: \"" + listed + "\" waits for the player's yes (confirm_first) and a function asks only for its first line; send it as a call of its own");
         Confirmations.Pending p = decisions.confirmations().ask(Confirmations.Kind.REQUESTER, caller, method, params, r.ticket().player(),
                 ua.zentix.almighty.policy.Node.COMMAND, r.ticket().player(), r.ticket().name());
         // What undo covers, from the effects read: the requester's [Undo] reverts block writes, so the question says so
         // only for those (no destroy mode, whose drops stay; no execute store, which writes what the journal does not keep).
-        if (!list.isEmpty() && list.stream().allMatch(e -> "blocks".equals(e.kind()) && e.also().isEmpty() && !e.path().contains("destroy")
+        // A function is decided line by line, so its first line's effects say nothing of the rest: no claim for it.
+        if (method.equals("command") && !list.isEmpty() && list.stream().allMatch(e -> "blocks".equals(e.kind()) && e.also().isEmpty() && !e.path().contains("destroy")
                 && !e.command().toLowerCase(java.util.Locale.ROOT).matches(".*\\bstore\\b.*"))) p.undo = Confirmations.Undo.REVERTIBLE;
         prompt(p);
         throw Confirmations.waiting(p, r.ticket().name());

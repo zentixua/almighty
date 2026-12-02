@@ -175,6 +175,25 @@ public final class CommandRunner {
     private static JsonArray run(MinecraftServer server, ServerLevel level, Vec3 pos, Entity as, List<String> commands, boolean quiet, As who) {
         JsonArray results = new JsonArray();
         for (String command : commands) {
+            // E6.2: reload and datapack enable|disable run off the server thread (Reloads), never vanilla's blocking way.
+            CommandSourceStack asking = source(server, level, pos, new Capture(), who);
+            Reloads.Change change = Reloads.asked(server, asking, command);
+            if (change != null && !(ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer)) {
+                throw new IllegalArgumentException("denied: reload and datapack enable|disable run only through the game master's own reload");
+            }
+            if (change != null && ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm) {
+                LOG.info("GM: /{} (off the tick)", command.startsWith("/") ? command.substring(1) : command);
+                gm.reloads().request(change);
+                JsonObject started = new JsonObject();
+                started.addProperty("command", command.startsWith("/") ? command.substring(1) : command);
+                started.addProperty("ok", true);
+                started.addProperty("reload", "started");
+                JsonArray out = new JsonArray();
+                out.add("Reloading off the tick; the reload event in the feed says when it applied and in how many ms.");
+                started.add("output", out);
+                results.add(started);
+                continue;
+            }
             // Scripts and rules reach here without the bridge's per-call check: the deny list applies to every GM command.
             String denied = DenyList.command(command);
             if (denied != null) {

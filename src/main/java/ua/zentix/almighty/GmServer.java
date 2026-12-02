@@ -152,6 +152,8 @@ public final class GmServer {
     /** World calls from bridge threads, run at tick end under the GM budget ({@link #runWorldCalls}). */
     private final Queue<Runnable> worldCalls = new ConcurrentLinkedQueue<>();
     private final LagGuard lagGuard = new LagGuard();
+    /** E6.2: the GM's reload and datapack enable|disable, off the server thread; each run ends in a reload feed event. */
+    private final ua.zentix.almighty.act.Reloads reloads;
     private volatile boolean stopped;
     /** A drain of world calls is queued with the server's task queue (runs between ticks). */
     private final java.util.concurrent.atomic.AtomicBoolean drainQueued = new java.util.concurrent.atomic.AtomicBoolean();
@@ -182,6 +184,7 @@ public final class GmServer {
         this.bots = new Bots(this);
         // F9: rules made below the owner pause under lag.
         rules.lagging(lagGuard::lagging);
+        this.reloads = new ua.zentix.almighty.act.Reloads(server, lagGuard::lagging, r -> feed.add("reload", r));
         this.effects = new ua.zentix.almighty.policy.effect.Effects(server, bots::isBotName,
                 (GmServer.configDir == null ? server.getServerDirectory().resolve("config").resolve("almighty") : GmServer.configDir).resolve("effects"));
         this.journal = new Journal(server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("changes"),
@@ -698,6 +701,10 @@ public final class GmServer {
     }
 
     /** This server's game master; null if the server has not started yet or has already stopped. */
+    public ua.zentix.almighty.act.Reloads reloads() {
+        return reloads;
+    }
+
     public static GmServer of(MinecraftServer server) {
         GmServer gm = current;
         return gm != null && gm.server == server ? gm : null;
@@ -921,6 +928,7 @@ public final class GmServer {
      * all tickets immediately (before Incoming's {@code StopDrain}).
      */
     void stop() {
+        reloads.stop();
         stopped = true;
         ua.zentix.almighty.packs.PackHost.uninstall();
         ua.zentix.almighty.documents.DocumentStore.listen(null);

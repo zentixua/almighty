@@ -24,7 +24,7 @@ public final class DenyList {
     private record Rule(Pattern pattern, String why) {}
 
     private static final List<Rule> COMMANDS = List.of(
-            new Rule(Pattern.compile("^(reload|save-off)\\b|^save-all\\s+flush\\b", Pattern.CASE_INSENSITIVE),
+            new Rule(Pattern.compile("^save-off\\b|^save-all\\s+flush\\b", Pattern.CASE_INSENSITIVE),
                     "stops or breaks the server; the owner can run it in the console"),
             // E6.1: stop runs through the restart wrapper (countdown, vanilla stop, exit code), only as a command call of
             // its own: never in a function, under execute, from a script, a rule or a bot, where vanilla would halt at once.
@@ -61,6 +61,8 @@ public final class DenyList {
                 // The one stop that passes: a command call whose only line is stop (E6.1, the restart wrapper).
                 if (cs.size() == 1 && plainStop(cs.get(0))) return null;
                 for (String c : cs) {
+                    // E6.2: a plain reload or datapack enable|disable line runs off the tick (act/Reloads).
+                    if (plainReload(c)) continue;
                     String why = command(c);
                     if (why != null) return why;
                 }
@@ -68,7 +70,9 @@ public final class DenyList {
             case "function" -> {
                 JsonObject args = p.get("args") instanceof JsonObject o ? o : new JsonObject();
                 for (String line : logicalLines(strings(p.get("lines")))) {
-                    String why = command(expand(line, args));
+                    String expanded = expand(line, args);
+                    if (RELOAD.matcher(strip(expanded)).find()) return "\"" + clip(strip(expanded)) + "\": " + RELOAD_WHY;
+                    String why = command(expanded);
                     if (why != null) return why;
                 }
             }
@@ -96,6 +100,8 @@ public final class DenyList {
                             String chat = o.get("chat").getAsString();
                             // A bot's own /gm is its own message (rehearsals), not a player's: allowed.
                             if (chat.startsWith("/") && !chat.matches("(?i)^/gm\\b.*")) {
+                                // A bot's command runs vanilla's way (its own player): a reload would hold the tick (E6.2).
+                                if (RELOAD.matcher(strip(chat)).find()) return "\"" + clip(strip(chat)) + "\": " + RELOAD_WHY;
                                 String why = command(chat);
                                 if (why != null) return why;
                             }
@@ -109,9 +115,20 @@ public final class DenyList {
         return null;
     }
 
+    /**
+     * E6.2: vanilla's reload and datapack enable|disable hold the server thread for the whole reload. On their own as a
+     * command line the server runs them off the tick ({@code act/Reloads}); inside a function or behind {@code execute
+     * … run} they would run vanilla's way, so there they are refused.
+     */
+    private static final Pattern RELOAD = Pattern.compile("^(reload|datapack\\s+(enable|disable))\\b", Pattern.CASE_INSENSITIVE);
+    private static final String RELOAD_WHY = "reload and datapack enable|disable hold the server for the whole reload this way; send each as"
+            + " its own line of a command call: the server runs it off the tick";
+
     /** The reason a command (with or without {@code /}, {@code execute … run} chains included) is refused, or null. */
     public static String command(String command) {
-        for (String seg : segments(command)) {
+        List<String> segs = segments(command);
+        for (String seg : segs) if (RELOAD.matcher(seg).find()) return "\"" + clip(seg) + "\": " + RELOAD_WHY;
+        for (String seg : segs) {
             for (Rule r : COMMANDS) {
                 if (r.pattern.matcher(seg).find()) return "\"" + clip(seg) + "\": " + r.why;
             }
@@ -123,6 +140,17 @@ public final class DenyList {
             if (r != null) return r.command();
         }
         return null;
+    }
+
+    /**
+     * Whether a command line is a plain {@code reload} or {@code datapack enable|disable …} (E6.2): written as the game
+     * reads it, with no control or format characters and nothing before it, so the reload wrapper's parse sees exactly
+     * what vanilla would run; any other shape stays refused (vanilla would run it the blocking way).
+     */
+    static boolean plainReload(String command) {
+        if (command == null || command.codePoints().anyMatch(c -> Character.isISOControl(c) || Character.getType(c) == Character.FORMAT)) return false;
+        String c = command.startsWith("/") ? command.substring(1) : command;
+        return !c.isEmpty() && !Character.isWhitespace(c.charAt(0)) && RELOAD.matcher(c).find();
     }
 
     /**

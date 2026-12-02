@@ -97,6 +97,107 @@ public final class GmRuleGameTests {
         return n;
     }
 
+    private static int packFormat() {
+        //? if >=26.1 {
+        /*return net.minecraft.SharedConstants.getCurrentVersion().packVersion(net.minecraft.server.packs.PackType.SERVER_DATA).major();
+        *///?} else {
+        return net.minecraft.SharedConstants.getCurrentVersion().getPackVersion(net.minecraft.server.packs.PackType.SERVER_DATA);
+        //?}
+    }
+
+    private static boolean hasFunction(net.minecraft.server.MinecraftServer s, String id) {
+        return s.getFunctions().get(net.minecraft.resources.ResourceLocation.parse(id)).isPresent();
+    }
+
+    /**
+     * E6.2 (spike Q2): the GM's datapack enable and disable run vanilla's reload off the server thread (act/Reloads):
+     * the call answers at once ("started"), the pack's function then exists, a rule fires across the reload (the bus is
+     * untouched), and disabling removes the function again; each run ends in a reload feed event with its time.
+     */
+    @GameTest(template = "floor", batch = "gm_rules_reload", timeoutTicks = 20000)
+    public static void reloadRunsOffTheTickAndRulesSurvive(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        java.nio.file.Path pack = server.getWorldPath(net.minecraft.world.level.storage.LevelResource.DATAPACK_DIR).resolve("almighty-e62");
+        java.nio.file.Files.createDirectories(pack.resolve("data/e62/function"));
+        java.nio.file.Files.writeString(pack.resolve("pack.mcmeta"), String.format(Locale.ROOT,
+                "{\"pack\":{\"pack_format\":%d,\"min_format\":%d,\"max_format\":%d,\"description\":\"E6.2 test\"}}", packFormat(), packFormat(), packFormat()));
+        java.nio.file.Files.writeString(pack.resolve("data/e62/function/hello.mcfunction"), "say hello from a pack\n");
+        ServerPlayer p = player(h, "reload-p", UUID.randomUUID());
+        BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
+        long after = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+        // Only this test's block (tests run side by side on 26.x), and gone by itself if the test fails before removing it.
+        call(gm, "rule.add", String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"reload-rule\",\"when\":{\"pos.0\":%d,\"pos.2\":%d},"
+                + "\"then\":[\"emit\"],\"ttl_hours\":0.1}", Gt.BREAK_EVENT, at.getX(), at.getZ()));
+        breaks(h, at, p);
+        check(emits(gm, after) == 1, "the rule fires before the reload");
+        JsonObject started = call(gm, "command", "{\"commands\":[\"datapack enable \\\"file/almighty-e62\\\"\"]}").getAsJsonArray().get(0).getAsJsonObject();
+        check(started.get("ok").getAsBoolean() && started.get("reload").getAsString().equals("started"), "answered at once, off the tick: " + started);
+        int[] stage = {0};
+        h.succeedWhen(() -> {
+            try {
+                if (stage[0] == 0) {
+                    // The reload runs in wall time (hundreds of ms); a GameTest tick on 26.x is much shorter.
+                    check(hasFunction(server, "e62:hello"), "the pack's function after the reload");
+                    breaks(h, at, p);
+                    check(emits(gm, after) >= 2, "the rule fired across the reload");
+                    call(gm, "command", "{\"commands\":[\"datapack disable \\\"file/almighty-e62\\\"\"]}");
+                    stage[0] = 1;
+                    throw new GameTestAssertException("disabling");
+                }
+                check(!hasFunction(server, "e62:hello"), "disabled: the function is gone");
+                boolean told = false;
+                for (JsonElement e : gm.feed().read(after, 1000, 0).getAsJsonArray("events")) {
+                    JsonObject o = e.getAsJsonObject();
+                    if (o.get("type").getAsString().equals("reload") && o.get("ok").getAsBoolean() && o.has("applied_ms")) told = true;
+                }
+                check(told, "a reload event says when it applied");
+                call(gm, "rule.remove", "{\"name\":\"reload-rule\"}");
+                server.getPlayerList().remove(p);
+                deleteTree(pack);
+            } catch (GameTestAssertException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new GameTestAssertException(e.toString());
+            }
+        });
+    }
+
+    //? if neoforge {
+    /*
+     * NeoForge's GameTest server is not a dedicated server, so vanilla's reload rebuilds its commands without the
+     * dedicated-only ones (op, ban, …) the server started with, and other tests use them. A real dedicated server keeps
+     * them. So on the test server only, the reload's own command registration gets them back, in the same step (tests
+     * run side by side on 26.x): the roots a dedicated tree has and this one lacks are added.
+     */
+    private static final ThreadLocal<Boolean> BUILDING_DEDICATED = ThreadLocal.withInitial(() -> false);
+
+    static {
+        net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.RegisterCommandsEvent e) -> {
+            if (BUILDING_DEDICATED.get() || e.getCommandSelection() != net.minecraft.commands.Commands.CommandSelection.INTEGRATED
+                    || !(net.neoforged.neoforge.server.ServerLifecycleHooks.getCurrentServer() instanceof net.minecraft.gametest.framework.GameTestServer)) {
+                return;
+            }
+            BUILDING_DEDICATED.set(true);
+            try {
+                var dedicated = new net.minecraft.commands.Commands(net.minecraft.commands.Commands.CommandSelection.DEDICATED, e.getBuildContext());
+                var root = e.getDispatcher().getRoot();
+                for (var child : dedicated.getDispatcher().getRoot().getChildren()) {
+                    if (root.getChild(child.getName()) == null) root.addChild(child);
+                }
+            } finally {
+                BUILDING_DEDICATED.set(false);
+            }
+        });
+    }
+    //?}
+
+    private static void deleteTree(java.nio.file.Path root) throws java.io.IOException {
+        try (var walk = java.nio.file.Files.walk(root)) {
+            for (java.nio.file.Path f : walk.sorted(java.util.Comparator.reverseOrder()).toList()) java.nio.file.Files.deleteIfExists(f);
+        }
+    }
+
     /**
      * Stability M9: a declarative rule's command writes are journaled (one change per rule, collecting up to a
      * minute), listed in `changes` and reverted by `undo {change}` like a call's.

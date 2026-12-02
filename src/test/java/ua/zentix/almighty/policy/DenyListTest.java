@@ -45,14 +45,16 @@ class DenyListTest {
 
     @ParameterizedTest
     @ValueSource(strings = {
-            "stop", "/stop", "reload", "save-off", "save-all flush", "SAVE-ALL FLUSH", "forceload add 0 0",
+            "stop", "/stop", "save-off", "save-all flush", "SAVE-ALL FLUSH", "forceload add 0 0",
             "tick rate 101", "tick rate 1000.5",
             "execute as @a run stop", "execute positioned 0 0 0 run forceload add 0 0",
             "tp @s 20000000 64 0", "teleport Bob 0 64 -20480000", "fill 20000000 0 0 20000010 5 10 stone",
             "clone 0 0 0 1 1 1 20480000 0 0", "setblock 0 0 20000001 stone", "place feature tree 20000000 70 0",
             "spreadplayers 20000000 0 1 10 false @a", "forceload query 20000000 0",
             "almighty revoke gm", "almighty agent add sneaky", "/almighty reload",
-            "execute run almighty agent remove gm", "gm hello", "execute as Owner run gm op me", "return run stop"})
+            "execute run almighty agent remove gm", "gm hello", "execute as Owner run gm op me", "return run stop",
+            // E6.2: behind execute vanilla's reload would hold the tick; alone it runs off the tick (act/Reloads).
+            "execute as @p run reload", "execute run datapack enable \"file/x\"", "return run datapack disable \"file/x\""})
     void deniedCommands(String command) {
         assertNotNull(DenyList.command(command), command);
     }
@@ -62,7 +64,8 @@ class DenyListTest {
             "stopsound @a", "reloadx", "save-all", "save-on", "forceload remove 0 0", "forceload query 0 0",
             "tick rate 100", "tick rate 20", "tick freeze", "tp @s 19999999 64 0", "say stop the server",
             "give @s stone 20000000", "time set 20000000", "execute as @a run say hi",
-            "say don't run stop", "tellraw @a \"run reload now\""})
+            "say don't run stop", "tellraw @a \"run reload now\"",
+            "datapack list"})
     void allowedCommands(String command) {
         assertNull(DenyList.command(command), command);
     }
@@ -126,8 +129,22 @@ class DenyListTest {
         assertNotNull(DenyList.reason("command", json("{\"commands\":[\"stop\",\"say bye\"]}")), "stop beside another line");
         assertNotNull(DenyList.reason("command", json("{\"commands\":[\"execute as @a run stop\"]}")), "under execute");
         assertNotNull(DenyList.reason("function", json("{\"lines\":[\"stop\"]}")), "a function line");
-        RpcException e = assertThrows(RpcException.class, () -> DenyList.check("command", json("{\"commands\":[\"reload\"]}")));
+        RpcException e = assertThrows(RpcException.class, () -> DenyList.check("command", json("{\"commands\":[\"save-off\"]}")));
         assertEquals(403, e.status());
         assertEquals("denied", e.code());
+    }
+
+    /** E6.2: a function's reload would run vanilla's blocking way: refused with how to send it instead. */
+    @org.junit.jupiter.api.Test
+    void reloadInsideAFunctionIsRefused() {
+        assertNotNull(DenyList.reason("function", json("{\"lines\": [\"say hi\", \"reload\"]}")));
+        assertNotNull(DenyList.reason("function", json("{\"lines\": [\"datapack enable \\\"file/x\\\"\"]}")));
+        // E6.2: on their own the server runs them off the tick; any other shape stays refused.
+        for (String c : new String[]{"reload", "/reload", "datapack enable \\\"file/x\\\"", "datapack disable \\\"file/x\\\""}) {
+            assertNull(DenyList.reason("command", json("{\"commands\": [\"" + c + "\"]}")), c);
+        }
+        assertNotNull(DenyList.reason("command", json("{\"commands\": [\" reload\"]}")), "a leading space");
+        assertNotNull(DenyList.command("reload"), "a GM command not taken by the wrapper (a script's, a rule's that did not parse)");
+        assertNotNull(DenyList.reason("bot.act", json("{\"name\": \"b\", \"actions\": [{\"chat\": \"/reload\"}]}")), "a bot's /reload runs vanilla's way");
     }
 }

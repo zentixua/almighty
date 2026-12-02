@@ -513,6 +513,15 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   who, where, how much, `source` and `until`; `status {rows: true[, kind]}` returns the same rows in `rights.rows`.
   A permission plugin's per-player values are read at evaluation, not compiled, so `/almighty check` shows decisions
   with them (`RightsViewTest`, `GmGateGameTests.rightsViewMatchesCheck`).
+- Reload lever (E6.2, spike Q2, `act/Reloads`): vanilla's `reload` and `datapack enable|disable` hold the server thread
+  for the whole reload (`reloadResources` ends in `managedBlock` there: 0.45–2.5 s bare, 9 s once on a modpack). A GM
+  command line that is one of them (read from vanilla's parse, `Reloads.asked`) is run by `CommandRunner` through the
+  wrapper instead: vanilla's reload started from its own thread (the tick waits only for the steps vanilla schedules on
+  it, 67–426 ms measured), one at a time, coalesced (what arrives while one runs shares the next), deferred while the
+  lag guard is on (2 minutes at most); the line answers `reload: started` and the run ends in a `reload` feed event
+  (`ok`, `applied_ms`, `packs`, `errors`). Behind `execute … run` or in a function they would run vanilla's way, so
+  `DenyList` refuses them there; kinds stay `server.admin` (vanilla table). Rules survive (the bus is untouched)
+  (`GmRuleGameTests.reloadRunsOffTheTickAndRulesSurvive`, `DenyListTest`).
 - Restart wrapper (E6.1, ADR-8, `work/Restart`): an agent's `command` call whose only line is `stop` is decided as any
   command (kind `server.restart`, in no template: the owner's, liftable by an owner's profile copy; never given by a
   click) and then runs `GmServer.stopServer`, not vanilla's `stop` at once: a translated countdown line to every player
@@ -525,7 +534,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   a rule, a bot) stays on the deny list. Trial: 41–67 ms from halt to exit, restarted by a shell loop and a systemd
   unit with `Restart=on-failure`; unsupervised it exits 0 and stays down (`GmDecideGameTests.stopIsTheOwnersThroughTheWrapper`,
   `DenyListTest.bridgeCalls`).
-- `policy/DenyList`: built-in deny list, refused for every agent and harness: `reload`,
+- `policy/DenyList`: built-in deny list, refused for every agent and harness: `stop` (but as its own command call, E6.1),
   `save-off`, `save-all flush`, `forceload add`, `tick rate` > 100, `almighty …` (agents and policy are the owner's),
   far commands, builds, areas and bot spawns in a region a compat module declares unsafe (`world/UnsafeRegions`, set
   at start from `Compat.unsafeRegions`: Sable's plots, |x| or |z| ≥ 20 000 000, `compat/sable/SablePlots`, only while

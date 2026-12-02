@@ -295,10 +295,9 @@ public final class GmGameTests {
                 .thenExecute(() -> {
                     JsonObject r = result(undo.get());
                     check(r.get("state").getAsString().equals("done") && r.get("undo_of").getAsLong() == id.get(), "undo: " + r);
-                    // History retains only the undo's own snapshot: it restored and released the build snapshot.
-                    long undoRetained = gm(h).jobs().get(r.get("id").getAsLong()).retained();
-                    check(gm(h).jobs().get(id.get()).retained() == 0 && undoRetained == r.get("changed").getAsLong(),
-                            "retained positions: build " + gm(h).jobs().get(id.get()).retained() + ", undo " + undoRetained + ", expected 0 and " + r.get("changed"));
+                    // One undo (E3.1): the build keeps nothing in memory for it; its undo reverted the build's journal change.
+                    check(gm(h).jobs().get(id.get()).retained() == 0 && r.get("reverted_change").getAsLong() == gm(h).jobs().get(id.get()).changeId()
+                            && r.get("changed").getAsLong() > 0, "undo {job} reverts the job's change: " + r);
                     h.assertBlockPresent(Blocks.CHEST, chest);
                     ChestBlockEntity back = Gt.blockEntity(h, chest, ChestBlockEntity.class);
                     check(back.getItem(0).is(Items.DIAMOND) && back.getItem(0).getCount() == 3, "chest after undo: " + back.getItem(0));

@@ -252,8 +252,9 @@ public final class GmSetupGameTests {
     }
 
     /**
-     * F17 on the live server: an existing install (policy version 1, the world on legacy) runs ENOTzRPG's and
-     * MartinFrances's requests of 29.11 as they ran that night (refused by the game, asked, refused by the policy);
+     * F17 on the live server: an existing install (policy version 1, the world on the legacy template) runs ENOTzRPG's and
+     * MartinFrances's requests of 29.11 (since E1.3 refused for their level where that night they were refused by the
+     * game or asked; refused by the policy);
      * the owner's offer counts them from the audit, says how many the friends template would have run, and the owner's
      * switch makes ENOT's refused give run at once; undo goes back.
      */
@@ -268,11 +269,12 @@ public final class GmSetupGameTests {
                 java.time.Instant since = java.time.Instant.now().minusSeconds(1);
                 var at = h.absolutePos(new net.minecraft.core.BlockPos(1, 2, 1));
                 String xyz = at.getX() + " " + at.getY() + " " + at.getZ();
-                // R17: elytra and fireworks; a member runs at level 0 today, so the game refuses both.
+                // R17: elytra and fireworks; a member runs at level 0 on the legacy template, so give (level 2) is
+                // refused before it runs (E1.3; v1 ran it and the game refused it).
                 Object r17 = answer(gm, "command", params("{\"commands\":[\"give mig-ENOT minecraft:elytra 1\",\"give mig-ENOT minecraft:firework_rocket 16\"],\"for\":\"%s\"}",
                         ticket(h, gm, enot, "elytra and fireworks")));
-                check(r17 instanceof JsonElement && ua.zentix.almighty.audit.Audit.gameRefused("command", (JsonElement) r17), "R17 refused by the game: " + r17);
-                // R27, R28, R41, R42: asked today.
+                check(r17 instanceof RpcException e17 && e17.status() == 403 && e17.details().has("needs_level"), "R17 refused for its level: " + r17);
+                // R27, R28, R41, R42: v1 asked; the legacy template asks no requester and refuses them for their level.
                 askedAndCancelled(gm, enot, answer(gm, "command", params("{\"commands\":[\"data get block " + xyz + "\"],\"for\":\"%s\"}",
                         ticket(h, gm, enot, "what is in the command block"))), "R27");
                 askedAndCancelled(gm, enot, answer(gm, "command", params("{\"commands\":[\"spreadplayers " + at.getX() + " " + at.getZ()
@@ -289,7 +291,7 @@ public final class GmSetupGameTests {
                 var offer = ua.zentix.almighty.policy.Migration.offer(gm.audit().since(since), since, gm.policies().current().owners(), id -> null);
                 var en = offer.players().stream().filter(c -> c.player().equals(enotId)).findFirst().orElseThrow(() -> new GameTestAssertException("no ENOT in " + offer));
                 var mf = offer.players().stream().filter(c -> c.player().equals(martinId)).findFirst().orElseThrow(() -> new GameTestAssertException("no Martin in " + offer));
-                check(en.refused() >= 1 && en.total() == 5 && en.wouldRun() == 5 && en.name().equals("mig-ENOT"), "ENOT: " + en);
+                check(en.refused() == 5 && en.asked() == 0 && en.total() == 5 && en.wouldRun() == 5 && en.name().equals("mig-ENOT"), "ENOT: " + en);
                 check(mf.refused() == 2 && mf.asked() == 0 && mf.wouldRun() == 0, "Martin: " + mf);
                 check(offer.players().stream().noneMatch(c -> c.player().equals(owner.getUUID())), "the owner's own requests are not counted");
                 String code = gm.switchCode(owner.getUUID());
@@ -306,6 +308,7 @@ public final class GmSetupGameTests {
                 // The owner's click: this world decides by the template; ENOT's give runs at once now.
                 check(gm.migrate("setup-owner") == null && profileOnDisk(gm).equals("survival-friends") && !gm.migrationOpen(), "switched");
                 gm.profile();
+                // Five refusals for their level did not cool ENOT's /gm down (E1.3: as v1's game refusals did not).
                 Object again = answer(gm, "command", params("{\"commands\":[\"give mig-ENOT minecraft:elytra 1\"],\"for\":\"%s\"}", ticket(h, gm, enot, "elytra please")));
                 check(again instanceof JsonElement && !ua.zentix.almighty.audit.Audit.gameRefused("command", (JsonElement) again)
                         && enot.getInventory().countItem(net.minecraft.world.item.Items.ELYTRA) == 1, "runs at once after the switch: " + again);

@@ -370,9 +370,19 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   allowance by kind in the profile → command level: the role's `max_level`, never below the player's own op level,
   under the ceiling; `mods` only at the player's own level → owner limits → map reset asks an owner, the owner too →
   run). The owner's own tables `config/almighty/effects/*.json` load after the data ones and win (read again when a
-  file changes). On a world on `legacy` the effect is shadow only (`Effects.shadow`: logged at INFO, `Almighty
-  effect: …`, today's answer beside the one by effect in `survival-friends`, kept for `/almighty check recent`).
-  On any other profile (F5) the decision switches: the gate reads the profile once and marks the call
+  file changes). Since E1.3 (ADR-4) every world decides by effect: a world without a profile is on the `legacy`
+  template, policy.toml version 1's meaning compiled into kinds and levels (every kind for every role, `max_level`
+  0/0/2/3 for guest/member/builder/admin as v1's `Role.commandLevel`, the kind `mods` so mod commands run at the role's
+  level too, no reset question; the preset, quotas, zones and `confirm_first` as before, and `[safety] ask_admin` for a
+  listed command above the requester's level still goes to an admin, `GmServer.decide` → `askAdmin`). What v1 did and
+  the template does not: requester questions and their anti-nag 429s, and a command above the level is refused before
+  it runs (403 with `needs_level`; not counted toward the `/gm` cool-down, as v1's game refusals were not) instead of
+  failing in the game (`PolicyTest.v1MeansTheSame`, the replay gate). A chat button's own teleport keeps v1's level 2
+  for its clicker there (`GmServer.decide`; `GmMarkupGameTests.aButtonIsItsRecipientsOnceUntilItExpires`). On
+  legacy a refused or asked call is still shadowed (`Effects.shadow`: logged at INFO, `Almighty effect: …`, the answer
+  beside the one in `survival-friends`, kept for `/almighty check recent` and the migration offer). Legacy keeps what is
+  not a decision: rules made below the owner run on under lag, the option `almighty.role` is ignored, a single-player
+  host is not the owner, replies stay public. The decision: the gate marks the call
   (`Gate.BY_EFFECT`, dropped from incoming parameters; the method follows the mark), and asks no requester anything
   but what the owner listed in `[safety] confirm_first` (`Confirmations.SAFE`/`SELF_ONLY`, the teleport partner and
   the level pre-check retire there); a `command` call is decided by `GmServer.decide` in the server task that then
@@ -463,9 +473,9 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   minutes; `/almighty act <id>` accepts only the player's own click (`Mc.typedBy`) and runs a `command` call through
   `Dispatch` with a ticket minted for the click (gate, deny list, confirmations, receipt, journal), undo through
   `/almighty undo` (`MarkupTest`, `GmMarkupGameTests`). A tp button's own command, bound to its click's ticket
-  (`Tickets.clickCommand`), runs at vanilla's `/tp` level 2 for its clicker (`GmServer.commandAs`) on a legacy world: members and
-  guests have level 0, so without it the button fails for every non-operator. By effect the click is decided as the
-  clicker's own command (`self.move` at the role's level; refused, the clicker is told who can allow it;
+  (`Tickets.clickCommand`), runs at vanilla's `/tp` level 2 for its clicker (`GmServer.commandAs`, and on the legacy template in `GmServer.decide`, E1.3): members and
+  guests have level 0 there, so without it the button fails for every non-operator. On a profile the click is decided
+  as the clicker's own command (`self.move` at the role's level; refused, the clicker is told who can allow it;
   `GmMarkupGameTests.aTeleportButtonIsDecidedByEffect`). Markup over 8192 characters, a tag over 512
   and more than 32 open tags stay literal: the parse runs on the server thread once per recipient. `feed/`: event feed and a player's
   private channel to the GM: `/gm <text>` (any player) emits `gm` in the feed, invisible to others, and echoes "You → Almighty: <text>"
@@ -675,7 +685,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   singleplayer, legacy; a datapack overrides, the owner's copy in `config/almighty/profiles/` wins; no UUIDs), each
   with roles' effect kinds (cumulative up the ladder; commands are decided by them since F5), limits, `[style] replies`
   and a norms example. A world picks one in `<world>/almighty/world.toml` (`profile = "<name>"`, owner origin, `file`
-  path `world.toml`); none is `legacy`: policy.toml v1 decides and replies stay public. `status` gives `profile` and
+  path `world.toml`); none is the `legacy` template (policy.toml v1's rights by effect, E1.3) and replies stay public. `status` gives `profile` and
   `style`; a `say` with a ticket and no `to` goes to the requester alone where the style says (`private`, or `auto`
   above `public_fallback_at` online).
 - Setup by conversation (feedback F16, `policy/Setup`, note `almighty:setup`): a world that never ran Almighty, on a

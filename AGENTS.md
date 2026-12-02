@@ -765,7 +765,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   workers read what the GM did, where and for whom from the memory action log (a request's `context`,
   `memory.search`, privacy by `Privacy`) and their player's own changes from `changes {mine: true}`. Load test: `analyze.py` reports 409 `busy` per request type
   (`busy_by_type`). Tests: `HoldsTest`, `GlobalLaneTest`, `EffectTableTest.shippedConflicts|conflictsAreData`, GameTest
-  `GmConsistencyGameTests` (`aTableKindJoinsTheLaneAndHolds`).
+  `GmConsistencyGameTests` (`dataKindsJoinTheLaneAndHold`).
 - Base, house norms, profiles (feedback F11, ADR-9 / E7.1): the base is `data/almighty/almighty/gm/base.md`
   (`knowledge/Base`), one instruction for every GM and world that outranks the role, norms, notes and players' words;
   a jar resource read from the class path, never from server data (a datapack or mod note at its id is dropped,

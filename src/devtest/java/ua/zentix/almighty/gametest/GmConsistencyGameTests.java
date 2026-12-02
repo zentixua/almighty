@@ -430,6 +430,65 @@ public final class GmConsistencyGameTests {
     }
 
     /**
+     * E8.6 (ADR-12): conflicts are settled from effect kinds, so a datapack's commands join by their table entries
+     * (the devtest's {@code effects/gametest.json}): its season command, of kind {@code world.shared} (in the tables'
+     * {@code lane}), enters the lane keyed by its root, and Bob's later season over Alex's is an override; its paint command, of
+     * kind {@code blocks} (in the tables' {@code holds}), holds its place, so Bob's fill there is busy.
+     */
+    @GameTest(template = "floor", batch = "gm_consistency_data_kinds", timeoutTicks = 400, skyAccess = true)
+    public static void dataKindsJoinTheLaneAndHold(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "cons-dk-alex", UUID.randomUUID()), bob = player(h, "cons-dk-bob", UUID.randomUUID());
+        String[] held = {ua.zentix.almighty.world.Holds.owner(alex.getUUID(), "gm"), ua.zentix.almighty.world.Holds.owner(bob.getUUID(), "gm")};
+        gm.consistency().testHolds(true, held);
+        var dispatcher = h.getLevel().getServer().getCommands().getDispatcher();
+        dispatcher.register(net.minecraft.commands.Commands.literal("gmtestseason").then(net.minecraft.commands.Commands
+                .argument("season", com.mojang.brigadier.arguments.StringArgumentType.word()).executes(c -> 1)));
+        dispatcher.register(net.minecraft.commands.Commands.literal("gmtestpaint").then(net.minecraft.commands.Commands
+                .argument("at", net.minecraft.commands.arguments.coordinates.BlockPosArgument.blockPos()).executes(c -> {
+                    c.getSource().getLevel().setBlockAndUpdate(net.minecraft.commands.arguments.coordinates.BlockPosArgument.getBlockPos(c, "at"),
+                            Blocks.GOLD_BLOCK.defaultBlockState());
+                    return 1;
+                })));
+        try {
+            GmDecideGameTests.byEffect(h, gm, "survival-friends", UUID.randomUUID());
+            ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+            loadNow(h, 0, 0, 12, 12);
+            String ta = ticket(h, gm, alex, "make it winter"), tb = ticket(h, gm, bob, "make it summer");
+            long seen = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+            JsonObject winter = GmDecideGameTests.run(gm, GmDecideGameTests.commands(ta, "gmtestseason winter")).getAsJsonArray().get(0).getAsJsonObject();
+            check(winter.has("global") && winter.getAsJsonObject("global").get("kind").getAsString().equals("gmtestseason"),
+                    "a datapack's global setting enters the lane: " + winter);
+            JsonObject summer = GmDecideGameTests.run(gm, GmDecideGameTests.commands(tb, "gmtestseason summer")).getAsJsonArray().get(0).getAsJsonObject();
+            check(summer.has("global"), "Bob's too: " + summer);
+            boolean overrides = false;
+            for (JsonElement e : gm.feed().read(seen, 200, 0).getAsJsonArray("events")) {
+                JsonObject o = e.getAsJsonObject();
+                if (o.get("type").getAsString().equals("global") && o.get("kind").getAsString().equals("gmtestseason")
+                        && o.has("overrides") && o.getAsJsonArray("overrides").toString().contains("gmtestseason winter")) overrides = true;
+            }
+            check(overrides, "Bob's season overrides Alex's in the lane");
+            // A lane key that is not a game rule is never run to read its state (review: setworldspawn would move the spawn).
+            var spawn = ua.zentix.almighty.platform.Mc.spawnPos(h.getLevel().getServer().overworld());
+            check(gm.consistency().state("setworldspawn").isJsonObject() && ua.zentix.almighty.platform.Mc.spawnPos(h.getLevel().getServer().overworld()).equals(spawn),
+                    "reading setworldspawn's state leaves the spawn where it was");
+            BlockPos spot = abs(h, 3, 2, 3);
+            check(GmDecideGameTests.allOk(GmDecideGameTests.run(gm, GmDecideGameTests.commands(ta, "gmtestpaint " + xyz(spot)))), "Alex paints");
+            check(h.getLevel().getBlockState(spot).is(Blocks.GOLD_BLOCK), "painted");
+            RpcException busy = GmDecideGameTests.refused(gm, "command", GmDecideGameTests.commands(tb, "fill " + xyz(spot) + " " + xyz(spot) + " minecraft:dirt"));
+            check(busy.status() == 409 && busy.code().equals("busy"), "a datapack's blocks command holds its place: " + busy.getMessage());
+            check(h.getLevel().getBlockState(spot).is(Blocks.GOLD_BLOCK), "nothing of Bob's written");
+            h.succeed();
+        } finally {
+            gm.consistency().testHolds(false, held);
+            GmDecideGameTests.restore(h, gm, before);
+            h.getLevel().getServer().getPlayerList().remove(alex);
+            h.getLevel().getServer().getPlayerList().remove(bob);
+        }
+    }
+
+    /**
      * A busy build charges nothing (the box is claimed before the quota): with 4 blocks an hour, Bob's 3-block build over
      * Alex's is busy, and his 4-block build beside it still fits. A command whose later line throws at run time keeps
      * its earlier line's global change in the lane.
@@ -487,52 +546,6 @@ public final class GmConsistencyGameTests {
             gm.roles().set(ida, "cons-q-alex", null, null, ua.zentix.almighty.policy.Role.OWNER, "test");
             gm.roles().set(idb, "cons-q-bob", null, null, ua.zentix.almighty.policy.Role.OWNER, "test");
             gm.policies().set(before);
-            h.getLevel().getServer().getPlayerList().remove(alex);
-            h.getLevel().getServer().getPlayerList().remove(bob);
-        }
-    }
-
-    /**
-     * E8.6 (ADR-12): conflicts are settled from the effect tables, so a mod's or datapack's command joins by its table
-     * alone. An owner's table (read as datapack tables are) makes {@code list} a shared setting: {@code list uuids}
-     * then enters the global lane under its root, which it did not before. It makes {@code particle} block work:
-     * Alex's particle holds the point it names, and Bob's fill over it is busy.
-     */
-    @GameTest(template = "floor", batch = "gm_consistency_tables", timeoutTicks = 400, skyAccess = true)
-    public static void aTableKindJoinsTheLaneAndHolds(GameTestHelper h) throws Exception {
-        GmServer gm = gm(h);
-        Policy before = gm.policies().current();
-        java.nio.file.Path file = gm.effects().ownerDir().resolve("e86-test.json");
-        ServerPlayer alex = player(h, "cons-tb-alex", UUID.randomUUID()), bob = player(h, "cons-tb-bob", UUID.randomUUID());
-        String[] held = {ua.zentix.almighty.world.Holds.owner(alex.getUUID(), "gm"), ua.zentix.almighty.world.Holds.owner(bob.getUUID(), "gm")};
-        gm.consistency().testHolds(true, held);
-        try {
-            JsonObject plain = GmGameTests.call(h, "command", GmGameTests.params("{\"commands\":[\"list uuids\"]}")).join()
-                    .getAsJsonArray().get(0).getAsJsonObject();
-            check(plain.get("ok").getAsBoolean() && !plain.has("global"), "list is a read in vanilla's table: not in the lane: " + plain);
-            java.nio.file.Files.createDirectories(file.getParent());
-            java.nio.file.Files.writeString(file, "{\"commands\": {\"list\": {\"kind\": \"world.shared\"}, \"particle\": \"blocks\"}}");
-            gm.effects().reread();
-            JsonObject shared = GmGameTests.call(h, "command", GmGameTests.params("{\"commands\":[\"list uuids\"]}")).join()
-                    .getAsJsonArray().get(0).getAsJsonObject();
-            check(shared.has("global") && shared.getAsJsonObject("global").get("kind").getAsString().equals("list"),
-                    "a table's world.shared command enters the lane: " + shared);
-            GmDecideGameTests.byEffect(h, gm, "survival-friends", UUID.randomUUID());
-            ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
-            loadNow(h, 0, 0, 12, 12);
-            String ta = ticket(h, gm, alex, "sparks here"), tb = ticket(h, gm, bob, "a dirt floor");
-            BlockPos spark = abs(h, 3, 3, 3), b1 = abs(h, 1, 2, 1), b2 = abs(h, 5, 3, 5);
-            JsonElement sparks = GmDecideGameTests.run(gm, GmDecideGameTests.commands(ta, "particle minecraft:flame " + xyz(spark)));
-            check(GmDecideGameTests.allOk(sparks), "Alex's particle runs: " + sparks);
-            RpcException busy = GmDecideGameTests.refused(gm, "command", GmDecideGameTests.commands(tb, "fill " + xyz(b1) + " " + xyz(b2) + " minecraft:dirt"));
-            check(busy.status() == 409 && busy.code().equals("busy"), "a table's block command holds its point: Bob's fill is busy: " + busy.getMessage());
-            check(!h.getLevel().getBlockState(b1).is(Blocks.DIRT), "nothing of Bob's written");
-            h.succeed();
-        } finally {
-            java.nio.file.Files.deleteIfExists(file);
-            gm.effects().reread();
-            gm.consistency().testHolds(false, held);
-            GmDecideGameTests.restore(h, gm, before);
             h.getLevel().getServer().getPlayerList().remove(alex);
             h.getLevel().getServer().getPlayerList().remove(bob);
         }

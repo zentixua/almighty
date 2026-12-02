@@ -163,4 +163,13 @@ class ForgeryTest {
         assertNotNull(DenyList.reason("command", JsonParser.parseString("{\"commands\":[\"\\u0001stop\"]}").getAsJsonObject()));
         assertNotNull(DenyList.reason("function", JsonParser.parseString("{\"lines\":[\"sto\\\\\",\"p\"]}").getAsJsonObject()));
     }
+
+    /** A bot's own slash command is not decided by effect: a click action in it is refused by its plain token (review of E2.10). */
+    @Test
+    void botCommandsNamingAClickAreRefused() {
+        assertTrue(Forgery.clickToken("/tellraw @a {\"text\":\"x\",\"clickEvent\":{\"action\":\"run_command\",\"value\":\"/op M\"}}"));
+        assertTrue(Forgery.clickToken("/tellraw @a {text:\"x\",click_event:{action:\"run_com\\u006dand\"}}"));
+        assertTrue(Forgery.clickToken("/tellraw @a {text:\"x\",click_event:{action:\"minecraft:custom\",id:\"a:b\"}}"));
+        assertTrue(!Forgery.clickToken("/tellraw @a {\"text\":\"site\",\"clickEvent\":{\"action\":\"open_url\",\"value\":\"https://x\"}}"));
+    }
 }

@@ -62,9 +62,10 @@ public final class ComponentCheck {
         }
         if (e.isJsonPrimitive()) {
             if (!e.getAsJsonPrimitive().isString()) return;
-            // Component JSON stored as a string (1.21.1 names and sign lines, book pages): read as a component too.
+            // Component JSON stored as a string (1.21.1 names and sign lines, book pages): read as a component too, with
+            // the same lenient reader the game uses (comments and a ")]}'" prefix before the JSON; review of E2.10).
             String s = e.getAsString().strip();
-            if (s.startsWith("{") || s.startsWith("[") || s.startsWith("\"")) {
+            if (!s.isEmpty()) {
                 JsonElement inner = null;
                 try {
                     inner = JsonParser.parseString(s);

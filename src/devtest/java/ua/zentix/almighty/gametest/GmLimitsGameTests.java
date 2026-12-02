@@ -328,6 +328,10 @@ public final class GmLimitsGameTests {
             RpcException args = refused(gm, "command", commands(t, "tellraw @s {\"translate\":\"chat.square_brackets\",\"with\":[\"Almi\",{\"text\":\"ghty\"}]}"));
             check(args.status() == 403 && args.getMessage().contains("[Almighty]"), "translation arguments: " + args.getMessage());
             run(GM, gm, "command", commands(t, "tellraw @s " + clicked("site", "open_url")));
+            // An inline loot function carries text too (review of E2.10): item modify's set_name with a click.
+            RpcException inline = refused(gm, "command", commands(t, "item modify entity @s weapon.mainhand {function:\"minecraft:set_name\",target:\"custom_name\",name:"
+                    + clicked("x", "run_command") + "}"));
+            check(inline.status() == 403, "an inline loot function's click: " + inline.getMessage());
         } finally {
             gm.policies().set(before);
             h.getLevel().getServer().getPlayerList().remove(alex);

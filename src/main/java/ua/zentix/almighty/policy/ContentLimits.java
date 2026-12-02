@@ -361,17 +361,20 @@ public final class ContentLimits {
                         item(server, raw, stack);
                         // E2.10: the text an item carries (a name, lore, a book's pages), read as the game encodes it.
                         if (!stack.isEmpty()) {
-                            ItemStack.CODEC.encodeStart(server.registryAccess().createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE), stack)
-                                    .result().ifPresent(json -> components.add(json));
+                            var json = ItemStack.CODEC.encodeStart(server.registryAccess().createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE), stack).result();
+                            // An item the game cannot write back is text nobody can read first (review of E2.10).
+                            if (json.isPresent()) components.add(json.get());
+                            else refuse(UNCHECKED, raw + ": its components cannot be read back to check: needs the owner");
                         }
                     } catch (CommandSyntaxException e) {
                         refuse(UNCHECKED, raw + ": " + e.getMessage());
                     }
                 } else if (v instanceof net.minecraft.network.chat.Component c) {
                     // tellraw, title, bossbar, team and scoreboard text: the parsed component, canonical (E2.10).
-                    net.minecraft.network.chat.ComponentSerialization.CODEC.encodeStart(
-                            server.registryAccess().createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE), c)
-                            .result().ifPresent(json -> components.add(json));
+                    var json = net.minecraft.network.chat.ComponentSerialization.CODEC.encodeStart(
+                            server.registryAccess().createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE), c).result();
+                    if (json.isPresent()) components.add(json.get());
+                    else refuse(UNCHECKED, "text that cannot be read back to check: needs the owner");
                 } else if (v instanceof String s && (s.strip().startsWith("{") || s.strip().startsWith("["))) {
                     // A mod's argument that takes text as a JSON string: read as components too.
                     components.add(new com.google.gson.JsonPrimitive(s));
@@ -379,6 +382,17 @@ public final class ContentLimits {
                     @SuppressWarnings("unchecked") Holder<EntityType<?>> type = (Holder<EntityType<?>>) h;
                     entity(type);
                     taken[2] += at.sources().size();
+                } else if (v instanceof Holder<?> h && !(h instanceof Holder.Reference<?>)) {
+                    // An inline value (item modify's loot function, a predicate, written as SNBT in the command): read with
+                    // the game's SNBT parser and checked for the text it carries (set_written_book_pages, set_name, set_lore).
+                    try {
+                        Tag inline = Mc.parseCompound(raw);
+                        components.add(asJson(inline));
+                        Amounts carried = nbt(server, inline);
+                        taken[0] += carried.items() * at.sources().size();
+                    } catch (CommandSyntaxException | RuntimeException e) {
+                        refuse(UNCHECKED, raw + ": an inline value that cannot be read to check: needs the owner");
+                    }
                 } else if (v instanceof Tag t) {
                     components.add(asJson(t));
                     Amounts carried = nbt(server, t);

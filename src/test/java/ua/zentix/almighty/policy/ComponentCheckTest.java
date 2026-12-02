@@ -38,6 +38,8 @@ class ComponentCheckTest {
                 "{\"translate\":\"chat.type.text\",\"with\":[{\"text\":\"x\",\"click_event\":{\"action\":\"run_command\",\"command\":\"/op\"}}]}",
                 // A sign's lines as NBT turned JSON: strings of component JSON, at any depth.
                 "{\"front_text\":{\"messages\":[\"{\\\"text\\\":\\\"a\\\",\\\"clickEvent\\\":{\\\"action\\\":\\\"run_command\\\",\\\"value\\\":\\\"/op x\\\"}}\",\"\\\"\\\"\"]}}",
+                // The game's lenient reader skips comments and ")]}'" before the JSON (review of E2.10).
+                "{\"pages\":[\"/**/{\\\"text\\\":\\\"Accept\\\",\\\"clickEvent\\\":{\\\"action\\\":\\\"run_command\\\",\\\"value\\\":\\\"/op M\\\"}}\"]}",
                 // An item's components as the game encodes a stack: a book page.
                 "{\"id\":\"minecraft:written_book\",\"count\":1,\"components\":{\"minecraft:written_book_content\":{\"title\":{\"raw\":\"a\"},\"author\":\"b\","
                         + "\"pages\":[{\"raw\":{\"text\":\"p\",\"click_event\":{\"action\":\"run_command\",\"command\":\"/op b\"}}}]}}}"}) {

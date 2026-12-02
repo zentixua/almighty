@@ -219,7 +219,10 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   marker, and reopens after an IO error. `Pause`: a paused agent (or all) gets 423 for calls with effects except
   `cancel`, `area.release`, `rule.remove`, `bot.remove` (cleanup); its builds and undos freeze in the queue
   (`Job.effects`, `Jobs.paused`; views and area preparation go on), its bots stop and get no new programs
-  (`Bot.controller`); `pause` of all also skips rules with a script.
+  (`Bot.controller`); `pause` of all also skips rules with a script and every rule an agent made (an owner-floor
+  agent's too; only the console's and internal rules run on). The console, internal callers and the owner's commands
+  (`/almighty undo`) are never paused (`Pause.paused`; the agent name `internal` is reserved, `Agents.RESERVED`), so the
+  owner's undo runs during a pause of all (E0.8, `PauseTest`, `GmAuditGameTests.ownersUndoRunsDuringPauseOfAll`).
   `Dispatch.current()` is the caller of the running call; `GmServer.onMain` carries it to the server thread, so jobs
   (`Job.agent`) and bot programs know which agent acts; the future completes inside the caller's scope, so
   continuations on the server thread act as the same caller.
@@ -852,7 +855,7 @@ admin, `rule.remove` (and a same-named `rule.add`) touches only rules made for y
 cached per rule for a second or until the policy or a role changes (`Policies.CHANGES`); a script rule needs
 `engine` again, a rule with commands `command`. A rule's command template gets a command call's checks at add time
 (no `run_command`/`suggest_command`/`[Almighty]`, nothing that would need a player's confirmation); a say is a
-reply only as a chat line to the creator themself. Pause stops rules made below the owner. A rule is never made
+reply only as a chat line to the creator themself. Pause of one agent stops its rules; pause of all stops every rule an agent made. A rule is never made
 through an admin's one-call approval. Saved rules keep their file's `expires` verbatim; any rule's `ttl_hours`
 expires. Time counts toward `budget_ms` from the rights check on, a non-matching `when` included. Owner-approved scripts: `script {name, args}` (node
 `almighty.scripts.run`, builder) runs `config/almighty/scripts/<name>.groovy` only while its SHA-256 matches the

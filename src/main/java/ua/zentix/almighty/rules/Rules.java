@@ -67,7 +67,7 @@ public final class Rules {
     private long next = 1;
     private boolean loading;
 
-    /** While true (the owner paused every agent), rules with a script do not run: the red button stops autopilots too. */
+    /** While true (the owner paused every agent), rules with a script or an agent creator do not run: the red button stops autopilots too. */
     private java.util.function.BooleanSupplier paused = () -> false;
 
     private Guard guard = Guard.OPEN;
@@ -414,8 +414,9 @@ public final class Rules {
 
         void fire(Object event) {
             if (off != null || running) return;
-            // Paused: scripts stop, and so do rules made below the owner (they act for an agent or a player).
-            if (paused.getAsBoolean() && (spec.script() != null || !ownerMade())) return;
+            // Pause of all (hard rule 2, E0.8): scripts stop, and so does every rule an agent made, an owner-floor agent's
+            // too; only the console's and internal rules (no agent) keep running.
+            if (paused.getAsBoolean() && (spec.script() != null || spec.creator().agent() != null)) return;
             // One agent paused: its rules stop too (the console's and internal rules have no agent).
             if (spec.creator().agent() != null && agentPaused.test(spec.creator().agent())) return;
             if (!server.isSameThread()) {

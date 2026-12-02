@@ -103,4 +103,33 @@ public final class GmAuditGameTests {
             });
         });
     }
+
+    /**
+     * Hard rule 2 (E0.8): the owner can always undo, a pause of all included. The owner's undo (`/almighty undo`, the
+     * console: an internal caller) is not an agent's, so its revert job runs while every agent is paused. The pause of all
+     * lasts within this one call on the server thread (the job queue ticked here by hand), so batches running side by
+     * side (26.x) never see it; `/almighty undo` itself reads the change off the server thread, so the test calls the
+     * revert it starts.
+     */
+    @GameTest(template = "floor", batch = "gm_audit_owner_undo", timeoutTicks = 100)
+    public static void ownersUndoRunsDuringPauseOfAll(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        BlockPos at = h.absolutePos(new BlockPos(4, 2, 4));
+        GmGameTests.call(h, "command", params("{\"commands\":[\"setblock %d %d %d minecraft:diamond_block\"]}", at.getX(), at.getY(), at.getZ()))
+                .get(1, java.util.concurrent.TimeUnit.SECONDS);
+        check(h.getLevel().getBlockState(at).is(Blocks.DIAMOND_BLOCK), "placed");
+        JsonObject newest = gm.journal().list(1).get(0).getAsJsonObject();
+        long change = newest.get("method").getAsString().equals("command") ? newest.get("id").getAsLong() : -1;
+        check(change > 0, "the command's change: " + gm.journal().list(5));
+        java.util.Set<String> kept = gm.pause().agents();
+        gm.pause().pause(null);
+        try {
+            gm.revert(change, null, new JsonObject(), 0);
+            for (int i = 0; i < 200 && !h.getLevel().getBlockState(at).isAir(); i++) gm.jobs().tick(5_000_000L);
+            check(h.getLevel().getBlockState(at).isAir(), "the owner's undo froze during a pause of all: " + gm.jobs().describe());
+        } finally {
+            GmGameTests.endPauseOfAll(gm, kept);
+        }
+        h.succeed();
+    }
 }

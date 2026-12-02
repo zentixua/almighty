@@ -27,7 +27,13 @@ public final class Pause {
         }
     }
 
+    /**
+     * Whether this agent's calls with effects are refused and its jobs frozen. The console, internal callers and the
+     * owner's own commands ({@code internal}, {@link ua.zentix.almighty.bridge.Caller#INTERNAL}) are never paused: the
+     * owner's undo during a pause of all must run (hard rule 2, E0.8).
+     */
     public boolean paused(String agent) {
+        if (agent == null || agent.equals(ua.zentix.almighty.bridge.Caller.INTERNAL.name())) return false;
         return all || agents.contains(agent);
     }
 

@@ -27,6 +27,8 @@ final class Program {
 
     /** The player whose request gave this program (the call's ticket), or null when the agent acted on its own. */
     final java.util.UUID requester;
+    /** The agent whose call gave this program ({@code internal} for scripts and rules): its work is that agent's (E3.6). */
+    String agent = "internal";
 
     Program(long id, List<Steps.Step> steps) {
         this(id, steps, null);

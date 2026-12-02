@@ -82,6 +82,7 @@ public final class GmUndoGameTests {
     }
 
     /** R62: villagers the GM summoned leave with one undo; one that was there before stays. */
+    @UndoCase(kind = "spawn", command = "summon minecraft:villager ~ ~ ~ {NoAI:1b}")
     @GameTest(template = "floor", batch = "gm_undo_summon", timeoutTicks = 100)
     public static void summonUndoRemovesTaggedEntities(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
@@ -108,6 +109,7 @@ public final class GmUndoGameTests {
     }
 
     /** A gift goes back: the slot holds what it held before. */
+    @UndoCase(kind = "others.give", command = "give {p} minecraft:diamond 5")
     @GameTest(template = "floor", batch = "gm_undo_give", timeoutTicks = 100)
     public static void giveUndoRestoresSlots(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
@@ -151,6 +153,7 @@ public final class GmUndoGameTests {
     }
 
     /** A teleport is undone: the player is back where they stood. */
+    @UndoCase(kind = "others.move", command = "tp {p} ~ ~ ~")
     @GameTest(template = "floor", batch = "gm_undo_tp", timeoutTicks = 100)
     public static void tpUndoReturnsPlayer(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
@@ -171,6 +174,7 @@ public final class GmUndoGameTests {
     }
 
     /** Effects the GM gave go; the player's own effect from before comes back; game mode and experience too. */
+    @UndoCase(kind = "others.harm", command = "gamemode creative {p}")
     @GameTest(template = "floor", batch = "gm_undo_effect", timeoutTicks = 100)
     public static void effectUndoClears(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);

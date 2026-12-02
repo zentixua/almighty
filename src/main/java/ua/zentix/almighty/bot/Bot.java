@@ -215,6 +215,7 @@ public final class Bot {
         controller = by;
         if (replace) cancelAll("replaced by a new program");
         Program program = new Program(++programIds, steps, caller.requester());
+        program.agent = by;
         programs.add(program);
         return program;
     }
@@ -254,6 +255,18 @@ public final class Bot {
             finished(p);
         }
         if (online()) controls.releaseAll(player());
+    }
+
+    /** The player whose request the running (or next) program serves, or null: its writes are that request's (E3.6). */
+    java.util.UUID requester() {
+        Program p = current != null ? current : programs.peek();
+        return p == null ? null : p.requester;
+    }
+
+    /** The agent whose call gave the running (or next) program (E3.6). */
+    String agent() {
+        Program p = current != null ? current : programs.peek();
+        return p == null ? controller : p.agent;
     }
 
     /** Whether a program runs or waits for this bot. */

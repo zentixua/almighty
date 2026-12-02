@@ -373,7 +373,12 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   profiles resolved per fork: the requester and their pets or vehicle, another player and theirs, a named mob counts
   as someone's, else entities; bots are entities), places, quota amounts, explosives (`#almighty:explosive`), a
   harmful effect on another player as `others.prank` (≤ 30 s, not instant damage, wither or poison above I) or
-  `others.harm`, and the content limit that refuses it. `Decide` is the pure decision by layers (content limits →
+  `others.harm`, the content limit that refuses it, and `undoable` (E3.8, ADR-2: `journal|partial|none`, what an
+  undo of its change brings back; a kind's default in the tables' top-level `undoable`, an entry's own value or values
+  by target win; an unnamed kind is none; shown in `/almighty check`, the effect JSON and each command's result line).
+  Every kind marked journal somewhere has a GameTest that performs and reverts it, marked `@UndoCase`
+  (`GmUndoKindGameTests.everyJournalKindHasATest` reads each marked command and fails on a kind without one;
+  `EffectTableTest.shippedUndoable`). `Decide` is the pure decision by layers (content limits →
   allowance by kind in the profile → command level: the role's `max_level`, never below the player's own op level,
   under the ceiling; `mods` only at the player's own level → owner limits → map reset asks an owner, the owner too →
   run). The owner's own tables `config/almighty/effects/*.json` load after the data ones and win (read again when a
@@ -434,14 +439,22 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   code of the server's own line (`GmServer.switchCode`, 30 minutes, once: an owner-ceiling agent can plant any click);
   `undo` goes back to `legacy`. Never on a public preset or single-player. Tests: `PolicyTest.v1MeansTheSame`, `v1ToV2OfferUsesAudit`,
   GameTest `GmSetupGameTests.existingInstallOfferedWithNumbers`.
-- `policy/rights/` (E2.1, ADR-1; landed, not yet wired into any decision): `RightsTable`, one table of rows `who × kind ×
-  where × how_much × grant × ask × source × until` with one precedence (owner short-circuit on the ceiling-capped role,
-  most specific `where`, refusal beats grant, no grant = refused, ceiling cap), indexed by kind, its `trace` built only
-  when asked; `RightsCompiler` builds it from today's sources (Node defaults, policy zones and quotas, the profile, kind
-  grants, a permission plugin's values), each row naming its `source`. `RightsTableDiffTest` is the zero-diff gate
-  against Gate, zones, Effects.allowance, Decide and Gate.charge over 1.29 million cases; the one intended difference
-  (576 cases) is that a kind grant to a role reaches an agent whose ceiling is that role, which today's method path
-  ignores. It also prints the cost per evaluation (about 0.6 µs).
+- `policy/rights/` (E2.1, ADR-1; E2.2: the one evaluator): `RightsTable`, one table of rows `who × kind × where ×
+  how_much × grant × ask × source × until` with one precedence (owner short-circuit on the ceiling-capped role, most
+  specific `where`, refusal beats grant, no grant = refused, ceiling cap; an unclassified mod command is never refused
+  by kind, a hard rule), indexed by kind, its `trace` built only when asked; `RightsCompiler` builds it from the
+  sources (Node defaults, policy zones and quotas, the profile, kind grants), each row naming its `source`; a permission
+  plugin is a `RightsTable.Live` source read per player at evaluation (`Nodes.live`: node answers as `Nodes.holds`,
+  `almighty.kind.<kind>`, `almighty:zone` grants, quotas, `max_level`), the most specific `who`. `LiveTable` is the
+  server's table, rebuilt when `Policies.CHANGES` (policy, roles, grants), the policy or the profile changes; the gate
+  (`Gate.holds`, `zone`, `zoneDenies`, `charge`), the allowance by effect (`GmServer.allowance` → `Effects.allowance`
+  over the table: kinds, `max_level`, the reset ask row; `Decide` reads it) and `/almighty check` (`rights:` lines,
+  the deciding row per kind) use it; `-Dalmighty.rights=old` puts back the paths before E2.2 for this release only,
+  as `RightsTableDiffTest`'s oracle (they go with E2.3). `RightsTableDiffTest` is the zero-diff gate over 1.29 million
+  cases, the gate wired to the table against the gate before it (120 000 calls), whole allowances (13 440) and quota
+  charges; the one intended difference (576 cases each) is that a kind grant to a role reaches an agent whose ceiling
+  is that role, which the method path before E2.2 ignored. Cost: about 0.6 µs per evaluation, the allowance a few µs
+  per call (once per call, not per fork; `GmDecideGameTests.tableDecidesAHundredForkExecute` logs it).
 - `policy/DenyList`: built-in deny list (from `crash_guard.py`), refused for every agent and harness: `stop`, `reload`,
   `save-off`, `save-all flush`, `forceload add`, `tick rate` > 100, `almighty …` (agents and policy are the owner's),
   far commands, builds, areas and bot spawns at Sable plot coordinates (|x| or |z| ≥ 20 000 000), bot chat commands;
@@ -520,8 +533,9 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `feed.typo_names`, a 3-minute conversation after addressing or a `say` reply, a player alone), limits each player
   (`feed.gm_messages` per hour for `/gm` and named lines, "slow down" from the server, no event; a solo player's or
   open conversation's lines have a silent 5× limit; the policy's owners have none), never treats a GM bot's chat as addressed (a bot's `/gm` reaches the agent without a ticket), routes to one agent
-  (`/gm @<agent> …` when that agent exists, else `feed.default_agent`) and mints a ticket (`policy/Tickets`: 128 random bits, bound to player UUID, agent and event,
-  10 minutes, never extended). Addressed events: `addressed`, `via` (gm, name, conversation, alone), `agent`,
+  (`/gm @<agent> …` when that agent exists, else `feed.default_agent`) and mints a ticket (`policy/Tickets`: 128 random bits, bound to player UUID, agent and event;
+  ADR-6: alive while its message's request is open, `Tickets.hold`; otherwise, as a chat button's or once its request
+  closed or was dropped, 10 minutes from its message, never extended; rights are evaluated live at each call). Addressed events: `addressed`, `via` (gm, name, conversation, alone), `agent`,
   `ticket`; other chat has `addressed: false`. `events {mine: true}` leaves out messages routed to other agents; a
   read records the agent's cursor. Away: the target agent made no call for 60 s, or has neither read the message (`events`) nor taken its request (`requests.take`, `requests.heartbeat`; `feed/AwayTimer`; an agent serving requests within 2 minutes is never away: its queue is its limits, which `feed/Status` tells) after
   `feed.away_seconds` (30) → the server tells the player (translated; only for `/gm` and named lines, at most once
@@ -594,12 +608,20 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `/almighty undo <change>` revert in reverse write order, conflict-aware: a position goes back only if it still
   holds the block the change put there (any state of it: wire power, a door opened), and a container only while it
   holds what the change's build write left in it (journal record type 8, a contents hash); the rest are `conflicts`
-  in the job (`BuildJob.revert`). `undo {job}` is the same revert of the job's change (one undo, E3.1). Another agent's or
+  in the job (`BuildJob.revert`). Every revert result carries `report` (`audit/RevertReport`, E3.8): `restored`,
+  `kept` (changed since, left), `missed` (unloaded, offline, a gone mod's blocks, what the journal did not record) by
+  part, blocks `pending` until the pieces finish (a wait waits for the last piece). `undo {job}` is the same revert of the job's change (one undo, E3.1). Another agent's or
   requester's change needs `undo.any`; reverting an undo (a redo) needs the owner. `changes {limit?}` lists them;
   receipts and audit lines carry the change id. A rule's writes, every fire of it (a declarative rule's commands and,
   since E3.5, a script rule's own writes, through `Guard.recorded`), go to one change per rule (method `rule <name>`,
   its creator as agent and requester), open for up to a minute (`GmServer.RULE_CHANGE_TICKS`), then revertible
-  (`GmRuleGameTests.scriptRuleWritesAreJournaled`; about 0.1 µs per fire). Players and summons (F6): around a `command`, `function`, `script`, `give` or `undo` call on the
+  (`GmRuleGameTests.scriptRuleWritesAreJournaled`; about 0.1 µs per fire). What a busy bot does (blocks its packets and
+  its player's tick write) goes into a change per bot, agent and program requester, open a minute the same way (method
+  `bot <name>`, `GmServer.botChange`, E3.6; the running program's agent and requester; an idle or dead bot opens none;
+  about 0.2–0.7 µs per busy bot tick): an undo takes back what it placed, but a block it mined stays mined (record
+  type 13 from the loaders' break event, `mined_kept`: its drops went to whoever picked them up, so putting it back
+  would make it twice); `/gm undo` skips an open bot change as it does an open rule change, and `/almighty stop`
+  closes the agent's open changes (`GmBotGameTests.aBotsWorkIsUndone`). Players and summons (F6): around a `command`, `function`, `script`, `give` or `undo` call on the
   server thread (`GmServer.onMain`) every online non-bot player is copied before and after (`audit/PlayerSnapshot`,
   about 8 µs per player); what changed (slots, effects, experience, game mode, place) is one delta record per
   player, and the index lists `players`. Fresh entities (`mixin/ServerLevelMixin` on `addFreshEntity`: not loaded or
@@ -822,12 +844,13 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   whole request goes to the next holder, `attempts` counts lost leases, and calls with the old lease are refused, so
   a killed worker's late reply never reaches the player twice. Queued requests idle for an hour are dropped; at most
   512 open. Open requests are saved to `<world>/almighty/requests.json` (every 5 s when changed, and at stop; no ticket
-  on disk) and restored queued, each message's ticket minted again with its original time (`Tickets.restore`: never
-  extended, none once expired). `requests` in `status`, `/almighty requests` (owner). The `requests.*` methods and
+  on disk) and restored queued, each message's ticket minted again with its original time and held
+  while the request is open (`Tickets.restore`). `requests` in `status`, `/almighty requests` (owner). The `requests.*` methods and
   `memory.search` are read-only for the journal, audit and pause (they change the queue, not the world); node
   `knowledge`. Lease-bound rights (X2, `Dispatch.bindLease`): an agent's call carrying `lease` (other than the
-  `requests.*` methods, whose subject it is) acts only as that request's player: `for` is the request's newest live
-  ticket (403 `ticket` once it expired); a `for` naming another player's message is 400 `wrong_requester`; an ended
+  `requests.*` methods, whose subject it is) acts only as that request's player: `for` is the request's newest
+  ticket, which lives as long as the request (a lease may always answer its player with their live rights;
+  `Requests.bound` mints one if none lives; `lease` is dropped from the bound call, so a confirmed call runs after done); a `for` naming another player's message is 400 `wrong_requester`; an ended
   lease 409 `lease`, another agent's 403.
 - Memory (`memory/`, the memory study's E′; `Memory` ports its `memstore.py`): `<world>/almighty/memory/`
   (`players/<uuid>.json`: transcript of the player's messages and the GM's lines to them, 200 kept; dated

@@ -17,16 +17,19 @@ import java.util.UUID;
  *
  * @param parsed   false when the command does not parse even at level 4: vanilla refuses it when it runs
  * @param matched  the table path that decided the kind; null for an unclassified (mod) command
+ * @param undoable what an undo of its change can bring back (E3.8, the table's {@code journal|partial|none}); null when
+ *                 not read from a table
  */
 public record Effect(String command, boolean parsed, List<String> path, String matched, String kind, java.util.Set<String> also,
                      EffectTable.Target target, Map<UUID, String> others, boolean unknownTargets, String dim, List<int[]> places,
-                     ContentLimits.Amounts amounts, long explosives, int forks, String refusal, double size, long liveSummons) {
-    /** Without a size or live mobs (F9's fields): what tests and simple callers build. */
+                     ContentLimits.Amounts amounts, long explosives, int forks, String refusal, double size, long liveSummons,
+                     String undoable) {
+    /** Without a size, live mobs (F9's fields) or undoable: what tests and simple callers build. */
     public Effect(String command, boolean parsed, List<String> path, String matched, String kind, java.util.Set<String> also,
                   EffectTable.Target target, Map<UUID, String> others, boolean unknownTargets, String dim, List<int[]> places,
                   ContentLimits.Amounts amounts, long explosives, int forks, String refusal) {
         this(command, parsed, path, matched, kind, also, target, others, unknownTargets, dim, places, amounts, explosives, forks, refusal,
-                0, amounts.summons());
+                0, amounts.summons(), null);
     }
 
     /**
@@ -82,6 +85,7 @@ public record Effect(String command, boolean parsed, List<String> path, String m
         else if (target != EffectTable.Target.NONE) b.append(" (").append(target.id()).append(')');
         if (unknownTargets) b.append(", targets unknown");
         if (forks > 1) b.append(", runs ").append(forks).append(" times");
+        if (undoable != null) b.append(", undo: ").append(undoable);
         if (refusal != null) b.append("; refused: ").append(refusal);
         return b.toString();
     }
@@ -124,6 +128,7 @@ public record Effect(String command, boolean parsed, List<String> path, String m
         }
         if (explosives > 0) o.addProperty("explosives", explosives);
         if (forks != 1) o.addProperty("forks", forks);
+        if (undoable != null) o.addProperty("undoable", undoable);
         if (refusal != null) o.addProperty("refusal", refusal);
         return o;
     }

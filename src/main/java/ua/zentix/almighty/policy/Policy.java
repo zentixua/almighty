@@ -314,8 +314,10 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
             Object notice = t.get("privacy_notice");
             if (notice != null && !(notice instanceof Boolean)) errors.add("safety.privacy_notice: true or false");
             Set<String> confirmFirst = kinds(t.get("confirm_first"), "safety.confirm_first", errors);
-            warnCommandNames(confirmFirst);
-            safety = new Safety(kinds(t.get("ask_admin"), "safety.ask_admin", errors), confirmFirst, !(notice instanceof Boolean b) || b);
+            Set<String> askAdmin = kinds(t.get("ask_admin"), "safety.ask_admin", errors);
+            warnCommandNames("confirm_first", confirmFirst);
+            warnCommandNames("ask_admin", askAdmin);
+            safety = new Safety(askAdmin, confirmFirst, !(notice instanceof Boolean b) || b);
         } else if (sf != null) {
             errors.add("safety: a table [safety]");
         }
@@ -408,16 +410,16 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
     }
 
     /**
-     * E1.5: {@code confirm_first} is keyed by effect kinds (what a command does, wherever it comes from); a command name
+     * E1.5, E1.6: {@code confirm_first} and {@code ask_admin} are keyed by effect kinds (what a command does, wherever it comes from); a command name
      * written before kinds still matches that command, with a warning naming the kinds to write instead. Methods
      * ({@code build}, {@code give}) stay as they are.
      */
-    private static void warnCommandNames(Set<String> confirmFirst) {
-        for (String k : confirmFirst) {
+    private static void warnCommandNames(String key, Set<String> listed) {
+        for (String k : listed) {
             if (ua.zentix.almighty.policy.effect.Effect.WORDS.containsKey(k) || isMethod(k)) continue;
-            org.slf4j.LoggerFactory.getLogger(Policy.class).warn("Almighty policy: safety.confirm_first lists \"{}\", a command name: it still"
-                    + " matches that command, but an effect kind says what to confirm wherever it comes from (such as others.harm, world.rules;"
-                    + " /almighty check <player> <command> shows a command's kind)", k);
+            org.slf4j.LoggerFactory.getLogger(Policy.class).warn("Almighty policy: safety.{} lists \"{}\", a command name: it still"
+                    + " matches that command, but an effect kind says what it means wherever it comes from (such as others.harm, world.rules;"
+                    + " /almighty check <player> <command> shows a command's kind)", key, k);
         }
     }
 

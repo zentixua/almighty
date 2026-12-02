@@ -202,18 +202,6 @@ public final class Gate implements Dispatch.Check {
 
     private ContentCheck contentCheck = (c, m, p, r) -> {};
 
-    private java.util.function.BooleanSupplier byEffect = () -> false;
-
-    /**
-     * Feedback F5: whether rights are decided by effect (the world's profile is not legacy). Then the gate asks no
-     * requester anything: a command call is decided by effect in its own task ({@code GmServer.decide}), and a call
-     * within the requester's rights runs at once (design 3.1: owners and anyone acting within their rights are never
-     * asked); on legacy, {@code policy.toml} version 1 and its questions decide as before.
-     */
-    public void byEffect(java.util.function.BooleanSupplier byEffect) {
-        this.byEffect = byEffect;
-    }
-
     public void contentCheck(ContentCheck check) {
         this.contentCheck = check;
     }
@@ -325,16 +313,12 @@ public final class Gate implements Dispatch.Check {
         // Only the gate sets this marker: whatever the agent sent under the name is dropped.
         params.remove(ZONE_ONLY);
         params.remove(ZONE_GRANT);
-        params.remove(BY_EFFECT);
         Node node = node(method, params, isBot);
         if (node == null) throw new RpcException(403, "policy", "No permission node for " + method + ": refused by default");
         Rights r = rights(caller, params);
         if (method.equals("say") && replyToRequester(params, r.ticket)) node = Node.SPEAK_REPLY;
         node = selfScoped(method, params, r.ticket, node);
         boolean decided = Confirmations.running() != null;
-        // F5: decided once here and carried to the method, so the gate and the run never disagree about the profile.
-        boolean effect = byEffect.getAsBoolean();
-        if (effect && (method.equals("command") || method.equals("function"))) params.addProperty(BY_EFFECT, true);
         // Below owner, commands may not plant buttons that run commands as whoever clicks, nor fake the server's prefix
         // (tellraw, title, signs, books, data): a forged "[Almighty] … [Allow]" would run as the admin who clicks it.
         if ((method.equals("command") || method.equals("function")) && r.effective() != Role.OWNER) {
@@ -397,10 +381,7 @@ public final class Gate implements Dispatch.Check {
             for (String k : Confirmations.kinds(method, params)) if (ask.contains(k)) listed = true;
             if (listed) {
                 contentFirst(caller, method, params, r);
-                Confirmations.Pending p = confirmations.ask(Confirmations.Kind.ADMIN, caller, method, params, null, node,
-                        r.ticket == null ? null : r.ticket.player(), r.ticket == null ? "agent " + r.agent : r.ticket.name());
-                if (p.count == 1) prompter.prompt(p);
-                throw Confirmations.waiting(p, "an admin");
+                askAdmins(caller, method, params, r, node);
             }
         }
         String as = r.ticket == null ? "unasked, agent " + r.agent + " acts as " + r.floor.id() + " (trust floor)"
@@ -412,6 +393,18 @@ public final class Gate implements Dispatch.Check {
         notYours(e, r, node);
         if (!decided) ownerAsk(caller, method, params, r, node, e);
         throw e;
+    }
+
+    /**
+     * The owner's {@code [safety] ask_admin}: a request above the requester's rights (or the agent's own call above its
+     * floor) of a listed kind waits for an admin who holds {@code node} (202 {@code pending}); for commands the kinds are
+     * the effects' ({@code GmServer.decide}, E1.6), for other methods the method. Limited and merged as admin asks are.
+     */
+    public void askAdmins(Caller caller, String method, JsonObject params, Rights r, Node node) throws RpcException {
+        Confirmations.Pending p = confirmations.ask(Confirmations.Kind.ADMIN, caller, method, params, null, node,
+                r.ticket == null ? null : r.ticket.player(), r.ticket == null ? "agent " + r.agent : r.ticket.name());
+        if (p.count == 1) prompter.prompt(p);
+        throw Confirmations.waiting(p, "an admin");
     }
 
     /** The world profile's {@code above_rights} (F11; any thread): "ask_owner_now", "refuse" or "policy" (legacy). */
@@ -542,11 +535,6 @@ public final class Gate implements Dispatch.Check {
     public static final String ZONE_ONLY = "\u0000zone_only";
     /** Set by the gate when only a zone-scoped grant of the requester's allows the call (dropped from incoming parameters). */
     public static final String ZONE_GRANT = "\u0000zone_grant";
-    /**
-     * Set by the gate on a command or function call it let through to be decided by effect (F5; dropped from incoming
-     * parameters): the method follows the gate's reading of the profile, never its own later one.
-     */
-    public static final String BY_EFFECT = "\u0000by_effect";
     /** Methods whose box is known to the method (and checked there): the only ones an agent_may zone can allow. */
     static final Set<String> ZONED = Set.of("build", "area.prepare", "bot.spawn");
 

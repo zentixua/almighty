@@ -258,12 +258,13 @@ too. Only that player can answer, within 2 minutes. At most 3 requests wait per 
 
 ```toml
 [safety]
-ask_admin = ["kick"]            # these may go to an admin when the player lacks the right
+ask_admin = ["server.admin"]    # these may go to an admin when the player lacks the right
 confirm_first = ["others.move"] # these always need the requester's confirmation
 ```
 
-A request in `ask_admin` above the player's rights goes to admins who hold what it needs (for a command,
-`almighty.approve`). Admins online are asked directly in chat, with the server's facts and the exact call: at
+`ask_admin` takes effect kinds (a command name written before kinds still matches it, with a warning in the log) and
+methods. A request it lists that is above the player's rights or level goes to admins who hold what it needs (for a
+command, `almighty.approve`). Admins online are asked directly in chat, with the server's facts and the exact call: at
 most 3 questions per admin and one per player or agent every 10 minutes, and a repeat of a waiting request is never
 asked again. The rest wait in `/almighty inbox`, announced by one quiet line at most every 10 minutes. An approved request runs once with that admin's rights.
 Empty `ask_admin` (the default) means such requests are simply refused.

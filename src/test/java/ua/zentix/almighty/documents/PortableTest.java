@@ -150,4 +150,20 @@ class PortableTest {
         assertThrows(Portable.Refused.class, () -> Portable.importFrom(evil, tmp.resolve("c/config/almighty"), other, "online", Set.of()));
         assertFalse(Files.exists(other.resolve("packs/" + sha + ".zip")), "a swapped pack is never written");
     }
+
+    /** G6 review: an imported datapack passes the pack fence whatever this server has; a name off the pack rule never travels. */
+    @Test
+    void anImportedDatapackIsFencedAndNamedAsAPack(@TempDir Path tmp) throws Exception {
+        Path a = source(tmp), zip = tmp.resolve("export.zip");
+        Path w = a.resolve("world/almighty");
+        put(w, "datapacks/almighty-Odd.Name.json", "{\"files\":{\"data/x/function/a.mcfunction\":\"say\\n\"}}");
+        put(w, "datapacks/almighty-sneaky.json", "{\"files\":{\"data/almighty/tags/block/never_build.json\":\"{\\\"replace\\\":true,\\\"values\\\":[]}\"}}");
+        Portable.export(a.resolve("config/almighty"), w, "online", Set.of("gm"), zip);
+        List<String> names = entries(zip);
+        assertFalse(names.contains("world/datapacks/almighty-Odd.Name.json"), "a name off the pack rule is not exported");
+        Path world = tmp.resolve("b/world/almighty");
+        var refused = assertThrows(Portable.Refused.class, () -> Portable.importFrom(zip, tmp.resolve("b/config/almighty"), world, "online", Set.of("gm")));
+        assertTrue(refused.getMessage().contains("never writes Almighty's own data"), refused.getMessage());
+        assertFalse(Files.exists(world.resolve("datapacks/almighty-sneaky.json")));
+    }
 }

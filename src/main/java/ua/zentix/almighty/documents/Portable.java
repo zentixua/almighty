@@ -41,6 +41,8 @@ public final class Portable {
 
     /** Files that travel as bytes, not through a document store: resource packs, named by their SHA-1. */
     static final Pattern BINARY = Pattern.compile("packs/[0-9a-f]{40}\\.zip");
+    /** A GM datapack's document; its name as {@code DataPacks.NAME}. */
+    static final Pattern DATAPACK = Pattern.compile("datapacks/almighty-[a-z0-9_-]{1,40}\\.json");
     /** What goes: paths under each root, as regular expressions over the path with {@code /}. */
     static final Map<String, List<Pattern>> INCLUDE = Map.of(
             "config", List.of(Pattern.compile("policy\\.toml"), Pattern.compile("roles\\.json"), Pattern.compile("kind-grants\\.json"),
@@ -51,7 +53,7 @@ public final class Portable {
                     Pattern.compile("notes/.+\\.md"), Pattern.compile("memory/.+\\.json"), Pattern.compile("mutes\\.json"),
                     // G6: the GM's datapacks (documents; written out and left disabled on the new server until its owner
                     // enables them) and resource packs (the state and its content-addressed files).
-                    Pattern.compile("datapacks/almighty-[^/]+\\.json"), Pattern.compile("packs\\.json"), BINARY));
+                    DATAPACK, Pattern.compile("packs\\.json"), BINARY));
     /** Never, whatever the patterns say: secrets, sign-in state, the journal, histories. */
     static final Pattern NEVER = Pattern.compile("(^|/)(token|voice\\.key|agents|oauth|changes)(/|$)|\\.token$|\\.key$|\\.history/|(^|/)undone/");
 
@@ -164,12 +166,15 @@ public final class Portable {
                     throw new Refused("world/rules.json in the export cannot be read: " + e.getMessage());
                 }
             }
-            String why = DocumentStore.at(roots.get(root)).validate(rel, text);
+            // A datapack's fence is checked here: its store kind is declared only for packs this server already has.
+            String why = root.equals("world") && DATAPACK.matcher(rel).matches() ? ua.zentix.almighty.packs.DataPacks.fenced(text)
+                    : DocumentStore.at(roots.get(root)).validate(rel, text);
             if (why != null) throw new Refused(root + "/" + rel + " in the export is not valid here: " + why + "; nothing was imported");
             todo.add(new String[] {root, rel, text});
             if (root.equals("config") && rel.startsWith("scripts/")) scripts.add(rel.substring("scripts/".length(), rel.length() - ".groovy".length()));
         }
-        // Pack files first: packs.json's reloader pushes what it names.
+        // Pack files first: packs.json's reloader pushes what it names. Written only after every document passed; a
+        // later write failure may leave a pack file behind, which is content-addressed and inert.
         for (Object[] b : binaries) {
             Path target = (Path) b[0];
             if (!Files.exists(target)) {

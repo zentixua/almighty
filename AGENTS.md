@@ -1115,7 +1115,9 @@ one note, or `{entries, total, next_offset?, notes}`; `audit {limit?, agent?, me
 `role {player, role (guest|member|builder|admin|clear), duration? | until? ("HH:MM", the policy's timezone)}`,
 `grant {kind, role (member|builder|admin), until? ("HH:MM" | "tonight") | duration? | always?}`,
 `requests.take {lane?, worker?, wait?}`, `requests.heartbeat {lease, seen?}`, `requests.done {lease, seen?}`, `requests.handoff {lease, lane, note?}`,
-`requests.limit {reached?, reason (workers|budget|model_limit|tps|capacity), lane?}`, `requests.done {…, failed?}`,
+`requests.limit {reached?, reason (workers|budget|model_limit|tps|capacity), lane?, spend? {last_hour_usd, budget_per_hour_usd?}}`
+(G19: the runner says the model's last-hour cost each minute; `status.requests.spend` per agent, summed over live workers,
+so the GM quotes it, never guesses), `requests.done {…, failed?}`,
 `memory.search {query, limit?}`, `memory.keep_private {kind}`, `memory.project {name, text}`,
 `memory.share {text, players? | everyone?}`, `memory.consolidate {player, observations?, agreements?, drop?, upto?}`,
 `memory.backlog {player?}`, `pack {action: add|remove|list, name, files | zip_base64, players?, required?, prompt?}`. Any call may carry `for` (the ticket of the

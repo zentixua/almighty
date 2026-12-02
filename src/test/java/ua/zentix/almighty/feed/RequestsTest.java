@@ -481,4 +481,19 @@ class RequestsTest {
         rq.lagging(false);
         assertNull(rq.view(id("Ann")).limit());
     }
+
+    /** G19: what each worker said it spent in the last hour is summed per agent in status, and forgotten when stale. */
+    @org.junit.jupiter.api.Test
+    void spendIsSummedPerAgentAndForgottenWhenStale() {
+        rq.spend("gm", "w1", 0.40, 2.0);
+        rq.spend("gm", "w2", 0.10, 0);
+        com.google.gson.JsonObject gm = rq.describe().getAsJsonObject("spend").getAsJsonObject("gm");
+        org.junit.jupiter.api.Assertions.assertEquals(0.5, gm.get("last_hour_usd").getAsDouble(), 1e-9);
+        org.junit.jupiter.api.Assertions.assertEquals(2.0, gm.get("budget_per_hour_usd").getAsDouble(), 1e-9);
+        org.junit.jupiter.api.Assertions.assertEquals(2, gm.get("workers").getAsInt());
+        clock.addAndGet(Requests.SPEND_TTL_MS + 1);
+        org.junit.jupiter.api.Assertions.assertFalse(rq.describe().has("spend"), "a stale word is no spend");
+        rq.spend("gm", "w1", -1, 0);
+        org.junit.jupiter.api.Assertions.assertFalse(rq.describe().has("spend"), "nonsense is ignored");
+    }
 }

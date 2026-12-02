@@ -748,6 +748,53 @@ public final class Requests {
         return new java.util.HashSet<>(by.keySet());
     }
 
+    /** What each agent's workers spent on the model in the last hour, as they last said it: agent → worker → {usd, budget, at}. */
+    private final Map<String, Map<String, double[]>> spend = new java.util.HashMap<>();
+    /** A worker's word on its spend counts this long after it said it. */
+    static final long SPEND_TTL_MS = 5 * 60_000L;
+
+    /**
+     * G19 (the base's "do not deceive about costs"): a worker says what it spent on the model in the last hour and its
+     * hourly budget (0: none), so the GM can quote it from {@code status} ({@code requests.spend}). Only the harness
+     * knows the price; the server keeps what it was told.
+     */
+    public void spend(String agent, String worker, double lastHourUsd, double budgetPerHourUsd) {
+        if (!(lastHourUsd >= 0) || !(budgetPerHourUsd >= 0) || lastHourUsd > 1e6 || budgetPerHourUsd > 1e6) return;
+        lock.lock();
+        try {
+            long now = clock.getAsLong();
+            spend.computeIfAbsent(agent, k -> new java.util.HashMap<>()).put(worker == null ? "" : worker,
+                    new double[] {lastHourUsd, budgetPerHourUsd, now});
+            // Words gone stale go, so workers that came and went never pile up.
+            spend.values().forEach(m -> m.values().removeIf(w -> now - (long) w[2] > SPEND_TTL_MS));
+            spend.values().removeIf(Map::isEmpty);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** Per agent: the last hour's spend and budget its workers said within {@link #SPEND_TTL_MS}, summed (lock held). */
+    private JsonObject spendView(long now) {
+        JsonObject out = new JsonObject();
+        for (var a : spend.entrySet()) {
+            double usd = 0, budget = 0;
+            int workers = 0;
+            for (double[] w : a.getValue().values()) {
+                if (now - (long) w[2] > SPEND_TTL_MS) continue;
+                usd += w[0];
+                budget += w[1];
+                workers++;
+            }
+            if (workers == 0) continue;
+            JsonObject o = new JsonObject();
+            o.addProperty("last_hour_usd", Math.round(usd * 100) / 100.0);
+            if (budget > 0) o.addProperty("budget_per_hour_usd", Math.round(budget * 100) / 100.0);
+            o.addProperty("workers", workers);
+            out.add(a.getKey(), o);
+        }
+        return out;
+    }
+
     /**
      * A worker's word on its owner's limits ({@code requests.limit}): {@code reached} with a reason
      * ({@link Limits#REASONS}) for {@code lane} (null: every lane) holds for {@value Limits#TTL_MS} ms unless repeated;
@@ -969,6 +1016,8 @@ public final class Requests {
             JsonObject d = new JsonObject();
             dropped.forEach(d::addProperty);
             o.add("dropped", d);
+            JsonObject sp = spendView(clock.getAsLong());
+            if (!sp.isEmpty()) o.add("spend", sp);
             return o;
         } finally {
             lock.unlock();

@@ -109,6 +109,7 @@ class Runner:
         self.turns = asyncio.Semaphore(settings.max_workers)
         self.stopping = False
         self.limit_said = None         # the limit last reported to the server
+        self.spend_said = None         # when the last hour's spend was last told to the server (G19)
         self.failures = {}             # request -> times its attempts all failed
         self.stats = {"turns": 0, "failed_attempts": 0, "rescued": 0, "handoffs": 0, "master": 0, "suspended": 0,
                       "resumed": 0, "new_sessions": 0, "lost_leases": 0, "budget_holds": 0, "cap_waits": 0}
@@ -796,6 +797,19 @@ class Runner:
         while not self.stopping:
             await asyncio.sleep(HEARTBEAT)
             await self.heartbeat_once()
+            await self.report_spend()
+
+    async def report_spend(self, every=60):
+        """G19: tell the server what the model cost in the last hour (and the owner's budget), so the GM can quote it
+        from `status` (`requests.spend`) and never guess at costs; at most once a minute."""
+        now = self.clock()
+        if self.spend_said is not None and now - self.spend_said < every:
+            return
+        self.spend_said = now
+        spend = {"last_hour_usd": round(self.budget.last_hour(), 4)}
+        if self.budget.per_hour:
+            spend["budget_per_hour_usd"] = self.budget.per_hour
+        await self.safe("requests.limit", {"spend": spend})
 
     async def stop(self, timeout=60):
         """Stop taking; let running turns end; suspend every session. Leases not done run out and their requests go

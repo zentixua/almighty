@@ -149,14 +149,17 @@ public final class GmMarkupGameTests {
             ChatActions.clock(() -> now + ChatActions.TTL_MS + 1);
             check(ChatActions.act(alex.createCommandSourceStack(), old) == 0 && at(alex, start), "expired after 10 minutes");
             ChatActions.clock(null);
-            // A Sable plot coordinate: the deny list refuses the teleport as it refuses the agent's own command.
-            gm.dispatch().invoke(GM, "say", params("{\"text\": \"<action:tp 20000100 64 0>far</action>\", \"to\": [\"markup-alex\"]}")).join();
-            click(h, alex, ChatActions.newest().id());
-            check(at(alex, start), "a far coordinate is refused: " + alex.position());
-            var last = gm.audit().recent(1, e -> e.get("method").getAsString().equals("command"));
-            check(!last.isEmpty() && last.get(0).getAsJsonObject().get("outcome").getAsString().equals("denied")
-                    && last.get(0).getAsJsonObject().get("requester").getAsString().equals(alex.getUUID().toString()),
-                    "by the deny list, as the player's request: " + last);
+            // A Sable plot coordinate: the deny list refuses the teleport as it refuses the agent's own command (the band
+            // is Sable's compat declaration, E2.9: only on nodes that run Sable).
+            if (ua.zentix.almighty.world.UnsafeRegions.at(20000100) != null) {
+                gm.dispatch().invoke(GM, "say", params("{\"text\": \"<action:tp 20000100 64 0>far</action>\", \"to\": [\"markup-alex\"]}")).join();
+                click(h, alex, ChatActions.newest().id());
+                check(at(alex, start), "a far coordinate is refused: " + alex.position());
+                var last = gm.audit().recent(1, e -> e.get("method").getAsString().equals("command"));
+                check(!last.isEmpty() && last.get(0).getAsJsonObject().get("outcome").getAsString().equals("denied")
+                        && last.get(0).getAsJsonObject().get("requester").getAsString().equals(alex.getUUID().toString()),
+                        "by the deny list, as the player's request: " + last);
+            }
             // A line said for Alex's request but sent to Bob: Bob's click is Bob's request, not Alex's (receipts,
             // journal, refusal cool-down), and its ticket ends with the call.
             bob.teleportTo(start.getX() + 0.5, start.getY(), start.getZ() + 0.5);
@@ -239,6 +242,58 @@ public final class GmMarkupGameTests {
             GmGameTests.restoreProfile(h, gm);
             gm.policies().set(before);
             server.getPlayerList().remove(guest);
+            server.getPlayerList().remove(builder);
+        }
+        h.succeed();
+    }
+
+    /**
+     * E2.15: one lever for command buttons. A run button's command is the clicker's own request, decided by the table:
+     * on survival-friends {@code gamemode creative @s} (self.creative) is refused for a member and runs for a builder.
+     * It is never more than its sender could do: the same button sent unasked by an agent at the member floor is refused
+     * even for the builder.
+     */
+    @GameTest(template = "floor", batch = "gm_markup_run")
+    public static void aRunButtonIsTheClickersRequest(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        UUID memberId = UUID.randomUUID(), builderId = UUID.randomUUID();
+        ServerPlayer member = player(h, "run-member", memberId), builder = player(h, "run-builder", builderId);
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        try {
+            String line = "{\"text\": \"<action:run:'gamemode creative @s'>creative</action>\", \"to\": [\"run-member\", \"run-builder\"]}";
+            // gm's floor is the owner (it may do anything); low is an agent at the friends floor (member). The sender's
+            // rights are read when the button is clicked.
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + UUID.randomUUID()
+                    + "\"]\n[agents.gm]\nceiling = \"owner\"\nfloor = \"owner\"\n"));
+            Nodes.refresh(server);
+            gm.dispatch().invoke(GM, "say", params(line)).join();
+            String button = ChatActions.newest().id();
+            check(ChatActions.newest().spec().args().equals(List.of("gamemode creative @s")), "the command kept whole: " + ChatActions.newest().spec());
+            Caller low = new Caller(ua.zentix.almighty.bridge.Agents.of(java.util.Map.of("low", "l".repeat(32))).get("low"), "test");
+            gm.dispatch().invoke(low, "say", params(line)).join();
+            String fromMember = ChatActions.newest().id();
+            gm.roles().set(builderId, "run-builder", ua.zentix.almighty.policy.Role.BUILDER, null, ua.zentix.almighty.policy.Role.OWNER, "test");
+            Nodes.refresh(server);
+            member.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
+            builder.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
+            click(h, member, button);
+            check(member.gameMode.getGameModeForPlayer() == net.minecraft.world.level.GameType.SURVIVAL, "a member lacks self.creative: " + member.gameMode.getGameModeForPlayer());
+            click(h, builder, fromMember);
+            check(builder.gameMode.getGameModeForPlayer() == net.minecraft.world.level.GameType.SURVIVAL, "a button is never more than its sender could do");
+            click(h, builder, button);
+            check(builder.gameMode.getGameModeForPlayer() == net.minecraft.world.level.GameType.CREATIVE, "a builder holds self.creative: " + builder.gameMode.getGameModeForPlayer());
+            // What the sender's own call would be refused for refuses the click too: a command block (content limits),
+            // even when someone who could place one clicks (review of E2.15).
+            net.minecraft.core.BlockPos cb = h.absolutePos(new net.minecraft.core.BlockPos(2, 2, 2));
+            gm.dispatch().invoke(low, "say", params("{\"text\": \"<action:run:'setblock " + cb.getX() + " " + cb.getY() + " " + cb.getZ()
+                    + " minecraft:command_block'>block</action>\", \"to\": [\"run-builder\"]}")).join();
+            click(h, builder, ChatActions.newest().id());
+            check(!h.getLevel().getBlockState(cb).is(net.minecraft.world.level.block.Blocks.COMMAND_BLOCK), "a sender's command block refused at the click");
+        } finally {
+            gm.roles().set(builderId, "run-builder", null, null, ua.zentix.almighty.policy.Role.OWNER, "test");
+            gm.policies().set(before);
+            server.getPlayerList().remove(member);
             server.getPlayerList().remove(builder);
         }
         h.succeed();

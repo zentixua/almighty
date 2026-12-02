@@ -265,5 +265,8 @@
   "almighty.restore.started": "Putting your part back. What changed since stays as it is.",
   "almighty.restore.failed": "Could not put it back.",
   "almighty.restore.wait": "Wait a few seconds before asking again.",
-  "almighty.ask.not_online": "%s can allow this, but nobody who can is online now. Your request waits for them; ask again later if you like."
+  "almighty.ask.not_online": "%s can allow this, but nobody who can is online now. Your request waits for them; ask again later if you like.",
+  "almighty.markup.run.label": "[Do it]",
+  "almighty.markup.run.hover": "Click: run %s as your own request",
+  "almighty.markup.beyond_sender": "This button asks for more than the game master who sent it may do."
 }

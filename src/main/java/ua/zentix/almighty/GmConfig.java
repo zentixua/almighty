@@ -42,6 +42,8 @@ public final class GmConfig {
     /** The game master's display name ({@link #name()}): {@code display_name}. Read it through {@link #name()}, which validates it. */
     public static final Setting<String> NAME;
     public static final String DEFAULT_NAME = "Almighty";
+    public static final Setting<Boolean> PACKS_HOST;
+    public static final Setting<String> PACKS_PUBLIC_URL;
     public static final Setting<Integer> BOTS_MAX;
     public static final Setting<String> BOTS_MARKER;
     public static final Setting<Boolean> BOTS_ALLOW_DISGUISE;
@@ -124,6 +126,12 @@ public final class GmConfig {
                         "server: rules with a script saved with the world then do not load but stay in the file (rules without a script still load).");
         RULE_WAKES_PER_HOUR = b.integer("wakes_per_hour", 20, 0, 3600, "How many times one rule may wake the game master in an hour (a wake is a model turn, about $0.045 on a",
                         "new session); past it the rule turns off with reason wake_budget. A rule may ask for fewer (wakes_per_hour), never more; 0: rules cannot wake.");
+        b.section("packs");
+        PACKS_HOST = b.bool("host", true, "Serve the game master's resource packs on the game port of a dedicated server (HTTP on the same port as",
+                        "Minecraft; players fetch them at the address they joined with). Off: only packs.public_url.");
+        PACKS_PUBLIC_URL = b.string("public_url", "", "Where players download packs when they cannot reach this server's game port over HTTP (behind",
+                        "Velocity or BungeeCord, a Minecraft-only tunnel, a CDN): a base URL serving <world>/almighty/packs/<sha1>.zip, for",
+                        "example \"https://packs.example.org/\". Empty: the game port.");
         b.section("bots");
         BOTS_MAX = b.integer("max", 8, 0, 100, "How many bots (players controlled by the game master) can be on the server at once. A bot costs the server",
                         "as much as a player: it keeps the chunks around it loaded.");

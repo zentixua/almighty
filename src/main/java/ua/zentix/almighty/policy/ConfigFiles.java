@@ -54,6 +54,11 @@ public final class ConfigFiles {
     /** The policy text a granting proposal was made against (set by the server at ask time, never by the agent). */
     static final String BASE = "_policy_base";
 
+    /** Almighty's config folder ({@code config/almighty}). */
+    public Path dir() {
+        return dir;
+    }
+
     public ConfigFiles(Path dir, Policies policies, Gate gate, Asker asker) {
         this.dir = dir;
         this.policies = policies;

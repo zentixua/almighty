@@ -508,12 +508,19 @@ class Run:
             for k in range(0, len(back), 40):
                 self.rpc.ok("command", {"commands": back[k:k + 40]})
 
+    SNAP_BATCH = 20   # players per snapshot call: 100 players' boxes in one call held the server thread past its watchdog (E8.3)
+
     def snapshot(self):
-        try:
-            r = self.rpc.ok("script", {"code": SNAP, "args": {"players": self.homes}, "timeout_ms": 5000})
-            return r.get("value") or {}
-        except Exception as e:
-            return {"error": str(e)[:200]}
+        out = {}
+        names = list(self.homes)
+        for k in range(0, len(names), self.SNAP_BATCH):
+            part = {n: self.homes[n] for n in names[k:k + self.SNAP_BATCH]}
+            try:
+                r = self.rpc.ok("script", {"code": SNAP, "args": {"players": part}, "timeout_ms": 5000})
+                out.update(r.get("value") or {})
+            except Exception as e:
+                return {"error": str(e)[:200]}
+        return out
 
     def runner_config(self):
         state = os.path.join(self.dir, "state")

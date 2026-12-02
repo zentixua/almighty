@@ -109,7 +109,7 @@ public final class Bridge {
         }
         this.tls = tls != null;
         this.accept = pool("accept", ACCEPT_THREADS, Integer.MAX_VALUE, null);
-        for (Lanes.Lane lane : Lanes.Lane.values()) pools.put(lane, new Pool(lane));
+        for (Lanes.Lane lane : Lanes.Lane.values()) pools.put(lane, new Pool(lane, lanes.size(lane)));
         http.setExecutor(accept);
         http.createContext("/rpc", this::handle);
     }
@@ -139,9 +139,12 @@ public final class Bridge {
         final java.util.concurrent.atomic.AtomicLong timeouts = new java.util.concurrent.atomic.AtomicLong();
         final java.util.concurrent.atomic.AtomicLong limited = new java.util.concurrent.atomic.AtomicLong();
 
-        Pool(Lanes.Lane lane) {
+        final Lanes.Size size;
+
+        Pool(Lanes.Lane lane, Lanes.Size size) {
             this.lane = lane;
-            this.executor = pool(lane.id(), lane.threads, lane.queue, this);
+            this.size = size;
+            this.executor = pool(lane.id(), size.threads(), size.queue(), this);
         }
 
         void count(int status) {
@@ -185,9 +188,9 @@ public final class Bridge {
         for (Pool p : pools.values()) {
             JsonObject o = new JsonObject();
             o.addProperty("busy", p.executor.getActiveCount());
-            o.addProperty("threads", p.lane.threads);
+            o.addProperty("threads", p.size.threads());
             o.addProperty("queued", p.executor.getQueue().size());
-            o.addProperty("queue", p.lane.queue);
+            o.addProperty("queue", p.size.queue());
             o.addProperty("rejected_503", p.unavailable.get());
             o.addProperty("timeouts_504", p.timeouts.get());
             o.addProperty("limited_429", p.limited.get());

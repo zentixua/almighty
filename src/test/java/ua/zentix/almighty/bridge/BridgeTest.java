@@ -234,6 +234,57 @@ class BridgeTest {
         }
     }
 
+    /**
+     * E8.5: the owner sizes each lane (almighty-common.toml [bridge]); the queue stays bounded at the owner's size, and
+     * the defaults are today's figures.
+     */
+    @Test
+    void lanesTakeTheOwnersSizes() throws Exception {
+        bridge.stop();
+        bridge = new Bridge(new InetSocketAddress("127.0.0.1", 0), Agents.of(Map.of("gm", "secret-abc")),
+                new Dispatch(Map.of("hold", a -> {
+                    CompletableFuture<com.google.gson.JsonElement> f = new CompletableFuture<>();
+                    Thread.ofVirtual().start(() -> {
+                        try {
+                            release.await(30, TimeUnit.SECONDS);
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                        }
+                        f.complete(new JsonPrimitive("released"));
+                    });
+                    return f;
+                })), new Lanes(Set.of("hold"), Set.of()).sized(Map.of(Lanes.Lane.POLL, new Lanes.Size(2, 3))), Set.of(), clock::get);
+        bridge.start();
+        List<CompletableFuture<HttpResponse<String>>> held = holds("hold", 2 + 3 + 4);
+        int busy = 0;
+        for (int i = 0; i < 400 && busy < 4; i++) {
+            Thread.sleep(25);
+            busy = 0;
+            for (CompletableFuture<HttpResponse<String>> f : held) if (f.isDone() && f.get().statusCode() == 503) busy++;
+        }
+        assertEquals(4, busy, "beyond the owner's 2 threads and 3 queued: 503 at once");
+        JsonObject poll = bridge.saturation().getAsJsonObject("poll");
+        assertEquals(2, poll.get("threads").getAsInt());
+        assertEquals(3, poll.get("queue").getAsInt());
+        assertEquals(Lanes.Lane.CALL.threads, bridge.saturation().getAsJsonObject("call").get("threads").getAsInt(), "unsized lanes keep the defaults");
+        release.countDown();
+        for (CompletableFuture<HttpResponse<String>> f : held) f.get(30, TimeUnit.SECONDS);
+    }
+
+    @Test
+    void defaultSizesAreTodaysFigures() {
+        Lanes l = new Lanes(Set.of(), Set.of());
+        assertEquals(new Lanes.Size(8, 64), l.size(Lanes.Lane.CALL));
+        assertEquals(new Lanes.Size(64, 64), l.size(Lanes.Lane.WAIT));
+        assertEquals(new Lanes.Size(128, 128), l.size(Lanes.Lane.POLL));
+        assertEquals(8, ua.zentix.almighty.GmConfig.BRIDGE_CALL_THREADS.get());
+        assertEquals(128, ua.zentix.almighty.GmConfig.BRIDGE_POLL_QUEUE.get());
+        assertEquals(512, ua.zentix.almighty.GmConfig.MAX_OPEN_REQUESTS.get());
+        assertEquals(60, ua.zentix.almighty.GmConfig.REQUEST_IDLE_MINUTES.get());
+        assertEquals(32, ua.zentix.almighty.GmConfig.JOBS_PER_WORKER.get());
+        assertEquals(256, ua.zentix.almighty.GmConfig.JOBS_PER_AGENT.get());
+    }
+
     /** Job waits that fill their own lane do not hold back polls or calls either. */
     @Test
     void jobWaitsDoNotStarvePolls() throws Exception {

@@ -186,11 +186,45 @@ class RequestsTest {
     }
 
     @Test
-    void anIdleQueuedRequestIsDropped() {
-        say(rq, "Ann", "one");
+    void anIdleQueuedRequestIsDroppedAndTold() {
+        String r = say(rq, "Ann", "one");
         clock.addAndGet(Requests.IDLE_MS + 1);
         rq.tick(clock.get());
         assertEquals(0, rq.size());
+        assertEquals(List.of(new Requests.Drop(id("Ann"), "Ann", r, "idle")), rq.drops(), "one told drop naming the player and reason");
+        assertEquals(List.of(), rq.drops(), "told once");
+        rq.tick(clock.get() + 1000);
+        assertEquals(List.of(), rq.drops());
+        assertEquals(1, rq.describe().getAsJsonObject("dropped").get("idle").getAsLong(), "counted in status");
+    }
+
+    /** ADR-6: a leased request is never dropped by the idle sweep; only its lease ending puts it back. */
+    @Test
+    void aLeasedRequestSurvivesTheIdleSweep() throws Exception {
+        say(rq, "Ann", "one");
+        String lease = take(null).get("lease").getAsString();
+        for (int i = 0; i < 70; i++) {
+            clock.addAndGet(60_000);
+            rq.heartbeat(lease, "gm");
+            rq.tick(clock.get());
+        }
+        assertEquals(1, rq.size(), "70 minutes held, never dropped");
+        assertEquals(List.of(), rq.drops());
+    }
+
+    /** The cap drops the oldest queued request, told; with every open request leased, the new message is the drop. */
+    @Test
+    void theCapDropIsTold() throws Exception {
+        String first = say(rq, "p0", "x");
+        for (int i = 1; i < Requests.MAX_OPEN; i++) say(rq, "p" + i, "x");
+        assertEquals(List.of(), rq.drops());
+        say(rq, "late", "x");
+        assertEquals(List.of(new Requests.Drop(id("p0"), "p0", first, "capacity")), rq.drops(), "the oldest queued one, told once");
+        assertEquals(Requests.MAX_OPEN, rq.size());
+        for (int i = 0; i < Requests.MAX_OPEN; i++) take(null);
+        assertNull(say(rq, "later", "x"), "all leased: the new message is not kept");
+        assertEquals(List.of(new Requests.Drop(id("later"), "later", null, "capacity")), rq.drops());
+        assertEquals(2, rq.describe().getAsJsonObject("dropped").get("capacity").getAsLong());
     }
 
     @Test
@@ -251,24 +285,24 @@ class RequestsTest {
         assertNull(rq.take("gm", "other", null, 0, (a, p) -> true), "an empty poll in another lane");
         assertTrue(rq.view(id("Ann")).served(), "a take marks the agent as working through requests");
         assertEquals(0, rq.view(id("Ann")).position(), "no word from the harness: no queue");
-        assertThrows(RpcException.class, () -> rq.limit("gm", null, "tired", true));
-        JsonObject l = rq.limit("gm", null, "workers", true);
+        assertThrows(RpcException.class, () -> rq.limit("gm", null, null, "tired", true));
+        JsonObject l = rq.limit("gm", null, null, "workers", true);
         assertEquals(2, l.get("waiting").getAsInt(), l.toString());
         assertEquals(1, rq.view(id("Ann")).position());
         assertEquals(2, rq.view(id("Bob")).position());
         assertEquals("workers", rq.view(id("Bob")).limit());
         // Another agent's limit holds back only its own requests.
-        rq.limit("other", null, "budget", true);
+        rq.limit("other", null, null, "budget", true);
         assertEquals("workers", rq.view(id("Ann")).limit());
         // A lane's limit covers that lane only.
-        rq.limit("gm", null, null, false);
-        rq.limit("gm", "master", "budget", true);
+        rq.limit("gm", null, null, null, false);
+        rq.limit("gm", null, "master", "budget", true);
         assertEquals(0, rq.view(id("Ann")).position(), "Ann's request is in talk");
         // Not repeated: the word lapses.
-        rq.limit("gm", null, "workers", true);
+        rq.limit("gm", null, null, "workers", true);
         clock.addAndGet(Limits.TTL_MS + 1);
         assertEquals(0, rq.view(id("Ann")).position(), "a dead dispatcher leaves nobody reading busy");
-        rq.limit("gm", null, "workers", true);
+        rq.limit("gm", null, null, "workers", true);
         JsonObject taken = take(null);
         assertEquals("Ann", taken.get("player").getAsString());
         Requests.View held = rq.view(id("Ann"));
@@ -290,5 +324,91 @@ class RequestsTest {
         assertEquals(clock.get(), lost.lostAt());
         take(null);
         assertEquals(0, rq.view(id("Ann")).lostAt(), "taken again: no longer lost");
+    }
+
+    /**
+     * ADR-6 (E0.5): lease A answers message 1 and dies; lease B gets the whole request with answered: 1, and only
+     * message 2 is new; the count survives a restart; a holder that finds nothing new closes it.
+     */
+    @Test
+    void aNewHolderNeverRepeatsAnAnswer(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("requests.json");
+        Requests one = new Requests(clock::get, file);
+        say(one, "Ann", "build me a tower");
+        JsonObject a = one.take("gm", null, "a", 0, (x, p) -> true);
+        assertEquals(1, one.answered("t-build me a tower", List.of()), "A answers message 1");
+        say(one, "Ann", "make it taller");
+        assertEquals(1, one.answered("t-make it taller", List.of()), "a follow-up A was never given is not answered");
+        one.heartbeat(a.get("lease").getAsString(), "gm");
+        assertEquals(1, one.answered("t-make it taller", List.of()),
+                "nor one its heartbeat brought (the model may not have seen it): only done's seen counts it");
+        one.tick(clock.get() + Requests.LEASE_MS + 1);
+        clock.addAndGet(Requests.LEASE_MS + 1);
+        JsonObject b = one.take("gm", null, "b", 0, (x, p) -> true);
+        assertEquals(2, b.getAsJsonArray("messages").size(), "B gets the whole request");
+        assertEquals(1, b.get("answered").getAsInt());
+        assertTrue(b.getAsJsonArray("messages").get(0).getAsJsonObject().get("answered").getAsBoolean());
+        assertFalse(b.getAsJsonArray("messages").get(1).getAsJsonObject().has("answered"), "only message 2 is new");
+        one.save(true);
+        Requests two = new Requests(clock::get, file);
+        two.load((player, name, agent, created, verified, named) -> "new-" + created);
+        JsonObject c = two.take("gm", null, "c", 0, (x, p) -> true);
+        assertEquals(1, c.get("answered").getAsInt(), "survives a restart");
+        assertEquals(2, two.answered(c.getAsJsonArray("messages").get(1).getAsJsonObject().get("ticket").getAsString(), List.of("ann")),
+                "a reply naming the player answers message 2");
+        two.tick(clock.get() + Requests.LEASE_MS + 1);
+        clock.addAndGet(Requests.LEASE_MS + 1);
+        JsonObject d = two.take("gm", null, "d", 0, (x, p) -> true);
+        assertEquals(2, d.get("answered").getAsInt());
+        assertTrue(two.done(d.get("lease").getAsString(), "gm", 0).get("closed").getAsBoolean(), "nothing new: done closes");
+    }
+
+    @Test
+    void aReplyToSomeoneElseAnswersNothing() throws Exception {
+        say(rq, "Ann", "hi");
+        take(null);
+        assertEquals(0, rq.answered("t-hi", List.of("Bob")));
+        assertEquals(-1, rq.answered("unknown", List.of()));
+    }
+
+    /**
+     * E8.4 (spike Q4.3: two runners overwrote one agent's limit): limits count per worker. With two live workers, one
+     * at its limit is no queue (the other still takes); both at a limit: a place in line with the most binding reason.
+     */
+    @Test
+    void limitsArePerWorker() throws Exception {
+        say(rq, "Ann", "a tower");
+        rq.alive("gm", "east");
+        rq.alive("gm", "west");
+        rq.limit("gm", "east", null, "workers", true);
+        assertEquals(0, rq.view(id("Ann")).position(), "west still takes requests: nobody waits");
+        rq.limit("gm", "west", null, "capacity", true);
+        assertEquals(1, rq.view(id("Ann")).position(), "every live worker at a limit: in line");
+        assertEquals("capacity", rq.view(id("Ann")).limit(), "the most binding reason of theirs");
+        rq.limit("gm", "east", null, "budget", true);
+        assertEquals("budget", rq.view(id("Ann")).limit());
+        rq.limit("gm", "west", null, null, false);
+        assertEquals(0, rq.view(id("Ann")).position(), "one worker free again: no queue");
+        clock.addAndGet(Requests.SERVED_MS + 1);
+        rq.limit("gm", "east", null, "model_limit", true);
+        assertEquals("model_limit", rq.view(id("Ann")).limit(), "west fell silent: no longer a live worker");
+        for (String reason : List.of("tps", "model_limit", "capacity")) rq.limit("gm", "east", null, reason, true);
+        assertThrows(RpcException.class, () -> rq.limit("gm", "east", null, "tired", true));
+    }
+
+    /** E8.5: the owner's ceilings replace the defaults (a lower one drops sooner, told as any drop). */
+    @Test
+    void theOwnersCeilings() {
+        Requests small = new Requests(clock::get, null);
+        small.ceilings(16, 5 * 60_000L);
+        String first = say(small, "q0", "x");
+        for (int i = 1; i < 16; i++) say(small, "q" + i, "x");
+        say(small, "q16", "x");
+        assertEquals(16, small.size());
+        assertEquals(List.of(new Requests.Drop(id("q0"), "q0", first, "capacity")), small.drops());
+        clock.addAndGet(5 * 60_000L + 1);
+        small.tick(clock.get() + 60_000);
+        assertEquals(0, small.size(), "idle after the owner's 5 minutes");
+        assertThrows(IllegalArgumentException.class, () -> small.ceilings(0, 60_000));
     }
 }

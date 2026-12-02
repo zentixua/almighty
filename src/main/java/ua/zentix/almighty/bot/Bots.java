@@ -433,12 +433,6 @@ public final class Bots {
                     continue;
                 }
             }
-            // Zones hold for a bot's whole life, not only where it spawned (final audit M2): a bot spawned below owner
-            // that stands in a zone denying bots or building there is stopped (programs removed, keys released).
-            if (bot.meter != null && bot.meteredTicks % 20 == 0 && bot.online() && bot.busy()) {
-                String denied = zoneDenies(bot.player());
-                if (denied != null) bot.stop(denied);
-            }
             // What a busy bot does (blocks it mines and places, through its packets and its player's tick) goes into a
             // change per bot per minute (E3.6), so undo reverts it; an idle bot opens none (nothing to record).
             // Not while it lies dead: a respawn can load its bed's chunk, which must not be recorded as its work.
@@ -450,16 +444,43 @@ public final class Bots {
         }
     }
 
-    /** Why a zone forbids this bot (spawned below owner) to work where it stands, or null. */
-    String zoneDenies(ServerPlayer p) {
-        net.minecraft.core.BlockPos at = p.blockPosition();
-        int[] pos = {at.getX(), at.getY(), at.getZ()};
-        String dim = ua.zentix.almighty.world.Dims.id(ua.zentix.almighty.platform.Mc.level(p));
-        for (ua.zentix.almighty.policy.Node n : new ua.zentix.almighty.policy.Node[] {ua.zentix.almighty.policy.Node.BOTS, ua.zentix.almighty.policy.Node.BUILD}) {
-            String d = gm.gate().zoneDenies(ua.zentix.almighty.policy.Role.ADMIN, n, dim, pos, pos);
-            if (d != null) return d + " (a bot spawned below the owner stops there)";
+    /** What a bot does in the world, as the loaders' interaction events report it (E2.12, ADR-15). */
+    public enum Act { BREAK, PLACE, USE_BLOCK, USE_ITEM, ATTACK, USE_ENTITY }
+
+    /**
+     * The second decision point (ADR-15): a GM bot's break, place, use or attack, decided at the loader's event with the
+     * driving subject's rights (the running program's requester capped by its agent's ceiling, else the agent unasked at
+     * its floor; a bot the console or an in-process caller drives, the owner's): its effect kind at that place in the
+     * rights table (zones as where), the build zones, and the claims the requester may build in (unasked: unclaimed
+     * only). Refused: the event is cancelled, the bot's inbox says why. Null for players and allowed acts. Server thread.
+     */
+    public String refusal(ServerPlayer player, Act act, net.minecraft.server.level.ServerLevel level, net.minecraft.core.BlockPos pos,
+                          net.minecraft.world.entity.Entity target) {
+        Bot bot = of(player);
+        if (bot == null) return null;
+        String agent = bot.agent();
+        // The console's and in-process callers' programs (agent "internal", Agents.RESERVED) act with the owner's rights.
+        if (agent == null || ua.zentix.almighty.bridge.Agents.RESERVED.equals(agent)) return null;
+        java.util.UUID requester = bot.requester();
+        String kind = switch (act) {
+            case BREAK, PLACE -> "blocks";
+            // Hitting a player who is neither the requester nor a bot is harm; mobs and the requester are play.
+            case ATTACK -> target instanceof ServerPlayer p && of(p) == null && !p.getUUID().equals(requester) ? "others.harm" : null;
+            default -> null;
+        };
+        String dim = ua.zentix.almighty.world.Dims.id(level);
+        int[] at = {pos.getX(), pos.getY(), pos.getZ()};
+        // Zones denying bots hold for every act there, as the old standing check did; zones denying build for what
+        // touches blocks (an item's use can pour or place).
+        String why = gm.gate().actorRefusal(agent, requester, kind, ua.zentix.almighty.policy.Node.BOTS, dim, at);
+        if (why == null && act != Act.ATTACK && act != Act.USE_ENTITY) {
+            why = gm.gate().actorRefusal(agent, requester, null, ua.zentix.almighty.policy.Node.BUILD, dim, at);
         }
-        return null;
+        if (why == null && gm.claims().active() && gm.gate().role(agent, requester) != ua.zentix.almighty.policy.Role.OWNER) {
+            why = gm.claims().refusal(requester, level, at[0], at[2], at[0], at[2]);
+        }
+        if (why != null) bot.refused(act.name().toLowerCase(java.util.Locale.ROOT) + " at " + at[0] + " " + at[1] + " " + at[2] + ": " + why);
+        return why;
     }
 
     /** Login destinations loaded or timed out; continuations (login) run after iteration. */

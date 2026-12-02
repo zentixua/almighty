@@ -325,8 +325,19 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   the agent lacks is held for that call when that box lies wholly inside a zone whose `agent_may` lists it and the
   command neither moves nor forks; a zone denying or granting a kind guards like `build` (moving `execute` refused;
   `GmDecideGameTests.zoneDeniesExplosivesAtSpawn`).
-  A bot spawned below owner that stands in a zone
-  denying `bots` or `build` has its programs stopped (`Bots.zoneDenies`, checked every second while it is busy). `[quotas] build_blocks, give_items` per player per hour
+  A GM bot's world acts are the second decision point
+  (E2.12, ADR-15): its block break and place, block and entity use and attacks are decided at the loaders' interaction
+  events (NeoForge `BreakEvent`/`BreakBlockEvent`, `EntityPlaceEvent`, `RightClickBlock` and `RightClickItem` (cancelled with `FAIL`, so the held item is not used
+  instead), `EntityInteract`,
+  `AttackEntityEvent` at `HIGHEST`; Fabric's `PlayerBlockBreakEvents.BEFORE`, `UseBlockCallback` (a block in hand also decided as a placement where it lands),
+  `UseItemCallback`,
+  `AttackEntityCallback`, `UseEntityCallback`) with the driving subject's rights: the running program's requester under
+  its agent's ceiling, else the agent unasked at its floor (the console's and in-process programs act as the owner): the
+  kind (`blocks` for break and place, `others.harm` for hitting another non-bot player) at that place in the rights
+  table, zones denying `bots` (every act) or `build` (block and item acts), and the claims the requester may build in (unasked: unclaimed only) (`Bots.refusal`,
+  `Gate.actorRefusal`); a refused act is cancelled and the bot's inbox gets a `refused` line saying why (one per
+  refusal, not per repeat of a held key)
+  (`GmBotGameTests.botActsAreDecidedAtWorldEvents`; about 2–3 µs per event). `[quotas] build_blocks, give_items` per player per hour
   below owner (`policy/Quotas`; 429; a permission plugin's integer node `almighty.quota.build_blocks|give_items`, LuckPerms
   meta, sets one verified online player's own limit, `Nodes.quota`); F15 on profile worlds: the option
   `almighty.role` (meta; never owner, never for an unverified player, `Nodes.role`), `almighty.max_level` (0–3,

@@ -272,5 +272,9 @@
   "almighty.whoami.claim_other": "You stand in someone else's claim.",
   "almighty.markup.run.label": "[Do it]",
   "almighty.markup.run.hover": "Click: run %s as your own request",
-  "almighty.markup.beyond_sender": "This button asks for more than the game master who sent it may do."
+  "almighty.markup.beyond_sender": "This button asks for more than the game master who sent it may do.",
+  "almighty.stop.countdown": "The server stops in %s s.",
+  "almighty.stop.now": "The server is stopping now.",
+  "almighty.restart.countdown": "The server restarts in %s s.",
+  "almighty.restart.now": "The server is restarting now; it is back in a minute or two."
 }

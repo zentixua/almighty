@@ -46,6 +46,8 @@ public record Effect(String command, boolean parsed, List<String> path, String m
     public static final String MODS = "mods";
     /** Deleting or regenerating a world or dimension (map tools a table classifies so); undo cannot bring it back. */
     public static final String RESET = "world.reset";
+    /** Stopping the server through the restart wrapper ({@code stop}, E6.1): the owner's by default, liftable by a row. */
+    public static final String RESTART = "server.restart";
     /**
      * The rights table's key for principle 5's default row (E3.9, ADR-2): an effect undo cannot restore
      * ({@link #unrestorable()}) asks the owner first, unless the profile lifts it.
@@ -76,7 +78,7 @@ public record Effect(String command, boolean parsed, List<String> path, String m
             Map.entry("others.take", "take other players' things"), Map.entry("others.harm", "hurt or kill other players"),
             Map.entry("world.rules", "game rules and world settings"), Map.entry("server.admin", "server administration"),
             Map.entry("code", "code in the server"), Map.entry(MODS, "a mod's command"), Map.entry(RESET, "a map reset"),
-            Map.entry("bots.disguise", "bots that look like players"));
+            Map.entry("bots.disguise", "bots that look like players"), Map.entry(RESTART, "stop or restart the server"));
 
     public static String words(String kind) {
         return WORDS.getOrDefault(kind, kind);

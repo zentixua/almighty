@@ -211,8 +211,19 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
      * every role below the owner; {@code grant} kinds given through it to a role and up; {@code denyIn} kinds refused
      * through it where a named zone meets the call. Rows of the rights table with the agent as {@code who}.
      */
+    /*
+     * E7.3 (layer 4: several GMs, each with its own name): {@code names} the words that address this agent in public
+     * chat, {@code typoNames} the longer ones also heard with one typo, {@code displayName} its name in its own lines;
+     * empty/null: the default agent's built-in names ({@code GmConfig.addressBook}), others only by {@code /gm @name}.
+     */
     public record AgentRules(Role ceiling, Role floor, String profile, Boolean images, List<AddressRange> allowFrom,
-                             Set<String> deny, Map<Role, Set<String>> grant, Map<String, Set<String>> denyIn) {
+                             Set<String> deny, Map<Role, Set<String>> grant, Map<String, Set<String>> denyIn,
+                             List<String> names, List<String> typoNames, String displayName) {
+        public AgentRules(Role ceiling, Role floor, String profile, Boolean images, List<AddressRange> allowFrom,
+                          Set<String> deny, Map<Role, Set<String>> grant, Map<String, Set<String>> denyIn) {
+            this(ceiling, floor, profile, images, allowFrom, deny, grant, denyIn, List.of(), List.of(), null);
+        }
+
         public AgentRules(Role ceiling, Role floor) {
             this(ceiling, floor, null, null, List.of());
         }
@@ -356,7 +367,8 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                     continue;
                 }
                 for (Config.Entry k : t.entrySet()) {
-                    if (!Set.of("ceiling", "floor", "profile", "images", "allow_from", "deny", "grant", "deny_in").contains(k.getKey())) {
+                    if (!Set.of("ceiling", "floor", "profile", "images", "allow_from", "deny", "grant", "deny_in", "names", "typo_names",
+                            "display_name").contains(k.getKey())) {
                         errors.add("agents." + name + ": unknown key " + k.getKey());
                     }
                 }
@@ -414,7 +426,17 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                 } else if (di != null) {
                     errors.add("agents." + name + ".deny_in: a table such as [agents." + name + ".deny_in] spawn = [\"world.explosive\"]");
                 }
-                agents.put(name, new AgentRules(ceiling, floor, profile, images, List.copyOf(allowFrom), deny, Map.copyOf(grant), Map.copyOf(denyIn)));
+                // E7.3: what players call this agent in chat, and its name in its own lines.
+                List<String> names = words(t.get("names"), "agents." + name + ".names", errors);
+                List<String> typoNames = words(t.get("typo_names"), "agents." + name + ".typo_names", errors);
+                String display = null;
+                Object dn = t.get("display_name");
+                if (dn != null) {
+                    if (dn instanceof String d && ua.zentix.almighty.GmConfig.validName(d.strip())) display = d.strip();
+                    else errors.add("agents." + name + ".display_name: 2 to 24 letters, digits, spaces, _ ' or -, starting with a letter or digit");
+                }
+                agents.put(name, new AgentRules(ceiling, floor, profile, images, List.copyOf(allowFrom), deny, Map.copyOf(grant), Map.copyOf(denyIn),
+                        names, typoNames, display));
             }
         } else if (a != null) {
             errors.add("agents: tables such as [agents.gm]");
@@ -511,6 +533,25 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
         }
         if (!errors.isEmpty()) throw new Invalid(String.join("; ", errors));
         return new Policy(preset, Set.copyOf(owners), identity, Map.copyOf(agents), safety, Map.copyOf(zones), limits, zone, defaults);
+    }
+
+    /** A list of words that address an agent (E7.3): each 2 to 32 characters with a letter; absent: none. */
+    private static List<String> words(Object v, String key, List<String> errors) {
+        if (v == null) return List.of();
+        List<String> out = new ArrayList<>();
+        if (v instanceof List<?> list) {
+            for (Object x : list) {
+                String w = x instanceof String s ? s.strip() : "";
+                if (w.length() < 2 || w.length() > 32 || w.codePoints().noneMatch(Character::isLetter)) {
+                    errors.add(key + ": words of 2 to 32 characters with a letter, not " + x);
+                } else {
+                    out.add(w);
+                }
+            }
+        } else {
+            errors.add(key + ": a list of words such as [\"chaos\", \"хаос\"]");
+        }
+        return List.copyOf(out);
     }
 
     /** A whole number from {@code lo} to {@code hi}; absent: the default. */

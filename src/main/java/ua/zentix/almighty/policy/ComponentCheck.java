@@ -47,7 +47,7 @@ public final class ComponentCheck {
         if (Forgery.lettersOf(folded).contains("almighty")) {
             throw new RpcException(403, "policy", "Below owner, commands may not carry [Almighty] (reserved for the server's own messages)");
         }
-        if (Forgery.speaker(folded, ua.zentix.almighty.GmConfig.name())) {
+        if (Forgery.speakerAny(folded)) {
             throw new RpcException(403, "policy", "Below owner, text may not write the game master's name as a speaker ("
                     + ua.zentix.almighty.GmConfig.name() + ": …): that is the shape of its own lines");
         }

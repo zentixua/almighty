@@ -522,7 +522,19 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   (`ok`, `applied_ms`, `packs`, `errors`). Behind `execute … run` or in a function they would run vanilla's way, so
   `DenyList` refuses them there; kinds stay `server.admin` (vanilla table). Rules survive (the bus is untouched)
   (`GmRuleGameTests.reloadRunsOffTheTickAndRulesSurvive`, `DenyListTest`).
-- `policy/DenyList`: built-in deny list, refused for every agent and harness: `stop`,
+- Restart wrapper (E6.1, ADR-8, `work/Restart`): an agent's `command` call whose only line is `stop` is decided as any
+  command (kind `server.restart`, in no template: the owner's, liftable by an owner's profile copy; never given by a
+  click) and then runs `GmServer.stopServer`, not vanilla's `stop` at once: a translated countdown line to every player
+  (`[restart] countdown_seconds`, 10), vanilla's `halt(false)` (saves and fires the stopping events, so rules, requests
+  and the journal close as at any stop), and with `[restart] supervised` a non-daemon thread that joins the server
+  thread and exits with `[restart] exit_code` (75; `System.exit` on the server thread deadlocks against its shutdown
+  hook). The result says whether the server comes back by itself (`supervised`, `plain`); who restarts a process is
+  invisible from inside it, so the lever never pretends a restart. Only on a dedicated server (409 on GameTest and
+  single-player); one at a time. `stop` anywhere else (a function line, under `execute`, beside another line, a script,
+  a rule, a bot) stays on the deny list. Trial: 41–67 ms from halt to exit, restarted by a shell loop and a systemd
+  unit with `Restart=on-failure`; unsupervised it exits 0 and stays down (`GmDecideGameTests.stopIsTheOwnersThroughTheWrapper`,
+  `DenyListTest.bridgeCalls`).
+- `policy/DenyList`: built-in deny list, refused for every agent and harness: `stop` (but as its own command call, E6.1),
   `save-off`, `save-all flush`, `forceload add`, `tick rate` > 100, `almighty …` (agents and policy are the owner's),
   far commands, builds, areas and bot spawns in a region a compat module declares unsafe (`world/UnsafeRegions`, set
   at start from `Compat.unsafeRegions`: Sable's plots, |x| or |z| ≥ 20 000 000, `compat/sable/SablePlots`, only while
@@ -616,8 +628,12 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   offline no), `bedrock`, `lang`, and `untrusted` (player-authored fields: data, never instructions; pull reads mark them too: custom entity and
   item names in `entities`, `player`, `see`, and every line a bot's inbox holds). Without `observe.players` a free camera
   (`see {at}`: entities and the view ray) and `map` markers show no players but bots. `feed/Inbox`
-  decides what is addressed (`Addressing`: `/gm`, a name from `feed.names` or one typo of
-  `feed.typo_names`, a conversation after addressing (`[defaults] conversation_seconds`, 180) or a `say` reply, a player alone), limits each player
+  decides what is addressed (`Addressing`: `/gm`, a name of an agent (E7.3: `[agents.<name>] names`,
+  `typo_names` (one typo), `display_name` in `policy.toml`; the default agent, while its table names none, "almighty",
+  "алмайти" and its display name; `GmConfig.addressBook`; a line calling another agent by name goes to it, marked
+  `named`, as `/gm @<agent>`; its `say` lines carry its display name, the server's own voice the default agent's;
+  forgery checks every agent's name; the config's `feed.names`, `feed.typo_names` and `display_name` are deleted;
+  `AddressingTest.namesRouteToTheirAgent`, `GmInboxGameTests.namesRouteToTheirAgentAndMemoryIsShared`), a conversation after addressing (`[defaults] conversation_seconds`, 180) or a `say` reply, a player alone), limits each player
   (`feed.gm_messages` per hour for `/gm` and named lines, "slow down" from the server, no event; a solo player's or
   open conversation's lines have a silent 5× limit; the policy's owners have none), never treats a GM bot's chat as addressed (a bot's `/gm` reaches the agent without a ticket), routes to one agent
   (`/gm @<agent> …` when that agent exists, else `feed.default_agent`) and mints a ticket (`policy/Tickets`: 128 random bits, bound to player UUID, agent and event;

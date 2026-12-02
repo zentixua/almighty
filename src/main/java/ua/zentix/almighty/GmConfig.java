@@ -32,16 +32,15 @@ public final class GmConfig {
     public static final Setting<Integer> AUDIT_DAYS;
     public static final Setting<Integer> JOURNAL_MAX_DAYS;
     public static final Setting<Integer> JOURNAL_MAX_MB;
-    public static final Setting<java.util.List<? extends String>> FEED_NAMES;
-    public static final Setting<java.util.List<? extends String>> FEED_TYPO_NAMES;
     public static final Setting<Integer> FEED_GM_MESSAGES;
     public static final Setting<String> FEED_DEFAULT_AGENT;
     public static final Setting<Integer> FEED_AWAY_SECONDS;
     public static final Setting<Boolean> SCRIPTS_ENABLED;
     public static final Setting<Integer> RULE_WAKES_PER_HOUR;
-    /** The game master's display name ({@link #name()}): {@code display_name}. Read it through {@link #name()}, which validates it. */
-    public static final Setting<String> NAME;
+    /** The game master's name when policy.toml gives the default agent no {@code display_name} (E7.3). */
     public static final String DEFAULT_NAME = "Almighty";
+    public static final Setting<Boolean> RESTART_SUPERVISED;
+    public static final Setting<Integer> RESTART_EXIT_CODE, RESTART_COUNTDOWN;
     public static final Setting<Boolean> PACKS_HOST;
     public static final Setting<String> PACKS_PUBLIC_URL;
     public static final Setting<Integer> BOTS_MAX;
@@ -90,11 +89,6 @@ public final class GmConfig {
         JOBS_PER_AGENT = b.integer("jobs_per_agent", 256, 1, 1_048_576, "Jobs all of one agent's workers may have waiting or running together.");
         b.section("feed");
         LAG_MS = b.integer("lag_ms", 1000, 100, 60_000, "Emit a lag event when more than this many ms pass between two server ticks.");
-        FEED_NAMES = b.strings("names", List.of("almighty", "алмайти"), "almighty", o -> o instanceof String t && !t.isBlank(),
-                        "Words that address the game master in public chat (any case; repeated letters are ignored). The game master's",
-                        "display name (display_name below) always addresses it too.");
-        FEED_TYPO_NAMES = b.strings("typo_names", List.of("almighty"), "almighty", o -> o instanceof String t && !t.isBlank(),
-                        "Longer names also recognized with one typo (first letter exact). Use only names with no real word one letter away.");
         FEED_GM_MESSAGES = b.integer("gm_messages", 120, 1, 10_000, "How many messages one player may address to the game master per hour; more are answered by the server",
                         "(\"slow down\") and never reach the agent. The server's owners have no limit.");
         FEED_DEFAULT_AGENT = b.string("default_agent", "gm", "Agent that receives messages addressed to the game master while it has made a call in the last minute. Otherwise they go to the most recently active agent with an owner ceiling, if it called within the last minute; if none is, they wait for this agent. /gm @<agent> <text> picks another.");
@@ -125,6 +119,14 @@ public final class GmConfig {
                         "server: rules with a script saved with the world then do not load but stay in the file (rules without a script still load).");
         RULE_WAKES_PER_HOUR = b.integer("wakes_per_hour", 20, 0, 3600, "How many times one rule may wake the game master in an hour (a wake is a model turn, about $0.045 on a",
                         "new session); past it the rule turns off with reason wake_budget. A rule may ask for fewer (wakes_per_hour), never more; 0: rules cannot wake.");
+        b.section("restart");
+        RESTART_SUPERVISED = b.bool("supervised", false, "Whether something starts this server again after it stops: a start script that loops, a systemd unit",
+                        "with Restart=, a Docker restart policy or a panel (E6.1). The server cannot see that from inside. true: an owner's",
+                        "stop through the game master ends the process with exit_code, so the supervisor starts it again. false: it",
+                        "stops as vanilla's stop does, and the game master is told the server stays down until someone starts it.");
+        RESTART_EXIT_CODE = b.integer("exit_code", 75, 1, 255, "The exit code of a supervised stop (75: a temporary failure, restarted by systemd's",
+                        "Restart=on-failure and by loops that stop only on 0).");
+        RESTART_COUNTDOWN = b.integer("countdown_seconds", 10, 0, 300, "Seconds of countdown in chat before the server stops.");
         b.section("packs");
         PACKS_HOST = b.bool("host", true, "Serve the game master's resource packs on the game port of a dedicated server (HTTP on the same port as",
                         "Minecraft; players fetch them at the address they joined with). Off: only packs.public_url.");
@@ -136,9 +138,6 @@ public final class GmConfig {
                         "as much as a player: it keeps the chunks around it loaded.");
         BOTS_MARKER = b.string("marker", "[bot]", "Marker shown before a bot's name in the tab list and in chat. Empty: no marker.");
         b.section("");
-        NAME = b.string("display_name", DEFAULT_NAME, "The game master's name as players see it: its chat lines (\"Almighty: ...\"), the server's questions and",
-                        "notices about it, and the source of its commands. 2 to 24 letters, digits, spaces, _ ' or -, starting with a letter",
-                        "or digit; anything else falls back to \"" + DEFAULT_NAME + "\". Players can address it by this name in chat.");
         ALL = b.all();
     }
 
@@ -146,29 +145,67 @@ public final class GmConfig {
 
     private static final java.util.regex.Pattern NAME_SHAPE = java.util.regex.Pattern.compile("[\\p{L}\\p{N}][\\p{L}\\p{N} _'-]{1,23}");
 
+    /** The default agent's built-in words in chat and its typo-tolerant ones, when policy.toml names none (E7.3). */
+    public static final List<String> DEFAULT_NAMES = List.of("almighty", "алмайти"), DEFAULT_TYPO_NAMES = List.of("almighty");
+
     /**
-     * The game master's display name, validated: a name players can read and the server's own lines can quote
-     * ({@link #validName}); otherwise {@value #DEFAULT_NAME}. Never carries a format sign ({@code %}, {@code §}),
-     * brackets, a colon or an arrow, so it cannot pose as the server's marker or break a translated line.
+     * The game master's display name in the server's own voice (questions, notices, the command source): the default
+     * agent's {@code display_name} in {@code policy.toml} (E7.3), else {@value #DEFAULT_NAME}. Never carries a format sign
+     * ({@code %}, {@code §}), brackets, a colon or an arrow ({@link #validName}), so it cannot pose as the server's marker.
      */
     public static String name() {
-        String n = NAME.get();
-        return n != null && validName(n.strip()) ? n.strip() : DEFAULT_NAME;
+        return displayName(FEED_DEFAULT_AGENT.get());
+    }
+
+    /** An agent's name in its own lines: its {@code display_name}, else {@value #DEFAULT_NAME}. */
+    public static String displayName(String agent) {
+        var rules = agent == null ? null : ua.zentix.almighty.policy.Nodes.policy().agents().get(agent);
+        return rules != null && rules.displayName() != null ? rules.displayName() : DEFAULT_NAME;
+    }
+
+    /** Every display name the agents' lines may start with (what forged text below the owner may not write as a speaker). */
+    public static java.util.Set<String> displayNames() {
+        java.util.Set<String> out = new java.util.LinkedHashSet<>();
+        out.add(name());
+        out.add(DEFAULT_NAME);
+        ua.zentix.almighty.policy.Nodes.policy().agents().values().forEach(r -> {
+            if (r.displayName() != null) out.add(r.displayName());
+        });
+        return out;
+    }
+
+    /**
+     * Who is called by which words in public chat (E7.3): each agent with names in {@code policy.toml} by its names and
+     * display name; the default agent, when its table names none, by {@link #DEFAULT_NAMES} and its display name. Value:
+     * {words, typo words}, lowercase.
+     */
+    public static java.util.Map<String, List<List<String>>> addressBook() {
+        java.util.Map<String, List<List<String>>> out = new java.util.LinkedHashMap<>();
+        String fallback = FEED_DEFAULT_AGENT.get();
+        var agents = ua.zentix.almighty.policy.Nodes.policy().agents();
+        var own = agents.get(fallback);
+        boolean named = own != null && !own.names().isEmpty();
+        out.put(fallback, List.of(words(named ? own.names() : DEFAULT_NAMES, displayName(fallback)),
+                lower(named ? own.typoNames() : DEFAULT_TYPO_NAMES)));
+        agents.forEach((agent, r) -> {
+            if (agent.equals(fallback) || r.names().isEmpty() && r.displayName() == null) return;
+            out.put(agent, List.of(words(r.names(), r.displayName()), lower(r.typoNames())));
+        });
+        return out;
+    }
+
+    private static List<String> words(List<String> names, String display) {
+        java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>(lower(names));
+        if (display != null) out.add(display.toLowerCase(java.util.Locale.ROOT));
+        return List.copyOf(out);
+    }
+
+    private static List<String> lower(List<String> names) {
+        return names.stream().map(n -> n.strip().toLowerCase(java.util.Locale.ROOT)).filter(n -> !n.isBlank()).toList();
     }
 
     public static boolean validName(String n) {
         return NAME_SHAPE.matcher(n).matches() && n.codePoints().filter(Character::isLetter).count() >= 2;
-    }
-
-    /**
-     * The words that address the game master in chat: {@code feed.names} and the display name (lead's decision of
-     * 29.11: the name players see is a name they can call).
-     */
-    public static List<String> addressNames() {
-        java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>();
-        for (String n : FEED_NAMES.get()) if (n != null && !n.isBlank()) out.add(n.strip().toLowerCase(java.util.Locale.ROOT));
-        out.add(name().toLowerCase(java.util.Locale.ROOT));
-        return List.copyOf(out);
     }
 
     public static long workNanosPerTick() {

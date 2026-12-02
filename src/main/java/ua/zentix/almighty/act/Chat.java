@@ -93,7 +93,7 @@ public final class Chat {
             case "chat" -> {
                 if (addressed) to.forEach(p -> p.sendSystemMessage(withUndo.apply(p, Markup.forPlayer(whisper(text, ua.zentix.almighty.feed.GmMessages.language(p)), p))));
                 else {
-                    Component line = speech(text);
+                    Component line = speech(args.caller().agent() == null ? GmConfig.name() : GmConfig.displayName(args.caller().name()), text);
                     ua.zentix.almighty.feed.Mutes.broadcast(server, line, p -> withUndo.apply(p, Markup.forPlayer(line, p)));
                 }
             }
@@ -130,9 +130,12 @@ public final class Chat {
     /** The colour of the game master's name in its public lines. */
     public static final ChatFormatting NAME_COLOR = ChatFormatting.DARK_AQUA;
 
-    /** A public line: "Almighty: text", the name coloured, the text as the agent styled it (white by default). */
-    public static Component speech(Component text) {
-        return Component.empty().append(Component.literal(GmConfig.name()).withStyle(NAME_COLOR)).append(": ").append(text);
+    /**
+     * A public line: "Almighty: text", the speaking agent's display name coloured (E7.3: each GM its own), the text as
+     * the agent styled it (white by default).
+     */
+    public static Component speech(String name, Component text) {
+        return Component.empty().append(Component.literal(name).withStyle(NAME_COLOR)).append(": ").append(text);
     }
 
     /** A private line: "Almighty → you: text" in gray italic (the agent's own colours inside stay), in the reader's language. */
@@ -163,7 +166,7 @@ public final class Chat {
         // The server writes the name before the agent's text; text that writes it again ("Almighty: …", "Almighty →
         // you: …") would read as a second, separate line of the game master's (a forged private answer).
         if (!owner && ua.zentix.almighty.policy.Forgery.speaker(c.getString())) {
-            throw new RpcException(403, "policy", "Text may not write the game master's name as a speaker (" + GmConfig.name()
+            throw new RpcException(403, "policy", "Text may not write a game master's name as a speaker (" + GmConfig.name()
                     + ": or " + GmConfig.name() + " →): the server adds it");
         }
         return c;

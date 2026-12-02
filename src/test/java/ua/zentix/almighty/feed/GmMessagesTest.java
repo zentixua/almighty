@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class GmMessagesTest {
@@ -41,28 +42,29 @@ class GmMessagesTest {
      * lang file would show the default name).
      */
     @Test
-    void linesNameTheGameMasterByItsDisplayName() {
-        var name = ua.zentix.almighty.GmConfig.NAME;
+    void linesNameTheGameMasterByItsDisplayName() throws Exception {
         try {
-            name.set("Merlin");
+            named("Merlin");
             var c = GmMessages.get("almighty.prompt.dialog_title", "en_us");
             assertEquals("Merlin asks your permission", c.getString());
             assertTrue(((net.minecraft.network.chat.contents.TranslatableContents) c.getContents()).getKey().endsWith("#"));
             assertEquals("Merlin → вам: ", GmMessages.get("almighty.say.to_you", "ru_ru").getString());
             assertFalse(GmMessages.raw("almighty.gm.privacy_notice", "en_us").contains(GmMessages.NAME));
-            // Not a name players can read, or one that would pose as the server's marker: the default instead.
+            // Not a name players can read, or one that would pose as the server's marker: policy.toml refuses it.
             for (String bad : new String[]{"", " ", "[Almighty]", "Merlin: hi", "M", "§cMerlin", "100%", "Mer→lin", "x".repeat(25), "123", "A1"}) {
-                name.set(bad);
-                assertEquals(ua.zentix.almighty.GmConfig.DEFAULT_NAME, ua.zentix.almighty.GmConfig.name(), bad);
+                assertThrows(ua.zentix.almighty.policy.Policy.Invalid.class, () -> named(bad), bad);
             }
-            name.set("Старый Мерлин");
+            named("Старый Мерлин");
             assertEquals("Старый Мерлин", ua.zentix.almighty.GmConfig.name());
-            // The words that call it in chat follow the name; the config's own words stay.
-            assertEquals(java.util.List.of("almighty", "алмайти", "старый мерлин"), ua.zentix.almighty.GmConfig.addressNames());
+            // E7.3: the words that call it in chat follow the name; the built-in words stay while its table names none.
+            assertEquals(java.util.List.of(java.util.List.of("almighty", "алмайти", "старый мерлин"), java.util.List.of("almighty")),
+                    ua.zentix.almighty.GmConfig.addressBook().get("gm"));
         } finally {
-            name.set(ua.zentix.almighty.GmConfig.DEFAULT_NAME);
+            ua.zentix.almighty.policy.Nodes.start(null, ua.zentix.almighty.policy.Policy::defaults);
         }
-        assertEquals(java.util.List.of("almighty", "алмайти"), ua.zentix.almighty.GmConfig.addressNames());
+        assertEquals(ua.zentix.almighty.GmConfig.DEFAULT_NAME, ua.zentix.almighty.GmConfig.name());
+        assertEquals(java.util.List.of(java.util.List.of("almighty", "алмайти"), java.util.List.of("almighty")),
+                ua.zentix.almighty.GmConfig.addressBook().get("gm"));
     }
 
     @Test
@@ -85,5 +87,11 @@ class GmMessagesTest {
         int n = 0;
         for (int i = s.indexOf("%s"); i >= 0; i = s.indexOf("%s", i + 2)) n++;
         return n;
+    }
+
+    /** The default agent's display name as policy.toml sets it (E7.3). */
+    static void named(String name) throws ua.zentix.almighty.policy.Policy.Invalid {
+        var p = ua.zentix.almighty.policy.Policy.parse("[agents.gm]\ndisplay_name = \"" + name.replace("\\", "\\\\").replace("\"", "\\\"") + "\"");
+        ua.zentix.almighty.policy.Nodes.start(null, () -> p);
     }
 }

@@ -117,7 +117,20 @@ class DenyListTest {
         assertNotNull(DenyList.reason("bot.act", json("{\"name\":\"b\",\"actions\":[{\"chat\":\"/stop\"}]}")), "bot typing a command");
         assertNull(DenyList.reason("bot.act", json("{\"name\":\"b\",\"actions\":[{\"chat\":\"stop\"}]}")), "plain chat");
         assertNull(DenyList.reason("status", new JsonObject()));
-        RpcException e = assertThrows(RpcException.class, () -> DenyList.check("command", json("{\"commands\":[\"stop\"]}")));
+        // E6.1: stop alone as a command call goes to the restart wrapper (decided by kind there); anywhere else it is refused.
+        assertNull(DenyList.reason("command", json("{\"commands\":[\"stop\"]}")), "stop alone: the restart wrapper");
+        assertNull(DenyList.reason("command", json("{\"commands\":[\"/stop\"]}")), "with its slash");
+        for (String loose : new String[]{" /STOP ", "STOP", " stop", "stop ", "$stop", "//stop", "\u0001stop"}) {
+            JsonObject p = new JsonObject();
+            com.google.gson.JsonArray cs = new com.google.gson.JsonArray();
+            cs.add(loose);
+            p.add("commands", cs);
+            assertNotNull(DenyList.reason("command", p), "only the exact line reaches the wrapper: " + loose);
+        }
+        assertNotNull(DenyList.reason("command", json("{\"commands\":[\"stop\",\"say bye\"]}")), "stop beside another line");
+        assertNotNull(DenyList.reason("command", json("{\"commands\":[\"execute as @a run stop\"]}")), "under execute");
+        assertNotNull(DenyList.reason("function", json("{\"lines\":[\"stop\"]}")), "a function line");
+        RpcException e = assertThrows(RpcException.class, () -> DenyList.check("command", json("{\"commands\":[\"save-off\"]}")));
         assertEquals(403, e.status());
         assertEquals("denied", e.code());
     }

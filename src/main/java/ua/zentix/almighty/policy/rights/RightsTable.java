@@ -12,7 +12,8 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * One rights table (vision layer 2, ADR-1; E2.1: landed, not yet wired into any decision). A row grants or refuses one
+ * One rights table (vision layer 2, ADR-1; E2.2: the gate, the allowance by effect and the quotas decide with it,
+ * {@link LiveTable}). A row grants or refuses one
  * kind to someone, somewhere, up to an amount, and may carry a question: {@code who × agent × kind × where × how_much ×
  * grant × ask × source × until}. {@link #evaluate} is the one precedence:
  * <ol>
@@ -45,7 +46,46 @@ public final class RightsTable {
 
     private record Amount(Row row, String key) {}
 
+    /** The zones the rows name (a live source's {@code almighty:zone} grants are read for these). */
+    private final List<Zone> zones;
+    /** Per-player values read at evaluation (a permission plugin); {@link Live#NONE} when the rows say everything. */
+    private final Live live;
+
+    /**
+     * A source of rows read when a verified player's subject is evaluated, never compiled (E2.2): a permission plugin's
+     * answer for that player (LuckPerms, the loader's permission API), which may change at any time and exists for
+     * every player the server knows. Each value is a row of that player ({@link Player}, the most specific {@code who}):
+     * {@code value} a grant or refusal of the kind everywhere, {@code valueIn} a grant wholly inside a zone (the dynamic
+     * context {@code almighty:zone}), {@code quota} an hourly amount, {@code maxLevel} the command level. Null: no row.
+     */
+    public interface Live {
+        Boolean value(UUID player, String kind);
+
+        default boolean valueIn(UUID player, String kind, String zone) {
+            return false;
+        }
+
+        default Integer quota(UUID player, String counter) {
+            return null;
+        }
+
+        default Integer maxLevel(UUID player) {
+            return null;
+        }
+
+        Live NONE = (p, k) -> null;
+    }
+
+    /** The source of every row a {@link Live} value stands for. */
+    public static final String PLUGIN = "plugin";
+
     public RightsTable(List<Row> rows) {
+        this(rows, List.of(), Live.NONE);
+    }
+
+    public RightsTable(List<Row> rows, List<Zone> zones, Live live) {
+        this.zones = List.copyOf(zones);
+        this.live = live;
         this.rows = List.copyOf(rows);
         for (Row r : this.rows) {
             if (r.grant() != null) grants.computeIfAbsent(r.kind(), k -> new ArrayList<>()).add(r);
@@ -58,6 +98,10 @@ public final class RightsTable {
 
     public List<Row> rows() {
         return rows;
+    }
+
+    public List<Zone> zones() {
+        return zones;
     }
 
     /** Who a row is about. */
@@ -131,6 +175,16 @@ public final class RightsTable {
         }
     }
 
+    /** The zone's own box as a place (corners ordered). */
+    public static Place box(Zone z) {
+        int[] lo = new int[3], hi = new int[3];
+        for (int a = 0; a < 3; a++) {
+            lo[a] = Math.min(z.lo()[a], z.hi()[a]);
+            hi[a] = Math.max(z.lo()[a], z.hi()[a]);
+        }
+        return new Place(z.dim(), lo, hi);
+    }
+
     /** The box a call acts on (null where a call has no place). */
     public record Place(String dim, int[] lo, int[] hi) {}
 
@@ -184,30 +238,97 @@ public final class RightsTable {
 
     private One one(Subject s, String kind, Place p, long now) {
         if (s.role() == Role.OWNER) return new One(true, null);
-        int where = -1;
-        Row top = null;
-        boolean refused = false;
-        for (List<Row> list : List.of(of(grants, kind), of(grants, "*"))) {
-            for (Row r : list) {
-                if (!r.matches(s, p, now)) continue;
-                int rank = r.where().rank();
-                if (rank > where) {
-                    where = rank;
-                    top = r;
-                    refused = r.grant() == Grant.REFUSE;
-                } else if (rank == where && r.grant() == Grant.REFUSE && !refused) {
-                    top = r;
-                    refused = true;
+        Pick pick = new Pick();
+        // A "*" row is a profile's every effect kind (singleplayer's player); it never reaches a method (node:) kind,
+        // whose rights are the nodes' own (an admin given "*" in a profile is not given engine).
+        for (List<Row> list : kind.startsWith(NODE_PREFIX) ? List.of(of(grants, kind)) : List.of(of(grants, kind), of(grants, "*"))) {
+            for (Row r : list) if (r.matches(s, p, now)) pick.add(r);
+        }
+        if (s.player() != null && s.verified() && live != Live.NONE) {
+            Player who = new Player(s.player());
+            Boolean v = live.value(s.player(), kind);
+            if (v != null) pick.add(new Row(who, kind, new Anywhere(), null, v ? Grant.ALLOW : Grant.REFUSE, null, PLUGIN, 0, true));
+            if (p != null) {
+                for (Zone z : zones) {
+                    if (z.holds(p) && live.valueIn(s.player(), kind, z.name())) {
+                        pick.add(new Row(who, kind, new Inside(z), null, Grant.ALLOW, null, PLUGIN + " almighty:zone=" + z.name(), 0, true));
+                    }
                 }
             }
         }
-        return new One(top != null && !refused, top);
+        return new One(pick.top != null && !pick.refused, pick.top);
+    }
+
+    /** The most specific {@code where} among matching rows; within it a refusal beats a grant. */
+    private static final class Pick {
+        int where = -1;
+        Row top;
+        boolean refused;
+
+        void add(Row r) {
+            int rank = r.where().rank();
+            if (rank > where) {
+                where = rank;
+                top = r;
+                refused = r.grant() == Grant.REFUSE;
+            } else if (rank == where && r.grant() == Grant.REFUSE && !refused) {
+                top = r;
+                refused = true;
+            }
+        }
+    }
+
+    /** Method kinds ({@code RightsCompiler.NODE}). */
+    static final String NODE_PREFIX = "node:";
+
+    /**
+     * Whether a grant row allows {@code kind} to the subject wholly inside zone {@code z} (an {@code agent_may} or a
+     * plugin's {@code almighty:zone} grant), and the ceiling allows the kind. Denies are not read here: the gate marks
+     * such a call and the method checks its exact box ({@code Gate.zone}), where a deny zone meeting that box refuses.
+     */
+    public boolean grantedIn(Subject s, String kind, Zone z, long now) {
+        if (s.role() == Role.OWNER) return true;
+        if (!one(cap(s), kind, null, now).allowed()) return false;
+        Place box = box(z);
+        for (Row r : of(grants, kind)) {
+            if (r.grant() == Grant.ALLOW && r.where() instanceof Inside in && in.z().name().equals(z.name()) && r.matches(s, box, now)) return true;
+        }
+        return s.player() != null && s.verified() && live != Live.NONE && live.valueIn(s.player(), kind, z.name());
+    }
+
+    /** The kind of an unclassified mod command (design 2.5). */
+    public static final String MODS = "mods";
+
+    /** Whether the rows allow {@code kind} to the subject at {@code p} and to its ceiling (no hard rule applied). */
+    public boolean holds(Subject s, String kind, Place p, long now) {
+        return one(s, kind, p, now).allowed() && one(cap(s), kind, null, now).allowed();
+    }
+
+    /** Whether the subject's own rows allow {@code kind} at {@code p}, before the ceiling (a role's own answer). */
+    public boolean own(Subject s, String kind, Place p, long now) {
+        return one(s, kind, p, now).allowed();
+    }
+
+    /**
+     * The row that refuses {@code kind} to the subject at {@code p} because of where it is (a zone's deny), or null when
+     * no such row decides (allowed, or refused for want of a grant anywhere).
+     */
+    public Row refusedHere(Subject s, String kind, Place p, long now) {
+        One o = one(s, kind, p, now);
+        return !o.allowed() && o.by() != null && o.by().grant() == Grant.REFUSE && o.by().where().rank() > 0 ? o.by() : null;
     }
 
     private void questions(Subject s, String kind, Place p, long now, String when, Set<String> out) {
         for (List<Row> list : List.of(of(asks, kind), of(asks, "*"))) {
             for (Row r : list) if (r.ask().when().equals(when) && r.matches(s, p, now)) out.add(r.ask().whom());
         }
+    }
+
+    /** The questions rows of {@code kind} put to the subject at {@code p} when it runs ({@code ON_ALLOW}) or is refused. */
+    public Set<String> asks(Subject s, String kind, String when, Place p, long now) {
+        Set<String> out = new LinkedHashSet<>();
+        questions(s, kind, p, now, when, out);
+        return out;
     }
 
     /** The subject the ceiling caps with: the ceiling's role, unasked, no place (a role's rights, not a player's). */
@@ -225,6 +346,8 @@ public final class RightsTable {
             // The subject's own answer picks the questions (what runs asks on_allow rows, what is refused on_refuse
             // rows), even when the ceiling then refuses the kind.
             questions(s, k, p, now, own.allowed() ? Ask.ON_ALLOW : Ask.ON_REFUSE, questions);
+            // An unclassified mod command is never refused by kind (design 2.5): a hard rule, not a row; its level is.
+            if (k.equals(MODS)) continue;
             if (!own.allowed() || !one(c, k, null, now).allowed()) {
                 if (missing == null) missing = new LinkedHashSet<>();
                 missing.add(k);
@@ -235,7 +358,7 @@ public final class RightsTable {
         // The ceiling caps the level by its vanilla level only (Decide's power), not by the ceiling role's max_level.
         level = Math.min(level, s.ceiling().commandLevel());
         // An unclassified mod command runs at the player's own level (design 2.5): a hard rule, not a row.
-        if (kinds.contains("mods")) level = Math.min(s.opLevel(), s.ceiling().commandLevel());
+        if (kinds.contains(MODS)) level = Math.min(s.opLevel(), s.ceiling().commandLevel());
         return new Verdict(missing == null, missing == null ? Set.of() : missing, level, List.copyOf(questions), limits);
     }
 
@@ -279,10 +402,31 @@ public final class RightsTable {
                 }
             }
         }
+        if (s.player() != null && s.verified() && live != Live.NONE) {
+            Player who = new Player(s.player());
+            for (String c : QUOTAS) {
+                Integer v = live.quota(s.player(), c);
+                if (v == null) continue;
+                Row r = new Row(who, "*", new Anywhere(), new HowMuch("rate", c.replace('_', '.'), Math.max(0, v), HOUR), null, null, PLUGIN, 0, true);
+                String key = r.howMuch().counter() + "@" + HOUR;
+                Row old = best.get(key);
+                if (old == null || rank(r) >= rank(old)) best.put(key, r);
+            }
+            Integer max = live.maxLevel(s.player());
+            if (max != null) {
+                Row r = new Row(who, "*", new Anywhere(), new HowMuch("max", "level", Math.min(3, Math.max(0, max)), 0), null, null, PLUGIN, 0, true);
+                Row old = best.get("level@0");
+                if (old == null || rank(r) >= rank(old)) best.put("level@0", r);
+            }
+        }
         Map<String, HowMuch> out = new LinkedHashMap<>();
         best.forEach((k, r) -> out.put(r.howMuch().type().equals("max") ? r.howMuch().counter() : k, r.howMuch()));
         return out;
     }
+
+    /** The hourly counters a permission plugin may set per player ({@code almighty.quota.<counter>}). */
+    public static final List<String> QUOTAS = List.of("give_items", "build_blocks", "summons");
+    static final long HOUR = 3_600_000;
 
     private static int rank(Row r) {
         return r.where().rank() * 10 + r.who().rank();

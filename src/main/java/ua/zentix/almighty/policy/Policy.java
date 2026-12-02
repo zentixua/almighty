@@ -36,10 +36,30 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
             return false;
         }
 
-        /** Whether any of these zones denies building or commands, anywhere (commands then have their coordinates checked). */
+        /**
+         * Whether any of these zones denies building, commands or an effect kind, anywhere (commands then have their
+         * coordinates checked, and an execute that moves where it runs is refused: its places are not known first).
+         */
         public static boolean guards(java.util.Collection<Zone> zones) {
-            for (Zone z : zones) if (z.deny.contains("build") || z.deny.contains("command")) return true;
+            for (Zone z : zones) {
+                if (z.deny.contains("build") || z.deny.contains("command")) return true;
+                for (String d : z.deny) if (Profiles.KINDS.contains(d)) return true;
+            }
             return false;
+        }
+
+        /** The effect kinds this zone denies (E2.4: "no explosives at spawn"). */
+        public Set<String> deniedKinds() {
+            Set<String> out = new LinkedHashSet<>();
+            for (String d : deny) if (Profiles.KINDS.contains(d)) out.add(d);
+            return out;
+        }
+
+        /** The effect kinds the agent may on its own initiative wholly inside this zone. */
+        public Set<String> mayKinds() {
+            Set<String> out = new LinkedHashSet<>();
+            for (String d : agentMay) if (Profiles.KINDS.contains(d)) out.add(d);
+            return out;
         }
 
         /** Whether the box (inclusive, in {@code dim}) meets this zone. */
@@ -385,15 +405,20 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
     private static Set<String> nodes(Object v, String key, List<String> errors, Set<String> allowed) {
         if (v == null) return Set.of();
         if (!(v instanceof List<?> l)) {
-            errors.add(key + ": a list of node names such as [\"build\"]");
+            errors.add(key + ": a list of node names or effect kinds such as [\"build\", \"world.explosive\"]");
             return Set.of();
         }
         Set<String> out = new LinkedHashSet<>();
         for (Object x : l) {
             String n = String.valueOf(x).strip().toLowerCase(Locale.ROOT).replaceFirst("^almighty\\.", "");
+            // E2.4: an effect kind keys a zone as well as a node (the where column).
+            if (Profiles.KINDS.contains(n)) {
+                out.add(n);
+                continue;
+            }
             boolean known = false;
             for (Node node : Node.values()) if (node.id().equals(n)) known = true;
-            if (!known) errors.add(key + ": no node " + x);
+            if (!known) errors.add(key + ": no node or effect kind " + x);
             else if (!allowed.contains(n)) errors.add(key + ": " + n + " is not checked by zones (only " + String.join(", ", new java.util.TreeSet<>(allowed)) + ")");
             else out.add(n);
         }
@@ -530,14 +555,15 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                 bot_minutes = 240
 
                 # Zones: boxes where some rights are denied below owner, or where the agent may act on its own.
-                # deny: build, area, bots (bots.admin too), command. Commands are checked at their source and at every
-                # coordinate they name; ones that move where they run (execute as/at/positioned/in...) are refused
-                # while any zone denies build or command. Entity selectors are not checked. agent_may: build, area, bots.
+                # deny: build, area, bots (bots.admin too), command, or an effect kind (world.explosive, blocks, spawn ...).
+                # Commands are checked at their source and at every coordinate they name; ones that move where they run
+                # (execute as/at/positioned/in...) are refused while any zone denies build, command or a kind. Entity
+                # selectors are not checked. agent_may: build, area, bots, or an effect kind.
                 # [zones.spawn]
                 # dim = "overworld"
                 # from = [-64, -64, -64]
                 # to = [64, 320, 64]
-                # deny = ["build", "area"]
+                # deny = ["build", "area", "world.explosive"]
                 # [zones.arena]
                 # from = [5000, -64, 5000]
                 # to = [5400, 320, 5400]

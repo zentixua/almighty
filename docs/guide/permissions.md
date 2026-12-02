@@ -293,7 +293,7 @@ Empty `ask_admin` (the default) means such requests are simply refused.
 dim = "overworld"
 from = [-64, -64, -64]
 to = [64, 320, 64]
-deny = ["build", "area"]
+deny = ["build", "area", "world.explosive"]
 
 [zones.arena]
 from = [5000, -64, 5000]
@@ -301,12 +301,13 @@ to = [5400, 320, 5400]
 agent_may = ["build", "bots"]
 ```
 
-- `deny` (any of `build`, `area`, `bots`, `bots.admin`, `command`) refuses those capabilities inside the box for
-  everyone below the owner. A command is checked where it runs and at every coordinate it names; commands that move
-  where they run (`execute as`, `at`, `positioned`, `in`) are refused while any zone denies `build` or `command`.
-  Entity selectors are not checked.
-- `agent_may` (any of `build`, `area`, `bots`, `bots.admin`) lets the agent use those capabilities on its own inside
-  the box even when its floor would not: its own arena.
+- `deny` (any of `build`, `area`, `bots`, `bots.admin`, `command`, or an effect kind such as `world.explosive`,
+  `blocks`, `spawn`) refuses those capabilities inside the box for everyone below the owner. A command is checked where
+  it runs and at every coordinate it names; one with a denied kind there is refused ("no explosives at spawn"). Commands
+  that move where they run (`execute as`, `at`, `positioned`, `in`) are refused while any zone denies `build`,
+  `command` or a kind. Entity selectors are not checked.
+- `agent_may` (any of `build`, `area`, `bots`, `bots.admin`, or an effect kind) lets the agent use those capabilities
+  on its own inside the box even when its floor would not: its own arena.
 - `dim` defaults to the Overworld.
 
 A bot spawned below the owner stops its programs while it stands in a zone that denies `bots` or `build`.

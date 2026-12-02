@@ -442,7 +442,10 @@ public final class Consistency {
                 s.addProperty("center_z", level.getWorldBorder().getCenterZ());
             }
             default -> {
-                // A game rule: vanilla's own query answers, whatever the version's rule API looks like.
+                // Only a game rule is read, by vanilla's own query (whatever the version's rule API looks like); any
+                // other lane key (a table entry's path, E8.6) is a command, never run to read it (setworldspawn with no
+                // arguments would move the spawn): its state is the command that set it.
+                if (!kind.startsWith("gamerule ")) return s;
                 JsonArray r = CommandRunner.runAs(server, level, Vec3.ZERO, List.of(kind), CommandRunner.As.GM);
                 if (r.size() > 0 && r.get(0) instanceof JsonObject o && o.get("output") instanceof JsonArray lines && !lines.isEmpty()) {
                     s.addProperty("text", lines.get(0).getAsString());

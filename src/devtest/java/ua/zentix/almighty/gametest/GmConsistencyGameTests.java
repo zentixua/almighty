@@ -469,6 +469,10 @@ public final class GmConsistencyGameTests {
                         && o.has("overrides") && o.getAsJsonArray("overrides").toString().contains("almightytestseason winter")) overrides = true;
             }
             check(overrides, "Bob's season overrides Alex's in the lane");
+            // A lane key that is not a game rule is never run to read its state (review: setworldspawn would move the spawn).
+            var spawn = ua.zentix.almighty.platform.Mc.spawnPos(h.getLevel().getServer().overworld());
+            check(gm.consistency().state("setworldspawn").isJsonObject() && ua.zentix.almighty.platform.Mc.spawnPos(h.getLevel().getServer().overworld()).equals(spawn),
+                    "reading setworldspawn's state leaves the spawn where it was");
             BlockPos spot = abs(h, 3, 2, 3);
             check(GmDecideGameTests.allOk(GmDecideGameTests.run(gm, GmDecideGameTests.commands(ta, "almightytestpaint " + xyz(spot)))), "Alex paints");
             check(h.getLevel().getBlockState(spot).is(Blocks.RED_WOOL), "painted");

@@ -35,7 +35,22 @@ public final class RightsView {
         return b.toString();
     }
 
-    private static String who(RightsTable.Who w) {
+    /**
+     * What concerns one player (E10.1, principle 7: a lifted default is seen by the players it affects): every grant of
+     * a kind others may use on them ({@code others.*}), whoever it is for, and every grant lifted for this player's own
+     * subject by a click grant ({@code grant by …}); each as {kind, who, source}. Rows in the table's order.
+     */
+    public static List<String[]> concerning(RightsTable t, RightsTable.Subject s, long now) {
+        List<String[]> out = new ArrayList<>();
+        for (RightsTable.Row r : t.rows()) {
+            if (r.grant() != RightsTable.Grant.ALLOW || r.until() != 0 && now >= r.until()) continue;
+            if (r.kind().startsWith("others.")) out.add(new String[]{"others", r.kind(), who(r.who()), r.source()});
+            else if (r.source().startsWith("grant by ") && r.who().matches(s)) out.add(new String[]{"lifted", r.kind(), who(r.who()), r.source()});
+        }
+        return out;
+    }
+
+    static String who(RightsTable.Who w) {
         if (w instanceof RightsTable.AtLeast a) return a.role().id() + " and up";
         if (w instanceof RightsTable.Below b) return "below " + b.role().id();
         if (w instanceof RightsTable.Player p) return "player " + p.id();

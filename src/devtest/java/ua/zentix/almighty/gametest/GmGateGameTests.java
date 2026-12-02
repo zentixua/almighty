@@ -601,4 +601,40 @@ public final class GmGateGameTests {
         }
         h.succeed();
     }
+
+    /**
+     * E10.1 (principle 7): a lifted default is seen by the players it affects. On {@code public} members may not prank
+     * others; once the owner gives others.prank to members, a member's /almighty whoami lists it with its source,
+     * the same row /almighty check names as deciding.
+     */
+    @GameTest(template = "floor", batch = "gm_gate_whoami_rows")
+    public static void whoamiShowsWhatOthersMayDoToYou(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "wv-member", UUID.randomUUID());
+        try {
+            GmGameTests.useProfile(h, gm, "public");
+            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n"));
+            ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+            // Other roles' grants of others.* are listed too (whoever they are for); the owner's grant is not there yet.
+            check(gm.gate().concerning(alex.getUUID()).stream().noneMatch(r -> r[1].equals("others.prank") && r[3].equals("grant by wv-owner")),
+                    "no owner's prank row before the grant");
+            check(gm.roles().grantEffect("others.prank", ua.zentix.almighty.policy.Role.MEMBER, 0, "wv-owner") == null, "the owner's grant");
+            var rows = gm.gate().concerning(alex.getUUID());
+            check(rows.stream().anyMatch(r -> r[0].equals("others") && r[1].equals("others.prank") && r[3].equals("grant by wv-owner")),
+                    "the member sees it with its source: " + rows.stream().map(java.util.Arrays::toString).toList());
+            String agent = ua.zentix.almighty.GmConfig.FEED_DEFAULT_AGENT.get();
+            var ceiling = gm.policies().current().ceiling(agent);
+            var subject = new ua.zentix.almighty.policy.rights.RightsTable.Subject(
+                    ua.zentix.almighty.policy.Role.min(ua.zentix.almighty.policy.Nodes.role(alex.getUUID()), ceiling), alex.getUUID(), true, agent, ceiling, 0);
+            String trace = gm.rights().table(gm.profile()).trace(subject, java.util.Set.of("others.prank"), null, gm.rights().now()).get(0);
+            check(trace.contains("allowed by grant by wv-owner"), "check names the same row: " + trace);
+        } finally {
+            gm.roles().clearKey("effect:others.prank");
+            GmGameTests.restoreProfile(h, gm);
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(alex);
+        }
+        h.succeed();
+    }
 }

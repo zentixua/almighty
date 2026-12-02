@@ -320,16 +320,26 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   call's box and denying its node refuses it (`Gate.zone`, called by `build` with the plan's bounds, `area.prepare`,
   `bot.spawn`, and commands at their source position); unasked above the floor, `build`/`area.prepare`/`bot.spawn`
   pass the gate only with an internal marker (`Gate.ZONE_ONLY`, dropped from incoming parameters) and must lie
-  wholly inside a zone whose `agent_may` lists the node. A GM bot's world acts are the second decision point
+  wholly inside a zone whose `agent_may` lists the node. `deny` and `agent_may` take effect kinds too (E2.4, rows of the
+  rights table keyed by kind): a command decided by effect is refused below owner where a zone denies a kind it has
+  and meets the box it acts in (what it writes, `CommandZones.shape`: a fill across the zone counts; else the hull of
+  its named coordinates, else its source; `GmServer.kindZones`, layer `zone`; rules' commands too), and unasked a kind
+  the agent lacks is held for that call when that box lies wholly inside a zone whose `agent_may` lists it and the
+  command neither moves nor forks; a zone denying or granting a kind guards like `build` (moving `execute` refused;
+  `GmDecideGameTests.zoneDeniesExplosivesAtSpawn`).
+  A GM bot's world acts are the second decision point
   (E2.12, ADR-15): its block break and place, block and entity use and attacks are decided at the loaders' interaction
-  events (NeoForge `BreakEvent`/`BreakBlockEvent`, `EntityPlaceEvent`, `RightClickBlock`, `EntityInteract`,
-  `AttackEntityEvent` at `HIGHEST`; Fabric's `PlayerBlockBreakEvents.BEFORE`, `UseBlockCallback` (placing included),
+  events (NeoForge `BreakEvent`/`BreakBlockEvent`, `EntityPlaceEvent`, `RightClickBlock` and `RightClickItem` (cancelled with `FAIL`, so the held item is not used
+  instead), `EntityInteract`,
+  `AttackEntityEvent` at `HIGHEST`; Fabric's `PlayerBlockBreakEvents.BEFORE`, `UseBlockCallback` (a block in hand also decided as a placement where it lands),
+  `UseItemCallback`,
   `AttackEntityCallback`, `UseEntityCallback`) with the driving subject's rights: the running program's requester under
   its agent's ceiling, else the agent unasked at its floor (the console's and in-process programs act as the owner): the
   kind (`blocks` for break and place, `others.harm` for hitting another non-bot player) at that place in the rights
-  table, `build` zones, and the claims the requester may build in (unasked: unclaimed only) (`Bots.refusal`,
-  `Gate.actorRefusal`); a refused act is cancelled and the bot's inbox gets a `refused` line saying why
-  (`GmBotGameTests.botActsAreDecidedAtWorldEvents`; about 1.8 µs per event). `[quotas] build_blocks, give_items` per player per hour
+  table, zones denying `bots` (every act) or `build` (block and item acts), and the claims the requester may build in (unasked: unclaimed only) (`Bots.refusal`,
+  `Gate.actorRefusal`); a refused act is cancelled and the bot's inbox gets a `refused` line saying why (one per
+  refusal, not per repeat of a held key)
+  (`GmBotGameTests.botActsAreDecidedAtWorldEvents`; about 2–3 µs per event). `[quotas] build_blocks, give_items` per player per hour
   below owner (`policy/Quotas`; 429; a permission plugin's integer node `almighty.quota.build_blocks|give_items`, LuckPerms
   meta, sets one verified online player's own limit, `Nodes.quota`); F15 on profile worlds: the option
   `almighty.role` (meta; never owner, never for an unverified player, `Nodes.role`), `almighty.max_level` (0–3,
@@ -469,6 +479,11 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   difference (576 cases each) is that a kind grant to a role reaches an agent whose ceiling is that role. Cost: about
   0.6 µs per evaluation, the allowance 11–15 µs per call (once per call, not per fork;
   `GmDecideGameTests.tableDecidesAHundredForkExecute` logs it). GameTest `GmGateGameTests.dataRowsChangeMethodDefaults`.
+  One view (E2.13, `RightsView`): `/almighty rights [player <p> | role <r> | agent <a>] [kind]` (level 4) lists the
+  compiled rows that apply (`RightsTable.applying`: who matches, not expired; that kind and `*`), each with what it does,
+  who, where, how much, `source` and `until`; `status {rows: true[, kind]}` returns the same rows in `rights.rows`.
+  A permission plugin's per-player values are read at evaluation, not compiled, so `/almighty check` shows decisions
+  with them (`RightsViewTest`, `GmGateGameTests.rightsViewMatchesCheck`).
 - `policy/DenyList`: built-in deny list (from `crash_guard.py`), refused for every agent and harness: `stop`, `reload`,
   `save-off`, `save-all flush`, `forceload add`, `tick rate` > 100, `almighty …` (agents and policy are the owner's),
   far commands, builds, areas and bot spawns at Sable plot coordinates (|x| or |z| ≥ 20 000 000), bot chat commands;

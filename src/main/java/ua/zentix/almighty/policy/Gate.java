@@ -666,6 +666,11 @@ public final class Gate implements Dispatch.Check {
         return null;
     }
 
+    /** The rows that apply to {@code s}, in words (E2.13: {@code /almighty rights}, the same view as status's rows). */
+    public java.util.List<String> rightsLines(ua.zentix.almighty.policy.rights.RightsTable.Subject s, String kind) {
+        return ua.zentix.almighty.policy.rights.RightsView.lines(table(), s, kind, now());
+    }
+
     /** {@code status} rights: the agent's floor and ceiling, and what a ticket (if given) allows. */
     public JsonObject describe(Caller caller, JsonObject params) throws RpcException {
         Rights r = rights(caller, params);
@@ -676,6 +681,10 @@ public final class Gate implements Dispatch.Check {
         out.addProperty("floor", r.floor.id());
         if (r.ticket != null) out.addProperty("for", r.ticket.name());
         out.add("allowed", allowed(r));
+        // E2.13: the rows behind the answer, from the same view as /almighty rights, when asked (status {rows: true}).
+        if (params != null && params.get("rows") instanceof com.google.gson.JsonPrimitive p && p.isBoolean() && p.getAsBoolean()) {
+            out.add("rows", ua.zentix.almighty.policy.rights.RightsView.json(table(), subject(r), str(params, "kind"), now()));
+        }
         return out;
     }
 }

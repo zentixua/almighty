@@ -3,6 +3,7 @@ brief's list: start limiter, suspend/resume, new session after a gap or the cont
 language, lease on every turn, rescue, follow-ups, handoff to the master, budget and max workers, tools.
 Run: python3 -m unittest discover -s mcp/gm/runner/tests"""
 import asyncio
+import json
 import os
 import sys
 import tempfile
@@ -287,6 +288,49 @@ class Retry(Base):
     def test_without_the_guide_the_runners_words_stay_in_the_system_prompt(self):
         self.make()
         self.assertTrue(self.runner.front_system.endswith(prompts.FRONT), "a mod before E7.4")
+
+    def test_the_workshop_runs_in_claude_codes_sandbox_never_bypassing(self):
+        """E8.7 (spike Q9): tools = "workshop" gives a session Claude Code's file and shell tools in dontAsk inside its
+        sandbox (unsandboxed commands off, the network only to workshop_domains), denies the runner's state, the bridge
+        token, the model credential files and workshop_deny, and allows writes only in the session's own folder;
+        without it nothing changes."""
+        import tempfile
+        from sessions import options, WORKSHOP_TOOLS
+        with tempfile.TemporaryDirectory() as d:
+            s = config.Settings(state_dir=os.path.join(d, "state"), token_file="/etc/almighty/gm.token", api_key_file="/etc/almighty/model.key",
+                                tools="workshop", workshop_domains=("pypi.org",), workshop_deny=("/srv/minecraft",))
+            cfg = os.path.join(d, "state", "cfg", "front-Ann")
+            o = options(s, "front", "SYS", "TOKEN", "w", {}, cfg)
+            self.assertEqual("dontAsk", o["permission_mode"], "never bypassPermissions in the workshop")
+            self.assertTrue(o["sandbox"]["enabled"])
+            self.assertFalse(o["sandbox"]["allowUnsandboxedCommands"])
+            self.assertEqual(["pypi.org"], o["sandbox"]["network"]["allowedDomains"])
+            self.assertEqual(WORKSHOP_TOOLS, o["tools"])
+            for t in ("WebFetch", "WebSearch", "Task", "Agent", "Skill"):
+                self.assertIn(t, o["disallowed_tools"], t)
+            rules = json.loads(o["settings"])["permissions"]
+            for p in (os.path.join(d, "state"), "/etc/almighty/gm.token", "/etc/almighty/model.key", "/srv/minecraft"):
+                self.assertIn(f"Read(/{os.path.abspath(p)}/**)", rules["deny"], p)
+                self.assertIn(f"Edit(/{os.path.abspath(p)}/**)", rules["deny"], p)
+            self.assertFalse(o["cwd"].startswith(os.path.join(d, "state") + os.sep), "the work folder is outside the state")
+            self.assertTrue(os.path.isdir(o["cwd"]))
+            self.assertIn(f"Edit(/{o['cwd']}/**)", rules["allow"])
+            self.assertIn("Read(//etc/almighty/**)", rules["deny"], "the token's whole folder (other agents' tokens, sign-in state)")
+            self.assertEqual("1", o["env"]["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"], "Claude Code strips the model credential from tools")
+            o2 = options(s, "front", "SYS", "TOKEN", "w", {"ALMIGHTY_TOKEN": "t", "PATH": "/bin"}, cfg)
+            self.assertNotIn("ALMIGHTY_TOKEN", o2["env"], "the bridge token never reaches the tools' environment")
+            self.assertEqual("/bin", o2["env"]["PATH"])
+            plain = options(config.Settings(state_dir=os.path.join(d, "state")), "front", "SYS", "TOKEN", "w", {}, cfg)
+            self.assertEqual([], plain["tools"], "tools = none: only Almighty's")
+            self.assertNotIn("sandbox", plain)
+
+    def test_workshop_settings_are_checked(self):
+        import tempfile
+        for bad in ('tools = "all"\n', 'workshop_domains = "x"\n', 'workshop_deny = [1]\n', 'tools = "workshop"\n'):
+            with tempfile.NamedTemporaryFile("w", suffix=".toml", delete=False) as f:
+                f.write(bad)
+            with self.assertRaises(ValueError, msg=bad):
+                config.load(f.name, env={})
 
     def test_the_budget_window_survives_a_restart(self):
         """E7.4: the last hour's spend comes back from the ledger, so a restart never resets the owner's cap."""

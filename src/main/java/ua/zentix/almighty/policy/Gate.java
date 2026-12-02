@@ -418,13 +418,14 @@ public final class Gate implements Dispatch.Check {
         }
         ua.zentix.almighty.policy.rights.RightsTable t = table();
         if (t != null && ZONED.contains(method)) {
-            // Refused everywhere, but a zone's own box allowed (a plugin's almighty:zone grant to the requester, or the
-            // owner's agent_may for the agent unasked): the method checks its exact box against the table (zone()).
+            // Refused everywhere, but a grant inside a zone (a plugin's almighty:zone grant to the requester, or the
+            // owner's agent_may for the agent unasked): the method checks its exact box against the table (zone()),
+            // where a deny zone meeting that box still refuses.
             String k = ua.zentix.almighty.policy.rights.RightsCompiler.node(node);
             ua.zentix.almighty.policy.rights.RightsTable.Subject s = subject(r);
             long now = now();
             for (ua.zentix.almighty.policy.rights.RightsTable.Zone z : t.zones()) {
-                if (!t.evaluate(s, Set.of(k), ua.zentix.almighty.policy.rights.RightsTable.box(z), now).allowed()) continue;
+                if (!t.grantedIn(s, k, z, now)) continue;
                 if (r.ticket != null) ownersConfirm(caller, method, params, r, node, decided);
                 params.addProperty(r.ticket != null ? ZONE_GRANT : ZONE_ONLY, true);
                 return;

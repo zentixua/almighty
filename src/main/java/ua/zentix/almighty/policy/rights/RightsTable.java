@@ -239,7 +239,9 @@ public final class RightsTable {
     private One one(Subject s, String kind, Place p, long now) {
         if (s.role() == Role.OWNER) return new One(true, null);
         Pick pick = new Pick();
-        for (List<Row> list : List.of(of(grants, kind), of(grants, "*"))) {
+        // A "*" row is a profile's every effect kind (singleplayer's player); it never reaches a method (node:) kind,
+        // whose rights are the nodes' own (an admin given "*" in a profile is not given engine).
+        for (List<Row> list : kind.startsWith(NODE_PREFIX) ? List.of(of(grants, kind)) : List.of(of(grants, kind), of(grants, "*"))) {
             for (Row r : list) if (r.matches(s, p, now)) pick.add(r);
         }
         if (s.player() != null && s.verified() && live != Live.NONE) {
@@ -274,6 +276,24 @@ public final class RightsTable {
                 refused = true;
             }
         }
+    }
+
+    /** Method kinds ({@code RightsCompiler.NODE}). */
+    static final String NODE_PREFIX = "node:";
+
+    /**
+     * Whether a grant row allows {@code kind} to the subject wholly inside zone {@code z} (an {@code agent_may} or a
+     * plugin's {@code almighty:zone} grant), and the ceiling allows the kind. Denies are not read here: the gate marks
+     * such a call and the method checks its exact box ({@code Gate.zone}), where a deny zone meeting that box refuses.
+     */
+    public boolean grantedIn(Subject s, String kind, Zone z, long now) {
+        if (s.role() == Role.OWNER) return true;
+        if (!one(cap(s), kind, null, now).allowed()) return false;
+        Place box = box(z);
+        for (Row r : of(grants, kind)) {
+            if (r.grant() == Grant.ALLOW && r.where() instanceof Inside in && in.z().name().equals(z.name()) && r.matches(s, box, now)) return true;
+        }
+        return s.player() != null && s.verified() && live != Live.NONE && live.valueIn(s.player(), kind, z.name());
     }
 
     /** The kind of an unclassified mod command (design 2.5). */

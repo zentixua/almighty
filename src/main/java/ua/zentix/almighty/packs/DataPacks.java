@@ -98,6 +98,8 @@ public final class DataPacks {
      * at most {@value #MAX_FILES} files and 1 MB, never Almighty's own data.
      */
     public static String fenced(String text) {
+        // Empty: the pack goes (an undo of its first write, or the owner's write of nothing).
+        if (text == null || text.isBlank()) return null;
         JsonObject root;
         try {
             JsonElement e = JsonParser.parseString(text);

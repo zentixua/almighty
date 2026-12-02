@@ -3052,7 +3052,9 @@ public final class GmServer {
         // Its bots' and rules' open changes close now, so /almighty undo reverts their work at once (E3.6).
         for (var it = ruleChanges.entrySet().iterator(); it.hasNext(); ) {
             var entry = it.next();
-            if (agent != null ? !entry.getValue().agent.equals(agent) : entry.getValue().agent.equals(ua.zentix.almighty.bridge.Caller.INTERNAL.name())) continue;
+            // A GM datapack's change (the owner's) closes with a stop of every agent, as its functions turn off (E6.3).
+            boolean pack = entry.getKey().startsWith("pack/");
+            if (agent != null ? !entry.getValue().agent.equals(agent) : !pack && entry.getValue().agent.equals(ua.zentix.almighty.bridge.Caller.INTERNAL.name())) continue;
             entry.getValue().release();
             ruleChangeOpened.remove(entry.getKey());
             it.remove();

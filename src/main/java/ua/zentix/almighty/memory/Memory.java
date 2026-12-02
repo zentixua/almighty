@@ -59,7 +59,13 @@ public final class Memory {
     /** A flag also covers the same player's acts of this long before (the request and the plea come in two messages). */
     public static final long FLAG_BACK_MS = 30 * 60_000L;
     public static final int LAST_EXCHANGES = 10;
-    static final int TRANSCRIPT = 200, OBSERVATIONS = 100, AGREEMENTS = 400, OWN_AGREEMENTS = 30, LOG_SIZE = 2000, PROJECTS = 200;
+    /**
+     * Agreements are bounded per player ({@code OWN_AGREEMENTS}, their newest kept), not per server (G14: a 400 cap
+     * shared by everyone dropped older players' agreements silently as others made new ones). {@code AGREEMENTS} is only a
+     * stability bound (about a thousand players' worth); reaching it is logged, never silent.
+     */
+    static final int TRANSCRIPT = 200, OBSERVATIONS = 100, OWN_AGREEMENTS = 30, AGREEMENTS = OWN_AGREEMENTS * 1024, LOG_SIZE = 2000,
+            PROJECTS = 200;
     public static final int TEXT = 300, LINE = 600, PROJECT_TEXT = 1500;
     static final long SAVE_DELAY_MS = 2000;
     public static final String NOBODY = "no one (your own initiative)";
@@ -378,7 +384,8 @@ public final class Memory {
                     }
                 }
                 trim(player, undo);
-                dirtyShared = true;
+                // Observations live in the player's own file: shared.json is rewritten only when agreements changed.
+                if (undo.stream().anyMatch(e -> e.get("op").getAsString().startsWith("agreement"))) dirtyShared = true;
             }
             recordUndo(undo);
             changed();
@@ -426,6 +433,8 @@ public final class Memory {
         return true;
     }
 
+    private long boundWarnedAt = Long.MIN_VALUE / 2;
+
     /** Each player keeps their newest agreements, the memory its newest in all; what goes is listed for the undo. */
     private void trim(UUID player, List<JsonObject> undo) {
         List<Agreement> own = agreements.stream().filter(x -> player.equals(x.owner)).toList();
@@ -433,7 +442,16 @@ public final class Memory {
             agreements.remove(own.get(i));
             undo.add(agreementEntry("agreement_dropped", own.get(i)));
         }
-        while (agreements.size() > AGREEMENTS) undo.add(agreementEntry("agreement_dropped", agreements.removeFirst()));
+        int dropped = 0;
+        while (agreements.size() > AGREEMENTS) {
+            undo.add(agreementEntry("agreement_dropped", agreements.removeFirst()));
+            dropped++;
+        }
+        long now = System.currentTimeMillis();
+        if (dropped > 0 && now - boundWarnedAt > 3_600_000L) {
+            boundWarnedAt = now;
+            LOG.warn("Almighty memory: the stability bound of {} agreements is reached; the oldest go (said at most hourly)", AGREEMENTS);
+        }
     }
 
     /**
@@ -671,8 +689,14 @@ public final class Memory {
                 int score = Tokens.overlap(q, text);
                 if (score > 0) hits.add(new Hit(score, hits.size(), line(s, viewer)));
             }
-            for (Agreement a : agreements) {
+            // Others' server-wide agreements: the newest SERVER_CANDIDATES only (G14 review), as for a request's context.
+            int others = 0;
+            String lower = name == null ? "" : name.toLowerCase(Locale.ROOT);
+            for (int i = agreements.size() - 1; i >= 0; i--) {
+                Agreement a = agreements.get(i);
                 if (!concerns(a, viewer, name)) continue;
+                boolean addressed = (viewer != null && viewer.equals(a.owner)) || a.scope != Scope.SERVER || a.players.contains(lower);
+                if (!addressed && ++others > SERVER_CANDIDATES) continue;
                 int s = Tokens.overlap(q, a.text + " " + a.ownerName);
                 if (s > 0) hits.add(new Hit(s + 1, hits.size(), "agreement" + agreementLine(a, viewer).substring(1)));
             }
@@ -706,12 +730,16 @@ public final class Memory {
                 boolean addressed = (viewer != null && viewer.equals(a.owner)) || a.scope != Scope.SERVER || a.players.contains(n);
                 (addressed ? mine : server).add(a);
             }
+            // Only the newest candidates are ranked (G14 review: the list holds tens of thousands; this runs under the
+            // lock the server thread takes for every message), and each owner's last place is found in one log pass.
+            if (server.size() > SERVER_CANDIDATES) server = new ArrayList<>(server.subList(server.size() - SERVER_CANDIDATES, server.size()));
+            Map<UUID, int[]> places = lastPlaces(dim);
             Set<String> q = Tokens.of(query);
             Map<Agreement, Integer> score = new java.util.IdentityHashMap<>();
             for (Agreement a : server) {
                 int s = Tokens.overlap(q, a.text);
                 if (!n.isEmpty() && a.text.toLowerCase(Locale.ROOT).contains(n)) s += 3;
-                int[] at = lastPlace(a.owner, dim);
+                int[] at = a.owner == null ? null : places.get(a.owner);
                 if (pos != null && at != null && Math.max(Math.abs(at[0] - pos[0]), Math.abs(at[2] - pos[2])) <= NEAR) s += 2;
                 score.put(a, s);
             }
@@ -726,28 +754,33 @@ public final class Memory {
                 picked.add(a);
             }
             List<String> lines = new ArrayList<>();
-            for (Agreement a : agreements) if (mine.contains(a) || picked.contains(a)) lines.add(agreementLine(a, viewer));
+            Set<Agreement> shown = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+            shown.addAll(mine);
+            shown.addAll(picked);
+            for (Agreement a : agreements) if (shown.contains(a)) lines.add(agreementLine(a, viewer));
             return lines.isEmpty() ? "" : "Agreements that concern this player (kept by the server; never break one):\n" + String.join("\n", lines);
         }
     }
 
     /** Server-wide agreements of other players shown with one request. */
     public static final int SERVER_AGREEMENTS = 6;
+    /** The newest server-wide agreements of others ranked for one request (the rest are older than any of these). */
+    static final int SERVER_CANDIDATES = 512;
+
+    /** Each player's newest logged place in {@code dim}, in one pass over the log (lock held). */
+    private Map<UUID, int[]> lastPlaces(String dim) {
+        Map<UUID, int[]> out = new java.util.HashMap<>();
+        for (int i = log.size() - 1; i >= 0; i--) {
+            Entry e = log.get(i);
+            if (e.player != null && e.pos != null && java.util.Objects.equals(e.dim, dim)) out.putIfAbsent(e.player, e.pos);
+        }
+        return out;
+    }
 
     private static boolean nearDuplicate(Set<String> a, Set<String> b) {
         int common = 0;
         for (String t : a) if (b.contains(t)) common++;
         return common >= 0.7 * Math.max(1, Math.min(a.size(), b.size()));
-    }
-
-    /** Where a player's newest logged act was, in {@code dim}; null if none. */
-    private int[] lastPlace(UUID player, String dim) {
-        if (player == null) return null;
-        for (int i = log.size() - 1; i >= 0; i--) {
-            Entry e = log.get(i);
-            if (player.equals(e.player) && e.pos != null && java.util.Objects.equals(e.dim, dim)) return e.pos;
-        }
-        return null;
     }
 
     /** What {@link #share} stored: {@code kept} the reason it stays the requester's own (not shared), else null. */
@@ -992,6 +1025,7 @@ public final class Memory {
     public synchronized void save() {
         if (dir == null) return;
         Map<Path, String> writes = new LinkedHashMap<>();
+        SharedState shared = null;
         synchronized (lock) {
             saveQueued = false;
             for (UUID id : dirtyPeople) {
@@ -999,10 +1033,13 @@ public final class Memory {
                 if (p != null) writes.put(dir.resolve("players").resolve(id + ".json"), personJson(p).toString());
             }
             dirtyPeople.clear();
-            if (dirtyShared) writes.put(dir.resolve("shared.json"), sharedJson().toString());
+            // Copied under the lock (agreements and projects are immutable records), serialized outside it: the
+            // server thread takes this lock for every message heard (G14 review: tens of thousands of agreements).
+            if (dirtyShared) shared = new SharedState(nextAgreement, List.copyOf(agreements), List.copyOf(projects.values()), Map.copyOf(secretAt));
             if (dirtyLog) writes.put(dir.resolve("log.json"), logJson().toString());
             dirtyShared = dirtyLog = false;
         }
+        if (shared != null) writes.put(dir.resolve("shared.json"), sharedJson(shared).toString());
         for (var w : writes.entrySet()) {
             try {
                 Files.createDirectories(w.getKey().getParent());
@@ -1050,17 +1087,20 @@ public final class Memory {
         return o;
     }
 
-    private JsonObject sharedJson() {
+    /** What {@code shared.json} holds, copied under the lock. */
+    private record SharedState(long nextAgreement, List<Agreement> agreements, List<Project> projects, Map<UUID, Long> secretAt) {}
+
+    private static JsonObject sharedJson(SharedState st) {
         JsonObject o = new JsonObject();
-        o.addProperty("next_agreement", nextAgreement);
+        o.addProperty("next_agreement", st.nextAgreement());
         JsonArray a = new JsonArray();
-        for (Agreement x : agreements) a.add(agreementJson(x));
+        for (Agreement x : st.agreements()) a.add(agreementJson(x));
         o.add("agreements", a);
         JsonArray pr = new JsonArray();
-        for (Project x : projects.values()) pr.add(projectJson(x));
+        for (Project x : st.projects()) pr.add(projectJson(x));
         o.add("projects", pr);
         JsonObject flags = new JsonObject();
-        secretAt.forEach((k, v) -> flags.addProperty(k.toString(), v));
+        st.secretAt().forEach((k, v) -> flags.addProperty(k.toString(), v));
         o.add("secret_at", flags);
         return o;
     }

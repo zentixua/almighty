@@ -10,6 +10,7 @@ import asyncio
 import dataclasses
 import json
 import os
+import re
 import time
 
 # Built-in tools named again as refused, should a CLI version ever ignore `tools=[]`.
@@ -18,6 +19,14 @@ REFUSED = ["Bash", "BashOutput", "KillShell", "Read", "Write", "Edit", "MultiEdi
 
 
 USAGE_KEYS = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
+
+
+_MODEL_LIMIT = re.compile(r"rate[ _-]?limit|overloaded|\b(429|529)\b", re.I)
+
+
+def model_limited(text):
+    """Whether a failure's text is the provider's rate limit or overload (G2), not this request's own fault."""
+    return bool(text and _MODEL_LIMIT.search(text))
 
 
 @dataclasses.dataclass
@@ -35,6 +44,7 @@ class TurnResult:
     say_s: float | None = None      # from the turn's start to the first say reaching the player
     tool_say_s: float | None = None # of it, tool calls (the say's own included); the rest is the model
     shared: bool = False            # the turn recorded an agreement for others (`notes {share}`): consolidate soon
+    model_limit: bool = False       # the provider refused for its rate limit or overload (G2): the player is told
 
 
 def options(settings, lane, system, token, worker, env, cfg_dir, resume=None, runner_tools=False):
@@ -218,6 +228,8 @@ class Session:
             async def consume():
                 async for m in self.client.receive_response():
                     if isinstance(m, AssistantMessage):
+                        if getattr(m, "error", None) == "rate_limit":
+                            res.model_limit = True
                         for c in m.content:
                             if isinstance(c, ToolUseBlock):
                                 pending[c.id] = (c.name, c.input or {})
@@ -260,6 +272,8 @@ class Session:
                 res.late_error = f"{type(e).__name__}: {e}"[:300]
             else:
                 res.err = f"{type(e).__name__}: {e}"[:300]
+            if model_limited(str(e)):
+                res.model_limit = True
         res.handed_off = self.handed_off
         self.last_used = time.time()
         return res

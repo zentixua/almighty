@@ -19,13 +19,14 @@ import time
 
 import prompts
 from bridge import BridgeError
-from sessions import TurnResult
+from sessions import TurnResult, model_limited
 
 ATTEMPTS = 3
 HEARTBEAT = 20.0
 # A request whose attempts all failed goes back to the queue this many times before the server tells the player
 # (`requests.done {failed: true}`: the server's own words in the player's language, E8.4).
 RELEASES = 2
+MODEL_LIMIT_S = 30           # how long a provider rate limit or overload holds new takes (G2)
 
 
 @dataclasses.dataclass
@@ -113,6 +114,7 @@ class Runner:
                       "resumed": 0, "new_sessions": 0, "lost_leases": 0, "budget_holds": 0, "cap_waits": 0}
         self.freed = asyncio.Event()
         self.cap_waiting = 0
+        self.model_limited_until = 0.0  # the provider's rate limit or overload holds new takes until then (G2)
         self.others = 0                # live master and consolidator processes: inside max_live with the conversations
         self.urgent_waiting = 0        # urgent consolidations waiting for a process slot: they go first
         self.pool = None               # sessions.Pool in stateless mode (runner.py fills it; E8.2)
@@ -342,6 +344,8 @@ class Runner:
                 break   # a turn that handed off is never retried: the lease went with the handoff
             self.stats["failed_attempts"] += 1
             self.log(f"front {c.player} attempt {attempt + 1}: {res.err}")
+            if res.model_limit:
+                await self.model_limited()
             if c.session:
                 c.session.kill()
                 if self.pool:
@@ -670,7 +674,7 @@ class Runner:
                         t1 = self.clock()
                         res = await s.turn(msg, self.s.master_timeout)
                     except Exception as e:
-                        res = TurnResult(err=f"{type(e).__name__}: {e}"[:300])
+                        res = TurnResult(err=f"{type(e).__name__}: {e}"[:300], model_limit=model_limited(str(e)))
                     finally:
                         # The process ends inside its slot, so the next one never runs beside it (max_live).
                         if res.err:
@@ -683,6 +687,8 @@ class Runner:
                 if not res.err:
                     break
                 self.stats["failed_attempts"] += 1
+                if res.model_limit:
+                    await self.model_limited()
                 msg = ("A previous attempt at this task was interrupted. Check what is already done in the world, "
                        "finish the rest, tell the player.\n\n" + msg)
                 await asyncio.sleep(1 + 2 * attempt)
@@ -705,6 +711,13 @@ class Runner:
         await self.done(item.lease, h)
 
     # ---- the dispatcher --------------------------------------------------------------------------------------
+
+    async def model_limited(self):
+        """The provider refused for its rate limit or overload (G2): new requests wait queued for MODEL_LIMIT_S, and the
+        server shows their players that the model is at its limit, with their place in line."""
+        self.model_limited_until = self.clock() + MODEL_LIMIT_S
+        self.stats["model_limits"] = self.stats.get("model_limits", 0) + 1
+        await self.report_limit("model_limit")
 
     async def report_limit(self, reason):
         """The owner's limits hold requests back: the server shows the players their place (brief X5); repeated
@@ -735,6 +748,10 @@ class Runner:
             return None
         if self.load() >= self.s.max_workers:
             await self.report_limit("workers")
+            await asyncio.sleep(1)
+            return None
+        if self.clock() < self.model_limited_until:
+            await self.report_limit("model_limit")
             await asyncio.sleep(1)
             return None
         if self.cap_waiting > 0:

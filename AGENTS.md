@@ -633,7 +633,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   on `requests.handoff` or when work for them starts (a job, a script, any call with effects), and to "Almighty is
   busy · you are #2 in line" (or "has used its budget") only while the harness reports its owner's limits with
   `requests.limit {reached, reason: workers|budget|model_limit|tps|capacity, lane?}` (`feed/Limits`, 60 s unless
-  repeated; per worker, E8.4: shown only while every live worker of the agent reports a limit, with the most binding
+  repeated; the runner says `model_limit` for 30 s after the provider's rate limit or overload and takes nothing meanwhile,
+  and while the server's lag guard is on a waiting request with no limit said reads `tps`, G2; per worker, E8.4: shown only while every live worker of the agent reports a limit, with the most binding
   reason and its own line; the place among that agent's waiting requests). A harness whose every attempt failed closes
   with `requests.done {failed: true}` and the server tells the player in their language (`almighty.request.failed`). While a worker holds the lease the line stays; otherwise it lasts 60 s from its
   last change. Where the agent works through requests (it took, renewed or reported limits within 2 minutes,

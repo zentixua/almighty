@@ -819,6 +819,7 @@ public final class GmServer {
      */
     public void lagUpdate(double mspt, double targetMspt, long now) {
         if (!lagGuard.update(mspt, targetMspt, now)) return;
+        requests.lagging(lagGuard.lagging());
         JsonObject d = new JsonObject();
         d.addProperty("on", lagGuard.lagging());
         d.addProperty("mspt", Math.round(mspt * 100) / 100.0);

@@ -799,7 +799,8 @@ public final class GmServer {
     }
 
     void tickEnd() {
-        if (tickStartNanos != 0) pacer.own(System.nanoTime() - tickStartNanos);
+        // One long tick (an autosave, a GC pause) counts as at most two tick lengths: it never stretches the next wait.
+        if (tickStartNanos != 0) pacer.own(Math.min(System.nanoTime() - tickStartNanos, 2 * server.tickRateManager().nanosecondsPerTick()));
         bots.tick();
         // The gate reads the last profile read (bridge threads): keep it within 5 s of world.toml and /reload.
         if (server.getTickCount() % 100 == 0) profile();

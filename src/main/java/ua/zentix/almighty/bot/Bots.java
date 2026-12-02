@@ -189,7 +189,7 @@ public final class Bots {
     }
 
     /** How the bot would look like a player (a disguise), or null when it is labelled as a bot. */
-    private String disguise(Spec spec) {
+    private String disguise(Spec spec) throws RpcException {
         if (!spec.marker()) return "a bot without the marker";
         if (known(spec.name())) return "the name " + spec.name() + " belongs to a player of this server";
         if (spec.skinOf() != null && known(spec.skinOf())) return "the skin of a player of this server";

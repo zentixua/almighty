@@ -49,13 +49,13 @@ class MethodDefaultsTest {
     }
 
     @Test
-    void aDatapackNeverLowersTheOwnersNodes() {
+    void aDatapackNeverLowersAnAdminsOrOwnersNode() {
         java.util.Map<Node, MethodDefaults.Default> into = new java.util.EnumMap<>(Node.class);
         java.util.List<String> errs = new java.util.ArrayList<>();
         java.util.Map<Node, MethodDefaults.Default> mod = new java.util.EnumMap<>(Node.class);
         for (Node n : Node.values()) mod.put(n, MethodDefaults.get(n));
-        MethodDefaults.apply(into, mod, "pack:x", "{\"defaults\": {\"engine\": \"admin\", \"policy.approve\": \"builder\", \"web.read\": \"guest\"}}", false, errs);
-        assertEquals(java.util.Set.of(Node.WEB_READ), into.keySet(), "only web.read applied: " + errs);
-        assertEquals(2, errs.size(), errs.toString());
+        MethodDefaults.apply(into, mod, "pack:x", "{\"defaults\": {\"engine\": \"admin\", \"policy.approve\": \"builder\", \"observe.players\": \"guest\", \"audit\": \"owner\", \"web.read\": \"guest\"}}", false, errs);
+        assertEquals(java.util.Set.of(Node.WEB_READ, Node.AUDIT), into.keySet(), "web.read lowered, audit raised: " + errs);
+        assertEquals(3, errs.size(), "engine, policy.approve, observe.players: " + errs);
     }
 }

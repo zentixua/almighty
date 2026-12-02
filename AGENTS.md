@@ -449,7 +449,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   quotas, `max_level`), the most specific `who`. Method defaults (`MethodDefaults`, `Node.defaultRole`): the mod's
   `data/almighty/almighty/rights/methods.json` (`{"defaults": {"<node>": "<role>"}}`, read from the class path, every
   node), then datapacks' `data/<ns>/almighty/rights/*.json`, then the owner's `config/almighty/rights/*.json` (later
-  wins; only the owner's files lower `engine` and `policy.approve`; a click grant's bound stays the mod's default),
+  wins; only the owner's files lower a node whose mod default is admin or owner; a click grant's bound stays the mod's default),
   read again after `/reload` or an edit (every 2 s), named errors logged; `policy.approve` (owner) decides the agent's
   own policy and role changes, apart from `engine`. `LiveTable` is the server's table, rebuilt when `Policies.CHANGES`
   (policy, roles, grants, defaults), the policy or the profile changes; the gate (`Gate.holds`, `zone`,

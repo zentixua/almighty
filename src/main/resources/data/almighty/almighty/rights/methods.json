@@ -1,5 +1,5 @@
 {
-  "description": "Who holds each method kind by default (rights table rows: this role and up). A datapack at data/<namespace>/almighty/rights/*.json and the owner's config/almighty/rights/*.json change a default; engine and policy.approve only in the owner's files. A permission plugin (LuckPerms) still decides per player above these.",
+  "description": "Who holds each method kind by default (rights table rows: this role and up). A datapack at data/<namespace>/almighty/rights/*.json and the owner's config/almighty/rights/*.json change a default; a node the mod gives admins or the owner only in the owner's files. A permission plugin (LuckPerms) still decides per player above these.",
   "defaults": {
     "knowledge": "guest",
     "notes.write": "member",

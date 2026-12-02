@@ -113,7 +113,7 @@ ladder at its default role.
 The default roles are data: the mod's `data/almighty/almighty/rights/methods.json`. A datapack's
 `data/<namespace>/almighty/rights/*.json` or your own `config/almighty/rights/*.json` changes them, for example
 `{"defaults": {"web.read": "guest", "bots.admin": "builder"}}` (a later file wins). Only your own files may lower
-`engine` and `policy.approve`. Changes apply within two seconds.
+a node whose default is admin or owner. Changes apply within two seconds.
 
 | Node | Default role | Allows |
 |---|---|---|

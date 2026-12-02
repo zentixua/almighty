@@ -116,6 +116,8 @@ public final class GmMarkupGameTests {
         var server = h.getLevel().getServer();
         ServerPlayer alex = player(h, "markup-alex", UUID.randomUUID()), bob = player(h, "markup-bob", UUID.randomUUID());
         ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        // Legacy-only (E1.1): legacy's level-2 click for a tp button (by effect: aTeleportButtonIsDecidedByEffect); goes with E1.3.
+        GmGameTests.legacyProfile(h, gm);
         try {
             // Verified players (GameTest runs offline): their op levels count.
             gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\nidentity = \"proxy\""));
@@ -173,6 +175,7 @@ public final class GmMarkupGameTests {
             check(bobs.get(0).getAsJsonObject().get("requester").getAsString().equals(bob.getUUID().toString()), "the clicker is the requester: " + bobs);
             check(gm.tickets().size() == tickets, "the click's ticket is forgotten after its call");
         } finally {
+            GmGameTests.restoreProfile(h, gm);
             gm.policies().set(before);
             ChatActions.clock(null);
             Gt.deop(server, alex.getGameProfile());
@@ -235,8 +238,7 @@ public final class GmMarkupGameTests {
             check(at(guest, target), "a member's click teleports on survival-friends: " + guest.position());
         } finally {
             gm.roles().set(builderId, "tp-builder", null, null, ua.zentix.almighty.policy.Role.OWNER, "test");
-            java.nio.file.Files.deleteIfExists(gm.profiles().worldToml());
-            gm.profiles().refresh(server.getResourceManager(), Long.MAX_VALUE - 1);
+            GmGameTests.restoreProfile(h, gm);
             gm.policies().set(before);
             server.getPlayerList().remove(guest);
             server.getPlayerList().remove(builder);

@@ -306,7 +306,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   their `/gm` down for 10 minutes (`Inbox.refused`).
 - Presets, zones, roles, quotas, claims (step 9): a fresh install writes `policy.toml` with `preset = "friends"`
   (decision D1); an existing install (its token predates the start) and GameTest get `private`, so Open Skies keeps
-  today's behaviour. `[zones.<name>] dim, from, to, deny, agent_may` (`Policy.Zone`): below owner, a zone meeting a
+  today's behaviour (GameTest's world is on a profile, see Checks). `[zones.<name>] dim, from, to, deny, agent_may` (`Policy.Zone`): below owner, a zone meeting a
   call's box and denying its node refuses it (`Gate.zone`, called by `build` with the plan's bounds, `area.prepare`,
   `bot.spawn`, and commands at their source position); unasked above the floor, `build`/`area.prepare`/`bot.spawn`
   pass the gate only with an internal marker (`Gate.ZONE_ONLY`, dropped from incoming parameters) and must lie
@@ -1059,7 +1059,12 @@ Before planning or changing bot or vision behavior (including compatibility driv
   plot by type, plot ↔ world; when spinning, velocity, angular velocity and velocity at a point to the side match
   Sable's body (`getVelocity` takes a plot point).
 - GameTest (`src/devtest`, `almighty:floor` template from `scripts/gen_test_structures.py`): one batch per test
-  (job clock and GM tickets are shared server-wide). Hold the job clock (`GmServer.testClock(ticks)`, 1 ms per
+  (job clock and GM tickets are shared server-wide). The test world decides by effect on `survival-friends`
+  (`GmGameTests.DEFAULT_PROFILE`, written by the first `gm(h)`; E1.1); a test that needs another profile sets it with
+  `GmGameTests.useProfile` and puts the default back with `restoreProfile`; tests of what only legacy does (requester
+  questions, the teleport partner, the level pre-check, askAdmin, the level-2 click) start with `legacyProfile`, marked
+  "Legacy-only" until E1.5/E1.6 delete them. `GmReplayRightsGameTests` replays the 29.11 Open Skies calls under legacy and
+  profiles and fails on any changed outcome class (the template replay gate). Hold the job clock (`GmServer.testClock(ticks)`, 1 ms per
   reading on top of real time, never backwards) for per-tick slices without wall-clock timing, and release it at the
   end; a hold also ends by itself at its end tick, so a failed test never leaves it on for later tests, and tests
   running side by side (26.x) never restore each other's clock (`testClockHoldEndsByItself`). A GameTest tick is not

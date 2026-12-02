@@ -32,7 +32,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.player;
  * Rights by effect (feedback F5): on a world whose profile is not legacy, a request within the player's rights runs at
  * once at the role's level (no [Allow]), one beyond them is refused with the missing kind, an unclassified mod command
  * runs only at the player's own level, function lines are decided one by one, and a map reset asks an owner once.
- * Each test sets the world to {@code survival-friends} and back to legacy.
+ * Each test sets the world to its profile and back to the tests' default.
  */
 @GameTestHolder(Almighty.ID)
 @PrefixGameTestTemplate(false)
@@ -59,9 +59,9 @@ public final class GmDecideGameTests {
         check(gm.profile().name().equals(profile), "the world is on " + profile + ": " + gm.profile().name() + " " + gm.profiles().errors());
     }
 
-    static void legacy(GameTestHelper h, GmServer gm, Policy before) throws Exception {
-        Files.deleteIfExists(gm.profiles().worldToml());
-        gm.profiles().refresh(h.getLevel().getServer().getResourceManager(), Long.MAX_VALUE - 1);
+    /** The world back on the tests' default profile ({@link GmGameTests#restoreProfile}) and {@code before}. */
+    static void restore(GameTestHelper h, GmServer gm, Policy before) {
+        GmGameTests.restoreProfile(h, gm);
         gm.policies().set(before);
     }
 
@@ -132,7 +132,7 @@ public final class GmDecideGameTests {
             JsonElement out = run(gm, commands(t, "tp @s " + xyz(to)));
             check(allOk(out) && alex.blockPosition().equals(to), "teleported at once: " + out + " at " + alex.blockPosition());
         } finally {
-            legacy(h, gm, before);
+            restore(h, gm, before);
             remove(h, alex);
         }
         h.succeed();
@@ -154,13 +154,13 @@ public final class GmDecideGameTests {
             // An effect on oneself runs at the member's level 2 by effect; on legacy the member runs at level 0 and the
             // game refuses it (29.11: the elytra "ran" and gave nothing): today's behaviour holds on legacy.
             check(allOk(run(gm, commands(t, "effect give @s minecraft:speed 5"))), "by effect: level 2");
-            legacy(h, gm, before);
+            GmGameTests.legacyProfile(h, gm);
             gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\""));
             String t2 = ticket(h, gm, alex, "and again");
             JsonElement old = run(gm, commands(t2, "effect give @s minecraft:speed 5"));
             check(!allOk(old) && old.toString().contains("needs_level"), "legacy: level 0 as before: " + old);
         } finally {
-            legacy(h, gm, before);
+            restore(h, gm, before);
             remove(h, alex);
         }
         h.succeed();
@@ -180,7 +180,7 @@ public final class GmDecideGameTests {
             JsonElement out = run(gm, commands(t, "spreadplayers " + c.getX() + " " + c.getZ() + " 0 2 false dc-alex3"));
             check(out.isJsonArray(), "ran without a question: " + out);
         } finally {
-            legacy(h, gm, before);
+            restore(h, gm, before);
             remove(h, alex);
         }
         h.succeed();
@@ -209,7 +209,7 @@ public final class GmDecideGameTests {
         } finally {
             gm.roles().set(bid, "dc-builder", null, null, Role.OWNER, "test");
             gm.roles().set(aid, "dc-admin", null, null, Role.OWNER, "test");
-            legacy(h, gm, before);
+            restore(h, gm, before);
             remove(h, builder, admin, bob);
         }
         h.succeed();
@@ -228,7 +228,7 @@ public final class GmDecideGameTests {
             check(allOk(run(gm, commands(t, "give dc-bob5 minecraft:bread 2"))), "gift at once");
             check(bob.getInventory().countItem(Items.BREAD) == 2, "Bob has bread");
         } finally {
-            legacy(h, gm, before);
+            restore(h, gm, before);
             remove(h, alex, bob);
         }
         h.succeed();
@@ -256,7 +256,7 @@ public final class GmDecideGameTests {
             check(allOk(run(gm, commands(ta, "kill dc-bob6"))), "an admin may, at once");
         } finally {
             gm.roles().set(aid, "dc-admin6", null, null, Role.OWNER, "test");
-            legacy(h, gm, before);
+            restore(h, gm, before);
             remove(h, alex, admin, bob);
         }
         h.succeed();
@@ -276,7 +276,7 @@ public final class GmDecideGameTests {
             RpcException e = refused(gm, "command", commands(t, "zzdecidetestadmin"));
             check(e.status() == 403 && e.getMessage().contains("own level"), "a mod command is not raised: " + e.getMessage());
         } finally {
-            legacy(h, gm, before);
+            restore(h, gm, before);
             remove(h, alex);
         }
         h.succeed();
@@ -295,7 +295,7 @@ public final class GmDecideGameTests {
             run(gm, commands(t, "effect give @s minecraft:speed 5"));
             check(gm.decidedAt() == tick && h.getLevel().getServer().getTickCount() == tick, "decided at " + gm.decidedAt() + ", ran at " + tick);
         } finally {
-            legacy(h, gm, before);
+            restore(h, gm, before);
             remove(h, alex);
         }
         h.succeed();
@@ -335,7 +335,7 @@ public final class GmDecideGameTests {
             first.addProperty("for", t);
             check(refused(gm, "function", first).status() == 403, "a refused first line refuses the call");
         } finally {
-            legacy(h, gm, before);
+            restore(h, gm, before);
             remove(h, alex, bob);
         }
         h.succeed();
@@ -364,7 +364,7 @@ public final class GmDecideGameTests {
             forged.addProperty(ua.zentix.almighty.policy.Gate.BY_EFFECT, false);
             check(allOk(run(gm, forged)), "the agent's marker is ignored");
         } finally {
-            legacy(h, gm, before);
+            restore(h, gm, before);
             remove(h, alex);
         }
         h.succeed();
@@ -398,7 +398,7 @@ public final class GmDecideGameTests {
         } finally {
             Files.deleteIfExists(file);
             gm.effects().reread();
-            legacy(h, gm, before);
+            restore(h, gm, before);
             remove(h, artem, alex);
         }
         h.succeed();
@@ -437,7 +437,7 @@ public final class GmDecideGameTests {
         } finally {
             for (net.minecraft.world.entity.Entity e : h.getLevel().getEntities((net.minecraft.world.entity.Entity) null,
                     new net.minecraft.world.phys.AABB(pig).inflate(8), e -> Mc.tags(e).stream().anyMatch(t -> t.startsWith("almighty.c")))) e.discard();
-            legacy(h, gm, before);
+            restore(h, gm, before);
             remove(h, alex);
         }
         h.succeed();
@@ -471,7 +471,7 @@ public final class GmDecideGameTests {
             check(h.getLevel().getBlockState(a.offset(0, 1, 0)).isAir(), "nothing filled over the limit");
         } finally {
             Files.deleteIfExists(file);
-            legacy(h, gm, before);
+            restore(h, gm, before);
             remove(h, alex);
         }
         h.succeed();

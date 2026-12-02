@@ -447,7 +447,7 @@ public final class GmServer {
     }
 
     /** Methods whose success is not an act of the GM in the world (the action log leaves them out). */
-    private static final java.util.Set<String> NOT_ACTS = java.util.Set.of("file", "role", "give.self");
+    private static final java.util.Set<String> NOT_ACTS = java.util.Set.of("file", "role");
 
     /**
      * The memory's side of every call (scaling X1): a line the GM said to a player joins that player's transcript (the
@@ -504,8 +504,7 @@ public final class GmServer {
             pos = m.pos();
             dim = m.dim();
         }
-        boolean personal = player != null && (method.equals("give")
-                || ua.zentix.almighty.memory.Personal.personal(method, params, name == null ? "" : name, player));
+        boolean personal = player != null && ua.zentix.almighty.memory.Personal.personal(method, params, name == null ? "" : name, player);
         memory.log(new ua.zentix.almighty.memory.Memory.Entry(now, player, name, request, method,
                 ua.zentix.almighty.policy.Summary.of(params), detail, dim, pos, personal, flags));
     }

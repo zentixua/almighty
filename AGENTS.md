@@ -363,9 +363,10 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   checked on the server thread through each mod's own read-only API.
 - Content limits (step 7, `policy/ContentLimits`): below owner (the call's effective role), `build` takes block
   states only (any NBT → 403) and never a block in `#almighty:never_build` (command, structure, jigsaw blocks,
-  spawners, barrier, light, bedrock, portals, end portal frame, reinforced deepslate); `give {item, count ≤ 64,
-  for}` gives the requester a plain item (no components, at most one stack) and never one in `#almighty:never_give`
-  nor a spawn egg (any `SpawnEggItem`), within 128 items per player per hour (`policy/Quotas`); `undo` of a build
+  spawners, barrier, light, bedrock, portals, end portal frame, reinforced deepslate); items for the
+  requester are `command give @s` with their ticket (E2.16: the `give` method and its node `give.self` are deleted),
+  never one in `#almighty:never_give` nor a spawn egg (any `SpawnEggItem`), within 128 items per player per hour
+  (`policy/Quotas`); `undo` of a build
   made for someone else (agent or requester) needs `undo.any`, and undoing an undo (a redo, which replays block
   data) needs the owner; creative/spectator/unmarked/skinned bots and `payload` need `bots.admin` (step 5).
   Datapacks may add to the tags. `BuildPlan` keeps a refusal's status (403) and details instead of turning it into 400.
@@ -374,7 +375,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `entities.items`, `execute.passengers`, `content.unchecked`; `RightsTable.CONTENT`). No row grants one by default,
   so below the owner they are refused as described here; a row that names one (a profile role's `kinds`, the owner's
   copy) lifts it for that role and up, and a profile's `*` never does. The checks run inside
-  `ContentLimits.lifting(Gate.contentLifted(rights))` (commands, functions, rules as their creator, `give`, `build`,
+  `ContentLimits.lifting(Gate.contentLifted(rights))` (commands, functions, rules as their creator, `build`,
   `/almighty check`), so a lifted kind passes and the walk goes on to the rest (lifted block data is read as NBT: what
   it holds keeps its own kinds and is charged per placed block); a redo passes where `blocks.data` and
   `blocks.never_build` are both lifted. The `never_*` tags stay the classifier's data (`GmLimitsGameTests.ownerRowLiftsCustomItemsForBuilders`).
@@ -389,7 +390,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   block entity or never-built block, `loot … loot|fish` and `execute on passengers` need the owner. `CommandWalk`
   walks the parse with each `execute` fork's own source (`as|at <selector>` resolved per step, at most 65 536 forks),
   shared with the effect reader. The gate refuses such a request before any question (`Gate.contentCheck`).
-  Quotas (`build_blocks`, `give_items`, `summons` = 300) are charged by `Gate.charge` whatever the path (methods,
+  Quotas (`build_blocks`, `give_items`, `summons` = 300) are charged by `Gate.charge` whatever the path (`build`,
   `setblock`/`fill`/`clone`, `give`/`item replace`, `summon`), times the entities an `execute as|at` runs it for,
   all or nothing (`Quotas.chargeAll`), and only for a command its own source can run (by effect: the source at the decided level,
   `GmServer.decide`; `GmDecideGameTests.memberQuotasChargedByEffect`).
@@ -652,7 +653,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   about 0.2–0.7 µs per busy bot tick): an undo takes back what it placed, but a block it mined stays mined (record
   type 13 from the loaders' break event, `mined_kept`: its drops went to whoever picked them up, so putting it back
   would make it twice); `/gm undo` skips an open bot change as it does an open rule change, and `/almighty stop`
-  closes the agent's open changes (`GmBotGameTests.aBotsWorkIsUndone`). Players and summons (F6): around a `command`, `function`, `script`, `give` or `undo` call on the
+  closes the agent's open changes (`GmBotGameTests.aBotsWorkIsUndone`). Players and summons (F6): around a `command`, `function`, `script` or `undo` call on the
   server thread (`GmServer.onMain`) every online non-bot player is copied before and after (`audit/PlayerSnapshot`,
   about 8 µs per player); what changed (slots, effects, experience, game mode, place) is one delta record per
   player, and the index lists `players`. Fresh entities (`mixin/ServerLevelMixin` on `addFreshEntity`: not loaded or
@@ -930,7 +931,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   (the requester's transcript, or each player in `to`, at most 8), the action listener (`GmServer.remember`: an
   agent's successful call with effects, not bookkeeping, `requests.*`, `memory.*`, `file`, `role`: who it was for,
   the agent's `summary` or the server's facts, the exact commands, where: `pos`, a build's first point, else the
-  requester's last message's place; personal when `give` or `memory/Personal`: only self-only commands aimed
+  requester's last message's place; personal when `memory/Personal` says so: only self-only commands aimed
   at the requester), and `memory.consolidate {player, observations ≤20, agreements ≤10 [{text, scope:
   self|players|server, players (names as written, also unseen), secret?}], drop?}`: the harness's background
   consolidator, unasked (never with `for` or `lease`), one writer per player (409 `busy`); node `notes.write`; it
@@ -983,7 +984,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
 `ships {name?, center+radius?}` (Sable ships; 503 without Sable),
 `notes {id? | query?+kind?+offset?+limit? | id: "world:<name>"+text}` → index `{notes: [{id, source, description}], catalog}`,
 one note, or `{entries, total, next_offset?, notes}`; `audit {limit?, agent?, method?}`, `pending {id, wait?}`,
-`give {item, count?, for}`, `changes {limit?}`, `undo {change}`, `file {action: list|read|write|undo, path?, text?}`,
+`changes {limit?}`, `undo {change}`, `file {action: list|read|write|undo, path?, text?}`,
 `role {player, role (guest|member|builder|admin|clear), duration? | until? ("HH:MM", the policy's timezone)}`,
 `requests.take {lane?, worker?, wait?}`, `requests.heartbeat {lease}`, `requests.done {lease, seen?}`, `requests.handoff {lease, lane, note?}`,
 `requests.limit {reached?, reason (workers|budget|model_limit|tps|capacity), lane?}`, `requests.done {…, failed?}`,

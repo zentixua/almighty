@@ -47,7 +47,7 @@ class ConfirmationsTest {
         assertEquals(Confirmations.Undo.REVERTIBLE, Confirmations.undo("build"));
         // Commands: the decision path sets REVERTIBLE from the effects it read (only block writes); nothing claimed here.
         assertEquals(Confirmations.Undo.UNSTATED, Confirmations.undo("command"));
-        assertEquals(Confirmations.Undo.UNSTATED, Confirmations.undo("give"));
+        assertEquals(Confirmations.Undo.UNSTATED, Confirmations.undo("rule.add"));
     }
 
     @Test

@@ -19,7 +19,6 @@ public enum Node {
     SPEAK_REPLY("speak.reply", "answer players privately"),
     SPEAK_ALL("speak.all", "speak to everyone, titles"),
     BUILD("build", "build and undo own builds"),
-    GIVE_SELF("give.self", "give items to the requester"),
     BOTS("bots", "bots in survival or adventure"),
     BOTS_ADMIN("bots.admin", "creative or spectator bots, client packets, skins"),
     AREA("area", "keep areas loaded"),

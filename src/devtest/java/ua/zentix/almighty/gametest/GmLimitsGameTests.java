@@ -298,6 +298,14 @@ public final class GmLimitsGameTests {
     }
 
     /** A text component with a click (1.21.1 JSON, 26.x SNBT); {@code action} may carry escapes the game's parser undoes. */
+    /** The key naming an inline loot function's type: 26.3 renamed {@code function} to {@code type}. */
+    private static final String LOOT_FUNCTION =
+            //? if >=26.3 {
+            /*"type";
+            *///?} else {
+            "function";
+            //?}
+
     private static String clicked(String text, String action) {
         //? if >=26.1 {
         /*return "{text:\"" + text + "\",click_event:{action:\"" + action + "\",command:\"/op x\",url:\"https://example.org\"}}";
@@ -329,7 +337,7 @@ public final class GmLimitsGameTests {
             check(args.status() == 403 && args.getMessage().contains("[Almighty]"), "translation arguments: " + args.getMessage());
             run(GM, gm, "command", commands(t, "tellraw @s " + clicked("site", "open_url")));
             // An inline loot function carries text too (review of E2.10): item modify's set_name with a click.
-            RpcException inline = refused(gm, "command", commands(t, "item modify entity @s weapon.mainhand {function:\"minecraft:set_name\",target:\"custom_name\",name:"
+            RpcException inline = refused(gm, "command", commands(t, "item modify entity @s weapon.mainhand {" + LOOT_FUNCTION + ":\"minecraft:set_name\",target:\"custom_name\",name:"
                     + clicked("x", "run_command") + "}"));
             check(inline.status() == 403, "an inline loot function's click: " + inline.getMessage());
         } finally {

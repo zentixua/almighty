@@ -91,6 +91,8 @@ public final class DenyList {
                             String chat = o.get("chat").getAsString();
                             // A bot's own /gm is its own message (rehearsals), not a player's: allowed.
                             if (chat.startsWith("/") && !chat.matches("(?i)^/gm\\b.*")) {
+                                // A bot's command runs vanilla's way (its own player): a reload would hold the tick (E6.2).
+                                if (RELOAD.matcher(strip(chat)).find()) return "\"" + clip(strip(chat)) + "\": " + RELOAD_WHY;
                                 String why = command(chat);
                                 if (why != null) return why;
                             }

@@ -178,6 +178,9 @@ public final class CommandRunner {
             // E6.2: reload and datapack enable|disable run off the server thread (Reloads), never vanilla's blocking way.
             CommandSourceStack asking = source(server, level, pos, new Capture(), who);
             Reloads.Change change = Reloads.asked(server, asking, command);
+            if (change != null && !(ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer)) {
+                throw new IllegalArgumentException("denied: reload and datapack enable|disable run only through the game master's own reload");
+            }
             if (change != null && ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm) {
                 LOG.info("GM: /{} (off the tick)", command.startsWith("/") ? command.substring(1) : command);
                 gm.reloads().request(change);

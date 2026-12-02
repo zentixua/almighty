@@ -128,5 +128,6 @@ class DenyListTest {
         assertNotNull(DenyList.reason("function", json("{\"lines\": [\"say hi\", \"reload\"]}")));
         assertNotNull(DenyList.reason("function", json("{\"lines\": [\"datapack enable \\\"file/x\\\"\"]}")));
         assertNull(DenyList.reason("command", json("{\"commands\": [\"reload\"]}")));
+        assertNotNull(DenyList.reason("bot.act", json("{\"name\": \"b\", \"actions\": [{\"chat\": \"/reload\"}]}")), "a bot's /reload runs vanilla's way");
     }
 }

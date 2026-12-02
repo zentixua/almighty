@@ -260,7 +260,10 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   owners, identity, online mode, permission handler, claim mods, Bedrock, TLS, and `problems`, each with its plain fix). `command`/`function` need owner until step 6 runs them as the requester.
   In-process calls (`Caller.INTERNAL`: GameTest, the server) are not gated. Preset `private` with `gm` at ceiling
   owner is today's behaviour; unlisted agents default to ceiling admin. `/almighty whoami` (anyone) shows UUID,
-  verification and role.
+  verification and role, and what concerns the player in the rights table (E10.1, principle 7; `RightsView.concerning`,
+  `Gate.concerning`): every grant of a kind others may use on them (`others.*`), every click grant lifted for them, each
+  with who it is for and its `source`, and the claim they stand in (theirs or someone else's)
+  (`GmGateGameTests.whoamiShowsWhatOthersMayDoToYou`).
 - Origins and confirmations (step 6): `command`/`function` run as `GmServer.commandAs(rights)`: in-process level 4;
   unasked at the floor's level (`Role.commandLevel`: owner 4, admin 3, builder 2, else 0); for a request as that
   player's own source (`withSource` keeps output captured and the feed quiet) at max(op level, role level) capped by

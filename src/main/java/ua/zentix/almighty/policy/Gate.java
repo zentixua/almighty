@@ -651,6 +651,15 @@ public final class Gate implements Dispatch.Check {
         return null;
     }
 
+    /** What concerns {@code player} (E10.1): kinds others may use on them and grants lifted for them, with sources. */
+    public java.util.List<String[]> concerning(UUID player) {
+        Policy pol = policies.current();
+        String agent = ua.zentix.almighty.GmConfig.FEED_DEFAULT_AGENT.get();
+        Role ceiling = pol.ceiling(agent);
+        var s = new ua.zentix.almighty.policy.rights.RightsTable.Subject(Role.min(Nodes.role(player), ceiling), player, Identity.verified(player), agent, ceiling, 0);
+        return ua.zentix.almighty.policy.rights.RightsView.concerning(table(), s, now());
+    }
+
     /** The rows that apply to {@code s}, in words (E2.13: {@code /almighty rights}, the same view as status's rows). */
     public java.util.List<String> rightsLines(ua.zentix.almighty.policy.rights.RightsTable.Subject s, String kind) {
         return ua.zentix.almighty.policy.rights.RightsView.lines(table(), s, kind, now());

@@ -264,5 +264,9 @@
   "almighty.restore.not_yours": "That change did not touch you or your things, or your part is already back.",
   "almighty.restore.started": "Putting your part back. What changed since stays as it is.",
   "almighty.restore.failed": "Could not put it back.",
-  "almighty.restore.wait": "Wait a few seconds before asking again."
+  "almighty.restore.wait": "Wait a few seconds before asking again.",
+  "almighty.whoami.others": "Others may do this to you: %s, for %s (%s)",
+  "almighty.whoami.lifted": "Lifted for you: %s, for %s (%s)",
+  "almighty.whoami.claim_yours": "You stand in a claim you belong to.",
+  "almighty.whoami.claim_other": "You stand in someone else's claim."
 }

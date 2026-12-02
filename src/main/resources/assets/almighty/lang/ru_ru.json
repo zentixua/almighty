@@ -265,5 +265,9 @@
   "almighty.restore.not_yours": "Это изменение не касалось ни вас, ни ваших вещей, или ваша часть уже возвращена.",
   "almighty.restore.started": "Возвращаю вашу часть. Что поменялось после, останется как есть.",
   "almighty.restore.failed": "Не удалось вернуть.",
-  "almighty.restore.wait": "Подождите несколько секунд, прежде чем спрашивать снова."
+  "almighty.restore.wait": "Подождите несколько секунд, прежде чем спрашивать снова.",
+  "almighty.whoami.others": "Другие могут сделать с вами: %s, для %s (%s)",
+  "almighty.whoami.lifted": "Разрешено вам: %s, для %s (%s)",
+  "almighty.whoami.claim_yours": "Вы стоите в привате, к которому принадлежите.",
+  "almighty.whoami.claim_other": "Вы стоите в чужом привате."
 }

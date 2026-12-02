@@ -141,8 +141,13 @@ public final class Journal {
 
     /** Back to {@code previous} after {@link #enter}. */
     public static void exit(Change previous) {
-        if (previous == null) CURRENT.remove();
-        else CURRENT.set(previous);
+        if (previous == null) {
+            CURRENT.remove();
+            // A break whose call threw left its frame open: it never gathers later, unrelated items (G12).
+            BREAKING.remove();
+        } else {
+            CURRENT.set(previous);
+        }
     }
 
     /** Run with {@code change} recording on this thread (null: nothing recorded), restoring the previous one. */
@@ -157,6 +162,7 @@ public final class Journal {
                 CURRENT.remove();
                 // A death whose die threw left its record half done: never let it gather later, unrelated drops (E3.4).
                 DYING.remove();
+                BREAKING.remove();
             } else {
                 CURRENT.set(previous);
             }
@@ -517,6 +523,37 @@ public final class Journal {
             }
         }
 
+        /**
+         * Everything one finished break spawned (record type 14, G12): its items (entity, item-and-components hash,
+         * count) and experience orbs (entity, value). Written only when the break returned, so a position without it
+         * has drops nobody knows, and an undo leaves it mined (fail closed).
+         */
+        void broke(Breaking br) {
+            if (closed || failed) return;
+            try {
+                open();
+                int d = dim(br.dim);
+                out.writeByte(14);
+                out.writeByte(d);
+                out.writeLong(br.pos);
+                out.writeInt(br.items.size());
+                for (var it : br.items) {
+                    out.writeLong(it.uuid().getMostSignificantBits());
+                    out.writeLong(it.uuid().getLeastSignificantBits());
+                    out.writeInt(it.hash());
+                    out.writeInt(it.count());
+                }
+                out.writeInt(br.orbs.size());
+                for (var o : br.orbs) {
+                    out.writeLong(o.uuid().getMostSignificantBits());
+                    out.writeLong(o.uuid().getLeastSignificantBits());
+                    out.writeInt(o.count());
+                }
+            } catch (IOException e) {
+                failed(e);
+            }
+        }
+
         /** The hook: one block write of this change. */
         public void record(String dim, BlockPos pos, BlockState before, BlockState after, CompoundTag tagBefore) {
             if (closed || failed) return;
@@ -797,12 +834,15 @@ public final class Journal {
     public record Records(List<String> dims, int[] dim, long[] pos, BlockState[] before, BlockState[] after, CompoundTag[] tag, int size,
                           List<CompoundTag> players, List<Summoned> entities, Map<String, Integer> missing,
                           Map<String, it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap> contents, List<Edited> blockEntities, List<Global> globals,
-                          List<Killed> killed, Map<String, it.unimi.dsi.fastutil.longs.LongOpenHashSet> mined) {
+                          List<Killed> killed, Map<String, it.unimi.dsi.fastutil.longs.LongOpenHashSet> mined, List<MinedBreak> breaks) {
         /** Whether anything in it can be undone. */
         public boolean empty() {
             return size == 0 && players.isEmpty() && entities.isEmpty() && blockEntities.isEmpty() && globals.isEmpty() && killed.isEmpty();
         }
     }
+
+    /** A break of a block a bot broke (G12): its position and every item and orb it spawned. */
+    public record MinedBreak(String dim, long pos, List<Drop> items, List<Drop> orbs) {}
 
     /** A block entity a change edited (a slot, {@code data merge block}): its data before the change's first edit (E3.3). */
     public record Edited(String dim, long pos, CompoundTag before, CompoundTag after) {}
@@ -841,6 +881,103 @@ public final class Journal {
                 drops.add(drop.getUUID());
                 dropped.add(dropHeld(drop));
             }
+        }
+    }
+
+    /**
+     * Breaks in progress on this thread inside GM work, innermost last (G12, {@code mixin/ServerPlayerGameModeMixin}
+     * around {@code ServerPlayerGameMode.destroyBlock}): what spawns while one runs, in its change, is its drop.
+     * Scoped to the break call itself, so a rule's nested change or the bot's later steps never add to it.
+     */
+    private static final ThreadLocal<java.util.ArrayDeque<Breaking>> BREAKING = ThreadLocal.withInitial(java.util.ArrayDeque::new);
+
+    /** One break's drops as they spawn, and the breaker's inventory and experience before it. */
+    public static final class Breaking {
+        final Change change;
+        final String dim;
+        final long pos;
+        final List<Drop> items = new ArrayList<>(), orbs = new ArrayList<>();
+        final net.minecraft.world.entity.player.Player breaker;
+        final Map<Integer, Integer> had;
+        final int xp;
+
+        Breaking(Change change, String dim, long pos, net.minecraft.world.entity.player.Player breaker) {
+            this.change = change;
+            this.dim = dim;
+            this.pos = pos;
+            this.breaker = breaker;
+            this.had = breaker == null ? Map.of() : counts(breaker.getInventory());
+            this.xp = breaker == null ? 0 : breaker.totalExperience;
+        }
+    }
+
+    /**
+     * An inventory as item type → count: by type, not components, so a tool worn by the break itself (its damage is a
+     * component) is no gain. {@link #typeKey} keys it.
+     */
+    public static Map<Integer, Integer> counts(net.minecraft.world.entity.player.Inventory inv) {
+        Map<Integer, Integer> out = new java.util.HashMap<>();
+        for (int i = 0; i < inv.getContainerSize(); i++) {
+            net.minecraft.world.item.ItemStack st = inv.getItem(i);
+            if (!st.isEmpty()) out.merge(typeKey(st), st.getCount(), Integer::sum);
+        }
+        return out;
+    }
+
+    /** An item's type as a stable key (its registry name's hash): what a held drop is matched by. */
+    public static int typeKey(net.minecraft.world.item.ItemStack st) {
+        return net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(st.getItem()).toString().hashCode();
+    }
+
+    /** Drops that never lay on the ground (a mod's auto-pickup): no entity, taken from the breaker by item type. */
+    public static final UUID HELD = new UUID(0, 0);
+    /** More drops than this in one break: not written, so the position stays mined (the reader's own bound). */
+    private static final int MAX_DROPS = 4096;
+
+    /** A drop of a break: its entity and what it held (items: hash and count; orbs: value in {@code count}). */
+    public record Drop(UUID uuid, int hash, int count) {}
+
+    /** A player starts breaking the block at {@code pos} (HEAD of {@code destroyBlock}); returns whether a frame opened. */
+    public static boolean breaking(String dim, BlockPos pos, net.minecraft.world.entity.player.Player breaker) {
+        if (!recording()) return false;
+        Change c = CURRENT.get();
+        if (c == null || c.closed) return false;
+        BREAKING.get().addLast(new Breaking(c, dim, pos.asLong(), breaker));
+        return true;
+    }
+
+    /**
+     * The break at {@code pos} returned; {@code broke}: the block really went. Only the frame {@link #breaking} opened
+     * for it is closed (none opened outside GM work).
+     */
+    public static void broken(BlockPos pos, boolean broke) {
+        var stack = BREAKING.get();
+        Breaking br = stack.peekLast();
+        if (br == null || br.pos != pos.asLong() || br.change != CURRENT.get()) return;
+        stack.removeLast();
+        if (!broke) return;
+        // What went straight into the breaker (a mod's auto-pickup, experience paid to the player) is a drop too, held.
+        if (br.breaker != null) {
+            Map<Integer, Integer> now = counts(br.breaker.getInventory());
+            for (var e : now.entrySet()) {
+                int gained = e.getValue() - br.had.getOrDefault(e.getKey(), 0);
+                if (gained > 0) br.items.add(new Drop(HELD, e.getKey(), gained));
+            }
+            int xp = br.breaker.totalExperience - br.xp;
+            if (xp > 0) br.orbs.add(new Drop(HELD, 0, xp));
+        }
+        if (br.items.size() > MAX_DROPS || br.orbs.size() > MAX_DROPS) return;
+        br.change.broke(br);
+    }
+
+    /** {@code mixin/ServerLevelMixin}: an item or orb spawned inside the innermost break of the change running here. */
+    public static void spawnedDrop(net.minecraft.world.entity.Entity e) {
+        Breaking br = BREAKING.get().peekLast();
+        if (br == null || br.change != CURRENT.get()) return;
+        if (e instanceof net.minecraft.world.entity.item.ItemEntity item && !item.getItem().isEmpty()) {
+            br.items.add(new Drop(e.getUUID(), net.minecraft.world.item.ItemStack.hashItemAndComponents(item.getItem()), item.getItem().getCount()));
+        } else if (e instanceof net.minecraft.world.entity.ExperienceOrb orb) {
+            br.orbs.add(new Drop(e.getUUID(), 0, orb.getValue()));
         }
     }
 
@@ -1628,6 +1765,7 @@ public final class Journal {
         Map<String, it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap> contents = new java.util.HashMap<>();
         Map<String, Integer> missing = new java.util.TreeMap<>();
         Map<String, it.unimi.dsi.fastutil.longs.LongOpenHashSet> mined = new java.util.HashMap<>();
+        List<MinedBreak> breaks = new ArrayList<>();
         List<Killed> killed = new ArrayList<>();
         List<Global> globals = new ArrayList<>();
         List<Edited> edits = new ArrayList<>();
@@ -1673,6 +1811,23 @@ public final class Journal {
                             long at = in.readLong();
                             if (d >= fileDims.size()) throw new IOException("change " + id + " is corrupt");
                             mined.computeIfAbsent(dims.get(fileDims.get(d)), x -> new it.unimi.dsi.fastutil.longs.LongOpenHashSet()).add(at);
+                        }
+                        case 14 -> {
+                            int d = in.readUnsignedByte();
+                            long at = in.readLong();
+                            List<List<Drop>> two = new ArrayList<>();
+                            for (int l = 0; l < 2; l++) {
+                                int nd = in.readInt();
+                                if (nd < 0 || nd > 4096 || d >= fileDims.size()) throw new IOException("change " + id + " is corrupt");
+                                List<Drop> list = new ArrayList<>();
+                                for (int i = 0; i < nd; i++) {
+                                    UUID u = new UUID(in.readLong(), in.readLong());
+                                    int hash = l == 0 ? in.readInt() : 0;
+                                    list.add(new Drop(u, hash, in.readInt()));
+                                }
+                                two.add(List.copyOf(list));
+                            }
+                            breaks.add(new MinedBreak(dims.get(fileDims.get(d)), at, two.get(0), two.get(1)));
                         }
                         case 12 -> {
                             int d = in.readUnsignedByte();
@@ -1769,7 +1924,7 @@ public final class Journal {
             }
         }
         }
-        return new Records(dims, dim, pos, before, after, tag, n, players, entities, missing, contents, edits, globals, killed, mined);
+        return new Records(dims, dim, pos, before, after, tag, n, players, entities, missing, contents, edits, globals, killed, mined, List.copyOf(breaks));
     }
 
     /** Records a listed change holds (positions, summoned entities, players). */

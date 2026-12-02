@@ -42,6 +42,8 @@ abstract class ServerLevelMixin {
         if (entity instanceof ItemEntity || entity instanceof ExperienceOrb) {
             Journal.Dying dying = Journal.dying();
             if (dying != null) dying.dropped(entity);
+            // A bot's break (G12): its drops are kept so an undo can take them back and put the block back.
+            else Journal.spawnedDrop(entity);
             return;
         }
         if (entity instanceof Player) return;

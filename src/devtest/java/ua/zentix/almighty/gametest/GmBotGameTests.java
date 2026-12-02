@@ -425,16 +425,85 @@ public final class GmBotGameTests {
 
     /**
      * E3.6 (ADR-3): what a bot's programs do goes into a change per bot per minute (method {@code bot <name>}), so an
-     * undo of it takes away the dirt it placed; the stone it mined stays mined (its drop went to the bot: putting it back
-     * would make it twice). Also times the wrapper per bot tick (logged for the PR).
+     * undo of it takes away the dirt it placed; the stone it mined comes back once its drop is taken back from the bot
+     * (G12; with {@code dropsGone} the drop is no longer anywhere the undo can take it from, so the stone stays mined:
+     * putting it back would make it twice). Also times the wrapper per bot tick (logged for the PR).
      */
     @GameTest(template = "floor", batch = "gm_bot_undo", timeoutTicks = 400, skyAccess = true)
     public static void aBotsWorkIsUndone(GameTestHelper h) {
+        botWorkUndone(h, "GmTestUndoer", false);
+    }
+
+    /** G12: the mined stone's drop gone (someone else has it), the undo leaves the stone mined and says so. */
+    @GameTest(template = "floor", batch = "gm_bot_undo_kept", timeoutTicks = 400, skyAccess = true)
+    public static void aMinedBlockWhoseDropIsGoneStaysMined(GameTestHelper h) {
+        botWorkUndone(h, "GmTestUndoKept", true);
+    }
+
+    /**
+     * G12 (review): a block the bot placed and mined again stands as it was before the change; the undo leaves it and
+     * the bot keeps the dirt it got back (taking it would cost the bot what it placed).
+     */
+    @GameTest(template = "floor", batch = "gm_bot_undo_pillar", timeoutTicks = 400, skyAccess = true)
+    public static void aBlockPlacedAndMinedAgainCostsNothingOnUndo(GameTestHelper h) {
+        BlockPos at = new BlockPos(12, GROUND, 10);
+        h.setBlock(at, Blocks.AIR);
+        Bot bot = spawn(h, "GmTestPillar", 10.5, 10.5, ",\"gamemode\":\"survival\"");
+        bot.player().setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIRT, 1));
+        CompletableFuture<JsonElement> place = act(h, "GmTestPillar", "[{\"look_at\":" + block(h, 12, GROUND - 1, 10) + "},{\"click\":\"use\"}]");
+        AtomicReference<CompletableFuture<JsonElement>> mine = new AtomicReference<>();
+        AtomicReference<CompletableFuture<JsonElement>> undo = new AtomicReference<>();
+        java.util.concurrent.atomic.AtomicInteger dirtBefore = new java.util.concurrent.atomic.AtomicInteger();
+        h.startSequence()
+                .thenWaitUntil(() -> finished(place))
+                .thenExecute(() -> {
+                    h.assertBlockPresent(Blocks.DIRT, at);
+                    bot.player().setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIAMOND_SHOVEL));
+                    mine.set(act(h, "GmTestPillar", "[{\"look_at\":" + block(h, 12, GROUND, 10) + "},{\"hold\":\"attack\"},{\"wait\":20},{\"release\":\"attack\"}]"));
+                })
+                .thenWaitUntil(() -> finished(mine.get()))
+                .thenExecute(() -> {
+                    h.assertBlockPresent(Blocks.AIR, at);
+                    dirtBefore.set(dirt(h, bot));
+                    check(dirtBefore.get() == 1, "the mined dirt, lying or picked up: " + dirtBefore.get());
+                    ua.zentix.almighty.GmServer gm = gm(h);
+                    gm.closeRuleChanges();
+                    JsonObject change = gm.journal().list(1000, c -> c.get("method").getAsString().equals("bot GmTestPillar")).get(0).getAsJsonObject();
+                    try {
+                        undo.set(gm.revert(change.get("id").getAsLong(), null, new JsonObject(), 0));
+                    } catch (ua.zentix.almighty.bridge.RpcException e) {
+                        throw new GameTestAssertException("undo: " + e);
+                    }
+                })
+                .thenWaitUntil(() -> {
+                    check(undo.get().isDone(), "the undo has not started");
+                    for (JsonElement j : undo.get().join().getAsJsonObject().getAsJsonArray("jobs")) {
+                        var job = gm(h).jobs().get(j.getAsLong());
+                        check(job != null && job.state().finished(), "the undo's pieces are running");
+                    }
+                    h.assertBlockPresent(Blocks.AIR, at);
+                    check(dirt(h, bot) == 1, "the dirt is kept: " + dirt(h, bot));
+                })
+                .thenExecute(() -> leave(h, "GmTestPillar"))
+                .thenSucceed();
+    }
+
+    /** Dirt the bot holds plus dirt lying near the test. */
+    private static int dirt(GameTestHelper h, Bot bot) {
+        int n = bot.player().getInventory().countItem(Items.DIRT);
+        for (var item : h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                new net.minecraft.world.phys.AABB(h.absolutePos(new BlockPos(12, GROUND, 10))).inflate(8), e -> e.getItem().is(Items.DIRT))) {
+            n += item.getItem().getCount();
+        }
+        return n;
+    }
+
+    private static void botWorkUndone(GameTestHelper h, String name, boolean dropsGone) {
         BlockPos stone = new BlockPos(12, GROUND + 1, 10), dirt = new BlockPos(12, GROUND, 10);
         h.setBlock(stone, Blocks.STONE);
-        Bot bot = spawn(h, "GmTestUndoer", 10.5, 10.5, ",\"gamemode\":\"survival\"");
+        Bot bot = spawn(h, name, 10.5, 10.5, ",\"gamemode\":\"survival\"");
         bot.player().setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIAMOND_PICKAXE));
-        CompletableFuture<JsonElement> mine = act(h, "GmTestUndoer",
+        CompletableFuture<JsonElement> mine = act(h, name,
                 "[{\"look_at\":" + block(h, 12, GROUND + 1, 10) + "},{\"hold\":\"attack\"},{\"wait\":20},{\"release\":\"attack\"}]");
         AtomicReference<CompletableFuture<JsonElement>> place = new AtomicReference<>();
         AtomicReference<CompletableFuture<JsonElement>> undo = new AtomicReference<>();
@@ -443,15 +512,21 @@ public final class GmBotGameTests {
                 .thenExecute(() -> {
                     h.assertBlockPresent(Blocks.AIR, stone);
                     bot.player().setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIRT, 4));
-                    place.set(act(h, "GmTestUndoer", "[{\"look_at\":" + block(h, 12, GROUND - 1, 10) + "},{\"click\":\"use\"}]"));
+                    place.set(act(h, name, "[{\"look_at\":" + block(h, 12, GROUND - 1, 10) + "},{\"click\":\"use\"}]"));
                 })
                 .thenWaitUntil(() -> finished(place.get()))
                 .thenExecute(() -> {
                     h.assertBlockPresent(Blocks.DIRT, dirt);
                     ua.zentix.almighty.GmServer gm = gm(h);
                     gm.closeRuleChanges();
-                    JsonObject change = gm.journal().list(1000, c -> c.get("method").getAsString().equals("bot GmTestUndoer")).get(0).getAsJsonObject();
+                    JsonObject change = gm.journal().list(1000, c -> c.get("method").getAsString().equals("bot " + name)).get(0).getAsJsonObject();
                     check(change.get("positions").getAsLong() >= 2, "the bot's change: " + change);
+                    if (dropsGone) {
+                        // Someone else has the cobblestone now: neither lying nor in the bot's inventory.
+                        bot.player().getInventory().clearContent();
+                        for (var item : h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                                new net.minecraft.world.phys.AABB(h.absolutePos(stone)).inflate(8))) item.discard();
+                    }
                     try {
                         undo.set(gm.revert(change.get("id").getAsLong(), null, new JsonObject(), 0));
                     } catch (ua.zentix.almighty.bridge.RpcException e) {
@@ -467,11 +542,29 @@ public final class GmBotGameTests {
                 })
                 .thenWaitUntil(() -> {
                     check(undo.get().isDone(), "the undo has not started");
-                    check(undo.get().join().getAsJsonObject().get("mined_kept").getAsInt() == 1, "mined kept: " + undo.get().join());
+                    JsonObject r = undo.get().join().getAsJsonObject();
+                    long minedKept = 0;
+                    for (JsonElement j : r.getAsJsonArray("jobs")) {
+                        var job = gm(h).jobs().get(j.getAsLong());
+                        check(job != null && job.state().finished(), "the undo's pieces are running");
+                        JsonObject d = job.describe();
+                        if (d.has("mined_kept")) minedKept += d.get("mined_kept").getAsLong();
+                    }
                     h.assertBlockPresent(Blocks.AIR, dirt);
-                    h.assertBlockPresent(Blocks.AIR, stone);
+                    if (dropsGone) {
+                        check(minedKept == 1, "mined kept: " + minedKept + " " + r);
+                        h.assertBlockPresent(Blocks.AIR, stone);
+                    } else {
+                        check(minedKept == 0 && !r.has("mined_kept"), "nothing kept mined: " + minedKept + " " + r);
+                        h.assertBlockPresent(Blocks.STONE, stone);
+                        check(bot.player().getInventory().countItem(Items.COBBLESTONE) == 0, "its drop was taken back: "
+                                + bot.player().getInventory().countItem(Items.COBBLESTONE));
+                        check(h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                                new net.minecraft.world.phys.AABB(h.absolutePos(stone)).inflate(8),
+                                e -> e.getItem().is(Items.COBBLESTONE)).isEmpty(), "no cobblestone left lying");
+                    }
                 })
-                .thenExecute(() -> leave(h, "GmTestUndoer"))
+                .thenExecute(() -> leave(h, name))
                 .thenSucceed();
     }
 

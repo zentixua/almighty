@@ -93,7 +93,9 @@ public final class BuildJob extends Job {
     private final long total;
     private final BuildPlan.Placement<BlockInput> cursor = new BuildPlan.Placement<>();
     private Areas.Lease lease;
-    private long waited, placed, unchanged, kept, done, conflicts;
+    private long waited, placed, unchanged, kept, done, conflicts, minedKept;
+    /** A revert's last word on a position before it is written (G12: a mined block's drops taken back); false: left. */
+    private java.util.function.LongPredicate beforeWrite;
     /** The journal change this job reverts (0: none). */
     private long revertOf;
     /**
@@ -183,6 +185,11 @@ public final class BuildJob extends Job {
         job.revertOf = change;
         job.lease(areas);
         return job;
+    }
+
+    /** {@link #put}'s last check on each position of a revert, after its conflict checks (G12). Server thread. */
+    public void beforeWrite(java.util.function.LongPredicate check) {
+        this.beforeWrite = check;
     }
 
     private void lease(Areas areas) throws RpcException {
@@ -313,6 +320,12 @@ public final class BuildJob extends Job {
             conflicts++;
             return false;
         }
+        // A bot's mined block comes back only with every drop of its break taken back, at this very moment (G12).
+        if (plan == null && beforeWrite != null && !beforeWrite.test(pos.asLong())) {
+            minedKept++;
+            conflicts++;
+            return false;
+        }
         CompoundTag oldTag = be != null ? be.saveWithFullMetadata(level.registryAccess()) : null;
         if (be instanceof Clearable container) {
             // The journal records this write after the clear: give it the full contents, so its undo restores them.
@@ -409,6 +422,7 @@ public final class BuildJob extends Job {
         if (kept > 0) out.addProperty("kept", kept);
         if (revertOf != 0) out.addProperty("revert_of_change", revertOf);
         if (conflicts > 0) out.addProperty("conflicts", conflicts);
+        if (minedKept > 0) out.addProperty("mined_kept", minedKept);
         if (state() == State.WAITING && lease != null && !lease.released()) {
             out.addProperty("chunks_ready", lease.ready());
             out.addProperty("chunks", lease.chunks());

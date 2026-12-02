@@ -86,6 +86,7 @@ public final class GmBlastGameTests {
     }
 
     /** TNT the GM summoned blows up a hand-built base: one undo puts the stone and the full chest back. */
+    @UndoCase(kind = "world.explosive", command = "summon minecraft:tnt ~ ~2 ~ {fuse:1}")
     @GameTest(template = "floor", batch = "gm_blast_tnt", timeoutTicks = 400)
     public static void tntUndo(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);

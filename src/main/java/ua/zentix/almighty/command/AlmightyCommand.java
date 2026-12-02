@@ -179,9 +179,9 @@ public final class AlmightyCommand {
     /**
      * {@code /almighty check <player> <command>} (feedback F4): the command's effect as the server reads it (path, kind,
      * whom, what it takes) and the answer in the world's own profile (legacy too: v1's meaning, E1.6), every layer of the
-     * decision with the deciding one named, and whether the owner's confirm_first or ask_admin lists it. Nothing runs.
+     * decision with the deciding one named, and whether the owner's confirm_first or ask_admin lists it. Nothing runs. Public for GameTest.
      */
-    private static int check(CommandSourceStack source, net.minecraft.server.level.ServerPlayer player, String command) {
+    public static int check(CommandSourceStack source, net.minecraft.server.level.ServerPlayer player, String command) {
         GmServer gm = GmServer.of(source.getServer());
         if (gm == null) {
             source.sendFailure(Component.literal("Almighty is not running on this server"));
@@ -201,12 +201,22 @@ public final class AlmightyCommand {
         gm.profile();
         var profile = gm.profiles().active();
         var decision = ua.zentix.almighty.policy.effect.Decide.decide(list,
-                ua.zentix.almighty.policy.effect.Effects.allowance(profile, role, op, ceiling, needed, gm.roles().effectKinds(role), player.getUUID()));
+                gm.allowance(profile, role, op, ceiling, needed, player.getUUID(), agent));
         String name = Mc.name(player.getGameProfile());
         for (var e : list) source.sendSuccess(() -> Component.literal("Check " + name + ": " + e.plain()), false);
         source.sendSuccess(() -> Component.literal("Decided (" + profile.name() + ", " + role.id() + "): " + decision.outcome().id()
                 + (decision.reason() == null ? " at level " + decision.level() : " — " + decision.layer() + ": " + decision.reason())), false);
         for (String t : decision.trace()) source.sendSuccess(() -> Component.literal("  " + t), false);
+        if (ua.zentix.almighty.policy.rights.LiveTable.ON) {
+            // The rights table's row behind each kind (E2.2): the requester's and the ceiling's deciding row by its source.
+            java.util.Set<String> kinds = new java.util.LinkedHashSet<>();
+            for (var e : list) if (e.parsed()) kinds.addAll(e.kinds());
+            var subject = new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, player.getUUID(),
+                    ua.zentix.almighty.policy.Identity.verified(player.getUUID()), agent, ceiling, op);
+            for (String t : gm.rights().table(profile).trace(subject, kinds, null, gm.rights().now())) {
+                source.sendSuccess(() -> Component.literal("  rights: " + t), false);
+            }
+        }
         String first = ua.zentix.almighty.policy.effect.Effects.listed(policy.safety().confirmFirst(), list);
         if (first != null && role != ua.zentix.almighty.policy.Role.OWNER) {
             source.sendSuccess(() -> Component.literal("  asks " + name + " first (confirm_first: " + first + ")"), false);

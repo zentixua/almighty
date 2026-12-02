@@ -25,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Requests as leased work (scaling X1): follow-ups join the open request and reach its holder, the oldest request is
  * taken first, a lapsed lease puts the request back at its place and refuses the old holder, handoffs change lane,
- * done never loses an unseen follow-up, and open requests survive a restart with tickets minted again, never extended.
+ * done never loses an unseen follow-up, and open requests survive a restart with tickets minted again and held.
  */
 class RequestsTest {
     private final AtomicLong clock = new AtomicLong(1_000_000);

@@ -21,7 +21,8 @@ import java.util.TreeMap;
 /**
  * Effect kinds of commands as data (feedback F4, design 2.3): {@code data/<namespace>/almighty/effects/<name>.json},
  * {@code {"commands": {"<dotted literal path>": "<kind>" | {"self"|"others"|"entities"|"none": "<kind>"}
- * | {"kind": "<kind>", "size": "<argument name>", "reach": <blocks>}}}}: {@code size} names the numeric argument
+ * | {"kind": "<kind>", "size": "<argument name>", "reach": <blocks>, "undoable": "<value>"}},
+ * "undoable": {"<kind>": "journal|partial|none"}}}: {@code size} names the numeric argument
  * that is an explosion's size (a mod strike's yield), summed against the profile's {@code explosive_size} limit (F9);
  * {@code reach} is how far from the places the command names its strike can change blocks (F8b: the strike window's
  * box, {@code Journal.STRIKE_REACH} when absent; at most {@link #MAX_REACH}). Vanilla's
@@ -29,6 +30,13 @@ import java.util.TreeMap;
  * strikes as {@code world.explosive}) or overrides one by the same path in a higher pack, as notes are overridden.
  * Files apply in id order, so a later file's path replaces an earlier one's. The longest path prefix decides
  * ({@code data.get.entity} → {@code data.get}); a command no entry names is {@code mods}.
+ *
+ * <p>{@code undoable} (E3.8, ADR-2) says what an undo of the command's change can bring back: {@code journal} (all of
+ * it, while nothing changed since), {@code partial} (some of it: say what is left), {@code none} (nothing). The
+ * top-level object gives each kind's default (later files override per kind; a kind no file names is {@code none});
+ * an entry overrides it with {@code "undoable"}: one value, or by target ({@code {"self": "none", "entities":
+ * "journal"}}) beside the kinds by target. Every kind some entry or default marks {@code journal} is backed by a GameTest
+ * that performs it and reverts it ({@code GmUndoKindGameTests.everyJournalKindHasATest}); {@code read} changes nothing.
  *
  * <p>Prior art: datapack JSON read through the resource manager, as tags and the mod's notes are; Brigadier's literal
  * path written dotted as FTB Ranks and Vanilla Permissions name command nodes.
@@ -53,13 +61,42 @@ public final class EffectTable {
         }
     }
 
+    /** What an undo of a command's change can bring back (E3.8), weakest first. */
+    public enum Undoable {
+        NONE, PARTIAL, JOURNAL;
+
+        public String id() {
+            return name().toLowerCase(Locale.ROOT);
+        }
+
+        static Undoable of(JsonElement v) {
+            if (v != null && v.isJsonPrimitive()) {
+                for (Undoable u : values()) if (u.id().equals(v.getAsString())) return u;
+            }
+            throw new IllegalArgumentException("undoable: journal, partial or none");
+        }
+
+        /** The weaker of two: what a call of several commands can promise. */
+        public static Undoable min(Undoable a, Undoable b) {
+            return a == null ? b : b == null ? a : a.ordinal() <= b.ordinal() ? a : b;
+        }
+    }
+
     /** The largest strike reach a table may name (blocks): a box of about 64 by 64 chunks. */
     public static final int MAX_REACH = 512;
 
-    /** One path's kind: the same for any target, or by target. */
-    public record Entry(String kind, Map<Target, String> byTarget, String size, int reach) {
+    /**
+     * One path's kind: the same for any target, or by target; {@code undoable} by target overrides the kind's default
+     * (empty: the default).
+     */
+    public record Entry(String kind, Map<Target, String> byTarget, String size, int reach, Map<Target, Undoable> undoable) {
         public Entry(String kind, Map<Target, String> byTarget) {
-            this(kind, byTarget, null, 0);
+            this(kind, byTarget, null, 0, Map.of());
+        }
+
+        /** The entry's own undoable for a target; null: the kind's default. */
+        public Undoable undoable(Target t) {
+            return undoable.get(t);
         }
 
         public String kind(Target t) {
@@ -82,12 +119,50 @@ public final class EffectTable {
     /** A path found in the table: the prefix that matched and its entry. */
     public record Match(String prefix, Entry entry) {}
 
-    public static final EffectTable EMPTY = new EffectTable(Map.of());
+    public static final EffectTable EMPTY = new EffectTable(Map.of(), Map.of());
 
     private final Map<String, Entry> paths;
+    private final Map<String, Undoable> kindUndoable;
 
-    EffectTable(Map<String, Entry> paths) {
+    EffectTable(Map<String, Entry> paths, Map<String, Undoable> kindUndoable) {
         this.paths = Map.copyOf(paths);
+        this.kindUndoable = Map.copyOf(kindUndoable);
+    }
+
+    /** A kind's default undoable; {@code none} when no file names it (never promise what is not tested). */
+    public Undoable undoable(String kind) {
+        return kindUndoable.getOrDefault(kind, Undoable.NONE);
+    }
+
+    /**
+     * What an undo brings back of a command whose path matched {@code m} (null: unclassified), for its target, read as
+     * {@code kind} (the reader may raise a kind: a harmful effect, a summoned explosive): the entry's own value, else
+     * the kind's default.
+     */
+    public Undoable undoable(Match m, Target t, String kind) {
+        Undoable own = m == null ? null : m.entry().undoable(t);
+        return own != null ? own : undoable(kind);
+    }
+
+    /**
+     * Every kind some entry or default marks {@code journal} (each needs a GameTest that performs and reverts it), and
+     * where: {@code kind → [path or "default"]}.
+     */
+    public Map<String, java.util.SortedSet<String>> journalKinds() {
+        Map<String, java.util.SortedSet<String>> out = new TreeMap<>();
+        kindUndoable.forEach((k, u) -> {
+            if (u == Undoable.JOURNAL) out.computeIfAbsent(k, x -> new java.util.TreeSet<>()).add("default");
+        });
+        paths.forEach((p, e) -> {
+            for (Target t : Target.values()) {
+                String k = e.kind(t);
+                Undoable own = e.undoable(t);
+                if ((own != null ? own : undoable(k)) == Undoable.JOURNAL && (e.kind != null || e.byTarget.containsKey(t))) {
+                    out.computeIfAbsent(k, x -> new java.util.TreeSet<>()).add(p);
+                }
+            }
+        });
+        return out;
     }
 
     public int size() {
@@ -110,6 +185,7 @@ public final class EffectTable {
      */
     public static EffectTable parse(Map<String, String> files, List<String> errors) {
         Map<String, Entry> out = new LinkedHashMap<>();
+        Map<String, Undoable> kinds = new LinkedHashMap<>();
         files.forEach((name, text) -> {
             JsonObject root;
             try {
@@ -120,8 +196,21 @@ public final class EffectTable {
                 errors.add(name + ": " + e.getMessage());
                 return;
             }
+            if (root.has("undoable")) {
+                if (root.get("undoable") instanceof JsonObject u) {
+                    for (Map.Entry<String, JsonElement> k : u.entrySet()) {
+                        try {
+                            kinds.put(kind(k.getKey()), Undoable.of(k.getValue()));
+                        } catch (IllegalArgumentException e) {
+                            errors.add(name + ": undoable: " + k.getKey() + ": " + e.getMessage());
+                        }
+                    }
+                } else {
+                    errors.add(name + ": undoable: an object of kinds");
+                }
+            }
             if (!(root.get("commands") instanceof JsonObject commands)) {
-                errors.add(name + ": no \"commands\" object");
+                if (!root.has("undoable")) errors.add(name + ": no \"commands\" object");
                 return;
             }
             for (Map.Entry<String, JsonElement> c : commands.entrySet()) {
@@ -133,7 +222,27 @@ public final class EffectTable {
                 }
             }
         });
-        return new EffectTable(out);
+        return new EffectTable(out, kinds);
+    }
+
+    private static Map<Target, Undoable> undoable(JsonElement v) {
+        Map<Target, Undoable> out = new java.util.EnumMap<>(Target.class);
+        if (v.isJsonObject()) {
+            for (Map.Entry<String, JsonElement> t : v.getAsJsonObject().entrySet()) out.put(target(t.getKey()), Undoable.of(t.getValue()));
+            if (out.isEmpty()) throw new IllegalArgumentException("undoable: a value or values by target");
+        } else {
+            Undoable u = Undoable.of(v);
+            for (Target t : Target.values()) out.put(t, u);
+        }
+        return out;
+    }
+
+    private static Target target(String key) {
+        try {
+            return Target.valueOf(key.toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("unknown target " + key + " (self, others, entities, none)");
+        }
     }
 
     private static Entry entry(JsonElement v) {
@@ -141,7 +250,11 @@ public final class EffectTable {
         if (!v.isJsonObject()) throw new IllegalArgumentException("a kind or an object of kinds by target");
         if (v.getAsJsonObject().has("kind")) {
             JsonObject o = v.getAsJsonObject();
-            for (String k : o.keySet()) if (!k.equals("kind") && !k.equals("size") && !k.equals("reach")) throw new IllegalArgumentException("unknown key " + k + " (kind, size, reach)");
+            for (String k : o.keySet()) {
+                if (!k.equals("kind") && !k.equals("size") && !k.equals("reach") && !k.equals("undoable")) {
+                    throw new IllegalArgumentException("unknown key " + k + " (kind, size, reach, undoable)");
+                }
+            }
             if (!o.get("kind").isJsonPrimitive()) throw new IllegalArgumentException("kind: a kind");
             String size = null;
             if (o.has("size")) {
@@ -155,21 +268,21 @@ public final class EffectTable {
                 }
                 reach = o.get("reach").getAsInt();
             }
-            return new Entry(kind(o.get("kind").getAsString()), Map.of(), size, reach);
+            return new Entry(kind(o.get("kind").getAsString()), Map.of(), size, reach, o.has("undoable") ? undoable(o.get("undoable")) : Map.of());
         }
         Map<Target, String> by = new java.util.EnumMap<>(Target.class);
+        Map<Target, Undoable> undo = Map.of();
         for (Map.Entry<String, JsonElement> t : v.getAsJsonObject().entrySet()) {
-            Target target;
-            try {
-                target = Target.valueOf(t.getKey().toUpperCase(Locale.ROOT));
-            } catch (IllegalArgumentException e) {
-                throw new IllegalArgumentException("unknown target " + t.getKey() + " (self, others, entities, none)");
+            if (t.getKey().equals("undoable")) {
+                undo = undoable(t.getValue());
+                continue;
             }
+            Target target = target(t.getKey());
             if (!t.getValue().isJsonPrimitive()) throw new IllegalArgumentException(t.getKey() + ": a kind");
             by.put(target, kind(t.getValue().getAsString()));
         }
         if (by.isEmpty()) throw new IllegalArgumentException("no kinds");
-        return new Entry(null, by);
+        return new Entry(null, by, null, 0, undo);
     }
 
     private static String kind(String k) {

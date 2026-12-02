@@ -133,6 +133,9 @@ public final class Dispatch {
         if (l == null) throw RpcException.unavailable("Requests are not running");
         Binding b = l.bind(caller, p.get("lease").getAsString());
         JsonObject bound = p.deepCopy();
+        // Bound: for carries the request from here on. A call kept for a player's confirmation runs again after the
+        // worker closed the request, when the lease no longer exists (ADR-6).
+        bound.remove("lease");
         if (p.has("for") && !p.get("for").isJsonNull()) {
             java.util.UUID named = p.get("for").isJsonPrimitive() ? requester.of(caller, p) : null;
             if (!b.player().equals(named)) {
@@ -143,7 +146,7 @@ public final class Dispatch {
         }
         if (b.ticket() == null && b.system()) return bound;   // a wake of the agent's own rule: the agent acts unasked
         if (b.ticket() == null) {
-            throw new RpcException(403, "ticket", "The request's newest ticket expired (10 minutes): ask " + b.name() + " to repeat");
+            throw new RpcException(403, "ticket", "The request has no live ticket: ask " + b.name() + " to repeat");
         }
         bound.addProperty("for", b.ticket());
         return bound;

@@ -501,4 +501,25 @@ class MemoryTest {
         assertFalse(ctx("Eve", "vault").contains("vault"), "a secret raised while it was away holds");
         assertTrue(ctx("Dan", "vault").contains("Dan's vault"), "the owner has it back");
     }
+
+    /** G14: 100 players with 30 agreements each lose none (the bound is per player, not one 400 for the server). */
+    @Test
+    void aHundredPlayersKeepThirtyAgreementsEach() throws Memory.Busy {
+        for (int p = 0; p < 100; p++) {
+            String name = "P" + p;
+            List<Memory.AgreementIn> in = new java.util.ArrayList<>();
+            for (int a = 0; a < 10; a++) in.add(new Memory.AgreementIn(name + " keeps item " + a, Memory.Scope.SELF, List.of(), false));
+            for (int round = 0; round < 3; round++) {
+                List<Memory.AgreementIn> batch = new java.util.ArrayList<>();
+                for (var x : in) batch.add(new Memory.AgreementIn(x.text() + " round " + round, x.scope(), x.players(), x.secret()));
+                st.consolidate(id(name), name, List.of(), batch, List.of(), at(p));
+            }
+        }
+        for (int p = 0; p < 100; p++) {
+            String own = st.backlog(id("P" + p)).getAsJsonArray("agreements").toString();
+            for (int round = 0; round < 3; round++) {
+                for (int a = 0; a < 10; a++) assertTrue(own.contains("P" + p + " keeps item " + a + " round " + round), "P" + p + " lost one: " + own);
+            }
+        }
+    }
 }

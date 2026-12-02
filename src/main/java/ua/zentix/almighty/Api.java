@@ -629,6 +629,10 @@ public final class Api {
                 }
             }
             taken.addProperty("context", gm.memory().context(player, name, words.toString(), dim, pos));
+            // The taking agent's role (E7.2, ADR-9), the owner's words or a template: first in what the GM reads for
+            // the request, beside the memory but never inside it (context is the players' data, role the owner's).
+            taken.addProperty("role", ua.zentix.almighty.knowledge.GmRoles.contextBlock(
+                    ua.zentix.almighty.knowledge.GmRoles.text(gm.files() == null ? null : gm.files().dir(), me)));
             JsonArray untrusted = taken.getAsJsonArray("untrusted");
             untrusted.add("context");
             // What the player's own request may do (the gate's answer for their ticket); none once the ticket expired.

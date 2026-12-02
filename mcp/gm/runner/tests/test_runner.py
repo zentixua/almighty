@@ -234,6 +234,20 @@ class Retry(Base):
         self.assertIn("Agreements that concern", calls[1].texts[0], "the fresh process gets the memory again")
         self.assertEqual(1, len(self.bridge.of("requests.done")))
 
+    async def test_the_role_leads_a_new_session_and_follows_a_change(self):
+        """E7.2 (ADR-9): the GM's role from the mod is the first thing a new session reads, before the request; a
+        session that already has it is not sent it again until the owner changes it."""
+        r = self.make()
+        calls = []
+        self.factory.script = lambda s, text: calls.append((s, text))
+        t = fakes.take("Ann", "l1")
+        t["role"] = "Your role on this server:\n## Your role: Chaos"
+        r.accept(t)
+        await self.settle()
+        first = calls[0][1]
+        self.assertTrue(first.startswith("Your role on this server:"), first[:80])
+        self.assertLess(first.index("## Your role: Chaos"), first.index("New message from the game"))
+
     async def test_a_request_that_keeps_failing_is_requeued_then_told(self):
         r = self.make()
         self.factory.script = lambda s, t: RuntimeError("down")

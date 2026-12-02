@@ -13,16 +13,16 @@ import java.nio.charset.StandardCharsets;
  * <p>
  * Its <b>core</b> is the text before the first {@code ## } heading: it fits the MCP instructions verbatim (the only
  * text every MCP harness loads; {@code McpEndpoint}), under 2,000 characters so the notes index fits beside it under
- * 3,000. The whole base is the first note, {@value #NOTE_ID}, followed until per-GM roles (E7.2) by the default role
- * ({@code gm/role.md}, the Companion), and the plugin's {@code game_master} skill.
+ * 3,000. The whole base is the first note, {@value #NOTE_ID}, and the plugin's {@code game_master} skill; each game
+ * master's role follows it as note {@code almighty:role} and as the first block of a request's context ({@link GmRoles},
+ * E7.2): the base alone is the cached prefix every GM shares.
  */
 public final class Base {
     public static final String NOTE_ID = "almighty:game_master";
-    static final String DESCRIPTION = "The base every game master follows, then your role: doing what is asked within the "
-            + "server's rights, its answers and undo, a serious stop, honesty, who speaks, house norms, the loop, chat "
-            + "buttons, memory, settings. Read first in every session.";
+    static final String DESCRIPTION = "The base every game master follows (your role is note almighty:role): doing what is "
+            + "asked within the server's rights, its answers and undo, a serious stop, honesty, who speaks, house norms, the "
+            + "loop, chat buttons, memory, settings. Read first in every session.";
     private static final String WHOLE = read("/data/almighty/almighty/gm/base.md");
-    private static final String ROLE = read("/data/almighty/almighty/gm/role.md");
     private static final String CORE = WHOLE.substring(0, WHOLE.indexOf("\n## "));
 
     private Base() {}
@@ -37,15 +37,10 @@ public final class Base {
         return WHOLE;
     }
 
-    /** The default role (the Companion) until each game master has its own (E7.2). */
-    public static String role() {
-        return ROLE;
-    }
-
-    /** The base as the first note: the whole base, then the default role. */
+    /** The base as the first note, the whole base alone (the role is note {@code almighty:role}, ADR-9). */
     static Notes.Note note() {
         return new Notes.Note(NOTE_ID, "mod:almighty", new Frontmatter(java.util.Map.of("name", "game_master",
-                "description", DESCRIPTION), WHOLE.strip() + "\n\n" + ROLE.strip()), null);
+                "description", DESCRIPTION), WHOLE.strip()), null);
     }
 
     private static String read(String path) {

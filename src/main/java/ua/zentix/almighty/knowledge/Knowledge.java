@@ -86,7 +86,7 @@ public final class Knowledge {
         if (query == null && kind == null) {
             // Data notes on the server thread; files from disk off it.
             return gm.onMain(() -> fromData(server)).thenApplyAsync(data -> {
-                List<Notes.Note> all = withNorms(Notes.all(data, serverNotes(), worldDir), gm.norms());
+                List<Notes.Note> all = withNorms(Notes.all(data, serverNotes(), worldDir), gm.norms(), role(gm, a));
                 try {
                     if (id != null) return Notes.get(all, id);
                 } catch (RpcException e) {
@@ -108,7 +108,7 @@ public final class Knowledge {
         }).thenApplyAsync(data -> {
             try {
                 JsonObject out = c.search(kind, query, offset, limit);
-                if (withNotes) out.add("notes", Notes.search(withNorms(Notes.all(data, serverNotes(), worldDir), gm.norms()), query, limit));
+                if (withNotes) out.add("notes", Notes.search(withNorms(Notes.all(data, serverNotes(), worldDir), gm.norms(), role(gm, a)), query, limit));
                 return out;
             } catch (RpcException e) {
                 throw new CompletionException(e);
@@ -118,14 +118,24 @@ public final class Knowledge {
 
     /**
      * The notes in ADR-9's order: the base first ({@link Base#NOTE_ID}, from the jar: a datapack or mod note with that id
-     * is dropped, so nothing shadows it), then the world's house norms as {@code server:norms}, then the rest.
+     * is dropped, so nothing shadows it), then the asking agent's role ({@link GmRoles#NOTE_ID}, E7.2), then the world's
+     * house norms as {@code server:norms}, then the rest.
      */
-    static List<Notes.Note> withNorms(List<Notes.Note> notes, Norms norms) {
+    static List<Notes.Note> withNorms(List<Notes.Note> notes, Norms norms, String role) {
         List<Notes.Note> out = new java.util.ArrayList<>();
         out.add(Base.note());
+        if (role != null) out.add(GmRoles.note(role));
         Notes.Note n = Norms.note(norms.text());
         if (n != null) out.add(n);
-        for (Notes.Note o : notes) if (!o.id().equals(Norms.ID) && !o.id().equals(Base.NOTE_ID)) out.add(o);
+        for (Notes.Note o : notes) {
+            if (!o.id().equals(Norms.ID) && !o.id().equals(Base.NOTE_ID) && !o.id().equals(GmRoles.NOTE_ID)) out.add(o);
+        }
         return out;
+    }
+
+    /** The asking agent's role (E7.2); the default agent's for an in-process caller. */
+    static String role(GmServer gm, Args a) {
+        String agent = a.caller().agent() != null ? a.caller().name() : "gm";
+        return GmRoles.text(gm.files() == null ? null : gm.files().dir(), agent);
     }
 }

@@ -30,6 +30,17 @@ class LagGuardTest {
         assertFalse(g.lagging(), "lag that never lasts 10 s straight does not trip the guard");
     }
 
+    /** G3: the owner's margin and hold; a modpack at 55-60 ms with a 15 ms margin never trips it. */
+    @Test
+    void theOwnersMarginAndHold() {
+        LagGuard g = new LagGuard();
+        for (long t = 0; t <= 60_000; t += 50) g.update(58, 50, t, 15, 10_000);
+        assertFalse(g.lagging(), "58 ms under a 15 ms margin is no lag");
+        long t = 0;
+        for (; t < 30_000; t += 50) assertFalse(g.update(70, 50, t, 15, 30_000), "a 30 s hold: not yet at " + t);
+        assertTrue(g.update(70, 50, t, 15, 30_000), "past the margin for the owner's 30 s");
+    }
+
     @Test
     void followsTheTickRate() {
         LagGuard g = new LagGuard();

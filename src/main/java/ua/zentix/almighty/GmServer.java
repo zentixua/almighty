@@ -184,8 +184,8 @@ public final class GmServer {
         this.rules = new Rules(server, ua.zentix.almighty.platform.Platform.get().events(), feed, state,
                 server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("rules.json"));
         this.bots = new Bots(this);
-        // F9: rules made below the owner pause under lag.
-        rules.lagging(lagGuard::lagging);
+        // F9: rules made below the owner pause under lag, unless the owner's default says they run on (G3).
+        rules.lagging(() -> lagGuard.lagging() && ua.zentix.almighty.policy.Policy.Defaults.live().lagPausesRules());
         this.reloads = new ua.zentix.almighty.act.Reloads(server, lagGuard::lagging, r -> feed.add("reload", r));
         this.effects = new ua.zentix.almighty.policy.effect.Effects(server, bots::isBotName,
                 (GmServer.configDir == null ? server.getServerDirectory().resolve("config").resolve("almighty") : GmServer.configDir).resolve("effects"));
@@ -818,12 +818,13 @@ public final class GmServer {
      * tell who to ask. Server thread.
      */
     public void lagUpdate(double mspt, double targetMspt, long now) {
-        if (!lagGuard.update(mspt, targetMspt, now)) return;
+        var defaults = ua.zentix.almighty.policy.Policy.Defaults.live();
+        if (!lagGuard.update(mspt, targetMspt, now, defaults.lagMarginMs(), defaults.lagHoldSeconds() * 1000L)) return;
         requests.lagging(lagGuard.lagging());
         JsonObject d = new JsonObject();
         d.addProperty("on", lagGuard.lagging());
         d.addProperty("mspt", Math.round(mspt * 100) / 100.0);
-        if (lagGuard.lagging()) {
+        if (lagGuard.lagging() && defaults.lagPausesRules()) {
             JsonObject paused = rules.pauseForLag();
             paused.entrySet().forEach(e -> d.add(e.getKey(), e.getValue()));
             long mobs = 0;
@@ -835,7 +836,8 @@ public final class GmServer {
             d.addProperty("gm_mobs", mobs);
         }
         feed.add("lag_guard", d);
-        LOG.info("Almighty: lag guard {} (average tick {} ms)", lagGuard.lagging() ? "on: GM work at its minimum, rules made below the owner paused" : "off",
+        LOG.info("Almighty: lag guard {} (average tick {} ms)", lagGuard.lagging()
+                        ? "on: GM work at its minimum" + (defaults.lagPausesRules() ? ", rules made below the owner paused" : "") : "off",
                 d.get("mspt"));
     }
 
@@ -1665,7 +1667,8 @@ public final class GmServer {
 
     /**
      * The open change for a GM datapack's functions (E6.3, server thread): one per pack, open for up to
-     * {@link #RULE_CHANGE_TICKS} as a rule's (method {@code pack <name>}, the owner's: packs are written by the owner).
+     * {@link #RULE_CHANGE_TICKS} as a rule's (method {@code pack <name>}, agent {@code internal}: the pack is the owner's,
+     * what its functions do is the GM's work, so {@code undo since … all} reverts it).
      */
     private Journal.Change packChange(String pack) {
         String key = "pack/" + pack;
@@ -2226,16 +2229,27 @@ public final class GmServer {
      * undone and not itself an undo, reverted newest first, each after the one before has finished (the same chained
      * revert as a request's [Undo]). A change that cannot be reverted is reported and the rest go on. Completes on the
      * server thread with one summary: {@code changes}, {@code reverted}, {@code conflicts}, {@code missing_mod},
-     * {@code failed}. {@code force}: the owner's force for blocks whose mod is gone (see {@link #revert}).
+     * {@code failed}, and {@code open}: changes still being written (a running job or call), left for a later undo.
+     * {@code force}: the owner's force for blocks whose mod is gone (see {@link #revert}). Server thread.
      */
     public CompletableFuture<JsonObject> undoSince(long since, String agent, boolean force) {
-        JsonArray found = journal.list(UNDO_SINCE_MAX, e -> e.get("time").getAsLong() >= since && !e.has("undone_by") && !e.has("open")
+        // G4: every open minute-change of rules, bots and GM datapacks closes now, any agent's (harmless: the next fire
+        // opens a new one), so their writes so far are reverted, not skipped; what is still open after that (a running
+        // job or call) is named.
+        closeRuleChanges(true);
+        java.util.function.Predicate<JsonObject> concerned = e -> e.get("time").getAsLong() >= since && !e.has("undone_by")
                 && !e.get("method").getAsString().equals("undo")
                 && (agent != null ? e.get("agent").getAsString().equals(agent)
-                        : !e.get("agent").getAsString().equals(ua.zentix.almighty.bridge.Caller.INTERNAL.name())));
+                        // every agent: not the owner's own in-process changes, but the GM's datapacks' functions (E6.3)
+                        : !e.get("agent").getAsString().equals(ua.zentix.almighty.bridge.Caller.INTERNAL.name())
+                                || e.get("method").getAsString().startsWith("pack "));
+        JsonArray found = journal.list(UNDO_SINCE_MAX, e -> concerned.test(e) && !e.has("open"));
+        JsonArray stillOpen = new JsonArray();
+        for (JsonElement e : journal.list(UNDO_SINCE_MAX, e -> concerned.test(e) && e.has("open"))) stillOpen.add(e.getAsJsonObject().get("id"));
         List<Long> ids = new ArrayList<>();
         for (JsonElement e : found) ids.add(e.getAsJsonObject().get("id").getAsLong());
         JsonObject summary = new JsonObject();
+        if (!stillOpen.isEmpty()) summary.add("open", stillOpen);
         JsonArray reverted = new JsonArray(), failed = new JsonArray();
         JsonObject missing = new JsonObject();
         long[] conflicts = {0};

@@ -364,7 +364,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   policy; larger ones are a grant in `PolicyEdits`): `script_ms_below_owner` 50, `rule_budget_ms_below_owner` 2.5,
   `rule_ttl_days_below_owner` 7, `max_rules` 100, `max_areas_per_agent` 16, `conversation_seconds` 180,
   `admin_asks_per_hour` 20, `admin_ask_minutes` 10, `direct_asks_per_admin` 3, `owner_asks_per_hour` 6,
-  `digest_minutes` 10 (`PolicyTest.defaultsParse`, `AddressingTest.conversationWindowIsTheOwnersDefault`,
+  `digest_minutes` 10, and the lag guard's `lag_margin_ms` 0, `lag_hold_seconds` 10, `lag_pauses_rules` true (G3; the budget cut
+  stays the stability part, `LagGuardTest.theOwnersMarginAndHold`) (`PolicyTest.defaultsParse`, `AddressingTest.conversationWindowIsTheOwnersDefault`,
   `ConfirmationsTest.adminAskLimitsAreTheOwnersDefaults`); stability caps stay constants, listed in
   docs/guide/configuration.md. Role ladder without a plugin: `/almighty role <player> <role|clear>
   [duration]` (admins and the console, only below their own role; never owner; `config/almighty/roles.json`,
@@ -838,8 +839,9 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   all or nothing, and the change is marked undone only when every piece finished. A block whose mod is gone is never written as air: its positions
   are skipped as conflicts named in `missing_mod` and the rest reverts (E0.10, `Journal.Records.missing`); the owner's
   force (`/almighty undo since … force`) also reverts positions whose new block is gone. `/almighty undo since <30m|12.30>
-  [agent|all] [force]` (level 4, `GmServer.undoSince`; a change with skipped blocks is not marked undone, so it stays revertible) reverts every change of that agent (all: every agent's, not the
-  owner's own) since then, newest first, each after the one before finished, with one summary line (conflicts,
+  [agent|all] [force]` (level 4, `GmServer.undoSince`; a change with skipped blocks is not marked undone, so it stays revertible) reverts every change of that agent (all: every agent's and
+  the GM datapacks' functions', not the owner's own) since then, first closing the open minute-changes of rules, bots and packs (G4; a change still being
+  written, as a running job, is named in the summary as `open`), newest first, each after the one before finished, with one summary line (conflicts,
   missing_mod, failed) (`GmJournalGameTests.undoSinceRevertsOnlyThatAgentNewestFirst`, `aMissingModsBlockIsSkippedTheRestReverts`). Caveat: work the server thread runs inside a GM call (a script that loads a chunk drains queued
   tasks, player packets included) is recorded into that call's change; scripts must not load chunks (deny list).
 - Consistency under parallel workers (VISION V22, brief X3; `world/Consistency`, `Holds`, `GlobalLane`): block work for
@@ -887,7 +889,9 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   and the Companion. Roles (E7.2,
   `knowledge/GmRoles`): templates `data/almighty/almighty/roles/{companion,chaos,helper,story,host}.md`, the owner's copy
   for one GM `config/almighty/roles/<agent>.md` (`file` path `roles/<agent>.md`, owner origin, history and undo through
-  the store, empty text: back to the Companion), none: the Companion. Never in the system prompt (one cached prefix for
+  the store, empty text: back to the Companion), none: the Companion. The templates are served as one note `almighty:roles`
+  (after the other notes, so it never pushes them out of the instructions' cap; it says how the owner's pick is
+  written, G8). Never in the system prompt (one cached prefix for
   every GM): `requests.take` returns it as `role` (trusted, beside the untrusted `context`) and the runner sends it first
   in a new session (it falls back to `almighty:game_master` on a mod without `almighty:base`). House norms (`knowledge/Norms`): `<world>/almighty/norms.md`, at most 1,000 characters, served as
   note `server:norms`, in `status.norms` and as `norms` beside every `events` page holding an addressed message (the

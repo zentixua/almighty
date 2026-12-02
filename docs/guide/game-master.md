@@ -41,6 +41,14 @@ Each addressed message carries a ticket. When the agent acts on it (every tool t
 also takes a short `summary` in the agent's own words, which players see in quotes beside the server's own account of
 what runs in a confirmation; a receipt shows the summary alone, with what ran on hover.
 
+## Its role
+
+Who the game master is on your server comes from its role: the Companion by default. Five templates ship with the mod
+(Companion, Chaos, Helper, Story, Host); the game master reads them in the note `almighty:roles`. Tell it which one you
+want ("be Chaos", or your own words), and it writes the text as `roles/<agent>.md` in `config/almighty/` for you; you
+can edit that file yourself too, and `file {action: "undo"}` walks a change back. A new conversation starts with the
+new role.
+
 ## Keep the agent running
 
 The prompt to start with, in any app:

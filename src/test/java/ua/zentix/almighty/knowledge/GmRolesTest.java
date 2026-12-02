@@ -67,4 +67,14 @@ class GmRolesTest {
         p.addProperty("text", text);
         f.call(new Args(p, as));
     }
+
+    /** G8 (#376): every template is readable by the GM in one note, which says how the owner's choice is written. */
+    @Test
+    void theTemplatesAreANoteTheGmReads(@TempDir Path dir) {
+        String text = GmRoles.templatesNote().full().toString();
+        for (String t : GmRoles.TEMPLATES) assertTrue(text.contains(GmRoles.template(t).strip().lines().findFirst().orElseThrow()), t);
+        assertTrue(text.contains("roles/<agent>.md"), "how the owner picks one");
+        var notes = Knowledge.withNorms(java.util.List.of(), new Norms(dir), "role");
+        assertTrue(notes.stream().anyMatch(n -> n.id().equals(GmRoles.NOTE_ID)), "served beside the base");
+    }
 }

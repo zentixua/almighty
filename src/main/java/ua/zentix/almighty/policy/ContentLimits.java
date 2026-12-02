@@ -382,7 +382,7 @@ public final class ContentLimits {
                     @SuppressWarnings("unchecked") Holder<EntityType<?>> type = (Holder<EntityType<?>>) h;
                     entity(type);
                     taken[2] += at.sources().size();
-                } else if (v instanceof Holder<?> h && !(h instanceof Holder.Reference<?>)) {
+                } else if (inline(v)) {
                     // An inline value (item modify's loot function, a predicate, written as SNBT in the command): read with
                     // the game's SNBT parser and checked for the text it carries (set_written_book_pages, set_name, set_lore).
                     try {
@@ -444,6 +444,18 @@ public final class ContentLimits {
             }
         }
         return new Amounts(taken[0], taken[1], taken[2]);
+    }
+
+    /**
+     * An argument value written inline in the command rather than named by id (item modify's loot function, a
+     * predicate): a direct holder, or on 26.3 the argument's own inline result, which is parsed into a holder only when
+     * the command runs.
+     */
+    private static boolean inline(Object v) {
+        //? if >=26.3 {
+        /*if (v instanceof net.minecraft.commands.arguments.ResourceOrIdArgument.InlineResult<?, ?>) return true;
+        *///?}
+        return v instanceof Holder<?> h && !(h instanceof Holder.Reference<?>);
     }
 
     /** NBT as JSON for the component check: names, sign lines and book pages it stores (strings of component JSON or compounds). */

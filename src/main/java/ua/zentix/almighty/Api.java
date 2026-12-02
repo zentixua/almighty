@@ -347,16 +347,21 @@ public final class Api {
             // shape: the first revert piece's job description, with undo_of and the reverted change.
             long change;
             try {
-                change = gm.onMain(() -> {
+                change = gm.<Long>onMain(() -> {
                     Job of = gm.jobs().get(id);
                     if (of != null && !(of instanceof BuildJob)) throw RpcException.notFound("Job #" + id + " is not a build or revert: it changed nothing to undo");
                     long c = of != null ? of.changeId() : gm.jobs().changeOf(id);
                     if (c == 0) throw of == null ? RpcException.notFound("No job #" + id + " is known; undo {change} with the change id from changes")
                             : RpcException.conflict("Job #" + id + " has no journal change (it wrote nothing)");
                     return c;
-                }).join();
-            } catch (java.util.concurrent.CompletionException e) {
+                }).get(10, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (java.util.concurrent.ExecutionException e) {
                 return CompletableFuture.failedFuture(e.getCause());
+            } catch (java.util.concurrent.TimeoutException e) {
+                return CompletableFuture.failedFuture(RpcException.unavailable("The server thread did not answer: try again"));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return CompletableFuture.failedFuture(RpcException.unavailable("Interrupted"));
             }
             final long reverting = change;
             CompletableFuture<JsonElement> reverted;
@@ -375,6 +380,10 @@ public final class Api {
                     JsonObject out = b.deepCopy();
                     out.addProperty("undo_of", id);
                     out.addProperty("reverted_change", reverting);
+                    // A wide change reverts in pieces, one after another: every piece's job, so the agent can follow the rest.
+                    out.add("jobs", o.getAsJsonArray("jobs"));
+                    out.addProperty("positions", o.get("positions").getAsLong());
+                    for (String k : new String[] {"entities_undone", "restored", "incomplete", "missing_mod"}) if (o.has(k)) out.add(k, o.get(k));
                     return (JsonElement) out;
                 });
             });

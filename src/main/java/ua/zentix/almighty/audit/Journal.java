@@ -131,6 +131,8 @@ public final class Journal {
          * the first positions up to the budget (index: {@code truncated}; E0.11, never deleted silently).
          */
         private boolean truncated;
+        /** Positions this change's build writes left a full container at ({@link #left}): an emptying later is recorded. */
+        private final java.util.Set<String> leftFull = new java.util.HashSet<>();
 
         /** Why this change is not fully undoable ({@code failed}, {@code truncated}), or null. */
         public String partial() {
@@ -234,7 +236,11 @@ public final class Journal {
          * stays, while one the change itself filled (an undo that brought it back full) is no conflict.
          */
         public void left(String dim, BlockPos pos, int contents) {
-            if (closed || failed) return;
+            if (closed || failed || truncated) return;
+            // Only what carries something: a container left full, or emptied again after this change filled it there.
+            String key = dim + "|" + pos.asLong();
+            if (contents != 0) leftFull.add(key);
+            else if (!leftFull.remove(key)) return;
             try {
                 open();
                 int d = dim(dim);

@@ -162,9 +162,14 @@ public final class BuildJob extends Job {
         Snapshot s = new Snapshot();
         int[] b = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
         BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+        // What a write left in a container belongs to the last write at that position only (a change may write a
+        // position twice: an earlier write's revert must not expect the last write's contents).
+        it.unimi.dsi.fastutil.longs.LongOpenHashSet lastAt = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+        boolean[] last = new boolean[n];
+        for (int i = n - 1; i >= 0; i--) last[i] = lastAt.add(pos[i]);
         for (int i = 0; i < n; i++) {
             p.set(pos[i]);
-            if (contents != null && contents.containsKey(pos[i])) s.contents.put(s.size, contents.get(pos[i]));
+            if (last[i] && contents != null && contents.containsKey(pos[i])) s.contents.put(s.size, contents.get(pos[i]));
             s.add(p, before[i], tags[i], Block.getId(after[i]));
             int[] c = {p.getX(), p.getY(), p.getZ()};
             for (int a = 0; a < 3; a++) {
@@ -286,14 +291,18 @@ public final class BuildJob extends Job {
         // Conflict-aware (journal revert): a position someone changed since is reported and left, before anything
         // about it (its container) is touched.
         // A job's undo too (plan 4.9, critique S3): a player's block built there since stays, and so do its contents.
-        if (plan == null && restore.expect != null && !holds(old, restore.expect[restoreAt])) {
+        // Initialize the fresh chunk's pending block entity so its data does not survive under the new block.
+        BlockEntity be = level.getBlockEntity(pos);
+        // Any state of the same block passes (wire power, a door opened), except where the state carries what a player
+        // put in a block entity that is no container (a lectern's book, has_book): only the exact state passes there,
+        // or the clear below would destroy it.
+        if (plan == null && restore.expect != null && (!holds(old, restore.expect[restoreAt])
+                || be instanceof Clearable && !(be instanceof net.minecraft.world.Container) && Block.getId(old) != restore.expect[restoreAt])) {
             // Already as it was before (the world lost the write in a crash, or someone restored it): nothing to do.
             if (Block.getId(old) == restore.state[restoreAt]) unchanged++;
             else conflicts++;
             return false;
         }
-        // Initialize the fresh chunk's pending block entity so its data does not survive under the new block.
-        BlockEntity be = level.getBlockEntity(pos);
         // An undo never empties a container someone filled since (a player's items in a chest the build placed): a
         // conflict, left as it is, unless the undo puts the same block back (its contents then are the snapshot's).
         if (plan == null && be instanceof net.minecraft.world.Container box && !box.isEmpty()

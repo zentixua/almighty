@@ -476,4 +476,40 @@ public final class GmJournalGameTests {
         }
         h.succeed();
     }
+
+    /**
+     * E3.1: the one undo takes a block in any state of it as the change's, except where the state carries what a player
+     * put in a block entity that is no container: a lectern the GM placed and a player then put a book on stays, book
+     * and all (the clear before the write would destroy it).
+     */
+    @GameTest(template = "floor", batch = "gm_journal_lectern", timeoutTicks = 200)
+    public static void aLecternAPlayerPutABookOnStaysOnUndo(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        BlockPos at = h.absolutePos(new BlockPos(4, 2, 4));
+        GmGameTests.call(h, "command", params("{\"commands\":[\"setblock %d %d %d minecraft:lectern\"]}", at.getX(), at.getY(), at.getZ()))
+                .get(1, java.util.concurrent.TimeUnit.SECONDS);
+        long change = newest(gm);
+        // A player's book (outside any GM call: not recorded).
+        h.getLevel().setBlockAndUpdate(at, Blocks.LECTERN.defaultBlockState().setValue(net.minecraft.world.level.block.LecternBlock.HAS_BOOK, true));
+        if (h.getLevel().getBlockEntity(at) instanceof net.minecraft.world.level.block.entity.LecternBlockEntity lectern) {
+            lectern.setBook(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.WRITABLE_BOOK));
+        }
+        java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CompletableFuture<com.google.gson.JsonElement>> reverted = new java.util.concurrent.atomic.AtomicReference<>();
+        h.runAfterDelay(2, () -> {
+            try {
+                reverted.set(gm.revert(change, null, new JsonObject(), 0));
+            } catch (RpcException e) {
+                throw new GameTestAssertException("revert: " + e);
+            }
+        });
+        h.succeedWhen(() -> {
+            check(reverted.get() != null && reverted.get().isDone(), "not started");
+            long job = reverted.get().join().getAsJsonObject().getAsJsonArray("jobs").get(0).getAsLong();
+            check(gm.jobs().get(job).state().finished(), "the revert still runs");
+            check(gm.jobs().get(job).describe().get("conflicts").getAsLong() == 1, "a conflict: " + gm.jobs().get(job).describe());
+            check(h.getLevel().getBlockEntity(at) instanceof net.minecraft.world.level.block.entity.LecternBlockEntity l && !l.getBook().isEmpty(),
+                    "the player's book is gone");
+            h.getLevel().setBlockAndUpdate(at, Blocks.AIR.defaultBlockState());
+        });
+    }
 }

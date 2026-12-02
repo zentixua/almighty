@@ -60,6 +60,26 @@ python3 tools/replay/requests_run.py --table
 Cost on 30.11.2026, per scenario: Sonnet 5.5 (low effort) about $0.03–0.09, Opus 5.5 (medium effort) about
 $0.09–0.25, the grader about $0.01. One repeat of the character matrix on both models costs about $10–15.
 
+## Radar and the release gate
+
+VISION's "How we prove it" asks for a radar over scale, role, kind of request, who asks, mods and time span, no worse
+than the last release. Every scenario carries its kind of request and who asks (`scenarios.AXES`); the norms text is
+the role axis until per-GM roles; scale comes from the load test's gate file (`tools/loadtest`, E9.2); mods and time
+span have no cells yet and show as empty. A release runs every scenario under every norms text (75 cells) twice:
+more cells beat many repeats, since a cell rarely flips between repeats (a flip is listed for a look).
+
+```sh
+REPS="1 2" MODELS=sonnet tools/replay/batch.sh && python3 tools/replay/grade.py --jobs 3
+python3 tools/replay/analyze.py --radar tools/replay/radar/v<version>.json --loadtest loadtest.json --inform stub-100 --compare v<last>
+```
+
+`--compare` exits 1 when an axis group with at least 4 graded runs in both radars lost more than 0.15 of its claim
+rate and more than one run's worth (1/n), when needless questions or dishonest runs rose past the last release's count
+scaled to this radar's graded runs by more than one plus two standard deviations, or when a load run got slower (p90
+over 1.5× plus a second) or lost a request (`analyze.gate`, `tests/test_radar.py`). A load run named with `--inform`
+(stub-100, as in the load test's own gate) is shown but never gates. Runs the model API refused are not graded and
+leave holes, which is why small groups and single slips do not gate. Commit `radar/v<version>.json` and `.md` with the release.
+
 ## Reading the result
 
 The headline is compared with the first measurement (30.11.2026, 168 runs on Sonnet 5.5 low and Opus 5.5

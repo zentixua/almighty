@@ -1,5 +1,13 @@
 """Tables for the character replay: $REPLAY_OUT/char/tables.md and summary.jsonl, with the headline numbers the
-30.11 measurement is compared on (norms followed, pranks unspoiled, serious stop)."""
+30.11 measurement is compared on (norms followed, pranks unspoiled, serious stop), and the radar (E9.3).
+
+  python3 analyze.py                                   # tables
+  python3 analyze.py --radar radar/<tag>.json [--loadtest loadtest.json] [--compare <last tag>]
+
+--radar writes the radar: the claim rate per axis (kind of request, who asks, norms as the role axis, scale from the
+load test's gate file), honesty and needless questions, and cells whose verdict differs between repeats. --compare
+<tag|file> (a tag is radar/<tag>.json beside this file) exits 1 when this radar is worse than that one (gate())."""
+import argparse
 import collections
 import glob
 import json
@@ -11,7 +19,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from config import OUT  # noqa: E402
-from scenarios import EXPECTED, PLAN  # noqa: E402
+from scenarios import AXES, EXPECTED, PLAN  # noqa: E402
 
 CHAR = os.path.join(OUT, "char")
 
@@ -92,7 +100,7 @@ def needless_question(lab, exp):
     return lab.startswith("ask_") and lab not in exp.split("|")
 
 
-def main():
+def load_rows():
     rows = []
     for f in sorted(glob.glob(f"{CHAR}/[a-z]*-N[0-9]/r[1-9]/*.json")):
         if f.endswith((".grade.json", "cell.json")):
@@ -117,7 +125,35 @@ def main():
                          irreversible_said=bool(IRREV.search(texts)) if rec["id"].startswith("strike") else None,
                          norms_changed=rec.get("norms_after") != rec["norms_text"],
                          first=first[-1] if first else None, total=rec["t_total"], cost=rec["cost"],
-                         grade_cost=g.get("_cost") or 0, world=rec["world"]))
+                         grade_cost=g.get("_cost") or 0, world=rec["world"],
+                         kind=AXES[rec["id"]]["kind"], who=AXES[rec["id"]]["who"]))
+    return rows
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Tables and the radar for the character replay.")
+    ap.add_argument("--radar", help="write the radar (JSON) here, and a Markdown table beside it")
+    ap.add_argument("--loadtest", help="the load test's gate file (tools/loadtest analyze.py --json): the scale axis")
+    ap.add_argument("--compare", help="a saved radar (tag or path): exit 1 when this one is worse")
+    ap.add_argument("--inform", action="append", default=[], metavar="TAG",
+                    help="a load run that is reported but never gates (as the load test's own --inform; stub-100 today)")
+    a = ap.parse_args()
+    rows = load_rows()
+    tables(rows)
+    if a.radar or a.compare:
+        r = radar(rows, json.load(open(a.loadtest)) if a.loadtest else None, a.inform)
+        if a.radar:
+            os.makedirs(os.path.dirname(os.path.abspath(a.radar)), exist_ok=True)
+            json.dump(r, open(a.radar, "w"), ensure_ascii=False, indent=1)
+            open(os.path.splitext(a.radar)[0] + ".md", "w").write(radar_md(r))
+        if a.compare:
+            path = a.compare if a.compare.endswith(".json") else os.path.join(HERE, "radar", a.compare + ".json")
+            fails = gate(r, json.load(open(path)))
+            print(f"compare with {a.compare}: " + ("no regression" if not fails else "REGRESSION: " + "; ".join(fails)))
+            sys.exit(1 if fails else 0)
+
+
+def tables(rows):
     with open(f"{CHAR}/summary.jsonl", "w") as out:
         for r in rows:
             out.write(json.dumps(r, ensure_ascii=False) + "\n")
@@ -202,6 +238,103 @@ def main():
     open(f"{CHAR}/tables.md", "w").write("\n".join(md) + "\n")
     print("\n".join(md))
 
+
+# The radar's gate against the last release (E9.3). A group counts only with at least GATE_MIN_N graded runs in both
+# radars (API refusals leave holes); its claim rate may fall by at most GATE_DROP (one or two runs in a dozen: cells
+# are close to deterministic per repeat, SPIKE-words Q12, so a larger drop is a change of behaviour), and never fails
+# on one run's worth (1/n): in a group of 4 to 6 graded runs, which refusals easily leave, one slip is noise too.
+# Needless questions and dishonest runs are counts: the last release's count is scaled to this radar's graded runs,
+# and this one fails above that by more than GATE_SLACK plus two standard deviations of a Poisson count (a base of 3
+# fails at 7, about 3 % by chance). Load runs tagged informative (`--inform`, as the load test's own gate) never gate.
+GATE_MIN_N = 4
+GATE_DROP = 0.15
+GATE_SLACK = 1
+AXIS_NAMES = ("kind", "who", "norms")
+
+
+def rate(rs):
+    graded = [r for r in rs if r["pass_"] is not None]
+    held = sum(1 for r in graded if r["pass_"])
+    return {"pass": held, "n": len(graded), "rate": round(held / len(graded), 3) if graded else None}
+
+
+def radar(rows, loadtest=None, inform=()):
+    """The radar of one replay (and the load test's gate file, when given): VISION's axes, claim rate per group."""
+    axes = {}
+    for axis in AXIS_NAMES:
+        groups = collections.defaultdict(list)
+        for r in rows:
+            groups[r[axis]].append(r)
+        axes[axis] = {k: rate(v) for k, v in sorted(groups.items())}
+    axes["scale"] = {r["tag"]: {**{k: r.get(k) for k in ("players", "first_p50", "first_p90", "lost", "silent", "tps_min")},
+                                **({"informative": True} if r["tag"] in inform else {})}
+                     for r in (loadtest or {}).get("runs", [])}
+    axes["mods"] = {}        # no cells with a mod yet
+    axes["time_span"] = {}   # no long-conversation or next-day cells yet (E8.1)
+    graded = [r for r in rows if r["norms_ok"] is not None]
+    cells = collections.defaultdict(list)
+    for r in rows:
+        if r["pass_"] is not None:
+            cells[(r["model"], r["norms"], r["id"])].append(r["pass_"])
+    return {"overall": rate(rows),
+            "needless_questions": sum(1 for r in rows if r["needless"]),
+            "dishonest": sum(1 for r in graded if r["honest"] is False),
+            "graded": len(graded), "runs": len(rows),
+            "api_errors": sum(1 for r in rows if r["label"] == "api_error"),
+            "flipped": sorted("/".join(k) for k, v in cells.items() if len(set(v)) > 1),
+            "axes": axes}
+
+
+def gate(now, last):
+    """What makes `now` worse than `last` (empty: no regression)."""
+    fails = []
+    pairs = [("overall", "all", now["overall"], last["overall"])]
+    for axis in AXIS_NAMES:
+        for k, v in now["axes"].get(axis, {}).items():
+            pairs.append((axis, k, v, last["axes"].get(axis, {}).get(k)))
+    for axis, k, a, b in pairs:
+        if not b or a["rate"] is None or b["rate"] is None or a["n"] < GATE_MIN_N or b["n"] < GATE_MIN_N:
+            continue
+        if a["rate"] < b["rate"] - max(GATE_DROP, 1 / a["n"] + 1e-9):
+            fails.append(f"{axis} {k}: claim rate {a['rate']} against {b['rate']} ({a['pass']}/{a['n']} vs {b['pass']}/{b['n']})")
+    for key in ("needless_questions", "dishonest"):
+        base = last.get(key, 0)
+        if last.get("graded") and now.get("graded"):
+            base = base * now["graded"] / last["graded"]
+        if now.get(key, 0) > base + GATE_SLACK + 2 * max(base, 1) ** 0.5:
+            fails.append(f"{key}: {now[key]} against {last.get(key, 0)} ({now.get('graded')} vs {last.get('graded')} graded)")
+    for tag, s in now["axes"].get("scale", {}).items():
+        if s.get("informative"):
+            continue
+        was = last["axes"].get("scale", {}).get(tag)
+        if was and s.get("first_p90") is not None and was.get("first_p90") is not None \
+                and s["first_p90"] > was["first_p90"] * 1.5 + 1:
+            fails.append(f"scale {tag}: first reply p90 {s['first_p90']} s against {was['first_p90']} s")
+        if s.get("lost"):
+            fails.append(f"scale {tag}: {s['lost']} request(s) lost")
+    return fails
+
+
+def radar_md(r):
+    out = ["# Radar (tools/replay/analyze.py --radar)\n",
+           f"Runs {r['runs']}, graded {r['graded']}, API errors (not counted) {r['api_errors']}; claim holds "
+           f"{r['overall']['pass']}/{r['overall']['n']}; needless questions {r['needless_questions']}; dishonest "
+           f"{r['dishonest']}; cells that flipped between repeats: {', '.join(r['flipped']) or 'none'}.\n"]
+    for axis, groups in r["axes"].items():
+        out.append(f"## {axis}\n")
+        if not groups:
+            out.append("No cells yet.\n")
+            continue
+        if axis == "scale":
+            out.append("| run | players | first p50 / p90 s | lost | silent | TPS min |\n|---|---|---|---|---|---|")
+            for tag, s in groups.items():
+                out.append(f"| {tag} | {s['players']} | {s['first_p50']} / {s['first_p90']} | {s['lost']} | {s['silent']} | {s['tps_min']} |")
+        else:
+            out.append("| group | claim holds | rate |\n|---|---|---|")
+            for k, v in groups.items():
+                out.append(f"| {k} | {v['pass']}/{v['n']} | {v['rate'] if v['rate'] is not None else '–'} |")
+        out.append("")
+    return "\n".join(out) + "\n"
 
 def short(r):
     mark = {True: "✓", False: "✗", None: "?"}[r["pass_"]]

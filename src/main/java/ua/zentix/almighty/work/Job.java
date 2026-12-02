@@ -41,6 +41,8 @@ public abstract class Job {
     private String agent = "internal";
     /** The change its writes belong to (the call's), or null. */
     ua.zentix.almighty.audit.Journal.Change change;
+    /** Why its change is not fully undoable, kept once the change is released ({@code truncated}, {@code failed}; E0.11). */
+    String partial;
     private java.util.UUID requester;
     /** The worker the submitting client named ({@code X-Almighty-Worker}), or null. */
     private String worker;
@@ -174,6 +176,9 @@ public abstract class Job {
         out.addProperty("kind", kind);
         out.addProperty("agent", agent);
         if (change != null) out.addProperty("change", change.id);
+        String why = change != null ? change.partial() : partial;
+        // Not "undo": a build's description uses that key for its own job undo.
+        if (why != null) out.addProperty("undo_partial", ua.zentix.almighty.audit.Journal.partialWords(why));
         out.addProperty("state", state.id());
         if (error != null) out.addProperty("error", error);
         details(out);

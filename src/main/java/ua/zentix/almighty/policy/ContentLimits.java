@@ -69,7 +69,7 @@ public final class ContentLimits {
     public static final String BLOCKS_DATA = "blocks.data", NEVER_BUILT = "blocks.never_build", ITEMS_CUSTOM = "items.custom",
             NEVER_GIVEN = "items.never_give", SPAWN_EGG = "items.spawn_egg", NEVER_SUMMONED = "summon.never_summon",
             PLACE = "world.place", LOOT = "loot.table", ENTITY_ITEMS = "entities.items", PASSENGERS = "execute.passengers",
-            UNCHECKED = "content.unchecked";
+            UNCHECKED = "content.unchecked", CLICKS = "speak.clicks";
 
     /** A content refusal: 403 {@code policy} naming its kind ({@code content_kind}). */
     public static RpcException refusal(String kind, String message) {
@@ -133,12 +133,24 @@ public final class ContentLimits {
 
     private ContentLimits() {}
 
-    /** What one command takes from the hourly quotas (before it runs). */
-    public record Amounts(long items, long blocks, long summons) {
+    /**
+     * What one command takes from the hourly quotas (before it runs), and {@code volume}: the positions its fill, clone
+     * or fillbiome write over every fork, for the per-call bound ({@code act/CommandVolume}; set by the effect reader,
+     * never charged).
+     */
+    public record Amounts(long items, long blocks, long summons, long volume) {
         public static final Amounts NONE = new Amounts(0, 0, 0);
 
+        public Amounts(long items, long blocks, long summons) {
+            this(items, blocks, summons, 0);
+        }
+
         public Amounts plus(Amounts o) {
-            return new Amounts(items + o.items, blocks + o.blocks, summons + o.summons);
+            return new Amounts(items + o.items, blocks + o.blocks, summons + o.summons, volume + o.volume);
+        }
+
+        public Amounts withVolume(long v) {
+            return new Amounts(items, blocks, summons, v);
         }
 
         public boolean none() {
@@ -307,6 +319,8 @@ public final class ContentLimits {
         HolderLookup<Block> blocks = server.registryAccess().lookupOrThrow(Registries.BLOCK);
         long[] taken = new long[3];
         Amounts[] perBlock = {Amounts.NONE};
+        // Every text the command carries, checked once the walk is done (ComponentCheck, E2.10).
+        List<com.google.gson.JsonElement> components = new ArrayList<>();
         CommandWalk.Walked w = CommandWalk.walk(dispatcher, CommandWalk.full(source), command, new CommandWalk.Visitor() {
             @Override
             public void literal(String lit, CommandWalk.Step at) throws RpcException {
@@ -315,6 +329,10 @@ public final class ContentLimits {
                             + " below the owner, name one target instead");
                 }
                 // place puts down features and structures (dungeons with spawners, trial chambers): nothing to check first.
+                // A dialog (26.x) acts as whoever clicks its buttons (E2.10: the parsed literal, not the text).
+                if (lit.equals("dialog") && (!at.inExecute() || at.literals().size() == 1 || "run".equals(at.beforeLast()))) {
+                    refuse(CLICKS, "Below owner, commands may not show dialogs (dialog): their buttons act as whoever clicks");
+                }
                 if (lit.equals("place") && (!at.inExecute() || at.literals().size() == 1 || "run".equals(at.beforeLast()))) {
                     refuse(PLACE, "place (features, structures, jigsaws) can put down spawners and"
                             + " chests that cannot be checked first: needs the owner; build it instead");
@@ -336,17 +354,33 @@ public final class ContentLimits {
                     }
                     // What one placed block's data holds (where blocks.data is lifted): charged per block below.
                     perBlock[0] = perBlock[0].plus(block(server, raw, b.getState(), nbt));
+                    if (nbt != null) components.add(asJson(nbt));
                 } else if (v instanceof ItemInput i) {
                     try {
-                        item(server, raw, Mc.stack(i));
+                        ItemStack stack = Mc.stack(i);
+                        item(server, raw, stack);
+                        // E2.10: the text an item carries (a name, lore, a book's pages), read as the game encodes it.
+                        if (!stack.isEmpty()) {
+                            ItemStack.CODEC.encodeStart(server.registryAccess().createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE), stack)
+                                    .result().ifPresent(json -> components.add(json));
+                        }
                     } catch (CommandSyntaxException e) {
                         refuse(UNCHECKED, raw + ": " + e.getMessage());
                     }
+                } else if (v instanceof net.minecraft.network.chat.Component c) {
+                    // tellraw, title, bossbar, team and scoreboard text: the parsed component, canonical (E2.10).
+                    net.minecraft.network.chat.ComponentSerialization.CODEC.encodeStart(
+                            server.registryAccess().createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE), c)
+                            .result().ifPresent(json -> components.add(json));
+                } else if (v instanceof String s && (s.strip().startsWith("{") || s.strip().startsWith("["))) {
+                    // A mod's argument that takes text as a JSON string: read as components too.
+                    components.add(new com.google.gson.JsonPrimitive(s));
                 } else if (v instanceof Holder<?> h && h.value() instanceof EntityType<?>) {
                     @SuppressWarnings("unchecked") Holder<EntityType<?>> type = (Holder<EntityType<?>>) h;
                     entity(type);
                     taken[2] += at.sources().size();
                 } else if (v instanceof Tag t) {
+                    components.add(asJson(t));
                     Amounts carried = nbt(server, t);
                     taken[0] += carried.items() * at.sources().size();
                     taken[2] += carried.summons() * at.sources().size();
@@ -356,6 +390,7 @@ public final class ContentLimits {
             }
         });
         if (w == null) return Amounts.NONE;
+        for (com.google.gson.JsonElement json : components) ComponentCheck.check(json);
         blockData(w.literals());
         List<String> lits = w.literals();
         if (lits.contains("loot") && (lits.contains("fish") || lits.lastIndexOf("loot") > lits.indexOf("loot"))) {
@@ -395,6 +430,11 @@ public final class ContentLimits {
             }
         }
         return new Amounts(taken[0], taken[1], taken[2]);
+    }
+
+    /** NBT as JSON for the component check: names, sign lines and book pages it stores (strings of component JSON or compounds). */
+    private static com.google.gson.JsonElement asJson(Tag t) {
+        return NbtOps.INSTANCE.convertTo(com.mojang.serialization.JsonOps.INSTANCE, t);
     }
 
     /** The command text without its leading slash (argument ranges are positions in it). */

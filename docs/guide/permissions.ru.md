@@ -365,7 +365,7 @@ live_mobs_area = 150    # то же в любых 4×4 чанках
 
 У каждого ограничения есть имя, и отказ его называет (`content_kind`): `blocks.data`, `blocks.never_build`,
 `items.custom`, `items.never_give`, `items.spawn_egg`, `summon.never_summon`, `world.place`, `loot.table`,
-`entities.items`, `execute.passengers` и `content.unchecked`. По умолчанию их ничто не снимает. Чтобы снять одно для
+`entities.items`, `execute.passengers`, `content.unchecked` и `speak.clicks` (кнопки в чате, которые выполняют или подставляют команду, диалоги). По умолчанию их ничто не снимает. Чтобы снять одно для
 роли и ролей выше, впишите его имя в `kinds` этой роли в своей копии профиля мира (`config/almighty/profiles/`).
 Например, `kinds = ["items.custom", …]` в `[roles.builder]` позволяет строителям получать зачарованные или
 именованные предметы сверх выживания. `"*"` никогда не снимает ограничение, только его имя. Отмена отмены (повтор)

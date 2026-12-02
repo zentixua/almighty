@@ -159,6 +159,8 @@ public final class EffectReader {
             w = null;
         }
         String dim = Dims.id(source.getLevel());
+        // E2.10: what its fill, clone or fillbiome write, read from this parse over every fork (whatever the level).
+        if (w != null) amounts = amounts.withVolume(ua.zentix.almighty.act.CommandVolume.of(w));
         if (w == null) {
             return new Effect(text, refusal != null, List.of(firstWord(text)), null, Effect.MODS, java.util.Set.of(), EffectTable.Target.NONE,
                     Map.of(), false, dim, List.of(), amounts, 0, 1, refusal);

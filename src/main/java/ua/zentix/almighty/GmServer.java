@@ -1228,6 +1228,8 @@ public final class GmServer {
         net.minecraft.commands.CommandSourceStack probe = ua.zentix.almighty.act.CommandRunner.sourceFor(server, level, pos,
                 new ua.zentix.almighty.act.CommandRunner.As(0, player));
         var list = effects.read(probe, cmds, c.player());
+        // A rule's fill runs in one go each fire, as a command call's: the same volume bound, from the parse (E2.10).
+        ua.zentix.almighty.act.CommandVolume.check(ua.zentix.almighty.act.CommandVolume.of(list));
         // The owner's [safety] confirm_first: nobody is there to confirm when a rule fires.
         String listed = ua.zentix.almighty.policy.effect.Effects.listed(gate.confirmFirst(), list);
         if (listed != null) {
@@ -1365,8 +1367,6 @@ public final class GmServer {
                 ua.zentix.almighty.act.CommandRunner.As as = c.player() == null || server.getPlayerList().getPlayer(c.player()) == null
                         ? ua.zentix.almighty.act.CommandRunner.As.GM : new ua.zentix.almighty.act.CommandRunner.As(4, server.getPlayerList().getPlayer(c.player()));
                 if (role != ua.zentix.almighty.policy.Role.OWNER) {
-                    // A rule's fill runs in one go each fire, as a command call's: the same volume bound.
-                    ua.zentix.almighty.act.CommandVolume.check(java.util.List.of(command), false);
                     // The filled command, not only the template: plain-name fills could still complete a forged prefix.
                     String forged = ua.zentix.almighty.policy.Forgery.refusal(command);
                     if (forged != null) throw new RpcException(403, "policy", forged);
@@ -1675,6 +1675,8 @@ public final class GmServer {
         net.minecraft.commands.CommandSourceStack source = ua.zentix.almighty.act.CommandRunner.sourceFor(server,
                 new ua.zentix.almighty.bridge.Args(params, caller), probe);
         var list = effects.read(source, commands, requester);
+        // E2.10: one call's fill/clone volume from the parse, every fork counted (the owner's too: the bound is the tick's).
+        ua.zentix.almighty.act.CommandVolume.check(ua.zentix.almighty.act.CommandVolume.of(list));
         int op = deciderOp >= 0 ? deciderOp : player == null ? 0 : Mc.opLevel(server, player.getGameProfile());
         var profile = profile();
         var allowance = allowance(profile, role, op, r.ceiling(), effects.levelNeeded(source, commands), requester, r.agent());

@@ -43,7 +43,7 @@ TPS 20; about 1 GM core-second per request).
 - **The reply language** is read from the player's own words by the server and comes with every message.
 - **Tools**: only Almighty's MCP tools (the server's `web.read` through `call`, allowed by the server's policy) and the
   runner's `handoff`. No Bash, no file access, no web fetch of its own, no subagents, no settings files; every tool
-  definition is sent upfront. The character is the server's `game_master` note, read once at start, so every session
+  definition is sent upfront. The base and default role are the server's `game_master` note (`gm/base.md`, `gm/role.md`), read once at start, so every session
   shares one byte-stable prompt prefix (cached); the house norms come from the server with each request.
 
 ## Settings (`runner.toml`)
@@ -66,6 +66,8 @@ All optional; `runner.example.toml` lists them with their defaults. An unknown k
 | `oom_score_adj` | 1000 | The kernel's OOM killer takes GM processes first, never the server |
 | `worker` | `runner` | The name the bridge counts this runner's calls under |
 | `ledger` | none | A JSON-lines file: one line per model call (lane, player, request, dollars, tokens, start and turn time) and each crossing of the budget; `tools/loadtest` reads it |
+| `session_mode` | `kept` | `kept`: one session per conversation, suspended when idle and resumed by id. `stateless`: each request runs on one of `pool` warm processes, cleared between requests, with the server's `context` as its only memory (same cost and recall at 10 players with half the memory, spike Q4.2; latency then depends on the pool's size) |
+| `pool` | `auto` | Stateless only: how many warm processes. `auto`: from free memory (70% of it at about 220 MB a process), never more than `max_live` less a reserve for masters and urgent consolidations (a number is capped the same way; stateless needs `max_live` ≥ 2); or a number. A process that dies or hangs is ended and replaced, retried until it starts |
 | `allow_network_state_dir` | false | `state_dir` on a network or FUSE filesystem is refused: a model process can hang on exit there and keep its memory |
 
 ## Credentials

@@ -182,8 +182,10 @@ public final class Observe {
         }
         String type = args.string("type", null);
         int limit = args.integer("limit", 50, 0, MAX_ENTITIES);
+        // Alive only, as vanilla's selectors (@e): a mob killed in a chunk that does not tick keeps its body in the level
+        // with no health and never finishes dying; counted, it read as a live mob that a kill had missed (E7.1 replay).
         List<Entity> found = new ArrayList<>(level.getEntities((Entity) null, box,
-                e -> type == null || EntityType.getKey(e.getType()).toString().equals(type) || EntityType.getKey(e.getType()).getPath().equals(type)));
+                e -> e.isAlive() && (type == null || EntityType.getKey(e.getType()).toString().equals(type) || EntityType.getKey(e.getType()).getPath().equals(type))));
         Map<String, Integer> types = new HashMap<>();
         for (Entity e : found) types.merge(EntityType.getKey(e.getType()).toString(), 1, Integer::sum);
         found.sort(Comparator.comparingDouble(e -> e.distanceToSqr(centre)));

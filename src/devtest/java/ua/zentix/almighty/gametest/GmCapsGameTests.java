@@ -103,7 +103,7 @@ public final class GmCapsGameTests {
         } finally {
             discard(h, new AABB(at).inflate(16));
             Files.deleteIfExists(file);
-            GmDecideGameTests.legacy(h, gm, before);
+            GmDecideGameTests.restore(h, gm, before);
             h.getLevel().getServer().getPlayerList().remove(alex);
         }
         h.succeed();
@@ -139,7 +139,7 @@ public final class GmCapsGameTests {
         } finally {
             discard(h, new AABB(at).inflate(16));
             Files.deleteIfExists(file);
-            GmDecideGameTests.legacy(h, gm, before);
+            GmDecideGameTests.restore(h, gm, before);
             h.getLevel().getServer().getPlayerList().remove(alex);
             h.getLevel().getServer().getPlayerList().remove(artem);
         }
@@ -190,7 +190,7 @@ public final class GmCapsGameTests {
                 // Not added.
             }
             gm.roles().set(id, "cap-bea", null, null, Role.OWNER, "test");
-            GmDecideGameTests.legacy(h, gm, before);
+            GmDecideGameTests.restore(h, gm, before);
             h.getLevel().getServer().getPlayerList().remove(bea);
         }
         h.succeed();

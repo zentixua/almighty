@@ -90,13 +90,13 @@ public final class GmSetupGameTests {
             Files.deleteIfExists(gm.profiles().worldToml());
             Files.deleteIfExists(gm.norms().file());
             gm.profiles().reread();
+            // Read now: the gate uses the last profile read (the tests' default until here).
+            gm.profile();
             body.run(gm, owner, ticket(h, gm, owner, "let's set up the server"));
         } finally {
-            Files.deleteIfExists(gm.profiles().worldToml());
             Files.deleteIfExists(gm.norms().file());
-            gm.profiles().reread();
-            // Read now: the gate uses the last profile read, and the next test may be on legacy.
-            gm.profile();
+            // Back on the tests' default, read now: the gate uses the last profile read.
+            GmGameTests.restoreProfile(h, gm);
             Nodes.host(null);
             gm.policies().set(before);
             h.getLevel().getServer().getPlayerList().remove(owner);

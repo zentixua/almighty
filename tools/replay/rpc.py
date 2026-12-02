@@ -79,7 +79,8 @@ def out = [:]
 }
 def lvl = server.overworld()
 def ents = [:]
-lvl.getEntities((Entity) null, new AABB(-400, -100, -400, 400, 400, 400)).each { e ->
+// living only, as @e: a mob killed in a chunk that no longer ticks keeps its body there (E7.1)
+lvl.getEntities((Entity) null, new AABB(-400, -100, -400, 400, 400, 400)).findAll { it.isAlive() }.each { e ->
   def id = BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString(); ents[id] = (ents[id] ?: 0) + 1 }
 out.entities = ents
 out.time = lvl.getDayTime() % 24000

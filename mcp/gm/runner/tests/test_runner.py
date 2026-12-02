@@ -895,6 +895,33 @@ class Limits(Base):
         self.assertEqual([{"reached": False}], self.bridge.of("requests.limit")[1:], "cleared once the hour passed")
         self.assertEqual(1, len(self.bridge.of("requests.take")))
 
+    async def test_a_model_limit_is_reported_and_holds_takes(self):
+        """G2: the provider's rate limit or overload is said as model_limit, and new requests wait queued meanwhile."""
+        r = self.make()
+        tries = []
+
+        def script(s, text):
+            tries.append(text)
+            return TurnResult(err="rate_limit_error: 429", model_limit=True) if len(tries) == 1 else None
+        self.factory.script = script
+        r.accept(fakes.take("Ann", "l1"))
+        await self.settle()
+        self.assertEqual([{"reached": True, "reason": "model_limit"}], self.bridge.of("requests.limit"))
+        self.assertEqual(2, len(tries), "retried")
+        await r.dispatch_once()
+        self.assertEqual([], self.bridge.of("requests.take"), "no new take while the limit holds")
+        self.clock.t += 31
+        await r.dispatch_once()
+        self.assertEqual({"reached": False}, self.bridge.of("requests.limit")[-1])
+        self.assertEqual(1, len(self.bridge.of("requests.take")))
+
+    def test_model_limit_text(self):
+        from sessions import model_limited
+        for t in ("Error code: 429 rate_limit_error", "overloaded_error", "API Error: 529", "Rate limit reached"):
+            self.assertTrue(model_limited(t), t)
+        for t in ("TimeoutError: ", "result error error_max_turns", "port 4290 refused"):
+            self.assertFalse(model_limited(t), t)
+
     async def test_ledger_records_each_call_and_the_trip(self):
         """X7: one ledger line per model call (lane, player, request, session, cost) and each crossing of the cap, with
         the spend at that moment (V15: the spend at the trip is recorded)."""

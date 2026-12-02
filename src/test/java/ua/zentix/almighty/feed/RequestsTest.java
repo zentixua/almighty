@@ -464,4 +464,21 @@ class RequestsTest {
         JsonObject next = rq.take("gm", null, "w2", 0, (a, p) -> true);
         assertEquals(49, next.get("answered").getAsInt(), "line 50 is not answered: " + next.get("answered"));
     }
+
+    /** G2 (#370): with the server's lag guard on, a waiting request reads that the server is catching up, with its place. */
+    @Test
+    void aWaitingRequestReadsTheLagGuard() throws Exception {
+        say(rq, "Bob", "first");
+        assertNotNull(take(null), "the agent serves requests");
+        say(rq, "Ann", "a tower");
+        assertNull(rq.view(id("Ann")).limit(), "no limit said");
+        rq.lagging(true);
+        Requests.View v = rq.view(id("Ann"));
+        assertEquals("tps", v.limit());
+        assertEquals(1, v.position());
+        clock.addAndGet(Requests.LAG_LINE_MS);
+        assertNull(rq.view(id("Ann")).limit(), "after its first minute the usual no-taker notice may come");
+        rq.lagging(false);
+        assertNull(rq.view(id("Ann")).limit());
+    }
 }

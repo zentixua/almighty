@@ -798,6 +798,15 @@ public final class Requests {
         }
     }
 
+    /** The server's lag guard is on (set at its every change, server thread): waiting requests read {@code tps}. */
+    private volatile boolean lagging;
+    /** How long a waiting request reads {@code tps} while the server lags, before the usual no-taker notice may come. */
+    static final long LAG_LINE_MS = 60_000;
+
+    public void lagging(boolean on) {
+        lagging = on;
+    }
+
     /** The player's newest open request as {@link View}; null when they have none. */
     public View view(UUID player) {
         lock.lock();
@@ -819,6 +828,15 @@ public final class Requests {
                     if (r != mine && r.lease == null && r.agent.equals(mine.agent) && r.order < mine.order
                             && limits.of(r.agent, r.lane, now, workers) == l) position++;
                 }
+            } else if (serving && lagging && now - mine.last() < LAG_LINE_MS) {
+                // G2: the server's own lag guard is on and the request waits: the player reads that the server is
+                // catching up, with their place among that agent's waiting requests in its lane (the harness reported
+                // no limit). Only for its first minute: a request nobody takes after that gets the usual notice.
+                position = 1;
+                for (Request r : open.values()) {
+                    if (r != mine && r.lease == null && r.agent.equals(mine.agent) && r.lane.equals(mine.lane) && r.order < mine.order) position++;
+                }
+                return new View(serving, false, mine.lostAt, position, "tps");
             }
             return new View(serving, false, mine.lostAt, position, l == null ? null : l.reason());
         } finally {

@@ -130,6 +130,8 @@ def load(path=None, env=None):
             raise ValueError(f"runner.toml: [{lane}] effort is low, medium, high, xhigh or max")
     if s.tools not in ("none", "workshop"):
         raise ValueError("runner.toml: tools is none or workshop")
+    if s.tools == "workshop" and not s.workshop_deny:
+        raise ValueError("runner.toml: tools = \"workshop\" needs workshop_deny with at least the Minecraft server's directory")
     if s.system_prompt not in ("preset", "plain"):
         raise ValueError("runner.toml: system_prompt is preset or plain")
     if s.session_mode not in ("kept", "stateless"):

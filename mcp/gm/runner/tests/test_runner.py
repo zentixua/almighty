@@ -314,13 +314,18 @@ class Retry(Base):
             self.assertFalse(o["cwd"].startswith(os.path.join(d, "state") + os.sep), "the work folder is outside the state")
             self.assertTrue(os.path.isdir(o["cwd"]))
             self.assertIn(f"Edit(/{o['cwd']}/**)", rules["allow"])
+            self.assertIn("Read(//etc/almighty/**)", rules["deny"], "the token's whole folder (other agents' tokens, sign-in state)")
+            self.assertEqual("1", o["env"]["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"], "Claude Code strips the model credential from tools")
+            o2 = options(s, "front", "SYS", "TOKEN", "w", {"ALMIGHTY_TOKEN": "t", "PATH": "/bin"}, cfg)
+            self.assertNotIn("ALMIGHTY_TOKEN", o2["env"], "the bridge token never reaches the tools' environment")
+            self.assertEqual("/bin", o2["env"]["PATH"])
             plain = options(config.Settings(state_dir=os.path.join(d, "state")), "front", "SYS", "TOKEN", "w", {}, cfg)
             self.assertEqual([], plain["tools"], "tools = none: only Almighty's")
             self.assertNotIn("sandbox", plain)
 
     def test_workshop_settings_are_checked(self):
         import tempfile
-        for bad in ('tools = "all"\n', 'workshop_domains = "x"\n', 'workshop_deny = [1]\n'):
+        for bad in ('tools = "all"\n', 'workshop_domains = "x"\n', 'workshop_deny = [1]\n', 'tools = "workshop"\n'):
             with tempfile.NamedTemporaryFile("w", suffix=".toml", delete=False) as f:
                 f.write(bad)
             with self.assertRaises(ValueError, msg=bad):

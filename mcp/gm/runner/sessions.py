@@ -77,7 +77,10 @@ def workshop(settings, lane_cfg, servers, allowed, system, env, cfg_dir, resume)
     alone leaves reads open by default, passes env secrets and caps no processes."""
     work = workshop_dir(settings, cfg_dir)
     os.makedirs(work, exist_ok=True)
-    secret = [settings.state_dir, settings.token_file, getattr(settings, "api_key_file", ""), getattr(settings, "oauth_token_file", "")]
+    token_file = settings.token_file or os.environ.get("ALMIGHTY_TOKEN_FILE", "")
+    # The token's whole folder: the server's config/almighty holds every agent's token, sign-in state and the policy.
+    secret = [settings.state_dir, token_file, os.path.dirname(os.path.abspath(token_file)) if token_file else "",
+              getattr(settings, "api_key_file", ""), getattr(settings, "oauth_token_file", "")]
     deny = []
     for p in [x for x in secret if x] + list(getattr(settings, "workshop_deny", ())):
         a = os.path.abspath(os.path.expanduser(p))
@@ -93,7 +96,10 @@ def workshop(settings, lane_cfg, servers, allowed, system, env, cfg_dir, resume)
         "sandbox": {"enabled": True, "autoAllowBashIfSandboxed": True, "allowUnsandboxedCommands": False,
                     "network": {"allowedDomains": list(getattr(settings, "workshop_domains", ()))}},
         "settings": json.dumps(rules),
-        "cwd": work, "env": dict(env, CLAUDE_CONFIG_DIR=cfg_dir),
+        # Tools never see a secret in their environment: Claude Code strips the model credential from its tool processes
+        # (CLAUDE_CODE_SUBPROCESS_ENV_SCRUB), and the bridge token's variables are not passed at all.
+        "cwd": work, "env": dict({k: v for k, v in env.items() if not k.startswith("ALMIGHTY_")}, CLAUDE_CONFIG_DIR=cfg_dir,
+                                 CLAUDE_CODE_SUBPROCESS_ENV_SCRUB="1"),
     }
 
 

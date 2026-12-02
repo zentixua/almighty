@@ -96,8 +96,9 @@ so a GM can write a datapack, run a script or crunch data, inside two layers (sp
 
 - **Claude Code's sandbox, per session** (`sessions.workshop`): `dontAsk`, never `bypassPermissions` (it turns the
   sandbox's network allow list off), unsandboxed commands off, network only to `workshop_domains`, reads and writes
-  of the runner's state, the bridge token, the model credential files and `workshop_deny` (put the Minecraft server's
-  directory there) denied; writes only in the session's own folder (`<state_dir>-workshop/<session>`). No web, no
+  of the runner's state, the bridge token's whole folder, the model credential files and `workshop_deny` (required: at
+  least the Minecraft server's directory) denied; no secret in the tools' environment (Claude Code's own scrub of the
+  model credential, no `ALMIGHTY_*` variables); writes only in the session's own folder (`<state_dir>-workshop/<session>`). No web, no
   subagents, no skills.
 - **The OS boundary** (`almighty-gm-workshop.service`): an own transient user, the server's directory invisible,
   private `/tmp`, `/proc` limited to its own processes, loopback plus an egress allow-list proxy, task and memory

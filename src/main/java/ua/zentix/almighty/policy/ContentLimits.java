@@ -59,6 +59,53 @@ import java.util.Set;
  * entities an {@code execute as|at} runs it for, which the gate charges ({@link Gate#charge}).
  */
 public final class ContentLimits {
+    /**
+     * The content kinds (E2.6, principle 2: limits are liftable defaults). Every refusal here names one; no row of the
+     * rights table grants them by default, so below the owner they are refused as before. An owner's row (a profile
+     * role's {@code kinds}) that names one lifts it for that role and up; a profile's {@code
+     * "*"} never does ({@link ua.zentix.almighty.policy.rights.RightsTable#CONTENT}). The {@code never_*} tags stay the
+     * classifier's data.
+     */
+    public static final String BLOCKS_DATA = "blocks.data", NEVER_BUILT = "blocks.never_build", ITEMS_CUSTOM = "items.custom",
+            NEVER_GIVEN = "items.never_give", SPAWN_EGG = "items.spawn_egg", NEVER_SUMMONED = "summon.never_summon",
+            PLACE = "world.place", LOOT = "loot.table", ENTITY_ITEMS = "entities.items", PASSENGERS = "execute.passengers",
+            UNCHECKED = "content.unchecked";
+
+    /** A content refusal: 403 {@code policy} naming its kind ({@code content_kind}). */
+    public static RpcException refusal(String kind, String message) {
+        return new RpcException(403, "policy", message).detail("content_kind", kind);
+    }
+
+    private static final ThreadLocal<java.util.function.Predicate<String>> LIFTED = new ThreadLocal<>();
+
+    /**
+     * Run {@code body} so that a content kind {@code lifted} holds is not refused and the check goes on past it (this
+     * thread; a nested call restores the outer predicate). Callers build the predicate from the rights table for the
+     * call's subject ({@code Gate.contentLifted}).
+     */
+    public static <T> T lifting(java.util.function.Predicate<String> lifted, Body<T> body) throws RpcException {
+        java.util.function.Predicate<String> outer = LIFTED.get();
+        LIFTED.set(lifted);
+        try {
+            return body.run();
+        } finally {
+            if (outer == null) LIFTED.remove();
+            else LIFTED.set(outer);
+        }
+    }
+
+    /** A check run by {@link #lifting}. */
+    public interface Body<T> {
+        T run() throws RpcException;
+    }
+
+    /** Refuse {@code kind} with {@code message}, unless the scope lifts it (then the check goes on). */
+    static void refuse(String kind, String message) throws RpcException {
+        java.util.function.Predicate<String> lifted = LIFTED.get();
+        if (lifted != null && lifted.test(kind)) return;
+        throw refusal(kind, message);
+    }
+
     public static final TagKey<Block> NEVER_BUILD = TagKey.create(Registries.BLOCK, ResourceLocation.fromNamespaceAndPath(Almighty.ID, "never_build"));
     public static final TagKey<Item> NEVER_GIVE = TagKey.create(Registries.ITEM, ResourceLocation.fromNamespaceAndPath(Almighty.ID, "never_give"));
     public static final TagKey<EntityType<?>> NEVER_SUMMON = TagKey.create(Registries.ENTITY_TYPE,
@@ -99,22 +146,24 @@ public final class ContentLimits {
         }
     }
 
-    /** A build block below owner: refused with the reason if it carries NBT or is in {@code #almighty:never_build}. */
-    public static void block(String text, BlockState state, boolean hasNbt) throws RpcException {
-        if (hasNbt) {
-            throw new RpcException(403, "policy", "block \"" + text + "\": block data ({…}) needs the owner; build block states only");
-        }
-        if (state.is(NEVER_BUILD)) {
-            throw new RpcException(403, "policy", "block \"" + text + "\" is never built for others (#almighty:never_build)");
-        }
+    /**
+     * A block below owner: refused with the reason if it carries block-entity data ({@code nbt}, {@link #BLOCKS_DATA})
+     * or is in {@code #almighty:never_build}. Where {@code blocks.data} is lifted, the data is still read as any NBT
+     * ({@link #nbt}): what it holds (a spawner's mob, a chest's items) is checked by its own kinds, and returned as what
+     * one such block carries for the quotas.
+     */
+    public static Amounts block(MinecraftServer server, String text, BlockState state, Tag nbt) throws RpcException {
+        if (nbt != null) refuse(BLOCKS_DATA, "block \"" + text + "\": block data ({…}) needs the owner; build block states only");
+        if (state.is(NEVER_BUILD)) refuse(NEVER_BUILT, "block \"" + text + "\" is never built for others (#almighty:never_build)");
+        return nbt == null ? Amounts.NONE : nbt(server, nbt);
     }
 
     /** An item below owner (plain, from the {@code give} method): refused if never given or a spawn egg. */
     public static void item(String text, ItemStack stack) throws RpcException {
-        if (stack.is(NEVER_GIVE)) throw new RpcException(403, "policy", text + " is never given (#almighty:never_give)");
+        if (stack.is(NEVER_GIVE)) refuse(NEVER_GIVEN, text + " is never given (#almighty:never_give)");
         // Spawn eggs work in survival (a wither from one egg): never below owner, whatever mod adds them.
         if (stack.getItem() instanceof net.minecraft.world.item.SpawnEggItem) {
-            throw new RpcException(403, "policy", text + ": spawn eggs are given only by the owner");
+            refuse(SPAWN_EGG, text + ": spawn eggs are given only by the owner");
         }
     }
 
@@ -136,8 +185,7 @@ public final class ContentLimits {
             return id != null && id.getNamespace().equals("minecraft") && PLAIN_COMPONENTS.contains(id.getPath());
         });
         if (!other.isEmpty()) {
-            throw new RpcException(403, "policy", text + ": item components beyond what survival gives (" + other
-                    + ") need the owner");
+            refuse(ITEMS_CUSTOM, text + ": item components beyond what survival gives (" + other + ") need the owner");
         }
         for (var type : List.of(DataComponents.ENCHANTMENTS, DataComponents.STORED_ENCHANTMENTS)) {
             ItemEnchantments e = stack.get(type);
@@ -145,25 +193,28 @@ public final class ContentLimits {
             for (var entry : e.entrySet()) {
                 int max = entry.getKey().value().getMaxLevel();
                 if (entry.getIntValue() > max) {
-                    throw new RpcException(403, "policy", text + ": " + entry.getKey().unwrapKey().map(k -> Mc.id(k).toString()).orElse("?")
+                    refuse(ITEMS_CUSTOM, text + ": " + entry.getKey().unwrapKey().map(k -> Mc.id(k).toString()).orElse("?")
                             + " " + entry.getIntValue() + " is above its maximum level " + max + " (the owner may)");
                 }
             }
         }
         var potion = stack.get(DataComponents.POTION_CONTENTS);
         if (potion != null && !potion.customEffects().isEmpty()) {
-            throw new RpcException(403, "policy", text + ": potions with custom effects need the owner");
+            refuse(ITEMS_CUSTOM, text + ": potions with custom effects need the owner");
         }
         // Held items (containers, bundles, crossbows): every item inside, as its own saved form.
         Tag saved = DataComponentPatch.CODEC.encodeStart(server.registryAccess().createSerializationContext(NbtOps.INSTANCE), patch)
                 .result().orElse(null);
-        if (saved == null) throw new RpcException(403, "policy", text + ": its components cannot be checked: needs the owner");
+        if (saved == null) {
+            refuse(UNCHECKED, text + ": its components cannot be checked: needs the owner");
+            return;
+        }
         nbt(server, saved, depth + 1, new long[2], false);
     }
     /** An entity type below owner: refused if it is in {@code #almighty:never_summon}. */
     public static void entity(Holder<EntityType<?>> type) throws RpcException {
         if (type.is(NEVER_SUMMON)) {
-            throw new RpcException(403, "policy", "Never summoned for others: " + type.unwrapKey().map(k -> Mc.id(k).toString()).orElse("?")
+            refuse(NEVER_SUMMONED, "Never summoned for others: " + type.unwrapKey().map(k -> Mc.id(k).toString()).orElse("?")
                     + " (#almighty:never_summon)");
         }
     }
@@ -185,7 +236,10 @@ public final class ContentLimits {
     }
 
     private static void nbt(MinecraftServer server, Tag tag, int depth, long[] carried, boolean passenger) throws RpcException {
-        if (depth > 32) throw new RpcException(403, "policy", "NBT nested too deep to check: needs the owner");
+        if (depth > 32) {
+            refuse(UNCHECKED, "NBT nested too deep to check: needs the owner");
+            return;
+        }
         if (tag instanceof CompoundTag c) {
             String id = Mc.text(c.get("id"));
             if (passenger) carried[1]++;
@@ -197,19 +251,17 @@ public final class ContentLimits {
                     // An item with components (a held sword, a firework's rocket, a minecart's contents): read it as the
                     // game will and check it as an item; its components are not walked again as raw NBT.
                     ItemStack stack = ItemStack.CODEC.parse(server.registryAccess().createSerializationContext(NbtOps.INSTANCE), c).result().orElse(null);
-                    if (stack == null) throw new RpcException(403, "policy", "item " + id + ": its data cannot be read: needs the owner");
-                    item(server, id, stack, depth + 1);
+                    if (stack == null) refuse(UNCHECKED, "item " + id + ": its data cannot be read: needs the owner");
+                    else item(server, id, stack, depth + 1);
                     for (String k : Mc.keys(c)) if (!k.equals("components")) nbt(server, c.get(k), depth + 1, carried, false);
                     return;
                 }
             }
             for (String k : Mc.keys(c)) {
                 Tag v = c.get(k);
-                if (BLOCK_DATA_KEYS.contains(k)) {
-                    throw new RpcException(403, "policy", "NBT " + k + " (block-entity or spawner data) needs the owner");
-                }
+                if (BLOCK_DATA_KEYS.contains(k)) refuse(BLOCKS_DATA, "NBT " + k + " (block-entity or spawner data) needs the owner");
                 if (k.equals("tag") && v instanceof CompoundTag legacy && !Mc.keys(legacy).isEmpty()) {
-                    throw new RpcException(403, "policy", "NBT tag (an item's old-style data) needs the owner");
+                    refuse(ITEMS_CUSTOM, "NBT tag (an item's old-style data) needs the owner");
                 }
                 if (k.equals("id") && Mc.text(v) != null) id(server, Mc.text(v));
                 if (BLOCK_STATE_KEYS.contains(k) && v instanceof CompoundTag state) blockName(server, Mc.blockStateName(state.copy()));
@@ -241,9 +293,7 @@ public final class ContentLimits {
         ResourceLocation id = ResourceLocation.tryParse(text);
         if (id == null) return;
         var block = server.registryAccess().lookupOrThrow(Registries.BLOCK).get(ResourceKey.create(Registries.BLOCK, id));
-        if (block.isPresent() && block.get().is(NEVER_BUILD)) {
-            throw new RpcException(403, "policy", "block " + text + " is never built for others (#almighty:never_build)");
-        }
+        if (block.isPresent() && block.get().is(NEVER_BUILD)) refuse(NEVER_BUILT, "block " + text + " is never built for others (#almighty:never_build)");
     }
 
     /**
@@ -256,16 +306,17 @@ public final class ContentLimits {
                                   String command) throws RpcException {
         HolderLookup<Block> blocks = server.registryAccess().lookupOrThrow(Registries.BLOCK);
         long[] taken = new long[3];
+        Amounts[] perBlock = {Amounts.NONE};
         CommandWalk.Walked w = CommandWalk.walk(dispatcher, CommandWalk.full(source), command, new CommandWalk.Visitor() {
             @Override
             public void literal(String lit, CommandWalk.Step at) throws RpcException {
                 if (at.inExecute() && lit.equals("passengers") && "on".equals(at.beforeLast())) {
-                    throw new RpcException(403, "policy", "execute on passengers repeats the command for an unknown number of entities;"
+                    refuse(PASSENGERS, "execute on passengers repeats the command for an unknown number of entities;"
                             + " below the owner, name one target instead");
                 }
                 // place puts down features and structures (dungeons with spawners, trial chambers): nothing to check first.
                 if (lit.equals("place") && (!at.inExecute() || at.literals().size() == 1 || "run".equals(at.beforeLast()))) {
-                    throw new RpcException(403, "policy", "place (features, structures, jigsaws) can put down spawners and"
+                    refuse(PLACE, "place (features, structures, jigsaws) can put down spawners and"
                             + " chests that cannot be checked first: needs the owner; build it instead");
                 }
             }
@@ -274,18 +325,22 @@ public final class ContentLimits {
             public void argument(String name, Object v, com.mojang.brigadier.context.StringRange range, CommandWalk.Step at) throws RpcException {
                 String raw = range.get(w0(command));
                 if (v instanceof BlockInput b) {
-                    boolean nbt;
+                    Tag nbt;
                     try {
-                        nbt = BlockStateParser.parseForBlock(blocks, raw, true).nbt() != null;
+                        nbt = BlockStateParser.parseForBlock(blocks, raw, true).nbt();
                     } catch (CommandSyntaxException e) {
-                        nbt = true;
+                        // Unreadable here though the command parsed: block data, and, where that is lifted, unchecked.
+                        refuse(BLOCKS_DATA, "block \"" + raw + "\": block data ({…}) needs the owner; build block states only");
+                        refuse(UNCHECKED, "block " + raw + ": its data cannot be read: needs the owner");
+                        nbt = null;
                     }
-                    block(raw, b.getState(), nbt);
+                    // What one placed block's data holds (where blocks.data is lifted): charged per block below.
+                    perBlock[0] = perBlock[0].plus(block(server, raw, b.getState(), nbt));
                 } else if (v instanceof ItemInput i) {
                     try {
                         item(server, raw, Mc.stack(i));
                     } catch (CommandSyntaxException e) {
-                        throw new RpcException(403, "policy", raw + ": " + e.getMessage());
+                        refuse(UNCHECKED, raw + ": " + e.getMessage());
                     }
                 } else if (v instanceof Holder<?> h && h.value() instanceof EntityType<?>) {
                     @SuppressWarnings("unchecked") Holder<EntityType<?>> type = (Holder<EntityType<?>>) h;
@@ -296,7 +351,7 @@ public final class ContentLimits {
                     taken[0] += carried.items() * at.sources().size();
                     taken[2] += carried.summons() * at.sources().size();
                 } else if (v instanceof net.minecraft.commands.arguments.NbtPathArgument.NbtPath path && touchesItems(path)) {
-                    throw new RpcException(403, "policy", "writing an entity's item data (" + path + ") needs the owner");
+                    refuse(ENTITY_ITEMS, "writing an entity's item data (" + path + ") needs the owner");
                 }
             }
         });
@@ -304,14 +359,14 @@ public final class ContentLimits {
         blockData(w.literals());
         List<String> lits = w.literals();
         if (lits.contains("loot") && (lits.contains("fish") || lits.lastIndexOf("loot") > lits.indexOf("loot"))) {
-            throw new RpcException(403, "policy", "loot from a loot table gives items that cannot be checked first: needs the owner");
+            refuse(LOOT, "loot from a loot table gives items that cannot be checked first: needs the owner");
         }
         String root = w.root();
         var args = w.last().getArguments();
         // data merge entity {…}: an entity's item data at the top of the compound.
         if ("data".equals(root) && lits.contains("merge") && args.get("nbt") != null && args.get("nbt").getResult() instanceof CompoundTag c) {
             for (String k : Mc.keys(c)) {
-                if (ITEM_KEYS.contains(k)) throw new RpcException(403, "policy", "writing an entity's item data (" + k + ") needs the owner");
+                if (ITEM_KEYS.contains(k)) refuse(ENTITY_ITEMS, "writing an entity's item data (" + k + ") needs the owner");
             }
         }
         if ("clone".equals(root)) cloneSource(server, w);
@@ -324,8 +379,17 @@ public final class ContentLimits {
                 case "item" -> {
                     if (lits.contains("with")) taken[0] += intArg(args, "count", 1) * (args.containsKey("targets") ? targets(args, "targets", w.sources()) : forks);
                 }
-                case "setblock" -> taken[1] += forks;
-                case "fill" -> taken[1] += volume(args, "from", "to", w.sources());
+                case "setblock" -> {
+                    taken[1] += forks;
+                    taken[0] += perBlock[0].items() * forks;
+                    taken[2] += perBlock[0].summons() * forks;
+                }
+                case "fill" -> {
+                    long v = volume(args, "from", "to", w.sources());
+                    taken[1] += v;
+                    taken[0] += perBlock[0].items() * v;
+                    taken[2] += perBlock[0].summons() * v;
+                }
                 case "clone" -> taken[1] += volume(args, "begin", "end", w.sources());
                 default -> {}
             }
@@ -368,15 +432,18 @@ public final class ContentLimits {
             BlockPos hi = new BlockPos(Math.max(p.getX(), q.getX()), Math.max(p.getY(), q.getY()), Math.max(p.getZ(), q.getZ()));
             long volume = (long) (hi.getX() - lo.getX() + 1) * (hi.getY() - lo.getY() + 1) * (hi.getZ() - lo.getZ() + 1);
             if (volume > ua.zentix.almighty.act.CommandVolume.MAX_PER_CALL) return;
+            // Lifted once (the scope let it pass), the rest of the box is not asked again per block.
+            boolean neverBuiltLifted = false, dataLifted = false;
             for (int cx = lo.getX() >> 4; cx <= hi.getX() >> 4; cx++) {
                 for (int cz = lo.getZ() >> 4; cz <= hi.getZ() >> 4; cz++) {
                     net.minecraft.world.level.chunk.LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
                     if (chunk == null) continue;
                     for (BlockPos be : chunk.getBlockEntities().keySet()) {
-                        if (be.getX() >= lo.getX() && be.getX() <= hi.getX() && be.getY() >= lo.getY() && be.getY() <= hi.getY()
+                        if (!dataLifted && be.getX() >= lo.getX() && be.getX() <= hi.getX() && be.getY() >= lo.getY() && be.getY() <= hi.getY()
                                 && be.getZ() >= lo.getZ() && be.getZ() <= hi.getZ()) {
-                            throw new RpcException(403, "policy", "clone of blocks that hold data (a chest, a spawner at " + be.toShortString()
+                            refuse(BLOCKS_DATA, "clone of blocks that hold data (a chest, a spawner at " + be.toShortString()
                                     + ") needs the owner");
+                            dataLifted = true;
                         }
                     }
                     int x0 = Math.max(lo.getX(), cx << 4), x1 = Math.min(hi.getX(), (cx << 4) + 15);
@@ -384,9 +451,10 @@ public final class ContentLimits {
                     BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
                     for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++) for (int y = lo.getY(); y <= hi.getY(); y++) {
                         BlockState st = chunk.getBlockState(m.set(x, y, z));
-                        if (st.is(NEVER_BUILD)) {
-                            throw new RpcException(403, "policy", "clone of " + BuiltInRegistries.BLOCK.getKey(st.getBlock())
+                        if (!neverBuiltLifted && st.is(NEVER_BUILD)) {
+                            refuse(NEVER_BUILT, "clone of " + BuiltInRegistries.BLOCK.getKey(st.getBlock())
                                     + " (#almighty:never_build) needs the owner");
+                            neverBuiltLifted = true;
                         }
                     }
                 }
@@ -407,7 +475,8 @@ public final class ContentLimits {
                 for (int j = i + 1; j < literals.size(); j++) {
                     String t = literals.get(j);
                     if (t.equals("block")) {
-                        throw new RpcException(403, "policy", "writing block data (" + l + " … block) needs the owner");
+                        refuse(BLOCKS_DATA, "writing block data (" + l + " … block) needs the owner");
+                        return;
                     }
                     if (t.equals("entity") || t.equals("storage") || t.equals("bossbar") || t.equals("score")) break;
                 }

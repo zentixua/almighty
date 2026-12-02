@@ -260,7 +260,10 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   owners, identity, online mode, permission handler, claim mods, Bedrock, TLS, and `problems`, each with its plain fix). `command`/`function` need owner until step 6 runs them as the requester.
   In-process calls (`Caller.INTERNAL`: GameTest, the server) are not gated. Preset `private` with `gm` at ceiling
   owner is today's behaviour; unlisted agents default to ceiling admin. `/almighty whoami` (anyone) shows UUID,
-  verification and role.
+  verification and role, and what concerns the player in the rights table (E10.1, principle 7; `RightsView.concerning`,
+  `Gate.concerning`): every grant of a kind others may use on them (`others.*`), every click grant lifted for them, each
+  with who it is for and its `source`, and the claim they stand in (theirs or someone else's)
+  (`GmGateGameTests.whoamiShowsWhatOthersMayDoToYou`).
 - Origins and confirmations (step 6): `command`/`function` run as `GmServer.commandAs(rights)`: in-process level 4;
   unasked at the floor's level (`Role.commandLevel`: owner 4, admin 3, builder 2, else 0); for a request as that
   player's own source (`withSource` keeps output captured and the feed quiet) at max(op level, role level) capped by
@@ -365,7 +368,16 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   nor a spawn egg (any `SpawnEggItem`), within 128 items per player per hour (`policy/Quotas`); `undo` of a build
   made for someone else (agent or requester) needs `undo.any`, and undoing an undo (a redo, which replays block
   data) needs the owner; creative/spectator/unmarked/skinned bots and `payload` need `bots.admin` (step 5).
-  Datapacks may add to the tags. `BuildPlan` keeps a refusal's status (403) instead of turning it into 400.
+  Datapacks may add to the tags. `BuildPlan` keeps a refusal's status (403) and details instead of turning it into 400.
+  Liftable defaults (E2.6): every refusal names a content kind (`content_kind`: `blocks.data`, `blocks.never_build`,
+  `items.custom`, `items.never_give`, `items.spawn_egg`, `summon.never_summon`, `world.place`, `loot.table`,
+  `entities.items`, `execute.passengers`, `content.unchecked`; `RightsTable.CONTENT`). No row grants one by default,
+  so below the owner they are refused as described here; a row that names one (a profile role's `kinds`, the owner's
+  copy) lifts it for that role and up, and a profile's `*` never does. The checks run inside
+  `ContentLimits.lifting(Gate.contentLifted(rights))` (commands, functions, rules as their creator, `give`, `build`,
+  `/almighty check`), so a lifted kind passes and the walk goes on to the rest (lifted block data is read as NBT: what
+  it holds keeps its own kinds and is charged per placed block); a redo passes where `blocks.data` and
+  `blocks.never_build` are both lifted. The `never_*` tags stay the classifier's data (`GmLimitsGameTests.ownerRowLiftsCustomItemsForBuilders`).
   On every path (feedback F2): commands, function lines (macros filled) and rules' commands below owner are parsed by
   vanilla's dispatcher with their own source (raised to level 4 for the parse only) and every argument is read by
   type (`ContentLimits.command`): `BlockInput` (never_build, block data), `ItemInput` (never_give, spawn eggs, and

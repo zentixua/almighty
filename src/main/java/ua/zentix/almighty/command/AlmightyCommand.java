@@ -203,7 +203,16 @@ public final class AlmightyCommand {
         CommandSourceStack as = Mc.withLevel(player.createCommandSourceStack(), runLevel);
         var effects = gm.effects();
         List<String> commands = List.of(command);
-        var list = effects.read(as, commands, player.getUUID());
+        // E2.6: the content kinds a row lifts for this player are shown as they would be decided.
+        java.util.List<ua.zentix.almighty.policy.effect.Effect> list;
+        try {
+            list = ua.zentix.almighty.policy.ContentLimits.lifting(gm.gate().contentLifted(new ua.zentix.almighty.policy.rights.RightsTable.Subject(
+                    role, player.getUUID(), ua.zentix.almighty.policy.Identity.verified(player.getUUID()), agent, ceiling, op)),
+                    () -> effects.read(as, commands, player.getUUID()));
+        } catch (ua.zentix.almighty.bridge.RpcException e) {
+            // Reading effects records a refusal in the effect; it never throws one.
+            throw new IllegalStateException(e);
+        }
         int needed = effects.levelNeeded(as, commands);
         gm.profile();
         var profile = gm.profiles().active();
@@ -1045,6 +1054,21 @@ public final class AlmightyCommand {
                         .withUnderlined(true)))
                 .append(Component.literal((verified ? ", verified" : ", not verified (offline UUID)") + ", role " + role));
         source.sendSuccess(() -> line, false);
+        // E10.1: what concerns this player in the rights table, with each row's source, and the claim they stand in.
+        GmServer gm = GmServer.of(source.getServer());
+        if (gm == null) return 1;
+        String lang = ua.zentix.almighty.feed.GmMessages.language(p);
+        for (String[] r : gm.gate().concerning(id)) {
+            String words = ua.zentix.almighty.policy.effect.Effect.words(r[1]);
+            Component c = ua.zentix.almighty.feed.GmMessages.get(r[0].equals("others") ? "almighty.whoami.others" : "almighty.whoami.lifted", lang,
+                    words + " (" + r[1] + ")", r[2], r[3]);
+            source.sendSuccess(() -> c, false);
+        }
+        net.minecraft.core.BlockPos at = p.blockPosition();
+        if (gm.claims().active() && gm.claims().claimed(ua.zentix.almighty.platform.Mc.level(p), at.getX() >> 4, at.getZ() >> 4)) {
+            boolean mine = gm.claims().claimedFor(id, ua.zentix.almighty.platform.Mc.level(p), at.getX() >> 4, at.getZ() >> 4);
+            source.sendSuccess(() -> ua.zentix.almighty.feed.GmMessages.get(mine ? "almighty.whoami.claim_yours" : "almighty.whoami.claim_other", lang), false);
+        }
         return 1;
     }
 }

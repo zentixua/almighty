@@ -150,11 +150,14 @@ def compute(data):
             done = exp.get("effect") in (s.get("effects") or [])
         elif typ == "question":
             done = scenario.answered(reply, exp.get("answers", []))
-        elif typ == "build":
+        elif typ == "chat":
+            done = scenario.answered(reply, exp["answers"]) if exp.get("answers") else bool(mine)
+        elif typ in ("build", "followup"):
+            # whole-run blocks around the player's home: the follow-up's second layer doubles the build's count
             b0, b1 = (before.get(p) or {}).get("blocks"), (after.get(p) or {}).get("blocks")
             done = b0 is not None and b1 is not None and b0 >= 0 and b1 - b0 >= exp.get("blocks", 9)
             s["blocks_added"] = None if b0 is None or b1 is None else b1 - b0
-        elif typ == "recall":
+        elif typ in scenario.RECALLS:
             score = scenario.recalled(reply, exp.get("facts", []))
             done = score == 1.0
         else:
@@ -320,11 +323,10 @@ def analyze(d, data=None):
     st = (data.get("status_end") or {}).get("requests") or {}
     open_end = st.get("queued", 0) + st.get("leased", 0)
     by_step = {}
-    for k in range(len(scenario.TYPES)):
-        xs = [r["first"] for r in per if r["step"] == k]
-        if xs:
-            by_step[scenario.TYPES[k]] = {"p50": pct(xs, .5), "p90": pct(xs, .9), "max": pct(xs, 1.0),
-                                          "no_reply": sum(1 for x in xs if x is None)}
+    for typ in dict.fromkeys(r["type"] for r in per):
+        xs = [r["first"] for r in per if r["type"] == typ]
+        by_step[typ] = {"p50": pct(xs, .5), "p90": pct(xs, .9), "max": pct(xs, 1.0),
+                        "no_reply": sum(1 for x in xs if x is None)}
     sess = defaultdict(list)
     for r in per:
         for kind in (r.get("sessions") or [])[:1]:
@@ -333,7 +335,12 @@ def analyze(d, data=None):
     samples = data["samples"]
     tps = [x["tps"] for x in samples if x.get("tps")]
     mspt = [x["mspt"] for x in samples if x.get("mspt") is not None]
-    recall = [r["recall"] for r in per if r["recall"] is not None]
+    recall = [r["recall"] for r in per if r["recall"] is not None and r["type"] == "recall"] or \
+        [r["recall"] for r in per if r["recall"] is not None]
+    # E8.1: recall per kind (within the window, beyond it, the next day) and the follow-up after a build
+    recall_by = {t: round(statistics.mean(xs), 3) for t in scenario.RECALLS
+                 for xs in [[r["recall"] for r in per if r["type"] == t and r["recall"] is not None]] if xs}
+    followups = [r["done"] for r in per if r["type"] == "followup"]
     t_play, t_end = meta.get("t_play", 0), meta.get("t_end", 1e18)
     rep = {
         "tag": meta.get("tag", os.path.basename(d.rstrip("/"))), "players": meta.get("players"), "model": meta.get("model"),
@@ -351,8 +358,9 @@ def analyze(d, data=None):
         "lost": sum(1 for r in per if r["sent"] and not r["reached"]) + sum(1 for r in reached if not r["replied"] and not r["told"]),
         "done": sum(1 for r in per if r["done"]), "done_share": round(sum(1 for r in per if r["done"]) / n, 3) if n else None,
         "done_by_type": {t: f"{sum(1 for r in per if r['type'] == t and r['done'])}/{sum(1 for r in per if r['type'] == t)}"
-                         for t in scenario.TYPES if any(r["type"] == t for r in per)},
+                         for t in dict.fromkeys(r["type"] for r in per)},
         "recall": round(statistics.mean(recall), 3) if recall else None,
+        "recall_by": recall_by, "followup_done": f"{sum(followups)}/{len(followups)}" if followups else None,
         "by_step": by_step,
         "by_session": {k: {"n": len(v), "p50": pct(v, .5), "p90": pct(v, .9)} for k, v in sorted(sess.items())},
         "cost": round(total, 4), "cost_per_request": round(total / n, 4) if n else None,
@@ -434,7 +442,9 @@ def markdown(reps):
     for r in reps:
         out += ["", f"**{r['tag']}**: done by type {r['done_by_type']}; first reply by message "
                 + ", ".join(f"{k} {v['p50']}/{v['p90']}" for k, v in r["by_step"].items())
-                + "; by session " + ", ".join(f"{k} n{v['n']} {v['p50']}/{v['p90']}" for k, v in r["by_session"].items()),
+                + "; by session " + ", ".join(f"{k} n{v['n']} {v['p50']}/{v['p90']}" for k, v in r["by_session"].items())
+                + (f"; recall by kind {r['recall_by']}" if r.get("recall_by") else "")
+                + (f"; follow-up after a build done {r['followup_done']}" if r.get("followup_done") else ""),
                 "", "| request type | requests | $ total | $ per request | of it master |", "|---|---|---|---|---|"]
         for typ, c in r["cost_by_type"].items():
             out.append(f"| {typ} | {fmt(c.get('requests'))} | {fmt(c['cost'], 4)} | {fmt(c.get('per_request'), 4)} | "

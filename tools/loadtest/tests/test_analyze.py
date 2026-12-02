@@ -219,5 +219,39 @@ class Gate(unittest.TestCase):
         self.assertTrue(analyze.gate(self.rep(tps_min=None)), "no TPS sample")
 
 
+class LongConversation(unittest.TestCase):
+    """E8.1: the long scenario recalls beyond the mod's 10-exchange verbatim window, follows a build up, and asks again
+    the next day; the analysis grades each kind apart."""
+
+    def test_the_recall_falls_outside_the_verbatim_window(self):
+        steps = scenario.long_script(4)
+        self.assertEqual([s["type"] for s in steps], list(scenario.LONG_TYPES))
+        k = [s["type"] for s in steps].index("recall_long")
+        self.assertGreater(k - 0, 10, "more than 10 exchanges between the facts and their recall")
+        self.assertEqual(scenario.facts(4), tuple(steps[k]["expect"]["facts"]))
+        self.assertEqual(2 * scenario.BUILD_MIN_BLOCKS, steps[-1]["expect"]["blocks"], "the follow-up doubles the build")
+        self.assertEqual(["recall_next_day"], [s["type"] for s in scenario.next_day(4)])
+
+    def test_recall_by_kind_and_the_follow_up(self):
+        pet, colour, town = scenario.facts(0)
+        long = scenario.long_script(0)
+
+        def st(k, t, typ=None, expect=None, text=None):
+            s = long[k] if k < len(long) else scenario.next_day(0)[0]
+            return {"player": "p1", "uuid": U, "index": 0, "step": k, "type": typ or s["type"], "text": text or s["text"],
+                    "expect": expect if expect is not None else s["expect"], "sent": True, "t_send": t}
+        ks = [11, 12, 13, 14]   # recall_long, build, followup, next day
+        d = run(steps=[st(k, T0 + 30 * n) for n, k in enumerate(ks)],
+                audit=[say(T0 + 2, f"{pet} and {colour}"), say(T0 + 32, "built"), say(T0 + 62, "taller"),
+                       say(T0 + 92, f"{pet}, {colour}, {town}")],
+                events=[gm(T0 + 30 * n + 0.1) for n in range(4)],
+                before={"p1": {"blocks": 0}}, after={"p1": {"blocks": 18}})
+        r = analyze.analyze("x", d)
+        self.assertEqual({"recall_long": round(2 / 3, 3), "recall_next_day": 1.0}, r["recall_by"])
+        self.assertEqual("1/1", r["followup_done"])
+        self.assertEqual(0.833, round(r["recall"], 3), "without a five-step recall, the headline is every recall's mean")
+        self.assertIn("recall_long", r["by_step"])
+
+
 if __name__ == "__main__":
     unittest.main()

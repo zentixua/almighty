@@ -177,9 +177,8 @@ public abstract class Job {
         out.addProperty("agent", agent);
         if (change != null) out.addProperty("change", change.id);
         String why = change != null ? change.partial() : partial;
-        if (why != null) {
-            out.addProperty("undo_partial", why);
-        }
+        // Not "undo": a build's description uses that key for its own job undo.
+        if (why != null) out.addProperty("undo_partial", ua.zentix.almighty.audit.Journal.partialWords(why));
         out.addProperty("state", state.id());
         if (error != null) out.addProperty("error", error);
         details(out);

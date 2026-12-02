@@ -424,8 +424,20 @@ public final class GmJournalGameTests {
         BlockPos base = h.absolutePos(new BlockPos(2, 2, 2));
         try {
             Journal j = new Journal(dir);
-            j.budget(4);
+            // A change stops recording at half the budget (4 of 8).
+            j.budget(8);
             Journal.Change big = j.begin("gm", "command", null);
+            // A newer change ends while the big one still records (a long build overlaps later calls): the big one, ending
+            // after it, is kept though the two together exceed the budget.
+            for (int k = 0; k < 2; k++) {
+                int row = 4 + 2 * k;
+                Journal.Change newer = j.begin("gm", "command", null);
+                Journal.with(newer, () -> {
+                    for (int x = 0; x < 4; x++) h.getLevel().setBlockAndUpdate(base.offset(x, 0, row), Blocks.DIRT.defaultBlockState());
+                    return null;
+                });
+                newer.release();
+            }
             Journal.with(big, () -> {
                 for (int x = 0; x < 10; x++) h.getLevel().setBlockAndUpdate(base.offset(x, 0, 0), Blocks.STONE.defaultBlockState());
                 return null;
@@ -433,7 +445,7 @@ public final class GmJournalGameTests {
             check("truncated".equals(big.partial()), "over the budget: " + big.partial());
             big.release();
             JsonObject meta = j.describe(big.id);
-            check(meta != null, "the newest change was dropped by the budget");
+            check(meta != null, "the change ending now was dropped by the budget");
             check(meta.has("truncated") && meta.get("undo").getAsString().equals("partial") && meta.get("positions").getAsLong() == 4, "marked: " + meta);
             check(j.pressure().get("partial").getAsLong() == 1, "status counts it: " + j.pressure());
             Journal.Change broken = j.begin("gm", "command", null);
@@ -452,7 +464,11 @@ public final class GmJournalGameTests {
             check(!ua.zentix.almighty.policy.Prompts.receipt("a wall", java.util.List.of(), "fill", 5L, "en_us").getString().contains("not fully"),
                     "a whole change's receipt says nothing");
         } finally {
-            for (int x = 0; x < 10; x++) h.getLevel().setBlockAndUpdate(base.offset(x, 0, 0), Blocks.AIR.defaultBlockState());
+            for (int x = 0; x < 10; x++) {
+                h.getLevel().setBlockAndUpdate(base.offset(x, 0, 0), Blocks.AIR.defaultBlockState());
+                h.getLevel().setBlockAndUpdate(base.offset(x, 0, 4), Blocks.AIR.defaultBlockState());
+                h.getLevel().setBlockAndUpdate(base.offset(x, 0, 6), Blocks.AIR.defaultBlockState());
+            }
             h.getLevel().setBlockAndUpdate(base.offset(0, 0, 2), Blocks.AIR.defaultBlockState());
             try (var walk = java.nio.file.Files.walk(dir)) {
                 walk.sorted(java.util.Comparator.reverseOrder()).forEach(f -> f.toFile().delete());

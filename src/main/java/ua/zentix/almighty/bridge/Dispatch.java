@@ -285,9 +285,7 @@ public final class Dispatch {
             if (why == null || !(v instanceof JsonObject o) || o.has("undo_partial")) return v;
             JsonObject marked = o.deepCopy();
             marked.addProperty("undo", "partial");
-            marked.addProperty("undo_partial", why.equals("truncated")
-                    ? "it wrote more positions than the journal holds: undo puts back only the first ones it recorded"
-                    : "its journal could not be written to disk: undo puts back only what was written before that");
+            marked.addProperty("undo_partial", ua.zentix.almighty.audit.Journal.partialWords(why));
             return marked;
         });
     }

@@ -272,8 +272,10 @@ public final class Journal {
         /** The hook: one block write of this change. */
         public void record(String dim, BlockPos pos, BlockState before, BlockState after, CompoundTag tagBefore) {
             if (closed || failed) return;
-            if (blocks >= budget) {
-                if (!truncated) LOG.warn("Almighty journal: change {} wrote over {} positions; the rest is not recorded and its undo is partial", id, budget);
+            // Half the budget: a truncated change still leaves room for the changes after it, so it is not the first one
+            // the next small change evicts.
+            if (blocks >= budget / 2) {
+                if (!truncated) LOG.warn("Almighty journal: change {} wrote over {} positions; the rest is not recorded and its undo is partial", id, budget / 2);
                 truncated = true;
                 return;
             }
@@ -624,7 +626,7 @@ public final class Journal {
             if (more != null) e.add("area", mergeAreas(e.has("area") ? e.getAsJsonArray("area") : new JsonArray(), more));
             union(e, "near", c.near);
             union(e, "players", c.players);
-            trim();
+            trim(c.id);
             dirty = true;
             return;
         }
@@ -661,7 +663,7 @@ public final class Journal {
             for (UUID u : c.players) ps.add(u.toString());
             e.add("players", ps);
         }
-        trim();
+        trim(c.id);
         dirty = true;
     }
 
@@ -670,6 +672,13 @@ public final class Journal {
         if (c.failed) e.addProperty("failed", true);
         if (c.truncated) e.addProperty("truncated", true);
         if (c.partial() != null) e.addProperty("undo", "partial");
+    }
+
+    /** What {@code failed} or {@code truncated} means for an undo, in plain words (call results and job descriptions). */
+    public static String partialWords(String why) {
+        return why.equals("truncated")
+                ? "it wrote more positions than the journal keeps for one change: undo puts back only the first ones it recorded"
+                : "its journal could not be written to disk: undo puts back only what was written before that";
     }
 
     /** Positions kept in all, the budget, changes listed and changes still open: the journal's pressure ({@code status}). */
@@ -1191,7 +1200,8 @@ public final class Journal {
         return new Records(dims, dim, pos, before, after, tag, n, players, entities);
     }
 
-    private void trim() {
+    /** Drop the oldest changes beyond the budgets; never {@code ending} (the change ending now) nor the newest (E0.11). */
+    private void trim(long ending) {
         long kept = 0;
         List<Long> ids = new ArrayList<>(index.keySet());
         for (int i = ids.size() - 1; i >= 0; i--) {
@@ -1201,7 +1211,7 @@ public final class Journal {
             kept += e.has("players") ? e.getAsJsonArray("players").size() : 0;
             // The newest change is never dropped (E0.11): older ones go first, and one that alone exceeds the budget was
             // truncated while it recorded (and says so).
-            if ((kept > budget || ids.size() - i > MAX_CHANGES) && !e.has("open") && i < ids.size() - 1) {
+            if ((kept > budget || ids.size() - i > MAX_CHANGES) && !e.has("open") && i < ids.size() - 1 && ids.get(i) != ending) {
                 index.remove(ids.get(i));
                 try {
                     Files.deleteIfExists(dir.resolve(ids.get(i) + ".bin"));

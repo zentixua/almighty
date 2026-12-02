@@ -43,6 +43,7 @@ class AgentsTest {
         assertThrows(IllegalArgumentException.class, () -> agents.add("builder"), "duplicate");
         assertThrows(IllegalArgumentException.class, () -> agents.add("Bad Name"), "name rule");
         assertThrows(IllegalArgumentException.class, () -> agents.add("../x"), "no path escapes");
+        assertThrows(IllegalArgumentException.class, () -> agents.add("internal"), "reserved for in-process callers (never paused)");
     }
 
     @Test

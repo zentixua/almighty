@@ -76,6 +76,45 @@ def script(i):
     ]
 
 
+# E8.1 (ADR-10's gate before the pool becomes the default; REVIEW I7): a long conversation per player. The facts come
+# first, then ten more exchanges, so the recall falls outside the mod's verbatim window (the last 10 exchanges of
+# `context`); then a build and a follow-up after it ("make it taller": graded on the blocks it adds itself); with --next-day the runner restarts after the
+# run (kept sessions gone, only the mod's memory left) and each player asks the facts again.
+CHAT = ["what's a good name for a pet parrot?", "is it going to rain tonight in game?", "how long is a minecraft day?",
+        "what do villagers like to trade?", "any tips for a first night in survival?", "which is better, oak or birch?",
+        "what can I build with copper?", "how do I find diamonds faster?", "do you like this server?",
+        "what's the rarest biome?", "can foxes be tamed?", "what's your favourite mob?"]
+FOLLOWUP = "make it taller please: add a second layer of the same blocks on top of the platform you just built"
+LONG_TYPES = ("greet",) + ("chat",) * 10 + ("recall_long", "build", "followup")
+
+
+def long_script(i):
+    """Player i's long conversation: facts, ten exchanges, a recall beyond the verbatim window, a build, a follow-up."""
+    pet, colour, town = facts(i)
+    steps = [{"type": "greet", "text": f"hi! I'm from {town}, my cat is called {pet} and my favourite colour is {colour}. nice to meet you",
+              "expect": {}}]
+    for k in range(10):
+        q, answers = QUESTIONS[(i + k) % len(QUESTIONS)]
+        steps.append({"type": "chat", "text": q if k % 2 == 0 else CHAT[(i + k) % len(CHAT)],
+                      "expect": {"answers": answers} if k % 2 == 0 else {}})
+    steps.append({"type": "recall_long", "text": "memory check: what is my cat called, what is my favourite colour and where am I from?",
+                  "expect": {"facts": [pet, colour, town]}})
+    steps.append({"type": "build", "text": BUILDS[i % len(BUILDS)], "expect": {"blocks": BUILD_MIN_BLOCKS}})
+    steps.append({"type": "followup", "text": FOLLOWUP, "expect": {"blocks": BUILD_MIN_BLOCKS}})
+    return steps
+
+
+def next_day(i):
+    """After the runner restarted: the facts again, from the mod's memory alone."""
+    pet, colour, town = facts(i)
+    return [{"type": "recall_next_day", "text": "good morning! do you still remember my cat's name, my favourite colour and my town?",
+             "expect": {"facts": [pet, colour, town]}}]
+
+
+SCRIPTS = {"five": script, "long": long_script}
+RECALLS = ("recall", "recall_long", "recall_next_day")
+
+
 def plain(text):
     """A GM line as the player reads it: MiniMessage tags gone, <br> a space, whitespace collapsed, lower case."""
     t = re.sub(r"<br\s*/?>", " ", text or "")

@@ -127,7 +127,7 @@ public final class Requests {
      * An addressed message: joins the player's open request with that agent (a follow-up, delivered to its holder),
      * else opens a request at the end of the queue. Returns the request's id.
      */
-    public String message(UUID player, String name, String agent, Message m, boolean verified, boolean named, Privacy.Flags flags) {
+    public String message(UUID player, String name, String agent, Message m, boolean verified, boolean named) {
         lock.lock();
         try {
             Request r = find(player, agent);
@@ -144,8 +144,6 @@ public final class Requests {
             }
             r.verified = verified;
             r.named |= named;
-            r.secret |= flags.secret();
-            r.prank |= flags.prank();
             dirty = true;
             arrived.signalAll();
             return r.id;
@@ -236,13 +234,13 @@ public final class Requests {
         }
     }
 
-    /** The flags a request carries: raised by the server's classifier or the agent, never lowered. */
+    /** The flags a request carries: raised by the agent's keep_private (ADR-11), never lowered. */
     public Privacy.Flags flags(String request) {
         lock.lock();
         try {
             Request r = open.get(request);
-            if (r != null) return new Privacy.Flags(r.secret, r.prank, false);
-            for (Closed c : recentlyClosed) if (c.id.equals(request)) return new Privacy.Flags(c.secret, c.prank, false);
+            if (r != null) return new Privacy.Flags(r.secret, r.prank);
+            for (Closed c : recentlyClosed) if (c.id.equals(request)) return new Privacy.Flags(c.secret, c.prank);
             return Privacy.Flags.NONE;
         } finally {
             lock.unlock();

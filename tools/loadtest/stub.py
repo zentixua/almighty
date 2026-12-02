@@ -95,6 +95,13 @@ class StubSession:
             truth(kind="say", lane="front", player=d["player"], handoff=True)
             await self.handoff("a 5x5 cobblestone floor beside " + d["player"])
             return TurnResult(said=True, handed_off=True, cost=COST)
+        if scenario.FOLLOWUP.lower() in words.lower():
+            # E8.1's follow-up after a build: a second layer on the master's floor (2 to 6 blocks off the player)
+            await self.f.bridge.call("command", {"commands": [f"execute at {d['player']} run fill ~2 ~1 ~2 ~6 ~1 ~6 cobblestone"],
+                                                 "lease": d["lease"]})
+            await self.f.bridge.call("say", {"text": "Taller now!", "to": [d["player"]], "lease": d["lease"]})
+            truth(kind="say", lane="front", player=d["player"], resumed=self.resumed)
+            return TurnResult(said=True, cost=COST)
         text_out, effect = reply_for(words, mem)
         if effect:
             await self.f.bridge.call("command", {"commands": [f"effect give {d['player']} {effect} 600"], "lease": d["lease"]})

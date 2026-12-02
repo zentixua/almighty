@@ -211,7 +211,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
 - `building/`: plan (`BuildPlan`: fill/set/layers, no world needed for unit tests) and build/undo job (`BuildJob`).
 - `view/`: top-down map (`MapView`, like a vanilla map), side/top/bottom view (`LookView`), blocks as text
   (`BlockText`), PNG without AWT (`Png`).
-- `command/AlmightyCommand`: owner command `/almighty` (permission level 4): agents, `pause [agent]`/`resume [agent]`,
+- `command/AlmightyCommand`: owner command `/almighty` (permission level 4): agents, `pause [agent]`/`resume [agent]`, `stop [agent]`, `cancel <job|all>`,
   `log [agent|player] [count]`.
 - `audit/`: `Audit` writes one JSON line per call with effects and per refusal (`Dispatch` listener) to
   `logs/almighty/audit-<date>.jsonl` on its own thread (never the server thread), keeps the last 1000 in memory
@@ -219,10 +219,18 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   are not logged. GameTest keeps it in memory. A plain writer instead of a log4j2 appender: configuring an appender
   changes the server's global logging, which panels and other mods own. Parameters are clipped to 4 KB on the calling
   thread (`Dispatch.clipped`); the writer uses a `FileOutputStream` (interrupts cannot close it), stops on an end
-  marker, and reopens after an IO error. `Pause`: a paused agent (or all) gets 423 for calls with effects except
+  marker, and reopens after an IO error. `Pause` (kept in `config/almighty/pause.json` across restarts, E0.9; in memory in GameTest; an unreadable file
+  pauses every agent): a paused agent (or all) gets 423 for calls with effects except
   `cancel`, `area.release`, `rule.remove`, `bot.remove` (cleanup); its builds and undos freeze in the queue
   (`Job.effects`, `Jobs.paused`; views and area preparation go on), its bots stop and get no new programs
-  (`Bot.controller`); `pause` of all also skips rules with a script.
+  (`Bot.controller`); `pause` of all also skips rules with a script and every rule an agent made (an owner-floor
+  agent's too; only the console's and internal rules run on). The console, internal callers and the owner's commands
+  (`/almighty undo`) are never paused (`Pause.paused`; the agent name `internal` is reserved, `Agents.RESERVED`), so the
+  owner's undo runs during a pause of all (E0.8, `PauseTest`, `GmAuditGameTests.ownersUndoRunsDuringPauseOfAll`).
+  `/almighty stop [agent]` (E0.9, `GmServer.stop`): pause, cancel that agent's jobs (every agent's: all but `internal`),
+  which closes their changes so `/almighty undo` reverts them, stop its bots and turn its rules off (`Rules.turnOffAgents`);
+  `resume` lifts the pause only. `/almighty cancel <job|all>` ends any job, or every job, now
+  (`PauseTest.pauseSurvivesAReload`, `GmAuditGameTests.stopEndsJobsRulesAndBots`).
   `Dispatch.current()` is the caller of the running call; `GmServer.onMain` carries it to the server thread, so jobs
   (`Job.agent`) and bot programs know which agent acts; the future completes inside the caller's scope, so
   continuations on the server thread act as the same caller.
@@ -262,7 +270,9 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   its calls started has finished and no change of it is still open, after 5 s without a call or at once after the
   agent's reply with that ticket; bookkeeping such as `say`, `area.*`, `notes`, `pending`, `events`, `cancel` never
   makes one; a failed or stopped job's call is left out), with a soft sound; its [Undo] (and `/gm undo`) reverts every
-  undoable change of that request, newest first, each after the one before finished (`GmServer.requestChanges`); `/almighty undo
+  undoable change of that request, newest first, each after the one before finished (`GmServer.requestChanges`; the group is kept in the journal's index (`group`),
+  so [Undo] still reverts the whole request after a restart: the newest change holds the list, members name it in
+  `group_of`, E3.11); `/almighty undo
   <job>` works for that player or level 4, answering in their language, once (N7, N8). `policy/Confirmations` + `Decisions` + `Prompts`: a request's command
   waits for that player's confirmation unless every command in it is in the allowlist `SAFE` (time, weather, say,
   msg, setblock, fill, clone, place …) or `SELF_ONLY` (tp, give, effect, clear, gamemode, kill …) aimed only at
@@ -635,8 +645,12 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   pieces of consecutive writes within 128×128 blocks (so spread-out changes stay within the chunk budget) that run
   one after another from the last writes back (`BuildJob.after`: exact reverse write order, also across pieces;
   over 64 such pieces, as when writes alternate between far places, pieces are 128×128-block regions instead),
-  all or nothing, and the change is marked undone only when every piece finished. A block whose mod is gone refuses the revert instead of
-  writing air. Caveat: work the server thread runs inside a GM call (a script that loads a chunk drains queued
+  all or nothing, and the change is marked undone only when every piece finished. A block whose mod is gone is never written as air: its positions
+  are skipped as conflicts named in `missing_mod` and the rest reverts (E0.10, `Journal.Records.missing`); the owner's
+  force (`/almighty undo since … force`) also reverts positions whose new block is gone. `/almighty undo since <30m|12.30>
+  [agent|all] [force]` (level 4, `GmServer.undoSince`; a change with skipped blocks is not marked undone, so it stays revertible) reverts every change of that agent (all: every agent's, not the
+  owner's own) since then, newest first, each after the one before finished, with one summary line (conflicts,
+  missing_mod, failed) (`GmJournalGameTests.undoSinceRevertsOnlyThatAgentNewestFirst`, `aMissingModsBlockIsSkippedTheRestReverts`). Caveat: work the server thread runs inside a GM call (a script that loads a chunk drains queued
   tasks, player packets included) is recorded into that call's change; scripts must not load chunks (deny list).
 - Consistency under parallel workers (VISION V22, brief X3; `world/Consistency`, `Holds`, `GlobalLane`): block work for
   one request holds its box while its journal change is open and `consistency.hold_seconds` (60) after it ends;
@@ -787,24 +801,24 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `memory.share {text, players | everyone}` (with `lease` or `for`, node `notes.write`; the study's `remember_for`)
   records the requester's agreement for others at once: a permission, relay or promise to named players, or a rule
   about their own place or things or an announcement for everyone. Every agreement for others, from `memory.share` or
-  `memory.consolidate`, passes `memory/SharedCheck` (the study's E4; plain stems, its reason in the class comment):
-  a secret request's is never shared, not even with the players it names (rule 0, by the request's flag); reasons
-  are cut; personal facts, a nickname the requester never said others use, a server-wide quote of the requester and
-  a server-wide line that is no rule for others stay the requester's own (share answers "kept as this player's own
-  agreement (<why>); not shared"; `SharedCheckTest`). A request's `context`, in a fixed order: the reply language ("This player writes in X:
-  reply in X", `Privacy.language` from the player's own words and their last language, Ukrainian also by words only it has, kept once seen;
-  also `language` beside take, follow-ups and heartbeats), agreements that concern the player (own; `players` naming
+  `memory.consolidate`, passes `memory/SharedCheck`, rule 0 only (ADR-11, E7.7): a secret request's is never
+  shared, not even with the players it names, and stays the requester's own (share answers "kept as this player's own
+  agreement (secret request); not shared"; `SharedCheckTest`). What an agreement says (a reason, a personal fact, a
+  private nickname, a quote) is the harness's to judge: the study's RU/EN stems are gone; the shipped runner has an
+  optional model gate (`agreement_gate`, its README "Privacy"). A request's `context`, in a fixed order: the game
+  language ("This player's game is in X: reply in the language of their own words", `Privacy.language` from the
+  client's locale, no words read; kept until another locale arrives; also `language` beside take, follow-ups and
+  heartbeats), agreements that concern the player (own; `players` naming
   them; of others' `server` ones the 6 most relevant: naming the player, made by a player whose last act was near
   them, sharing words with the message, near-duplicates dropped; secret ones only for their owner), observations, the last 10 exchanges verbatim, what the GM did within 150 blocks,
   the last 8 log entries, 5 related memories (search on the message), the 3 most related projects. `memory.search
   {query, limit?}` (with `lease` or `for`): the player's own transcript, the log as they may see it, agreements that
-  concern them, projects; tokens of 3+ letters cut to 5, names with a digit or `_` whole (`Tokens`). Secrecy in code
-  (V7, V23; `Privacy.classify`, the study's `privacy.py`, a natural-language exception to parse-not-match): from the
-  player's own words, `secret` (the entry is theirs alone, others see one "something private" line per request) or
-  `prank` (also a message naming another known player, not "как у X"/"like X": the act is seen, its author hidden);
-  `memory.keep_private {kind}` adds a flag, as `keep_private: none|secret|prank` on `say` and `requests.done` with
-  a lease or `for` does (ADR-11, E7.6: any harness supplies it; none or absent leaves the classifier's reading); nothing
-  lowers one; a flag covers the request's acts and projects, a
+  concern them, projects; tokens of 3+ letters cut to 5, names with a digit or `_` whole (`Tokens`). Secrecy
+  (V7, V23, ADR-11; `Privacy`): the agent's contract parameter, never read from words (E7.7: the stems went after
+  spike Q11 measured the model's flag alone at the same 5 of 143 leaks): `secret` (the entry is theirs alone, others
+  see one "something private" line per request) or `prank` (the act is seen, its author hidden), set by
+  `memory.keep_private {kind}` or `keep_private: none|secret|prank` on `say` and `requests.done` with a lease or
+  `for`; none or absent leaves the flag as it is; nothing lowers one; a flag covers the request's acts and projects, a
   prank also hides the author of the player's own acts of the last 30 minutes (a secret looks back no further than its
   request: the study's E3, a public greenhouse hidden by a later secret), and a secret makes their agreements written
   within 30 minutes secret. Others see a command's own text, never the agent's summary of it. `memory.project {name, text}`
@@ -900,7 +914,7 @@ cached per rule for a second or until the policy or a role changes (`Policies.CH
 `engine` again, a rule with commands `command`. A rule's command template gets a command call's checks at add time
 (no `run_command`/`suggest_command`/`[Almighty]`; on legacy nothing that would need a player's confirmation; by effect
 a template without `{fields}` is decided as the creator, so a kind they lack is refused at add); a say is a
-reply only as a chat line to the creator themself. Pause stops rules made below the owner. A rule is never made
+reply only as a chat line to the creator themself. Pause of one agent stops its rules; pause of all stops every rule an agent made. A rule is never made
 through an admin's one-call approval. Saved rules keep their file's `expires` verbatim; any rule's `ttl_hours`
 expires. Time counts toward `budget_ms` from the rights check on, a non-matching `when` included. Owner-approved scripts: `script {name, args}` (node
 `almighty.scripts.run`, builder) runs `config/almighty/scripts/<name>.groovy` only while its SHA-256 matches the

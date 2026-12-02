@@ -121,7 +121,7 @@ public final class GmServer {
     private final ua.zentix.almighty.feed.Status status;
     private final ua.zentix.almighty.feed.Receipts receipts = new ua.zentix.almighty.feed.Receipts(System::currentTimeMillis);
     private final ua.zentix.almighty.feed.Mutes mutes;
-    private final Pause pause = new Pause();
+    private final Pause pause;
     private final ua.zentix.almighty.policy.Quotas quotas = new ua.zentix.almighty.policy.Quotas(System::currentTimeMillis);
     private final ua.zentix.almighty.bridge.CallRate callRate = new ua.zentix.almighty.bridge.CallRate(System::currentTimeMillis);
     private final ua.zentix.almighty.policy.Roles roles;
@@ -152,6 +152,9 @@ public final class GmServer {
     private long usedThisTick;
 
     private GmServer(MinecraftServer server) {
+        // The owner's pause survives a restart (E0.9); GameTest keeps it in memory, so a failed run never pauses the next.
+        this.pause = new Pause(server instanceof net.minecraft.gametest.framework.GameTestServer || GmServer.configDir == null ? null
+                : GmServer.configDir.resolve("pause.json"));
         this.server = server;
         this.jobs = new Jobs(feed, GmServer::jobNanos);
         this.areas = new Areas(GmConfig.MAX_CHUNKS.get());
@@ -533,25 +536,20 @@ public final class GmServer {
     }
 
     /**
-     * A message addressed to the GM (server thread): its secrecy flags from the player's own words, its request (a
-     * follow-up joins the open one), and the player's transcript. Not for a GM bot's messages.
+     * A message addressed to the GM (server thread): its request (a follow-up joins the open one) and the player's
+     * transcript, with the language of their game. Not for a GM bot's messages. Secrecy is the agent's to say
+     * ({@code keep_private}, ADR-11): the server reads no words for it.
      */
     public void heard(net.minecraft.server.level.ServerPlayer player, JsonObject d, String ticket, String agent, String via, boolean named, boolean verified) {
         String text = d.get("text") instanceof com.google.gson.JsonPrimitive t ? t.getAsString() : "";
         String name = Mc.name(player.getGameProfile());
         long now = System.currentTimeMillis();
-        java.util.Set<String> others = new java.util.LinkedHashSet<>(memory.names());
-        // Players, not the GM's own bots: a message naming a bot is not aimed at anyone.
-        for (var p : server.getPlayerList().getPlayers()) if (bots.of(p) == null) others.add(Mc.name(p.getGameProfile()));
-        others.remove(name);
-        var flags = ua.zentix.almighty.memory.Privacy.classify(text, others);
         int[] pos = {player.getBlockX(), player.getBlockY(), player.getBlockZ()};
         String input = d.get("input") instanceof com.google.gson.JsonPrimitive i ? i.getAsString() : null;
-        String request = requests.message(player.getUUID(), name, agent,
+        requests.message(player.getUUID(), name, agent,
                 new ua.zentix.almighty.feed.Requests.Message(ticket, text, now, via, input, Mc.id(player.level().dimension()).toString(), pos),
-                verified, named, flags);
-        memory.heard(player.getUUID(), name, text, now);
-        if (flags.any()) memory.flag(player.getUUID(), request, flags, now);
+                verified, named);
+        memory.heard(player.getUUID(), name, text, now, ua.zentix.almighty.feed.GmMessages.language(player));
     }
 
     /** A call's ticket ({@code for}), or null. */
@@ -610,6 +608,8 @@ public final class GmServer {
         // [Undo] (and /gm undo) reverts the whole request, newest change first, not just the last call's change.
         List<Long> group = List.copyOf(changes);
         for (long id : group) requestChanges.put(id, group);
+        // Kept in the journal's index too: [Undo] after a restart still reverts the whole request (E3.11).
+        journal.group(group);
         for (var it = requestChanges.keySet().iterator(); requestChanges.size() > 4000 && it.hasNext(); ) {
             it.next();
             it.remove();
@@ -656,12 +656,19 @@ public final class GmServer {
     /** Each change of a receipt's request → all of that request's undoable changes, newest first (bounded). */
     private final Map<Long, List<Long>> requestChanges = new LinkedHashMap<>();
 
+    /** Tests: forget the request groups held in memory, as a restart does (the journal's index keeps them). */
+    public void forgetRequestGroups() {
+        requestChanges.clear();
+    }
+
     /**
      * The changes one undo of change {@code id} reverts, newest first: every undoable change of the request whose
      * receipt it was on, or the change alone. Server thread.
      */
     public List<Long> requestChanges(long id) {
-        return requestChanges.getOrDefault(id, List.of(id));
+        List<Long> group = requestChanges.get(id);
+        if (group == null) group = journal.groupOf(id);
+        return group == null || group.isEmpty() ? List.of(id) : group;
     }
 
     /** Receipts sent this run (tests). */
@@ -2041,6 +2048,93 @@ public final class GmServer {
         return gate;
     }
 
+    /** At most this many changes per {@code /almighty undo since} (the journal keeps 1000). */
+    static final int UNDO_SINCE_MAX = 1000;
+
+    /**
+     * {@code /almighty undo since <time> [agent]} (hard rule 2 at incident scale, E0.10): every change by {@code agent}
+     * (null: by any agent, not the owner's own {@code internal} ones) made at or after {@code since} (epoch ms), not yet
+     * undone and not itself an undo, reverted newest first, each after the one before has finished (the same chained
+     * revert as a request's [Undo]). A change that cannot be reverted is reported and the rest go on. Completes on the
+     * server thread with one summary: {@code changes}, {@code reverted}, {@code conflicts}, {@code missing_mod},
+     * {@code failed}. {@code force}: the owner's force for blocks whose mod is gone (see {@link #revert}).
+     */
+    public CompletableFuture<JsonObject> undoSince(long since, String agent, boolean force) {
+        JsonArray found = journal.list(UNDO_SINCE_MAX, e -> e.get("time").getAsLong() >= since && !e.has("undone_by") && !e.has("open")
+                && !e.get("method").getAsString().equals("undo")
+                && (agent != null ? e.get("agent").getAsString().equals(agent)
+                        : !e.get("agent").getAsString().equals(ua.zentix.almighty.bridge.Caller.INTERNAL.name())));
+        List<Long> ids = new ArrayList<>();
+        for (JsonElement e : found) ids.add(e.getAsJsonObject().get("id").getAsLong());
+        JsonObject summary = new JsonObject();
+        JsonArray reverted = new JsonArray(), failed = new JsonArray();
+        JsonObject missing = new JsonObject();
+        long[] conflicts = {0};
+        JsonArray listed = new JsonArray();
+        ids.forEach(listed::add);
+        summary.add("changes", listed);
+        JsonObject params = new JsonObject();
+        if (force) params.addProperty("force", true);
+        CompletableFuture<Void> chain = CompletableFuture.completedFuture(null);
+        for (long id : ids) {
+            chain = chain.thenCompose(v -> CompletableFuture.supplyAsync(() -> {
+                try {
+                    return revert(id, null, params, 0);
+                } catch (RpcException e) {
+                    throw new java.util.concurrent.CompletionException(e);
+                }
+            }).thenCompose(f -> f).handle((started, e) -> {
+                CompletableFuture<Void> ended = new CompletableFuture<>();
+                server.execute(() -> {
+                    Throwable cause = e instanceof java.util.concurrent.CompletionException c && c.getCause() != null ? c.getCause() : e;
+                    if (cause != null) {
+                        JsonObject f = new JsonObject();
+                        f.addProperty("change", id);
+                        f.addProperty("error", String.valueOf(cause.getMessage()));
+                        failed.add(f);
+                        ended.complete(null);
+                        return;
+                    }
+                    JsonObject r = started.getAsJsonObject();
+                    if (r.has("missing_mod")) {
+                        for (var m : r.getAsJsonObject("missing_mod").entrySet()) {
+                            missing.addProperty(m.getKey(), (missing.has(m.getKey()) ? missing.get(m.getKey()).getAsInt() : 0) + m.getValue().getAsInt());
+                        }
+                    }
+                    List<Job> pieces = new ArrayList<>();
+                    for (JsonElement j : r.getAsJsonArray("jobs")) {
+                        Job job = jobs.get(j.getAsLong());
+                        if (job != null) pieces.add(job);
+                    }
+                    CompletableFuture.allOf(pieces.stream().map(Job::done).toArray(CompletableFuture[]::new)).thenRun(() -> server.execute(() -> {
+                        boolean ok = true;
+                        for (Job job : pieces) {
+                            JsonObject d = job.describe();
+                            if (d.has("conflicts")) conflicts[0] += d.get("conflicts").getAsLong();
+                            if (job.state() != Job.State.DONE) ok = false;
+                        }
+                        if (ok) reverted.add(id);
+                        else {
+                            JsonObject f = new JsonObject();
+                            f.addProperty("change", id);
+                            f.addProperty("error", "a piece of its revert did not finish");
+                            failed.add(f);
+                        }
+                        ended.complete(null);
+                    }));
+                });
+                return ended;
+            }).thenCompose(f -> f));
+        }
+        return chain.thenApply(v -> {
+            summary.add("reverted", reverted);
+            summary.addProperty("conflicts", conflicts[0]);
+            if (!missing.isEmpty()) summary.add("missing_mod", missing);
+            if (!failed.isEmpty()) summary.add("failed", failed);
+            return summary;
+        });
+    }
+
     /** Changes whose revert is running: a second revert of one is refused until the first ends. */
     private final java.util.Set<Long> reverting = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
@@ -2139,6 +2233,9 @@ public final class GmServer {
         }
         final Journal.Records rec;
         final List<Object[]> pieces;
+        // Positions skipped for a block whose mod is gone: the change is then not wholly undone and stays revertible
+        // (the owner may force it later, or revert again once the mod is back).
+        int missingSkipped;
         try {
             Journal.Records r;
             try {
@@ -2159,8 +2256,21 @@ public final class GmServer {
             int minX = 0, maxX = 0, minZ = 0, maxZ = 0, pieceDim = -1;
             if (only != null && !only.own().isEmpty()) built(rec, only);
             List<Integer> kept = new ArrayList<>();
+            // Hole 8 (E0.10): a block whose mod is gone is skipped and named (missing_mod), the rest reverts. The owner's
+            // force (console or an owner command, never an agent) also reverts positions whose new block is gone (what
+            // stands there now is unknown to the world), never one whose old block is gone (it cannot be written).
+            boolean force = caller == null && params != null && params.has("force") && params.get("force").getAsBoolean();
+            int skipped = 0;
             for (int i = 0; i < rec.size(); i++) {
+                if (rec.before()[i] == null || (rec.after()[i] == null && !force)) {
+                    skipped++;
+                    continue;
+                }
                 if (only == null || only.block(rec.dims().get(rec.dim()[i]), rec.pos()[i])) kept.add(i);
+            }
+            missingSkipped = skipped;
+            if (only == null && kept.isEmpty() && skipped > 0 && rec.players().isEmpty() && rec.entities().isEmpty()) {
+                throw RpcException.conflict("Change " + id + " wrote only blocks whose mod is gone: " + rec.missing());
             }
             for (int i : kept) {
                 long pp = rec.pos()[i];
@@ -2223,6 +2333,7 @@ public final class GmServer {
             journal.reverting(id, false);
             throw RpcException.conflict("Change " + id + " was already undone");
         }
+        final int skippedFinal = missingSkipped;
         CompletableFuture<JsonObject> result = onMain(() -> {
             List<Job> started = new ArrayList<>();
             try {
@@ -2245,7 +2356,7 @@ public final class GmServer {
             }
             // Entities and players at once, once the block pieces are queued (newest record first).
             JsonObject others = only == null ? revertOthers(rec, id) : restoreFor(rec, id, only);
-            boolean whole = only == null && !others.has("incomplete");
+            boolean whole = only == null && !others.has("incomplete") && skippedFinal == 0;
             Journal.Change now = Journal.current();
             long by = now == null ? 0 : now.id;
             // Marked undone only when every piece has finished; a failed piece leaves the change revertible again.
@@ -2261,6 +2372,14 @@ public final class GmServer {
             out.add("jobs", jobs);
             out.addProperty("positions", pieces.stream().mapToInt(p -> (int) p[5]).sum());
             if (only != null) out.addProperty("part_of", only.player().toString());
+            if (skippedFinal > 0) {
+                // Positions skipped because their block's mod is gone, by block name (hole 8, E0.10); the change stays
+                // revertible.
+                JsonObject missing = new JsonObject();
+                rec.missing().forEach(missing::addProperty);
+                out.add("missing_mod", missing);
+                out.addProperty("skipped", skippedFinal);
+            }
             for (String k : others.keySet()) out.add(k, others.get(k));
             out.addProperty("note", "what changed since is left: positions as conflicts in each job, player slots and effects as conflicts per player; "
                     + "summoned entities in unloaded chunks (entities.missing) or holding what a player gave them (entities.kept) stay"
@@ -2367,6 +2486,7 @@ public final class GmServer {
     private void built(Journal.Records rec, Journal.Part part) {
         Map<String, Map<Long, net.minecraft.world.level.block.state.BlockState>> first = new java.util.HashMap<>();
         for (int i = 0; i < rec.size(); i++) {
+            if (rec.before()[i] == null) continue;
             first.computeIfAbsent(rec.dims().get(rec.dim()[i]), d -> new java.util.HashMap<>()).putIfAbsent(rec.pos()[i], rec.before()[i]);
         }
         Map<String, Map<Long, net.minecraft.world.level.block.state.BlockState>> left = new java.util.HashMap<>();
@@ -2383,7 +2503,7 @@ public final class GmServer {
             for (int j = 0; j < o.size(); j++) {
                 String d = o.dims().get(o.dim()[j]);
                 Map<Long, net.minecraft.world.level.block.state.BlockState> f = first.get(d);
-                if (f != null && f.containsKey(o.pos()[j])) left.computeIfAbsent(d, x -> new java.util.HashMap<>()).put(o.pos()[j], o.after()[j]);
+                if (f != null && f.containsKey(o.pos()[j]) && o.after()[j] != null) left.computeIfAbsent(d, x -> new java.util.HashMap<>()).put(o.pos()[j], o.after()[j]);
             }
         }
         for (var byDim : left.entrySet()) {
@@ -2495,6 +2615,34 @@ public final class GmServer {
             }
         }
         return stopped;
+    }
+
+    /**
+     * {@code /almighty stop [agent]} (hard rule 2, E0.9): pause that agent (or, null, every agent; kept across restarts),
+     * cancel its jobs (every agent's: all but the owner's own, {@code internal}), which closes their changes so
+     * {@code /almighty undo} can revert them, stop its bots and turn its rules off. {@code resume} lifts the pause only.
+     * Server thread.
+     */
+    public JsonObject stop(String agent) {
+        JsonObject out = new JsonObject();
+        out.addProperty("bots_stopped", pause(agent));
+        out.addProperty("jobs_cancelled", cancelJobs(agent, false));
+        out.add("rules_off", rules.turnOffAgents(agent, "stopped by the owner (/almighty stop)"));
+        return out;
+    }
+
+    /**
+     * Cancel waiting and running jobs: {@code agent}'s, or with null every agent's ({@code everything}: the owner's own
+     * too). A cancelled job ends at once and releases its change. Returns how many. Server thread.
+     */
+    public int cancelJobs(String agent, boolean everything) {
+        int n = 0;
+        for (ua.zentix.almighty.work.Job job : jobs.active()) {
+            boolean match = agent != null ? agent.equals(job.agent())
+                    : everything || !job.agent().equals(ua.zentix.almighty.bridge.Caller.INTERNAL.name());
+            if (match && jobs.cancel(job.id())) n++;
+        }
+        return n;
     }
 
     public ua.zentix.almighty.feed.Status status() {

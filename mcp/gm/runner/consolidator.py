@@ -1,8 +1,12 @@
 """The consolidator (the study's single writer, E″): off the reply path, a cheap model turns a player's new transcript
 lines into dated observations and scoped agreements, written through the mod (`memory.backlog` → model →
-`memory.consolidate`). At most `consolidators` at once, plus a lane of `urgent_consolidators` for lines that may carry
-an agreement for someone else (the study's P08: a permission waited 87 s behind routine ones); one per player at a
-time, and a player marked again while one runs gets another pass after it."""
+`memory.consolidate`). At most `consolidators` at once, plus a lane of `urgent_consolidators` for turns that bind
+someone else (the study's P08: a permission waited 87 s behind routine ones); one per player at a time, and a player
+marked again while one runs gets another pass after it.
+
+With `agreement_gate` on, every agreement for others passes a second cheap model call before it is written (spike
+Q11's gate, `prompts.GATE_SYSTEM`): what it keeps goes to the mod as the player's own (scope self). The mod keeps only
+rule 0 itself (a secret request's agreement is never shared, ADR-11); this gate is the runner's, not a mod guarantee."""
 import asyncio
 import contextlib
 import re
@@ -11,12 +15,6 @@ import time
 import prompts
 from bridge import BridgeError
 
-# A message that may bind someone else: a rule, permission, promise, announcement, relay, or a nickname others use
-# (the study's AGREE_RE; plain stems, as the mod's Privacy: a known exception to "parse, do not pattern-match", natural
-# language). It only hurries a consolidation; what may be shared is the prompt's rule and the mod's check (E4).
-AGREE = re.compile(r"нельз|не надо|не взрыв|разреш|можно|правил|договор|обещ|анонс|объяв|передай|скажи (ему|ей)|"
-                   r"зови(те)? меня|называй|все зовут|запрет|только (мне|я)|дозвол|не можна|скажи йому|передай|"
-                   r"allow|rule|promise|announce|tell (him|her|them)|call me|may use|can use", re.I)
 EVERY = 8   # transcript lines between consolidations while a conversation runs
 
 
@@ -24,14 +22,19 @@ EVERY = 8   # transcript lines between consolidations while a conversation runs
 ONE_SHOT_TIMEOUT = 300
 
 
-def urgent(text, others):
+def urgent(text, others, shared=False):
+    """A turn that binds someone else: the front recorded an agreement for others (`shared`, its `notes {share}` call),
+    or the player's words name another player the runner talks with (plain name tokens). The study's RU/EN AGREE stems
+    are gone (E7.7): the front's own share call says what they guessed at, in any language."""
     t = (text or "").lower()
-    return bool(AGREE.search(t)) or any(len(n) >= 3 and n.lower() in t for n in others)
+    return shared or any(len(n) >= 3 and n.lower() in t for n in others)
 
 
 class Consolidator:
     def __init__(self, settings, bridge, factory, budget, log=print):
         self.bridge, self.factory, self.budget, self.log = bridge, factory, budget, log
+        self.gate_on = getattr(settings, "agreement_gate", False)
+        self.gated = {"share": 0, "keep": 0}
         self.normal = asyncio.Semaphore(settings.consolidators)
         self.fast = asyncio.Semaphore(settings.urgent_consolidators)
         self.tasks, self.dirty, self.lines = {}, set(), {}
@@ -42,10 +45,10 @@ class Consolidator:
         self.yielded = 0
         self.urgent = set()
 
-    def counted(self, player, n, text="", others=()):
+    def counted(self, player, n, text="", others=(), shared=False):
         """After a turn: `n` transcript lines more; consolidates every EVERY lines, at once when urgent."""
         self.lines[player] = self.lines.get(player, 0) + n
-        hurry = urgent(text, others)
+        hurry = urgent(text, others, shared)
         if hurry or self.lines[player] >= EVERY:
             self.soon(player, hurry)
 
@@ -105,6 +108,8 @@ class Consolidator:
         got = prompts.parse_consolidation(out)
         if got is None:
             raise ValueError("the model wrote no JSON object")
+        if self.gate_on:
+            got["agreements"] = await self.gate(player, got["agreements"], backlog, hurry)
         params = dict(got, player=player, upto=backlog.get("upto", 0))
         for attempt in range(3):
             try:
@@ -114,6 +119,34 @@ class Consolidator:
                 if e.code != "busy" or attempt == 2:
                     raise
                 await asyncio.sleep(2)
+
+    async def gate(self, player, agreements, backlog, hurry=False):
+        """The optional agreement gate: one cheap call over this pass's agreements for others; each it keeps (or leaves
+        unanswered: a failed gate shares nothing) becomes the player's own. Self agreements are not asked about."""
+        shared = [a for a in agreements if a["scope"] != "self"]
+        if not shared:
+            return agreements
+        t0 = time.time()
+        try:
+            async with self.slot(urgent=hurry):
+                out, cost = await asyncio.wait_for(self.factory.one_shot(
+                    "consolidator", prompts.GATE_SYSTEM, prompts.gate_prompt(shared, backlog),
+                    "gate-" + re.sub(r"[^A-Za-z0-9_]", "_", player)), ONE_SHOT_TIMEOUT)
+            self.budget.add(cost, lane="gate", player=player, turn_s=round(time.time() - t0, 3), lines=len(shared))
+            answers = prompts.parse_gate(out, len(shared))
+        except Exception as e:   # never fatal: kept as the player's own, nothing lost
+            self.log(f"agreement gate for {player} failed: {type(e).__name__}: {e}")
+            answers = [None] * len(shared)
+        verdict = {id(a): v for a, v in zip(shared, answers)}
+        result = []
+        for a in agreements:
+            if a["scope"] == "self":
+                result.append(a)
+                continue
+            share = verdict.get(id(a)) == "share"
+            self.gated["share" if share else "keep"] += 1
+            result.append(a if share else {"text": a["text"], "scope": "self"})
+        return result
 
     async def start_backlog(self):
         """At start: every player the mod holds unconsolidated lines for (a restart or a kill lost nothing)."""

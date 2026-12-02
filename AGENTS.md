@@ -759,7 +759,9 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   (V7, V23; `Privacy.classify`, the study's `privacy.py`, a natural-language exception to parse-not-match): from the
   player's own words, `secret` (the entry is theirs alone, others see one "something private" line per request) or
   `prank` (also a message naming another known player, not "как у X"/"like X": the act is seen, its author hidden);
-  `memory.keep_private {kind}` adds a flag, nothing lowers one; a flag covers the request's acts and projects, a
+  `memory.keep_private {kind}` adds a flag, as `keep_private: none|secret|prank` on `say` and `requests.done` with
+  a lease or `for` does (ADR-11, E7.6: any harness supplies it; none or absent leaves the classifier's reading); nothing
+  lowers one; a flag covers the request's acts and projects, a
   prank also hides the author of the player's own acts of the last 30 minutes (a secret looks back no further than its
   request: the study's E3, a public greenhouse hidden by a later secret), and a secret makes their agreements written
   within 30 minutes secret. Others see a command's own text, never the agent's summary of it. `memory.project {name, text}`

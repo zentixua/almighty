@@ -265,6 +265,42 @@ public final class GmRequestsGameTests {
     }
 
     /**
+     * ADR-11 (E7.6): any harness marks its request private with keep_private on say and requests.done: the flag
+     * rises (none never lowers it), rule 0 holds (a secret request's agreement for others is kept as the player's own).
+     */
+    @GameTest(template = "floor", batch = "gm_requests_keep_private", timeoutTicks = 100)
+    public static void keepPrivateOnSayAndDoneOnlyRaises(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = friends(h, gm);
+        ServerPlayer dan = player(h, "e76-dan", UUID.randomUUID());
+        try {
+            drain(gm);
+            gmCommand(h, dan, "build me a little shed by the lake");
+            JsonObject taken = call(gm, "requests.take", new JsonObject());
+            check(!taken.has("private"), "plain words: not flagged by the server: " + taken);
+            String lease = taken.get("lease").getAsString(), request = taken.get("request").getAsString();
+            call(gm, "say", params("{\"text\":\"On it\",\"keep_private\":\"secret\",\"lease\":\"%s\"}", lease));
+            check(gm.requests().flags(request).secret(), "say's keep_private raised it to secret");
+            call(gm, "say", params("{\"text\":\"Still on it\",\"keep_private\":\"none\",\"lease\":\"%s\"}", lease));
+            check(gm.requests().flags(request).secret(), "none never lowers it");
+            JsonObject shared = call(gm, "memory.share", params("{\"text\":\"e76_eve may use the shed\",\"players\":[\"e76_eve\"],"
+                    + "\"lease\":\"%s\"}", lease));
+            check(shared.has("result") && shared.get("result").getAsString().contains("not shared"), "rule 0: a secret request shares nothing: " + shared);
+            try {
+                gm.dispatch().invoke(GM, "say", params("{\"text\":\"x\",\"keep_private\":\"maybe\",\"lease\":\"%s\"}", lease));
+                throw new GameTestAssertException("an unknown keep_private ran");
+            } catch (RpcException e) {
+                check(e.status() == 400, "unknown value refused: " + e.getMessage());
+            }
+            call(gm, "requests.done", params("{\"lease\":\"%s\",\"keep_private\":\"prank\"}", lease));
+            check(gm.requests().flags(request).prank() && gm.requests().flags(request).secret(), "done's keep_private raised prank too, secret kept");
+        } finally {
+            restore(h, gm, before, dan);
+        }
+        h.succeed();
+    }
+
+    /**
      * Scaling X6: what the GM records during a turn ({@code memory.share} with the request's lease) reaches the named
      * player's next request at once, nobody else's; the consolidator reads the backlog unasked, and a call answering a
      * player cannot; the reply language comes beside the request.

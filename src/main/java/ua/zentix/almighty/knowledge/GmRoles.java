@@ -60,6 +60,26 @@ public final class GmRoles {
         return SHIPPED.get(DEFAULT).strip();
     }
 
+    /** The note serving every template (G8): the GM reads one and, when the owner picks it, writes it as the agent's copy. */
+    public static final String NOTE_ID = "almighty:roles";
+
+    /**
+     * The shipped templates as one note (progressive disclosure: one line in the index). An owner's "be Chaos" is a
+     * {@code file} write of that template's text (or the owner's own edit of it) to {@code roles/<agent>.md}.
+     */
+    static Notes.Note templatesNote() {
+        StringBuilder body = new StringBuilder("# Role templates\n"
+                + "Who a game master is on this server comes from its role: the owner's own copy `roles/<agent>.md` in the config folder,"
+                + " else the Companion. When the owner picks one of these (\"be Chaos\", \"be a calm helper\"), write that template's"
+                + " text, or the owner's edit of it, with `call file {action: \"write\", path: \"roles/<agent>.md\", text}` and their `for`"
+                + " (the owner's file: history, and `file {action: \"undo\"}` walks it back; an empty text returns to the Companion)."
+                + " It applies from the next new session.\n");
+        for (String t : TEMPLATES) body.append("\n<!-- template: ").append(t).append(" -->\n").append(SHIPPED.get(t).strip()).append('\n');
+        return new Notes.Note(NOTE_ID, "mod:almighty", new Frontmatter(Map.of("name", "roles",
+                "description", "Role templates (Companion, Chaos, Helper, Story, Host) and how the owner picks one: roles/<agent>.md."),
+                body.toString()), null);
+    }
+
     /** The role as the first block of a request's context. */
     public static String contextBlock(String role) {
         return "Your role on this server (who you are; the base and the house norms come first):\n" + role;

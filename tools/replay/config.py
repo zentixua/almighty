@@ -23,5 +23,5 @@ def character_text():
     if CHARACTER:
         return open(CHARACTER, encoding="utf-8").read()
     base = open(os.path.join(GM_DIR, "base.md"), encoding="utf-8").read().strip()
-    role = open(os.path.join(GM_DIR, "role.md"), encoding="utf-8").read().strip()
+    role = open(os.path.join(GM_DIR, "..", "roles", "companion.md"), encoding="utf-8").read().strip()
     return base + "\n\n" + role + "\n"

@@ -25,6 +25,9 @@ import java.util.Map;
  * blocks, 4 100 went through {@code LevelChunk.setBlockState} (the journal's write hook); its ruins write chunk
  * sections directly, and it also puts new section objects in place of old ones, which no write hook can see.
  *
+ * <p>Not only strikes (E3.10): any command whose effect-table entry names a {@code reach} opens a snapshot here
+ * ({@code GmServer.strikes}), whatever its kind; only an explosive one also opens the explosion window.
+ *
  * <p>So a strike window ({@link Journal#strike}) copies the block sections of its box when it opens (vanilla's own
  * {@code PalettedContainer.copy}; a section of air alone is not copied, as only fire there could count) with the data
  * of their block entities, and copies a chunk that loads during the window through the loader's chunk-load event,

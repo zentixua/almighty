@@ -207,15 +207,13 @@ public final class AlmightyCommand {
         source.sendSuccess(() -> Component.literal("Decided (" + profile.name() + ", " + role.id() + "): " + decision.outcome().id()
                 + (decision.reason() == null ? " at level " + decision.level() : " — " + decision.layer() + ": " + decision.reason())), false);
         for (String t : decision.trace()) source.sendSuccess(() -> Component.literal("  " + t), false);
-        if (ua.zentix.almighty.policy.rights.LiveTable.ON) {
-            // The rights table's row behind each kind (E2.2): the requester's and the ceiling's deciding row by its source.
-            java.util.Set<String> kinds = new java.util.LinkedHashSet<>();
-            for (var e : list) if (e.parsed()) kinds.addAll(e.kinds());
-            var subject = new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, player.getUUID(),
-                    ua.zentix.almighty.policy.Identity.verified(player.getUUID()), agent, ceiling, op);
-            for (String t : gm.rights().table(profile).trace(subject, kinds, null, gm.rights().now())) {
-                source.sendSuccess(() -> Component.literal("  rights: " + t), false);
-            }
+        // The rights table's row behind each kind (E2.2): the requester's and the ceiling's deciding row by its source.
+        java.util.Set<String> kinds = new java.util.LinkedHashSet<>();
+        for (var e : list) if (e.parsed()) kinds.addAll(e.kinds());
+        var subject = new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, player.getUUID(),
+                ua.zentix.almighty.policy.Identity.verified(player.getUUID()), agent, ceiling, op);
+        for (String t : gm.rights().table(profile).trace(subject, kinds, null, gm.rights().now())) {
+            source.sendSuccess(() -> Component.literal("  rights: " + t), false);
         }
         String first = ua.zentix.almighty.policy.effect.Effects.listed(policy.safety().confirmFirst(), list);
         if (first != null && role != ua.zentix.almighty.policy.Role.OWNER) {
@@ -718,7 +716,7 @@ public final class AlmightyCommand {
         boolean may = p != null && (id == null ? source.getEntity() == null && Mc.has(source, 4)
                 : p.kind == ua.zentix.almighty.policy.Confirmations.Kind.REQUESTER ? id.equals(p.confirmer)
                 : ua.zentix.almighty.policy.Identity.verified(id) && ua.zentix.almighty.policy.Nodes.holds(id, p.node)
-                && (p.node == ua.zentix.almighty.policy.Node.ENGINE || ua.zentix.almighty.policy.Nodes.holds(id, ua.zentix.almighty.policy.Node.APPROVE)));
+                && (p.node == ua.zentix.almighty.policy.Node.POLICY_APPROVE || ua.zentix.almighty.policy.Nodes.holds(id, ua.zentix.almighty.policy.Node.APPROVE)));
         if (!may) {
             source.sendFailure(ua.zentix.almighty.policy.Prompts.line("almighty.decide.gone", ua.zentix.almighty.feed.GmMessages.language(by)));
             return 0;
@@ -737,7 +735,7 @@ public final class AlmightyCommand {
         int n = 0;
         for (var p : gm.decisions().confirmations().waitingForAdmins()) {
             if (id == null ? !Mc.has(source, 4) : !(ua.zentix.almighty.policy.Identity.verified(id) && ua.zentix.almighty.policy.Nodes.holds(id, p.node)
-                    && (p.node == ua.zentix.almighty.policy.Node.ENGINE || ua.zentix.almighty.policy.Nodes.holds(id, ua.zentix.almighty.policy.Node.APPROVE)))) continue;
+                    && (p.node == ua.zentix.almighty.policy.Node.POLICY_APPROVE || ua.zentix.almighty.policy.Nodes.holds(id, ua.zentix.almighty.policy.Node.APPROVE)))) continue;
             // The console and Bedrock players cannot click: the typed commands and the exact call written out.
             Component line = ua.zentix.almighty.policy.Prompts.inboxLine(p, lang, id == null || ua.zentix.almighty.policy.Identity.bedrock(id));
             source.sendSuccess(() -> line, false);

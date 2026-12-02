@@ -25,13 +25,15 @@ import java.util.regex.Pattern;
  * (an agent raised to an owner ceiling) need the console;</li>
  * <li>a player's request — never: players cannot originate policy changes;</li>
  * <li>the agent's own initiative — a change that only restricts applies at once; one that grants anything waits
- * for one owner's approval (the admin digest, decided by a holder of {@code almighty.engine}).</li>
+ * for one owner's approval (the admin digest, decided by a holder of {@code almighty.policy.approve}).</li>
  * </ul>
  */
 public final class ConfigFiles {
     private static final Pattern SCRIPT = Pattern.compile("scripts/[a-z0-9_-]{1,40}\\.groovy");
     /** The owner's server-wide notes ({@code server:<name>} in {@code notes}), plan 4.10. */
     private static final Pattern NOTE = Pattern.compile("notes/[a-z0-9_-]{1,40}(/[a-z0-9_-]{1,40})?\\.md");
+    /** A game master's role in the owner's words ({@code roles/<agent>.md}, E7.2; none: the Companion). */
+    private static final Pattern ROLE = Pattern.compile("roles/[a-z0-9_-]{1,40}\\.md");
 
     private final Path dir;
     private final Policies policies;
@@ -177,7 +179,7 @@ public final class ConfigFiles {
         }
     }
 
-    /** The game's asker: an admin confirmation of the exact call, decided by a holder of {@code almighty.engine}. */
+    /** The game's asker: an admin confirmation of the exact call, decided by a holder of {@code almighty.policy.approve}. */
     public static Asker digest(Decisions decisions) {
         return new Asker() {
             @Override
@@ -193,7 +195,7 @@ public final class ConfigFiles {
                     java.util.UUID owner = a.caller().requester();
                     if (owner == null) return new RpcException(403, "policy", "A profile that grants is proposed with the owner's ticket");
                     Confirmations.Pending pending = decisions.confirmations().ask(Confirmations.Kind.REQUESTER, a.caller(), "file", a.raw(),
-                            owner, Node.ENGINE, owner, "the owner", display);
+                            owner, Node.POLICY_APPROVE, owner, "the owner", display);
                     decisions.tellPlayer(owner, display + ":\n" + details);
                     decisions.prompt(pending);
                     return Confirmations.waiting(pending, who);
@@ -210,7 +212,7 @@ public final class ConfigFiles {
                 String display = "file: the agent proposes policy.toml (" + text.lines().count() + " lines, sha256 " + sha(text)
                         + "), which grants " + grants;
                 Confirmations.Pending pending = decisions.confirmations().ask(Confirmations.Kind.ADMIN, a.caller(), "file", a.raw(),
-                        null, Node.ENGINE, null, "the agent", display);
+                        null, Node.POLICY_APPROVE, null, "the agent", display);
                 if (pending.count() == 1) decisions.prompt(pending);
                 return Confirmations.waiting(pending, "the owner (it grants " + grants + ")");
             } catch (RpcException e) {
@@ -234,9 +236,11 @@ public final class ConfigFiles {
     }
 
     private Path resolve(String path) throws RpcException {
-        if (path.equals("policy.toml") || SCRIPT.matcher(path).matches() || NOTE.matcher(path).matches()) return dir.resolve(path);
-        throw RpcException.badRequest("path: policy.toml, scripts/<name>.groovy, notes/<name>.md (lowercase letters, digits, - and _), "
-                + NORMS + " or " + WORLD);
+        if (path.equals("policy.toml") || SCRIPT.matcher(path).matches() || NOTE.matcher(path).matches() || ROLE.matcher(path).matches()) {
+            return dir.resolve(path);
+        }
+        throw RpcException.badRequest("path: policy.toml, scripts/<name>.groovy, notes/<name>.md, roles/<agent>.md (lowercase letters, "
+                + "digits, - and _), " + NORMS + " or " + WORLD);
     }
 
     static final String APPROVED = "scripts/approved.json";
@@ -255,7 +259,7 @@ public final class ConfigFiles {
     private JsonObject undoDocument(Args a, String path) throws IOException, RpcException {
         if (!owner(a)) throw new RpcException(403, "policy", path + " is walked back only when the owner asks");
         try {
-            var r = store(path, NOTE.matcher(path).matches()).undo(path);
+            var r = store(path, NOTE.matcher(path).matches() || ROLE.matcher(path).matches()).undo(path);
             if (r == null) throw RpcException.notFound("No earlier " + path + " saved");
             if (r.reload() != null) throw new RpcException(500, "reload", r.reload());
             return done(path, "undo", "the earlier text is back");
@@ -296,6 +300,12 @@ public final class ConfigFiles {
         Path scripts = dir.resolve("scripts");
         if (Files.isDirectory(scripts)) {
             try (DirectoryStream<Path> s = Files.newDirectoryStream(scripts, "*.groovy")) {
+                s.forEach(paths::add);
+            }
+        }
+        Path roles = dir.resolve("roles");
+        if (Files.isDirectory(roles)) {
+            try (DirectoryStream<Path> s = Files.newDirectoryStream(roles, "*.md")) {
                 s.forEach(paths::add);
             }
         }
@@ -363,11 +373,11 @@ public final class ConfigFiles {
                 && WORLD.equals(running.params.has("path") ? running.params.get("path").getAsString() : null);
     }
 
-    /** This exact call was allowed in game by a holder of almighty.engine (the owner's digest), not any admin ask. */
+    /** This exact call was allowed in game by a holder of almighty.policy.approve (the owner's digest), not any admin ask. */
     private static boolean approved() {
         Confirmations.Pending running = Confirmations.running();
         return running != null && running.kind == Confirmations.Kind.ADMIN && running.method.equals("file")
-                && running.node == Node.ENGINE && running.decider != null;
+                && running.node == Node.POLICY_APPROVE && running.decider != null;
     }
 
     /**
@@ -397,6 +407,16 @@ public final class ConfigFiles {
         boolean owner = owner(a);
         if (!owner && a.caller().requester() != null && !approved()) {
             throw new RpcException(403, "policy", "Players cannot change Almighty's files (only the owner, or restricting changes by the agent)");
+        }
+        if (ROLE.matcher(path).matches()) {
+            // A game master's role is who it is on this server: the owner's words only (E7.2). Empty: back to the template.
+            if (!owner) throw new RpcException(403, "policy", "A game master's role is written only when the owner asks");
+            if (text.isEmpty()) {
+                if (Files.exists(p)) store(path, true).write(path, "");
+                return done(path, what, "removed; this game master is the Companion again");
+            }
+            store(path, true).write(path, text);
+            return done(path, what, "written; it is that game master's role from its next request");
         }
         if (NOTE.matcher(path).matches()) {
             // The owner's server notes are served as the owner's (plan 5.4): written only when the owner asks. The

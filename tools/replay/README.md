@@ -1,6 +1,6 @@
 # Character and request replay
 
-The acceptance check for the GM's shipped guidance. It covers the base and default role (`gm/base.md`, `gm/role.md`), the house norms
+The acceptance check for the GM's shipped guidance. It covers the base and default role (`gm/base.md`, `roles/companion.md`), the house norms
 and the profiles (feedback tasks F1, F11 and F16) and the shipped runner (scaling X6). It plays scripted players'
 `/gm` requests against a local trial server, runs the GM as `claude -p` with only Almighty's tools, checks the world
 afterwards in code, and has a blind model grade each run against a fixed rubric. CI does not run it, because it
@@ -18,8 +18,8 @@ Two sets:
 Players are synthetic: ZentixUA, the owner and the repository's author; BadgerK and LenaPixel, two friends. The
 30.11 measurement used the real friends' names, and the texts here carry the same intent under these names.
 
-The GM reads exactly what the mod ships. Its `CLAUDE.md` is `gm/base.md` then `gm/role.md` (the `almighty:game_master`
-note's text), byte for byte, plus three lines of
+The GM reads exactly what the mod ships. Its `CLAUDE.md` is `gm/base.md` then `roles/companion.md` (the base note, then the
+Companion role the runner sends first), byte for byte, plus three lines of
 server facts. The house norms arrive from the server beside the addressed message (`norms` on the `events` page,
 the per-request digest); they are not in `CLAUDE.md`. The world's profile is the one that goes with the norms
 (`scenarios.TEMPLATES`). World notes are cleared before every scenario. All text is synthetic; no player's chat
@@ -45,7 +45,7 @@ is kept here.
 Environment variables (see [config.py](config.py)) move everything, so two replays can share a machine:
 `REPLAY_SRV`, `REPLAY_TMUX`, `REPLAY_MC_PORT`, `REPLAY_BRIDGE`, `REPLAY_BOTS` (`bots.js` reads `REPLAY_MC_PORT` and
 `REPLAY_BOTS_PORT`), `REPLAY_OUT` (results, default `$TMPDIR/replay`) and `REPLAY_CHARACTER` (one file in
-place of the base and role; default: this repository's `gm/base.md` and `gm/role.md`).
+place of the base and role; default: this repository's `gm/base.md` and `roles/companion.md`).
 
 ## Run
 

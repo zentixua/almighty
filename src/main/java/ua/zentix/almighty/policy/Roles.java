@@ -121,7 +121,8 @@ public final class Roles {
      * hold everything). A wider grant of the same right replaces a narrower one. Returns null, or why not.
      */
     public synchronized String grantKind(Node node, Role role, long until, String by) {
-        if (node.defaultRole().compareTo(Role.BUILDER) > 0) return node.key() + " is above a builder's rights: never granted to a role by a click";
+        // The mod's own default bounds a click (E2.3): a datapack lowering a default never makes a right grantable.
+        if (ua.zentix.almighty.policy.rights.MethodDefaults.builtIn(node).compareTo(Role.BUILDER) > 0) return node.key() + " is above a builder's rights: never granted to a role by a click";
         if (role == null || role == Role.OWNER || role == Role.GUEST) return "a right is granted to a role between member and admin";
         if (role.atLeast(node.defaultRole())) return role.id() + " already holds " + node.key();
         kinds.put(node.id(), new KindGrant(node.id(), role, until, by));
@@ -209,7 +210,7 @@ public final class Roles {
                 }
                 Node n = null;
                 for (Node x : Node.values()) if (x.id().equals(e.getKey())) n = x;
-                if (r == null || r == Role.OWNER || r == Role.GUEST || n == null || n.defaultRole().compareTo(Role.BUILDER) > 0) continue;
+                if (r == null || r == Role.OWNER || r == Role.GUEST || n == null || ua.zentix.almighty.policy.rights.MethodDefaults.builtIn(n).compareTo(Role.BUILDER) > 0) continue;
                 kinds.put(n.id(), new KindGrant(n.id(), r, g.has("until") ? g.get("until").getAsLong() : 0, g.has("by") ? g.get("by").getAsString() : ""));
             }
         } catch (IOException | RuntimeException e) {
@@ -331,7 +332,7 @@ public final class Roles {
         try {
             // Through the config root's document store (E4.2): atomic, the replaced text kept in history.
             ua.zentix.almighty.documents.DocumentStore.at(file.toAbsolutePath().getParent())
-                    .declare(file.getFileName().toString(), true).write(file.getFileName().toString(), GSON.toJson(o));
+                    .declare(file.getFileName().toString(), true).save(file.getFileName().toString(), GSON.toJson(o));
         } catch (IOException | ua.zentix.almighty.documents.DocumentStore.Invalid | ua.zentix.almighty.documents.DocumentStore.Conflict e) {
             LOG.warn("Almighty: cannot write {}: {}", file, e.toString());
         }

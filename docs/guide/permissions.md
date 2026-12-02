@@ -33,7 +33,7 @@ never lowers what the preset or operator level gives (to restrict someone, use L
 The game master gives roles by asking too ("make Bob a builder until 23:00"; `until` is in the policy's `timezone`). An
 owner's or admin's request applies at once, for roles below the requester's own. On its own initiative the agent may
 only clear or narrow an existing grant (a role no higher, ending no later; owners online are told); any other grant
-waits for a holder of `almighty.engine` to allow it in game.
+waits for a holder of `almighty.policy.approve` to allow it in game.
 
 ### Verified players
 
@@ -110,6 +110,11 @@ game with `/gm`, your request carries your owner rights. To give the app your ri
 Each capability is a permission node `almighty.<name>`. Without a permission plugin each one answers from the role
 ladder at its default role.
 
+The default roles are data: the mod's `data/almighty/almighty/rights/methods.json`. A datapack's
+`data/<namespace>/almighty/rights/*.json` or your own `config/almighty/rights/*.json` changes them, for example
+`{"defaults": {"web.read": "guest", "bots.admin": "builder"}}` (a later file wins). Only your own files may lower
+a node whose default is admin or owner. Changes apply within two seconds.
+
 | Node | Default role | Allows |
 |---|---|---|
 | `almighty.knowledge` | guest | Read notes, the server catalog and the event feed |
@@ -131,6 +136,7 @@ ladder at its default role.
 | `almighty.audit` | admin | Read the audit log |
 | `almighty.approve` | admin | Decide players' commands above their rights (`ask_admin`) |
 | `almighty.engine` | owner | Scripts and rules with scripts: code in the server's Java process |
+| `almighty.policy.approve` | owner | Allow the game master's own changes to the policy and roles |
 
 ### LuckPerms
 
@@ -396,7 +402,7 @@ notes in `config/almighty/notes/` (any agent reads the notes):
 - **Your request** (you are an owner and ask in game with `/gm`) applies at once.
 - **The agent's own proposal** applies at once only if it restricts. Anything that grants more (a more open preset,
   a new or removed owner, a higher ceiling or floor, a narrower deny zone, a wider arena, larger quotas) waits for a holder of
-  `almighty.engine` to allow it in game; you see a summary of the change.
+  `almighty.policy.approve` to allow it in game; you see a summary of the change.
 - **A player's request** to change the policy is refused.
 
 Every write is checked first; the previous file goes to `config/almighty/policy.history/` (50 kept), and

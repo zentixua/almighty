@@ -178,7 +178,12 @@ class GateTest {
             Policy two = Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + guest + "\", \"" + ghost + "\"]");
             Nodes.start(null, () -> two);
             Gate g2 = new Gate(Policies.of(two), tickets, (id, n) -> false, name -> false);
-            e = assertThrows(RpcException.class, () -> g2.check(gm, "script", json("{\"code\":\"1\",\"for\":\"" + t + "\"}")));
+            // The asker is an owner here; agent mod's ceiling (admin, unlisted) keeps engine out of its reach (an owner
+            // under gm's owner ceiling holds everything: E2.2's table short-circuits owners as Nodes.holds does).
+            Caller mod = new Caller(agents.get("mod"), "127.0.0.1");
+            String tm = Tickets.newId();
+            tickets.mint(tm, guest, "Guest", "mod", 1, true);
+            e = assertThrows(RpcException.class, () -> g2.check(mod, "script", json("{\"code\":\"1\",\"for\":\"" + tm + "\"}")));
             assertEquals("[]", e.details().get("who_can_allow").toString());
             assertTrue(e.details().get("plain").getAsString().endsWith("The server owner can allow it."), e.details().get("plain").getAsString());
             // Public: staff, never names to strangers.

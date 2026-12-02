@@ -304,29 +304,6 @@ public final class Nodes {
     }
 
     /**
-     * F15: the effect kinds a player holds, by precedence: an explicit value of the node {@code almighty.kind.<kind>}
-     * (a permission plugin; false wins over the profile) over {@code fallback} (the profile's kinds at the player's
-     * role, which a {@code roles.json} grant already raised). The deny list and content limits come before this and
-     * no node lifts them. An owner, an unverified or an offline player: {@code fallback} as it is.
-     */
-    public static java.util.Set<String> kinds(UUID id, java.util.Set<String> fallback) {
-        if (id == null || !Identity.verified(id) || role(id) == Role.OWNER) return fallback;
-        Handler h = handler;
-        ServerPlayer player = server == null ? null : online.get(id);
-        boolean platform = Platform.present() && player != null;
-        if (h == null && !platform) return fallback;
-        java.util.Set<String> out = new java.util.LinkedHashSet<>(fallback);
-        for (String k : KIND_NODES) {
-            Boolean v = h == null ? null : h.kind(id, k);
-            if (v == null && platform) v = Platform.get().kind(player, k);
-            if (v == null) continue;
-            if (v) out.add(k);
-            else out.remove(k);
-        }
-        return out;
-    }
-
-    /**
      * F15: the explicit value of the node {@code almighty.kind.<kind>} for a verified online player below owner (a
      * permission plugin's), or null: unset, an owner, an unverified or an offline player, or a kind with no node.
      */

@@ -300,6 +300,8 @@ public final class GmServer {
         this.rights = new ua.zentix.almighty.policy.rights.LiveTable(policies::current, profiles::active, roles::kindGrants,
                 Nodes.live(Nodes::holds));
         gate.table(rights);
+        // E2.9: the places installed mods declare unsafe (Sable's plots), for the deny list; none without such a mod.
+        ua.zentix.almighty.world.UnsafeRegions.set(ua.zentix.almighty.compat.Compat.unsafeRegions());
         dispatch.requester((caller, params) -> {
             try {
                 return params.get("for").isJsonPrimitive() ? tickets.check(params.get("for").getAsString(), caller.name()).player() : null;

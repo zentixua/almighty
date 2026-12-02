@@ -4,7 +4,10 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import ua.zentix.almighty.world.UnsafeRegions;
 import ua.zentix.almighty.bridge.RpcException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -14,6 +17,28 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /** One case per deny-list entry (AGENTS.md "Test invariants"), plus the near misses that must stay allowed. */
 class DenyListTest {
+    /** Sable's plots as compat/sable declares them (SablePlots.REGION; that package is not on every node). */
+    static final UnsafeRegions.Region PLOTS = new UnsafeRegions.Region("Sable ship plots", 20_000_000, "build", "bot", "command");
+
+    @BeforeEach
+    void sableInstalled() {
+        UnsafeRegions.set(java.util.List.of(PLOTS));
+    }
+
+    @AfterEach
+    void noMods() {
+        UnsafeRegions.set(java.util.List.of());
+    }
+
+    /** E2.9: the 20 M band is Sable's, declared by its compat module: without the mod nothing is refused there. */
+    @Test
+    void noPlotsWithoutSable() {
+        UnsafeRegions.set(java.util.List.of());
+        assertNull(DenyList.command("tp @s 20000000 64 0"));
+        assertNull(DenyList.reason("area.prepare", json("{\"from\":[20000000,0],\"to\":[20000010,10]}")));
+        assertNull(DenyList.reason("bot.spawn", json("{\"name\":\"b\",\"pos\":[0,64,-20000000]}")));
+    }
+
     private static JsonObject json(String s) {
         return JsonParser.parseString(s).getAsJsonObject();
     }
@@ -59,7 +84,10 @@ class DenyListTest {
     @ParameterizedTest
     @ValueSource(strings = {
             "level.getChunkNow(0, 0)", "gm.command('say hi')", "1 + 2", "player.sleeping", "state.registered = true",
-            "list.collect { it * 2 }"})
+            "list.collect { it * 2 }",
+            // E2.9: read from the parse, so words that only name a call are not refused.
+            "// never Thread.sleep(5) here\n1", "gm.command('say do not getChunk(0,0)')", "def note = 'System.exit(0)'; note",
+            "/* new Thread() */ 2", "entity.sleep(pos)"})
     void allowedScripts(String code) {
         assertNull(DenyList.script(code), code);
     }

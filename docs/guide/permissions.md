@@ -143,11 +143,11 @@ a node whose default is admin or owner. Changes apply within two seconds.
 | `almighty.file.notes` | owner | Write the owner's server notes (`notes/<name>.md`) |
 | `almighty.file.roles` | owner | Write a game master's role (`roles/<agent>.md`) |
 | `almighty.file.scripts` | owner | Read and write scripts (they run only once the owner approves them) |
-| `almighty.file.grants` | owner | Walk granted roles and grants to roles back |
 
 The `almighty.file.*` rows decide who may change which of Almighty's files through the game master. Lower one in
 `config/almighty/rights/<name>.json`, for example `{"defaults": {"file.notes": "builder"}}` lets builders write the
-server notes and nothing else; a datapack cannot lower them.
+server notes and nothing else; a datapack cannot lower them. Walking back script approvals, granted roles and grants
+to roles stays the owner's whatever these rows say.
 
 ### LuckPerms
 

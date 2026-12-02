@@ -515,6 +515,12 @@ public final class GmGateGameTests {
                     "the builder wrote the norms");
             check(refused(gm, "file", params("{\"action\":\"write\",\"path\":\"scripts/e45.groovy\",\"text\":\"1\",\"for\":\"%s\"}", bt)).status() == 403,
                     "the builder wrote a script");
+            // Lowered for scripts too, a builder writes one, but walking an approval back stays the owner's (review).
+            java.nio.file.Files.writeString(rights, "{\"defaults\": {\"file.notes\": \"builder\", \"file.scripts\": \"builder\"}}");
+            ua.zentix.almighty.policy.rights.MethodDefaults.load(server.getResourceManager(), gm.rightsDir());
+            gm.dispatch().invoke(GM, "file", params("{\"action\":\"write\",\"path\":\"scripts/e45.groovy\",\"text\":\"1\",\"for\":\"%s\"}", bt)).join();
+            check(refused(gm, "file", params("{\"action\":\"undo\",\"path\":\"scripts/approved.json\",\"for\":\"%s\"}", bt)).status() == 403,
+                    "the builder walked an approval back");
         } finally {
             java.nio.file.Files.deleteIfExists(rights);
             ua.zentix.almighty.policy.rights.MethodDefaults.load(server.getResourceManager(), gm.rightsDir());

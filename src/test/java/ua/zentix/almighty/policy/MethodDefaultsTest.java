@@ -72,8 +72,7 @@ class MethodDefaultsTest {
         MethodDefaults.apply(into, mod, "config:x", "{\"defaults\": {\"file.notes\": \"builder\"}}", true, errs);
         assertEquals(Role.BUILDER, into.get(Node.FILE_NOTES).role(), "the owner's file can");
         assertEquals(Node.FILE_NOTES, ConfigFiles.area("notes/farm.md"));
-        assertEquals(Node.FILE_SCRIPTS, ConfigFiles.area("scripts/approved.json"));
-        assertEquals(Node.FILE_GRANTS, ConfigFiles.area("kind-grants.json"));
+        assertEquals(Node.FILE_SCRIPTS, ConfigFiles.area("scripts/farm.groovy"));
         assertEquals(Node.FILE_POLICY, ConfigFiles.area("policy.toml"));
     }
 }

@@ -263,7 +263,9 @@ public final class ConfigFiles {
      * (a revoked approval, an expired role) and scripts are the owner's code. Refused (409) after a hand edit since.
      */
     private JsonObject undoDocument(Args a, String path) throws IOException, RpcException {
-        if (!may(a, area(path))) throw new RpcException(403, "policy", path + " is walked back only when the owner asks");
+        // Approvals, granted roles and grants to roles: a step back may bring a revoked grant back, so the owner's alone
+        // whatever row is lowered (E4.5 review); notes, roles and scripts follow their area's row.
+        if (OWNER_DOCUMENTS.contains(path) ? !owner(a) : !may(a, area(path))) throw new RpcException(403, "policy", path + " is walked back only when the owner asks");
         try {
             var r = store(path, NOTE.matcher(path).matches() || ROLE.matcher(path).matches()).undo(path);
             if (r == null) throw RpcException.notFound("No earlier " + path + " saved");
@@ -389,8 +391,7 @@ public final class ConfigFiles {
         if (path.equals(WORLD)) return Node.FILE_WORLD;
         if (ROLE.matcher(path).matches()) return Node.FILE_ROLES;
         if (NOTE.matcher(path).matches()) return Node.FILE_NOTES;
-        if (SCRIPT.matcher(path).matches() || path.equals(APPROVED)) return Node.FILE_SCRIPTS;
-        if (path.equals("roles.json") || path.equals("kind-grants.json")) return Node.FILE_GRANTS;
+        if (SCRIPT.matcher(path).matches()) return Node.FILE_SCRIPTS;
         return Node.FILE_POLICY;
     }
 

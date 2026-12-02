@@ -126,7 +126,7 @@ CI (GitHub Actions) checks every PR and push to `main`: GM toolkit once, then bu
 node in parallel (`versions/*`); each node's jar is the `almighty-<node>` artifact; the required check is "Сборка и
 тесты", which waits for all of them. Release: bump `mod_version` (`gradle.properties`) and both `plugin/almighty` manifests (CI checks), write `docs/releases/<version>.md`, merge
 into `main` and manually run `build` on `main` with `release=true`; the workflow runs the load test gate (stub 10/50/100 on
-a real server, 100 reported but not gating until the session pool is the default, `tools/loadtest/README.md` "Release"; nothing lost or silent, TPS held, no worse than the last release's
+a real server, 100 reported but not gating until a 100-player run passes on the release host, `tools/loadtest/README.md` "Release"; nothing lost or silent, TPS held, no worse than the last release's
 `loadtest.json`) and releases `v<version>` with every node's jar, the gate file and the load table in the notes; one
 real-model run is a manual step whose row goes into `docs/releases/<version>.md`.
 open-skies-friends picks the jar up by itself (its `update` workflow, every 3 hours; run it manually to get it at once).
@@ -652,7 +652,16 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   unloaded chunk leaves the change revertible; players are never recorded (their death drops their inventory); a
   non-living entity killed (`EntityKillMixin`: an item, a minecart) makes the undo partial
   (`GmJournalGameTests.killedEntitiesComeBackWhileTheirDropsLie`).
-  Block-entity-only edits (container contents), moved entities and the ender chest are not recorded. Writes are recorded at the start of `setBlockState` (true order; a block that
+  Block-entity-only edits (E3.3): a vanilla container's slot (`mixin/ContainerEditMixin`, `HopperEditMixin`: hoppers
+  override without super) and `data merge|modify block` (`BlockEntityEditMixin` on `loadWithComponents`) keep the entity's
+  data before the change's first edit there (record type 10, `Journal.beforeEdit`; loot containers before their loot rolls,
+  `LootContainerEditMixin`; furnaces, `FurnaceEditMixin`), and what it holds when the change ends (type 11); an undo
+  replaces the entity with the data before (`Mc.replaceBlockEntity`: loading merges, so a name added since would survive;
+  `BuildJob`'s own restore replaces too) only while it still holds exactly what the change left, so nothing taken or put in
+  since is duplicated or lost; a block the change also wrote keeps the pre-edit data in its write's record; an edit in an
+  unloaded chunk leaves the change revertible; a `setChanged` no hook covered (a mod's container, an item handler) makes
+  the undo partial (`unrecorded`). About 30–160 ns per hopper `setItem` outside GM work, 140–410 ns inside a change
+  (`GmJournalGameTests.blockEntityEditsAreUndone`). Moved entities and the ender chest are not recorded. Writes are recorded at the start of `setBlockState` (true order; a block that
   rewrites itself while placed, such as redstone wire, reverts exactly). The index is saved at most every 5 s
   (tick end) and keeps at most 1000 changes; a change still running cannot be reverted; a revert is split into
   pieces of consecutive writes within 128×128 blocks (so spread-out changes stay within the chunk budget) that run
@@ -753,7 +762,15 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   (`notes/<name>.md`), the owner's notes and scripts (`file`), `scripts/approved.json` (the SHA pin stays),
   `roles.json` and `kind-grants.json` (their reloads swap the live grants in). `file {action: "undo", path}` walks
   any of them back, owner only (a step back may grant); `world.toml` changes go through its profile choice. A
-  document's `<name>.history/` is never served as a note (`DocumentStoreTest`, `DocumentWritersTest`).
+  document's `<name>.history/` is never served as a note (`DocumentStoreTest`, `DocumentWritersTest`). Moving to another
+  server (E4.4, `documents/Portable`): `/almighty export` (console or a true owner) writes `almighty-export-<time>.zip`
+  in the server folder: a manifest (format, the agents' names, the server's UUID kind `online|offline`, each file's
+  hash) and the documents of `config/almighty` (policy, roles, grants, owner notes, scripts (never their approvals: imported scripts wait for this owner), profiles,
+  effect tables, roles) and `<world>/almighty` (world.toml, norms, rules, world notes, memory, mutes), never a token,
+  key, sign-in state, the journal or histories; `/almighty import <file>` refuses a different UUID kind (owners, roles
+  and creators would point at others), writes each file through the store (the replaced text keeps history), marks
+  rules of an agent without a token here `unloaded` (`Rules.load` keeps them, removable by name), reloads the policy
+  and asks for a restart for rules and memory (`PortableTest`).
 - `knowledge/`: what the agent learns about this server, one method `notes`. `Notes`: notes from mods and
   datapacks (`data/<namespace>/almighty/notes/<name>.md` in the server's current data, refreshed after `/reload`,
   id `<namespace>:<name>`; a datapack overrides a mod note at the same path, an empty file removes it), the
@@ -873,7 +890,7 @@ plugin), `crash_guard.py` crash-prevention hook (PreToolUse; the bridge now enfo
 methods (Python, Claude Agent SDK, uv-runnable): one dispatcher holds the only `requests.take` loop and renews every
 lease; one kept SDK session per active conversation (front lane, Sonnet 5.5 low; suspended after 90 s idle, resumed by
 id; new from the request's `context` after 10 minutes, a kill or the context cap; `max_live` 24 with LRU suspension,
-a hard bound in bursts too, counting masters and consolidations; `session_mode = "stateless"` (E8.2, ADR-10) runs each request on one of `pool` warm processes
+a hard bound in bursts too, counting masters and consolidations; `session_mode = "stateless"` (E8.2, ADR-10; the default since E8.3, after E8.1's recall gate; `kept` stays an option) runs each request on one of `pool` warm processes
 (`auto`: from free memory within `max_live`), `/clear`ed between requests, the mod's `context` the only memory (a new conversation waits for a turn to end); 4 process starts at once, 180 s each; a
 resumed session's earlier cost never charged again; any exception a failed attempt retried on a fresh process, a request that keeps failing
 requeued twice then told; text without `say` is sent); `handoff` → `requests.handoff` lane `master` (Opus 5.5 medium,
@@ -905,7 +922,11 @@ agent; `system`, `creator` in `requests.take`): a player's rule mints a ticket f
 the creator's rights; the agent's own or the owner's rule has none and the lease acts unasked (`Dispatch.Binding.system`).
 Wakes within a second (`Requests.WAKE_MERGE_MS`) add only their key line (who and where, `Declarative.key`, 64 at most,
 then a count) to the open request's last undelivered message, so a burst keeps every name; the note and event fields
-are clipped. Wakes are not saved in `requests.json` (`GmRuleGameTests.aBurstOfWakesIsOneRequestWithEveryName`). One rule lever (E5.1, ADR-5): a Groovy
+are clipped. Wakes are not saved in `requests.json` (`GmRuleGameTests.aBurstOfWakesIsOneRequestWithEveryName`). Each wake is a model
+turn the owner pays for: a rule wakes at most `scripts.wakes_per_hour` times an hour (default 20; `rule.add
+{wakes_per_hour}` asks for fewer, never more; `rules/WakeBudget`, a sliding hour), past it the rule turns off with
+reason `wake_budget` (`rule.off`); the system request carries `wakes_this_hour` and `wakes_per_hour` so the harness
+counts them in the owner's budget (`WakeBudgetTest`, `GmRuleGameTests.aRulePastItsWakeBudgetTurnsOff`). One rule lever (E5.1, ADR-5): a Groovy
 script is the `script` action of a declarative rule (`rule.add {script}` alone is `then: ["script"]`; with `then` it
 runs where `"script"` stands, else last), so `when` stands beside it, every action runs as the creator through the
 same per-fire rights check (`engine` for a script) inside the rule's journal change, and a script alone builds no

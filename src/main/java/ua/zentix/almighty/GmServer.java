@@ -166,6 +166,17 @@ public final class GmServer {
         this.effects = new ua.zentix.almighty.policy.effect.Effects(server, bots::isBotName,
                 (GmServer.configDir == null ? server.getServerDirectory().resolve("config").resolve("almighty") : GmServer.configDir).resolve("effects"));
         this.journal = new Journal(server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("changes"));
+        // What an edited block entity holds when its change ends (E3.3): read on the server thread, in a loaded chunk only.
+        Journal.reader(dim -> {
+            net.minecraft.server.level.ServerLevel level = ua.zentix.almighty.audit.PlayerSnapshot.level(server, dim);
+            return at -> {
+                if (level == null) return null;
+                net.minecraft.core.BlockPos p = net.minecraft.core.BlockPos.of(at);
+                if (level.getChunkSource().getChunkNow(p.getX() >> 4, p.getZ() >> 4) == null) return null;
+                net.minecraft.world.level.block.entity.BlockEntity be = level.getBlockEntity(p);
+                return be == null ? null : be.saveWithFullMetadata(level.registryAccess());
+            };
+        });
         this.strikeShots = new ua.zentix.almighty.audit.StrikeShots(journal, areas);
 
         // Which chunks a change wrote in were claimed then (F7: only those can be a victim's claim later).
@@ -1273,7 +1284,8 @@ public final class GmServer {
     private ua.zentix.almighty.rules.Guard ruleGuard() {
         return new ua.zentix.almighty.rules.Guard() {
             /** E5.3: a wake is a system request of the creator's agent; a player's rule carries a ticket of the creator. */
-            public void wake(ua.zentix.almighty.rules.Declarative.Creator c, String rule, String note, String key, JsonObject fields) {
+            public void wake(ua.zentix.almighty.rules.Declarative.Creator c, String rule, String note, String key, JsonObject fields, int used,
+                             int perHour) {
                 String agent = c.agent() != null ? c.agent() : GmConfig.FEED_DEFAULT_AGENT.get();
                 // Minted only when the wake starts a new message (Requests.system): never one per fire.
                 java.util.function.Supplier<String> ticket = c.player() == null ? null : () -> {
@@ -1283,7 +1295,7 @@ public final class GmServer {
                 };
                 String event = fields == null ? "" : fields.toString();
                 String text = note + "\nEvent: " + (event.length() > 1500 ? event.substring(0, 1500) + "…" : event);
-                requests.system(rule, agent, c.agent(), c.player(), c.name(), ticket, text, key, System.currentTimeMillis());
+                requests.system(rule, agent, c.agent(), c.player(), c.name(), ticket, text, key, System.currentTimeMillis(), used, perHour);
             }
 
             /** E3.5: every fire, a script's included, writes into the rule's minute change (stability M9). */
@@ -2209,6 +2221,21 @@ public final class GmServer {
         return out;
     }
 
+    /**
+     * Put one edited block entity back (E3.3) by replacing it with its data before, only while it still holds exactly
+     * what the change left there (its after-record): items taken out or put in since are neither duplicated nor lost,
+     * as a block write's revert never empties a container filled since. 1 restored, 0 a conflict, -1 its chunk is not
+     * loaded. Server thread.
+     */
+    private int restoreEdit(Journal.Edited e) {
+        net.minecraft.server.level.ServerLevel level = ua.zentix.almighty.audit.PlayerSnapshot.level(server, e.dim());
+        net.minecraft.core.BlockPos pos = net.minecraft.core.BlockPos.of(e.pos());
+        if (level == null || level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) == null) return -1;
+        net.minecraft.world.level.block.entity.BlockEntity be = level.getBlockEntity(pos);
+        if (be == null || e.after() == null || !be.saveWithFullMetadata(level.registryAccess()).equals(e.after())) return 0;
+        return Mc.replaceBlockEntity(level, pos, e.before()) ? 1 : 0;
+    }
+
     /** Changes whose revert is running: a second revert of one is refused until the first ends. */
     private final java.util.Set<Long> reverting = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
@@ -2310,6 +2337,7 @@ public final class GmServer {
         // Positions skipped for a block whose mod is gone: the change is then not wholly undone and stays revertible
         // (the owner may force it later, or revert again once the mod is back).
         int missingSkipped;
+        List<Journal.Edited> editsToRestore;
         try {
             Journal.Records r;
             try {
@@ -2320,6 +2348,21 @@ public final class GmServer {
             }
             if (r.empty()) throw RpcException.conflict("Change " + id + " changed nothing that can be undone");
             rec = r;
+            // Block entities it edited whose block it did not write too (E3.3): a write there holds the data before the
+            // edit itself. Found here, off the server thread, by long keys (a change can hold millions of writes).
+            editsToRestore = new ArrayList<>(rec.blockEntities());
+            if (!editsToRestore.isEmpty() && rec.size() > 0) {
+                Map<String, it.unimi.dsi.fastutil.longs.LongOpenHashSet> editAt = new java.util.HashMap<>();
+                for (Journal.Edited e : editsToRestore) editAt.computeIfAbsent(e.dim(), k -> new it.unimi.dsi.fastutil.longs.LongOpenHashSet()).add(e.pos());
+                it.unimi.dsi.fastutil.longs.LongOpenHashSet[] byDim = new it.unimi.dsi.fastutil.longs.LongOpenHashSet[rec.dims().size()];
+                for (int d = 0; d < byDim.length; d++) byDim[d] = editAt.get(rec.dims().get(d));
+                Map<String, it.unimi.dsi.fastutil.longs.LongOpenHashSet> writtenEdit = new java.util.HashMap<>();
+                for (int i = 0; i < rec.size(); i++) {
+                    var set = byDim[rec.dim()[i]];
+                    if (set != null && set.contains(rec.pos()[i])) writtenEdit.computeIfAbsent(rec.dims().get(rec.dim()[i]), k -> new it.unimi.dsi.fastutil.longs.LongOpenHashSet()).add(rec.pos()[i]);
+                }
+                editsToRestore.removeIf(e -> writtenEdit.containsKey(e.dim()) && writtenEdit.get(e.dim()).contains(e.pos()));
+            }
 
             // Pieces of consecutive writes, each within one dimension and 128×128 blocks: a change spread over the map is
             // reverted piece by piece, each leasing only its own chunks; the pieces run one after another from the
@@ -2408,6 +2451,7 @@ public final class GmServer {
             throw RpcException.conflict("Change " + id + " was already undone");
         }
         final int skippedFinal = missingSkipped;
+        final List<Journal.Edited> edits = editsToRestore;
         CompletableFuture<JsonObject> result = onMain(() -> {
             List<Job> started = new ArrayList<>();
             try {
@@ -2433,7 +2477,27 @@ public final class GmServer {
             // Living entities it killed (E3.4): back while every item their death dropped is still there.
             JsonObject kills = only == null && !rec.killed().isEmpty() ? revertKills(rec.killed()) : null;
             if (kills != null) others.add("killed", kills);
-            boolean whole = only == null && !others.has("incomplete") && skippedFinal == 0 && (kills == null || !kills.has("unloaded"));
+            // Block entities it edited without writing their block (E3.3): each back while it holds what the change left;
+            // one in an unloaded chunk leaves the change revertible (undo it again once that chunk is loaded).
+            int editsPut = 0, editsConflict = 0, editsUnloaded = 0;
+            if (only == null) {
+                for (Journal.Edited e : edits) {
+                    switch (restoreEdit(e)) {
+                        case 1 -> editsPut++;
+                        case 0 -> editsConflict++;
+                        default -> editsUnloaded++;
+                    }
+                }
+                if (!edits.isEmpty()) {
+                    JsonObject be = new JsonObject();
+                    be.addProperty("restored", editsPut);
+                    if (editsConflict > 0) be.addProperty("conflicts", editsConflict);
+                    if (editsUnloaded > 0) be.addProperty("unloaded", editsUnloaded);
+                    others.add("block_entities", be);
+                }
+            }
+            boolean whole = only == null && !others.has("incomplete") && skippedFinal == 0 && editsUnloaded == 0
+                    && (kills == null || !kills.has("unloaded"));
             Journal.Change now = Journal.current();
             long by = now == null ? 0 : now.id;
             // Marked undone only when every piece has finished; a failed piece leaves the change revertible again.

@@ -398,6 +398,28 @@ public final class Mc {
         //?}
     }
 
+    /**
+     * Put back a block entity from saved data by replacing it, never by loading into the live one: loading merges, so a
+     * name or item added since would survive an undo (E3.3). Its data now is kept in a running change first (an undo of
+     * the undo). False when the block holds no such entity any more (another block stands there).
+     */
+    public static boolean replaceBlockEntity(net.minecraft.server.level.ServerLevel level, net.minecraft.core.BlockPos pos,
+                                             net.minecraft.nbt.CompoundTag tag) {
+        net.minecraft.world.level.block.state.BlockState state = level.getBlockState(pos);
+        net.minecraft.world.level.block.entity.BlockEntity now = level.getBlockEntity(pos);
+        if (now == null || !tag.contains("id")
+                || !java.util.Objects.equals(net.minecraft.core.registries.BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(now.getType()), ResourceLocation.tryParse(string(tag, "id")))) {
+            return false;
+        }
+        ua.zentix.almighty.audit.Journal.beforeEdit(now);
+        net.minecraft.world.level.block.entity.BlockEntity fresh = net.minecraft.world.level.block.entity.BlockEntity.loadStatic(pos, state, tag, level.registryAccess());
+        if (fresh == null) return false;
+        level.setBlockEntity(fresh);
+        fresh.setChanged();
+        level.sendBlockUpdated(pos, state, state, net.minecraft.world.level.block.Block.UPDATE_CLIENTS);
+        return true;
+    }
+
     /** The keys of a compound. */
     public static java.util.Set<String> keys(net.minecraft.nbt.CompoundTag tag) {
         //? if >=26.1 {

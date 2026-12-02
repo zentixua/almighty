@@ -41,6 +41,10 @@ public final class AlmightyCommand {
         // Owner subcommands need permission level 4 (the console, level-4 operators); whoami is for everyone.
         LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal("almighty");
         root.then(Commands.literal("whoami").executes(c -> whoami(c.getSource())));
+        // E4.4: Almighty's documents to another server, without secrets (documents/Portable).
+        root.then(trueOwner("export").executes(c -> export(c.getSource())));
+        root.then(trueOwner("import").then(Commands.argument("file", StringArgumentType.greedyString())
+                .executes(c -> importFrom(c.getSource(), StringArgumentType.getString(c, "file").trim()))));
         // Answers to confirmations: anyone may type them; the server checks who may decide (plan 4.8).
         root.then(Commands.literal("confirm").then(Commands.argument("nonce", StringArgumentType.word())
                 .executes(c -> decide(c.getSource(), StringArgumentType.getString(c, "nonce"), true))));
@@ -444,6 +448,93 @@ public final class AlmightyCommand {
         String text = out.toString();
         source.sendSuccess(() -> Component.literal(text), false);
         return entries.size();
+    }
+
+    /** online: UUIDs from Mojang (or the proxy); offline: from the name (Portable's identity marker). */
+    private static String uuids(net.minecraft.server.MinecraftServer server) {
+        return server.usesAuthentication() || ua.zentix.almighty.policy.Identity.mode() == ua.zentix.almighty.policy.Identity.Mode.PROXY
+                ? "online" : "offline";
+    }
+
+    private static java.util.Set<String> agentNames(GmServer gm) {
+        Bridge bridge = gm.bridge();
+        return bridge == null ? java.util.Set.of("gm") : new java.util.TreeSet<>(bridge.agents().names());
+    }
+
+    private static java.nio.file.Path worldDir(net.minecraft.server.MinecraftServer server) {
+        return server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).resolve("almighty");
+    }
+
+    /** Export and import read and write many files: off the server thread, the answer back on it (E4.4 review). */
+    private static void offThread(CommandSourceStack source, java.util.function.Supplier<Component> work, boolean[] ok) {
+        var server = source.getServer();
+        java.util.concurrent.CompletableFuture.supplyAsync(work::get).whenComplete((line, e) -> server.execute(() -> {
+            if (e != null) source.sendFailure(Component.literal("Failed: " + e.getMessage()));
+            else if (ok[0]) source.sendSuccess(() -> line, true);
+            else source.sendFailure(line);
+        }));
+    }
+
+    private static int export(CommandSourceStack source) {
+        GmServer gm = GmServer.of(source.getServer());
+        if (gm == null || gm.files() == null) return 0;
+        String stamp = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss", java.util.Locale.ROOT));
+        java.nio.file.Path zip = source.getServer().getServerDirectory().resolve("almighty-export-" + stamp + ".zip");
+        java.nio.file.Path config = gm.files().dir(), world = worldDir(source.getServer());
+        String uuids = uuids(source.getServer());
+        java.util.Set<String> agents = agentNames(gm);
+        boolean[] ok = {true};
+        source.sendSuccess(() -> Component.literal("Exporting…"), false);
+        offThread(source, () -> {
+            try {
+                var m = ua.zentix.almighty.documents.Portable.export(config, world, uuids, agents, zip);
+                gm.audit().owner(source.getTextName(), "export", zip.getFileName().toString());
+                return Component.literal("Exported " + m.getAsJsonArray("files").size() + " documents to " + zip.getFileName()
+                        + " (no tokens, keys, script approvals or journal). On the new server: /almighty import " + zip.getFileName());
+            } catch (IOException e) {
+                ok[0] = false;
+                return Component.literal("Export failed: " + e.getMessage());
+            }
+        }, ok);
+        return 1;
+    }
+
+    private static int importFrom(CommandSourceStack source, String file) {
+        GmServer gm = GmServer.of(source.getServer());
+        if (gm == null || gm.files() == null) return 0;
+        java.nio.file.Path dir = source.getServer().getServerDirectory().toAbsolutePath().normalize();
+        java.nio.file.Path zip = dir.resolve(file).normalize();
+        if (!zip.startsWith(dir) || !zip.getFileName().toString().endsWith(".zip") || !java.nio.file.Files.isRegularFile(zip)) {
+            source.sendFailure(Component.literal("Give an export's .zip in the server folder (/almighty export writes one there)"));
+            return 0;
+        }
+        java.nio.file.Path config = gm.files().dir(), world = worldDir(source.getServer());
+        String uuids = uuids(source.getServer());
+        java.util.Set<String> agents = agentNames(gm);
+        boolean[] ok = {true};
+        source.sendSuccess(() -> Component.literal("Importing…"), false);
+        offThread(source, () -> {
+            try {
+                var out = ua.zentix.almighty.documents.Portable.importFrom(zip, config, world, uuids, agents);
+                String why = gm.policies().reload();
+                gm.audit().owner(source.getTextName(), "import", zip.getFileName() + ": " + out.getAsJsonArray("imported").size() + " documents");
+                int held = out.getAsJsonArray("unloaded_rules").size();
+                var scripts = out.getAsJsonArray("scripts_to_approve");
+                return Component.literal("Imported " + out.getAsJsonArray("imported").size() + " documents"
+                        + (held > 0 ? "; " + held + " rule(s) of agents without a token here stay unloaded" : "")
+                        + (scripts.isEmpty() ? "" : "; scripts to approve before they run: " + scripts + " (/almighty script approve <name>)")
+                        + (why == null ? "; policy.toml now lists " + gm.policies().current().owners().size() + " owner(s): check them"
+                                : "; policy.toml refused, the previous policy stays: " + why)
+                        + ". Restart the server to load rules and memory.");
+            } catch (ua.zentix.almighty.documents.Portable.Refused e) {
+                ok[0] = false;
+                return Component.literal("Not imported: " + e.getMessage());
+            } catch (IOException | RuntimeException e) {
+                ok[0] = false;
+                return Component.literal("Import failed: " + e.getMessage());
+            }
+        }, ok);
+        return 1;
     }
 
     private static int reload(CommandSourceStack source) {

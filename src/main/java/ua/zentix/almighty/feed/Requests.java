@@ -85,11 +85,15 @@ public final class Requests {
      * so a burst keeps every player's name; the first message carries the note and the event's fields, clipped.
      */
     public String system(String rule, String agent, String creatorAgent, UUID creator, String creatorName,
-                         java.util.function.Supplier<String> ticket, String note, String key, long time) {
+                         java.util.function.Supplier<String> ticket, String note, String key, long time, int wakesUsed, int wakesPerHour) {
         lock.lock();
         try {
             UUID subject = ruleSubject(rule, creator, creatorAgent);
             Request r = find(subject, agent);
+            if (r != null) {
+                r.wakesUsed = wakesUsed;
+                r.wakesPerHour = wakesPerHour;
+            }
             if (r != null && !r.messages.isEmpty() && r.delivered < r.messages.size() && time - r.messages.getLast().time() < WAKE_MERGE_MS
                     && time - r.wakeStarted < WAKE_MESSAGE_MS) {
                 Message last = r.messages.removeLast();
@@ -109,6 +113,8 @@ public final class Requests {
                 r.named = true;   // stays with the creator's agent
                 r.creator = creator;
                 r.creatorName = creatorName;
+                r.wakesUsed = wakesUsed;
+                r.wakesPerHour = wakesPerHour;
                 open.put(r.id, r);
             }
             r.wakeKeys = 1;
@@ -154,6 +160,8 @@ public final class Requests {
         /** Key lines in the last message (merged wakes), and when that message began. */
         int wakeKeys;
         long wakeStarted;
+        /** The rule's wakes this hour and its budget (E5.4): told to the harness, which counts them in the owner's budget. */
+        int wakesUsed, wakesPerHour;
 
         Request(String id, long order, UUID player, String name, String agent, long created) {
             this.id = id;
@@ -633,6 +641,8 @@ public final class Requests {
             o.addProperty("system", true);
             if (r.creator != null) o.addProperty("creator", r.creator.toString());
             if (r.creatorName != null) o.addProperty("creator_name", r.creatorName);
+            o.addProperty("wakes_this_hour", r.wakesUsed);
+            o.addProperty("wakes_per_hour", r.wakesPerHour);
         }
         if (r.secret || r.prank) o.addProperty("private", r.secret ? "secret" : "prank");
         o.add("messages", messages(r, followUp ? r.delivered : 0));

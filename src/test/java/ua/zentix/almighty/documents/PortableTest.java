@@ -1,0 +1,122 @@
+package ua.zentix.almighty.documents;
+
+import com.google.gson.JsonParser;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+import java.util.zip.ZipOutputStream;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** E4.4: export to a fresh server without secrets; owners, roles and creators by UUID; unknown agents' rules unloaded; mode change refused. */
+class PortableTest {
+    static final String OWNER = "00000000-0000-0000-0000-000000000001";
+    static final String RULES = "{\"rules\": [{\"event\": \"tick\", \"name\": \"mine\", \"creator\": {\"agent\": \"gm\"}},"
+            + " {\"event\": \"tick\", \"name\": \"theirs\", \"creator\": {\"agent\": \"helper\", \"player\": \"" + OWNER + "\"}}]}";
+
+    private static void put(Path root, String rel, String text) throws Exception {
+        Path f = root.resolve(rel);
+        Files.createDirectories(f.getParent());
+        Files.writeString(f, text);
+    }
+
+    private static List<String> entries(Path zip) throws Exception {
+        List<String> out = new ArrayList<>();
+        try (ZipInputStream z = new ZipInputStream(Files.newInputStream(zip))) {
+            for (ZipEntry e; (e = z.getNextEntry()) != null; ) out.add(e.getName());
+        }
+        return out;
+    }
+
+    private static Path source(Path tmp) throws Exception {
+        Path config = tmp.resolve("a/config/almighty"), world = tmp.resolve("a/world/almighty");
+        put(config, "policy.toml", "preset = \"friends\"\nowners = [\"" + OWNER + "\"]\n");
+        put(config, "roles.json", "{\"" + OWNER + "\": {\"role\": \"builder\"}}");
+        put(config, "token", "secret-gm-token");
+        put(config, "agents/helper.token", "secret-helper-token");
+        put(config, "voice.key", "sk_secret");
+        put(config, "oauth/clients.json", "{}");
+        put(config, "policy.history/000000000000001.toml", "old");
+        put(config, "notes/arena.md", "The arena.");
+        put(config, "scripts/hello.groovy", "return 1");
+        put(config, "scripts/approved.json", "{\"hello\": \"abc\"}");
+        put(world, "norms.md", "Be kind.\n");
+        put(world, "rules.json", RULES);
+        put(world, "memory/players/x.json", "{}");
+        put(world, "changes/1.bin", "journal");
+        put(world, "requests.json", "{}");
+        return tmp.resolve("a");
+    }
+
+    @Test
+    void anExportHoldsNoSecretAndAFreshServerGetsTheDocuments(@TempDir Path tmp) throws Exception {
+        Path a = source(tmp), zip = tmp.resolve("export.zip");
+        Portable.export(a.resolve("config/almighty"), a.resolve("world/almighty"), "online", Set.of("gm", "helper"), zip);
+        List<String> names = entries(zip);
+        for (String n : names) {
+            assertFalse(n.matches(".*(token|voice\\.key|oauth|changes/|\\.history/|requests\\.json|approved\\.json).*"), "no secret, approval, journal or history: " + n);
+        }
+        assertTrue(names.containsAll(List.of("config/policy.toml", "config/roles.json", "config/notes/arena.md", "world/norms.md",
+                "world/rules.json", "world/memory/players/x.json", "manifest.json")), names.toString());
+        Path config = tmp.resolve("b/config/almighty"), world = tmp.resolve("b/world/almighty");
+        var out = Portable.importFrom(zip, config, world, "online", Set.of("gm"));
+        assertTrue(Files.readString(config.resolve("policy.toml")).contains(OWNER), "owners by UUID");
+        assertTrue(Files.readString(config.resolve("roles.json")).contains("builder"), "roles by UUID");
+        var rules = JsonParser.parseString(Files.readString(world.resolve("rules.json"))).getAsJsonObject().getAsJsonArray("rules");
+        assertFalse(rules.get(0).getAsJsonObject().has("unloaded"), "a known agent's rule loads");
+        assertTrue(rules.get(1).getAsJsonObject().get("unloaded").getAsString().contains("helper"), "an unknown agent's rule arrives unloaded");
+        assertTrue(rules.get(1).getAsJsonObject().toString().contains(OWNER), "its creator kept by UUID");
+        assertEquals("theirs", out.getAsJsonArray("unloaded_rules").get(0).getAsString());
+        assertFalse(Files.exists(config.resolve("token")), "never a token");
+        assertEquals("hello", out.getAsJsonArray("scripts_to_approve").get(0).getAsString(), "imported scripts wait for this owner's approval");
+        assertFalse(Files.exists(config.resolve("scripts/approved.json")));
+    }
+
+    @Test
+    void aChangeOfUuidKindIsRefusedAndWritesNothing(@TempDir Path tmp) throws Exception {
+        Path a = source(tmp), zip = tmp.resolve("export.zip");
+        Portable.export(a.resolve("config/almighty"), a.resolve("world/almighty"), "offline", Set.of("gm"), zip);
+        Path config = tmp.resolve("b/config/almighty"), world = tmp.resolve("b/world/almighty");
+        assertThrows(Portable.Refused.class, () -> Portable.importFrom(zip, config, world, "online", Set.of("gm")));
+        assertFalse(Files.exists(config.resolve("policy.toml")));
+    }
+
+    @Test
+    void anInvalidDocumentRefusesTheWholeImport(@TempDir Path tmp) throws Exception {
+        Path a = source(tmp), zip = tmp.resolve("export.zip");
+        Files.writeString(a.resolve("world/almighty/rules.json"), "{\"rules\": 5}");
+        Portable.export(a.resolve("config/almighty"), a.resolve("world/almighty"), "online", Set.of("gm"), zip);
+        Path config = tmp.resolve("b/config/almighty");
+        assertThrows(Portable.Refused.class, () -> Portable.importFrom(zip, config, tmp.resolve("b/world/almighty"), "online", Set.of("gm")));
+        assertFalse(Files.exists(config.resolve("policy.toml")), "nothing written: not half an import");
+    }
+
+    @Test
+    void aHandMadeArchiveGetsNoFurtherThanItsRoots(@TempDir Path tmp) throws Exception {
+        Path zip = tmp.resolve("evil.zip");
+        try (ZipOutputStream z = new ZipOutputStream(Files.newOutputStream(zip))) {
+            z.putNextEntry(new ZipEntry("config/../../evil.md"));
+            z.write("x".getBytes());
+            z.putNextEntry(new ZipEntry("config/token"));
+            z.write("stolen".getBytes());
+            z.putNextEntry(new ZipEntry("manifest.json"));
+            z.write(("{\"format\":1,\"uuids\":\"online\",\"agents\":[],\"files\":[{\"root\":\"config\",\"path\":\"../../evil.md\"},"
+                    + "{\"root\":\"config\",\"path\":\"token\"}]}").getBytes());
+        }
+        Path config = tmp.resolve("b/config/almighty");
+        var out = Portable.importFrom(zip, config, tmp.resolve("b/world/almighty"), "online", Set.of());
+        assertEquals(0, out.getAsJsonArray("imported").size());
+        assertFalse(Files.exists(tmp.resolve("evil.md")));
+        assertFalse(Files.exists(config.resolve("token")));
+    }
+}

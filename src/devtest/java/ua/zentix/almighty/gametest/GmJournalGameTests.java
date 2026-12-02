@@ -649,6 +649,8 @@ public final class GmJournalGameTests {
      */
     @UndoCase(kind = "world.shared", command = "time set 13000")
     @UndoCase(kind = "world.rules", command = "difficulty hard")
+    @UndoCase(kind = "world.rules", command = "team add e32team")
+    @UndoCase(kind = "chat.all", command = "bossbar add almighty:e32bar \"Undo\"")
     @GameTest(template = "floor", batch = "gm_journal_globals")
     public static void undoRestoresGlobalSettings(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
@@ -663,8 +665,11 @@ public final class GmJournalGameTests {
         String difficulty = server.getWorldData().getDifficulty().getSerializedName().equals("hard") ? "easy" : "hard";
         boolean keep = ua.zentix.almighty.world.Globals.fingerprint(server, "gamerule " + Gt.RULES[0]).equals("1");
         JsonObject p = params("{\"commands\":[\"time set 13000\",\"weather %s\",\"gamerule %s %s\",\"gamerule %s 7\",\"gamerule %s 31\","
-                + "\"difficulty %s\",\"worldborder center 5 5\",\"worldborder set 1000\",\"scoreboard objectives add %s dummy\"]}",
+                + "\"difficulty %s\",\"worldborder center 5 5\",\"worldborder set 1000\",\"scoreboard objectives add %s dummy\","
+                + "\"team add e32team\",\"bossbar add almighty:e32bar \\\"Undo\\\"\"]}",
                 weather, Gt.RULES[0], !keep, Gt.RULES[1], Gt.RULES[2], difficulty, objective);
+        check(!ua.zentix.almighty.world.Globals.teams(server).contains("e32team")
+                && !ua.zentix.almighty.world.Globals.bossbars(server).contains("almighty:e32bar"), "the team or boss bar exists already");
         JsonObject result;
         long change;
         // Out of the global lane: lane tests run beside this one on 26.x (the journal records it all the same).
@@ -686,15 +691,24 @@ public final class GmJournalGameTests {
             if (ua.zentix.almighty.world.Globals.objectives(server).contains(objective)) {
                 server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "scoreboard objectives remove " + objective);
             }
+            if (ua.zentix.almighty.world.Globals.teams(server).contains("e32team")) {
+                server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "team remove e32team");
+            }
+            if (ua.zentix.almighty.world.Globals.bossbars(server).contains("almighty:e32bar")) {
+                server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "bossbar remove almighty:e32bar");
+            }
         }
         JsonObject g = result.getAsJsonObject("globals");
-        check(g != null && !g.has("conflicts") && g.getAsJsonArray("restored").size() == 9, "globals.restored (time, weather, 3 rules, difficulty, 2 border lines, objective): " + result);
+        check(g != null && !g.has("conflicts") && g.getAsJsonArray("restored").size() == 11,
+                "globals.restored (time, weather, 3 rules, difficulty, 2 border lines, objective, team, boss bar): " + result);
         for (String k : kinds) {
             if (k.equals("time")) continue;
             check(ua.zentix.almighty.world.Globals.fingerprint(server, k).equals(before.get(k)), k + " not restored: "
                     + ua.zentix.almighty.world.Globals.fingerprint(server, k) + " vs " + before.get(k));
         }
         check(!ua.zentix.almighty.world.Globals.objectives(server).contains(objective), "the objective is still there");
+        check(!ua.zentix.almighty.world.Globals.teams(server).contains("e32team"), "the team is still there (G17)");
+        check(!ua.zentix.almighty.world.Globals.bossbars(server).contains("almighty:e32bar"), "the boss bar is still there (G17)");
         String time = ua.zentix.almighty.world.Globals.fingerprint(server, "time"), was = before.get("time");
         check(time.substring(0, time.indexOf('/')).equals(was.substring(0, was.indexOf('/'))), "time: " + time + " vs " + was);
         h.succeed();

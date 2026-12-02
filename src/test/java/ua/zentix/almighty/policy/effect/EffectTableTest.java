@@ -170,7 +170,12 @@ class EffectTableTest {
         assertEquals("none", u(t, others, "advancement"));
         assertEquals("partial", t.undoable(Effect.MODS).id());
         assertEquals(java.util.Set.of("read", "blocks", "self.move", "self.state", "self.creative", "self.items", "spawn", "world.shared",
-                "world.explosive", "others.give", "others.move", "others.prank", "others.take", "others.harm", "world.rules"), t.journalKinds().keySet());
+                "world.explosive", "others.give", "others.move", "others.prank", "others.take", "others.harm", "world.rules", "chat.all"), t.journalKinds().keySet());
+        // G17: a team or boss bar added is undone by removing it; other team and boss bar edits stay partial.
+        assertEquals("journal", u(t, none, "team", "add"));
+        assertEquals("journal", u(t, none, "bossbar", "add"));
+        assertEquals("partial", u(t, none, "team", "join"));
+        assertEquals("partial", u(t, none, "bossbar", "set"));
     }
 
     private static String u(EffectTable t, EffectTable.Target target, String... path) {

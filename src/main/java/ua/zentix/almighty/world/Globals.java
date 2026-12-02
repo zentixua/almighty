@@ -95,7 +95,10 @@ public final class Globals {
                 yield plain(b.getCenterX()) + "," + plain(b.getCenterZ()) + "," + plain(b.getLerpTarget());
             }
             default -> kind.startsWith("gamerule ") ? String.valueOf(query(server, kind.substring("gamerule ".length())))
-                    : kind.startsWith("objective ") ? (objectives(server).contains(kind.substring("objective ".length())) ? "exists" : "absent") : "";
+                    : kind.startsWith("objective ") ? (objectives(server).contains(kind.substring("objective ".length())) ? "exists" : "absent")
+                    // G17: a team or boss bar a line added is undone by removing it while it still exists.
+                    : kind.startsWith("team ") ? (teams(server).contains(kind.substring("team ".length())) ? "exists" : "absent")
+                    : kind.startsWith("bossbar ") ? (bossbars(server).contains(kind.substring("bossbar ".length())) ? "exists" : "absent") : "";
         };
     }
 
@@ -133,6 +136,23 @@ public final class Globals {
         JsonArray r = CommandRunner.runAs(server, level(server, g.kind()), Vec3.ZERO, restoring(server, g), CommandRunner.As.GM);
         for (var e : r) if (!(e instanceof JsonObject o) || !o.get("ok").getAsBoolean()) return false;
         return true;
+    }
+
+    /** Teams now (G17: a line that adds one is undone by removing it). */
+    public static Set<String> teams(MinecraftServer server) {
+        return new TreeSet<>(server.getScoreboard().getTeamNames());
+    }
+
+    /** Custom boss bars now, by id (G17: a line that adds one is undone by removing it). */
+    public static Set<String> bossbars(MinecraftServer server) {
+        Set<String> out = new TreeSet<>();
+        for (var id : server.getCustomBossEvents().getIds()) out.add(id.toString());
+        return out;
+    }
+
+    /** What a line may add, by its registry: names now (G17: objectives, teams, boss bars). */
+    public static java.util.Map<String, Set<String>> added(MinecraftServer server) {
+        return java.util.Map.of("objective", objectives(server), "team", teams(server), "bossbar", bossbars(server));
     }
 
     /** Scoreboard objectives now (a line that adds one is undone by removing it). */

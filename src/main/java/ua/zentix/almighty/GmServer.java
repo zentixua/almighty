@@ -2345,7 +2345,7 @@ public final class GmServer {
                     if (level == null) throw RpcException.notFound("Change " + id + " touched dimension " + dim + ", which is not loaded");
                     ua.zentix.almighty.building.BuildJob job = ua.zentix.almighty.building.BuildJob.revert(level, areas, id, (long[]) part[1],
                             (net.minecraft.world.level.block.state.BlockState[]) part[2], (net.minecraft.world.level.block.state.BlockState[]) part[3],
-                            (net.minecraft.nbt.CompoundTag[]) part[4], (int) part[5], 2400);
+                            (net.minecraft.nbt.CompoundTag[]) part[4], (int) part[5], rec.contents().get(dim), 2400);
                     if (!started.isEmpty()) job.after(started.get(started.size() - 1));
                     started.add(jobs().submit(job));
                 }

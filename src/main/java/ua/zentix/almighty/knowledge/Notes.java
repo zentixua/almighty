@@ -180,10 +180,16 @@ public final class Notes {
     static List<Path> files(Path dir) {
         if (dir == null || !Files.isDirectory(dir)) return List.of();
         try (Stream<Path> walk = Files.walk(dir, 5)) {
-            return walk.filter(p -> p.toString().endsWith(EXT) && Files.isRegularFile(p)).sorted().toList();
+            // A document's history (<name>.history/, E4.2) holds earlier texts, never notes.
+            return walk.filter(p -> p.toString().endsWith(EXT) && Files.isRegularFile(p) && !inHistory(dir, p)).sorted().toList();
         } catch (IOException | java.io.UncheckedIOException e) {
             return List.of();
         }
+    }
+
+    private static boolean inHistory(Path dir, Path p) {
+        for (Path part : dir.relativize(p)) if (part.toString().endsWith(".history")) return true;
+        return false;
     }
 
     /** Index: every note as id, source and a one-line description; whole notes come from {@link #get}. */
@@ -251,8 +257,14 @@ public final class Notes {
         JsonObject out = new JsonObject();
         out.addProperty("id", id);
         try {
+            // Through the world's document store (E4.2): every write and removal keeps the old text in history.
+            var store = ua.zentix.almighty.documents.DocumentStore.at(worldDir.toAbsolutePath().getParent());
+            String doc = worldDir.getFileName() + "/" + name + EXT;
+            store.declare(doc, true);
             if (text.isBlank()) {
-                out.addProperty("removed", Files.deleteIfExists(file));
+                boolean existed = Files.exists(file);
+                if (existed) store.write(doc, "");
+                out.addProperty("removed", existed);
                 return out;
             }
             if (!Files.exists(file) && files(worldDir).size() >= MAX_WORLD_NOTES) {
@@ -267,13 +279,12 @@ public final class Notes {
             if (author.requester() != null) fields.put("requester", author.requester());
             fields.put("confirmed", Boolean.toString(author.confirmed()));
             fields.put("updated", Instant.now().truncatedTo(ChronoUnit.SECONDS).toString());
-            Files.createDirectories(file.getParent());
-            Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
-            Files.writeString(tmp, new Frontmatter(fields, given.body()).render(), StandardCharsets.UTF_8);
-            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            store.write(doc, new Frontmatter(fields, given.body()).render());
             out.addProperty("written", true);
             out.addProperty("confirmed", author.confirmed());
             return out;
+        } catch (ua.zentix.almighty.documents.DocumentStore.Invalid | ua.zentix.almighty.documents.DocumentStore.Conflict e) {
+            throw RpcException.conflict("Could not write " + id + ": " + e.getMessage());
         } catch (IOException e) {
             throw new RpcException(500, "io", "Could not write " + id + ": " + e.getMessage());
         }

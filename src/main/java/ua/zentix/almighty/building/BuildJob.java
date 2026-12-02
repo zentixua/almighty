@@ -52,7 +52,7 @@ public final class BuildJob extends Job {
 
     static final int UNIT = 32;
 
-    /** Changed positions: previous states and block entity data in change order. */
+    /** A revert's positions: previous states and block entity data in change order (from the journal). */
     static final class Snapshot {
         private long[] pos = new long[256];
         private int[] state = new int[256];
@@ -61,12 +61,7 @@ public final class BuildJob extends Job {
         private int[] expect;
         private int size;
 
-        /**
-         * A job's own undo snapshot: a position goes back only while it still holds the block the job put there (any
-         * state of it: wire power, a door opened); a journal revert compares the exact state.
-         */
-        private boolean blockOnly;
-        /** A job's snapshot: the contents (hash) each write left in a container, by index; absent: left none. */
+        /** The contents (hash) each write left in a container, by index, from the journal's records; absent: left none. */
         private final it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap contents = new it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap();
 
         /** {@code s} and {@code tag}: what the position held before; {@code now}: the state id the write left there. */
@@ -86,23 +81,18 @@ public final class BuildJob extends Job {
     }
 
     private final ServerLevel level;
+    private final String dim;
     //? if >=26.1
     /*private BlockState lastOld;*/
     private final Areas areas;
     private final int[] bounds;
     private final long timeoutTicks;
-    /** Build uses a plan; undo uses the snapshot it restores (in reverse). Both are released when the job ends. */
+    /** Build uses a plan; a revert uses the snapshot it restores (in reverse). Both are released when the job ends. */
     private BuildPlan<BlockInput> plan;
     private Snapshot restore;
     private final long total;
-    private final long undoOf;
     private final BuildPlan.Placement<BlockInput> cursor = new BuildPlan.Placement<>();
     private Areas.Lease lease;
-    private Snapshot snapshot = new Snapshot();
-    {
-        snapshot.blockOnly = true;
-    }
-    private boolean undone;
     private long waited, placed, unchanged, kept, done, conflicts;
     /** The journal change this job reverts (0: none). */
     private long revertOf;
@@ -141,37 +131,45 @@ public final class BuildJob extends Job {
     }
 
     private BuildJob(String kind, ServerLevel level, Areas areas, int[] bounds, long timeoutTicks,
-                     BuildPlan<BlockInput> plan, Snapshot restore, long undoOf) {
+                     BuildPlan<BlockInput> plan, Snapshot restore) {
         super(kind);
         this.level = level;
+        this.dim = Mc.id(level.dimension()).toString();
         this.areas = areas;
         this.bounds = bounds;
         this.timeoutTicks = timeoutTicks;
         this.plan = plan;
         this.restore = restore;
         this.total = plan != null ? plan.size() : restore.size;
-        this.undoOf = undoOf;
         this.restoreAt = restore != null ? restore.size : 0;
     }
 
     /** Build from a plan; acquire chunks immediately (no lease capacity is a call error). */
     public static BuildJob build(ServerLevel level, Areas areas, BuildPlan<BlockInput> plan, long timeoutTicks) throws RpcException {
-        BuildJob job = new BuildJob("build", level, areas, plan.bounds(), timeoutTicks, plan, null, 0);
+        BuildJob job = new BuildJob("build", level, areas, plan.bounds(), timeoutTicks, plan, null);
         job.lease(areas);
         return job;
     }
 
     /**
-     * Revert a journal change in {@code level} (plan 4.9): positions in reverse write order; each goes back to its
-     * earlier state only if it still holds what the change put there, otherwise it is counted as a conflict and left.
+     * Revert a journal change in {@code level} (plan 4.9; the one undo, E3.1): positions in reverse write order; each
+     * goes back to its earlier state only while it still holds the block the change put there (any state of it: wire
+     * power, a door opened), and a container only while it holds what the change's write left in it
+     * ({@code contents}, the journal's record by position; null: none), otherwise it is a conflict and left.
      */
     public static BuildJob revert(ServerLevel level, Areas areas, long change, long[] pos, BlockState[] before, BlockState[] after,
-                                  CompoundTag[] tags, int n, long timeoutTicks) throws RpcException {
+                                  CompoundTag[] tags, int n, it.unimi.dsi.fastutil.longs.Long2IntMap contents, long timeoutTicks) throws RpcException {
         Snapshot s = new Snapshot();
         int[] b = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
         BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+        // What a write left in a container belongs to the last write at that position only (a change may write a
+        // position twice: an earlier write's revert must not expect the last write's contents).
+        it.unimi.dsi.fastutil.longs.LongOpenHashSet lastAt = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+        boolean[] last = new boolean[n];
+        for (int i = n - 1; i >= 0; i--) last[i] = lastAt.add(pos[i]);
         for (int i = 0; i < n; i++) {
             p.set(pos[i]);
+            if (last[i] && contents != null && contents.containsKey(pos[i])) s.contents.put(s.size, contents.get(pos[i]));
             // No new block (its mod is gone, the owner forced the revert): the world loads it as air, so air is what the
             // change left there; anything built since is a conflict as usual.
             s.add(p, before[i], tags[i], Block.getId(after[i] == null ? net.minecraft.world.level.block.Blocks.AIR.defaultBlockState() : after[i]));
@@ -181,32 +179,9 @@ public final class BuildJob extends Job {
                 b[a + 3] = Math.max(b[a + 3], c[a]);
             }
         }
-        BuildJob job = new BuildJob("revert", level, areas, b, timeoutTicks, null, s, 0);
+        BuildJob job = new BuildJob("revert", level, areas, b, timeoutTicks, null, s);
         job.revertOf = change;
         job.lease(areas);
-        return job;
-    }
-
-    /** Undo build {@code of}: transfer its snapshot to the undo job (a second undo of the same build is an error). */
-    public static BuildJob undo(BuildJob of, long timeoutTicks) throws RpcException {
-        if (!of.state().finished()) throw RpcException.conflict("Job #" + of.id() + " is still running: cancel it first");
-        if (of.snapshot == null) {
-            throw RpcException.conflict(of.undone ? "Job #" + of.id() + " is already undone" : "The snapshot of job #" + of.id() + " was dropped (old snapshots are dropped once all of them together exceed 4 million positions)");
-        }
-        if (of.snapshot.size == 0) throw RpcException.conflict("Job #" + of.id() + " changed nothing");
-        int[] b = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
-        for (int i = 0; i < of.snapshot.size; i++) {
-            long p = of.snapshot.pos[i];
-            int[] c = {BlockPos.getX(p), BlockPos.getY(p), BlockPos.getZ(p)};
-            for (int a = 0; a < 3; a++) {
-                b[a] = Math.min(b[a], c[a]);
-                b[a + 3] = Math.max(b[a + 3], c[a]);
-            }
-        }
-        BuildJob job = new BuildJob("undo", of.level, of.areas, b, timeoutTicks, null, of.snapshot, of.id());
-        job.lease(of.areas);
-        of.snapshot = null;
-        of.undone = true;
         return job;
     }
 
@@ -318,19 +293,23 @@ public final class BuildJob extends Job {
         // Conflict-aware (journal revert): a position someone changed since is reported and left, before anything
         // about it (its container) is touched.
         // A job's undo too (plan 4.9, critique S3): a player's block built there since stays, and so do its contents.
-        if (plan == null && restore.expect != null && !holds(old, restore.expect[restoreAt], restore.blockOnly)) {
+        // Initialize the fresh chunk's pending block entity so its data does not survive under the new block.
+        BlockEntity be = level.getBlockEntity(pos);
+        // Any state of the same block passes (wire power, a door opened), except where the state carries what a player
+        // put in a block entity that is no container (a lectern's book, has_book): only the exact state passes there,
+        // or the clear below would destroy it.
+        if (plan == null && restore.expect != null && (!holds(old, restore.expect[restoreAt])
+                || be instanceof Clearable && !(be instanceof net.minecraft.world.Container) && Block.getId(old) != restore.expect[restoreAt])) {
             // Already as it was before (the world lost the write in a crash, or someone restored it): nothing to do.
             if (Block.getId(old) == restore.state[restoreAt]) unchanged++;
             else conflicts++;
             return false;
         }
-        // Initialize the fresh chunk's pending block entity so its data does not survive under the new block.
-        BlockEntity be = level.getBlockEntity(pos);
         // An undo never empties a container someone filled since (a player's items in a chest the build placed): a
         // conflict, left as it is, unless the undo puts the same block back (its contents then are the snapshot's).
         if (plan == null && be instanceof net.minecraft.world.Container box && !box.isEmpty()
                 && Block.stateById(restore.state[restoreAt]).getBlock() != old.getBlock()
-                && !(restore.contents.containsKey(restoreAt) && restore.contents.get(restoreAt) == contents(box))) {
+                && !(restore.contents.containsKey(restoreAt) && restore.contents.get(restoreAt) == nonZero(contents(box)))) {
             conflicts++;
             return false;
         }
@@ -366,10 +345,11 @@ public final class BuildJob extends Job {
         if (changed || oldTag != null) {
             // What this write left in a container (an undo of it brought a chest back full, an owner's chest with
             // items): undoing it later is not "someone filled it since".
-            if (level.getBlockEntity(pos) instanceof net.minecraft.world.Container left && !left.isEmpty()) {
-                snapshot.contents.put(snapshot.size, contents(left));
+            // Recorded in the journal (record type 8), the one undo's container rule (E3.1).
+            ua.zentix.almighty.audit.Journal.Change jc = ua.zentix.almighty.audit.Journal.current();
+            if (jc != null && ua.zentix.almighty.audit.Journal.recording()) {
+                jc.left(dim, pos, level.getBlockEntity(pos) instanceof net.minecraft.world.Container left && !left.isEmpty() ? nonZero(contents(left)) : 0);
             }
-            snapshot.add(pos, old, oldTag, Block.getId(level.getBlockState(pos)));
             placed++;
         } else {
             unchanged++;
@@ -386,27 +366,22 @@ public final class BuildJob extends Job {
         return h;
     }
 
-    private static boolean holds(BlockState now, int expected, boolean blockOnly) {
-        return blockOnly ? now.getBlock() == Block.stateById(expected).getBlock() : Block.getId(now) == expected;
+    /** A contents hash never 0 (0 records "left none"). */
+    private static int nonZero(int h) {
+        return h == 0 ? 1 : h;
+    }
+
+    /** Whether {@code now} is still the block a write left (any state of it). */
+    private static boolean holds(BlockState now, int expected) {
+        return now.getBlock() == Block.stateById(expected).getBlock();
     }
 
     @Override
     protected void release() {
         if (lease != null) lease.release();
-        // After completion, history retains only this job's snapshot: the plan and the snapshot restored by undo are no longer needed.
+        // Undo lives in the journal (E3.1): nothing of a finished job is kept for it.
         plan = null;
         restore = null;
-    }
-
-    @Override
-    public long retained() {
-        Snapshot s = snapshot, r = restore;
-        return (s == null ? 0 : s.size) + (r == null ? 0 : r.size);
-    }
-
-    @Override
-    public void dropRetained() {
-        snapshot = null;
     }
 
     @Override
@@ -429,7 +404,6 @@ public final class BuildJob extends Job {
         out.addProperty("changed", placed);
         if (unchanged > 0) out.addProperty("unchanged", unchanged);
         if (kept > 0) out.addProperty("kept", kept);
-        if (undoOf != 0) out.addProperty("undo_of", undoOf);
         if (revertOf != 0) out.addProperty("revert_of_change", revertOf);
         if (conflicts > 0) out.addProperty("conflicts", conflicts);
         if (state() == State.WAITING && lease != null && !lease.released()) {
@@ -437,7 +411,7 @@ public final class BuildJob extends Job {
             out.addProperty("chunks", lease.chunks());
         }
         if (state().finished()) {
-            out.addProperty("undo", snapshot != null && snapshot.size > 0 ? "available: undo {job: " + id() + "}" : undone ? "undone" : "no snapshot");
+            if (revertOf == 0) out.addProperty("undo", placed > 0 && changeId() != 0 ? "undo {job: " + id() + "} reverts its change " + changeId() : "nothing to undo");
         }
     }
 }

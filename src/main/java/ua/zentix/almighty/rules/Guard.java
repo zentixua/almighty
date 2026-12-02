@@ -48,6 +48,12 @@ public interface Guard {
     default void wake(Declarative.Creator c, String rule, String note, String key, com.google.gson.JsonObject fields, int used, int perHour)
             throws RpcException {}
 
+    /**
+     * A rule canceled an event (G22, principle 7): the player it stopped is told, saying which rule and whose. The
+     * default tells nobody (no server: unit tests).
+     */
+    default void canceled(Declarative.Creator c, Object event, String rule) {}
+
     /** Whether the creator is the owner (no TTL, no re-checks). */
     boolean owner(Declarative.Creator c);
 

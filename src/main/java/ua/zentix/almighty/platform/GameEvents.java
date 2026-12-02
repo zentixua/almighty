@@ -85,6 +85,11 @@ public interface GameEvents {
         return null;
     }
 
+    /** The player who acts in an event (a player event's, a break's, a placement's), or null (G22: told of a cancel). */
+    default net.minecraft.world.entity.player.Player player(Object event) {
+        return null;
+    }
+
     /** Whether events of this type have a place ({@link #place}): a block's or an entity's. */
     boolean placed(Class<?> type);
 }

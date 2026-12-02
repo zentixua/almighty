@@ -272,6 +272,8 @@
   "almighty.whoami.lifted": "Разрешено вам: %s, для %s (%s)",
   "almighty.whoami.claim_yours": "Вы стоите в привате, к которому принадлежите.",
   "almighty.whoami.claim_other": "Вы стоите в чужом привате.",
+  "almighty.rule.canceled": "Правило %s остановило это (создатель: %s).",
+  "almighty.whoami.rule": "Правило %s может остановить %s здесь (создатель: %s).",
   "almighty.markup.run.label": "[Сделать]",
   "almighty.markup.run.hover": "Нажмите: выполнить %s как вашу просьбу",
   "almighty.markup.beyond_sender": "Эта кнопка просит больше, чем может сделать отправивший её ведущий.",

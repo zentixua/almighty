@@ -425,6 +425,19 @@ public final class Rules {
         return null;
     }
 
+    /**
+     * G22 (principle 7): the live rules whose actions cancel an event, as {@code [rule, event, creator]}: what can stop a
+     * player here, for {@code /almighty whoami}. A script rule that cancels by its own code is not known here. Server thread.
+     */
+    public List<String[]> cancelling() {
+        List<String[]> out = new java.util.ArrayList<>();
+        for (Rule r : rules.values()) {
+            if (r.off != null || r.spec.decl() == null || !r.spec.decl().cancels()) continue;
+            out.add(new String[] {r.spec.name() != null ? r.spec.name() : "#" + r.id, r.spec.event().name(), r.spec.creator().describe()});
+        }
+        return out;
+    }
+
     public JsonArray describe() {
         JsonArray out = new JsonArray();
         for (Rule r : rules.values()) out.add(r.describe());
@@ -704,6 +717,7 @@ public final class Rules {
                             String why = guard.cancel(c, event);
                             if (why != null) throw new IllegalStateException("not canceled: " + why);
                             bus.cancel(event);
+                            guard.canceled(c, event, spec.name() != null ? spec.name() : "#" + id);
                         }
                         case "emit" -> emit(fields);
                         case "say" -> guard.say(c, Declarative.fill(a.text(), fields, false), a.to() == null ? null : Declarative.fill(a.to(), fields, true), a.style());

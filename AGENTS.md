@@ -1191,7 +1191,9 @@ admin, `rule.remove` (and a same-named `rule.add`) touches only rules made for y
 cached per rule for a second or until the policy or a role changes (`Policies.CHANGES`); a script rule needs
 `engine` again, a rule with commands `command`. A rule's command template gets a command call's checks at add time
 (no `run_command`/`suggest_command`/`[Almighty]`; by effect a template without `{fields}` is decided as the creator, so a kind they lack is refused at add); a say is a
-reply only as a chat line to the creator themself. Pause of one agent stops its rules; pause of all stops every rule an agent made. A rule is never made
+reply only as a chat line to the creator themself. A cancel tells the player it stopped which rule and whose, at most once a minute per rule (G22,
+`almighty.rule.canceled`; `GameEvents.player`), and `/almighty whoami` lists the live rules that cancel
+(`Rules.cancelling`; `GmRuleGameTests`). Pause of one agent stops its rules; pause of all stops every rule an agent made. A rule is never made
 through an admin's one-call approval. Saved rules keep their file's `expires` verbatim; any rule's `ttl_hours`
 expires. Time counts toward `budget_ms` from the rights check on, a non-matching `when` included. Owner-approved scripts: `script {name, args}` (node
 `almighty.scripts.run`, builder) runs `config/almighty/scripts/<name>.groovy` only while its SHA-256 matches the

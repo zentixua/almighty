@@ -1372,8 +1372,31 @@ public final class GmServer {
     /** The last wake event told per request and rule (server thread): a burst within the merge window is told once. */
     private final java.util.Map<String, Long> wakesTold = new java.util.LinkedHashMap<>();
 
+    /** G22: when each player was last told that a rule stopped them (player and rule), at most once a minute. */
+    private final Map<String, Long> canceledTold = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Whether {@code player} was told within the minute that rule {@code rule} stopped them (G22; tests). */
+    public boolean toldCanceled(java.util.UUID player, String rule) {
+        return canceledTold.containsKey(player + "\u0000" + rule);
+    }
+
     private ua.zentix.almighty.rules.Guard ruleGuard() {
         return new ua.zentix.almighty.rules.Guard() {
+            /** G22 (principle 7): the player a rule stopped hears which rule and whose, at most once a minute per rule. */
+            public void canceled(ua.zentix.almighty.rules.Declarative.Creator c, Object event, String rule) {
+                if (!ua.zentix.almighty.platform.Platform.present()) return;
+                var who = ua.zentix.almighty.platform.Platform.get().events().player(event);
+                if (!(who instanceof net.minecraft.server.level.ServerPlayer p) || bots.of(p) != null) return;
+                long now = System.currentTimeMillis();
+                String key = p.getUUID() + "\u0000" + rule;
+                Long last = canceledTold.get(key);
+                if (last != null && now - last < 60_000) return;
+                canceledTold.put(key, now);
+                if (canceledTold.size() > 4096) canceledTold.entrySet().removeIf(e -> now - e.getValue() >= 60_000);
+                p.sendSystemMessage(ua.zentix.almighty.feed.GmMessages.get("almighty.rule.canceled",
+                        ua.zentix.almighty.feed.GmMessages.language(p), rule, c.describe()));
+            }
+
             /** E5.3: a wake is a system request of the creator's agent; a player's rule carries a ticket of the creator. */
             public void wake(ua.zentix.almighty.rules.Declarative.Creator c, String rule, String note, String key, JsonObject fields, int used,
                              int perHour) {

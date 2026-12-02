@@ -103,6 +103,18 @@ final class NeoForgeEvents implements GameEvents {
     }
 
     @Override
+    public net.minecraft.world.entity.player.Player player(Object e) {
+        if (e instanceof net.neoforged.neoforge.event.entity.player.PlayerEvent pe) return pe.getEntity();
+        //? if >=26.1 {
+        /*if (e instanceof net.neoforged.neoforge.event.level.block.BreakBlockEvent be) return be.getPlayer();
+        *///?} else {
+        if (e instanceof BlockEvent.BreakEvent be) return be.getPlayer();
+        //?}
+        if (e instanceof BlockEvent.EntityPlaceEvent pe && pe.getEntity() instanceof net.minecraft.world.entity.player.Player p) return p;
+        return null;
+    }
+
+    @Override
     public boolean placed(Class<?> type) {
         if (PlayerInteractEvent.class.isAssignableFrom(type) || BlockEvent.class.isAssignableFrom(type)
                 || net.neoforged.neoforge.event.entity.player.AttackEntityEvent.class.isAssignableFrom(type)) return true;

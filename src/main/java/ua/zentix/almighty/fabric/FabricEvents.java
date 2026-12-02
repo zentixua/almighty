@@ -272,6 +272,11 @@ final class FabricEvents implements GameEvents {
     }
 
     @Override
+    public net.minecraft.world.entity.player.Player player(Object event) {
+        return event instanceof FabricEvent e ? e.getPlayer() : null;
+    }
+
+    @Override
     public boolean placed(Class<?> type) {
         Method m = single(type);
         if (m == null) return false;

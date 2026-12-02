@@ -370,7 +370,7 @@ public final class Packs {
      * A pack built from files ({@code path → text}, or {@code {base64}} for images and sounds): entries in name order
      * with no timestamps, so the same files make the same SHA-1.
      */
-    static byte[] zip(JsonObject files) throws RpcException {
+    public static byte[] zip(JsonObject files) throws RpcException {
         Map<String, byte[]> entries = new TreeMap<>();
         for (Map.Entry<String, JsonElement> e : files.entrySet()) {
             String path = e.getKey();

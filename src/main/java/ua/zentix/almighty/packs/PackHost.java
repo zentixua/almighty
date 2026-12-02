@@ -10,6 +10,7 @@ import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelProgressiveFuture;
 import io.netty.channel.ChannelProgressiveFutureListener;
+import io.netty.channel.ChannelProgressivePromise;
 import io.netty.channel.DefaultFileRegion;
 import io.netty.channel.ServerChannel;
 import io.netty.channel.local.LocalServerChannel;
@@ -397,7 +398,8 @@ public final class PackHost {
             if (file != null && !head) {
                 // A client that stops reading holds a socket: closed after 30 s without write progress.
                 long[] last = {System.nanoTime()};
-                ChannelProgressiveFuture sent = ctx.writeAndFlush(new DefaultFileRegion(file.toFile(), 0, size), ctx.newProgressivePromise());
+                ChannelProgressivePromise sent = ctx.newProgressivePromise();
+                ctx.writeAndFlush(new DefaultFileRegion(file.toFile(), 0, size), sent);
                 sent.addListener(new ChannelProgressiveFutureListener() {
                     @Override
                     public void operationProgressed(ChannelProgressiveFuture f, long progress, long total) {

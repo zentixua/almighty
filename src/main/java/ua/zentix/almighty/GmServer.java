@@ -154,6 +154,7 @@ public final class GmServer {
     private GmServer(MinecraftServer server) {
         this.server = server;
         this.jobs = new Jobs(feed, GmServer::jobNanos);
+        jobs.bounds(GmConfig.JOBS_PER_WORKER.get(), GmConfig.JOBS_PER_AGENT.get());
         this.areas = new Areas(GmConfig.MAX_CHUNKS.get());
         this.rules = new Rules(server, ua.zentix.almighty.platform.Platform.get().events(), feed, state,
                 server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("rules.json"));
@@ -430,6 +431,9 @@ public final class GmServer {
         this.requests = new ua.zentix.almighty.feed.Requests(System::currentTimeMillis, test ? null : worldAlmighty.resolve("requests.json"));
         status.requests(requests::view);
         requests.tickets(tickets);
+        // E8.5: the owner's ceilings; the tickets of every open request stay held whatever the ceiling.
+        requests.ceilings(GmConfig.MAX_OPEN_REQUESTS.get(), GmConfig.REQUEST_IDLE_MINUTES.get() * 60_000L);
+        if (requests.maxOpen() > 512) tickets.capacity(requests.maxOpen() * ua.zentix.almighty.feed.Requests.MAX_MESSAGES + 8192);
         int restored = requests.load(tickets::restore);
         if (restored > 0) LOG.info("Almighty: {} open requests from the last run are back in the queue", restored);
         this.memory = new ua.zentix.almighty.memory.Memory(test ? null : worldAlmighty.resolve("memory"),
@@ -719,7 +723,7 @@ public final class GmServer {
                     LOG.warn("Almighty bridge listens on {} without TLS (bridge.allow_plain_http_off_loopback): tokens and calls cross"
                             + " the network in plain text, so keep that address reachable only from this machine", GmConfig.BRIDGE_HOST.get());
                 }
-                gm.bridge = new Bridge(address, agents, gm.dispatch, Api.LANES, new HashSet<>(GmConfig.BRIDGE_ALLOWED_ORIGINS.get()), tls);
+                gm.bridge = new Bridge(address, agents, gm.dispatch, lanes(), new HashSet<>(GmConfig.BRIDGE_ALLOWED_ORIGINS.get()), tls);
                 gm.mcp = Mcp.mount(server, gm.bridge, configDir, GmConfig.BRIDGE_HOST.get(), GmConfig.BRIDGE_PUBLIC_URL.get(),
                         new HashSet<>(GmConfig.BRIDGE_ALLOWED_ORIGINS.get()));
                 gm.bridge.start();
@@ -899,6 +903,16 @@ public final class GmServer {
 
     public Feed feed() {
         return feed;
+    }
+
+    /** The bridge's lanes at the owner's sizes ({@code [bridge]} in almighty-common.toml, E8.5). */
+    static ua.zentix.almighty.bridge.Lanes lanes() {
+        java.util.Map<ua.zentix.almighty.bridge.Lanes.Lane, ua.zentix.almighty.bridge.Lanes.Size> sizes =
+                new java.util.EnumMap<>(ua.zentix.almighty.bridge.Lanes.Lane.class);
+        sizes.put(ua.zentix.almighty.bridge.Lanes.Lane.CALL, new ua.zentix.almighty.bridge.Lanes.Size(GmConfig.BRIDGE_CALL_THREADS.get(), GmConfig.BRIDGE_CALL_QUEUE.get()));
+        sizes.put(ua.zentix.almighty.bridge.Lanes.Lane.WAIT, new ua.zentix.almighty.bridge.Lanes.Size(GmConfig.BRIDGE_WAIT_THREADS.get(), GmConfig.BRIDGE_WAIT_QUEUE.get()));
+        sizes.put(ua.zentix.almighty.bridge.Lanes.Lane.POLL, new ua.zentix.almighty.bridge.Lanes.Size(GmConfig.BRIDGE_POLL_THREADS.get(), GmConfig.BRIDGE_POLL_QUEUE.get()));
+        return Api.LANES.sized(sizes);
     }
 
     public ua.zentix.almighty.feed.Requests requests() {

@@ -19,15 +19,21 @@ mistake keeps the current settings, and the log names the key.
 | `bridge.tls_key` | `""` | The matching unencrypted PKCS#8 private key (PEM, `BEGIN PRIVATE KEY`). |
 | `bridge.allow_plain_http_off_loopback` | `false` | Without TLS the bridge starts only on loopback. `true` starts it on another `bridge.host` without TLS, for a network only the server machine reaches (a container's private address whose port is not published). Never on a public address. |
 | `bridge.integrated` | `false` | Also start the bridge in single-player and LAN worlds, on loopback only. |
+| `bridge.call_threads`, `bridge.call_queue` | `8`, `64` | Threads for ordinary calls and how many may wait for one; past the queue the bridge answers busy (503) at once. Measured: 8 threads serve hundreds of workers. |
+| `bridge.wait_threads`, `bridge.wait_queue` | `64`, `64` | Threads for calls that wait for a job, a player's answer or a web page: one per worker waiting at once. |
+| `bridge.poll_threads`, `bridge.poll_queue` | `128`, `128` | Threads for standing polls (`events` and `requests.take` with a wait): one per standing poll. Keep the queue at least the threads. |
 | `work.ms_per_tick` | `3.0` | Time per server tick for builds, undos, pictures and other world calls, in ms (0.5 to 20). When the server lags, the game master gets a quarter of it until the server recovers. |
 | `work.build_max_blocks` | `2000000` | Most block positions in one build. |
 | `work.max_chunks` | `1500` | Most chunks the game master keeps loaded at once for builds and prepared areas, counting a ring of neighbouring chunks. |
+| `work.jobs_per_worker`, `work.jobs_per_agent` | `32`, `256` | Jobs (builds, undos, pictures) one worker of an agent, and all its workers together, may have waiting or running; more are refused until some finish. |
 | `feed.lag_ms` | `1000` | Write a `lag` event when more than this many ms pass between two ticks. |
 | `feed.names` | `["almighty", "алмайти"]` | Words that address the game master in public chat (any case; stretched letters are ignored), besides its `display_name`. |
 | `feed.typo_names` | `["almighty"]` | Longer names also recognised with one typo (first letter exact). Use only names that are not one letter away from a real word. Empty: none. |
 | `feed.gm_messages` | `120` | Messages one player may address to the game master per hour; more get a reply from the server saying when they can write again and never reach the agent. The server's owners have no limit. |
 | `feed.default_agent` | `"gm"` | The agent that receives messages addressed to the game master while it runs (made a call in the last minute). Otherwise they go to the owner's own app (an agent with ceiling `owner`) that runs; `/gm @<agent> <text>` picks another. |
 | `feed.away_seconds` | `30` | If the agent has not read a message after this many seconds, the server tells the player the game master is away (the message is kept). |
+| `feed.max_open_requests` | `512` | Players' requests open at once. Past it the oldest waiting one is dropped and its player told; if all are being answered, the new message is. |
+| `feed.request_idle_minutes` | `60` | A waiting request nobody took, with no new message for this long, is dropped and its player told. |
 | `consistency.hold_seconds` | `60` | The game master's block work for one player's request holds its place while it runs and this many seconds after: another player's request there is refused as busy and the game master tells that player whose work is there, so two requests never silently overwrite each other. One player's own requests never block each other. 0: off. |
 | `consistency.global_window_seconds` | `60` | When another request changes the same global setting (time, weather, a game rule, difficulty, the world border) within this many seconds of a player's request, the server tells that player what holds now. 0: never. |
 | `consistency.global_settle_ms` | `1000` | A change of a global setting answers the game master after this many ms (counted in server ticks of 50 ms), with the state then, so it tells its player the true end state. |

@@ -183,7 +183,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `bridge.integrated` starts the bridge on single-player/LAN worlds, loopback only.
 - `bridge/`: Java's own HTTP (`com.sun.net.httpserver`): `POST /rpc` `{"method", "params"}` → `{"ok": true, "result"}`
   or `{"ok": false, "error": {code, message}}`. Threads: a 4-thread accept pool checks the request and hands it to one
-  of three bounded pools (`bridge/Lanes`, `Api.LANES`; VISION V21, E1): calls (8 threads), waits for jobs and answers
+  of three bounded pools (`bridge/Lanes`, `Api.LANES`; VISION V21, E1): calls (8 threads; every pool's threads and queue are owner defaults in `[bridge]`, E8.5), waits for jobs and answers
   (64: `build`, `map`, `look`, `see`, `undo`, `area.prepare`, `bot.act`, `bot.spawn`, `job`, `pending`, `web.read`)
   and parked polls (128: `events`, `requests.take`), so standing polls never starve a build's wait (`BridgeTest.pollersCannotStarveJobWaits`);
   threads start on demand; a full queue (64; feed polls 128, so an event re-sending every standing poll at once fits) → 503 `busy`; jobs waiting or running are bounded per worker (32, `Jobs.MAX_PER_WORKER`) and per agent (256); `status` has `bridge` (`Bridge.saturation`: per pool
@@ -712,7 +712,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   ticket to its player, up to what the holder's take gave it, or a `done` answered, each marked `answered: true`, saved with the request; the runner answers
   only the rest, and closes at once when nothing is new), `attempts` counts lost leases, and calls with the old lease are refused, so
   a killed worker's late reply never reaches the player twice. Queued requests idle for an hour are dropped; at most
-  512 open (the oldest queued one dropped for a new one; with all 512 leased the new message is); a leased request is
+  512 open (both owner defaults: `feed.request_idle_minutes`, `feed.max_open_requests`; job bounds `work.jobs_per_*`) (the oldest queued one dropped for a new one; with all 512 leased the new message is); a leased request is
   never dropped, and every drop is told to its player in their language (`almighty.request.dropped.capacity|idle`,
   `GmServer.tellDrops`, through the notices' throttle; `dropped` by reason in `status.requests`). Open requests are saved to `<world>/almighty/requests.json` (every 5 s when changed, and at stop; no ticket
   on disk) and restored queued, each message's ticket minted again with its original time and held

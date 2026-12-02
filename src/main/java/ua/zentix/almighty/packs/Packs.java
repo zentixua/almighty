@@ -259,9 +259,10 @@ public final class Packs {
 
     /**
      * {@code pack {action: "add"}}: stores the pack's bytes under their SHA-1 and makes it active for {@code players}
-     * (empty: everyone), replacing a pack of the same name. A document write: recorded in the call's change.
+     * (empty: everyone), replacing a pack of the same name. A document write: recorded in the call's change. Adds and
+     * removes run one at a time (two workers at once would each write a list without the other's pack).
      */
-    public JsonObject add(String name, byte[] zip, Set<UUID> players, boolean required, String prompt) throws RpcException {
+    public synchronized JsonObject add(String name, byte[] zip, Set<UUID> players, boolean required, String prompt) throws RpcException {
         if (!NAME.matcher(name).matches()) throw RpcException.badRequest("name: 1-40 lowercase letters, digits, - and _");
         if (prompt != null) {
             prompt = prompt.strip();
@@ -303,7 +304,7 @@ public final class Packs {
     }
 
     /** {@code pack {action: "remove"}}: the pack is no longer active (its file stays: an undo may push it again). */
-    public JsonObject remove(String name) throws RpcException {
+    public synchronized JsonObject remove(String name) throws RpcException {
         List<Pack> next = new ArrayList<>(active);
         if (!next.removeIf(p -> p.name().equals(name))) throw RpcException.notFound("No active pack " + name);
         write(next);

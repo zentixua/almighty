@@ -53,7 +53,9 @@ import java.util.concurrent.atomic.AtomicInteger;
  * <p>The sniffer also reads the handshake through vanilla's own codec, to learn the host and port each player typed,
  * so a push names a URL that player can reach ({@link #urlFor}). Bounds: a request head of 8 KB (431) within 10 s, a
  * download that makes no write progress for 30 s is closed, at most {@value #PER_ADDRESS} downloads per address and
- * {@value #TOTAL} in all (503). All of it runs on Netty's IO threads, never the server thread; files go out zero-copy.
+ * {@value #TOTAL} in all (503). A connection that is not HTTP is never held back: its bytes go on at once, and a tap
+ * behind them reads the handshake as it passes. All of it runs on Netty's IO threads, never the server thread; files go
+ * out zero-copy.
  */
 public final class PackHost {
     private static final Logger LOG = LoggerFactory.getLogger("almighty");
@@ -61,11 +63,17 @@ public final class PackHost {
     private static final byte[] HEAD = "HEAD ".getBytes(StandardCharsets.US_ASCII);
     static final int MAX_HEAD = 8192;
     private static final int MAX_HANDSHAKE = 300;
-    static final int PER_ADDRESS = 4;
-    static final int TOTAL = 64;
+    /**
+     * Downloads at once per address and in all (E6.6 review: a household or school behind one address, a required pack
+     * pushed to everyone in one tick). Zero-copy sends cost file descriptors, not CPU, so the bounds sit well above player
+     * counts; past them a request gets 503 and the owner's log says so (the client counts it as a failed download).
+     */
+    static final int PER_ADDRESS = 32;
+    static final int TOTAL = 1024;
     private static final long STALL_SECONDS = 30;
     private static final String ACCEPT = "almighty_pack_accept";
     private static final String SNIFF = "almighty_pack_sniff";
+    private static final String TAP = "almighty_pack_tap";
 
     private static final Map<SocketAddress, String> HOSTS = new ConcurrentHashMap<>();
     private static final Map<InetAddress, AtomicInteger> DOWNLOADS = new ConcurrentHashMap<>();
@@ -157,7 +165,8 @@ public final class PackHost {
     /** The kind of a connection from its first bytes (package-private for {@code PackHostTest}). */
     static Kind decide(ByteBuf buf) {
         boolean maybeGet = starts(buf, GET), maybeHead = starts(buf, HEAD);
-        if (!maybeGet && !maybeHead) return framedEnough(buf) ? Kind.MINECRAFT : Kind.MORE;
+        // Not a request line: Minecraft (or a proxy header another mod reads), handed on at once, never held back.
+        if (!maybeGet && !maybeHead) return Kind.MINECRAFT;
         if (maybeGet && buf.readableBytes() >= GET.length || maybeHead && buf.readableBytes() >= HEAD.length) return Kind.HTTP;
         return Kind.MORE;
     }
@@ -169,19 +178,6 @@ public final class PackHost {
         return true;
     }
 
-    /** A Minecraft connection's first bytes are held until its handshake frame is whole (bounded), to read the host. */
-    private static boolean framedEnough(ByteBuf buf) {
-        if ((buf.getByte(0) & 0xFF) == 0xFE || buf.readableBytes() >= MAX_HANDSHAKE) return true;
-        int len = 0, shift = 0, i = 0;
-        while (i < buf.readableBytes() && i < 3) {
-            byte b = buf.getByte(i++);
-            len |= (b & 0x7F) << shift;
-            if ((b & 0x80) == 0) return buf.readableBytes() >= i + len || len > MAX_HANDSHAKE;
-            shift += 7;
-        }
-        return i >= 3;
-    }
-
     /** The pack a request target names ({@code /pack/<40 hex>.zip}), or null: another path, handed on. */
     static String packOf(String target) {
         if (target.length() != 50 || !target.startsWith("/pack/") || !target.endsWith(".zip")) return null;
@@ -191,6 +187,97 @@ public final class PackHost {
             if (!(c >= '0' && c <= '9' || c >= 'a' && c <= 'f')) return null;
         }
         return sha;
+    }
+
+    /**
+     * Behind the sniffer on a Minecraft connection: passes every byte on as it comes and keeps a copy of the first ones
+     * until the handshake frame is whole ({@value #MAX_HANDSHAKE} bytes at most), then reads the host and leaves.
+     */
+    static final class Tap extends ChannelInboundHandlerAdapter {
+        private ByteBuf copy = Unpooled.buffer(64);
+
+        @Override
+        public void channelRead(ChannelHandlerContext ctx, Object msg) {
+            if (copy != null && msg instanceof ByteBuf in) {
+                copy.writeBytes(in, in.readerIndex(), Math.min(in.readableBytes(), MAX_HANDSHAKE - copy.readableBytes()));
+                Boolean whole = whole(copy);
+                if (whole == null || whole || copy.readableBytes() >= MAX_HANDSHAKE) {
+                    if (Boolean.TRUE.equals(whole)) record(ctx, copy);
+                    ctx.pipeline().remove(this);
+                }
+            }
+            ctx.fireChannelRead(msg);
+        }
+
+        @Override
+        public void handlerRemoved(ChannelHandlerContext ctx) {
+            if (copy != null) {
+                copy.release();
+                copy = null;
+            }
+        }
+    }
+
+    /** Whether the first frame is whole: true, false (more to come), null (not a handshake frame: give up). */
+    static Boolean whole(ByteBuf buf) {
+        if (buf.readableBytes() == 0) return false;
+        if ((buf.getByte(0) & 0xFF) == 0xFE) return null;
+        int len = 0, shift = 0, i = 0;
+        while (i < buf.readableBytes() && i < 3) {
+            byte b = buf.getByte(i++);
+            len |= (b & 0x7F) << shift;
+            if ((b & 0x80) == 0) return len > MAX_HANDSHAKE ? null : buf.readableBytes() >= i + len;
+            shift += 7;
+        }
+        return i >= 3 ? null : false;
+    }
+
+    /** Reads the host and port the player typed from a whole handshake frame, kept by remote address until it closes. */
+    private static void record(ChannelHandlerContext ctx, ByteBuf buf) {
+        try {
+            FriendlyByteBuf b = new FriendlyByteBuf(buf.duplicate());
+            int len = b.readVarInt();
+            if (b.readableBytes() < len || b.readVarInt() != 0) return;
+            ClientIntentionPacket hello = ClientIntentionPacket.STREAM_CODEC.decode(b);
+            String host = hello.hostName();
+            int zero = host.indexOf('\0');
+            if (zero >= 0) host = host.substring(0, zero);
+            if (host.endsWith(".")) host = host.substring(0, host.length() - 1);
+            if (host.isEmpty() || !reachable(host, ctx.channel().remoteAddress())) return;
+            if (host.indexOf(':') >= 0) host = "[" + host + "]";
+            SocketAddress remote = ctx.channel().remoteAddress();
+            HOSTS.put(remote, host + ":" + hello.port());
+            ctx.channel().closeFuture().addListener(f -> HOSTS.remove(remote));
+        } catch (RuntimeException ignored) {
+            // Not a handshake we can read: vanilla's pipeline decides what it is.
+        }
+    }
+
+    /**
+     * Whether a player at {@code remote} can reach {@code host}: an address literal that is loopback or private while the
+     * player is not (a proxy's backend address, E6.6 review: Velocity forwards with its own target) is not; the push is
+     * then skipped as unreachable and the owner sets {@code packs.public_url}. A name is taken as typed.
+     */
+    static boolean reachable(String host, SocketAddress remote) {
+        InetAddress h = literal(host);
+        if (h == null) return true;
+        if (!local(h)) return true;
+        return remote instanceof InetSocketAddress r && r.getAddress() != null && local(r.getAddress());
+    }
+
+    private static boolean local(InetAddress a) {
+        return a.isLoopbackAddress() || a.isSiteLocalAddress() || a.isLinkLocalAddress() || a.isAnyLocalAddress();
+    }
+
+    /** An IP literal (never a DNS lookup), or null for a name. */
+    private static InetAddress literal(String host) {
+        boolean v4 = host.matches("[0-9]{1,3}(\\.[0-9]{1,3}){3}"), v6 = host.indexOf(':') >= 0 && host.matches("[0-9a-fA-F:.]+");
+        if (!v4 && !v6) return null;
+        try {
+            return InetAddress.getByName(host);
+        } catch (java.net.UnknownHostException e) {
+            return null;
+        }
     }
 
     /** First handler of one connection: decides HTTP or Minecraft from its first bytes, then gets out of the way. */
@@ -217,7 +304,8 @@ public final class PackHost {
                 Kind kind = decide(buf);
                 if (kind == Kind.MORE) return;
                 if (kind == Kind.MINECRAFT) {
-                    recordHandshake(ctx);
+                    // The tap reads the handshake from what passes; the bytes so far go on with it.
+                    ctx.pipeline().addAfter(SNIFF, TAP, new Tap());
                     handOn(ctx);
                     return;
                 }
@@ -266,6 +354,8 @@ public final class PackHost {
             if (ALL.incrementAndGet() > TOTAL | mine.incrementAndGet() > PER_ADDRESS) {
                 ALL.decrementAndGet();
                 mine.decrementAndGet();
+                LOG.warn("Almighty packs: a download from {} refused (at most {} per address, {} in all at once)", a.getAddress().getHostAddress(),
+                        PER_ADDRESS, TOTAL);
                 return false;
             }
             counted = a.getAddress();
@@ -280,26 +370,6 @@ public final class PackHost {
             ALL.decrementAndGet();
             AtomicInteger mine = DOWNLOADS.get(a);
             if (mine != null && mine.decrementAndGet() <= 0) DOWNLOADS.remove(a, mine);
-        }
-
-        private void recordHandshake(ChannelHandlerContext ctx) {
-            try {
-                FriendlyByteBuf b = new FriendlyByteBuf(buf.duplicate());
-                int len = b.readVarInt();
-                if (b.readableBytes() < len || b.readVarInt() != 0) return;
-                ClientIntentionPacket hello = ClientIntentionPacket.STREAM_CODEC.decode(b);
-                String host = hello.hostName();
-                int zero = host.indexOf('\0');
-                if (zero >= 0) host = host.substring(0, zero);
-                if (host.endsWith(".")) host = host.substring(0, host.length() - 1);
-                if (host.isEmpty()) return;
-                if (host.indexOf(':') >= 0) host = "[" + host + "]";
-                SocketAddress remote = ctx.channel().remoteAddress();
-                HOSTS.put(remote, host + ":" + hello.port());
-                ctx.channel().closeFuture().addListener(f -> HOSTS.remove(remote));
-            } catch (RuntimeException ignored) {
-                // Not a handshake we can read: vanilla's pipeline decides what it is.
-            }
         }
 
         private int headEnd() {

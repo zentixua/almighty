@@ -35,13 +35,28 @@ class PackHostTest {
         assertEquals(PackHost.Kind.MORE, PackHost.decide(text("GE")), "too short to tell");
         assertEquals(PackHost.Kind.MORE, PackHost.decide(text("HEA")), "too short to tell");
         assertEquals(PackHost.Kind.MINECRAFT, PackHost.decide(bytes(0xFE, 0x01)), "the legacy ping");
-        // A handshake of 71 bytes starts 'G' then packet id 0: never GET; held until its frame is whole.
-        ByteBuf hello = bytes(71, 0);
-        assertEquals(PackHost.Kind.MORE, PackHost.decide(hello));
-        hello.writeZero(71);
-        assertEquals(PackHost.Kind.MINECRAFT, PackHost.decide(hello));
-        assertEquals(PackHost.Kind.MORE, PackHost.decide(bytes(72, 0, 1, 2)), "'H' then id 0 is not HEAD: a frame, held until whole");
-        assertEquals(PackHost.Kind.MINECRAFT, PackHost.decide(bytes(0x10, 0x00, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)));
+        // A handshake of 71 bytes starts 'G' then packet id 0: never GET, handed on at its second byte, never held back.
+        assertEquals(PackHost.Kind.MORE, PackHost.decide(bytes(71)));
+        assertEquals(PackHost.Kind.MINECRAFT, PackHost.decide(bytes(71, 0)));
+        assertEquals(PackHost.Kind.MINECRAFT, PackHost.decide(bytes(72, 0)), "'H' then id 0 is not HEAD");
+        assertEquals(PackHost.Kind.MINECRAFT, PackHost.decide(text("PROXY TCP4 ")), "a proxy header goes on at once");
+        // The tap's frame reader: whole once the length's bytes are there.
+        ByteBuf hello = bytes(3, 0, 1);
+        assertEquals(Boolean.FALSE, PackHost.whole(hello));
+        hello.writeByte(2);
+        assertEquals(Boolean.TRUE, PackHost.whole(hello));
+        assertNull(PackHost.whole(bytes(0xFE)));
+    }
+
+    @Test
+    void aProxysBackendAddressIsNoPlayersURL() {
+        var player = new java.net.InetSocketAddress("203.0.113.5", 50000);
+        var lan = new java.net.InetSocketAddress("192.168.1.20", 50000);
+        assertEquals(false, PackHost.reachable("127.0.0.1", player), "Velocity's backend on loopback");
+        assertEquals(false, PackHost.reachable("10.0.0.3", player));
+        assertEquals(true, PackHost.reachable("10.0.0.3", lan), "a LAN player reaches a LAN address");
+        assertEquals(true, PackHost.reachable("mc.example.org", player), "a name is taken as typed");
+        assertEquals(true, PackHost.reachable("198.51.100.7", player));
     }
 
     @Test

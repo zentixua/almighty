@@ -23,7 +23,8 @@ uv run mcp/gm/runner/runner.py --config runner.toml --check   # bridge, characte
 uv run mcp/gm/runner/runner.py --config runner.toml
 ```
 
-`mcp/gm/runner/almighty-gm-runner.service` is a systemd unit to keep it running. Run only one runner per server.
+`mcp/gm/runner/almighty-gm-runner.service` is a systemd unit to keep it running, hardened by default: its own
+user, no access to the server's files or home directories ([Your app's own tools](security.md#your-apps-own-tools)). Run only one runner per server.
 Players use the GM as before: `/gm <text>`, its name in chat, or a conversation.
 
 ## Who pays: API credits or a subscription

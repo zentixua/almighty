@@ -336,9 +336,12 @@ public final class BuildJob extends Job {
             CompoundTag tag = restore.nbt.get(restoreAt);
             BlockEntity restored = tag != null ? level.getBlockEntity(pos) : null;
             if (restored != null) {
-                Mc.loadBlockEntity(restored, tag, level.registryAccess());
-                restored.setChanged();
-                level.sendBlockUpdated(pos, target, target, Block.UPDATE_CLIENTS);
+                // Replaced, not loaded into the live entity: loading merges, so a name or item added since would stay (E3.3).
+                if (!Mc.replaceBlockEntity(level, pos, tag)) {
+                    Mc.loadBlockEntity(restored, tag, level.registryAccess());
+                    restored.setChanged();
+                    level.sendBlockUpdated(pos, target, target, Block.UPDATE_CLIENTS);
+                }
                 changed = true;
             }
         }

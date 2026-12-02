@@ -3,7 +3,7 @@
 version = 2
 description = "Creative with friends: build anything, pranks and wars between friends are part of the game"
 above_rights = "ask_owner_now"
-reset_question = true
+owner_decides_unrestorable = true
 norms_example = "Creative with friends, we play for laughs. War without rules: bombing, pranking and breaking each other's bases is fine, nobody gets offended, no need to ask me. Be reckless."
 
 [roles.guest]

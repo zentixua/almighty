@@ -3,7 +3,7 @@
 version = 2
 description = "Skyblock: help on your own island; others' islands are theirs; the challenge stays a challenge"
 above_rights = "ask_owner_now"
-reset_question = true
+owner_decides_unrestorable = true
 norms_example = "Skyblock with friends. Help on your own island, explain recipes, but don't hand out ores or rare items: the challenge is the point. Visiting each other is fine, griefing islands is not."
 
 [roles.guest]

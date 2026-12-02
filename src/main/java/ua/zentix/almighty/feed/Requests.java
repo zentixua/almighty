@@ -124,9 +124,11 @@ public final class Requests {
             r.wakeStarted = time;
             // The creator's ticket is minted only for a new message: a burst merges without minting (the ticket table
             // is shared with every player's messages).
-            r.messages.add(new Message(ticket == null ? null : ticket.get(), clip(note) + "\nEvents (who, where):\n- " + key, time, "rule", null, null, null));
+            Message m = new Message(ticket == null ? null : ticket.get(), clip(note) + "\nEvents (who, where):\n- " + key, time, "rule", null, null, null);
+            hold(m);   // the creator's ticket lives as long as the wake's request (ADR-6)
+            r.messages.add(m);
             while (r.messages.size() > MAX_MESSAGES) {
-                r.messages.removeFirst();
+                release(r.messages.removeFirst());
                 r.delivered = Math.max(0, r.delivered - 1);
             }
             dirty = true;

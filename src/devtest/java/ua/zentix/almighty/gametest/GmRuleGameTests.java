@@ -114,7 +114,7 @@ public final class GmRuleGameTests {
      * the call answers at once ("started"), the pack's function then exists, a rule fires across the reload (the bus is
      * untouched), and disabling removes the function again; each run ends in a reload feed event with its time.
      */
-    @GameTest(template = "floor", batch = "gm_rules_reload", timeoutTicks = 2400)
+    @GameTest(template = "floor", batch = "gm_rules_reload", timeoutTicks = 20000)
     public static void reloadRunsOffTheTickAndRulesSurvive(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         var server = h.getLevel().getServer();
@@ -126,7 +126,9 @@ public final class GmRuleGameTests {
         ServerPlayer p = player(h, "reload-p", UUID.randomUUID());
         BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
         long after = gm.feed().read(0, 4096, 0).get("next").getAsLong();
-        call(gm, "rule.add", String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"reload-rule\",\"then\":[\"emit\"]}", Gt.BREAK_EVENT));
+        // Only this test's block (tests run side by side on 26.x), and gone by itself if the test fails before removing it.
+        call(gm, "rule.add", String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"reload-rule\",\"when\":{\"pos.0\":%d,\"pos.2\":%d},"
+                + "\"then\":[\"emit\"],\"ttl_hours\":0.1}", Gt.BREAK_EVENT, at.getX(), at.getZ()));
         breaks(h, at, p);
         check(emits(gm, after) == 1, "the rule fires before the reload");
         JsonObject started = call(gm, "command", "{\"commands\":[\"datapack enable \\\"file/almighty-e62\\\"\"]}").getAsJsonArray().get(0).getAsJsonObject();
@@ -135,8 +137,8 @@ public final class GmRuleGameTests {
         h.succeedWhen(() -> {
             try {
                 if (stage[0] == 0) {
+                    // The reload runs in wall time (hundreds of ms); a GameTest tick on 26.x is much shorter.
                     check(hasFunction(server, "e62:hello"), "the pack's function after the reload");
-                    keepDedicatedCommands(server);
                     breaks(h, at, p);
                     check(emits(gm, after) >= 2, "the rule fired across the reload");
                     call(gm, "command", "{\"commands\":[\"datapack disable \\\"file/almighty-e62\\\"\"]}");
@@ -144,7 +146,6 @@ public final class GmRuleGameTests {
                     throw new GameTestAssertException("disabling");
                 }
                 check(!hasFunction(server, "e62:hello"), "disabled: the function is gone");
-                keepDedicatedCommands(server);
                 boolean told = false;
                 for (JsonElement e : gm.feed().read(after, 1000, 0).getAsJsonArray("events")) {
                     JsonObject o = e.getAsJsonObject();
@@ -162,20 +163,34 @@ public final class GmRuleGameTests {
         });
     }
 
-    /**
+    //? if neoforge {
+    /*
      * NeoForge's GameTest server is not a dedicated server, so vanilla's reload rebuilds its commands without the
-     * dedicated-only ones (op, ban, …) the server started with; later tests use them. A real dedicated server keeps
-     * them, so this is the test server's own repair: the missing roots are added back from a dedicated command tree.
+     * dedicated-only ones (op, ban, …) the server started with, and other tests use them. A real dedicated server keeps
+     * them. So on the test server only, the reload's own command registration gets them back, in the same step (tests
+     * run side by side on 26.x): the roots a dedicated tree has and this one lacks are added.
      */
-    private static void keepDedicatedCommands(net.minecraft.server.MinecraftServer server) {
-        if (server.isDedicatedServer()) return;
-        var context = net.minecraft.commands.CommandBuildContext.simple(server.registryAccess(), server.getWorldData().enabledFeatures());
-        var dedicated = new net.minecraft.commands.Commands(net.minecraft.commands.Commands.CommandSelection.DEDICATED, context);
-        var root = server.getCommands().getDispatcher().getRoot();
-        for (var child : dedicated.getDispatcher().getRoot().getChildren()) {
-            if (root.getChild(child.getName()) == null) root.addChild(child);
-        }
+    private static final ThreadLocal<Boolean> BUILDING_DEDICATED = ThreadLocal.withInitial(() -> false);
+
+    static {
+        net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.RegisterCommandsEvent e) -> {
+            if (BUILDING_DEDICATED.get() || e.getCommandSelection() != net.minecraft.commands.Commands.CommandSelection.INTEGRATED
+                    || !(net.neoforged.neoforge.server.ServerLifecycleHooks.getCurrentServer() instanceof net.minecraft.gametest.framework.GameTestServer)) {
+                return;
+            }
+            BUILDING_DEDICATED.set(true);
+            try {
+                var dedicated = new net.minecraft.commands.Commands(net.minecraft.commands.Commands.CommandSelection.DEDICATED, e.getBuildContext());
+                var root = e.getDispatcher().getRoot();
+                for (var child : dedicated.getDispatcher().getRoot().getChildren()) {
+                    if (root.getChild(child.getName()) == null) root.addChild(child);
+                }
+            } finally {
+                BUILDING_DEDICATED.set(false);
+            }
+        });
     }
+    //?}
 
     private static void deleteTree(java.nio.file.Path root) throws java.io.IOException {
         try (var walk = java.nio.file.Files.walk(root)) {

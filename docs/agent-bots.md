@@ -101,8 +101,9 @@ again (a new click for `attack`/`use`).
 - Profile cache: login writes the bot to `usercache.json`, so `/op`, `/whitelist`, `/ban` by name would find it;
   restore the entry (`GameProfileCache` reflection; GameTest has no cache, `NO_SERVICES`).
 - Markers and protection: tab list and chat show `bots.marker` ("[bot]") in gray before the name (`TabListNameFormat`,
-  `NameFormat`). Without `bots.allow_disguise` (owner's choice, default false), a bot cannot log in unmarked or use
-  a server player's name or skin (online, whitelist, operators, profile cache; a skin's owner is in the `textures`
+  `NameFormat`). Unless the caller holds `almighty.bots.disguise` (E10.2: a rights row, the owner's
+  alone by default, lifted in `config/almighty/rights/`; joining players are told while it is lifted), a bot cannot log
+  in unmarked or use a server player's name or skin (online, whitelist, operators, profile cache; a skin's owner is in the `textures`
   property's base64 JSON, `profileName`/`profileId`). UUID is always its own. A player logging in with a bot's name
   takes it over (`PlayerLoggedInEvent`, `HIGHEST`). Bot limit: `bots.max` (8).
 - Vision (`see`): eyes of a player, bot, any entity, or a free camera; rays use `Rays` (only `getChunkNow`, unloaded

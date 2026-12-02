@@ -367,7 +367,12 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   for}` gives the requester a plain item (no components, at most one stack) and never one in `#almighty:never_give`
   nor a spawn egg (any `SpawnEggItem`), within 128 items per player per hour (`policy/Quotas`); `undo` of a build
   made for someone else (agent or requester) needs `undo.any`, and undoing an undo (a redo, which replays block
-  data) needs the owner; creative/spectator/unmarked/skinned bots and `payload` need `bots.admin` (step 5).
+  data) needs the owner; creative/spectator/unmarked/skinned bots and `payload` need `bots.admin` (step 5); a bot that looks like a
+  player (unmarked, or a known player's name or skin) also needs `bots.disguise` (E10.2, principle 7: owner by default,
+  checked in `Bots.check` on the server thread; `GmBotGameTests.disguiseIsARowSeenAtJoin`). A lifted default that
+  concerns players (the disguise row below the owner, an `others.*` grant that is not the profile's own) is told to each
+  joining player, not bots (`FeedListeners.liftedLine`, `RightsView.liftedForJoin`; `/almighty whoami` lists it with its
+  source). Profiles' unused `reach`, `floor` and `notify_victim` are deleted.
   Datapacks may add to the tags. `BuildPlan` keeps a refusal's status (403) and details instead of turning it into 400.
   Liftable defaults (E2.6): every refusal names a content kind (`content_kind`: `blocks.data`, `blocks.never_build`,
   `items.custom`, `items.never_give`, `items.spawn_egg`, `summon.never_summon`, `world.place`, `loot.table`,

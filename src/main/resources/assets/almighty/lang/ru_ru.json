@@ -266,6 +266,7 @@
   "almighty.restore.started": "Возвращаю вашу часть. Что поменялось после, останется как есть.",
   "almighty.restore.failed": "Не удалось вернуть.",
   "almighty.restore.wait": "Подождите несколько секунд, прежде чем спрашивать снова.",
+  "almighty.gm.lifted": "Здесь ведущему разрешено и это: %s. /almighty whoami покажет, кто разрешил.",
   "almighty.whoami.others": "Другие могут сделать с вами: %s, для %s (%s)",
   "almighty.whoami.lifted": "Разрешено вам: %s, для %s (%s)",
   "almighty.whoami.claim_yours": "Вы стоите в привате, к которому принадлежите.",

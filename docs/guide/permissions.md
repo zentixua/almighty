@@ -132,6 +132,7 @@ a node whose default is admin or owner. Changes apply within two seconds.
 | `almighty.scripts.run` | builder | Run scripts the owner approved |
 | `almighty.observe.players` | admin | Look at other players: where they are and what they see |
 | `almighty.bots.admin` | admin | Creative or spectator bots, client packets, skins |
+| `almighty.bots.disguise` | owner | Bots that look like players: no `[bot]` marker, or a name or skin of a player your server knows. Lower it in your own `config/almighty/rights/` file; joining players are then told |
 | `almighty.undo.any` | admin | Undo other agents' and players' changes |
 | `almighty.audit` | admin | Read the audit log |
 | `almighty.approve` | admin | Decide players' commands above their rights (`ask_admin`) |

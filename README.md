@@ -130,8 +130,8 @@ than the last release; its table is in the release notes ([tools/loadtest](tools
   and inventories, public chat, commands players type, and `/gm` messages; private messages between players are not
   in the feed. The server tells each joining player that an AI game master reads the public chat and acts on
   messages addressed to it.
-- **Bots are marked** `[bot]` unless you allow disguise in the config; even then a bot has its own UUID and gives a
-  name up when the player who owns it joins.
+- **Bots are marked** `[bot]` unless you lift the `almighty.bots.disguise` right (yours alone by default); then
+  joining players are told, and a bot still has its own UUID and gives a name up when the player who owns it joins.
 - **Almighty itself contacts nothing on the internet**, except an app's public sign-in description during sign-in
   and a skin lookup through Mojang when the agent asks for a bot with a player's skin. It sends no telemetry.
 

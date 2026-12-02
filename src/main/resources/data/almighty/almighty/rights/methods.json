@@ -13,6 +13,7 @@
     "give.self": "member",
     "bots": "member",
     "bots.admin": "admin",
+    "bots.disguise": "owner",
     "area": "builder",
     "rules": "builder",
     "scripts.run": "builder",

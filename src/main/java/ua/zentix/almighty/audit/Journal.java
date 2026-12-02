@@ -1103,16 +1103,21 @@ public final class Journal {
     }
 
     /**
-     * The changes of one request, newest first, that its receipt's [Undo] reverts together: kept in each change's index
-     * entry ({@code group}), so the button undoes the whole request after a restart too (E3.11).
+     * The changes of one request, newest first, that its receipt's [Undo] reverts together, kept in the index so the
+     * button undoes the whole request after a restart too (E3.11): the newest change holds the list ({@code group}),
+     * every member names it ({@code group_of}), so the index grows by the group's size, not its square.
      */
     public synchronized void group(List<Long> ids) {
         if (ids.size() < 2) return;
+        long key = ids.get(0);
+        JsonObject head = index.get(key);
+        if (head == null) return;
         JsonArray a = new JsonArray();
         ids.forEach(a::add);
+        head.add("group", a);
         for (long id : ids) {
             JsonObject e = index.get(id);
-            if (e != null) e.add("group", a.deepCopy());
+            if (e != null) e.addProperty("group_of", key);
         }
         dirty = true;
     }
@@ -1120,9 +1125,11 @@ public final class Journal {
     /** The request group change {@code id} belongs to ({@link #group}), newest first, or null; changes since dropped are left out. */
     public synchronized List<Long> groupOf(long id) {
         JsonObject e = index.get(id);
-        if (e == null || !e.has("group")) return null;
+        if (e == null || !e.has("group_of")) return null;
+        JsonObject head = index.get(e.get("group_of").getAsLong());
+        if (head == null || !head.has("group")) return null;
         List<Long> out = new ArrayList<>();
-        for (var g : e.getAsJsonArray("group")) if (index.containsKey(g.getAsLong())) out.add(g.getAsLong());
+        for (var g : head.getAsJsonArray("group")) if (index.containsKey(g.getAsLong())) out.add(g.getAsLong());
         return out;
     }
 

@@ -75,6 +75,7 @@ All optional; `runner.example.toml` lists them with their defaults. An unknown k
 | `consolidators`, `urgent_consolidators` | 3, 2 | Consolidations at once |
 | `agreement_gate` | false | A second cheap call (the consolidator's model) over every agreement for others before it is written; what it keeps stays the player's own. A gate that fails shares nothing |
 | `budget_per_hour` | 0 (none) | US dollars per sliding hour; reached, no model turn runs and players see that the GM has used its budget. With a `ledger`, a restart reads the last hour back (the cap is never reset by restarting) |
+| `tools` | `none` | `none`: only Almighty's tools. `workshop`: also Claude Code's file and shell tools inside its sandbox and the hardened unit (see "Workshop"), with `workshop_domains` (network allow list) and `workshop_deny` (more paths no session may read or write) |
 | `system_prompt` | `preset` | `preset`: the mod's base appended to Claude Code's own system prompt (the measured setup). `plain`: the base alone (spike Q7 with tools off: same behaviour, about 10% fewer prefix tokens) |
 | `api_key_file`, `oauth_token_file` | none | A file (mode 600) holding an API key or a `claude setup-token` token; otherwise the environment (below) |
 | `idle_suspend`, `new_conversation_after`, `context_cap` | 90 s, 600 s, 150 000 tokens | Session keeping |
@@ -86,6 +87,26 @@ All optional; `runner.example.toml` lists them with their defaults. An unknown k
 | `session_mode` | `kept` | `kept`: one session per conversation, suspended when idle and resumed by id. `stateless`: each request runs on one of `pool` warm processes, cleared between requests, with the server's `context` as its only memory (same cost and recall at 10 players with half the memory, spike Q4.2; latency then depends on the pool's size) |
 | `pool` | `auto` | Stateless only: how many warm processes. `auto`: from free memory (70% of it at about 220 MB a process), never more than `max_live` less a reserve for masters and urgent consolidations (a number is capped the same way; stateless needs `max_live` ≥ 2); or a number. A process that dies or hangs is ended and replaced, retried until it starts |
 | `allow_network_state_dir` | false | `state_dir` on a network or FUSE filesystem is refused: a model process can hang on exit there and keep its memory |
+
+## Workshop (`tools = "workshop"`, E8.7)
+
+By default a session has only Almighty's tools: what it does in the game goes through the bridge (rights, journal).
+`tools = "workshop"` also gives each session Claude Code's file and shell tools (Bash, Read, Write, Edit, Glob, Grep),
+so a GM can write a datapack, run a script or crunch data, inside two layers (spike Q9; either alone leaves a hole):
+
+- **Claude Code's sandbox, per session** (`sessions.workshop`): `dontAsk`, never `bypassPermissions` (it turns the
+  sandbox's network allow list off), unsandboxed commands off, network only to `workshop_domains`, reads and writes
+  of the runner's state, the bridge token, the model credential files and `workshop_deny` (put the Minecraft server's
+  directory there) denied; writes only in the session's own folder (`<state_dir>-workshop/<session>`). No web, no
+  subagents, no skills.
+- **The OS boundary** (`almighty-gm-workshop.service`): an own transient user, the server's directory invisible,
+  private `/tmp`, `/proc` limited to its own processes, loopback plus an egress allow-list proxy, task and memory
+  caps. Give the model credential through `LoadCredential=` (or let the egress proxy add it), never a readable file.
+
+What a workshop makes enters the world only through Almighty's levers (`file`, `notes`, `command`, `build`, with
+their rights and journal); nothing it writes reaches `mods/` or the world folder. A tool-less harness gets the web
+through the server's `web.read`. Cost per session start (spike Q9): 2.45 s to a first result with the sandbox, 3.48 s
+with both layers, against 1.87 s without; about 215 MB per process either way.
 
 ## Credentials
 

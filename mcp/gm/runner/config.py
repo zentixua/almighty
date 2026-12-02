@@ -67,6 +67,16 @@ class Settings:
     # setup), "plain" is the base alone as the whole system prompt (spike Q7, tools off: same behaviour, ~10% fewer
     # prefix tokens). The consolidator is always plain.
     system_prompt: str = "preset"
+    # E8.7, the workshop (VISION principle 9: any harness with all of its own tools): "none" (only Almighty's tools, the
+    # default) or "workshop": each session also gets Claude Code's file and shell tools, inside Claude Code's sandbox in
+    # dontAsk mode (never bypassPermissions, which turns the sandbox's network allow list off), working in a folder of
+    # its own; run the runner inside the hardened unit too (almighty-gm-workshop.service). What it makes enters the
+    # world only through Almighty's levers.
+    tools: str = "none"
+    # Domains a workshop session's commands may reach (the sandbox's allow list); none by default.
+    workshop_domains: tuple = ()
+    # More paths a workshop session may neither read nor write (the Minecraft server's directory, other services).
+    workshop_deny: tuple = ()
     pool: str | int = "auto"
     # Allow state_dir on a network or FUSE filesystem (refused by default: see network_fs).
     allow_network_state_dir: bool = False
@@ -106,6 +116,10 @@ def load(path=None, env=None):
                 raise ValueError(f"runner.toml: [{k}] takes model and effort")
             base = getattr(Settings, k)
             kw[k] = Lane(v.get("model", base.model), v.get("effort", base.effort))
+        elif k in ("workshop_domains", "workshop_deny"):
+            if not isinstance(v, list) or not all(isinstance(x, str) for x in v):
+                raise ValueError(f"runner.toml: {k} is a list of strings")
+            kw[k] = tuple(v)
         else:
             kw[k] = v
     s = Settings(**kw)
@@ -114,6 +128,8 @@ def load(path=None, env=None):
     for lane in LANES:
         if getattr(s, lane).effort not in ("low", "medium", "high", "xhigh", "max"):
             raise ValueError(f"runner.toml: [{lane}] effort is low, medium, high, xhigh or max")
+    if s.tools not in ("none", "workshop"):
+        raise ValueError("runner.toml: tools is none or workshop")
     if s.system_prompt not in ("preset", "plain"):
         raise ValueError("runner.toml: system_prompt is preset or plain")
     if s.session_mode not in ("kept", "stateless"):

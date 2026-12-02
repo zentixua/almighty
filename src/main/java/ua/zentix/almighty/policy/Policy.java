@@ -92,8 +92,9 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
 
     /**
      * {@code [safety]}: {@code ask_admin}, the only kinds of request that may reach an admin when the requester lacks the
-     * right (plan 4.8; empty: none); {@code confirm_first}, reversible kinds the requester must still confirm. A kind is
-     * a command name ({@code kick}, {@code tp}) or a method ({@code build}).
+     * right (plan 4.8; empty: none); {@code confirm_first}, what the requesting player must still confirm though allowed
+     * (the only requester question, E1.5): an effect kind ({@code others.move}, {@code world.rules}), a method
+     * ({@code build}) or, as written before kinds, a command name ({@code tp}; warned).
      */
     public record Safety(Set<String> askAdmin, Set<String> confirmFirst, boolean privacyNotice) {
         public static final Safety NONE = new Safety(Set.of(), Set.of(), true);
@@ -312,8 +313,9 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
             }
             Object notice = t.get("privacy_notice");
             if (notice != null && !(notice instanceof Boolean)) errors.add("safety.privacy_notice: true or false");
-            safety = new Safety(kinds(t.get("ask_admin"), "safety.ask_admin", errors), kinds(t.get("confirm_first"), "safety.confirm_first", errors),
-                    !(notice instanceof Boolean b) || b);
+            Set<String> confirmFirst = kinds(t.get("confirm_first"), "safety.confirm_first", errors);
+            warnCommandNames(confirmFirst);
+            safety = new Safety(kinds(t.get("ask_admin"), "safety.ask_admin", errors), confirmFirst, !(notice instanceof Boolean b) || b);
         } else if (sf != null) {
             errors.add("safety: a table [safety]");
         }
@@ -405,17 +407,39 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
         return n.longValue();
     }
 
+    /**
+     * E1.5: {@code confirm_first} is keyed by effect kinds (what a command does, wherever it comes from); a command name
+     * written before kinds still matches that command, with a warning naming the kinds to write instead. Methods
+     * ({@code build}, {@code give}) stay as they are.
+     */
+    private static void warnCommandNames(Set<String> confirmFirst) {
+        for (String k : confirmFirst) {
+            if (ua.zentix.almighty.policy.effect.Effect.WORDS.containsKey(k) || isMethod(k)) continue;
+            org.slf4j.LoggerFactory.getLogger(Policy.class).warn("Almighty policy: safety.confirm_first lists \"{}\", a command name: it still"
+                    + " matches that command, but an effect kind says what to confirm wherever it comes from (such as others.harm, world.rules;"
+                    + " /almighty check <player> <command> shows a command's kind)", k);
+        }
+    }
+
+    private static boolean isMethod(String k) {
+        try {
+            return Gate.node(k, new com.google.gson.JsonObject(), n -> false) != null;
+        } catch (ua.zentix.almighty.bridge.RpcException | RuntimeException e) {
+            return false;
+        }
+    }
+
     private static Set<String> kinds(Object v, String key, List<String> errors) {
         if (v == null) return Set.of();
         if (!(v instanceof List<?> list)) {
-            errors.add(key + ": a list of command names or methods");
+            errors.add(key + ": a list of effect kinds, command names or methods");
             return Set.of();
         }
         Set<String> out = new LinkedHashSet<>();
         for (Object x : list) {
             String k = String.valueOf(x).strip().toLowerCase(Locale.ROOT);
             if (k.startsWith("/")) k = k.substring(1);
-            if (k.isEmpty() || !k.matches("[a-z0-9_.:-]+")) errors.add(key + ": not a command name or method: " + x);
+            if (k.isEmpty() || !k.matches("[a-z0-9_.:-]+")) errors.add(key + ": not an effect kind, command name or method: " + x);
             else out.add(k);
         }
         return Set.copyOf(out);
@@ -484,7 +508,7 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                 # the right (command names such as "kick", or methods such as "build"); batched into one quiet line every
                 # 10 minutes; owners are told each decision. Empty: none ever.
                 ask_admin = []
-                # Kinds the requesting player must confirm even when allowed and reversible (for example "tp").
+                # What the requesting player must confirm even when allowed: effect kinds (for example "others.move") or methods ("build").
                 confirm_first = []
                 # Tell each joining player that an AI game master reads messages addressed to it.
                 privacy_notice = true

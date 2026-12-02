@@ -153,8 +153,13 @@ public final class Journal {
         try {
             return work.get();
         } finally {
-            if (previous == null) CURRENT.remove();
-            else CURRENT.set(previous);
+            if (previous == null) {
+                CURRENT.remove();
+                // A death whose die threw left its record half done: never let it gather later, unrelated drops (E3.4).
+                DYING.remove();
+            } else {
+                CURRENT.set(previous);
+            }
         }
     }
 
@@ -214,9 +219,38 @@ public final class Journal {
             return failed ? "failed" : truncated ? "truncated" : unrecorded ? "unrecorded" : null;
         }
 
-        /** It changed what the journal does not record (scores, teams, boss bars, E3.2; a mod's container or item handler, E3.3): its undo is partial. */
+        /** It changed what the journal does not record (a killed item or vehicle, E3.4; scores, teams, boss bars, E3.2; a mod's container or item handler, E3.3): its undo is partial. */
         public void unrecorded() {
             unrecorded = true;
+        }
+
+        /** A living entity it killed and the drops of that death (record type 12, E3.4). */
+        void killed(Dying k) {
+            if (closed || failed) return;
+            try {
+                open();
+                int d = dim(k.dim);
+                out.writeByte(12);
+                out.writeByte(d);
+                out.writeLong(k.uuid.getMostSignificantBits());
+                out.writeLong(k.uuid.getLeastSignificantBits());
+                out.writeDouble(k.x);
+                out.writeDouble(k.y);
+                out.writeDouble(k.z);
+                NbtIo.write(k.entity, out);
+                for (List<UUID> list : List.of(k.drops, k.orbs)) {
+                    out.writeInt(list.size());
+                    for (UUID u : list) {
+                        out.writeLong(u.getMostSignificantBits());
+                        out.writeLong(u.getLeastSignificantBits());
+                    }
+                }
+                for (int h : k.dropped) out.writeInt(h);
+                count++;
+                idle = 0;
+            } catch (IOException e) {
+                failed(e);
+            }
         }
 
         /** A global setting this change set: recorded so its undo puts the value before back (record type 9, E3.2). */
@@ -757,20 +791,115 @@ public final class Journal {
      * {@code contents}: per dimension, what its last build write at a position left in a container (a hash; positions it
      * left empty are absent), for the revert's container rule (E3.1). {@code blockEntities}: block entities it edited
      * without writing their block (E3.3), their data before; {@code globals}: the global settings it changed, in
-     * order (E3.2); {@code mined}: positions a bot broke during it, left broken by an undo (E3.6).
+     * order (E3.2); {@code killed}: living entities it killed (E3.4); {@code mined}: positions a bot broke during it,
+     * left broken by an undo (E3.6).
      */
     public record Records(List<String> dims, int[] dim, long[] pos, BlockState[] before, BlockState[] after, CompoundTag[] tag, int size,
                           List<CompoundTag> players, List<Summoned> entities, Map<String, Integer> missing,
                           Map<String, it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap> contents, List<Edited> blockEntities, List<Global> globals,
-                          Map<String, it.unimi.dsi.fastutil.longs.LongOpenHashSet> mined) {
+                          List<Killed> killed, Map<String, it.unimi.dsi.fastutil.longs.LongOpenHashSet> mined) {
         /** Whether anything in it can be undone. */
         public boolean empty() {
-            return size == 0 && players.isEmpty() && entities.isEmpty() && blockEntities.isEmpty() && globals.isEmpty();
+            return size == 0 && players.isEmpty() && entities.isEmpty() && blockEntities.isEmpty() && globals.isEmpty() && killed.isEmpty();
         }
     }
 
     /** A block entity a change edited (a slot, {@code data merge block}): its data before the change's first edit (E3.3). */
     public record Edited(String dim, long pos, CompoundTag before, CompoundTag after) {}
+
+    /** A living entity a change killed: its data as it died and the items and orbs its death dropped (E3.4). */
+    public record Killed(String dim, UUID uuid, double x, double y, double z, CompoundTag entity, List<UUID> drops, List<Integer> dropped, List<UUID> orbs) {}
+
+    /** A death a change is recording on this thread: its drops are gathered while it runs ({@link #dying}). */
+    public static final class Dying {
+        final Change change;
+        final String dim;
+        final UUID uuid;
+        final double x, y, z;
+        final CompoundTag entity;
+        final List<UUID> drops = new ArrayList<>();
+        /** What each drop held as it spawned (its item and count, {@link #held}): an undo needs it still exactly so. */
+        final List<Integer> dropped = new ArrayList<>();
+        final List<UUID> orbs = new ArrayList<>();
+
+        Dying(Change change, String dim, net.minecraft.world.entity.Entity dying, CompoundTag entity) {
+            this.change = change;
+            this.dim = dim;
+            this.uuid = dying.getUUID();
+            this.x = dying.getX();
+            this.y = dying.getY();
+            this.z = dying.getZ();
+            this.entity = entity;
+        }
+
+        /** An item or orb this death drops: tagged and remembered, so an undo can take it back. */
+        public void dropped(net.minecraft.world.entity.Entity drop) {
+            drop.addTag(killTag(change.id));
+            if (drop instanceof net.minecraft.world.entity.ExperienceOrb) {
+                orbs.add(drop.getUUID());
+            } else {
+                drops.add(drop.getUUID());
+                dropped.add(dropHeld(drop));
+            }
+        }
+    }
+
+    /** Deaths recording on this thread, innermost last (a death listener can kill another entity inside a die). */
+    private static final ThreadLocal<java.util.ArrayDeque<Dying>> DYING = ThreadLocal.withInitial(java.util.ArrayDeque::new);
+
+    /** What a dropped item entity holds (its item, components and count; 0 for anything else): picked up or merged since, it differs. */
+    public static int dropHeld(net.minecraft.world.entity.Entity e) {
+        if (!(e instanceof net.minecraft.world.entity.item.ItemEntity item)) return 0;
+        net.minecraft.world.item.ItemStack st = item.getItem();
+        return st.isEmpty() ? 0 : net.minecraft.world.item.ItemStack.hashItemAndComponents(st) * 31 + st.getCount();
+    }
+
+    /** The tag a kill's drops carry ({@code almighty.k<change>}). */
+    public static String killTag(long change) {
+        return "almighty.k" + change;
+    }
+
+    /** The death recording on this thread, or null ({@code mixin/ServerLevelMixin} tags its drops). */
+    public static Dying dying() {
+        return DYING.get().peekLast();
+    }
+
+    /**
+     * A living entity is about to die ({@code mixin/LivingEntityDeathMixin}, HEAD of {@code die}): inside GM work its data
+     * goes into the change when the death ends, with the drops it made (E3.4). {@code saved} is its data now.
+     */
+    public static void dies(String dim, net.minecraft.world.entity.Entity dying, java.util.function.Supplier<CompoundTag> saved) {
+        if (!recording()) return;
+        Change c = CURRENT.get();
+        if (c == null || c.closed) return;
+        // One this change summoned: its undo discards it anyway, and bringing it back would add what never stood there.
+        if (Mc.tags(dying).contains(summonTag(c.id))) return;
+        try {
+            DYING.get().addLast(new Dying(c, dim, dying, saved.get()));
+        } catch (RuntimeException e) {
+            c.unrecorded();
+            LOG.warn("Almighty journal: could not keep a dying entity: {}", e.toString());
+        }
+    }
+
+    /**
+     * The death of {@code entity} ended (RETURN of {@code die}): its record goes into the change if it really died
+     * ({@code dead}: a mod may cancel the death inside {@code die}). Only its own entry is taken.
+     */
+    public static void died(net.minecraft.world.entity.Entity entity, boolean dead) {
+        var stack = DYING.get();
+        Dying d = stack.peekLast();
+        if (d == null || !d.uuid.equals(entity.getUUID())) return;
+        stack.removeLast();
+        if (dead) d.change.killed(d);
+    }
+
+    /** Something that is not a living entity was killed inside GM work (an item, a minecart): its undo is partial (E3.4). */
+    public static void killedUnrecorded() {
+        if (!recording()) return;
+        Change c = CURRENT.get();
+        if (c != null) c.unrecorded();
+    }
 
     private final Path dir;
     private final LinkedHashMap<Long, JsonObject> index = new LinkedHashMap<>();
@@ -964,7 +1093,7 @@ public final class Journal {
     public static String partialWords(String why) {
         return switch (why) {
             case "truncated" -> "it wrote more positions than the journal keeps for one change: undo puts back only the first ones it recorded";
-            case "unrecorded" -> "it changed scores, teams, boss bars, a mod's container or other data the journal does not record: undo does not put that back";
+            case "unrecorded" -> "it killed or removed what the journal does not record (an item, a vehicle), or changed scores, teams, boss bars or a mod's container: undo does not put that back";
             default -> "its journal could not be written to disk: undo puts back only what was written before that";
         };
     }
@@ -1496,6 +1625,7 @@ public final class Journal {
         Map<String, it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap> contents = new java.util.HashMap<>();
         Map<String, Integer> missing = new java.util.TreeMap<>();
         Map<String, it.unimi.dsi.fastutil.longs.LongOpenHashSet> mined = new java.util.HashMap<>();
+        List<Killed> killed = new ArrayList<>();
         List<Global> globals = new ArrayList<>();
         List<Edited> edits = new ArrayList<>();
         // The change's own file, then what happened afterwards ({@link #extend}: explosions, fire), each file with
@@ -1540,6 +1670,23 @@ public final class Journal {
                             long at = in.readLong();
                             if (d >= fileDims.size()) throw new IOException("change " + id + " is corrupt");
                             mined.computeIfAbsent(dims.get(fileDims.get(d)), x -> new it.unimi.dsi.fastutil.longs.LongOpenHashSet()).add(at);
+                        }
+                        case 12 -> {
+                            int d = in.readUnsignedByte();
+                            UUID who = new UUID(in.readLong(), in.readLong());
+                            double kx = in.readDouble(), ky = in.readDouble(), kz = in.readDouble();
+                            CompoundTag body = NbtIo.read(in, NbtAccounter.unlimitedHeap());
+                            List<List<UUID>> lists = new ArrayList<>();
+                            for (int l = 0; l < 2; l++) {
+                                int nd = in.readInt();
+                                if (nd < 0 || nd > 4096 || d >= fileDims.size()) throw new IOException("change " + id + " is corrupt");
+                                List<UUID> list = new ArrayList<>();
+                                for (int i = 0; i < nd; i++) list.add(new UUID(in.readLong(), in.readLong()));
+                                lists.add(List.copyOf(list));
+                            }
+                            List<Integer> held = new ArrayList<>();
+                            for (int i = 0; i < lists.get(0).size(); i++) held.add(in.readInt());
+                            killed.add(new Killed(dims.get(fileDims.get(d)), who, kx, ky, kz, body, lists.get(0), List.copyOf(held), lists.get(1)));
                         }
                         case 9 -> {
                             String gKind = in.readUTF(), gAfter = in.readUTF();
@@ -1619,7 +1766,7 @@ public final class Journal {
             }
         }
         }
-        return new Records(dims, dim, pos, before, after, tag, n, players, entities, missing, contents, edits, globals, mined);
+        return new Records(dims, dim, pos, before, after, tag, n, players, entities, missing, contents, edits, globals, killed, mined);
     }
 
     /** Records a listed change holds (positions, summoned entities, players). */

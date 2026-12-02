@@ -42,7 +42,7 @@ class PolicyTest {
     /**
      * E1.3 (ADR-4): policy.toml version 1 keeps its meaning by compiling into the legacy template, decided by effect like
      * every world: the gate puts no question to the requester (v1 asked a member about others' things, summons, game
-     * rules and op: the one intended loss), and on the template every role may ask for any kind while vanilla's level
+     * rules and op: the one intended loss, deleted in E1.5), and on the template every role may ask for any kind while vanilla's level
      * decides what runs, exactly as v1 ran a request's commands as the requester at the role's level (owner 4, admin 3,
      * builder 2, member and guest 0; mod commands too).
      */
@@ -52,13 +52,13 @@ class PolicyTest {
         java.util.List<String> commands = java.util.List.of("time set day", "setblock 0 64 0 stone", "give Bob bread", "tp Bob 0 64 0",
                 "kill @e[type=pig]", "summon minecraft:villager", "gamerule keepInventory true", "data get entity @s",
                 "tp @s 0 100 0", "effect give @s speed 30", "spreadplayers 0 0 0 10 false Member", "op Bob");
+        // E1.5: the requester questions v1 put to a member (others' things, summons, game rules, op) are deleted, so
+        // neither gate asks; only the owner's confirm_first asks, by effect, where the call is decided.
         Gate v1 = gate(tickets, false), now = gate(tickets, true);
-        int asked = 0;
         for (String c : commands) {
-            if (status(v1, tickets, c) == 202) asked++;
+            assertEquals(200, status(v1, tickets, c), "the gate asks nothing: " + c);
             assertEquals(200, status(now, tickets, c), "by effect the gate asks nothing: " + c);
         }
-        assertTrue(asked >= 5, "v1's gate asked a member for others' things, summons, game rules and op (now gone): " + asked);
         Profiles.Profile legacy;
         try (java.io.InputStream in = PolicyTest.class.getResourceAsStream("/data/almighty/almighty/profiles/legacy.toml")) {
             legacy = Profiles.parse(Profiles.LEGACY, "mod:almighty", new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));

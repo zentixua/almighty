@@ -244,46 +244,8 @@ public final class GmServer {
         });
         this.decisions = new Decisions(server, new Confirmations(System::currentTimeMillis), tickets, feed);
         decisions.grants(roles, () -> policies.current().timezone() != null ? policies.current().timezone() : java.time.ZoneId.systemDefault());
-        gate.confirmations(decisions.confirmations(), p -> {
-            decisions.prompt(p);
-            // A question that waits for this player's answer: a soft chime so it is not lost in busy chat (P25).
-            if (p.kind == Confirmations.Kind.REQUESTER) server.execute(() -> {
-                var who = server.getPlayerList().getPlayer(p.confirmer);
-                if (who != null) ua.zentix.almighty.feed.Status.chime(who, true);
-            });
-        });
-        gate.adminCheck((caller, method, params, rights) -> {
-            try {
-                return onMain(() -> adminAsks(rights, method, params, commandAs(rights, Confirmations.commands(method, params)))).get(10, java.util.concurrent.TimeUnit.SECONDS);
-            } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
-                return false;
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                return false;
-            }
-        });
-        // Lead's F1: whether a request's commands parse at the requester's level, checked where they would run.
-        gate.levelCheck((caller, method, params, rights) -> {
-            CompletableFuture<Integer> needed = onMain(() -> {
-                ua.zentix.almighty.act.CommandRunner.As as = commandAs(rights, Confirmations.commands(method, params));
-                ua.zentix.almighty.bridge.Args args = new ua.zentix.almighty.bridge.Args(params, caller);
-                int max = 0;
-                for (String c : Confirmations.commands(method, params)) max = Math.max(max, ua.zentix.almighty.act.CommandRunner.levelNeeded(server, args, as, c));
-                return max;
-            });
-            try {
-                return needed.get(10, java.util.concurrent.TimeUnit.SECONDS);
-            } catch (java.util.concurrent.ExecutionException e) {
-                // The requester went offline, or the like: the confirmation path reports it as before.
-                return 0;
-            } catch (java.util.concurrent.TimeoutException e) {
-                return 0;
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                return 0;
-            }
-        });
-        Confirmations.players(name -> Nodes.online(name));
+        gate.confirmations(decisions.confirmations(), this::prompt);
+        ua.zentix.almighty.memory.Personal.players(name -> Nodes.online(name));
         this.dispatch = new Dispatch(Api.methods(this), List.of(
                 (caller, method, params) -> {
                     // Per worker, under the agent's ceiling; a standing feed poll (it parks) is not a call to count.
@@ -524,7 +486,7 @@ public final class GmServer {
             dim = m.dim();
         }
         boolean personal = player != null && (method.equals("give")
-                || Confirmations.personal(method, params, name == null ? "" : name, player));
+                || ua.zentix.almighty.memory.Personal.personal(method, params, name == null ? "" : name, player));
         memory.log(new ua.zentix.almighty.memory.Memory.Entry(now, player, name, request, method,
                 ua.zentix.almighty.policy.Summary.of(params), detail, dim, pos, personal, flags));
     }
@@ -1225,22 +1187,14 @@ public final class GmServer {
         net.minecraft.server.level.ServerPlayer player = c.player() == null ? null : server.getPlayerList().getPlayer(c.player());
         if (c.player() != null && player == null) throw RpcException.conflict(c.name() + " is offline: the rule's command runs as them");
         java.util.List<String> cmds = java.util.List.of(command);
-        // The owner's [safety] confirm_first: nobody is there to confirm when a rule fires (as on legacy).
-        java.util.Set<String> first = policies.current().safety().confirmFirst();
-        if (!first.isEmpty()) {
-            JsonObject one = new JsonObject();
-            com.google.gson.JsonArray list = new com.google.gson.JsonArray();
-            list.add(command);
-            one.add("commands", list);
-            for (String k : Confirmations.kinds("command", one)) {
-                if (first.contains(k)) {
-                    throw new RpcException(403, "policy", "Not in a rule: \"" + command + "\" is something the owner wants confirmed each time (confirm_first: " + k + ")");
-                }
-            }
-        }
         net.minecraft.commands.CommandSourceStack probe = ua.zentix.almighty.act.CommandRunner.sourceFor(server, level, pos,
                 new ua.zentix.almighty.act.CommandRunner.As(0, player));
         var list = effects.read(probe, cmds, c.player());
+        // The owner's [safety] confirm_first: nobody is there to confirm when a rule fires.
+        String listed = ua.zentix.almighty.policy.effect.Effects.confirmFirst(policies.current().safety().confirmFirst(), list);
+        if (listed != null) {
+            throw new RpcException(403, "policy", "Not in a rule: \"" + command + "\" is something the owner wants confirmed each time (confirm_first: " + listed + ")");
+        }
         int op = player == null ? 0 : Mc.opLevel(server, player.getGameProfile());
         var profile = profile();
         var allowance = ua.zentix.almighty.policy.effect.Effects.allowance(profile, role, op, policies.current().ceiling(c.agent()),
@@ -1759,6 +1713,7 @@ public final class GmServer {
             }
             case RUN -> {}
         }
+        confirmFirst(caller, r, method, params, list, mayAsk);
         ua.zentix.almighty.policy.ContentLimits.Amounts takes = ua.zentix.almighty.policy.ContentLimits.Amounts.NONE;
         long explosions = 0, live = 0;
         double size = 0;
@@ -1903,6 +1858,43 @@ public final class GmServer {
     }
 
     /** A map reset: one question to an owner (the requester, if they are one; else the first owner online). */
+    /** Put a question to whoever decides it; one waiting for a player's answer chimes so it is not lost in busy chat (P25). */
+    private void prompt(Confirmations.Pending p) {
+        decisions.prompt(p);
+        if (p.kind == Confirmations.Kind.REQUESTER) server.execute(() -> {
+            var who = server.getPlayerList().getPlayer(p.confirmer);
+            if (who != null) ua.zentix.almighty.feed.Status.chime(who, true);
+        });
+    }
+
+    /**
+     * The owner's {@code [safety] confirm_first} (ADR-4, E1.5): a request whose effects include a listed kind (or, as
+     * written before kinds, a listed command name) waits for its requester's yes to the exact call; owners and unasked
+     * calls are not asked, and the confirmed call itself runs. Server thread, in the task that then runs it.
+     */
+    private void confirmFirst(ua.zentix.almighty.bridge.Caller caller, Gate.Rights r, String method, JsonObject params,
+                              java.util.List<ua.zentix.almighty.policy.effect.Effect> list, boolean mayAsk) throws RpcException {
+        java.util.Set<String> first = policies.current().safety().confirmFirst();
+        if (first.isEmpty() || r.ticket() == null || Nodes.role(r.ticket().player()) == ua.zentix.almighty.policy.Role.OWNER) return;
+        String listed = ua.zentix.almighty.policy.effect.Effects.confirmFirst(first, list);
+        if (listed == null) return;
+        // The confirmed call itself: the requester's own yes, or an owner's or admin's [Allow] on an ask (that run carries
+        // the decider's ticket; the decider read the facts and the exact call, as the requester would have).
+        Confirmations.Pending running = Confirmations.running();
+        if (running != null && method.equals(running.method)
+                && (running.kind == Confirmations.Kind.ADMIN || r.ticket().player().equals(running.requester))) return;
+        if (!mayAsk) throw RpcException.conflict("Not run: \"" + listed + "\" waits for the player's yes (confirm_first) and a function asks only for its first line; send it as a call of its own");
+        Confirmations.Pending p = decisions.confirmations().ask(Confirmations.Kind.REQUESTER, caller, method, params, r.ticket().player(),
+                ua.zentix.almighty.policy.Node.COMMAND, r.ticket().player(), r.ticket().name());
+        // What undo covers, from the effects read: the requester's [Undo] reverts block writes, so the question says so
+        // only for those (no destroy mode, whose drops stay; no execute store, which writes what the journal does not keep).
+        // A function is decided line by line, so its first line's effects say nothing of the rest: no claim for it.
+        if (method.equals("command") && !list.isEmpty() && list.stream().allMatch(e -> "blocks".equals(e.kind()) && e.also().isEmpty() && !e.path().contains("destroy")
+                && !e.command().toLowerCase(java.util.Locale.ROOT).matches(".*\\bstore\\b.*"))) p.undo = Confirmations.Undo.REVERTIBLE;
+        prompt(p);
+        throw Confirmations.waiting(p, r.ticket().name());
+    }
+
     private void askReset(ua.zentix.almighty.bridge.Caller caller, Gate.Rights r, String method, JsonObject params) throws RpcException {
         java.util.UUID owner = null;
         String ownerName = null;
@@ -2042,11 +2034,7 @@ public final class GmServer {
     public void askAdmin(ua.zentix.almighty.bridge.Caller caller, Gate.Rights r, String method, JsonObject params,
                          ua.zentix.almighty.act.CommandRunner.As as) throws RpcException {
         if (Confirmations.running() != null) return;
-        if (!adminAsks(r, method, params, as)) {
-            // The gate skipped the requester's question for an admin's; never run it with neither.
-            if (params.has(Gate.ADMIN_ONLY)) throw RpcException.conflict("Not run: this request no longer goes to an admin; ask again");
-            return;
-        }
+        if (!adminAsks(r, method, params, as)) return;
         Confirmations.Pending p = decisions.confirmations().ask(Confirmations.Kind.ADMIN, caller, method, params, null,
                 ua.zentix.almighty.policy.Node.APPROVE, r.ticket().player(), r.ticket().name());
         if (p.count() == 1) decisions.prompt(p);
@@ -2170,6 +2158,81 @@ public final class GmServer {
             if (!failed.isEmpty()) summary.add("failed", failed);
             return summary;
         });
+    }
+
+    /**
+     * Keys of a killed entity's data that a restore leaves out: it comes back standing and still (whole: its saved health is
+     * its maximum), under a new UUID, without its riders (E3.4).
+     */
+    private static final java.util.List<String> DEATH_KEYS = java.util.List.of("Pos", "Motion", "DeathTime", "HurtTime",
+            "HurtByTimestamp", "FallDistance", "fall_distance", "Fire", "Air", "UUID", "Passengers");
+
+    /**
+     * Bring back living entities a change killed (E3.4, REVIEW I11), newest death first: only while every item its death
+     * dropped is still there (then those items, and its orbs still there, are taken back), else it stays dead
+     * ({@code kept}: someone has the loot, and the entity back would duplicate it). Restored through vanilla's
+     * {@code summon} with its saved data under a new UUID, without its riders (they are still alive; loading an entity has a
+     * different API on every node, the command does not). Server thread.
+     */
+    private JsonObject revertKills(List<Journal.Killed> killed) {
+        int restored = 0, kept = 0, unloaded = 0, alive = 0, failed = 0;
+        for (int i = killed.size() - 1; i >= 0; i--) {
+            Journal.Killed k = killed.get(i);
+            net.minecraft.server.level.ServerLevel level = ua.zentix.almighty.audit.PlayerSnapshot.level(server, k.dim());
+            int cx = net.minecraft.util.Mth.floor(k.x()) >> 4, cz = net.minecraft.util.Mth.floor(k.z()) >> 4;
+            if (level == null || level.getChunkSource().getChunkNow(cx, cz) == null) {
+                unloaded++;
+                continue;
+            }
+            net.minecraft.world.entity.Entity now = level.getEntity(k.uuid());
+            if (now != null && !now.isRemoved() && !(now instanceof net.minecraft.world.entity.LivingEntity l && l.isDeadOrDying())) {
+                alive++;
+                continue;
+            }
+            List<net.minecraft.world.entity.Entity> loot = new ArrayList<>();
+            boolean all = true;
+            for (int d = 0; d < k.drops().size(); d++) {
+                net.minecraft.world.entity.Entity drop = level.getEntity(k.drops().get(d));
+                // Still there and holding exactly what the death dropped: picked up in part, or merged with others since,
+                // it differs, and bringing the entity back would double what was taken (or take what was added).
+                if (drop == null || drop.isRemoved() || Journal.dropHeld(drop) != k.dropped().get(d)) all = false;
+                else loot.add(drop);
+            }
+            if (!all) {
+                kept++;
+                continue;
+            }
+            for (java.util.UUID u : k.orbs()) {
+                net.minecraft.world.entity.Entity o = level.getEntity(u);
+                if (o != null && !o.isRemoved()) loot.add(o);
+            }
+            net.minecraft.nbt.CompoundTag tag = k.entity().copy();
+            String type = Mc.string(tag, "id");
+            if (type.isEmpty()) {
+                failed++;
+                continue;
+            }
+            for (String key : DEATH_KEYS) tag.remove(key);
+            tag.remove("id");
+            String summon = String.format(java.util.Locale.ROOT, "summon %s %.4f %.4f %.4f %s", type, k.x(), k.y(), k.z(), tag);
+            JsonArray r = ua.zentix.almighty.act.CommandRunner.runAs(server, level, new net.minecraft.world.phys.Vec3(k.x(), k.y(), k.z()),
+                    List.of(summon), ua.zentix.almighty.act.CommandRunner.As.GM);
+            // The loot goes only once the entity stands again: a summon that fails leaves both as they are.
+            if (r.size() > 0 && r.get(0) instanceof JsonObject o && o.get("ok").getAsBoolean()) {
+                loot.forEach(net.minecraft.world.entity.Entity::discard);
+                if (now != null && !now.isRemoved()) now.discard();
+                restored++;
+            } else {
+                failed++;
+            }
+        }
+        JsonObject out = new JsonObject();
+        out.addProperty("restored", restored);
+        if (kept > 0) out.addProperty("kept", kept);
+        if (alive > 0) out.addProperty("alive", alive);
+        if (unloaded > 0) out.addProperty("unloaded", unloaded);
+        if (failed > 0) out.addProperty("failed", failed);
+        return out;
     }
 
     /**
@@ -2370,7 +2433,8 @@ public final class GmServer {
             }
             missingSkipped = skipped;
             minedLeft = minedKept;
-            if (only == null && kept.isEmpty() && skipped > 0 && rec.players().isEmpty() && rec.entities().isEmpty() && rec.globals().isEmpty()) {
+            if (only == null && kept.isEmpty() && skipped > 0 && rec.players().isEmpty() && rec.entities().isEmpty() && rec.globals().isEmpty()
+                    && rec.killed().isEmpty()) {
                 throw RpcException.conflict("Change " + id + " wrote only blocks whose mod is gone: " + rec.missing());
             }
             for (int i : kept) {
@@ -2459,6 +2523,9 @@ public final class GmServer {
             }
             // Entities and players at once, once the block pieces are queued (newest record first).
             JsonObject others = only == null ? revertOthers(rec, id) : restoreFor(rec, id, only);
+            // Living entities it killed (E3.4): back while every item their death dropped is still there.
+            JsonObject kills = only == null && !rec.killed().isEmpty() ? revertKills(rec.killed()) : null;
+            if (kills != null) others.add("killed", kills);
             // Global settings it set (E3.2), newest first, each only while it still holds what the change left.
             if (only == null && !rec.globals().isEmpty()) others.add("globals", revertGlobals(rec.globals()));
             // Block entities it edited without writing their block (E3.3): each back while it holds what the change left;
@@ -2480,7 +2547,8 @@ public final class GmServer {
                     others.add("block_entities", be);
                 }
             }
-            boolean whole = only == null && !others.has("incomplete") && skippedFinal == 0 && editsUnloaded == 0;
+            boolean whole = only == null && !others.has("incomplete") && skippedFinal == 0 && editsUnloaded == 0
+                    && (kills == null || !kills.has("unloaded"));
             Journal.Change now = Journal.current();
             long by = now == null ? 0 : now.id;
             // Marked undone only when every piece has finished; a failed piece leaves the change revertible again.

@@ -580,8 +580,12 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   thread (world calls via `GmServer.onMain`, and its jobs, which retain the change) are appended to
   `<world>/almighty/changes/<id>.bin` (header, block-state palette, position, state before and after, block entity
   data before), flushed every tick, so a crash mid-build leaves an undoable change (`index.json`, rebuilt from file
-  headers after a crash: `interrupted`). Kept up to 4 million positions, oldest dropped; the newest change and the one ending are never dropped: one
-  that alone outgrows half the budget stops recording and is kept `truncated`, a change whose file write fails is kept `failed` (both
+  headers after a crash: `interrupted`). Kept by age and bytes (E3.7, owner settings `journal.max_days` 30 and
+  `journal.max_mb` 256: change files plus index entries; a safety cap of 20 000 changes, since restore lists, summon
+  caps and `status` walk the index on the server thread, so one busy rule's minute changes keep about 14 days, not 17 h), oldest dropped first and counted (`status.gm.journal`: `bytes`, `max_bytes`, `oldest`,
+  `dropped_by_age`, `dropped_by_size`, `dropped_by_count`; an INFO line at most hourly; age also pruned once a minute on a quiet server;
+  `JournalBoundsTest`); the newest change and the one ending are never dropped: one
+  that alone outgrows half the byte bound or 2 million positions stops recording and is kept `truncated`, a change whose file write fails is kept `failed` (both
   `undo: partial` in the index and `changes`, `undo_partial` in the call's result and its jobs, "not fully undoable" on
   the receipt; `status.gm.journal` gives the pressure; E0.11, `DispatchTest.aPartlyRecordedChangeIsSaidInTheResult`,
   `GmJournalGameTests.anOversizedChangeIsKeptTruncatedAndAFailedOneMarked`). `undo {change}` /
@@ -662,7 +666,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   the undo partial (`unrecorded`). About 30–160 ns per hopper `setItem` outside GM work, 140–410 ns inside a change
   (`GmJournalGameTests.blockEntityEditsAreUndone`). Killed or moved entities and the ender chest are not recorded. Writes are recorded at the start of `setBlockState` (true order; a block that
   rewrites itself while placed, such as redstone wire, reverts exactly). The index is saved at most every 5 s
-  (tick end) and keeps at most 1000 changes; a change still running cannot be reverted; a revert is split into
+  (tick end), one line per change, each serialized again only when touched, written by its own thread (50 000 changes:
+  under a millisecond of the server thread); a change still running cannot be reverted; a revert is split into
   pieces of consecutive writes within 128×128 blocks (so spread-out changes stay within the chunk budget) that run
   one after another from the last writes back (`BuildJob.after`: exact reverse write order, also across pieces;
   over 64 such pieces, as when writes alternate between far places, pieces are 128×128-block regions instead),

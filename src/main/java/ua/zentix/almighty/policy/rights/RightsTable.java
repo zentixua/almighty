@@ -331,8 +331,9 @@ public final class RightsTable {
     public List<Row> applying(Subject s, String kind, long now) {
         List<Row> out = new ArrayList<>();
         for (Row r : rows) {
-            if (!r.who().matches(s) || !r.live(now)) continue;
-            if (kind != null && !r.kind().equals(kind) && !r.kind().equals("*")) continue;
+            if (!r.who().matches(s) || !r.live(now) || r.verifiedOnly() && !s.verified()) continue;
+            // As evaluation reads them: "*" never reaches a method (node:) kind.
+            if (kind != null && !r.kind().equals(kind) && !(r.kind().equals("*") && !kind.startsWith(NODE_PREFIX))) continue;
             out.add(r);
         }
         return out;

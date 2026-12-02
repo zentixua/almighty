@@ -241,7 +241,6 @@ public final class AlmightyCommand {
         return 1;
     }
 
-    /** An owner subcommand: permission level 4. */
     /**
      * {@code /almighty rights [player <p> | role <r> | agent <a>] [kind]} (E2.13): the compiled rows that apply, one line
      * each with its source and until ({@code RightsView}). Without a subject: the default agent unasked, at its floor.
@@ -283,6 +282,7 @@ public final class AlmightyCommand {
         return lines.size();
     }
 
+    /** An owner subcommand: permission level 4. */
     private static LiteralArgumentBuilder<CommandSourceStack> owner(String name) {
         return Commands.literal(name).requires(s -> Mc.has(s, 4));
     }

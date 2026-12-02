@@ -55,8 +55,8 @@ home-made versions of them.** Every rule below follows from that.
 - **Parse, do not pattern-match.** Commands, text components, NBT, scripts and config are read with their real
   parser (Brigadier, `ComponentSerialization`, `TagParser`, the Groovy AST, NightConfig), not with regular
   expressions over their text. A regex is for plain tokens (names, ids, numbers). Today's text-level guards
-  (`DenyList`, `Forgery`, `Confirmations` selector checks, `CommandVolume`) are known exceptions due to move onto
-  the parsers; new checks do not copy them.
+  (`DenyList`'s command entries, `Forgery`'s letters check) are known exceptions: the script guard reads the Groovy
+  AST, components and the fill volume Brigadier's parse (E2.9, E2.10); new checks do not copy the text level.
 - **One mechanism per job.** Before adding a helper, search for the one that exists and extend it; no parallel
   versions of one thing (two text renderers, two selector checks). A class does one job; a file past about 500 lines
   or a method past one screen is a sign to split it.
@@ -305,11 +305,16 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   every 10 minutes, never for a merged repeat; an admin joining later finds it in the inbox), the rest in one digest line at most every 10 minutes and
   `/almighty inbox`; it runs as the requester with the admin's rights for that one call (`Pending.decider`; no
   ticket is minted). Owners' requests apply at once. Below owner, commands may not carry
-  clicks that act as whoever clicks, dialogs, or `[Almighty]` (forged prompts via tellraw, signs, books), checked by
-  `policy/Forgery` on the command's folded letters after undoing every escape (`\u`, `\U`, `\x`, `\N{}`), so split parts,
-  selectors, translation keys and look-alike letters do not hide them; text parts that show the world's own text (a
-  `selector` that can match non-players: a named mob; any `nbt` part) are refused below owner; function continuation lines are joined and lines
-  trimmed as the game trims them
+  clicks that act as whoever clicks, dialogs, or `[Almighty]` (forged prompts via tellraw, signs, books). Two halves
+  (E2.10): `policy/ComponentCheck` reads every component the game's parse gives the command (`ContentLimits.command`:
+  `Component` arguments, an item's components, NBT and its strings of component JSON, a mod's JSON string argument),
+  re-encoded canonical by `ComponentSerialization`: a click other than `open_url`/`copy_to_clipboard`/`change_page`
+  and the `dialog` command are the content kind `speak.clicks` (refused by default, liftable by name, E2.6); parts that
+  show the world's own text (a `selector` that can match non-players, `nbt`, `keybind`), translation format codes and
+  shown text spelling the marker or the GM's name as a speaker are hard. `policy/Forgery` keeps the hard text half:
+  the marker in the command's folded letters after undoing every escape (`\u`, `\U`, `\x`, `\N{}`), the speaker
+  shape, vanilla say under the marker's name (`ComponentCheckTest`, `GmLimitsGameTests.forgedTextIsReadOnTheParse`);
+  function continuation lines are joined and lines trimmed as the game trims them
   (`DenyList.logicalLines`, which the deny list reads too); an agent's function `args` must be a JSON object. `/gm` and
   `/almighty confirm|deny` accept only the player's own typing (`source.source == player`); `/gm` is on the deny
   list for GM commands (a GM bot's own `/gm` chat is allowed); `/almighty …` stays out of the feed. The agent
@@ -383,7 +388,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   Datapacks may add to the tags. `BuildPlan` keeps a refusal's status (403) and details instead of turning it into 400.
   Liftable defaults (E2.6): every refusal names a content kind (`content_kind`: `blocks.data`, `blocks.never_build`,
   `items.custom`, `items.never_give`, `items.spawn_egg`, `summon.never_summon`, `world.place`, `loot.table`,
-  `entities.items`, `execute.passengers`, `content.unchecked`; `RightsTable.CONTENT`). No row grants one by default,
+  `entities.items`, `execute.passengers`, `content.unchecked`, `speak.clicks` (E2.10); `RightsTable.CONTENT`). No row grants one by default,
   so below the owner they are refused as described here; a row that names one (a profile role's `kinds`, the owner's
   copy) lifts it for that role and up, and a profile's `*` never does. The checks run inside
   `ContentLimits.lifting(Gate.contentLifted(rights))` (commands, functions, rules as their creator, `build`,
@@ -530,9 +535,11 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   with effects within 10 minutes returns the first result (joining it if still running); the same key for a
   different call → 409; read-only calls (`Api.readOnly`; `notes` with `text` writes) ignore keys (images are never kept); a failed call
   forgets its key. Vanilla caps one `fill`/`clone` at 32 768 blocks; one agent call may fill/clone/fillbiome at most 131 072
-  positions in all (`act/CommandVolume`, 400 "use build"): larger work uses `build`. Below owner, a fill/clone/fillbiome
-  under an `execute` that repeats per entity (`as|at @e|@a` without `limit=1`, `on passengers`) is refused, and a
-  rule's command gets the same bound at each fire.
+  positions in all (`act/CommandVolume`, 400 "use build"): larger work uses `build`. The volume is read from the parse
+  (E2.10): each box from its parsed corners per `execute` fork, summed over the forks (`Amounts.volume`, set by
+  `EffectReader`), so a write repeated per entity counts once per entity it runs for; checked in `GmServer.decide` for
+  the owner too, a function's lines cumulatively as they are decided, and a rule's command at each fire
+  (`GmLimitsGameTests.fillVolumeCountsEveryFork`).
 - `act/`: commands and functions (`CommandRunner`), messages to players (`Chat`). Chat markup (`Markup`): an agent's
   `say {text}` in MiniMessage, parsed by Kyori Adventure's own MiniMessage bundled in the jar and relocated to
   `ua.zentix.almighty.lib.adventure` (`gradle/adventure.gradle`, Shadow; adventure-platform-mod has no 1.21.1 build),

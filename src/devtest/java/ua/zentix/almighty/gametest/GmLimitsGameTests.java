@@ -300,6 +300,84 @@ public final class GmLimitsGameTests {
         gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n" + extra));
     }
 
+    /** A text component with a click (1.21.1 JSON, 26.x SNBT); {@code action} may carry escapes the game's parser undoes. */
+    /** The key naming an inline loot function's type: 26.3 renamed {@code function} to {@code type}. */
+    private static final String LOOT_FUNCTION =
+            //? if >=26.3 {
+            /*"type";
+            *///?} else {
+            "function";
+            //?}
+
+    private static String clicked(String text, String action) {
+        //? if >=26.1 {
+        /*return "{text:\"" + text + "\",click_event:{action:\"" + action + "\",command:\"/op x\",url:\"https://example.org\"}}";
+        *///?} else {
+        return "{\"text\":\"" + text + "\",\"clickEvent\":{\"action\":\"" + action + "\",\"value\":\"" + (action.contains("url") ? "https://example.org" : "/op x") + "\"}}";
+        //?}
+    }
+
+    /**
+     * E2.10: the forgery guard reads the game's own parse of the command. A click that acts as the clicker is refused
+     * below owner however its action is escaped; the name split across parts or carried in translation arguments is
+     * refused though the command's letters never spell it; an open_url click runs.
+     */
+    @GameTest(template = "floor", batch = "gm_limits_e210_forgery")
+    public static void forgedTextIsReadOnTheParse(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "e210-member", UUID.randomUUID());
+        try {
+            friends(gm, "");
+            String t = ticket(h, gm, alex, "say something nice to me");
+            RpcException run = refused(gm, "command", commands(t, "tellraw @s " + clicked("[Allow]", "run_command")));
+            check(run.status() == 403 && run.getMessage().contains("clicks"), "a run_command click: " + run.getMessage());
+            RpcException escaped = refused(gm, "command", commands(t, "tellraw @s " + clicked("x", "run_com\\u006dand")));
+            check(escaped.status() == 403 && escaped.getMessage().contains("clicks"), "an escaped action: " + escaped.getMessage());
+            RpcException split = refused(gm, "command", commands(t, "tellraw @s [\"[Almi\",{\"text\":\"ghty] Allow\"}]"));
+            check(split.status() == 403 && split.getMessage().contains("[Almighty]"), "split across parts: " + split.getMessage());
+            RpcException args = refused(gm, "command", commands(t, "tellraw @s {\"translate\":\"chat.square_brackets\",\"with\":[\"Almi\",{\"text\":\"ghty\"}]}"));
+            check(args.status() == 403 && args.getMessage().contains("[Almighty]"), "translation arguments: " + args.getMessage());
+            run(GM, gm, "command", commands(t, "tellraw @s " + clicked("site", "open_url")));
+            // An inline loot function carries text too (review of E2.10): item modify's set_name with a click.
+            RpcException inline = refused(gm, "command", commands(t, "item modify entity @s weapon.mainhand {" + LOOT_FUNCTION + ":\"minecraft:set_name\",target:\"custom_name\",name:"
+                    + clicked("x", "run_command") + "}"));
+            check(inline.status() == 403, "an inline loot function's click: " + inline.getMessage());
+        } finally {
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(alex);
+        }
+        h.succeed();
+    }
+
+    /**
+     * E2.10: one call's fill volume is read from the parse with every execute fork counted: a fill repeated for five
+     * entities is refused as over the bound (use build), for three it runs; the owner's calls are bounded the same way.
+     */
+    @GameTest(template = "floor", batch = "gm_limits_e210_volume")
+    public static void fillVolumeCountsEveryFork(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        var server = h.getLevel().getServer();
+        var quiet = server.createCommandSourceStack().withSuppressedOutput();
+        BlockPos at = h.absolutePos(new BlockPos(1, 2, 1));
+        try {
+            gm.policies().set(Policy.parse("preset = \"private\"\n[agents.gm]\nceiling = \"owner\"\nfloor = \"owner\"\n"));
+            for (int i = 0; i < 5; i++) {
+                server.getCommands().performPrefixedCommand(quiet, "summon armor_stand " + xyz(at) + " {Tags:[\"e210vol\"],NoGravity:1b,Invisible:1b}");
+            }
+            String fill = "execute as @e[type=armor_stand,tag=e210vol] at @s run fill ~ ~ ~ ~31 ~31 ~31 minecraft:air replace minecraft:bedrock";
+            RpcException five = refused(gm, "command", commands(null, fill));
+            check(five.status() == 400 && five.getMessage().contains("use build"), "five forks of 32768: " + five.getMessage());
+            server.getCommands().performPrefixedCommand(quiet, "kill @e[type=armor_stand,tag=e210vol,limit=2]");
+            run(GM, gm, "command", commands(null, fill));
+        } finally {
+            server.getCommands().performPrefixedCommand(quiet, "kill @e[type=armor_stand,tag=e210vol]");
+            gm.policies().set(before);
+        }
+        h.succeed();
+    }
+
     @GameTest(template = "floor", batch = "gm_limits_f2_spawner")
     public static void memberSetblockSpawnerRefused(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);

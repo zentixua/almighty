@@ -356,7 +356,7 @@ Datapacks may add entries to all three tags.
 
 Each limit has a name, and a refusal names it (`content_kind`): `blocks.data`, `blocks.never_build`, `items.custom`,
 `items.never_give`, `items.spawn_egg`, `summon.never_summon`, `world.place`, `loot.table`, `entities.items`,
-`execute.passengers` and `content.unchecked`. Nothing lifts them by default. To lift one for a role and the roles
+`execute.passengers`, `content.unchecked` and `speak.clicks` (chat buttons that run or suggest a command, dialogs). Nothing lifts them by default. To lift one for a role and the roles
 above it, name it in that role's `kinds` in your own copy of the world's profile (`config/almighty/profiles/`).
 For example, `kinds = ["items.custom", …]` under `[roles.builder]` lets builders receive enchanted or named items
 beyond survival. `"*"` never lifts a limit: only its name does. Undoing an undo (a redo) replays block data, so it

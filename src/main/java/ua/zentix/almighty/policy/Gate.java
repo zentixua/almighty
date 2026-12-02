@@ -400,6 +400,11 @@ public final class Gate implements Dispatch.Check {
                     // Chat and sign lines are text, not commands (a bot's "say hi" in chat is just words).
                     String why = Forgery.text(t);
                     if (why != null) throw new RpcException(403, "policy", why);
+                    // A bot's own slash command is not decided by effect (it runs as the bot): a click action named in
+                    // it is refused here, by its plain token (review of E2.10).
+                    if (t.startsWith("/") && Forgery.clickToken(t)) {
+                        throw new RpcException(403, "policy", "Below owner, a bot's command may not carry clicks that act as whoever clicks");
+                    }
                 }
             }
         }

@@ -200,7 +200,6 @@ public final class Api {
         m.put("entities", a -> gm.onMain(() -> Observe.entities(server, a)));
         m.put("command", a -> {
             ua.zentix.almighty.policy.Gate.Rights r = a.caller().agent() == null ? null : gm.gate().rights(a.caller(), a.raw());
-            if (r != null) CommandVolume.check(ua.zentix.almighty.policy.Confirmations.commands("command", a.raw()), r.effective() == ua.zentix.almighty.policy.Role.OWNER);
             // The settle waits on the server thread's queue: only a call from another thread (the bridge) may wait for it;
             // one on the server thread (GameTest, in-process) answers at once, or a join there would deadlock.
             boolean settles = !server.isSameThread();
@@ -236,7 +235,6 @@ public final class Api {
                 throw RpcException.badRequest("args: an object of macro values");
             }
             ua.zentix.almighty.policy.Gate.Rights r = a.caller().agent() == null ? null : gm.gate().rights(a.caller(), a.raw());
-            if (r != null) CommandVolume.check(ua.zentix.almighty.policy.Confirmations.commands("function", a.raw()), r.effective() == ua.zentix.almighty.policy.Role.OWNER);
             boolean settles = !server.isSameThread();
             if (r != null) {
                 // Line by line, so each line's global setting reaches the lane (VISION V22) and the result settles.
@@ -1260,12 +1258,16 @@ public final class Api {
         JsonArray results = new JsonArray();
         boolean ok = true;
         int ran = 0;
+        long volume = 0;
         for (String line : lines) {
             GmServer.ByEffect decided;
             Args lineArgs = oneLine(a, line);
             List<ua.zentix.almighty.policy.CommandZones.Shape> shapes;
             try {
                 decided = gm.decide(a.caller(), r, "function", a.raw(), java.util.List.of(line), ran == 0);
+                // The call's volume bound over its lines so far (E2.10): a line that would pass it stops here.
+                volume += CommandVolume.of(decided.effects());
+                CommandVolume.check(volume);
                 // Box holds (VISION V22): a line meeting another request's held box stops here as a refusal would.
                 shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, lineArgs, decided.as()),
                         java.util.List.of(line), false);

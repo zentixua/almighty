@@ -37,6 +37,14 @@ import static ua.zentix.almighty.gametest.GmGameTests.player;
 public final class GmRuleGameTests {
     private GmRuleGameTests() {}
 
+    /** A tellraw component with a run_command click, JSON-escaped for a rule's command (26.x reads SNBT with click_event). */
+    private static final String CLICK =
+            //? if >=26.1 {
+            /*"{text:\\\"x\\\",click_event:{action:\\\"run_command\\\",command:\\\"/op me\\\"}}";
+            *///?} else {
+            "{\\\"text\\\":\\\"x\\\",\\\"clickEvent\\\":{\\\"action\\\":\\\"run_command\\\",\\\"value\\\":\\\"/op me\\\"}}";
+            //?}
+
     private static final Caller GM = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
 
     private static void check(boolean ok, String what) {
@@ -416,7 +424,7 @@ public final class GmRuleGameTests {
             check(byName.status() == 403 && !byName.getMessage().contains("observe.players"), "the owner's rule is not replaced by name: " + byName.getMessage());
             // Rule commands get the same checks as command calls below owner.
             check(refused(gm, "rule.add", "{\"event\":\"" + Gt.LOGIN_EVENT + "\",\"name\":\"click\",\"then\":[{\"command\":"
-                    + "\"tellraw @a {\\\"text\\\":\\\"x\\\",\\\"clickEvent\\\":{\\\"action\\\":\\\"run_command\\\",\\\"value\\\":\\\"/op me\\\"}}\"}],\"for\":\"" + t + "\"}")
+                    + "\"tellraw @a " + CLICK + "\"}],\"for\":\"" + t + "\"}")
                     .status() == 403, "no click events in rule commands");
             // The owner's own ttl_hours expires too.
             gm.dispatch().invoke(Caller.INTERNAL, "rule.add", params("{\"event\":\"" + Gt.BREAK_EVENT + "\",\"name\":\"ownerShort\",\"then\":[\"emit\"],\"ttl_hours\":0.00001}"));

@@ -91,6 +91,22 @@ public final class Gate implements Dispatch.Check {
         return new ua.zentix.almighty.policy.rights.RightsTable.Subject(Role.min(Nodes.role(p), r.ceiling), p, Identity.verified(p), r.agent, r.ceiling, 0);
     }
 
+    /**
+     * The content kinds these rights lift (E2.6): a kind a row of the table grants the subject anywhere. Nothing by
+     * default (no default row grants a content kind), so the content limits refuse as before. For
+     * {@link ContentLimits#lifting}.
+     */
+    public java.util.function.Predicate<String> contentLifted(Rights r) {
+        return contentLifted(subject(r));
+    }
+
+    /** As {@link #contentLifted(Rights)} for a subject built elsewhere (a rule's creator). */
+    public java.util.function.Predicate<String> contentLifted(ua.zentix.almighty.policy.rights.RightsTable.Subject s) {
+        ua.zentix.almighty.policy.rights.RightsTable t = table();
+        long now = now();
+        return kind -> t.evaluate(s, Set.of(kind), null, now).allowed();
+    }
+
     /** Whether these rights hold {@code node} (at {@code place}; null: anywhere the call has no box yet). */
     boolean holds(Rights r, Node node, ua.zentix.almighty.policy.rights.RightsTable.Place place) {
         return table().evaluate(subject(r), Set.of(ua.zentix.almighty.policy.rights.RightsCompiler.node(node)), place, now()).allowed();

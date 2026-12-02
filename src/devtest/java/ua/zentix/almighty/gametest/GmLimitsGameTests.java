@@ -396,6 +396,45 @@ public final class GmLimitsGameTests {
         h.succeed();
     }
 
+    /**
+     * E2.6: content limits are liftable defaults. The owner's own profile names {@code items.custom} for builders: a
+     * builder's enchanted-beyond-survival sword is given, a member's is still refused, and a never-given item stays
+     * refused for the builder (only the named kind is lifted).
+     */
+    @GameTest(template = "floor", batch = "gm_limits_e26_lift")
+    public static void ownerRowLiftsCustomItemsForBuilders(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        UUID id = UUID.randomUUID(), other = UUID.randomUUID();
+        ServerPlayer alex = player(h, "e26-builder", id), sam = player(h, "e26-member", other);
+        java.nio.file.Path file = gm.profiles().ownerDir().resolve("e26-lift.toml");
+        try {
+            friends(gm, "");
+            String base = new String(GmLimitsGameTests.class.getResourceAsStream("/data/almighty/almighty/profiles/survival-friends.toml").readAllBytes(),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            java.nio.file.Files.createDirectories(file.getParent());
+            java.nio.file.Files.writeString(file, base.replace("kinds = [\"self.creative\",", "kinds = [\"items.custom\", \"self.creative\","));
+            GmGameTests.useProfile(h, gm, "e26-lift");
+            gm.roles().set(id, "e26-builder", ua.zentix.almighty.policy.Role.BUILDER, null, ua.zentix.almighty.policy.Role.OWNER, "test");
+            String t = ticket(h, gm, alex, "a sharp sword please");
+            run(GM, gm, "command", commands(t, "give @s minecraft:diamond_sword[" + enchantments("sharpness:255") + "]"));
+            check(alex.getInventory().countItem(Items.DIAMOND_SWORD) == 1, "the builder's sharpness 255 sword given");
+            RpcException never = refused(gm, "command", commands(t, "give e26-builder command_block"));
+            check(never.status() == 403 && never.getMessage().contains("never given"), "never_give still refused: " + never.getMessage());
+            String m = ticket(h, gm, sam, "a sharp sword for me too");
+            RpcException member = refused(gm, "command", commands(m, "give @s minecraft:diamond_sword[" + enchantments("sharpness:255") + "]"));
+            check(member.status() == 403 && member.getMessage().contains("maximum level"), "a member's still refused: " + member.getMessage());
+        } finally {
+            gm.roles().set(id, "e26-builder", null, null, ua.zentix.almighty.policy.Role.OWNER, "test");
+            java.nio.file.Files.deleteIfExists(file);
+            GmGameTests.restoreProfile(h, gm);
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(alex);
+            h.getLevel().getServer().getPlayerList().remove(sam);
+        }
+        h.succeed();
+    }
+
     @GameTest(template = "floor", batch = "gm_limits_f2_bundle")
     public static void bundleOfNeverGiveRefused(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);

@@ -185,8 +185,10 @@ public final class Profiles {
                 Object k = one.get("kinds");
                 if (!(k instanceof List<?> list)) throw new Invalid(name + ": roles." + role + ".kinds is a list");
                 for (Object kind : list) {
-                    if (!(kind instanceof String s) || !(KINDS.contains(s) || s.equals("*"))) {
-                        throw new Invalid(name + ": roles." + role + ": unknown kind " + kind + " (kinds: " + String.join(", ", KINDS) + ")");
+                    // A content kind (E2.6) is named to lift that content limit for the role.
+                    if (!(kind instanceof String s) || !(KINDS.contains(s) || s.equals("*") || ua.zentix.almighty.policy.rights.RightsTable.CONTENT.contains(s))) {
+                        throw new Invalid(name + ": roles." + role + ": unknown kind " + kind + " (kinds: " + String.join(", ", KINDS)
+                                + "; content: " + String.join(", ", new java.util.TreeSet<>(ua.zentix.almighty.policy.rights.RightsTable.CONTENT)) + ")");
                     }
                     kinds.add(s);
                 }

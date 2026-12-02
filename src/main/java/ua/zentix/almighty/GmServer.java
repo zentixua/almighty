@@ -1201,6 +1201,14 @@ public final class GmServer {
      */
     RuleDecision decideRule(ua.zentix.almighty.rules.Declarative.Creator c, ua.zentix.almighty.policy.Role role,
                             net.minecraft.server.level.ServerLevel level, net.minecraft.world.phys.Vec3 pos, String command) throws RpcException {
+        // E2.6: a content kind a row grants the creator is not refused (none by default).
+        var creator = new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, c.player(),
+                c.player() == null || ua.zentix.almighty.policy.Identity.verified(c.player()), c.agent(), policies.current().ceiling(c.agent()), 0);
+        return ua.zentix.almighty.policy.ContentLimits.lifting(gate.contentLifted(creator), () -> decideRuleLifted(c, role, level, pos, command));
+    }
+
+    private RuleDecision decideRuleLifted(ua.zentix.almighty.rules.Declarative.Creator c, ua.zentix.almighty.policy.Role role,
+                            net.minecraft.server.level.ServerLevel level, net.minecraft.world.phys.Vec3 pos, String command) throws RpcException {
         net.minecraft.server.level.ServerPlayer player = c.player() == null ? null : server.getPlayerList().getPlayer(c.player());
         if (c.player() != null && player == null) throw RpcException.conflict(c.name() + " is offline: the rule's command runs as them");
         java.util.List<String> cmds = java.util.List.of(command);
@@ -1626,6 +1634,12 @@ public final class GmServer {
      */
     public ByEffect decide(ua.zentix.almighty.bridge.Caller caller, Gate.Rights r, String method, JsonObject params,
                            java.util.List<String> commands, boolean mayAsk) throws RpcException {
+        // E2.6: content kinds a row of the rights table grants these rights are not refused (none by default).
+        return ua.zentix.almighty.policy.ContentLimits.lifting(gate.contentLifted(r), () -> decideLifted(caller, r, method, params, commands, mayAsk));
+    }
+
+    private ByEffect decideLifted(ua.zentix.almighty.bridge.Caller caller, Gate.Rights r, String method, JsonObject params,
+                           java.util.List<String> commands, boolean mayAsk) throws RpcException {
         ua.zentix.almighty.policy.Role role = r.effective();
         java.util.UUID requester = r.ticket() == null ? null : r.ticket().player();
         // F10: the one call an owner or admin allowed ([Allow] on an ask) is decided with the decider's role and level,
@@ -1925,13 +1939,15 @@ public final class GmServer {
         net.minecraft.commands.CommandSourceStack source = ua.zentix.almighty.act.CommandRunner.sourceFor(server,
                 new ua.zentix.almighty.bridge.Args(params, caller), as);
         var dispatcher = server.getCommands().getDispatcher();
-        ua.zentix.almighty.policy.ContentLimits.Amounts total = ua.zentix.almighty.policy.ContentLimits.Amounts.NONE;
-        for (String c : Confirmations.commands(method, params)) {
-            String t = c.strip();
-            if (t.isEmpty() || t.startsWith("#")) continue;
-            total = total.plus(ua.zentix.almighty.policy.ContentLimits.command(dispatcher, server, source, t));
-        }
-        return total;
+        return ua.zentix.almighty.policy.ContentLimits.lifting(gate.contentLifted(r), () -> {
+            ua.zentix.almighty.policy.ContentLimits.Amounts total = ua.zentix.almighty.policy.ContentLimits.Amounts.NONE;
+            for (String c : Confirmations.commands(method, params)) {
+                String t = c.strip();
+                if (t.isEmpty() || t.startsWith("#")) continue;
+                total = total.plus(ua.zentix.almighty.policy.ContentLimits.command(dispatcher, server, source, t));
+            }
+            return total;
+        });
     }
 
     /**
@@ -2236,9 +2252,18 @@ public final class GmServer {
                     if (victim == null) throw refused;
                 }
             }
-            if (victim == null && meta.get("method").getAsString().equals("undo")
-                    && gate.rights(caller, params).effective() != ua.zentix.almighty.policy.Role.OWNER) {
-                throw new RpcException(403, "policy", "Reverting an undo (a redo) needs the owner");
+            if (victim == null && meta.get("method").getAsString().equals("undo")) {
+                // A redo replays what the undo took away, block-entity data and any block included: its content kinds
+                // decide (E2.6), which no row grants by default, so below the owner it is refused as before.
+                Gate.Rights rr = gate.rights(caller, params);
+                if (rr.effective() != ua.zentix.almighty.policy.Role.OWNER) {
+                    var lifted = gate.contentLifted(rr);
+                    for (String kind : java.util.List.of(ua.zentix.almighty.policy.ContentLimits.BLOCKS_DATA, ua.zentix.almighty.policy.ContentLimits.NEVER_BUILT)) {
+                        if (!lifted.test(kind)) {
+                            throw ua.zentix.almighty.policy.ContentLimits.refusal(kind, "Reverting an undo (a redo) replays block data: needs the owner");
+                        }
+                    }
+                }
             }
         }
         // Documents only the owner writes (policy, profile, norms, roles, grants, scripts) come back only for the owner

@@ -1,0 +1,176 @@
+package ua.zentix.almighty.documents;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+import java.util.zip.ZipOutputStream;
+
+/**
+ * Moving Almighty to another server (VISION principle 6, ADR-7, E4.4): one zip of the owner's documents
+ * ({@code config/almighty}) and the world's ({@code <world>/almighty}: house norms, profile, rules, notes, memory), never
+ * a secret (agent tokens, the voice key, sign-in state) nor the journal (block records mean nothing elsewhere) nor
+ * documents' histories. The manifest names the agents (so rules keep their creators) and the kind of UUIDs the server
+ * uses ({@code online} or {@code offline}: an offline UUID comes from the name, an online one from Mojang, so moving
+ * between them would change every owner, role and creator; such an import is refused). On import every file is written
+ * through the target's {@link DocumentStore} (the text it replaces keeps its history), and a rule whose creator agent
+ * the target does not know arrives {@code unloaded} with the reason, never running under the gate's default ceiling.
+ *
+ * <p>Why our own: no library knows which of Almighty's files are secrets or how rules bind to agents; a zip is the
+ * JDK's own ({@code java.util.zip}).
+ */
+public final class Portable {
+    public static final int FORMAT = 1;
+    static final String MANIFEST = "manifest.json";
+
+    /** What goes: paths under each root, as regular expressions over the path with {@code /}. */
+    static final Map<String, List<Pattern>> INCLUDE = Map.of(
+            "config", List.of(Pattern.compile("policy\\.toml"), Pattern.compile("roles\\.json"), Pattern.compile("kind-grants\\.json"),
+                    Pattern.compile("notes/.+\\.md"), Pattern.compile("scripts/[^/]+\\.groovy"), Pattern.compile("scripts/approved\\.json"),
+                    Pattern.compile("profiles/[^/]+\\.toml"), Pattern.compile("effects/[^/]+\\.json"), Pattern.compile("roles/[^/]+\\.md")),
+            "world", List.of(Pattern.compile("world\\.toml"), Pattern.compile("norms\\.md"), Pattern.compile("rules\\.json"),
+                    Pattern.compile("notes/.+\\.md"), Pattern.compile("memory/.+\\.json"), Pattern.compile("mutes\\.json")));
+    /** Never, whatever the patterns say: secrets, sign-in state, the journal, histories. */
+    static final Pattern NEVER = Pattern.compile("(^|/)(token|voice\\.key|agents|oauth|changes)(/|$)|\\.token$|\\.key$|\\.history/|(^|/)undone/");
+
+    private Portable() {}
+
+    /** A refused import: nothing was written. */
+    public static final class Refused extends Exception {
+        Refused(String why) {
+            super(why, null, false, false);
+        }
+    }
+
+    /** Writes the archive to {@code zip}; returns the manifest. */
+    public static JsonObject export(Path config, Path world, String uuids, Set<String> agents, Path zip) throws IOException {
+        Map<String, Path> roots = new LinkedHashMap<>();
+        roots.put("config", config);
+        roots.put("world", world);
+        JsonArray files = new JsonArray();
+        Files.createDirectories(zip.toAbsolutePath().getParent());
+        try (OutputStream out = Files.newOutputStream(zip); ZipOutputStream z = new ZipOutputStream(out)) {
+            for (var root : roots.entrySet()) {
+                for (String rel : list(root.getKey(), root.getValue())) {
+                    byte[] bytes = Files.readAllBytes(root.getValue().resolve(rel));
+                    z.putNextEntry(new ZipEntry(root.getKey() + "/" + rel));
+                    z.write(bytes);
+                    z.closeEntry();
+                    JsonObject f = new JsonObject();
+                    f.addProperty("root", root.getKey());
+                    f.addProperty("path", rel);
+                    f.addProperty("sha", DocumentStore.sha(new String(bytes, StandardCharsets.UTF_8)));
+                    files.add(f);
+                }
+            }
+            JsonObject manifest = new JsonObject();
+            manifest.addProperty("format", FORMAT);
+            manifest.addProperty("uuids", uuids);
+            JsonArray names = new JsonArray();
+            agents.stream().sorted().forEach(names::add);
+            manifest.add("agents", names);
+            manifest.add("files", files);
+            z.putNextEntry(new ZipEntry(MANIFEST));
+            z.write(manifest.toString().getBytes(StandardCharsets.UTF_8));
+            z.closeEntry();
+            return manifest;
+        }
+    }
+
+    /** The files of one root that go, relative, with {@code /}. */
+    static List<String> list(String root, Path dir) throws IOException {
+        List<String> out = new ArrayList<>();
+        if (dir == null || !Files.isDirectory(dir)) return out;
+        try (Stream<Path> walk = Files.walk(dir, 6)) {
+            for (Path p : walk.filter(Files::isRegularFile).sorted().toList()) {
+                String rel = dir.relativize(p).toString().replace('\\', '/');
+                if (NEVER.matcher(rel).find()) continue;
+                if (INCLUDE.get(root).stream().anyMatch(x -> x.matcher(rel).matches())) out.add(rel);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Applies the archive: refused ({@link Refused}) when its UUID kind differs from {@code uuids} or its format is
+     * newer; each file is written through the root's store; rules of an agent not in {@code agents} arrive unloaded.
+     * Returns what was imported and what was held back.
+     */
+    public static JsonObject importFrom(Path zip, Path config, Path world, String uuids, Set<String> agents) throws IOException, Refused {
+        Map<String, byte[]> entries = new LinkedHashMap<>();
+        try (InputStream in = Files.newInputStream(zip); ZipInputStream z = new ZipInputStream(in)) {
+            for (ZipEntry e; (e = z.getNextEntry()) != null; ) {
+                if (e.isDirectory()) continue;
+                entries.put(e.getName(), z.readAllBytes());
+            }
+        }
+        byte[] m = entries.get(MANIFEST);
+        if (m == null) throw new Refused("not an Almighty export (no " + MANIFEST + ")");
+        JsonObject manifest = JsonParser.parseString(new String(m, StandardCharsets.UTF_8)).getAsJsonObject();
+        if (manifest.get("format").getAsInt() > FORMAT) throw new Refused("made by a newer Almighty (format " + manifest.get("format") + ")");
+        String from = manifest.get("uuids").getAsString();
+        if (!from.equals(uuids)) {
+            throw new Refused("the export comes from a server with " + from + " UUIDs and this one uses " + uuids
+                    + ": every owner, role and rule creator would point at someone else; not imported");
+        }
+        Map<String, Path> roots = Map.of("config", config, "world", world);
+        JsonArray imported = new JsonArray(), unloaded = new JsonArray();
+        for (JsonElement el : manifest.getAsJsonArray("files")) {
+            JsonObject f = el.getAsJsonObject();
+            String root = f.get("root").getAsString(), rel = f.get("path").getAsString();
+            // Only what an export may hold, never outside its root: a hand-made archive gets no further.
+            if (!roots.containsKey(root) || NEVER.matcher(rel).find() || rel.contains("..") || rel.startsWith("/")
+                    || INCLUDE.get(root).stream().noneMatch(x -> x.matcher(rel).matches())) {
+                continue;
+            }
+            byte[] bytes = entries.get(root + "/" + rel);
+            if (bytes == null) continue;
+            String text = new String(bytes, StandardCharsets.UTF_8);
+            if (root.equals("world") && rel.equals("rules.json")) text = unknownAgents(text, agents, unloaded);
+            try {
+                DocumentStore.at(roots.get(root)).write(rel, text);
+            } catch (DocumentStore.Invalid | DocumentStore.Conflict e) {
+                throw new IOException(root + "/" + rel + ": " + e.getMessage());
+            }
+            imported.add(root + "/" + rel);
+        }
+        JsonObject out = new JsonObject();
+        out.add("imported", imported);
+        out.add("unloaded_rules", unloaded);
+        out.add("agents_in_export", manifest.get("agents"));
+        return out;
+    }
+
+    /** rules.json with every rule of an agent this server does not know marked unloaded (it stays, removable by name). */
+    static String unknownAgents(String rulesJson, Set<String> agents, JsonArray unloaded) {
+        JsonObject root = JsonParser.parseString(rulesJson).getAsJsonObject();
+        JsonArray list = root.has("rules") ? root.getAsJsonArray("rules") : new JsonArray();
+        for (JsonElement e : list) {
+            if (!e.isJsonObject()) continue;
+            JsonObject spec = e.getAsJsonObject();
+            JsonElement c = spec.get("creator");
+            String agent = c != null && c.isJsonObject() && c.getAsJsonObject().has("agent") ? c.getAsJsonObject().get("agent").getAsString() : null;
+            if (agent != null && !agents.contains(agent)) {
+                spec.addProperty("unloaded", "its creator, agent " + agent + ", has no token on this server (imported)");
+                unloaded.add(spec.has("name") ? spec.get("name").getAsString() : "#" + unloaded.size());
+            }
+        }
+        return new com.google.gson.GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(root);
+    }
+}

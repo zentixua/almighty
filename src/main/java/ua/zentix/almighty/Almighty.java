@@ -21,6 +21,9 @@ public final class Almighty {
     public static void started(MinecraftServer server) {
         GmServer.start(server, Platform.get().configDir().resolve(ID));
         ua.zentix.almighty.voice.Voice.start(server, Platform.get().configDir().resolve(ID));
+        if (Boolean.getBoolean("almighty.spike.packs") && server.isDedicatedServer()
+                && !(server instanceof net.minecraft.gametest.framework.GameTestServer))
+            ua.zentix.almighty.spike.GamePortPacks.install(server); // SPIKE E6.5
     }
 
     public static void tickStart(MinecraftServer server) {

@@ -62,6 +62,7 @@ loom {
             server()
             runDir "../../run/${project.name}/server"
             programArgs '--nogui'
+            vmArg '-Dalmighty.spike.packs=true' // SPIKE E6.5
         }
         // GameTest: Fabric API's headless test server (fabric-api.gametest), only this mod's tests.
         gametest {

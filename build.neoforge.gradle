@@ -61,6 +61,8 @@ neoForge {
             server()
             gameDirectory = rootProject.file("run/${project.name}/server")
             programArgument '--nogui'
+            systemProperty 'almighty.spike.packs', 'true' // SPIKE E6.5
+            systemProperty 'neoforge.enableGameTest', 'false'
         }
         gameTestServer {
             type = 'gameTestServer'

@@ -544,8 +544,10 @@ public final class Rules {
         /** Declarative actions, in order; a refused or failed action is a rule error (10 in a row turn it off). */
         private void act(Object event, JsonObject fields, long tick) {
             Declarative.Creator c = spec.creator();
+            Declarative.Action current = null;
             try {
                 for (Declarative.Action a : spec.decl().then()) {
+                    current = a;
                     switch (a.kind()) {
                         case "cancel" -> {
                             if (!bus.cancellable(event)) throw new IllegalStateException(spec.event().name() + " cannot be canceled");
@@ -561,7 +563,15 @@ public final class Rules {
                     if (off != null) return;
                 }
                 errorsInRow = 0;
-            } catch (RpcException | Declarative.Unsafe | RuntimeException e) {
+            } catch (RpcException e) {
+                // A refusal for the creator's rights turns the rule off, but only for a command without fields: one with
+                // fields may be refused for what a fire filled in (another player triggered it), which is an error.
+                if (e.details().has(Guard.TURNS_OFF) && current != null && !Declarative.hasFields(current.text())) {
+                    turnOff(spec.creator().describe() + " may no longer have this rule: " + e.getMessage());
+                } else {
+                    error(e.getMessage(), 0, false, tick);
+                }
+            } catch (Declarative.Unsafe | RuntimeException e) {
                 error(e.getMessage(), 0, false, tick);
             }
         }

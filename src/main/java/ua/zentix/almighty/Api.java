@@ -501,8 +501,9 @@ public final class Api {
                         com.google.gson.JsonArray list = new com.google.gson.JsonArray();
                         list.add(c.text());
                         one.add("commands", list);
-                        // Nobody is there to confirm when the rule fires: what would need a player's confirmation is refused.
-                        if (ua.zentix.almighty.policy.Confirmations.needsRequester("command", one, creator.name() == null ? "" : creator.name(), creator.player(),
+                        // Nobody is there to confirm when the rule fires: what would need a player's confirmation is refused
+                        // (legacy; by effect the template is decided as the creator below, E1.2).
+                        if (!gm.worldByEffect() && ua.zentix.almighty.policy.Confirmations.needsRequester("command", one, creator.name() == null ? "" : creator.name(), creator.player(),
                                 gm.policies().current().safety().confirmFirst())) {
                             throw new RpcException(403, "policy", "Not in a rule: \"" + c.text() + "\" would need a player's confirmation each time");
                         }
@@ -511,7 +512,13 @@ public final class Api {
             }
             ua.zentix.almighty.rules.Declarative.Creator mine = creator;
             boolean admin = owner || gm.gate().role(creator.agent(), creator.player()).atLeast(ua.zentix.almighty.policy.Role.ADMIN);
-            return gm.onMain(() -> gm.rules().add(spec, c -> admin || sameCreator(c, mine)));
+            java.util.List<String> templates = new java.util.ArrayList<>();
+            if (spec.decl() != null && !owner) for (ua.zentix.almighty.rules.Declarative.Action c : spec.decl().actions("command")) templates.add(c.text());
+            return gm.onMain(() -> {
+                // E1.2: by effect, each command template is decided as the creator now (a kind they lack is refused at add).
+                if (!templates.isEmpty()) gm.decideRuleTemplates(mine, templates);
+                return gm.rules().add(spec, c -> admin || sameCreator(c, mine));
+            });
         });
         m.put("rule.remove", a -> {
             // Below admin, only rules made for you (the same player, or the same agent unasked).

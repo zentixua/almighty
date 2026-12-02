@@ -642,8 +642,10 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   recorded positions the hook saw (`GmBlastGameTests.strikeWithoutExplosionUndone`, `EffectTableTest.reachReadAndBounded`).
   Killed living entities (E3.4, `mixin/LivingEntityDeathMixin` on `die`): inside GM work the entity's data (health set
   to its maximum), UUID and place go into the change (record type 12) with the item drops and orbs its death spawned
-  (tagged `almighty.k<change>` by `ServerLevelMixin`); an undo brings it back through vanilla's `summon` only while every
-  item it dropped is still there, taking them back, else it stays dead (`killed.kept`: someone has the loot); an
+  (tagged `almighty.k<change>` by `ServerLevelMixin`); an undo brings it back through vanilla's `summon` (a new UUID, no
+  riders) only while every item it dropped is still there holding exactly what it dropped, taking them back once it
+  stands, else it stays dead (`killed.kept`: someone has the loot); deaths nest (a stack per thread); one the change
+  itself summoned is not recorded; a death a mod cancels is not recorded; an
   unloaded chunk leaves the change revertible; players are never recorded (their death drops their inventory); a
   non-living entity killed (`EntityKillMixin`: an item, a minecart) makes the undo partial
   (`GmJournalGameTests.killedEntitiesComeBackWhileTheirDropsLie`).

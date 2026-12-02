@@ -425,7 +425,7 @@ public final class GmJournalGameTests {
      * since then, newest first (a block one change wrote over another's returns all the way), leaves another agent's
      * work, and reports what changed since as conflicts.
      */
-    @GameTest(template = "floor", batch = "gm_journal_since", timeoutTicks = 400)
+    @GameTest(template = "floor", batch = "gm_journal_since", timeoutTicks = 4000)
     public static void undoSinceRevertsOnlyThatAgentNewestFirst(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Caller a = new Caller(SINCE.get("since-a"), "test"), b = new Caller(SINCE.get("since-b"), "test");

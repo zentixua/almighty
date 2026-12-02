@@ -95,8 +95,13 @@ public final class Journal {
         try {
             return work.get();
         } finally {
-            if (previous == null) CURRENT.remove();
-            else CURRENT.set(previous);
+            if (previous == null) {
+                CURRENT.remove();
+                // A death whose die threw left its record half done: never let it gather later, unrelated drops (E3.4).
+                DYING.remove();
+            } else {
+                CURRENT.set(previous);
+            }
         }
     }
 
@@ -165,6 +170,7 @@ public final class Journal {
                         out.writeLong(u.getLeastSignificantBits());
                     }
                 }
+                for (int h : k.dropped) out.writeInt(h);
                 count++;
                 idle = 0;
             } catch (IOException e) {
@@ -577,7 +583,7 @@ public final class Journal {
     }
 
     /** A living entity a change killed: its data as it died and the items and orbs its death dropped (E3.4). */
-    public record Killed(String dim, UUID uuid, double x, double y, double z, CompoundTag entity, List<UUID> drops, List<UUID> orbs) {}
+    public record Killed(String dim, UUID uuid, double x, double y, double z, CompoundTag entity, List<UUID> drops, List<Integer> dropped, List<UUID> orbs) {}
 
     /** A death a change is recording on this thread: its drops are gathered while it runs ({@link #dying}). */
     public static final class Dying {
@@ -587,6 +593,8 @@ public final class Journal {
         final double x, y, z;
         final CompoundTag entity;
         final List<UUID> drops = new ArrayList<>();
+        /** What each drop held as it spawned (its item and count, {@link #held}): an undo needs it still exactly so. */
+        final List<Integer> dropped = new ArrayList<>();
         final List<UUID> orbs = new ArrayList<>();
 
         Dying(Change change, String dim, net.minecraft.world.entity.Entity dying, CompoundTag entity) {
@@ -602,12 +610,24 @@ public final class Journal {
         /** An item or orb this death drops: tagged and remembered, so an undo can take it back. */
         public void dropped(net.minecraft.world.entity.Entity drop) {
             drop.addTag(killTag(change.id));
-            if (drop instanceof net.minecraft.world.entity.ExperienceOrb) orbs.add(drop.getUUID());
-            else drops.add(drop.getUUID());
+            if (drop instanceof net.minecraft.world.entity.ExperienceOrb) {
+                orbs.add(drop.getUUID());
+            } else {
+                drops.add(drop.getUUID());
+                dropped.add(dropHeld(drop));
+            }
         }
     }
 
-    private static final ThreadLocal<Dying> DYING = new ThreadLocal<>();
+    /** Deaths recording on this thread, innermost last (a death listener can kill another entity inside a die). */
+    private static final ThreadLocal<java.util.ArrayDeque<Dying>> DYING = ThreadLocal.withInitial(java.util.ArrayDeque::new);
+
+    /** What a dropped item entity holds (its item, components and count; 0 for anything else): picked up or merged since, it differs. */
+    public static int dropHeld(net.minecraft.world.entity.Entity e) {
+        if (!(e instanceof net.minecraft.world.entity.item.ItemEntity item)) return 0;
+        net.minecraft.world.item.ItemStack st = item.getItem();
+        return st.isEmpty() ? 0 : net.minecraft.world.item.ItemStack.hashItemAndComponents(st) * 31 + st.getCount();
+    }
 
     /** The tag a kill's drops carry ({@code almighty.k<change>}). */
     public static String killTag(long change) {
@@ -616,7 +636,7 @@ public final class Journal {
 
     /** The death recording on this thread, or null ({@code mixin/ServerLevelMixin} tags its drops). */
     public static Dying dying() {
-        return DYING.get();
+        return DYING.get().peekLast();
     }
 
     /**
@@ -626,21 +646,27 @@ public final class Journal {
     public static void dies(String dim, net.minecraft.world.entity.Entity dying, java.util.function.Supplier<CompoundTag> saved) {
         if (!recording()) return;
         Change c = CURRENT.get();
-        if (c == null || c.closed || DYING.get() != null) return;
+        if (c == null || c.closed) return;
+        // One this change summoned: its undo discards it anyway, and bringing it back would add what never stood there.
+        if (Mc.tags(dying).contains(summonTag(c.id))) return;
         try {
-            DYING.set(new Dying(c, dim, dying, saved.get()));
+            DYING.get().addLast(new Dying(c, dim, dying, saved.get()));
         } catch (RuntimeException e) {
             c.unrecorded();
             LOG.warn("Almighty journal: could not keep a dying entity: {}", e.toString());
         }
     }
 
-    /** The death ended (RETURN of {@code die}): its record goes into the change. */
-    public static void died() {
-        Dying d = DYING.get();
-        if (d == null) return;
-        DYING.remove();
-        d.change.killed(d);
+    /**
+     * The death of {@code entity} ended (RETURN of {@code die}): its record goes into the change if it really died
+     * ({@code dead}: a mod may cancel the death inside {@code die}). Only its own entry is taken.
+     */
+    public static void died(net.minecraft.world.entity.Entity entity, boolean dead) {
+        var stack = DYING.get();
+        Dying d = stack.peekLast();
+        if (d == null || !d.uuid.equals(entity.getUUID())) return;
+        stack.removeLast();
+        if (dead) d.change.killed(d);
     }
 
     /** Something that is not a living entity was killed inside GM work (an item, a minecart): its undo is partial (E3.4). */
@@ -1322,7 +1348,9 @@ public final class Journal {
                                 for (int i = 0; i < nd; i++) list.add(new UUID(in.readLong(), in.readLong()));
                                 lists.add(List.copyOf(list));
                             }
-                            killed.add(new Killed(dims.get(fileDims.get(d)), who, kx, ky, kz, body, lists.get(0), lists.get(1)));
+                            List<Integer> held = new ArrayList<>();
+                            for (int i = 0; i < lists.get(0).size(); i++) held.add(in.readInt());
+                            killed.add(new Killed(dims.get(fileDims.get(d)), who, kx, ky, kz, body, lists.get(0), List.copyOf(held), lists.get(1)));
                         }
                         case 5 -> players.add(NbtIo.read(in, NbtAccounter.unlimitedHeap()));
                         case 6, 7 -> {

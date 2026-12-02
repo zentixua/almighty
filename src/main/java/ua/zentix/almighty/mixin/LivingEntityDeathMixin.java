@@ -39,6 +39,6 @@ abstract class LivingEntityDeathMixin {
 
     @Inject(method = "die", at = @At("RETURN"))
     private void almighty$died(DamageSource source, CallbackInfo ci) {
-        Journal.died();
+        Journal.died((LivingEntity) (Object) this, dead);
     }
 }

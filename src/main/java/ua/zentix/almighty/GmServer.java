@@ -2119,16 +2119,19 @@ public final class GmServer {
         });
     }
 
-    /** Keys of a killed entity's data that a restore leaves out: it comes back standing and still (whole: its saved health is its maximum, E3.4). */
+    /**
+     * Keys of a killed entity's data that a restore leaves out: it comes back standing and still (whole: its saved health is
+     * its maximum), under a new UUID, without its riders (E3.4).
+     */
     private static final java.util.List<String> DEATH_KEYS = java.util.List.of("Pos", "Motion", "DeathTime", "HurtTime",
-            "HurtByTimestamp", "FallDistance", "fall_distance", "Fire", "Air", "UUID");
+            "HurtByTimestamp", "FallDistance", "fall_distance", "Fire", "Air", "UUID", "Passengers");
 
     /**
      * Bring back living entities a change killed (E3.4, REVIEW I11), newest death first: only while every item its death
      * dropped is still there (then those items, and its orbs still there, are taken back), else it stays dead
      * ({@code kept}: someone has the loot, and the entity back would duplicate it). Restored through vanilla's
-     * {@code summon} with its saved data and its own UUID (loading an entity has a different API on every node; the
-     * command does not). Server thread.
+     * {@code summon} with its saved data under a new UUID, without its riders (they are still alive; loading an entity has a
+     * different API on every node, the command does not). Server thread.
      */
     private JsonObject revertKills(List<Journal.Killed> killed) {
         int restored = 0, kept = 0, unloaded = 0, alive = 0, failed = 0;
@@ -2147,10 +2150,12 @@ public final class GmServer {
             }
             List<net.minecraft.world.entity.Entity> loot = new ArrayList<>();
             boolean all = true;
-            for (java.util.UUID u : k.drops()) {
-                net.minecraft.world.entity.Entity d = level.getEntity(u);
-                if (d == null || d.isRemoved()) all = false;
-                else loot.add(d);
+            for (int d = 0; d < k.drops().size(); d++) {
+                net.minecraft.world.entity.Entity drop = level.getEntity(k.drops().get(d));
+                // Still there and holding exactly what the death dropped: picked up in part, or merged with others since,
+                // it differs, and bringing the entity back would double what was taken (or take what was added).
+                if (drop == null || drop.isRemoved() || Journal.dropHeld(drop) != k.dropped().get(d)) all = false;
+                else loot.add(drop);
             }
             if (!all) {
                 kept++;
@@ -2162,15 +2167,23 @@ public final class GmServer {
             }
             net.minecraft.nbt.CompoundTag tag = k.entity().copy();
             String type = Mc.string(tag, "id");
+            if (type.isEmpty()) {
+                failed++;
+                continue;
+            }
             for (String key : DEATH_KEYS) tag.remove(key);
             tag.remove("id");
             String summon = String.format(java.util.Locale.ROOT, "summon %s %.4f %.4f %.4f %s", type, k.x(), k.y(), k.z(), tag);
-            loot.forEach(net.minecraft.world.entity.Entity::discard);
-            if (now != null && !now.isRemoved()) now.discard();
             JsonArray r = ua.zentix.almighty.act.CommandRunner.runAs(server, level, new net.minecraft.world.phys.Vec3(k.x(), k.y(), k.z()),
                     List.of(summon), ua.zentix.almighty.act.CommandRunner.As.GM);
-            if (r.size() > 0 && r.get(0) instanceof JsonObject o && o.get("ok").getAsBoolean()) restored++;
-            else failed++;
+            // The loot goes only once the entity stands again: a summon that fails leaves both as they are.
+            if (r.size() > 0 && r.get(0) instanceof JsonObject o && o.get("ok").getAsBoolean()) {
+                loot.forEach(net.minecraft.world.entity.Entity::discard);
+                if (now != null && !now.isRemoved()) now.discard();
+                restored++;
+            } else {
+                failed++;
+            }
         }
         JsonObject out = new JsonObject();
         out.addProperty("restored", restored);

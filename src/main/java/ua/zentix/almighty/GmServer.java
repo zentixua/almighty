@@ -994,6 +994,30 @@ public final class GmServer {
 
     /** The world's profile, re-read when packs reload or the files change; server thread. */
     /**
+     * Why {@code sender} (an agent speaking for its requester, or unasked at its floor) could not run {@code command}
+     * itself, or null (E2.15: a run button is never more than its sender may do). The same layers its own call would
+     * meet, without asking anyone: the forgery guard, then the decision by effect (content limits, kinds, the command
+     * level, mod commands only at the player's own level, a map reset); the sender's rights as they are now. Server thread.
+     */
+    public String senderRefusal(ua.zentix.almighty.bridge.Caller sender, net.minecraft.commands.CommandSourceStack source, String command) {
+        var policy = policies.current();
+        String agent = sender.name();
+        java.util.UUID requester = sender.requester();
+        ua.zentix.almighty.policy.Role ceiling = policy.ceiling(agent);
+        ua.zentix.almighty.policy.Role role = requester == null ? policy.floor(agent)
+                : ua.zentix.almighty.policy.Role.min(Nodes.role(requester), ceiling);
+        if (role == ua.zentix.almighty.policy.Role.OWNER) return null;
+        String forged = ua.zentix.almighty.policy.Forgery.refusal(command);
+        if (forged != null) return forged;
+        java.util.List<String> cmds = java.util.List.of(command);
+        var list = effects.read(source, cmds, requester);
+        net.minecraft.server.level.ServerPlayer player = requester == null ? null : server.getPlayerList().getPlayer(requester);
+        int op = player == null ? 0 : Mc.opLevel(server, player.getGameProfile());
+        var d = ua.zentix.almighty.policy.effect.Decide.decide(list, allowance(profile(), role, op, ceiling, effects.levelNeeded(source, cmds), requester, agent));
+        return d.outcome() == ua.zentix.almighty.policy.effect.Decide.Outcome.RUN ? null : d.reason();
+    }
+
+    /**
      * The allowance a command call runs with in {@code profile} (E2.2: from the rights table): {@code role} the requester's under the ceiling, or the agent's floor ({@code requester} null),
      * the requester's own op level, the level the commands need.
      */

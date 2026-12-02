@@ -372,7 +372,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   so below the owner they are refused as described here; a row that names one (a profile role's `kinds`, the owner's
   copy) lifts it for that role and up, and a profile's `*` never does. The checks run inside
   `ContentLimits.lifting(Gate.contentLifted(rights))` (commands, functions, rules as their creator, `give`, `build`,
-  `/almighty check`), so a lifted kind passes and the walk goes on to the rest; a redo passes where `blocks.data` and
+  `/almighty check`), so a lifted kind passes and the walk goes on to the rest (lifted block data is read as NBT: what
+  it holds keeps its own kinds and is charged per placed block); a redo passes where `blocks.data` and
   `blocks.never_build` are both lifted. The `never_*` tags stay the classifier's data (`GmLimitsGameTests.ownerRowLiftsCustomItemsForBuilders`).
   On every path (feedback F2): commands, function lines (macros filled) and rules' commands below owner are parsed by
   vanilla's dispatcher with their own source (raised to level 4 for the parse only) and every argument is read by

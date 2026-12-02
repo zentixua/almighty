@@ -62,7 +62,7 @@ public final class ContentLimits {
     /**
      * The content kinds (E2.6, principle 2: limits are liftable defaults). Every refusal here names one; no row of the
      * rights table grants them by default, so below the owner they are refused as before. An owner's row (a profile
-     * role's {@code kinds}, a zone's {@code agent_may}) that names one lifts it for whom it covers; a profile's {@code
+     * role's {@code kinds}) that names one lifts it for that role and up; a profile's {@code
      * "*"} never does ({@link ua.zentix.almighty.policy.rights.RightsTable#CONTENT}). The {@code never_*} tags stay the
      * classifier's data.
      */
@@ -146,10 +146,16 @@ public final class ContentLimits {
         }
     }
 
-    /** A build block below owner: refused with the reason if it carries NBT or is in {@code #almighty:never_build}. */
-    public static void block(String text, BlockState state, boolean hasNbt) throws RpcException {
-        if (hasNbt) refuse(BLOCKS_DATA, "block \"" + text + "\": block data ({…}) needs the owner; build block states only");
+    /**
+     * A block below owner: refused with the reason if it carries block-entity data ({@code nbt}, {@link #BLOCKS_DATA})
+     * or is in {@code #almighty:never_build}. Where {@code blocks.data} is lifted, the data is still read as any NBT
+     * ({@link #nbt}): what it holds (a spawner's mob, a chest's items) is checked by its own kinds, and returned as what
+     * one such block carries for the quotas.
+     */
+    public static Amounts block(MinecraftServer server, String text, BlockState state, Tag nbt) throws RpcException {
+        if (nbt != null) refuse(BLOCKS_DATA, "block \"" + text + "\": block data ({…}) needs the owner; build block states only");
         if (state.is(NEVER_BUILD)) refuse(NEVER_BUILT, "block \"" + text + "\" is never built for others (#almighty:never_build)");
+        return nbt == null ? Amounts.NONE : nbt(server, nbt);
     }
 
     /** An item below owner (plain, from the {@code give} method): refused if never given or a spawn egg. */
@@ -300,6 +306,7 @@ public final class ContentLimits {
                                   String command) throws RpcException {
         HolderLookup<Block> blocks = server.registryAccess().lookupOrThrow(Registries.BLOCK);
         long[] taken = new long[3];
+        Amounts[] perBlock = {Amounts.NONE};
         CommandWalk.Walked w = CommandWalk.walk(dispatcher, CommandWalk.full(source), command, new CommandWalk.Visitor() {
             @Override
             public void literal(String lit, CommandWalk.Step at) throws RpcException {
@@ -318,13 +325,17 @@ public final class ContentLimits {
             public void argument(String name, Object v, com.mojang.brigadier.context.StringRange range, CommandWalk.Step at) throws RpcException {
                 String raw = range.get(w0(command));
                 if (v instanceof BlockInput b) {
-                    boolean nbt;
+                    Tag nbt;
                     try {
-                        nbt = BlockStateParser.parseForBlock(blocks, raw, true).nbt() != null;
+                        nbt = BlockStateParser.parseForBlock(blocks, raw, true).nbt();
                     } catch (CommandSyntaxException e) {
-                        nbt = true;
+                        // Unreadable here though the command parsed: block data, and, where that is lifted, unchecked.
+                        refuse(BLOCKS_DATA, "block \"" + raw + "\": block data ({…}) needs the owner; build block states only");
+                        refuse(UNCHECKED, "block " + raw + ": its data cannot be read: needs the owner");
+                        nbt = null;
                     }
-                    block(raw, b.getState(), nbt);
+                    // What one placed block's data holds (where blocks.data is lifted): charged per block below.
+                    perBlock[0] = perBlock[0].plus(block(server, raw, b.getState(), nbt));
                 } else if (v instanceof ItemInput i) {
                     try {
                         item(server, raw, Mc.stack(i));
@@ -368,8 +379,17 @@ public final class ContentLimits {
                 case "item" -> {
                     if (lits.contains("with")) taken[0] += intArg(args, "count", 1) * (args.containsKey("targets") ? targets(args, "targets", w.sources()) : forks);
                 }
-                case "setblock" -> taken[1] += forks;
-                case "fill" -> taken[1] += volume(args, "from", "to", w.sources());
+                case "setblock" -> {
+                    taken[1] += forks;
+                    taken[0] += perBlock[0].items() * forks;
+                    taken[2] += perBlock[0].summons() * forks;
+                }
+                case "fill" -> {
+                    long v = volume(args, "from", "to", w.sources());
+                    taken[1] += v;
+                    taken[0] += perBlock[0].items() * v;
+                    taken[2] += perBlock[0].summons() * v;
+                }
                 case "clone" -> taken[1] += volume(args, "begin", "end", w.sources());
                 default -> {}
             }

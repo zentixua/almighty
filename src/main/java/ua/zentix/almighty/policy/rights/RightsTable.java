@@ -284,7 +284,7 @@ public final class RightsTable {
 
     /**
      * The content kinds (E2.6, {@code ContentLimits}): what the content limits refuse below the owner, each liftable by a
-     * row that names it (a profile role's kinds, a zone's {@code agent_may}); no default row grants one and {@code *}
+     * row that names it (a profile role's kinds; zones take none); no default row grants one and {@code *}
      * never reaches one.
      */
     public static final Set<String> CONTENT = Set.of("blocks.data", "blocks.never_build", "items.custom", "items.never_give",

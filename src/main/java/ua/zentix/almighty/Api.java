@@ -1345,17 +1345,32 @@ public final class Api {
         // Below owner: block states only, never #almighty:never_build (plan 4.3).
         var buildRights = a.caller().agent() == null ? null : gm.gate().rights(a.caller(), a.raw());
         boolean limited = buildRights != null && buildRights.effective() != ua.zentix.almighty.policy.Role.OWNER;
-        // E2.6: block data or a never-built block a row grants these rights (blocks.data, blocks.never_build) is built.
+        // E2.6: block data or a never-built block a row grants these rights (blocks.data, blocks.never_build) is built;
+        // what the data holds is still checked by its own kinds, and what it carries is charged per placed block.
+        java.util.Map<String, ua.zentix.almighty.policy.ContentLimits.Amounts> carried = new java.util.HashMap<>();
         BuildPlan<BlockInput> plan = ua.zentix.almighty.policy.ContentLimits.lifting(limited ? gm.gate().contentLifted(buildRights) : k -> false,
                 () -> BuildPlan.parse(a.array("ops"), s -> {
                     try {
                         BlockStateParser.BlockResult r = BlockStateParser.parseForBlock(blocks, s, true);
-                        if (limited) ua.zentix.almighty.policy.ContentLimits.block(s, r.blockState(), r.nbt() != null);
+                        if (limited) {
+                            var held = ua.zentix.almighty.policy.ContentLimits.block(server, s, r.blockState(), r.nbt());
+                            if (!held.equals(ua.zentix.almighty.policy.ContentLimits.Amounts.NONE)) carried.put(s, held);
+                        }
                         return new BlockInput(r.blockState(), r.properties().keySet(), r.nbt());
                     } catch (CommandSyntaxException e) {
                         throw RpcException.badRequest("block \"" + s + "\": " + e.getMessage());
                     }
                 }, Mc.minBuildHeight(level), Mc.maxBuildHeight(level) - 1, GmConfig.BUILD_MAX_BLOCKS.get()));
+        // Only where block data with items or mobs was let through: walk the plan once more to count each placed block.
+        ua.zentix.almighty.policy.ContentLimits.Amounts held = ua.zentix.almighty.policy.ContentLimits.Amounts.NONE;
+        if (!carried.isEmpty()) {
+            BuildPlan<ua.zentix.almighty.policy.ContentLimits.Amounts> count = BuildPlan.parse(a.array("ops"),
+                    s -> carried.getOrDefault(s, ua.zentix.almighty.policy.ContentLimits.Amounts.NONE),
+                    Mc.minBuildHeight(level), Mc.maxBuildHeight(level) - 1, GmConfig.BUILD_MAX_BLOCKS.get());
+            BuildPlan.Placement<ua.zentix.almighty.policy.ContentLimits.Amounts> at = new BuildPlan.Placement<>();
+            while (count.next(at)) if (at.block != null) held = held.plus(at.block);
+        }
+        final ua.zentix.almighty.policy.ContentLimits.Amounts carriedTotal = held;
         int[] b = plan.bounds();
         gm.gate().zone(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.BUILD, Dims.id(level),
                 new int[]{b[0], b[1], b[2]}, new int[]{b[3], b[4], b[5]});
@@ -1372,7 +1387,8 @@ public final class Api {
             gm.consistency().claim(a.caller(), a.raw(), !limited, List.of(new ua.zentix.almighty.world.Consistency.Box("build",
                     Dims.id(level), new int[]{b[0], b[1], b[2]}, new int[]{b[3], b[4], b[5]})));
             // Charged only once nothing refuses it (a busy box charges nothing).
-            if (limited) gm.gate().charge(a.caller().name(), requester, new ua.zentix.almighty.policy.ContentLimits.Amounts(0, plan.size(), 0));
+            if (limited) gm.gate().charge(a.caller().name(), requester,
+                    new ua.zentix.almighty.policy.ContentLimits.Amounts(carriedTotal.items(), plan.size(), carriedTotal.summons()));
             return BuildJob.build(level, gm.areas(), plan, CHUNK_WAIT_TICKS);
         }, waitSeconds(a));
     }

@@ -174,4 +174,19 @@ class RightsTableSwitchTest {
                 "\"*\" still reaches effect kinds");
         org.junit.jupiter.api.Assertions.assertThrows(Profiles.Invalid.class, () -> Profiles.parse("bad", "test", base.replace("kinds = [\"self.creative\",", "kinds = [\"items.nope\",")));
     }
+
+    /** E2.7: confirm_first, ask_admin and the profile's above_rights are rows of the ask column, read back as lists. */
+    @Test
+    void asksAreRowsOfTheAskColumn() throws Exception {
+        Policy policy = Policy.parse("preset = \"friends\"\n[safety]\nconfirm_first = [\"world.explosive\", \"build\"]\nask_admin = [\"others.harm\"]\n");
+        RightsTable t = RightsCompiler.compile(policy, RightsTableDiffTest.template("survival-friends"), List.of(), Map.of());
+        assertEquals(Set.of("world.explosive", "build"), t.askKeys(RightsTable.Ask.ON_ALLOW, RightsCompiler.ASK_REQUESTER));
+        assertEquals(Set.of("others.harm"), t.askKeys(RightsTable.Ask.ON_REFUSE, RightsCompiler.ASK_ADMIN));
+        assertTrue(t.askKeys(RightsTable.Ask.ON_REFUSE, RightsCompiler.ASK_OWNER).contains("*"), "survival-friends asks the owner now");
+        RightsTable legacy = RightsCompiler.compile(policy, RightsTableDiffTest.template("legacy"), List.of(), Map.of());
+        assertFalse(legacy.askKeys(RightsTable.Ask.ON_REFUSE, RightsCompiler.ASK_OWNER).contains("*"), "legacy never asks the owner at once");
+        Gate g = gate(policy, true);
+        assertEquals(policy.safety().confirmFirst(), g.confirmFirst());
+        assertEquals(policy.safety().askAdmin(), g.askAdmin());
+    }
 }

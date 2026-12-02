@@ -157,6 +157,43 @@ public final class GmGrantGameTests {
         h.succeed();
     }
 
+    /**
+     * E2.7, ADR-2: with nobody online who could allow it, the ask is not a wait for nobody. The agent gets a 403 that
+     * names who can allow it and says they are not online, the ask waits in their inbox, and the player's request is
+     * closed with that line.
+     */
+    @GameTest(template = "floor", batch = "gm_grant_not_online", timeoutTicks = 200)
+    public static void noDeciderOnlineSaysSoAndWaitsInTheInbox(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy policy = gm.policies().current();
+        UUID ownerId = UUID.randomUUID();
+        ServerPlayer owner = player(h, "away-owner", ownerId), friend = player(h, "away-friend", UUID.randomUUID());
+        String toml = setUp(h, gm, "survival-friends", ownerId, "friends");
+        // The owner was seen this run, then left: named, but not online to decide.
+        h.getLevel().getServer().getPlayerList().remove(owner);
+        Nodes.refresh(h.getLevel().getServer());
+        java.util.Set<Long> held = leases(gm);
+        try {
+            String t = ticket(h, gm, friend, "keep this area loaded");
+            check(gm.requests().openFor(friend.getUUID(), "gm") != null, "the message opened a request");
+            RpcException e = refused(gm, "area.prepare", params(area(h, t)));
+            check(e.status() == 403 && e.details().get("not_online").getAsBoolean() && !e.details().get("asked").getAsBoolean(),
+                    "refused, nobody online: " + e.details());
+            check(e.details().getAsJsonArray("who_can_allow").toString().contains("away-owner"), "names who can allow it: " + e.details());
+            check(e.details().get("plain").getAsString().contains("online now"), "says they are not online: " + e.details().get("plain"));
+            Confirmations.Pending p = gm.decisions().confirmations().get(e.details().get("id").getAsString());
+            check(p != null && p.kind == Confirmations.Kind.ADMIN, "the ask waits in the inbox");
+            check(gm.decisions().promptedFor(p.id).isEmpty(), "nobody was prompted");
+            check(e.details().get("request_closed").getAsBoolean() && gm.requests().openFor(friend.getUUID(), "gm") == null,
+                    "the request is closed: " + e.details());
+        } finally {
+            gm.decisions().digestSeen();
+            releaseAreas(gm, held);
+            tearDown(h, gm, toml, policy, friend);
+        }
+        h.succeed();
+    }
+
     @GameTest(template = "floor", batch = "gm_grant_tonight", timeoutTicks = 200)
     public static void tonightGrantExpires(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);

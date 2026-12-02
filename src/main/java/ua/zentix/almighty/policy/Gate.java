@@ -285,7 +285,7 @@ public final class Gate implements Dispatch.Check {
      */
     private void ownersConfirm(Caller caller, String method, JsonObject params, Rights r, Node node, boolean decided) throws RpcException {
         if (decided || confirmations == null || r.ticket == null || method.equals("command") || method.equals("function")) return;
-        if (Nodes.role(r.ticket.player()) == Role.OWNER || !policies.current().safety().confirmFirst().contains(method)) return;
+        if (Nodes.role(r.ticket.player()) == Role.OWNER || !confirmFirst().contains(method)) return;
         Confirmations.Pending p = confirmations.ask(Confirmations.Kind.REQUESTER, caller, method, params,
                 r.ticket.player(), node, r.ticket.player(), r.ticket.name());
         prompter.prompt(p);
@@ -415,7 +415,7 @@ public final class Gate implements Dispatch.Check {
         // only kinds the owner listed in ask_admin may go to an admin; the rest is refused. The agent's own asks are
         // limited as a player's are (one per 10 minutes each, the hourly total shared).
         if (!decided && confirmations != null && r.ceiling.atLeast(node.defaultRole())) {
-            java.util.Set<String> ask = policies.current().safety().askAdmin();
+            java.util.Set<String> ask = askAdmin();
             // A command or function is asked by its effect kinds where it is decided (GmServer.decide); a method by its name.
             if (!method.equals("command") && !method.equals("function") && ask.contains(method)) {
                 contentFirst(caller, method, params, r);
@@ -445,11 +445,34 @@ public final class Gate implements Dispatch.Check {
         throw Confirmations.waiting(p, "an admin");
     }
 
-    /** The world profile's {@code above_rights} (F11; any thread): "ask_owner_now" or "refuse". */
-    private java.util.function.Supplier<String> aboveRights = () -> "refuse";
+    /**
+     * Told when an ask finds nobody online who could allow it (E2.7): the server tells the player in their language
+     * that {@code names} can allow it and are not online, ends their status line, and closes their request if no
+     * worker holds it; returns whether it closed one. A worker's held request is closed by its own {@code done}.
+     */
+    public interface NotOnline {
+        boolean tell(Tickets.Ticket ticket, String names);
+    }
 
-    public void aboveRights(java.util.function.Supplier<String> s) {
-        this.aboveRights = s;
+    private NotOnline notOnline = (t, names) -> false;
+
+    public void notOnline(NotOnline n) {
+        this.notOnline = n;
+    }
+
+    /** The owner's {@code [safety] confirm_first}, read from the table's ask column (E2.7): what the requester confirms. */
+    public Set<String> confirmFirst() {
+        return table().askKeys(ua.zentix.almighty.policy.rights.RightsTable.Ask.ON_ALLOW, ua.zentix.almighty.policy.rights.RightsCompiler.ASK_REQUESTER);
+    }
+
+    /** The owner's {@code [safety] ask_admin}, from the ask column: what an admin may decide when it is refused. */
+    public Set<String> askAdmin() {
+        return table().askKeys(ua.zentix.almighty.policy.rights.RightsTable.Ask.ON_REFUSE, ua.zentix.almighty.policy.rights.RightsCompiler.ASK_ADMIN);
+    }
+
+    /** Whether the ask column puts anything refused to the owners at once (the profile's {@code above_rights = "ask_owner_now"}). */
+    boolean asksOwnerNow() {
+        return table().askKeys(ua.zentix.almighty.policy.rights.RightsTable.Ask.ON_REFUSE, ua.zentix.almighty.policy.rights.RightsCompiler.ASK_OWNER).contains("*");
     }
 
     /**
@@ -478,7 +501,7 @@ public final class Gate implements Dispatch.Check {
     private void ownerAsk(Caller caller, String method, JsonObject params, Rights r, Node node, Role needed, String quietKey,
                           String what, java.util.List<String> grantKinds, RpcException e) {
         if (confirmations == null || r.ticket == null || !r.ticket.verified() || !Nodes.dedicated()) return;
-        if (!"ask_owner_now".equals(aboveRights.get()) || policies.current().preset() == Policy.Preset.PUBLIC) return;
+        if (!asksOwnerNow() || policies.current().preset() == Policy.Preset.PUBLIC) return;
         if (needed.compareTo(Role.ADMIN) > 0 || !r.ceiling.atLeast(needed)) return;
         String plain = e.details().get("plain").getAsString();
         if (confirmations.quieted(r.ticket.player(), quietKey)) {
@@ -487,7 +510,11 @@ public final class Gate implements Dispatch.Check {
             return;
         }
         java.util.List<String> deciders = Nodes.onlineDeciders(node, needed, r.ticket.player());
-        if (deciders.isEmpty()) return;
+        com.google.gson.JsonElement who = e.details().get("who_can_allow");
+        // ADR-2 (E2.7): nobody who could allow it is online. Not a wait for nobody: the refusal says so, the ask waits in
+        // their inbox (/almighty inbox, the digest when they come back), and the player is told and their request closed.
+        boolean nobodyOnline = deciders.isEmpty();
+        if (nobodyOnline && (who == null || !who.isJsonArray() || who.getAsJsonArray().isEmpty())) return;
         Confirmations.Pending p;
         try {
             p = confirmations.ask(Confirmations.Kind.ADMIN, caller, method, params, null, node, r.ticket.player(), r.ticket.name());
@@ -510,6 +537,20 @@ public final class Gate implements Dispatch.Check {
                 p.grantRole = r.effective();
             }
             prompter.prompt(p);
+        }
+        if (nobodyOnline) {
+            java.util.List<String> offline = new java.util.ArrayList<>();
+            for (com.google.gson.JsonElement n : who.getAsJsonArray()) offline.add(n.getAsString());
+            String names = String.join(" or ", offline);
+            boolean closed = notOnline.tell(r.ticket, names);
+            e.detail("asked", new com.google.gson.JsonPrimitive(false));
+            e.detail("not_online", new com.google.gson.JsonPrimitive(true));
+            e.detail("inbox", new com.google.gson.JsonPrimitive(true));
+            e.detail("id", p.id);
+            e.detail("request_closed", new com.google.gson.JsonPrimitive(closed));
+            e.detail("plain", plain + " " + (offline.size() == 1 ? "They are" : "None of them is") + " online now; the request waits in "
+                    + (offline.size() == 1 ? "their" : "the") + " inbox, and " + r.ticket.name() + " was told so.");
+            return;
         }
         String names = deciders.size() == 1 ? deciders.get(0)
                 : String.join(", ", deciders.subList(0, deciders.size() - 1)) + " and " + deciders.get(deciders.size() - 1);

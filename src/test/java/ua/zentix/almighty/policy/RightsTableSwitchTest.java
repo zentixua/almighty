@@ -98,6 +98,8 @@ class RightsTableSwitchTest {
                 """);
         assertEquals(Set.of("world.explosive"), policy.zones().get("spawn").deniedKinds());
         assertTrue(Policy.Zone.guards(policy.zones().values()));
+        assertTrue(Policy.Zone.guards(List.of(Policy.parse("[zones.a]\nfrom = [0, 0, 0]\nto = [1, 1, 1]\nagent_may = [\"world.explosive\"]\n").zones().get("a"))),
+                "an arena's kind guards too: a command granted there cannot move out (review)");
         assertTrue(Policy.Zone.guards(List.of(Policy.parse("[zones.z]\nfrom = [0, 0, 0]\nto = [1, 1, 1]\ndeny = [\"spawn\"]\n").zones().get("z"))),
                 "a kind alone guards: moving executes are refused");
         RightsTable t = RightsCompiler.compile(policy, RightsTableDiffTest.template("creative-friends"), List.of(), Map.of());

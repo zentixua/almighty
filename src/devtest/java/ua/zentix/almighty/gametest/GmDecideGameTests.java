@@ -636,6 +636,15 @@ public final class GmDecideGameTests {
             if (!claims) {
                 JsonElement ran = run(gm, commands(t, "summon minecraft:tnt " + xyz(out) + " {fuse:400}"));
                 check(allOk(ran), "outside spawn it runs: " + ran);
+                // A box write is judged as its box, not its corners: a fill from outside across the zone is refused
+                // where the zone denies its kind (review of E2.4).
+                gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n"
+                        + "[zones.spawn]\ndim = \"" + dim + "\"\nfrom = [" + (in.getX() - 1) + ", " + (in.getY() + 3) + ", " + (in.getZ() - 1) + "]\nto = ["
+                        + (in.getX() + 1) + ", " + (in.getY() + 4) + ", " + (in.getZ() + 1) + "]\ndeny = [\"blocks\"]\n"));
+                BlockPos a = in.offset(-4, 3, 0), b = in.offset(4, 3, 0);
+                RpcException across = refused(gm, "command", commands(t, "fill " + xyz(a) + " " + xyz(b) + " minecraft:glass"));
+                check(across.details().has("layer") && across.details().get("layer").getAsString().equals("zone"),
+                        "a fill across the zone: " + across.getMessage() + " " + across.details());
             }
         } finally {
             server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(), "kill @e[type=minecraft:tnt]");

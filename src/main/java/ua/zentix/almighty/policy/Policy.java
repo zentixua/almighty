@@ -37,13 +37,15 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
         }
 
         /**
-         * Whether any of these zones denies building, commands or an effect kind, anywhere (commands then have their
+         * Whether any of these zones denies building, commands or an effect kind, or lets the agent use a kind, anywhere (commands then have their
          * coordinates checked, and an execute that moves where it runs is refused: its places are not known first).
          */
         public static boolean guards(java.util.Collection<Zone> zones) {
             for (Zone z : zones) {
                 if (z.deny.contains("build") || z.deny.contains("command")) return true;
                 for (String d : z.deny) if (Profiles.KINDS.contains(d)) return true;
+                // An arena's kinds too: a command granted there by kind must not move out of it (execute at/as/in).
+                for (String d : z.agentMay) if (Profiles.KINDS.contains(d)) return true;
             }
             return false;
         }

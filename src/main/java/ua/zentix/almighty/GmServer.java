@@ -1016,27 +1016,49 @@ public final class GmServer {
         int[] here = {(int) Math.floor(at.x), (int) Math.floor(at.y), (int) Math.floor(at.z)};
         java.util.Set<String> held = new java.util.LinkedHashSet<>(a.kinds());
         java.util.Map<String, Boolean> inside = new java.util.HashMap<>();
+        var dispatcher = server.getCommands().getDispatcher();
+        // The shape is read as the parse alone sees it (level 4: a level-2 summon parses), with the call's own source.
+        var parseAs = Mc.withLevel(source, 4);
         for (var e : list) {
             if (!e.parsed()) continue;
-            java.util.List<int[]> places = e.places().isEmpty() ? java.util.List.of(here) : e.places();
+            // Where it acts, as one box: what it writes (CommandZones.shape: fill/clone/place extents), else the hull of
+            // the points it names, else its source. A deny meets the box; an agent_may grant must hold all of it.
+            var shape = ua.zentix.almighty.policy.CommandZones.shape(dispatcher, parseAs, e.command());
+            int[] lo, hi;
+            if (shape != null && shape.lo() != null) {
+                lo = shape.lo();
+                hi = shape.hi();
+            } else {
+                java.util.List<int[]> pts = shape != null && !shape.points().isEmpty() ? shape.points()
+                        : !e.places().isEmpty() ? e.places() : java.util.List.of(here);
+                lo = pts.get(0).clone();
+                hi = pts.get(0).clone();
+                for (int[] p : pts) {
+                    for (int i = 0; i < 3; i++) {
+                        lo[i] = Math.min(lo[i], p[i]);
+                        hi[i] = Math.max(hi[i], p[i]);
+                    }
+                }
+            }
+            // A command that moves where it runs or forks is not known to stay in the box: never granted by a zone.
+            boolean pinned = shape != null && !shape.moved() && e.forks() <= 1;
+            var place = new ua.zentix.almighty.policy.rights.RightsTable.Place(e.dim(), lo, hi);
             for (String k : e.kinds()) {
-                for (int[] p : places) {
-                    var place = new ua.zentix.almighty.policy.rights.RightsTable.Place(e.dim(), p, p);
-                    var row = t.refusedHere(s, k, place, now);
-                    if (row != null) {
-                        String zone = row.where() instanceof ua.zentix.almighty.policy.rights.RightsTable.Meets m ? m.z().name() : row.source();
-                        RpcException x = new RpcException(403, "policy", "Not allowed: zone " + zone + " denies "
-                                + ua.zentix.almighty.policy.effect.Effect.words(k) + " (" + k + ") at " + p[0] + " " + p[1] + " " + p[2]);
-                        x.detail("layer", "zone");
-                        com.google.gson.JsonArray kinds = new com.google.gson.JsonArray();
-                        kinds.add(k);
-                        x.detail("kinds", kinds);
-                        x.detail("zone", zone);
-                        throw x;
-                    }
-                    if (s.player() == null && !held.contains(k)) {
-                        inside.merge(k, t.evaluate(s, java.util.Set.of(k), place, now).allowed(), Boolean::logicalAnd);
-                    }
+                var row = t.refusedHere(s, k, place, now);
+                if (row != null) {
+                    String zone = row.where() instanceof ua.zentix.almighty.policy.rights.RightsTable.Meets m ? m.z().name() : row.source();
+                    RpcException x = new RpcException(403, "policy", "Not allowed: zone " + zone + " denies "
+                            + ua.zentix.almighty.policy.effect.Effect.words(k) + " (" + k + ") at " + lo[0] + " " + lo[1] + " " + lo[2]
+                            + (java.util.Arrays.equals(lo, hi) ? "" : " .. " + hi[0] + " " + hi[1] + " " + hi[2]));
+                    x.detail("layer", "zone");
+                    com.google.gson.JsonArray kinds = new com.google.gson.JsonArray();
+                    kinds.add(k);
+                    x.detail("kinds", kinds);
+                    x.detail("zone", zone);
+                    throw x;
+                }
+                if (s.player() == null && !held.contains(k)) {
+                    inside.merge(k, pinned && t.evaluate(s, java.util.Set.of(k), place, now).allowed(), Boolean::logicalAnd);
                 }
             }
         }

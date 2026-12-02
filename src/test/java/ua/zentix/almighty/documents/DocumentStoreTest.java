@@ -61,6 +61,20 @@ class DocumentStoreTest {
         assertEquals(1, st.history("p.toml").size(), "nothing consumed");
     }
 
+    /** E4.1 review: once the store wrote again after a hand edit, walking back goes on past it. */
+    @Test
+    void walkingBackGoesOnAfterAHandEditWasWrittenOver(@TempDir Path root) throws Exception {
+        DocumentStore st = DocumentStore.at(root);
+        st.write("p.toml", "A");
+        st.write("p.toml", "B");
+        Files.writeString(root.resolve("p.toml"), "C by hand");
+        st.write("p.toml", "D");
+        st.undo("p.toml");
+        assertEquals("C by hand", st.read("p.toml"));
+        st.undo("p.toml");
+        assertEquals("A", st.read("p.toml"), "the hand edit is history now, not pending: undo walks on");
+    }
+
     @Test
     void anUndoOfMustNameTheNewestEntry(@TempDir Path root) throws Exception {
         DocumentStore st = DocumentStore.at(root);
@@ -81,7 +95,7 @@ class DocumentStoreTest {
         for (int i = 0; i < DocumentStore.KEEP + 7; i++) st.write("c.toml", "v" + i);
         assertEquals(DocumentStore.KEEP, st.history("c.toml").size());
         try (var s = Files.list(root.resolve("c.history"))) {
-            assertEquals(DocumentStore.KEEP * 2, s.count(), "each entry with its hash, no orphans");
+            assertEquals(DocumentStore.KEEP * 2 + 1, s.count(), "each entry with its hash, and last.sha; no orphans");
         }
     }
 

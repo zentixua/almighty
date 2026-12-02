@@ -23,10 +23,11 @@ import java.util.function.Supplier;
  * swapped (a base hash, when the writer gives one), written atomically, and followed by the document's reloader; the
  * text it replaced is kept beside the document, in {@code <name>.history/} (the document's name without its
  * extension: {@code policy.history/}, {@code norms.history/}, the folders these files always used, so older history
- * stays readable), {@value #KEEP} entries by count. Each entry {@code <stamp>.<ext>} has a {@code <stamp>.sha} beside it:
- * the hash of the text that replaced it, so an undo can tell a hand edit made since and refuses it (409) instead of
- * losing it. An undo writes the newest entry's text back, moves the text it replaces to {@code <name>.history/undone/},
- * and drops the entry.
+ * stays readable), {@value #KEEP} entries by count. Each entry {@code <stamp>.<ext>} has a {@code <stamp>.sha} beside it
+ * (the hash of the text that replaced it), and {@code last.sha} holds the hash of the text the store itself put last,
+ * so an undo tells a hand edit still pending and refuses it (409) instead of losing it; once the store writes again
+ * (or an undo puts an earlier text back), walking back goes on. An undo writes the newest entry's text back, moves the
+ * text it replaces to {@code <name>.history/undone/}, and drops the entry.
  *
  * <p>Why our own: no library keeps per-document history for a game server's config (NightConfig reads and writes, it
  * keeps no versions; git would be a dependency and a process). One store per root, one lock per store; small files on
@@ -60,6 +61,12 @@ public final class DocumentStore {
      */
     public DocumentStore register(String path, Function<String, String> validate, Supplier<String> reload, boolean emptyDeletes) {
         kinds.put(path, new Kind(validate, reload, emptyDeletes));
+        return this;
+    }
+
+    /** Declares a plain document (any text, read live) unless it is declared already. */
+    public DocumentStore declare(String path, boolean emptyDeletes) {
+        kinds.putIfAbsent(path, new Kind(null, null, emptyDeletes));
         return this;
     }
 
@@ -186,7 +193,10 @@ public final class DocumentStore {
 
     private Result undoLocked(String path, Kind kind, Path entry, String now) throws IOException, Conflict {
         Path mark = sidecar(entry);
-        if (Files.isRegularFile(mark) && !Files.readString(mark, StandardCharsets.UTF_8).strip().equals(sha(now))) {
+        // The store's own last text if it knows it, else the entry's own mark (written before last.sha existed).
+        Path last = historyDir(path).resolve(LAST);
+        Path check = Files.isRegularFile(last) ? last : mark;
+        if (Files.isRegularFile(check) && !Files.readString(check, StandardCharsets.UTF_8).strip().equals(sha(now))) {
             throw new Conflict(path + " was edited by hand after its last change: undo would lose that edit; read it and write what you want");
         }
         String back = Files.readString(entry, StandardCharsets.UTF_8);
@@ -236,7 +246,11 @@ public final class DocumentStore {
         }
     }
 
+    private static final String LAST = "last.sha";
+
     private void put(String path, String text, Kind kind) throws IOException {
+        Files.createDirectories(historyDir(path));
+        Files.writeString(historyDir(path).resolve(LAST), sha(text) + "\n", StandardCharsets.UTF_8);
         Path f = file(path);
         if (text.isEmpty() && kind != null && kind.emptyDeletes) {
             Files.deleteIfExists(f);

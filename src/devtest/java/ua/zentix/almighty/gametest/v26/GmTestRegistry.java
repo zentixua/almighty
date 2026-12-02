@@ -25,6 +25,7 @@ import ua.zentix.almighty.gametest.GmGameTests;
 import ua.zentix.almighty.gametest.GmGateGameTests;
 import ua.zentix.almighty.gametest.GmInboxGameTests;
 import ua.zentix.almighty.gametest.GmJournalGameTests;
+import ua.zentix.almighty.gametest.GmDocumentsGameTests;
 import ua.zentix.almighty.gametest.GmLadderGameTests;
 import ua.zentix.almighty.gametest.GmLimitsGameTests;
 import ua.zentix.almighty.gametest.GmEffectsGameTests;
@@ -69,7 +70,7 @@ public final class GmTestRegistry {
 
     // Sable has no 26.x build: GmSableGameTests is a 1.21.1 class only.
     private static final List<Class<?>> CLASSES = List.of(GmGameTests.class, GmAuditGameTests.class, GmBotGameTests.class,
-            GmConfirmGameTests.class, GmConsistencyGameTests.class, GmGateGameTests.class, GmGrantGameTests.class, GmInboxGameTests.class, GmJournalGameTests.class, GmUndoGameTests.class, GmUndoKindGameTests.class, GmRestoreGameTests.class, GmBlastGameTests.class,
+            GmConfirmGameTests.class, GmConsistencyGameTests.class, GmGateGameTests.class, GmGrantGameTests.class, GmInboxGameTests.class, GmJournalGameTests.class, GmDocumentsGameTests.class, GmUndoGameTests.class, GmUndoKindGameTests.class, GmRestoreGameTests.class, GmBlastGameTests.class,
             GmLadderGameTests.class, GmLimitsGameTests.class, GmMarkupGameTests.class, GmRuleGameTests.class, GmSafetyGameTests.class,
             GmScriptGameTests.class, GmSetupGameTests.class, GmStatusGameTests.class, GmEffectsGameTests.class, GmDecideGameTests.class, GmCapsGameTests.class, GmVoiceGameTests.class,
             GmRequestsGameTests.class, GmReplayRightsGameTests.class);

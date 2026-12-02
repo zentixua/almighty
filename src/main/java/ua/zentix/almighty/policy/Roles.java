@@ -331,7 +331,7 @@ public final class Roles {
         try {
             // Through the config root's document store (E4.2): atomic, the replaced text kept in history.
             ua.zentix.almighty.documents.DocumentStore.at(file.toAbsolutePath().getParent())
-                    .declare(file.getFileName().toString(), true).write(file.getFileName().toString(), GSON.toJson(o));
+                    .declare(file.getFileName().toString(), true).save(file.getFileName().toString(), GSON.toJson(o));
         } catch (IOException | ua.zentix.almighty.documents.DocumentStore.Invalid | ua.zentix.almighty.documents.DocumentStore.Conflict e) {
             LOG.warn("Almighty: cannot write {}: {}", file, e.toString());
         }

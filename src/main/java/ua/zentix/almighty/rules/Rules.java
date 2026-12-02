@@ -141,6 +141,30 @@ public final class Rules {
         this.store = store;
     }
 
+    /**
+     * Declares rules.json as the server's live document (E4.3): an undo of a change that wrote it ({@code undo
+     * {change}}) re-creates the persisted rules from the restored file, on the server thread. Called by the server for
+     * its own rules only: another instance on the same file (a test's copy) must not take the reload over.
+     */
+    public void declareDocument() {
+        if (store != null) {
+            ua.zentix.almighty.documents.DocumentStore.at(store.toAbsolutePath().getParent()).register(store.getFileName().toString(), null, () -> {
+                if (server == null || server.isSameThread()) reloadPersisted();
+                else server.execute(this::reloadPersisted);
+                return null;
+            }, true);
+        }
+    }
+
+    /** Re-reads the persisted rules (server thread): those from the file replace the persisted ones live; others stay. */
+    void reloadPersisted() {
+        for (Rule r : List.copyOf(rules.values())) {
+            if (r.spec.persist()) drop(r);
+        }
+        unloaded.clear();
+        load();
+    }
+
     /** Parsed rule: original parameters (for persistence), event and script. */
     public record Spec(JsonObject params, GameEvents.Found event, String code, Scripts.Compiled script, String name, int every,
                        long limit, Priority priority, boolean canceled, double budgetMs, boolean persist,
@@ -405,11 +429,10 @@ public final class Rules {
         JsonObject root = new JsonObject();
         root.add("rules", list);
         try {
-            Files.createDirectories(store.getParent());
-            Path tmp = store.resolveSibling(store.getFileName() + ".tmp");
-            Files.writeString(tmp, new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(root), StandardCharsets.UTF_8);
-            Files.move(tmp, store, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } catch (IOException e) {
+            // Through the world's document store: atomic, history kept, the change's file pointer recorded (E4.3).
+            ua.zentix.almighty.documents.DocumentStore.at(store.toAbsolutePath().getParent())
+                    .save(store.getFileName().toString(), new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(root));
+        } catch (IOException | ua.zentix.almighty.documents.DocumentStore.Invalid | ua.zentix.almighty.documents.DocumentStore.Conflict e) {
             LOG.error("GM rules could not be saved to {}", store, e);
         }
     }
@@ -574,7 +597,9 @@ public final class Rules {
             JsonObject d = who();
             d.addProperty("reason", reason);
             feed.add("rule.off", d);
-            if (spec.persist()) save();
+            // Bookkeeping, not the act of the call that happened to make it fire: history, no change pointer (E4.3),
+            // so undoing that call never brings an ended rule back.
+            if (spec.persist()) ua.zentix.almighty.documents.DocumentStore.unrecorded(Rules.this::save);
         }
 
         /** Declarative actions, in order; a refused or failed action is a rule error (10 in a row turn it off). */

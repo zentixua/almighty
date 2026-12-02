@@ -799,7 +799,18 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   (`notes/<name>.md`), the owner's notes and scripts (`file`), `scripts/approved.json` (the SHA pin stays),
   `roles.json` and `kind-grants.json` (their reloads swap the live grants in). `file {action: "undo", path}` walks
   any of them back, owner only (a step back may grant); `world.toml` changes go through its profile choice. A
-  document's `<name>.history/` is never served as a note (`DocumentStoreTest`, `DocumentWritersTest`). Moving to another
+  document's `<name>.history/` is never served as a note (`DocumentStoreTest`, `DocumentWritersTest`). Change records
+  point at document history (E4.3, `documents/DocumentChanges`): every document write the store makes inside a journal
+  change is listed in `changes/<id>.files.json` (`root`, `path`, `before`/`after` hashes; texts once each in
+  `changes/files/<sha>.txt`) and keeps the change though it wrote no block; a write outside any change (the console, an
+  owner command) opens a change of its own. `undo {change}` restores its files newest first through the store, each
+  only while it still holds that change's text (else `files.conflicts`: a hand edit or a later write stays), and the
+  reloaders run (`rules.json`: the persisted rules re-created on the server thread, declared by the server's own
+  `Rules`). Putting back an owner-only document (policy, profile, norms, roles, grants, scripts, approvals, the owner's
+  notes) needs the owner; others restore only world notes and `rules.json`, under the usual undo rules. A rule's end or
+  expiry saves `rules.json` unrecorded (`DocumentStore.unrecorded`: history, no pointer). Owners of live state save without
+  their reload (`DocumentStore.save`: rules, roles). When the journal drops a change, its pointers go and the documents'
+  own history stays (`GmDocumentsGameTests`). Moving to another
   server (E4.4, `documents/Portable`): `/almighty export` (console or a true owner) writes `almighty-export-<time>.zip`
   in the server folder: a manifest (format, the agents' names, the server's UUID kind `online|offline`, each file's
   hash) and the documents of `config/almighty` (policy, roles, grants, owner notes, scripts (never their approvals: imported scripts wait for this owner), profiles,

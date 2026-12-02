@@ -127,6 +127,7 @@ public final class GmServer {
     private final ua.zentix.almighty.policy.Roles roles;
     private final ua.zentix.almighty.world.Claims claims = ua.zentix.almighty.compat.Compat.claims();
     private final Journal journal;
+    private final ua.zentix.almighty.documents.DocumentChanges documents;
     /** Box holds and the global lane (VISION V22): requests never silently overwrite each other. */
     private final ua.zentix.almighty.world.Consistency consistency;
     private final Policies policies;
@@ -180,6 +181,11 @@ public final class GmServer {
             };
         });
         this.strikeShots = new ua.zentix.almighty.audit.StrikeShots(journal, areas);
+        rules.declareDocument();
+        // Document writes become file pointers of the change that made them (E4.3): undo {change} restores files too.
+        this.documents = new ua.zentix.almighty.documents.DocumentChanges(journal,
+                server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("changes"), server::execute, server::isSameThread);
+        ua.zentix.almighty.documents.DocumentStore.listen(documents);
 
         // Which chunks a change wrote in were claimed then (F7: only those can be a victim's claim later).
         journal.claims((dim, key) -> {
@@ -866,6 +872,7 @@ public final class GmServer {
      */
     void stop() {
         stopped = true;
+        ua.zentix.almighty.documents.DocumentStore.listen(null);
         if (bridge != null) bridge.stop();
         bridge = null;
         for (Runnable call; (call = worldCalls.poll()) != null; ) call.run();
@@ -2290,6 +2297,19 @@ public final class GmServer {
                 throw new RpcException(403, "policy", "Reverting an undo (a redo) needs the owner");
             }
         }
+        // Documents only the owner writes (policy, profile, norms, roles, grants, scripts) come back only for the owner
+        // (E4.3 review): an undo of a console or owner change is no way around their origin rules.
+        if (victim == null && caller != null && caller.agent() != null) {
+            String ownerDoc;
+            try {
+                ownerDoc = documents.ownerOnly(id);
+            } catch (java.io.IOException e) {
+                throw RpcException.notFound("Change " + id + "'s documents cannot be read: " + e.getMessage());
+            }
+            if (ownerDoc != null && gate.rights(caller, params).effective() != ua.zentix.almighty.policy.Role.OWNER) {
+                throw new RpcException(403, "policy", "Change " + id + " wrote " + ownerDoc + ": putting it back needs the owner");
+            }
+        }
         if (victim != null && journal.restored(id, victim.player())) {
             throw RpcException.conflict("Change " + id + ": that player's part was already put back");
         }
@@ -2348,7 +2368,8 @@ public final class GmServer {
             } catch (java.io.IOException e) {
                 throw RpcException.notFound("Change " + id + " cannot be read: " + e.getMessage());
             }
-            if (r.empty()) throw RpcException.conflict("Change " + id + " changed nothing that can be undone");
+            // A change that wrote only documents (E4.3) has file pointers to restore and no block record.
+            if (r.empty() && (only != null || !documents.has(id))) throw RpcException.conflict("Change " + id + " changed nothing that can be undone");
             rec = r;
             // Block entities it edited whose block it did not write too (E3.3): a write there holds the data before the
             // edit itself. Found here, off the server thread, by long keys (a change can hold millions of writes).
@@ -2494,6 +2515,17 @@ public final class GmServer {
             if (kills != null) others.add("killed", kills);
             // Global settings it set (E3.2), newest first, each only while it still holds what the change left.
             if (only == null && !rec.globals().isEmpty()) others.add("globals", revertGlobals(rec.globals()));
+            // Documents it wrote, newest first, each only while it still holds what the change left (E4.3).
+            if (only == null) {
+                try {
+                    JsonObject files = documents.revert(id);
+                    if (files != null) others.add("files", files);
+                } catch (java.io.IOException e) {
+                    JsonObject files = new JsonObject();
+                    files.addProperty("error", e.getMessage());
+                    others.add("files", files);
+                }
+            }
             // Block entities it edited without writing their block (E3.3): each back while it holds what the change left;
             // one in an unloaded chunk leaves the change revertible (undo it again once that chunk is loaded).
             int editsPut = 0, editsConflict = 0, editsUnloaded = 0;

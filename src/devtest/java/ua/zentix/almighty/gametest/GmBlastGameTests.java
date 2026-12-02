@@ -229,6 +229,49 @@ public final class GmBlastGameTests {
                 .thenSucceed();
     }
 
+    /**
+     * E3.10: any effect-table entry with a {@code reach} opens the area snapshot, not only {@code world.explosive}.
+     * A datapack (the devtest's {@code effects/gametest.json}) declares a mod's terraform command as {@code blocks}
+     * with reach 16; the "mod" erases a hand-built base straight in the sections (no write hook sees it), and one undo
+     * of the call's change puts the stone and the full chest back.
+     */
+    @GameTest(template = "floor", batch = "gm_blast_reach", timeoutTicks = 400)
+    public static void reachKindGetsSnapshot(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerLevel level = h.getLevel();
+        BlockPos c = h.absolutePos(new BlockPos(10, 3, 10));
+        List<BlockPos> stone = base(level, c);
+        List<BlockPos> gone = new ArrayList<>(stone);
+        gone.add(c);
+        level.getServer().getCommands().getDispatcher().register(net.minecraft.commands.Commands.literal("almightytestterraform")
+                .then(net.minecraft.commands.Commands.argument("at", net.minecraft.commands.arguments.coordinates.BlockPosArgument.blockPos())
+                        .executes(ctx -> {
+                            level.removeBlockEntity(c);
+                            for (BlockPos q : gone) {
+                                var ch = level.getChunkAt(q);
+                                ch.getSections()[ch.getSectionIndex(q.getY())].setBlockState(q.getX() & 15, q.getY() & 15, q.getZ() & 15,
+                                        Blocks.AIR.defaultBlockState(), false);
+                            }
+                            return 1;
+                        })));
+        var match = gm.effects().table().lookup(List.of("almightytestterraform"));
+        check(match != null && match.entry().reach() == 16, "the datapack's entry is read: " + match);
+        var r = gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"almightytestterraform %d %d %d\"]}", c.getX(), c.getY(), c.getZ()))
+                .join().getAsJsonArray().get(0).getAsJsonObject();
+        check(r.get("ok").getAsBoolean(), "ran: " + r);
+        check(!r.has("explosions"), "not explosive, so no explosion line: " + r);
+        check(level.getBlockState(c).isAir() && level.getBlockState(stone.get(0)).isAir(), "the base is gone");
+        long id = newest(gm);
+        JsonObject u = gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"wait\":0}", id)).join().getAsJsonObject();
+        check(u.get("positions").getAsInt() >= gone.size(), "the snapshot's differences are in the change: " + u);
+        h.startSequence()
+                .thenWaitUntil(() -> {
+                    check(level.getBlockState(c).is(Blocks.CHEST) && diamonds(level, c) == 5, "the chest is back with 5 diamonds: " + diamonds(level, c));
+                    for (BlockPos q : stone) check(level.getBlockState(q).is(Blocks.STONE), "stone back at " + q);
+                })
+                .thenSucceed();
+    }
+
     /** A block someone placed in the crater after the blast stays when the blast is undone. */
     @GameTest(template = "floor", batch = "gm_blast_conflict", timeoutTicks = 400)
     public static void tntUndoConflictAware(GameTestHelper h) throws Exception {

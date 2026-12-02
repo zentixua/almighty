@@ -468,6 +468,11 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   difference (576 cases each) is that a kind grant to a role reaches an agent whose ceiling is that role. Cost: about
   0.6 µs per evaluation, the allowance 11–15 µs per call (once per call, not per fork;
   `GmDecideGameTests.tableDecidesAHundredForkExecute` logs it). GameTest `GmGateGameTests.dataRowsChangeMethodDefaults`.
+  One view (E2.13, `RightsView`): `/almighty rights [player <p> | role <r> | agent <a>] [kind]` (level 4) lists the
+  compiled rows that apply (`RightsTable.applying`: who matches, not expired; that kind and `*`), each with what it does,
+  who, where, how much, `source` and `until`; `status {rows: true[, kind]}` returns the same rows in `rights.rows`.
+  A permission plugin's per-player values are read at evaluation, not compiled, so `/almighty check` shows decisions
+  with them (`RightsViewTest`, `GmGateGameTests.rightsViewMatchesCheck`).
 - `policy/DenyList`: built-in deny list (from `crash_guard.py`), refused for every agent and harness: `stop`, `reload`,
   `save-off`, `save-all flush`, `forceload add`, `tick rate` > 100, `almighty …` (agents and policy are the owner's),
   far commands, builds, areas and bot spawns at Sable plot coordinates (|x| or |z| ≥ 20 000 000), bot chat commands;

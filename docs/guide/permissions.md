@@ -218,6 +218,13 @@ level 4) joins, they get one line, once per server run, if the last day had any 
   line cannot switch your world. From the console: `/almighty migrate switch`.
 - `/almighty migrate undo` puts the world back on `legacy`, and `/almighty migrate` shows the line again.
 
+Without the line (or for another template), stop nothing and write the file yourself:
+`<world>/almighty/world.toml` with `profile = "survival-friends"`; the world reads it within a few seconds. Keep
+`preset = "friends"` in `policy.toml`: with `private` only owners reach the game master, so your friends would not be
+heard at all. A template like `survival-friends` already lets members do most everyday things, so `roles.json`
+promotions you gave only for those (a friend raised to builder to get items or teleport) can go. To go back, write
+`profile = "legacy"` in the same file.
+
 Another template is chosen by asking the game master (Rights by effect, above). Requests refused by a capability (a
 script, another player's position) are counted, but a template does not change capabilities, so they are not among
 those that "would have worked".

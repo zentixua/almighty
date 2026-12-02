@@ -93,6 +93,42 @@ public final class Api {
                 && after != null && after.isJsonPrimitive() && after.getAsJsonPrimitive().isNumber() && feed.caughtUp(after.getAsLong());
     }
 
+    /**
+     * {@code keep_private} on {@code say} and {@code requests.done} (ADR-11, E7.6): any harness tells the server its
+     * request is a secret or a prank, as {@code memory.keep_private} does. {@code none} or absent: the server's own
+     * default (its classifier of the player's words) stands. A flag only rises; rule 0 (a secret request's agreements
+     * are never shared) is the memory's. Needs the request's player: a lease, or for. Returns the kind to raise, or
+     * null; checked before the call runs, applied by {@link #flagPrivate} once it succeeded.
+     */
+    static String keepPrivate(ua.zentix.almighty.bridge.Args a, java.util.UUID player) throws RpcException {
+        if (!a.has("keep_private")) return null;
+        String kind = a.string("keep_private");
+        if (kind.equals("none")) return null;
+        if (!kind.equals("secret") && !kind.equals("prank")) throw RpcException.badRequest("keep_private: none, secret or prank");
+        if (player == null) throw RpcException.badRequest("keep_private: for the request's player, with lease (or for)");
+        return kind;
+    }
+
+    /**
+     * The request a call answers: the open request holding its ticket ({@code for}, which a lease binds to its own
+     * request's ticket), else the player's open request with this agent, else their newest one (also a recently closed
+     * one: acts finish after done).
+     */
+    static String requestOf(GmServer gm, ua.zentix.almighty.bridge.Args a, java.util.UUID player) {
+        String ticket = a.raw().get("for") instanceof JsonPrimitive f && f.isString() ? f.getAsString() : null;
+        String request = ticket == null ? null : gm.requests().holding(ticket);
+        if (request == null) request = gm.requests().openFor(player, a.caller().name());
+        return request != null ? request : gm.requests().currentFor(player);
+    }
+
+    /** Raise {@code request} (and the memory's view of the player's acts) to {@code kind}; returns the request id or null. */
+    static String flagPrivate(GmServer gm, java.util.UUID player, String request, String kind) {
+        var flags = new ua.zentix.almighty.memory.Privacy.Flags(kind.equals("secret"), kind.equals("prank"), false);
+        if (request != null) gm.requests().flag(request, flags);
+        gm.memory().flag(player, request, flags, System.currentTimeMillis());
+        return request;
+    }
+
     /** Whether a call has no effects: idempotency keys are ignored for it. {@code notes} with {@code text} writes a note. */
     public static boolean readOnly(String method, JsonObject params) {
         return READ_ONLY.contains(method) || (method.equals("notes") && !params.has("text"))
@@ -258,7 +294,17 @@ public final class Api {
         });
         m.put("pending", a -> gm.decisions().pending(a.caller().name(), a.string("id"), a.integer("wait", 0, 0, MAX_WAIT))
                 .thenApply(o -> (JsonElement) o));
-        m.put("say", a -> gm.onMain(() -> Chat.say(server, a)));
+        m.put("say", a -> {
+            // ADR-11: the harness's own privacy word for the request this line answers (raises the flag, never lowers).
+            String kind = keepPrivate(a, a.caller().requester());
+            if (kind == null) return gm.onMain(() -> Chat.say(server, a));
+            String request = requestOf(gm, a, a.caller().requester());
+            // Raised once the line went out: a refused say (an offline player, a bad style) changes nothing.
+            return gm.onMain(() -> Chat.say(server, a)).thenApply(r -> {
+                flagPrivate(gm, a.caller().requester(), request, kind);
+                return r;
+            });
+        });
         m.put("blocks", a -> gm.onMain(() -> BlockText.read(Dims.level(server, a), a.ints("from", 3), a.ints("to", 3), a.bool("properties", true))));
         m.put("map", a -> {
             // Player markers show where players are: observe.players (rights audit M4), else bots only.
@@ -567,6 +613,9 @@ public final class Api {
             }
             java.util.UUID player = java.util.UUID.fromString(taken.get("uuid").getAsString());
             language(gm, taken, player);
+            // Taken: the player's messages reached the agent, so no "away" notice for them (E0.3).
+            String requestAgent = taken.get("agent").getAsString();
+            gm.server().execute(() -> gm.inbox().taken(requestAgent, player));
             if (taken.has("follow_up")) return CompletableFuture.completedFuture(taken);
             // A request back from the queue (a lost lease) shows its player "thinking" again (brief X5).
             gm.server().execute(() -> gm.status().taken(player));
@@ -601,7 +650,13 @@ public final class Api {
         m.put("requests.heartbeat", a -> {
             JsonObject out = gm.requests().heartbeat(a.string("lease"), a.caller().name());
             // The player from the heartbeat's own answer: a done racing it must not lose the messages it delivered.
-            if (!out.getAsJsonArray("messages").isEmpty()) language(gm, out, java.util.UUID.fromString(out.get("uuid").getAsString()));
+            java.util.UUID player = java.util.UUID.fromString(out.get("uuid").getAsString());
+            if (!out.getAsJsonArray("messages").isEmpty()) {
+                language(gm, out, player);
+                // Follow-ups delivered: no "away" notice for them (E0.3).
+                String requestAgent = out.get("agent").getAsString();
+                gm.server().execute(() -> gm.inbox().taken(requestAgent, player));
+            }
             return CompletableFuture.completedFuture(out);
         });
         m.put("requests.handoff", a -> {
@@ -616,7 +671,11 @@ public final class Api {
             return CompletableFuture.completedFuture(out);
         });
         m.put("requests.done", a -> {
-            java.util.UUID player = gm.requests().bound(a.string("lease"), a.caller().name()).player();
+            var bound = gm.requests().bound(a.string("lease"), a.caller().name());
+            java.util.UUID player = bound.player();
+            // ADR-11: the privacy word for this lease's own request, raised before it closes (acts and agreements look back).
+            String kind = keepPrivate(a, player);
+            if (kind != null) flagPrivate(gm, player, bound.request(), kind);
             JsonObject out = gm.requests().done(a.string("lease"), a.caller().name(), a.integer("seen", -1, -1, Integer.MAX_VALUE));
             // Closed: the player's line ends (a follow-up the holder never got keeps it open, and the line with it).
             if (out.get("closed").getAsBoolean()) gm.server().execute(() -> gm.status().end(player, true));
@@ -643,10 +702,7 @@ public final class Api {
             if (player == null) throw RpcException.badRequest("memory.keep_private: for the request's player, with lease (or for)");
             String kind = a.string("kind");
             if (!kind.equals("secret") && !kind.equals("prank")) throw RpcException.badRequest("kind: secret or prank");
-            var flags = new ua.zentix.almighty.memory.Privacy.Flags(kind.equals("secret"), kind.equals("prank"), false);
-            String request = gm.requests().currentFor(player);
-            if (request != null) gm.requests().flag(request, flags);
-            gm.memory().flag(player, request, flags, System.currentTimeMillis());
+            String request = flagPrivate(gm, player, requestOf(gm, a, player), kind);
             JsonObject out = new JsonObject();
             out.addProperty("private", kind);
             if (request != null) out.addProperty("request", request);

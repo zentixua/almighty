@@ -116,13 +116,34 @@ public final class Notes {
         return out;
     }
 
-    /** Notes in server data: one per path, the top pack wins; an empty file removes the note. */
+    /** Notes in server data, mod notes only for the mods installed (the loader's mod list). */
     public static List<Note> fromData(ResourceManager resources) {
+        return fromData(resources, id -> ua.zentix.almighty.platform.Platform.present()
+                && ua.zentix.almighty.platform.Platform.get().isModLoaded(id));
+    }
+
+    /**
+     * The mod a note is for: a note at {@code notes/mods/<modid>/…} is served only while that mod is installed (layer 1:
+     * code and words written for one mod only open a lever onto it, never reach a server without it). Null for any
+     * other note. A path convention, as the loaders' own "mod loaded" conditions for data files: Markdown has no
+     * place for a JSON condition, and a frontmatter key would leave the Agent Skills format the plugin exports.
+     */
+    static String requiredMod(String path) {
+        if (!path.startsWith("mods/")) return null;
+        int end = path.indexOf('/', 5);
+        return end < 0 ? null : path.substring(5, end);
+    }
+
+    /** Notes in server data: one per path, the top pack wins; an empty file removes the note; mod notes need their mod. */
+    public static List<Note> fromData(ResourceManager resources, java.util.function.Predicate<String> modLoaded) {
         Map<ResourceLocation, Resource> found = new TreeMap<>(resources.listResources(DIR, file -> file.getPath().endsWith(EXT)));
         List<Note> out = new ArrayList<>();
         found.forEach((file, resource) -> {
             String path = file.getPath();
-            String id = file.withPath(path.substring(DIR.length() + 1, path.length() - EXT.length())).toString();
+            String name = path.substring(DIR.length() + 1, path.length() - EXT.length());
+            String mod = requiredMod(name);
+            if (mod != null && !modLoaded.test(mod)) return;
+            String id = file.withPath(name).toString();
             String source = source(resource.sourcePackId());
             try (BufferedReader reader = resource.openAsReader()) {
                 String text = reader.lines().collect(Collectors.joining("\n"));

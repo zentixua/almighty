@@ -186,6 +186,17 @@ public final class Requests {
         }
     }
 
+    /** The open request one of whose messages carries {@code ticket}: its id, or null. */
+    public String holding(String ticket) {
+        lock.lock();
+        try {
+            for (Request r : open.values()) for (Message m : r.messages) if (ticket.equals(m.ticket())) return r.id;
+            return null;
+        } finally {
+            lock.unlock();
+        }
+    }
+
     /** The newest open request of this player with any agent: its id, or null. */
     public String openFor(UUID player) {
         lock.lock();
@@ -334,6 +345,7 @@ public final class Requests {
             out.addProperty("request", r.id);
             out.addProperty("lease", r.lease);
             out.addProperty("uuid", r.player.toString());
+            out.addProperty("agent", r.agent);
             out.addProperty("expires_in", LEASE_MS / 1000);
             out.add("messages", messages(r, r.delivered));
             out.addProperty("ticket", r.ticket());
@@ -461,6 +473,17 @@ public final class Requests {
      * the owner's limits hold it back, its place among its agent's waiting requests (1 = next) and the limit's reason.
      */
     public record View(boolean served, boolean leased, long lostAt, int position, String limit) {}
+
+    /** Whether {@code agent} works through requests now (took, renewed or reported its limits lately). */
+    public boolean serving(String agent) {
+        lock.lock();
+        try {
+            Long seen = served.get(agent);
+            return seen != null && clock.getAsLong() - seen <= SERVED_MS;
+        } finally {
+            lock.unlock();
+        }
+    }
 
     /** The player's newest open request as {@link View}; null when they have none. */
     public View view(UUID player) {

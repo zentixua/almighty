@@ -178,6 +178,15 @@
      "ask": {
       "type": "boolean",
       "description": "Mark a line that asks the player something back before you act (which place, which of two very different things). The server counts these per player (status friction): within the player's rights a question back is usually needless, so ask only when the request has two very different meanings."
+     },
+     "keep_private": {
+      "type": "string",
+      "enum": [
+       "none",
+       "secret",
+       "prank"
+      ],
+      "description": "With a lease (or for): this request is a secret (others never see what it was; a surprise, a hidden place, \"don't tell\") or a prank (the act may be seen, who asked may not). A flag only rises; none or absent leaves the server's own reading of the player's words."
      }
     }
    }
@@ -367,6 +376,15 @@
      "worker": {
       "type": "string",
       "description": "take: which of your workers holds the lease (a dispatcher taking for many)"
+     },
+     "keep_private": {
+      "type": "string",
+      "enum": [
+       "none",
+       "secret",
+       "prank"
+      ],
+      "description": "request done: as say's keep_private, for the request this lease holds, before it closes."
      }
     }
    }

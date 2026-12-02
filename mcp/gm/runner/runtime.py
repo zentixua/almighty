@@ -4,13 +4,15 @@
 - the front lane keeps one SDK session per active player conversation: follow-ups go to it; idle for `idle_suspend`
   seconds it is suspended (no process) and resumed by session id; after a gap of `new_conversation_after`, a kill, a
   restart or the context cap a new session starts from the mod's memory (the request's `context`); at most `max_live`
-  live processes (the least recently used idle conversation is suspended past it); any exception in a turn is a failed
+  live processes in all, conversations, masters and consolidations alike (the least recently used idle conversation is
+  suspended past it; E0.14); any exception in a turn is a failed
   attempt, retried on a fresh process; a turn that ends with text and no `say` sends that text;
 - the master lane: the front's `handoff` passes the request to lane `master` (`requests.handoff`); the dispatcher takes
   it back and a fresh master session does the work and tells the player itself;
 - the consolidator writes memory off the reply path (consolidator.py); the owner's budget and max workers hold new
   requests back and the server tells the players (`requests.limit`), with no model turn."""
 import asyncio
+import contextlib
 import dataclasses
 import json
 import time
@@ -104,7 +106,10 @@ class Runner:
                       "resumed": 0, "new_sessions": 0, "lost_leases": 0, "budget_holds": 0, "cap_waits": 0}
         self.freed = asyncio.Event()
         self.cap_waiting = 0
+        self.others = 0                # live master and consolidator processes: inside max_live with the conversations
+        self.urgent_waiting = 0        # urgent consolidations waiting for a process slot: they go first
         consolidator.pressure = self.pressure
+        consolidator.slot = self.process
 
     # ---- intake ----------------------------------------------------------------------------------------------
 
@@ -350,19 +355,32 @@ class Runner:
         finally:
             c.starting = False
 
-    async def cap(self, keep):
-        """At most max_live live processes: the least recently used idle conversation is suspended; a busy one never.
-        All busy: this conversation waits for the first turn to end (its lease is renewed meanwhile) instead of starting
-        one more process: in a burst every conversation is busy, and going over the cap there let 26 processes run with
-        max_live 16 (X7, 30 players), the memory growth the cap exists to bound (the study's D-50 lost the server)."""
+    def live(self, keep=None):
+        """Conversations whose process lives now (alive, starting or closing; `keep` left out). The cap adds
+        `others`, the masters' and consolidations' processes."""
+        # A suspend still closing its process counts too: the process lives until its close returns.
+        return [c for c in self.convs.values() if c is not keep and ((c.session and (c.session.alive or c.starting))
+                                                                     or (c.closing and not c.closing.done()))]
+
+    async def cap(self, keep, urgent=False):
+        """At most max_live live processes, every lane counted (E0.14: masters and consolidations went past it, the
+        D-50 run's OOM): the least recently used idle conversation is suspended; a busy one never. All busy: this one
+        waits for the first turn to end (its lease is renewed meanwhile) instead of starting one more process: in a burst
+        every conversation is busy, and going over the cap there let 26 processes run with max_live 16 (X7, 30
+        players), the memory growth the cap exists to bound (the study's D-50 lost the server). An urgent consolidation
+        waiting goes before anything else (`urgent`; the others leave it a slot)."""
         t0 = self.clock()
         while True:
-            live = [c for c in self.convs.values() if c is not keep and c.session and (c.session.alive or c.starting)]
-            if len(live) < self.s.max_live:
+            live = self.live(keep)
+            ahead = 0 if urgent else self.urgent_waiting
+            if len(live) + self.others + ahead < self.s.max_live:
                 if keep is not None:
                     keep.cap_s = getattr(keep, "cap_s", 0.0) + self.clock() - t0
                 return
-            idle = sorted((c for c in live if not c.busy), key=lambda c: c.last_used)
+            # Any conversation not inside a turn (`current` is set only once its turn holds a `turns` permit): one
+            # waiting for a permit is suspended too (session_for waits for the close before resuming), else masters
+            # holding permits while waiting here and conversations holding slots while waiting for a permit deadlock.
+            idle = sorted((c for c in live if c.session and c.current is None), key=lambda c: c.last_used)
             if idle:
                 await self.suspend(idle[0])
                 continue
@@ -376,6 +394,24 @@ class Runner:
             finally:
                 self.cap_waiting -= 1
 
+    @contextlib.asynccontextmanager
+    async def process(self, urgent=False):
+        """A process slot for a master or a consolidation, inside max_live with the conversations (one bound for every
+        lane): waits as a conversation does, suspending an idle one when that frees a slot."""
+        if urgent:
+            self.urgent_waiting += 1
+        try:
+            await self.cap(None, urgent=urgent)
+        finally:
+            if urgent:
+                self.urgent_waiting -= 1
+        self.others += 1
+        try:
+            yield
+        finally:
+            self.others -= 1
+            self.freed.set()
+
     async def suspend(self, c):
         s = c.session
         if s:
@@ -388,6 +424,7 @@ class Runner:
                 await c.closing
             finally:
                 c.closing = None
+                self.freed.set()   # its slot is free now (a cap waiting on a closing process goes on)
             self.stats["suspended"] += 1
         self.cons.soon(c.player)
 
@@ -497,20 +534,25 @@ class Runner:
                 s = self.factory.session("master", self.master_system, f"master-{key(item.player)}-{attempt}",
                                          player=item.player)
                 t0 = t1 = self.clock()
-                try:
-                    await s.start()
-                    t1 = self.clock()
-                    res = await s.turn(msg, self.s.master_timeout)
-                except Exception as e:
-                    res = TurnResult(err=f"{type(e).__name__}: {e}"[:300])
+                async with self.process():
+                    try:
+                        await s.start()
+                        t1 = self.clock()
+                        res = await s.turn(msg, self.s.master_timeout)
+                    except Exception as e:
+                        res = TurnResult(err=f"{type(e).__name__}: {e}"[:300])
+                    finally:
+                        # The process ends inside its slot, so the next one never runs beside it (max_live).
+                        if res.err:
+                            s.kill()
+                        else:
+                            await s.close()
                 self.budget.add(res.cost, lane="master", player=item.player, request=item.request, attempt=attempt,
                                 session="new", start_s=round(t1 - t0, 3), turn_s=round(self.clock() - t1, 3),
                                 api_ms=res.api_ms, tools=res.tools, said=res.said, err=res.err, usage=res.usage)
                 if not res.err:
-                    await s.close()
                     break
                 self.stats["failed_attempts"] += 1
-                s.kill()
                 msg = ("A previous attempt at this task was interrupted. Check what is already done in the world, "
                        "finish the rest, tell the player.\n\n" + msg)
                 await asyncio.sleep(1 + 2 * attempt)

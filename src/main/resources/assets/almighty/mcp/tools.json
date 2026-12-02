@@ -263,7 +263,7 @@
      },
      "then": {
       "type": "array",
-      "description": "add: actions in order - \"cancel\", \"emit\", \"script\" (the rule's script, where it runs), {\"say\": \"text with {path}\", \"to\"?, \"style\"?}, {\"command\": \"...\"}; to and commands take only plain names, ids and numbers from {path}"
+      "description": "add: actions in order - \"cancel\", \"emit\", \"script\" (the rule's script, where it runs), {\"say\": \"text with {path}\", \"to\"?, \"style\"?}, {\"command\": \"...\"}, {\"wake\": \"note with {path}\"} (wakes you: a system request of this rule in events {request: take}, with the rule creator's rights; a burst merges into one, listing who and where; prefer say or command when there is nothing to decide); to and commands take only plain names, ids and numbers from {path}"
      },
      "name": {
       "type": "string",

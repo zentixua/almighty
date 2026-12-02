@@ -562,4 +562,101 @@ public final class GmJournalGameTests {
         }
         h.succeed();
     }
+
+    /**
+     * E3.3 (ADR-3): a chest's slot (`item replace block`) and its name (`data merge block`) edited by a command are
+     * recorded before the edit and undone by replacing the block entity, so the name the change added does not survive a
+     * merge. Also times the hook on a hopper's setItem outside and inside a change (the PR's cost figure).
+     */
+    @GameTest(template = "floor", batch = "gm_journal_block_entities")
+    public static void blockEntityEditsAreUndone(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        BlockPos at = h.absolutePos(new BlockPos(4, 2, 4));
+        h.getLevel().setBlockAndUpdate(at, Blocks.CHEST.defaultBlockState());
+        var chest = (net.minecraft.world.level.block.entity.ChestBlockEntity) h.getLevel().getBlockEntity(at);
+        chest.setItem(0, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.DIAMOND, 4));
+        GmGameTests.call(h, "command", params("{\"commands\":[\"item replace block %d %d %d container.0 with minecraft:emerald 5\","
+                + "\"data merge block %d %d %d {CustomName:'\\\"Box\\\"'}\"]}", at.getX(), at.getY(), at.getZ(), at.getX(), at.getY(), at.getZ()))
+                .get(1, java.util.concurrent.TimeUnit.SECONDS);
+        var edited = (net.minecraft.world.level.block.entity.ChestBlockEntity) h.getLevel().getBlockEntity(at);
+        check(edited.getItem(0).is(net.minecraft.world.item.Items.EMERALD) && edited.getCustomName() != null, "edited: " + edited.getItem(0) + " " + edited.getCustomName());
+        long change = newest(gm);
+        JsonObject result = gm.revert(change, null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
+        var back = (net.minecraft.world.level.block.entity.ChestBlockEntity) h.getLevel().getBlockEntity(at);
+        check(result.getAsJsonObject("block_entities").get("restored").getAsInt() == 1, "restored: " + result);
+        check(back.getItem(0).is(net.minecraft.world.item.Items.DIAMOND) && back.getItem(0).getCount() == 4, "contents: " + back.getItem(0));
+        check(back.getCustomName() == null, "the name the change added survived: " + back.getCustomName());
+        // Taken out since (a player, a hopper): the undo must not put the diamonds back beside them (no duplicate).
+        GmGameTests.call(h, "command", params("{\"commands\":[\"item replace block %d %d %d container.0 with minecraft:emerald 5\"]}",
+                at.getX(), at.getY(), at.getZ())).get(1, java.util.concurrent.TimeUnit.SECONDS);
+        long second = newest(gm);
+        ((net.minecraft.world.level.block.entity.ChestBlockEntity) h.getLevel().getBlockEntity(at)).setItem(0, net.minecraft.world.item.ItemStack.EMPTY);
+        JsonObject refused = gm.revert(second, null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
+        check(refused.getAsJsonObject("block_entities").get("conflicts").getAsInt() == 1, "a changed chest is a conflict: " + refused);
+        check(((net.minecraft.world.level.block.entity.ChestBlockEntity) h.getLevel().getBlockEntity(at)).getItem(0).isEmpty(),
+                "the diamonds came back beside the taken emeralds");
+        // The hook's cost on a hopper (a hopper farm calls setItem all the time): outside GM work, and inside a change.
+        BlockPos hopperAt = h.absolutePos(new BlockPos(6, 2, 6));
+        h.getLevel().setBlockAndUpdate(hopperAt, Blocks.HOPPER.defaultBlockState());
+        var hopper = (net.minecraft.world.level.block.entity.HopperBlockEntity) h.getLevel().getBlockEntity(hopperAt);
+        var stack = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STONE);
+        int n = 200_000;
+        for (int k = 0; k < 20_000; k++) hopper.setItem(0, stack);
+        long t0 = System.nanoTime();
+        for (int k = 0; k < n; k++) hopper.setItem(0, stack);
+        long outside = System.nanoTime() - t0;
+        Journal.Change c = gm.journal().begin("gm", "test", null);
+        long inside;
+        try {
+            t0 = System.nanoTime();
+            Journal.with(c, () -> {
+                for (int k = 0; k < n; k++) hopper.setItem(0, stack);
+                return null;
+            });
+            inside = System.nanoTime() - t0;
+        } finally {
+            c.release();
+        }
+        com.mojang.logging.LogUtils.getLogger().info("Almighty E3.3 hook cost: hopper setItem {} ns outside GM work, {} ns inside a change (per call, {} calls)",
+                String.format(java.util.Locale.ROOT, "%.0f", (double) outside / n), String.format(java.util.Locale.ROOT, "%.0f", (double) inside / n), n);
+        h.getLevel().setBlockAndUpdate(hopperAt, Blocks.AIR.defaultBlockState());
+        h.getLevel().setBlockAndUpdate(at, Blocks.AIR.defaultBlockState());
+        h.succeed();
+    }
+
+    /**
+     * E3.1: the one undo takes a block in any state of it as the change's, except where the state carries what a player
+     * put in a block entity that is no container: a lectern the GM placed and a player then put a book on stays, book
+     * and all (the clear before the write would destroy it).
+     */
+    @GameTest(template = "floor", batch = "gm_journal_lectern", timeoutTicks = 200)
+    public static void aLecternAPlayerPutABookOnStaysOnUndo(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        BlockPos at = h.absolutePos(new BlockPos(4, 2, 4));
+        GmGameTests.call(h, "command", params("{\"commands\":[\"setblock %d %d %d minecraft:lectern\"]}", at.getX(), at.getY(), at.getZ()))
+                .get(1, java.util.concurrent.TimeUnit.SECONDS);
+        long change = newest(gm);
+        // A player's book (outside any GM call: not recorded).
+        h.getLevel().setBlockAndUpdate(at, Blocks.LECTERN.defaultBlockState().setValue(net.minecraft.world.level.block.LecternBlock.HAS_BOOK, true));
+        if (h.getLevel().getBlockEntity(at) instanceof net.minecraft.world.level.block.entity.LecternBlockEntity lectern) {
+            lectern.setBook(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.WRITABLE_BOOK));
+        }
+        java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CompletableFuture<com.google.gson.JsonElement>> reverted = new java.util.concurrent.atomic.AtomicReference<>();
+        h.runAfterDelay(2, () -> {
+            try {
+                reverted.set(gm.revert(change, null, new JsonObject(), 0));
+            } catch (RpcException e) {
+                throw new GameTestAssertException("revert: " + e);
+            }
+        });
+        h.succeedWhen(() -> {
+            check(reverted.get() != null && reverted.get().isDone(), "not started");
+            long job = reverted.get().join().getAsJsonObject().getAsJsonArray("jobs").get(0).getAsLong();
+            check(gm.jobs().get(job).state().finished(), "the revert still runs");
+            check(gm.jobs().get(job).describe().get("conflicts").getAsLong() == 1, "a conflict: " + gm.jobs().get(job).describe());
+            check(h.getLevel().getBlockEntity(at) instanceof net.minecraft.world.level.block.entity.LecternBlockEntity l && !l.getBook().isEmpty(),
+                    "the player's book is gone");
+            h.getLevel().setBlockAndUpdate(at, Blocks.AIR.defaultBlockState());
+        });
+    }
 }

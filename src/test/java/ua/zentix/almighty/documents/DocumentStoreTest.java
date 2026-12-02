@@ -89,13 +89,25 @@ class DocumentStoreTest {
         assertTrue(st.write("p.toml", "v3", null, newest).undone());
     }
 
+    /** E4.2 review: two documents sharing a history folder (approved.groovy, approved.json) keep apart last-text marks. */
+    @Test
+    void documentsSharingAHistoryFolderKeepTheirOwnMarks(@TempDir Path root) throws Exception {
+        DocumentStore st = DocumentStore.at(root);
+        st.write("approved.json", "{}");
+        st.write("approved.json", "{\"a\":1}");
+        st.write("approved.groovy", "return 1");
+        st.write("approved.groovy", "return 2");
+        st.undo("approved.json");
+        assertEquals("{}", st.read("approved.json"), "the script's write is no hand edit of the JSON");
+    }
+
     @Test
     void historyIsKeptByCount(@TempDir Path root) throws Exception {
         DocumentStore st = DocumentStore.at(root);
         for (int i = 0; i < DocumentStore.KEEP + 7; i++) st.write("c.toml", "v" + i);
         assertEquals(DocumentStore.KEEP, st.history("c.toml").size());
         try (var s = Files.list(root.resolve("c.history"))) {
-            assertEquals(DocumentStore.KEEP * 2 + 1, s.count(), "each entry with its hash, and last.sha; no orphans");
+            assertEquals(DocumentStore.KEEP * 2 + 1, s.count(), "each entry with its hash, and the last-text mark; no orphans");
         }
     }
 

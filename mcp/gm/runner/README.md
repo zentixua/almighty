@@ -32,6 +32,10 @@ TPS 20; about 1 GM core-second per request).
   given up to 180 s on a loaded host before it counts as failed. Any failure in a turn is retried on a fresh process (three attempts; a request that still
   fails goes back to the queue, and after two such rounds the player is told plainly). A turn that ends with text but
   no `say` sends that text.
+- **Rule wakes** (E5.5): a request the server marks `system` (a rule's `wake`, E5.3) is no player's message. The front
+  gets its own prompt ("a rule woke you": the note and the events it saw are data), acts with the lease (the rule
+  creator's rights), says nothing unless the rule asks for it, and the consolidator never runs for it (its subject is
+  a rule).
 - **Master lane** (default Opus 5.5, effort medium): the front's `handoff {task}` passes a big build or multi-step
   work to lane `master` (`requests.handoff`); a fresh master session does it, checks it and tells the player itself.
 - **Consolidator** (default Haiku 5.5, effort low): off the reply path, at most 3 at once plus 2 for turns that
@@ -74,7 +78,7 @@ All optional; `runner.example.toml` lists them with their defaults. An unknown k
 | `oom_score_adj` | 1000 | The kernel's OOM killer takes GM processes first, never the server |
 | `worker` | `runner` | The name the bridge counts this runner's calls under |
 | `ledger` | none | A JSON-lines file: one line per model call (lane, player, request, dollars, tokens, start and turn time) and each crossing of the budget; `tools/loadtest` reads it |
-| `session_mode` | `kept` | `kept`: one session per conversation, suspended when idle and resumed by id. `stateless`: each request runs on one of `pool` warm processes, cleared between requests, with the server's `context` as its only memory (same cost and recall at 10 players with half the memory, spike Q4.2; latency then depends on the pool's size) |
+| `session_mode` | `stateless` | `stateless` (the default since E8.3): each request runs on one of `pool` warm processes, cleared between requests, with the server's `context` as its only memory (same cost and recall at 10 players with half the memory, spike Q4.2; no recall gap on long conversations, a follow-up after a build or the next day, E8.1; latency then depends on the pool's size). `kept`: one session per conversation, suspended when idle and resumed by id (a small server may keep it: a warm session answers a follow-up a little cheaper) |
 | `pool` | `auto` | Stateless only: how many warm processes. `auto`: from free memory (70% of it at about 220 MB a process), never more than `max_live` less a reserve for masters and urgent consolidations (a number is capped the same way; stateless needs `max_live` ≥ 2); or a number. A process that dies or hangs is ended and replaced, retried until it starts |
 | `allow_network_state_dir` | false | `state_dir` on a network or FUSE filesystem is refused: a model process can hang on exit there and keep its memory |
 

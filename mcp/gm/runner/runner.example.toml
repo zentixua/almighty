@@ -16,7 +16,7 @@ token_file = "/srv/minecraft/config/almighty/token"   # example path
 budget_per_hour = 0.0
 
 max_live = 24
-# session_mode = "stateless"   # kept (default) or stateless: a pool of warm processes, cleared between requests
+# session_mode = "stateless"   # kept or stateless: a pool of warm processes, cleared between requests
 # pool = "auto"                # stateless only: auto (from free memory, within max_live) or a number
 max_workers = 32
 max_starts = 4

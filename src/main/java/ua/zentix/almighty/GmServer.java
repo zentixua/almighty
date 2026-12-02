@@ -1123,6 +1123,26 @@ public final class GmServer {
                 a.maxLevel(), a.opLevel(), a.ceilingLevel(), a.levelNeeded(), a.ownerDecidesUnrestorable());
     }
 
+    /**
+     * The restart wrapper on vanilla {@code stop} (E6.1, ADR-8): a countdown line to every player in their language, then
+     * vanilla's stop, and the supervisor's exit code when the owner set {@code [restart] supervised}. What the agent is
+     * told says whether the server comes back by itself. Server thread; 409 on a GameTest or single-player server.
+     */
+    public JsonObject stopServer() throws RpcException {
+        var plan = new ua.zentix.almighty.work.Restart.Plan(GmConfig.RESTART_SUPERVISED.get(), GmConfig.RESTART_EXIT_CODE.get(),
+                GmConfig.RESTART_COUNTDOWN.get());
+        String key = plan.supervised() ? "almighty.restart" : "almighty.stop";
+        ua.zentix.almighty.work.Restart.schedule(server, plan, left -> {
+            for (var p : server.getPlayerList().getPlayers()) {
+                if (p instanceof ua.zentix.almighty.bot.BotPlayer) continue;
+                String lang = ua.zentix.almighty.feed.GmMessages.language(p);
+                p.sendSystemMessage(left > 0 ? ua.zentix.almighty.policy.Prompts.line(key + ".countdown", lang, left)
+                        : ua.zentix.almighty.policy.Prompts.line(key + ".now", lang));
+            }
+        });
+        return plan.json();
+    }
+
     /** The owner's method defaults directory ({@code config/almighty/rights/}, E2.3). */
     public Path rightsDir() {
         return rightsDir;

@@ -149,10 +149,10 @@ public final class Roles {
 
     /**
      * Effect kinds (F5) never given to a role by a click, whatever a profile says: harm to others, the world's rules,
-     * server administration, code, unclassified mod commands and a map reset (agent-safety 2.8). The rest are given
+     * server administration, code, unclassified mod commands, a map reset and stopping the server (agent-safety 2.8). The rest are given
      * only where some role up to a builder holds them in the world's profile ({@code GmServer.decide} checks that).
      */
-    public static final Set<String> NEVER_GRANTED = Set.of("others.harm", "world.rules", "server.admin", "code", "mods", "world.reset");
+    public static final Set<String> NEVER_GRANTED = Set.of("others.harm", "world.rules", "server.admin", "code", "mods", "world.reset", "server.restart");
 
     /** Whether a live grant gives effect {@code kind} to {@code role} (any thread). */
     public boolean effectHeld(String kind, Role role) {

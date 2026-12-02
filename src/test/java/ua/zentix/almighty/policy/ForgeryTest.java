@@ -158,7 +158,7 @@ class ForgeryTest {
         assertEquals(List.of("stop"), DenyList.logicalLines(List.of("sto\\", "  p")));
         // The game trims control characters too (String.trim): "\u0001forceload add" runs forceload add.
         assertNotNull(DenyList.reason("function", JsonParser.parseString("{\"lines\":[\"\\u0001forceload add 0 0 2000 2000\"]}").getAsJsonObject()));
-        assertNotNull(DenyList.reason("command", JsonParser.parseString("{\"commands\":[\"\\u0001stop\"]}").getAsJsonObject()));
+        assertNotNull(DenyList.reason("command", JsonParser.parseString("{\"commands\":[\"\\u0001reload\"]}").getAsJsonObject()));
         assertNotNull(DenyList.reason("function", JsonParser.parseString("{\"lines\":[\"sto\\\\\",\"p\"]}").getAsJsonObject()));
     }
 

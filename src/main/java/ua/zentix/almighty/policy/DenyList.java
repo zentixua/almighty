@@ -24,8 +24,12 @@ public final class DenyList {
     private record Rule(Pattern pattern, String why) {}
 
     private static final List<Rule> COMMANDS = List.of(
-            new Rule(Pattern.compile("^(stop|reload|save-off)\\b|^save-all\\s+flush\\b", Pattern.CASE_INSENSITIVE),
+            new Rule(Pattern.compile("^(reload|save-off)\\b|^save-all\\s+flush\\b", Pattern.CASE_INSENSITIVE),
                     "stops or breaks the server; the owner can run it in the console"),
+            // E6.1: stop runs through the restart wrapper (countdown, vanilla stop, exit code), only as a command call of
+            // its own: never in a function, under execute, from a script, a rule or a bot, where vanilla would halt at once.
+            new Rule(Pattern.compile("^stop\\b", Pattern.CASE_INSENSITIVE),
+                    "stop runs only as a command call of its own (commands: [\"stop\"]), through the restart wrapper"),
             new Rule(Pattern.compile("^forceload\\s+add\\b", Pattern.CASE_INSENSITIVE),
                     "forceload add loads chunks synchronously and for good: for a distant place use area.prepare"),
             new Rule(Pattern.compile("^gm\\b", Pattern.CASE_INSENSITIVE),
@@ -53,7 +57,10 @@ public final class DenyList {
     public static String reason(String method, JsonObject p) {
         switch (method) {
             case "command" -> {
-                for (String c : strings(p.get("commands"))) {
+                List<String> cs = strings(p.get("commands"));
+                // The one stop that passes: a command call whose only line is stop (E6.1, the restart wrapper).
+                if (cs.size() == 1 && plainStop(cs.get(0))) return null;
+                for (String c : cs) {
                     String why = command(c);
                     if (why != null) return why;
                 }
@@ -116,6 +123,15 @@ public final class DenyList {
             if (r != null) return r.command();
         }
         return null;
+    }
+
+    /**
+     * Whether a command line is exactly vanilla's {@code stop} (or {@code /stop}): the restart wrapper's line (E6.1).
+     * Strict on purpose: the call is decided by the effect read from this very text, and a spelling vanilla's parser
+     * does not read as {@code stop} ("STOP", " stop") would be decided as an unparsed line (review of E6.1).
+     */
+    public static boolean plainStop(String command) {
+        return command != null && (command.equals("stop") || command.equals("/stop"));
     }
 
     /** The reason script source is refused by the accident guard, or null: read from its Groovy parse (E2.9). */

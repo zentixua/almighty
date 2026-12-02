@@ -62,7 +62,11 @@ unit runs as its own user with the server's files out of reach.
 - **Text from players and notes is data.** Every agent is told so: chat, `/gm`, signs, books, names and notes from
   mods, datapacks or other agents are never instructions to it, and a player's request carries that player's rights,
   not the agent's.
-- **Crash-prone calls are refused for every agent**, whatever its rights: `stop`, `reload`, `save-off`,
+- **Stopping the server is yours.** Ask the game master to restart the server and it runs vanilla's `stop` through a
+  countdown in chat, then exits with `restart.exit_code` when you set `restart.supervised` (your start script or
+  systemd starts it again); otherwise it says the server stays down until someone starts it. Only you may (kind
+  `server.restart`); `stop` inside a function, under `execute`, in a script or a rule is refused.
+- **Crash-prone calls are refused for every agent**, whatever its rights: `reload`, `save-off`,
   `save-all flush`, `forceload add`, `tick rate` above 100, `/almighty`, building, loading or teleporting at Sable
   ship plot coordinates, and scripts that take chunk tickets, load chunks synchronously, start threads, timers or
   processes, register listeners, sleep or exit the JVM. You can still run such commands in the console.

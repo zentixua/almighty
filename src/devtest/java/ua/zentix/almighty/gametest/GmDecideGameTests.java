@@ -452,6 +452,38 @@ public final class GmDecideGameTests {
     }
 
     /**
+     * E6.1: {@code stop} alone runs through the restart wrapper, decided as any command: a member's request is refused by
+     * kind ({@code server.restart}, the owner's by default); the owner's request passes the decision and reaches the
+     * wrapper, which never stops a GameTest server (409).
+     */
+    @GameTest(template = "floor", batch = "gm_decide_stop")
+    public static void stopIsTheOwnersThroughTheWrapper(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        UUID owner = UUID.randomUUID();
+        ServerPlayer artem = player(h, "dc-stopowner", owner);
+        ServerPlayer alex = player(h, "dc-stopalex", UUID.randomUUID());
+        try {
+            byEffect(h, gm, "survival-friends", owner);
+            RpcException member = refused(gm, "command", commands(ticket(h, gm, alex, "restart the server"), "stop"));
+            check(member.status() == 403 && member.details().get("kinds").toString().contains("server.restart"),
+                    "a member may not stop the server: " + member.getMessage() + " " + member.details());
+            // Any other spelling is not the wrapper's line: the deny list refuses it (review of E6.1).
+            for (String loose : new String[]{"STOP", " stop", "stop ", "//stop"}) {
+                RpcException e = refused(gm, "command", commands(ticket(h, gm, alex, "restart"), loose));
+                check(e.status() == 403, "\"" + loose + "\" is refused: " + e.getMessage());
+            }
+            RpcException own = refused(gm, "command", commands(ticket(h, gm, artem, "restart the server"), "stop"));
+            check(own.status() == 409 && own.getMessage().contains("dedicated server"), "the owner reaches the wrapper, which keeps a GameTest server up: " + own.getMessage());
+            check(!ua.zentix.almighty.work.Restart.scheduled(), "nothing counts down");
+        } finally {
+            restore(h, gm, before);
+            remove(h, artem, alex);
+        }
+        h.succeed();
+    }
+
+    /**
      * E0.6: by effect, a member's level-2 commands (give, fill, summon) are charged to the hourly quotas as they run.
      * They were read at a probe level 0, where they cannot run, and charged nothing (130 items of 128 ran).
      */

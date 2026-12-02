@@ -111,13 +111,30 @@ public final class Facts {
 
     private Facts() {}
 
+    /**
+     * Commands whose lines may fold into "and N more" in a long call's facts: they touch nobody (time, weather, chat,
+     * sounds) or only blocks. Display order only, never a decision (rights are decided by effect, E1.5).
+     */
+    private static final Set<String> QUIET = Set.of("time", "weather", "say", "me", "msg", "tell", "w", "teammsg", "tm", "list",
+            "locate", "playsound", "stopsound", "particle", "help", "trigger", "seed", "setblock", "fill", "clone", "place", "fillbiome");
+
+    /** Whether every command a line runs (an {@code execute} chain's too) is {@link #QUIET}, and no {@code execute} moves it. */
+    private static boolean quiet(String line) {
+        for (String seg : DenyList.segments(line)) {
+            String r = seg.strip().split("\\s+", 2)[0].toLowerCase(java.util.Locale.ROOT);
+            if (r.contains(":")) r = r.substring(r.indexOf(':') + 1);
+            if (!QUIET.contains(r)) return false;
+        }
+        return true;
+    }
+
     /** The facts of a call; {@code requesterName} stands for {@code @s} (requests run as the requester) and may be null. */
     public static List<Fact> of(String method, JsonObject p, String requesterName) {
         List<Fact> out = new ArrayList<>();
         switch (method) {
             case "command", "function" -> {
-                // Comments and blank lines run nothing; what makes the call wait for a person comes first and is
-                // never folded into "and N more" (review: a kill behind three harmless lines).
+                // Comments and blank lines run nothing; anything but a plainly harmless line comes first and is never
+                // folded into "and N more" (review: a kill behind three harmless lines).
                 List<String> commands = new ArrayList<>();
                 for (String c : Confirmations.commands(method, p)) {
                     String line = c.strip();
@@ -126,10 +143,7 @@ public final class Facts {
                 java.util.LinkedHashMap<String, Fact> risky = new java.util.LinkedHashMap<>(), safe = new java.util.LinkedHashMap<>();
                 for (String c : commands) {
                     Fact f = command(c, requesterName);
-                    JsonObject one = new JsonObject();
-                    one.addProperty("commands", c);
-                    boolean asks = Confirmations.needsRequester("command", one, requesterName == null ? "" : requesterName, Set.of());
-                    (asks ? risky : safe).putIfAbsent(english(List.of(f)), f);
+                    (quiet(c) ? safe : risky).putIfAbsent(english(List.of(f)), f);
                 }
                 out.addAll(risky.values());
                 int shown = 0;

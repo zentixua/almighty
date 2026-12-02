@@ -38,7 +38,13 @@ abstract class ServerLevelMixin {
             cir.setReturnValue(false);
             return;
         }
-        if (entity instanceof Player || entity instanceof ItemEntity || entity instanceof ExperienceOrb) return;
+        // A death the change records (E3.4): its drops are tagged and remembered, so the undo can take them back.
+        if (entity instanceof ItemEntity || entity instanceof ExperienceOrb) {
+            Journal.Dying dying = Journal.dying();
+            if (dying != null) dying.dropped(entity);
+            return;
+        }
+        if (entity instanceof Player) return;
         try {
             c.summoned(Mc.id(((ServerLevel) (Object) this).dimension()).toString(), entity);
         } catch (RuntimeException e) {

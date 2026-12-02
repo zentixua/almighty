@@ -274,15 +274,14 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   undoable change of that request, newest first, each after the one before finished (`GmServer.requestChanges`; the group is kept in the journal's index (`group`),
   so [Undo] still reverts the whole request after a restart: the newest change holds the list, members name it in
   `group_of`, E3.11); `/almighty undo
-  <job>` works for that player or level 4, answering in their language, once (N7, N8). `policy/Confirmations` + `Decisions` + `Prompts`: a request's command
-  waits for that player's confirmation unless every command in it is in the allowlist `SAFE` (time, weather, say,
-  msg, setblock, fill, clone, place …) or `SELF_ONLY` (tp, give, effect, clear, gamemode, kill …) aimed only at
-  the requester (`@s`, their name or UUID; no other selector, name, quoted name, short or Floodgate name, UUID in any
-  spelling, or `execute on`; a rule's filled command is checked the same way at every fire); everything else (any
-  mod command, data, summon, function, schedule, ban …) is confirmed. A call that is one teleport between the
-  requester and one other player (`tp Bob`, `tp @s Bob`, `tp Bob Me`) waits for that other player instead
-  (`Confirmations.teleportPartner`, scenario P10; offline → 409). Function macros are expanded before the
-  check and in the prompt. Also any kind in `[safety] confirm_first`. → 202 `pending` with an id; the server asks
+  <job>` works for that player or level 4, answering in their language, once (N7, N8). `policy/Confirmations` + `Decisions` + `Prompts`: the one requester
+  question (ADR-4, E1.5; the default questions, `SAFE`/`SELF_ONLY`, the teleport partner and the level pre-check are
+  deleted) is the owner's `[safety] confirm_first`: effect kinds, methods, or command names written before kinds (still
+  matched, warned at parse, `Policy.warnCommandNames`); a command call meeting it is asked where it is decided
+  (`GmServer.confirmFirst`, `Effects.confirmFirst` over the effects read: a kind, a kind beside it, the command's name
+  as typed or with aliases resolved), a function only for its first line (a later one 409), a rule's command refused,
+  other methods in the gate (`Gate.ownersConfirm`); never an owner's request or an unasked call (`ConfirmFirstTest`,
+  `GmDecideGameTests.ownersConfirmFirstStillAsks`). Function macros are expanded in the prompt. → 202 `pending` with an id; the server asks
   that player in a sentence (`policy/Prompts`): the agent's optional `summary` (any call; `policy/Summary`: one
   line of at most 80 characters, no formatting, brackets or quotes, dropped when it spells the mod's name or its own
   labels in either language) in quotes, marked as the agent's words, then always the server's own facts
@@ -290,15 +289,15 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   not resolved), `[Allow]`/`[Deny]`/`[Details]` (the line ends there for clients that click; the typed `/almighty confirm|deny|show
   <nonce>`, 8 hex characters, five unknown ones in 10 minutes lock that player's lookups, and the exact call written
   out only without clicks: Bedrock, the console); the exact call on hover and behind `show`; the requester's question
-  ends with "You can undo it." for journaled block writes (`build`, setblock/fill/clone), "It cannot be undone." for
-  what is asked as irreversible for others, nothing for a `confirm_first` kind or a teleport (`Confirmations.undo`); on 26.x also a vanilla confirmation dialog with the same
+  ends with "You can undo it." for a `build` or a command whose every effect is `blocks` (no `destroy`, no `execute
+  store`; set by `GmServer.confirmFirst`), nothing otherwise (`Confirmations.undo`; E3.8 makes it data per kind); on 26.x also a vanilla confirmation dialog with the same
   buttons and the exact call, `Mc.confirmDialog`, except for Bedrock players; never clipped: a call too long to show
   is refused). Outcomes name the call the same way; a receipt shows the summary alone ("Done for you: <summary>
   [Undo]", lead's note) with the facts and exact call on hover, or the facts when there is no summary (`FactsTest`, `SummaryTest`,
   `GmConfirmGameTests.aQuestionShowsTheServersFactsBesideTheSummary`); only that player may answer; at most 3 waiting per player and 20 per agent;
   2 minutes. A request above the player's rights (or the agent's own call above its floor, for methods; limited per agent
   the same way) whose kind is in `[safety] ask_admin` → 202 for an admin; the owners online are told every admin decision (for
-  commands: when the player's own source cannot parse it, which then skips the requester's own question; the decider needs `almighty.approve` and the call's own node): merged with an
+  commands: when the player's own source cannot parse it; the decider needs `almighty.approve` and the call's own node): merged with an
   identical waiting one, 1 per player per 10 minutes, 20 per hour; put straight to the deciders online as a chat
   question with the facts and the exact call (`Decisions.direct`: at most 3 per admin and 1 per requester or agent
   every 10 minutes, never for a merged repeat; an admin joining later finds it in the inbox), the rest in one digest line at most every 10 minutes and
@@ -381,19 +380,22 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   file changes). Since E1.3 (ADR-4) every world decides by effect: a world without a profile is on the `legacy`
   template, policy.toml version 1's meaning compiled into kinds and levels (every kind for every role, `max_level`
   0/0/2/3 for guest/member/builder/admin as v1's `Role.commandLevel`, the kind `mods` so mod commands run at the role's
-  level too, no reset question; the preset, quotas, zones and `confirm_first` as before, and `[safety] ask_admin` for a
-  listed command above the requester's level still goes to an admin, `GmServer.decide` → `askAdmin`). What v1 did and
+  level too, no reset question; the preset, quotas, zones, `confirm_first` and `ask_admin` as before). What v1 did and
   the template does not: requester questions and their anti-nag 429s, and a command above the level is refused before
   it runs (403 with `needs_level`; not counted toward the `/gm` cool-down, as v1's game refusals were not) instead of
-  failing in the game (`PolicyTest.v1MeansTheSame`, the replay gate). A chat button's own teleport keeps v1's level 2
-  for its clicker there (`GmServer.decide`; `GmMarkupGameTests.aButtonIsItsRecipientsOnceUntilItExpires`). On
-  legacy a refused or asked call is still shadowed (`Effects.shadow`: logged at INFO, `Almighty effect: …`, the answer
-  beside the one in `survival-friends`, kept for `/almighty check recent` and the migration offer). Legacy keeps what is
-  not a decision: rules made below the owner run on under lag, the option `almighty.role` is ignored, a single-player
-  host is not the owner, replies stay public. The decision: the gate marks the call
-  (`Gate.BY_EFFECT`, dropped from incoming parameters; the method follows the mark), and asks no requester anything
-  but what the owner listed in `[safety] confirm_first` (`Confirmations.SAFE`/`SELF_ONLY`, the teleport partner and
-  the level pre-check retire there); a `command` call is decided by `GmServer.decide` in the server task that then
+  failing in the game (`PolicyTest.v1MeansTheSame`, the replay gate). What else v1 did is template data, `[compat]` in
+  the profile (`Profiles.Compat`, E1.6), so the one path never asks which template it is on: legacy's rules made below
+  the owner run on under lag (`lag_pauses_rules`), the option `almighty.role` is ignored (`role_option`), a
+  single-player host is not the owner (`host_is_owner`), a chat button's own teleport runs at v1's level 2 for its
+  clicker (`button_teleport_level`; `GmMarkupGameTests.aButtonIsItsRecipientsOnceUntilItExpires`), mod commands at the
+  role's level (`mods_level`); replies stay public (`[style]`). One path (E1.6): an agent's `command`/`function` call is
+  always decided by effect (the `BY_EFFECT` marker, `Gate.byEffect`, `askAdmin` and the shadow log are deleted; an
+  in-process call runs at level 4). `[safety] ask_admin`, keyed by effect kinds (a command name still matches,
+  warned), is the one admin-ask outcome: a call it lists that `Decide` refuses at the allowance or level layer waits
+  for an admin (`Gate.askAdmins`, 202; `GmDecideGameTests.askAdminByKindOnAProfile`), other methods by their node in
+  the gate; `/almighty check` shows the decision in the world's own profile and whether `confirm_first` or `ask_admin`
+  lists it. No requester is asked anything but what the owner listed in `[safety] confirm_first` (the default
+  questions are deleted, E1.5); a `command` call is decided by `GmServer.decide` in the server task that then
   runs it (selectors resolved once), as the requester's own source at `Decision.level` (a chat button's own tp too:
   the clicker's request, kind `self.move`, E0.7); a `function` below the owner runs line by line (at most `CommandRunner.MAX_LINES`), each line
   decided at its turn: a refused first line refuses the call, a later one stops the rest and the call answers with
@@ -421,9 +423,9 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
 - Migration (feedback F17, `policy/Migration`): `policy.toml` `version` 2 (`Policy.VERSION`, fresh installs; an
   existing install writing its first file gets 1) starts a world new to Almighty on setup's template
   (`Migration.startsOnTemplate`, `GmServer.setupFresh`); version 1 keeps every world without a profile on `legacy`.
-  Raising the version is a grant (`PolicyEdits`). While a world is `legacy`, F4's shadow also writes its verdict for
-  a player's refused, asked or game-refused command call to the audit (`Audit.shadow`, method `effect.shadow`,
-  `today`, `by_effect`). A verified level-4 policy owner joining gets one line per server run
+  Raising the version is a grant (`PolicyEdits`). While a world is `legacy`, a player's refused, asked or
+  game-refused command call is decided in the offer's template too and written to the audit, the decision line kept
+  for review (`GmServer.migrationLine`, `Audit.shadow`, method `effect.shadow`, `today`, `by_effect`). A verified level-4 policy owner joining gets one line per server run
   (`GmServer.offerMigration`, `Prompts.migrationOffer`) when the last day has any: each player's refused and asked
   requests and how many the `survival-friends` template would have run (`Migration.offer` over `Audit.since`, which
   keeps only requesters' lines in the window; read and counted off the server thread, shared for 30 s, owners left
@@ -580,8 +582,12 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   thread (world calls via `GmServer.onMain`, and its jobs, which retain the change) are appended to
   `<world>/almighty/changes/<id>.bin` (header, block-state palette, position, state before and after, block entity
   data before), flushed every tick, so a crash mid-build leaves an undoable change (`index.json`, rebuilt from file
-  headers after a crash: `interrupted`). Kept up to 4 million positions, oldest dropped; the newest change and the one ending are never dropped: one
-  that alone outgrows half the budget stops recording and is kept `truncated`, a change whose file write fails is kept `failed` (both
+  headers after a crash: `interrupted`). Kept by age and bytes (E3.7, owner settings `journal.max_days` 30 and
+  `journal.max_mb` 256: change files plus index entries; a safety cap of 20 000 changes, since restore lists, summon
+  caps and `status` walk the index on the server thread, so one busy rule's minute changes keep about 14 days, not 17 h), oldest dropped first and counted (`status.gm.journal`: `bytes`, `max_bytes`, `oldest`,
+  `dropped_by_age`, `dropped_by_size`, `dropped_by_count`; an INFO line at most hourly; age also pruned once a minute on a quiet server;
+  `JournalBoundsTest`); the newest change and the one ending are never dropped: one
+  that alone outgrows half the byte bound or 2 million positions stops recording and is kept `truncated`, a change whose file write fails is kept `failed` (both
   `undo: partial` in the index and `changes`, `undo_partial` in the call's result and its jobs, "not fully undoable" on
   the receipt; `status.gm.journal` gives the pressure; E0.11, `DispatchTest.aPartlyRecordedChangeIsSaidInTheResult`,
   `GmJournalGameTests.anOversizedChangeIsKeptTruncatedAndAFailedOneMarked`). `undo {change}` /
@@ -643,6 +649,23 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   changed positions through `LevelChunk.setBlockState`, write sections directly and swap section objects. Bounded:
   32 768 copied sections in all, 8 192 block entities per snapshot. `-Dalmighty.strike.measure=true` logs how many
   recorded positions the hook saw (`GmBlastGameTests.strikeWithoutExplosionUndone`, `EffectTableTest.reachReadAndBounded`).
+  Killed living entities (E3.4, `mixin/LivingEntityDeathMixin` on `die`): inside GM work the entity's data (health set
+  to its maximum), UUID and place go into the change (record type 12) with the item drops and orbs its death spawned
+  (tagged `almighty.k<change>` by `ServerLevelMixin`); an undo brings it back through vanilla's `summon` (a new UUID, no
+  riders) only while every item it dropped is still there holding exactly what it dropped, taking them back once it
+  stands, else it stays dead (`killed.kept`: someone has the loot); deaths nest (a stack per thread); one the change
+  itself summoned is not recorded; a death a mod cancels is not recorded; an
+  unloaded chunk leaves the change revertible; players are never recorded (their death drops their inventory); a
+  non-living entity killed (`EntityKillMixin`: an item, a minecart) makes the undo partial
+  (`GmJournalGameTests.killedEntitiesComeBackWhileTheirDropsLie`).
+  Global settings (E3.2, `world/Globals`): a `command` or `function` line the global lane parses as time, weather, a game rule,
+  difficulty or the world border records (type 9) the fingerprint it left and the vanilla commands that restore the value
+  before it (commands, not the settings' Java APIs, which differ between 1.21.1 and 26.x); an objective it adds records
+  its removal; an undo runs them newest first while the setting still holds what the change left (`globals.restored`,
+  `conflicts`); score, team and boss bar edits make the change's undo partial (`unrecorded`). Rules' and scripts' commands
+  are not recorded; a function the owner runs in one go records the settings its lines name, read around the whole run
+  (`Consistency.recordAround`); the border is per dimension on 26.x (`worldborder <dim>`), its size the target it moves to
+  (`GmJournalGameTests.undoRestoresGlobalSettings`, `undoRestoresAFunctionsGlobalSettings`).
   Block-entity-only edits (E3.3): a vanilla container's slot (`mixin/ContainerEditMixin`, `HopperEditMixin`: hoppers
   override without super) and `data merge|modify block` (`BlockEntityEditMixin` on `loadWithComponents`) keep the entity's
   data before the change's first edit there (record type 10, `Journal.beforeEdit`; loot containers before their loot rolls,
@@ -652,9 +675,10 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   since is duplicated or lost; a block the change also wrote keeps the pre-edit data in its write's record; an edit in an
   unloaded chunk leaves the change revertible; a `setChanged` no hook covered (a mod's container, an item handler) makes
   the undo partial (`unrecorded`). About 30–160 ns per hopper `setItem` outside GM work, 140–410 ns inside a change
-  (`GmJournalGameTests.blockEntityEditsAreUndone`). Killed or moved entities and the ender chest are not recorded. Writes are recorded at the start of `setBlockState` (true order; a block that
+  (`GmJournalGameTests.blockEntityEditsAreUndone`). Moved entities and the ender chest are not recorded. Writes are recorded at the start of `setBlockState` (true order; a block that
   rewrites itself while placed, such as redstone wire, reverts exactly). The index is saved at most every 5 s
-  (tick end) and keeps at most 1000 changes; a change still running cannot be reverted; a revert is split into
+  (tick end), one line per change, each serialized again only when touched, written by its own thread (50 000 changes:
+  under a millisecond of the server thread); a change still running cannot be reverted; a revert is split into
   pieces of consecutive writes within 128×128 blocks (so spread-out changes stay within the chunk budget) that run
   one after another from the last writes back (`BuildJob.after`: exact reverse write order, also across pieces;
   over 64 such pieces, as when writes alternate between far places, pieces are 128×128-block regions instead),
@@ -821,7 +845,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   (the requester's transcript, or each player in `to`, at most 8), the action listener (`GmServer.remember`: an
   agent's successful call with effects, not bookkeeping, `requests.*`, `memory.*`, `file`, `role`: who it was for,
   the agent's `summary` or the server's facts, the exact commands, where: `pos`, a build's first point, else the
-  requester's last message's place; personal when `give` or `Confirmations.personal`: only self-only commands aimed
+  requester's last message's place; personal when `give` or `memory/Personal`: only self-only commands aimed
   at the requester), and `memory.consolidate {player, observations ≤20, agreements ≤10 [{text, scope:
   self|players|server, players (names as written, also unseen), secret?}], drop?}`: the harness's background
   consolidator, unasked (never with `for` or `lease`), one writer per player (409 `busy`); node `notes.write`; it
@@ -1027,7 +1051,7 @@ and in the file until removed by name; move an unreadable rules file aside (`rul
   a door half or a torch that a write breaks drops no free item (lead's F4); a block broken by a write's knock-on
   shape update (a lantern under a ceiling an undo removed), where vanilla clears that flag, drops nothing either
   (not blocks that pop off in `neighborChanged`: rails, redstone wire)
-  (`BuildJob.writing`, `mixin/LevelMixin`, lead's N9; `aHangingLanternDropsNothingOnUndo`). Undo does not bring back killed entities.
+  (`BuildJob.writing`, `mixin/LevelMixin`, lead's N9; `aHangingLanternDropsNothingOnUndo`). Undo brings back killed living entities only while their drops lie (E3.4).
 - A completed job's description in its future is shared by all waiters: copy responses (`GmServer.await`), or a
   snapshot would append the image to the shared object, retaining it in history and returning it again.
 - A method called on the server thread (GameTest) runs immediately (`server.execute` does not enqueue on that
@@ -1162,9 +1186,8 @@ Before planning or changing bot or vision behavior (including compatibility driv
 - GameTest (`src/devtest`, `almighty:floor` template from `scripts/gen_test_structures.py`): one batch per test
   (job clock and GM tickets are shared server-wide). The test world decides by effect on `survival-friends`
   (`GmGameTests.DEFAULT_PROFILE`, written by the first `gm(h)`; E1.1); a test that needs another profile sets it with
-  `GmGameTests.useProfile` and puts the default back with `restoreProfile`; tests of what only legacy does (requester
-  questions, the teleport partner, the level pre-check, askAdmin, the level-2 click) start with `legacyProfile`, marked
-  "Legacy-only" until E1.5/E1.6 delete them. `GmReplayRightsGameTests` replays the 29.11 Open Skies calls under legacy and
+  `GmGameTests.useProfile` and puts the default back with `restoreProfile`; tests of the legacy template (v1's
+  levels, its `[compat]` answers) start with `legacyProfile`. `GmReplayRightsGameTests` replays the 29.11 Open Skies calls under legacy and
   profiles and fails on any changed outcome class (the template replay gate). Hold the job clock (`GmServer.testClock(ticks)`, 1 ms per
   reading on top of real time, never backwards) for per-tick slices without wall-clock timing, and release it at the
   end; a hold also ends by itself at its end tick, so a failed test never leaves it on for later tests, and tests

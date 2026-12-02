@@ -195,47 +195,12 @@ public final class Gate implements Dispatch.Check {
         };
     }
 
-    /** Allowed, but irreversible for others (or listed in confirm_first): the requester confirms the exact call. */
-    /** The permission level a request's commands need beyond the requester's, or 0 (set by the server; 0 in tests). */
-    public interface LevelCheck {
-        int needed(Caller caller, String method, JsonObject params, Rights r) throws RpcException;
-    }
-
-    private LevelCheck levelCheck = (c, m, p, r) -> 0;
-
-    public void levelCheck(LevelCheck check) {
-        this.levelCheck = check;
-    }
-
-    /** Whether {@code ask_admin} takes a request's commands to an admin when they run (server's check; false in tests). */
-    public interface AdminCheck {
-        boolean asks(Caller caller, String method, JsonObject params, Rights r) throws RpcException;
-    }
-
-    private AdminCheck adminCheck = (c, m, p, r) -> false;
-
-    public void adminCheck(AdminCheck check) {
-        this.adminCheck = check;
-    }
-
     /** Content limits of a call's commands before anyone is asked (server's check; nothing in tests). */
     public interface ContentCheck {
         void check(Caller caller, String method, JsonObject params, Rights r) throws RpcException;
     }
 
     private ContentCheck contentCheck = (c, m, p, r) -> {};
-
-    private java.util.function.BooleanSupplier byEffect = () -> false;
-
-    /**
-     * Feedback F5: whether rights are decided by effect (the world's profile is not legacy). Then the gate asks no
-     * requester anything: a command call is decided by effect in its own task ({@code GmServer.decide}), and a call
-     * within the requester's rights runs at once (design 3.1: owners and anyone acting within their rights are never
-     * asked); on legacy, {@code policy.toml} version 1 and its questions decide as before.
-     */
-    public void byEffect(java.util.function.BooleanSupplier byEffect) {
-        this.byEffect = byEffect;
-    }
 
     public void contentCheck(ContentCheck check) {
         this.contentCheck = check;
@@ -247,54 +212,18 @@ public final class Gate implements Dispatch.Check {
     }
 
     /**
-     * By effect (F5), the requester is still asked where the owner listed the kind in {@code [safety] confirm_first}:
-     * the owner's own word, not a default question.
+     * The owner's {@code [safety] confirm_first} for a method that is not a command ({@code build}, {@code give} …): the
+     * requester confirms the exact call. Commands and functions are asked by their effect kinds where they are decided
+     * ({@code GmServer.decide}); nothing else asks the requester (ADR-4, E1.5: a needless question is a bug).
      */
-    private boolean ownersAsk(String method, JsonObject params) {
-        java.util.Set<String> first = policies.current().safety().confirmFirst();
-        if (first.isEmpty()) return false;
-        for (String k : Confirmations.kinds(method, params)) if (first.contains(k)) return true;
-        return false;
+    private void ownersConfirm(Caller caller, String method, JsonObject params, Rights r, Node node, boolean decided) throws RpcException {
+        if (decided || confirmations == null || r.ticket == null || method.equals("command") || method.equals("function")) return;
+        if (Nodes.role(r.ticket.player()) == Role.OWNER || !policies.current().safety().confirmFirst().contains(method)) return;
+        Confirmations.Pending p = confirmations.ask(Confirmations.Kind.REQUESTER, caller, method, params,
+                r.ticket.player(), node, r.ticket.player(), r.ticket.name());
+        prompter.prompt(p);
+        throw Confirmations.waiting(p, r.ticket.name());
     }
-
-    private void requesterConfirms(Caller caller, String method, JsonObject params, Rights r, Node node, boolean decided) throws RpcException {
-        if (!decided && confirmations != null && r.ticket != null && Nodes.role(r.ticket.player()) != Role.OWNER
-                && Confirmations.needsRequester(method, params, r.ticket.name(), r.ticket.player(), policies.current().safety().confirmFirst())) {
-            contentFirst(caller, method, params, r);
-            // Lead's F1: a command the requester could not run anyway is not put to them (it would fail after Allow).
-            if (method.equals("command") && !params.has(BY_EFFECT)) {
-                int needs = levelCheck.needed(caller, method, params, r);
-                // Above the requester's level but listed in ask_admin: not theirs to allow (Allow would fail), an
-                // admin's, who reads the facts and the exact call and decides with their own rights (the command
-                // method waits for them when it runs, GmServer.askAdmin), as a method above their rights does.
-                if (needs > 0 && adminCheck.asks(caller, method, params, r)) {
-                    // Bound to the run: if ask_admin no longer takes it then (policy reload, the player's level rose),
-                    // the command is refused instead of running unconfirmed (GmServer.askAdmin).
-                    params.addProperty(ADMIN_ONLY, true);
-                    return;
-                }
-                if (needs > 0) {
-                    RpcException e = new RpcException(403, "policy", "Not asked: this command needs permission level " + needs
-                            + ", above what " + r.ticket.name() + " may run");
-                    e.detail("needs_level", new com.google.gson.JsonPrimitive(needs));
-                    throw e;
-                }
-            }
-            // P10: a teleport to (or of) one other player is that player's to allow, not the asker's.
-            String partner = Confirmations.teleportPartner(method, params, r.ticket.name());
-            UUID confirmer = r.ticket.player();
-            if (partner != null) {
-                confirmer = Nodes.onlineId(partner);
-                if (confirmer == null) throw RpcException.conflict(partner + " is offline: a teleport with them waits for their yes");
-            }
-            Confirmations.Pending p = confirmations.ask(Confirmations.Kind.REQUESTER, caller, method, params,
-                    confirmer, node, r.ticket.player(), r.ticket.name());
-            prompter.prompt(p);
-            // B1: the 202 names who is asked; for a teleport with a friend that is the friend, not the requester.
-            throw Confirmations.waiting(p, partner != null ? partner : r.ticket.name());
-        }
-    }
-
 
     /**
      * F3: a look at the ticket's own player ({@code player {name}}, {@code see {name | uuid}} naming them) needs only
@@ -384,17 +313,12 @@ public final class Gate implements Dispatch.Check {
         // Only the gate sets this marker: whatever the agent sent under the name is dropped.
         params.remove(ZONE_ONLY);
         params.remove(ZONE_GRANT);
-        params.remove(ADMIN_ONLY);
-        params.remove(BY_EFFECT);
         Node node = node(method, params, isBot);
         if (node == null) throw new RpcException(403, "policy", "No permission node for " + method + ": refused by default");
         Rights r = rights(caller, params);
         if (method.equals("say") && replyToRequester(params, r.ticket)) node = Node.SPEAK_REPLY;
         node = selfScoped(method, params, r.ticket, node);
         boolean decided = Confirmations.running() != null;
-        // F5: decided once here and carried to the method, so the gate and the run never disagree about the profile.
-        boolean effect = byEffect.getAsBoolean();
-        if (effect && (method.equals("command") || method.equals("function"))) params.addProperty(BY_EFFECT, true);
         // Below owner, commands may not plant buttons that run commands as whoever clicks, nor fake the server's prefix
         // (tellraw, title, signs, books, data): a forged "[Almighty] … [Allow]" would run as the admin who clicks it.
         if ((method.equals("command") || method.equals("function")) && r.effective() != Role.OWNER) {
@@ -423,7 +347,7 @@ public final class Gate implements Dispatch.Check {
             }
         }
         if (r.holds(node, holder)) {
-            if (!effect || ownersAsk(method, params)) requesterConfirms(caller, method, params, r, node, decided);
+            ownersConfirm(caller, method, params, r, node, decided);
             return;
         }
         // A request beyond the player's rights, where a permission plugin grants the node in some zone (the dynamic
@@ -432,7 +356,7 @@ public final class Gate implements Dispatch.Check {
             for (Policy.Zone z : policies.current().zones().values()) {
                 if (Nodes.holdsIn(r.ticket.player(), node, z.name())) {
                     // The same confirmations as a grant everywhere (confirm_first; review of #98).
-                    if (!effect || ownersAsk(method, params)) requesterConfirms(caller, method, params, r, node, decided);
+                    ownersConfirm(caller, method, params, r, node, decided);
                     params.addProperty(ZONE_GRANT, true);
                     return;
                 }
@@ -457,10 +381,7 @@ public final class Gate implements Dispatch.Check {
             for (String k : Confirmations.kinds(method, params)) if (ask.contains(k)) listed = true;
             if (listed) {
                 contentFirst(caller, method, params, r);
-                Confirmations.Pending p = confirmations.ask(Confirmations.Kind.ADMIN, caller, method, params, null, node,
-                        r.ticket == null ? null : r.ticket.player(), r.ticket == null ? "agent " + r.agent : r.ticket.name());
-                if (p.count == 1) prompter.prompt(p);
-                throw Confirmations.waiting(p, "an admin");
+                askAdmins(caller, method, params, r, node);
             }
         }
         String as = r.ticket == null ? "unasked, agent " + r.agent + " acts as " + r.floor.id() + " (trust floor)"
@@ -472,6 +393,18 @@ public final class Gate implements Dispatch.Check {
         notYours(e, r, node);
         if (!decided) ownerAsk(caller, method, params, r, node, e);
         throw e;
+    }
+
+    /**
+     * The owner's {@code [safety] ask_admin}: a request above the requester's rights (or the agent's own call above its
+     * floor) of a listed kind waits for an admin who holds {@code node} (202 {@code pending}); for commands the kinds are
+     * the effects' ({@code GmServer.decide}, E1.6), for other methods the method. Limited and merged as admin asks are.
+     */
+    public void askAdmins(Caller caller, String method, JsonObject params, Rights r, Node node) throws RpcException {
+        Confirmations.Pending p = confirmations.ask(Confirmations.Kind.ADMIN, caller, method, params, null, node,
+                r.ticket == null ? null : r.ticket.player(), r.ticket == null ? "agent " + r.agent : r.ticket.name());
+        if (p.count == 1) prompter.prompt(p);
+        throw Confirmations.waiting(p, "an admin");
     }
 
     /** The world profile's {@code above_rights} (F11; any thread): "ask_owner_now", "refuse" or "policy" (legacy). */
@@ -602,13 +535,6 @@ public final class Gate implements Dispatch.Check {
     public static final String ZONE_ONLY = "\u0000zone_only";
     /** Set by the gate when only a zone-scoped grant of the requester's allows the call (dropped from incoming parameters). */
     public static final String ZONE_GRANT = "\u0000zone_grant";
-    /**
-     * Set by the gate on a command or function call it let through to be decided by effect (F5; dropped from incoming
-     * parameters): the method follows the gate's reading of the profile, never its own later one.
-     */
-    public static final String BY_EFFECT = "\u0000by_effect";
-    /** Set by the gate when it skipped the requester's question because an admin must decide (dropped from incoming parameters). */
-    public static final String ADMIN_ONLY = "\u0000admin_only";
     /** Methods whose box is known to the method (and checked there): the only ones an agent_may zone can allow. */
     static final Set<String> ZONED = Set.of("build", "area.prepare", "bot.spawn");
 

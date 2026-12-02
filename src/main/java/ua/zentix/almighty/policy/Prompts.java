@@ -92,7 +92,6 @@ public final class Prompts {
                 .append(t("almighty.prompt.exact", lang, p.text).withStyle(ChatFormatting.GRAY));
         String undo = switch (p.undo) {
             case REVERTIBLE -> "almighty.prompt.dialog_undoable";
-            case PERMANENT -> "almighty.prompt.dialog_irreversible";
             case UNSTATED -> null;
         };
         if (undo != null) body.append("\n\n").append(t(undo, lang).withStyle(ChatFormatting.GRAY));
@@ -104,7 +103,6 @@ public final class Prompts {
     static String ending(Confirmations.Undo undo) {
         return switch (undo) {
             case REVERTIBLE -> "almighty.prompt.undoable";
-            case PERMANENT -> "almighty.prompt.irreversible";
             case UNSTATED -> "almighty.prompt.end";
         };
     }

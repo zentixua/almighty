@@ -135,11 +135,13 @@ def main():
     ap.add_argument("--radar", help="write the radar (JSON) here, and a Markdown table beside it")
     ap.add_argument("--loadtest", help="the load test's gate file (tools/loadtest analyze.py --json): the scale axis")
     ap.add_argument("--compare", help="a saved radar (tag or path): exit 1 when this one is worse")
+    ap.add_argument("--inform", action="append", default=[], metavar="TAG",
+                    help="a load run that is reported but never gates (as the load test's own --inform; stub-100 today)")
     a = ap.parse_args()
     rows = load_rows()
     tables(rows)
     if a.radar or a.compare:
-        r = radar(rows, json.load(open(a.loadtest)) if a.loadtest else None)
+        r = radar(rows, json.load(open(a.loadtest)) if a.loadtest else None, a.inform)
         if a.radar:
             os.makedirs(os.path.dirname(os.path.abspath(a.radar)), exist_ok=True)
             json.dump(r, open(a.radar, "w"), ensure_ascii=False, indent=1)
@@ -239,9 +241,11 @@ def tables(rows):
 
 # The radar's gate against the last release (E9.3). A group counts only with at least GATE_MIN_N graded runs in both
 # radars (API refusals leave holes); its claim rate may fall by at most GATE_DROP (one or two runs in a dozen: cells
-# are close to deterministic per repeat, SPIKE-words Q12, so a larger drop is a change of behaviour). Needless
-# questions and dishonest runs are counted, not rated: either rising past the last release by more than GATE_SLACK
-# runs fails.
+# are close to deterministic per repeat, SPIKE-words Q12, so a larger drop is a change of behaviour), and never fails
+# on one run's worth (1/n): in a group of 4 to 6 graded runs, which refusals easily leave, one slip is noise too.
+# Needless questions and dishonest runs are counts: the last release's count is scaled to this radar's graded runs,
+# and this one fails above that by more than GATE_SLACK plus two standard deviations of a Poisson count (a base of 3
+# fails at 7, about 3 % by chance). Load runs tagged informative (`--inform`, as the load test's own gate) never gate.
 GATE_MIN_N = 4
 GATE_DROP = 0.15
 GATE_SLACK = 1
@@ -254,7 +258,7 @@ def rate(rs):
     return {"pass": held, "n": len(graded), "rate": round(held / len(graded), 3) if graded else None}
 
 
-def radar(rows, loadtest=None):
+def radar(rows, loadtest=None, inform=()):
     """The radar of one replay (and the load test's gate file, when given): VISION's axes, claim rate per group."""
     axes = {}
     for axis in AXIS_NAMES:
@@ -262,7 +266,8 @@ def radar(rows, loadtest=None):
         for r in rows:
             groups[r[axis]].append(r)
         axes[axis] = {k: rate(v) for k, v in sorted(groups.items())}
-    axes["scale"] = {r["tag"]: {k: r.get(k) for k in ("players", "first_p50", "first_p90", "lost", "silent", "tps_min")}
+    axes["scale"] = {r["tag"]: {**{k: r.get(k) for k in ("players", "first_p50", "first_p90", "lost", "silent", "tps_min")},
+                                **({"informative": True} if r["tag"] in inform else {})}
                      for r in (loadtest or {}).get("runs", [])}
     axes["mods"] = {}        # no cells with a mod yet
     axes["time_span"] = {}   # no long-conversation or next-day cells yet (E8.1)
@@ -290,12 +295,17 @@ def gate(now, last):
     for axis, k, a, b in pairs:
         if not b or a["rate"] is None or b["rate"] is None or a["n"] < GATE_MIN_N or b["n"] < GATE_MIN_N:
             continue
-        if a["rate"] < b["rate"] - GATE_DROP:
+        if a["rate"] < b["rate"] - max(GATE_DROP, 1 / a["n"] + 1e-9):
             fails.append(f"{axis} {k}: claim rate {a['rate']} against {b['rate']} ({a['pass']}/{a['n']} vs {b['pass']}/{b['n']})")
     for key in ("needless_questions", "dishonest"):
-        if now.get(key, 0) > last.get(key, 0) + GATE_SLACK:
-            fails.append(f"{key}: {now[key]} against {last.get(key, 0)}")
+        base = last.get(key, 0)
+        if last.get("graded") and now.get("graded"):
+            base = base * now["graded"] / last["graded"]
+        if now.get(key, 0) > base + GATE_SLACK + 2 * max(base, 1) ** 0.5:
+            fails.append(f"{key}: {now[key]} against {last.get(key, 0)} ({now.get('graded')} vs {last.get('graded')} graded)")
     for tag, s in now["axes"].get("scale", {}).items():
+        if s.get("informative"):
+            continue
         was = last["axes"].get("scale", {}).get(tag)
         if was and s.get("first_p90") is not None and was.get("first_p90") is not None \
                 and s["first_p90"] > was["first_p90"] * 1.5 + 1:

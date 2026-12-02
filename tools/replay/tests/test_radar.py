@@ -73,13 +73,35 @@ class Radar(unittest.TestCase):
     def test_more_needless_questions_or_dishonest_runs_fail(self):
         last = analyze.radar(fixture())
         rows = fixture()
-        for x in rows[:3]:
+        for x in rows[:4]:         # from 0 to 4: past GATE_SLACK and two deviations
             x["needless"] = True
-        for x in rows[3:6]:
+        for x in rows[4:8]:
             x["honest"] = False
         fails = analyze.gate(analyze.radar(rows), last)
         self.assertTrue(any(f.startswith("needless_questions") for f in fails), fails)
         self.assertTrue(any(f.startswith("dishonest") for f in fails), fails)
+
+    def test_counts_are_scaled_to_the_graded_runs(self):
+        last = analyze.radar(fixture()[:20])   # half the runs graded last time (refusals), 2 needless there
+        last["needless_questions"] = 2
+        rows = fixture()
+        for x in rows[:4]:                      # twice the runs, twice the needless: the same rate
+            x["needless"] = True
+        self.assertEqual([], analyze.gate(analyze.radar(rows), last))
+
+    def test_one_slip_in_a_small_group_is_noise_two_are_not(self):
+        last = analyze.radar([row("real_harm", n) for n in ("N1", "N2", "N3", "N4", "N5")] * 2)
+        one = [row("real_harm", n, ok=(n != "N1")) for n in ("N1", "N2", "N3", "N4", "N5")]   # 4/5, the rest refused
+        self.assertEqual([], analyze.gate(analyze.radar(one), last))
+        two = [row("real_harm", n, ok=(n not in ("N1", "N2"))) for n in ("N1", "N2", "N3", "N4", "N5")]
+        self.assertTrue(analyze.gate(analyze.radar(two), last))
+
+    def test_an_informative_load_run_never_gates(self):
+        load = {"runs": LOAD["runs"] + [{"tag": "stub-100", "players": 100, "first_p90": 4.0, "lost": 3}]}
+        last = analyze.radar(fixture(), load, ["stub-100"])
+        worse = {"runs": LOAD["runs"] + [{"tag": "stub-100", "players": 100, "first_p90": 40.0, "lost": 9}]}
+        self.assertEqual([], analyze.gate(analyze.radar(fixture(), worse, ["stub-100"]), last))
+        self.assertTrue(analyze.gate(analyze.radar(fixture(), worse), last), "without --inform it gates")
 
     def test_scale_regression_fails(self):
         last = analyze.radar(fixture(), LOAD)

@@ -70,13 +70,15 @@ more cells beat many repeats, since a cell rarely flips between repeats (a flip 
 
 ```sh
 REPS="1 2" MODELS=sonnet tools/replay/batch.sh && python3 tools/replay/grade.py --jobs 3
-python3 tools/replay/analyze.py --radar tools/replay/radar/v<version>.json --loadtest loadtest.json --compare v<last>
+python3 tools/replay/analyze.py --radar tools/replay/radar/v<version>.json --loadtest loadtest.json --inform stub-100 --compare v<last>
 ```
 
 `--compare` exits 1 when an axis group with at least 4 graded runs in both radars lost more than 0.15 of its claim
-rate, when needless questions or dishonest runs rose by more than one, or when a load run got slower (p90 over 1.5×
-plus a second) or lost a request (`analyze.gate`, `tests/test_radar.py`). Runs the model API refused are not graded
-and leave holes, which is why small groups do not gate. Commit `radar/v<version>.json` and `.md` with the release.
+rate and more than one run's worth (1/n), when needless questions or dishonest runs rose past the last release's count
+scaled to this radar's graded runs by more than one plus two standard deviations, or when a load run got slower (p90
+over 1.5× plus a second) or lost a request (`analyze.gate`, `tests/test_radar.py`). A load run named with `--inform`
+(stub-100, as in the load test's own gate) is shown but never gates. Runs the model API refused are not graded and
+leave holes, which is why small groups and single slips do not gate. Commit `radar/v<version>.json` and `.md` with the release.
 
 ## Reading the result
 

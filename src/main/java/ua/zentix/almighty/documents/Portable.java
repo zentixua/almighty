@@ -55,7 +55,37 @@ public final class Portable {
                     Pattern.compile("notes/.+\\.md"), Pattern.compile("memory/.+\\.json"), Pattern.compile("mutes\\.json"),
                     // G6: the GM's datapacks (documents; written out and left disabled on the new server until its owner
                     // enables them) and resource packs (the state and its content-addressed files).
-                    DATAPACK, Pattern.compile("packs\\.json"), BINARY));
+                    DATAPACK, Pattern.compile("packs\\.json"), BINARY),
+            // G16: the mod's own settings file beside the other mods' (config/), its machine-bound keys stripped.
+            "settings", List.of(Pattern.compile("almighty-common\\.toml")));
+    /** The mod's settings file under {@code config/} (G16). */
+    public static final String COMMON = "almighty-common.toml";
+    /**
+     * Keys of {@link #COMMON} that belong to the machine, not the server's character (G16): where the bridge listens,
+     * its certificate and key files, the public addresses. Never exported; an import keeps the target's own.
+     */
+    static final List<List<String>> MACHINE_KEYS = List.of(List.of("bridge", "host"), List.of("bridge", "port"),
+            List.of("bridge", "public_url"), List.of("bridge", "tls_cert"), List.of("bridge", "tls_key"),
+            List.of("bridge", "allow_plain_http_off_loopback"), List.of("bridge", "allowed_origins"), List.of("packs", "public_url"));
+
+    /** {@code toml} without {@link #MACHINE_KEYS}, read and written by NightConfig (the format's own parser). */
+    static String stripped(String toml) {
+        var c = new com.electronwill.nightconfig.toml.TomlParser().parse(toml);
+        for (List<String> k : MACHINE_KEYS) c.remove(k);
+        return new com.electronwill.nightconfig.toml.TomlWriter().writeToString(c);
+    }
+
+    /** {@code imported} with the target's own {@link #MACHINE_KEYS} ({@code target}: its file now, or null). */
+    static String merged(String imported, String target) {
+        var c = new com.electronwill.nightconfig.toml.TomlParser().parse(imported);
+        for (List<String> k : MACHINE_KEYS) c.remove(k);
+        if (target != null) {
+            var t = new com.electronwill.nightconfig.toml.TomlParser().parse(target);
+            for (List<String> k : MACHINE_KEYS) if (t.contains(k)) c.set(k, t.get(k));
+        }
+        return new com.electronwill.nightconfig.toml.TomlWriter().writeToString(c);
+    }
+
     /** Never, whatever the patterns say: secrets, sign-in state, the journal, histories. */
     static final Pattern NEVER = Pattern.compile("(^|/)(token|voice\\.key|agents|oauth|changes)(/|$)|\\.token$|\\.key$|\\.history/|(^|/)undone/");
 
@@ -78,12 +108,20 @@ public final class Portable {
         Map<String, Path> roots = new LinkedHashMap<>();
         roots.put("config", config);
         roots.put("world", world);
+        if (config != null && config.getParent() != null) roots.put("settings", config.getParent());
         JsonArray files = new JsonArray();
         Files.createDirectories(zip.toAbsolutePath().getParent());
         try (OutputStream out = Files.newOutputStream(zip); ZipOutputStream z = new ZipOutputStream(out)) {
             for (var root : roots.entrySet()) {
                 for (String rel : list(root.getKey(), root.getValue())) {
                     byte[] bytes = Files.readAllBytes(root.getValue().resolve(rel));
+                    if (root.getKey().equals("settings")) {
+                        try {
+                            bytes = stripped(new String(bytes, StandardCharsets.UTF_8)).getBytes(StandardCharsets.UTF_8);
+                        } catch (RuntimeException e) {
+                            continue;   // an unreadable settings file stays behind; the rest travels
+                        }
+                    }
                     z.putNextEntry(new ZipEntry(root.getKey() + "/" + rel));
                     z.write(bytes);
                     z.closeEntry();
@@ -112,6 +150,11 @@ public final class Portable {
     static List<String> list(String root, Path dir) throws IOException {
         List<String> out = new ArrayList<>();
         if (dir == null || !Files.isDirectory(dir)) return out;
+        // The settings root is config/ itself: only its one file, never a walk through every mod's configs.
+        if (root.equals("settings")) {
+            if (Files.isRegularFile(dir.resolve(COMMON))) out.add(COMMON);
+            return out;
+        }
         try (Stream<Path> walk = Files.walk(dir, 6)) {
             for (Path p : walk.filter(Files::isRegularFile).sorted().toList()) {
                 String rel = dir.relativize(p).toString().replace('\\', '/');
@@ -144,7 +187,8 @@ public final class Portable {
             throw new Refused("the export comes from a server with " + from + " UUIDs and this one uses " + uuids
                     + ": every owner, role and rule creator would point at someone else; not imported");
         }
-        Map<String, Path> roots = Map.of("config", config, "world", world);
+        Map<String, Path> roots = new java.util.HashMap<>(Map.of("config", config, "world", world));
+        if (config.getParent() != null) roots.put("settings", config.getParent());
         JsonArray imported = new JsonArray(), unloaded = new JsonArray(), scripts = new JsonArray();
         // Everything is read and checked first; nothing is written unless every file passes (no half-applied import).
         List<String[]> todo = new ArrayList<>();
@@ -171,6 +215,14 @@ public final class Portable {
                     text = unknownAgents(text, agents, unloaded);
                 } catch (RuntimeException e) {
                     throw new Refused("world/rules.json in the export cannot be read: " + e.getMessage());
+                }
+            }
+            if (root.equals("settings")) {
+                Path target = roots.get(root).resolve(rel);
+                try {
+                    text = merged(text, Files.isRegularFile(target) ? Files.readString(target, StandardCharsets.UTF_8) : null);
+                } catch (RuntimeException e) {
+                    throw new Refused("settings/" + rel + " in the export cannot be read: " + e.getMessage() + "; nothing was imported");
                 }
             }
             // A datapack's fence is checked here: its store kind is declared only for packs this server already has.

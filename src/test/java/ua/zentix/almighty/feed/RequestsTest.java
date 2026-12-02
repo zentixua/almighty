@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -410,5 +411,28 @@ class RequestsTest {
         small.tick(clock.get() + 60_000);
         assertEquals(0, small.size(), "idle after the owner's 5 minutes");
         assertThrows(IllegalArgumentException.class, () -> small.ceilings(0, 60_000));
+    }
+
+    /** G1 (#369): with every open request leased, a rule's wake is dropped at once (it ran on the server thread holding the lock). */
+    @Test
+    void aWakeWithEveryRequestLeasedReturnsAtOnce() throws Exception {
+        Requests small = new Requests(clock::get, null);
+        small.ceilings(16, 5 * 60_000L);
+        for (int i = 0; i < 16; i++) say(small, "p" + i, "x");
+        for (int i = 0; i < 16; i++) assertNotNull(small.take("gm", null, null, 0, (a, p) -> true));
+        String woke = org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(2),
+                () -> small.system("r", "gm", "gm", null, null, null, "note", "key", clock.get(), 1, 20));
+        assertNull(woke, "no room: the wake is dropped");
+        assertEquals(16, small.size());
+    }
+
+    /** G10 (#378): an unanswered line pushed out of a full request is a drop its player is told of, never silence. */
+    @Test
+    void aTrimmedUnansweredLineIsToldAsADrop() {
+        String request = say(rq, "Ann", "line 0");
+        for (int i = 1; i < Requests.MAX_MESSAGES; i++) say(rq, "Ann", "line " + i);
+        assertTrue(rq.drops().isEmpty(), "50 lines fit");
+        say(rq, "Ann", "line 50");
+        assertEquals(List.of(new Requests.Drop(id("Ann"), "Ann", request, "trimmed")), rq.drops());
     }
 }

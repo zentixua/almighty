@@ -63,7 +63,10 @@ public final class Requests {
     /** One message of a request: its ticket is null after a restart until minted again. */
     public record Message(String ticket, String text, long time, String via, String input, String dim, int[] pos) {}
 
-    /** A request dropped without an answer ({@code capacity}: too many open; {@code idle}: nobody took it in time). */
+    /**
+     * A request or message dropped without an answer ({@code capacity}: too many open; {@code idle}: nobody took it in
+     * time; {@code trimmed}: an unanswered line pushed out of a request holding {@link #MAX_MESSAGES}).
+     */
     public record Drop(UUID player, String name, String request, String reason) {}
 
     /** What a lease binds a call to: the request's player, their newest ticket (null: none alive), the request. */
@@ -118,7 +121,12 @@ public final class Requests {
                 return r.id;
             }
             if (r == null) {
-                while (open.size() >= MAX_OPEN) dropOldestQueued();
+                if (!roomForNew()) {
+                    // Every open request is being worked on: a leased one is never dropped, so this wake is (the rule's
+                    // own budget counts it; nobody waits on it). The loop must end: this runs on the server thread.
+                    LOG.info("Almighty: a wake of rule {} dropped: {} requests open, all being worked on", rule, maxOpen);
+                    return null;
+                }
                 r = new Request("r" + newId(6), nextOrder++, subject, "rule:" + rule, agent, time);
                 r.system = true;
                 r.verified = true;
@@ -136,10 +144,7 @@ public final class Requests {
             Message m = new Message(ticket == null ? null : ticket.get(), clip(note) + "\nEvents (who, where):\n- " + key, time, "rule", null, null, null);
             hold(m);   // the creator's ticket lives as long as the wake's request (ADR-6)
             r.messages.add(m);
-            while (r.messages.size() > MAX_MESSAGES) {
-                release(r.messages.removeFirst());
-                r.delivered = Math.max(0, r.delivered - 1);
-            }
+            trim(r, false);
             dirty = true;
             arrived.signalAll();
             return r.id;
@@ -277,15 +282,13 @@ public final class Requests {
         try {
             Request r = find(player, agent);
             if (r == null) {
-                while (open.size() >= maxOpen) {
-                    if (!dropOldestQueued()) {
-                        // Every open request is being worked on: a leased one is never dropped, so this one is.
-                        drop(new Drop(player, name, null, "capacity"));
-                        LOG.info("Almighty: a message of {} dropped: {} requests open, all being worked on", name, maxOpen);
-                        Tickets t = tickets;
-                        if (t != null && m.ticket() != null) t.release(m.ticket());
-                        return null;
-                    }
+                if (!roomForNew()) {
+                    // Every open request is being worked on: a leased one is never dropped, so this one is.
+                    drop(new Drop(player, name, null, "capacity"));
+                    LOG.info("Almighty: a message of {} dropped: {} requests open, all being worked on", name, maxOpen);
+                    Tickets t = tickets;
+                    if (t != null && m.ticket() != null) t.release(m.ticket());
+                    return null;
                 }
                 r = new Request("r" + newId(6), nextOrder++, player, name, agent, m.time());
                 open.put(r.id, r);
@@ -293,12 +296,7 @@ public final class Requests {
             r.name = name;
             r.messages.add(new Message(m.ticket(), clip(m.text()), m.time(), m.via(), m.input(), m.dim(), m.pos()));
             hold(m);
-            while (r.messages.size() > MAX_MESSAGES) {
-                release(r.messages.removeFirst());
-                r.delivered = Math.max(0, r.delivered - 1);
-                r.answered = Math.max(0, r.answered - 1);
-                r.given = Math.max(0, r.given - 1);
-            }
+            trim(r, true);
             r.verified = verified;
             r.named |= named;
             dirty = true;
@@ -307,6 +305,31 @@ public final class Requests {
         } finally {
             lock.unlock();
         }
+    }
+
+    /** Makes room for one more open request by dropping the oldest queued ones; false when every open one is leased. */
+    private boolean roomForNew() {
+        while (open.size() >= maxOpen) {
+            if (!dropOldestQueued()) return false;
+        }
+        return true;
+    }
+
+    /**
+     * Keeps a request to its newest {@link #MAX_MESSAGES} messages, shifting the counts that index into them. A trimmed
+     * line nobody answered is a drop its player is told of ({@code trimmed}), never silence (S4); a wake's is not (no
+     * player waits on it).
+     */
+    private void trim(Request r, boolean tell) {
+        boolean unanswered = false;
+        while (r.messages.size() > MAX_MESSAGES) {
+            release(r.messages.removeFirst());
+            if (r.answered == 0) unanswered = true;
+            r.delivered = Math.max(0, r.delivered - 1);
+            r.answered = Math.max(0, r.answered - 1);
+            r.given = Math.max(0, r.given - 1);
+        }
+        if (unanswered && tell) drop(new Drop(r.player, r.name, r.id, "trimmed"));
     }
 
     private Request find(UUID player, String agent) {

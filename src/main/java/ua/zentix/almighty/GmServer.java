@@ -1378,6 +1378,7 @@ public final class GmServer {
                 String text = note + "\nEvent: " + (event.length() > 1500 ? event.substring(0, 1500) + "…" : event);
                 long now = System.currentTimeMillis();
                 String request = requests.system(rule, agent, c.agent(), c.player(), c.name(), ticket, text, key, now, used, perHour);
+                if (request == null) return;   // dropped (every open request is being worked on): nothing to take
                 // E5.6: a harness that follows the feed (the chat channel) wakes its session on this; the request itself
                 // is taken with requests.take (only by this agent). A burst merged into one request wakes it once.
                 String last = request + "@" + rule;
@@ -1387,7 +1388,7 @@ public final class GmServer {
                 JsonObject e = new JsonObject();
                 e.addProperty("agent", agent);
                 e.addProperty("rule", rule);
-                if (request != null) e.addProperty("request", request);
+                e.addProperty("request", request);
                 feed.add("wake", e);
             }
 

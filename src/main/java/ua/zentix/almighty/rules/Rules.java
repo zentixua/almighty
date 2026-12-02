@@ -231,7 +231,9 @@ public final class Rules {
         if (expires > 0) params.addProperty("expires", expires);
         GameEvents.Found event = ua.zentix.almighty.platform.Platform.get().events().resolve(a.string("event"));
         String name = a.string("name", null);
-        if (name != null && (name.isBlank() || name.length() > 64)) throw RpcException.badRequest("name: 1 to 64 characters");
+        // A plain token (G22 review): the name reaches players inside the server's own lines (a cancel, whoami), so it may
+        // never carry a line break, a format code or anything that could pose as the server's voice.
+        if (name != null && !name.matches("[A-Za-z0-9_.:-]{1,64}")) throw RpcException.badRequest("name: 1 to 64 letters, digits, _ . : -");
         int every = a.integer("every", 0, 0, 72_000);
         long limit = a.longValue("limit", 0, 0, 1_000_000_000L);
         Priority priority;

@@ -95,6 +95,11 @@ floor = "builder"
   connection address override them.
 - **allow_from** lists the addresses or ranges its token works from, for example `["203.0.113.7", "10.0.0.0/8"]`.
   From anywhere else the token is refused and counts as a wrong token. Without it, any address.
+- **deny**, **grant** and **deny_in** give one game master its own rights, beside the others':
+  `deny = ["world.explosive"]` refuses explosives through this agent for everyone below you;
+  `[agents.<name>.grant]` with `member = ["self.creative"]` lets members do that through this agent only;
+  `[agents.<name>.deny_in]` with `spawn = ["blocks"]` refuses building through it in the zone `spawn`. If the agent edits
+  its own policy to refuse less or give more, the change waits for your approval.
 
 ### Your own app
 

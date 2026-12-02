@@ -473,7 +473,12 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   ceiling-capped role, most specific `where`, refusal beats grant, no grant = refused, ceiling cap; an unclassified mod
   command is never refused by kind and a profile's `*` never reaches a method node, hard rules), indexed by kind, its
   `trace` built only when asked; `RightsCompiler` builds it from the sources (method defaults, policy zones and quotas,
-  the profile, kind grants), each row naming its `source`; a permission plugin is a `RightsTable.Live` source read per
+  the profile, kind grants, each agent's own rows), each row naming its `source`. E2.11 (layer 4, several GMs):
+  `[agents.<name>] deny = [kinds or nodes]` (refused through that agent below the owner), `[agents.<name>.grant]
+  <role> = [kinds]` (given through it to that role and up, content kinds too) and `[agents.<name>.deny_in] <zone> =
+  [kinds]` are rows whose `who` is `RightsTable.ForAgent`; the ceiling cap keeps the agent, so its rows bound its
+  ceiling too; an agent's own policy edit that refuses less or gives more is a grant (`PolicyEdits`;
+  `RightsTableSwitchTest.agentRowsArePerGm`, `GmDecideGameTests.agentRowsDecidePerGm`). A permission plugin is a `RightsTable.Live` source read per
   player at evaluation (`Nodes.live`: node answers as `Nodes.holds`, `almighty.kind.<kind>`, `almighty:zone` grants,
   quotas, `max_level`), the most specific `who`. Method defaults (`MethodDefaults`, `Node.defaultRole`): the mod's
   `data/almighty/almighty/rights/methods.json` (`{"defaults": {"<node>": "<role>"}}`, read from the class path, every
@@ -1133,7 +1138,10 @@ and in the file until removed by name; move an unreadable rules file aside (`rul
   it before confirming (`Bot.acceptTeleport`; otherwise "moved too quickly", a teleport back and a new
   confirmation, endlessly within one tick). Chat signatures are optional (bots acknowledge only signed messages,
   send an empty one). Saved block states name their fields `id`/`properties` (`Mc.blockStateName`, which also
-  renames journal entries written before). Entity type constants moved to `EntityTypes`.
+  renames journal entries written before). Entity type constants moved to `EntityTypes`. Inline loot functions (`item modify … {…}`) name their
+  function with `type`, not `function` (a 1.21.1-style one does not parse there, so a check on it never runs); text
+  components on 26.x are SNBT with `click_event {action, command}`, not 1.21.1's `clickEvent {action, value}`: tests
+  that feed a forged component write it per version (`GmLimitsGameTests.clicked`).
 - Fabric: Fabric API's GameTest server reports itself dedicated; the bridge checks for `GameTestServer` itself.
   Player join and leave come from `ServerPlayerEvents.JOIN`/`LEAVE` (`PlayerList.placeNewPlayer` end, `remove`
   start, as NeoForge's logged-in/out events; connection events never fire for bots or test players). A rule's

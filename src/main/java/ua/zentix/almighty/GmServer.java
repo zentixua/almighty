@@ -1222,7 +1222,7 @@ public final class GmServer {
     private void ruleZones(ua.zentix.almighty.rules.Declarative.Creator c, ua.zentix.almighty.policy.Role role,
                            net.minecraft.commands.CommandSourceStack source, String command) throws RpcException {
         ua.zentix.almighty.policy.CommandZones.check(server.getCommands().getDispatcher(), source, command, (node, dim, lo, hi) -> {
-            String d = gate.zoneDenies(role, node, dim, lo, hi);
+            String d = gate.zoneDenies(role, c.agent(), node, dim, lo, hi);
             if (d != null) throw new RpcException(403, "policy", d);
             // A rule's block edits go only where its creator may build (claims), as its cancels do.
             if (node == ua.zentix.almighty.policy.Node.BUILD && claims.active()) {
@@ -1363,7 +1363,7 @@ public final class GmServer {
                 net.minecraft.server.level.ServerLevel level = (net.minecraft.server.level.ServerLevel) at[0];
                 net.minecraft.core.BlockPos pos = (net.minecraft.core.BlockPos) at[1];
                 int[] p = {pos.getX(), pos.getY(), pos.getZ()};
-                String zone = gate.zoneDenies(gate.role(c.agent(), c.player()), ua.zentix.almighty.policy.Node.BUILD,
+                String zone = gate.zoneDenies(gate.role(c.agent(), c.player()), c.agent(), ua.zentix.almighty.policy.Node.BUILD,
                         ua.zentix.almighty.world.Dims.id(level), p, p);
                 if (zone != null) return zone;
                 return claims.refusal(c.player(), level, p[0], p[2], p[0], p[2]);
@@ -2016,8 +2016,7 @@ public final class GmServer {
                 if (refusal != null) throw new RpcException(403, "policy", "Not run: " + refusal);
             }
         };
-        java.util.Collection<ua.zentix.almighty.policy.Policy.Zone> zones = policies.current().zones().values();
-        if (!ua.zentix.almighty.policy.Policy.Zone.guards(zones) && !claimed) {
+        if (!policies.current().guardsPlaces() && !claimed) {
             // Nothing guards places: only the source position matters (a zone may still deny other nodes there).
             net.minecraft.world.phys.Vec3 v = source.getPosition();
             int[] p = {(int) Math.floor(v.x), (int) Math.floor(v.y), (int) Math.floor(v.z)};

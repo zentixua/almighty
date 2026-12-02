@@ -645,4 +645,46 @@ public final class GmDecideGameTests {
         }
         h.succeed();
     }
+
+    /**
+     * E2.11 (layer 4): each GM has its own rows. Agent "careful" refuses explosives in its [agents.careful] rows; the
+     * same member's TNT summon runs through gm and is refused through careful.
+     */
+    @GameTest(template = "floor", batch = "gm_decide_agent_rows")
+    public static void agentRowsDecidePerGm(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "dc-agents", UUID.randomUUID());
+        var server = h.getLevel().getServer();
+        BlockPos at = h.absolutePos(new BlockPos(6, 2, 6));
+        Caller careful = new Caller(Agents.of(Map.of("careful", "c".repeat(32))).get("careful"), "test");
+        try {
+            byEffect(h, gm, "creative-friends", UUID.randomUUID(), "[agents.careful]\ndeny = [\"world.explosive\"]\n");
+            String tnt = "summon minecraft:tnt " + xyz(at) + " {fuse:400}";
+            boolean claims = gm.claims().active();
+            String forCareful = gm.tickets().mint(ua.zentix.almighty.policy.Tickets.newId(), alex.getUUID(), "dc-agents", "careful", 0, true).id();
+            RpcException refusedThere;
+            try {
+                JsonElement out = gm.dispatch().invoke(careful, "command", commands(forCareful, tnt)).join();
+                throw new GameTestAssertException("careful ran it: " + out);
+            } catch (java.util.concurrent.CompletionException e) {
+                if (!(e.getCause() instanceof RpcException r)) throw e;
+                refusedThere = r;
+            } catch (RpcException r) {
+                refusedThere = r;
+            }
+            check(refusedThere.status() == 403 && refusedThere.details() != null && refusedThere.details().has("kinds")
+                    && refusedThere.details().get("kinds").toString().contains("world.explosive"), "refused through careful: " + refusedThere.getMessage()
+                    + " " + refusedThere.details());
+            if (!claims) {
+                String t = ticket(h, gm, alex, "boom please");
+                check(allOk(run(gm, commands(t, tnt))), "the same request runs through gm");
+            }
+        } finally {
+            server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(), "kill @e[type=minecraft:tnt]");
+            restore(h, gm, before);
+            remove(h, alex);
+        }
+        h.succeed();
+    }
 }

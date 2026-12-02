@@ -53,6 +53,8 @@ class Consolidator:
             self.soon(player, hurry)
 
     def soon(self, player, hurry=False):
+        if str(player).startswith("rule:"):
+            return   # a rule's wake (E5.5): no player's memory to consolidate, whatever path asks (suspend, a new session)
         self.dirty.add(player)
         if hurry:
             self.urgent.add(player)   # a pass already yielding for this player stops yielding (review of X7)

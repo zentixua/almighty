@@ -453,7 +453,8 @@ public final class GmServer {
                 () -> policies.current().timezone());
         dispatch.leases((caller, lease) -> {
             var b = requests.bound(lease, caller.name());
-            return new Dispatch.Binding(b.player(), b.name(), b.ticket() != null && tickets.peek(b.ticket()) != null ? b.ticket() : null);
+            return new Dispatch.Binding(b.player(), b.name(), b.ticket() != null && tickets.peek(b.ticket()) != null ? b.ticket() : null,
+                    b.system() && b.creator() == null);
         });
         dispatch.listen(this::remember);
     }
@@ -1278,6 +1279,25 @@ public final class GmServer {
 
     private ua.zentix.almighty.rules.Guard ruleGuard() {
         return new ua.zentix.almighty.rules.Guard() {
+            /** E5.3: a wake is a system request of the creator's agent; a player's rule carries a ticket of the creator. */
+            public void wake(ua.zentix.almighty.rules.Declarative.Creator c, String rule, String note, String key, JsonObject fields) {
+                String agent = c.agent() != null ? c.agent() : GmConfig.FEED_DEFAULT_AGENT.get();
+                // Minted only when the wake starts a new message (Requests.system): never one per fire.
+                java.util.function.Supplier<String> ticket = c.player() == null ? null : () -> {
+                    String id = ua.zentix.almighty.policy.Tickets.newId();
+                    tickets.mint(id, c.player(), c.name(), agent, 0, ua.zentix.almighty.policy.Identity.verified(c.player()), true);
+                    return id;
+                };
+                String event = fields == null ? "" : fields.toString();
+                String text = note + "\nEvent: " + (event.length() > 1500 ? event.substring(0, 1500) + "…" : event);
+                requests.system(rule, agent, c.agent(), c.player(), c.name(), ticket, text, key, System.currentTimeMillis());
+            }
+
+            /** E3.5: every fire, a script's included, writes into the rule's minute change (stability M9). */
+            public <T> T recorded(ua.zentix.almighty.rules.Declarative.Creator c, String rule, java.util.function.Supplier<T> work) {
+                return Journal.with(ruleChange(c, rule), work::get);
+            }
+
             public boolean owner(ua.zentix.almighty.rules.Declarative.Creator c) {
                 return c.agent() == null || gate.role(c.agent(), c.player()) == ua.zentix.almighty.policy.Role.OWNER;
             }
@@ -2345,7 +2365,7 @@ public final class GmServer {
                     if (level == null) throw RpcException.notFound("Change " + id + " touched dimension " + dim + ", which is not loaded");
                     ua.zentix.almighty.building.BuildJob job = ua.zentix.almighty.building.BuildJob.revert(level, areas, id, (long[]) part[1],
                             (net.minecraft.world.level.block.state.BlockState[]) part[2], (net.minecraft.world.level.block.state.BlockState[]) part[3],
-                            (net.minecraft.nbt.CompoundTag[]) part[4], (int) part[5], 2400);
+                            (net.minecraft.nbt.CompoundTag[]) part[4], (int) part[5], rec.contents().get(dim), 2400);
                     if (!started.isEmpty()) job.after(started.get(started.size() - 1));
                     started.add(jobs().submit(job));
                 }

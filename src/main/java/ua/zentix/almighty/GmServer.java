@@ -2225,16 +2225,26 @@ public final class GmServer {
      * undone and not itself an undo, reverted newest first, each after the one before has finished (the same chained
      * revert as a request's [Undo]). A change that cannot be reverted is reported and the rest go on. Completes on the
      * server thread with one summary: {@code changes}, {@code reverted}, {@code conflicts}, {@code missing_mod},
-     * {@code failed}. {@code force}: the owner's force for blocks whose mod is gone (see {@link #revert}).
+     * {@code failed}, and {@code open}: changes still being written (a running job or call), left for a later undo.
+     * {@code force}: the owner's force for blocks whose mod is gone (see {@link #revert}). Server thread.
      */
     public CompletableFuture<JsonObject> undoSince(long since, String agent, boolean force) {
-        JsonArray found = journal.list(UNDO_SINCE_MAX, e -> e.get("time").getAsLong() >= since && !e.has("undone_by") && !e.has("open")
+        // G4: the minute-changes of rules, bots and GM datapacks close now (the next fire opens a new one), so their
+        // writes so far are reverted, not skipped; what is still open after that (a running job or call) is named.
+        closeRuleChanges(true);
+        java.util.function.Predicate<JsonObject> concerned = e -> e.get("time").getAsLong() >= since && !e.has("undone_by")
                 && !e.get("method").getAsString().equals("undo")
                 && (agent != null ? e.get("agent").getAsString().equals(agent)
-                        : !e.get("agent").getAsString().equals(ua.zentix.almighty.bridge.Caller.INTERNAL.name())));
+                        // every agent: not the owner's own in-process changes, but the GM's datapacks' functions (E6.3)
+                        : !e.get("agent").getAsString().equals(ua.zentix.almighty.bridge.Caller.INTERNAL.name())
+                                || e.get("method").getAsString().startsWith("pack "));
+        JsonArray found = journal.list(UNDO_SINCE_MAX, e -> concerned.test(e) && !e.has("open"));
+        JsonArray stillOpen = new JsonArray();
+        for (JsonElement e : journal.list(UNDO_SINCE_MAX, e -> concerned.test(e) && e.has("open"))) stillOpen.add(e.getAsJsonObject().get("id"));
         List<Long> ids = new ArrayList<>();
         for (JsonElement e : found) ids.add(e.getAsJsonObject().get("id").getAsLong());
         JsonObject summary = new JsonObject();
+        if (!stillOpen.isEmpty()) summary.add("open", stillOpen);
         JsonArray reverted = new JsonArray(), failed = new JsonArray();
         JsonObject missing = new JsonObject();
         long[] conflicts = {0};

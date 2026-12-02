@@ -461,6 +461,27 @@ public final class GmJournalGameTests {
     }
 
     /**
+     * G4 (#372): undo since closes the open minute-changes first (a bot's here; rules' and GM datapacks' alike), so what
+     * they wrote so far is reverted, not silently skipped.
+     */
+    @GameTest(template = "floor", batch = "gm_journal_since_open", timeoutTicks = 4000)
+    public static void undoSinceRevertsAnOpenMinuteChange(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        BlockPos p = h.absolutePos(new BlockPos(4, 2, 4));
+        long since = System.currentTimeMillis() - 1;
+        var change = gm.botChange("since-bot", "since-c", null);
+        ua.zentix.almighty.audit.Journal.with(change, () -> h.getLevel().setBlockAndUpdate(p, Blocks.GOLD_BLOCK.defaultBlockState()));
+        check(gm.journal().describe(change.id) instanceof JsonObject d && d.has("open"), "the bot's change is open");
+        java.util.concurrent.CompletableFuture<JsonObject> undone = gm.undoSince(since, "since-c", false);
+        h.succeedWhen(() -> {
+            check(undone.isDone(), "still undoing");
+            JsonObject r = undone.join();
+            check(r.getAsJsonArray("reverted").size() == 1 && !r.has("open"), "the open change was closed and reverted: " + r);
+            check(h.getLevel().getBlockState(p).isAir(), "the bot's block is gone");
+        });
+    }
+
+    /**
      * Hole 8 (E0.10): a change holding a block whose mod is gone reverts its other positions and names the skipped
      * ones (missing_mod) instead of refusing the whole revert. The change file's palette is edited here to a block no
      * registry has (same length, so the file stays well-formed).

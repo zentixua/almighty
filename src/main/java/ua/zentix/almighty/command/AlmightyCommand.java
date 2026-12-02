@@ -472,6 +472,7 @@ public final class AlmightyCommand {
             if (r.has("missing_mod")) line.append("; skipped blocks whose mod is gone: ").append(r.get("missing_mod"))
                     .append(force ? "" : " (force reverts those whose new block is gone)");
             if (r.has("failed")) line.append("; could not undo: ").append(r.get("failed"));
+            if (r.has("open")) line.append("; still being written, so left (undo them when they end): ").append(r.get("open"));
             source.sendSuccess(() -> Component.literal(line.toString()), true);
         }));
         return 1;

@@ -341,10 +341,8 @@ public final class GmGateGameTests {
             check(heard == online, "auto, few online: a reply without recipients is public (" + heard + " of " + online + ")");
             check(refused(gm, "file", params("{\"action\":\"write\",\"path\":\"world.toml\",\"text\":\"profile = \\\"public\\\"\",\"for\":\"%s\"}", friendTicket)).status() == 403,
                     "a friend chose the world's profile");
-            // A profile that grants waits for the owner's own click (F16), then applies.
-            RpcException asked = refused(gm, "file", params("{\"action\":\"write\",\"path\":\"world.toml\",\"text\":\"profile = \\\"public\\\"\",\"for\":\"%s\"}", ownerTicket));
-            check(asked.status() == 202, "choosing public waits for the owner's click: " + asked.status());
-            gm.decisions().decide(gm.decisions().confirmations().get(asked.details().get("id").getAsString()).nonce(), owner, true);
+            // Public only narrows survival-friends (who may ask is the preset's, E10.2): the owner's choice applies at once.
+            gm.dispatch().invoke(GM, "file", params("{\"action\":\"write\",\"path\":\"world.toml\",\"text\":\"profile = \\\"public\\\"\",\"for\":\"%s\"}", ownerTicket)).join();
             gm.profiles().refresh(h.getLevel().getServer().getResourceManager(), Long.MAX_VALUE / 2);
             check(gm.profile().name().equals("public"), "the world chose public: " + gm.profile().name());
             heard = gm.dispatch().invoke(GM, "say", params("{\"text\":\"done\",\"for\":\"%s\"}", ownerTicket)).join().getAsJsonObject().get("players").getAsInt();

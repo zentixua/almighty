@@ -180,7 +180,7 @@ class DispatchTest {
             String id = ua.zentix.almighty.policy.Tickets.newId();
             tickets.mint(id, ann, "Ann", "gm", 1, true);
             rq.message(ann, "Ann", "gm", new ua.zentix.almighty.feed.Requests.Message(id, "hi, build me a hut", now.get(), "gm", null,
-                    "minecraft:overworld", new int[] {0, 64, 0}), true, false, ua.zentix.almighty.memory.Privacy.Flags.NONE);
+                    "minecraft:overworld", new int[] {0, 64, 0}), true, false);
             java.util.concurrent.atomic.AtomicReference<Caller> seen = new java.util.concurrent.atomic.AtomicReference<>();
             Dispatch d = new Dispatch(Map.of("say", a -> {
                 seen.set(a.caller());

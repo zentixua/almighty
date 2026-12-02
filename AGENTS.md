@@ -500,7 +500,16 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   who, where, how much, `source` and `until`; `status {rows: true[, kind]}` returns the same rows in `rights.rows`.
   A permission plugin's per-player values are read at evaluation, not compiled, so `/almighty check` shows decisions
   with them (`RightsViewTest`, `GmGateGameTests.rightsViewMatchesCheck`).
-- `policy/DenyList`: built-in deny list (from `crash_guard.py`), refused for every agent and harness: `stop`, `reload`,
+- Reload lever (E6.2, spike Q2, `act/Reloads`): vanilla's `reload` and `datapack enable|disable` hold the server thread
+  for the whole reload (`reloadResources` ends in `managedBlock` there: 0.45–2.5 s bare, 9 s once on a modpack). A GM
+  command line that is one of them (read from vanilla's parse, `Reloads.asked`) is run by `CommandRunner` through the
+  wrapper instead: vanilla's reload started from its own thread (the tick waits only for the steps vanilla schedules on
+  it, 67–426 ms measured), one at a time, coalesced (what arrives while one runs shares the next), deferred while the
+  lag guard is on (2 minutes at most); the line answers `reload: started` and the run ends in a `reload` feed event
+  (`ok`, `applied_ms`, `packs`, `errors`). Behind `execute … run` or in a function they would run vanilla's way, so
+  `DenyList` refuses them there; kinds stay `server.admin` (vanilla table). Rules survive (the bus is untouched)
+  (`GmRuleGameTests.reloadRunsOffTheTickAndRulesSurvive`, `DenyListTest`).
+- `policy/DenyList`: built-in deny list (from `crash_guard.py`), refused for every agent and harness: `stop`,
   `save-off`, `save-all flush`, `forceload add`, `tick rate` > 100, `almighty …` (agents and policy are the owner's),
   far commands, builds, areas and bot spawns in a region a compat module declares unsafe (`world/UnsafeRegions`, set
   at start from `Compat.unsafeRegions`: Sable's plots, |x| or |z| ≥ 20 000 000, `compat/sable/SablePlots`, only while

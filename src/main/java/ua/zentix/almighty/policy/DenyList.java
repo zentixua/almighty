@@ -24,7 +24,7 @@ public final class DenyList {
     private record Rule(Pattern pattern, String why) {}
 
     private static final List<Rule> COMMANDS = List.of(
-            new Rule(Pattern.compile("^(stop|reload|save-off)\\b|^save-all\\s+flush\\b", Pattern.CASE_INSENSITIVE),
+            new Rule(Pattern.compile("^(stop|save-off)\\b|^save-all\\s+flush\\b", Pattern.CASE_INSENSITIVE),
                     "stops or breaks the server; the owner can run it in the console"),
             new Rule(Pattern.compile("^forceload\\s+add\\b", Pattern.CASE_INSENSITIVE),
                     "forceload add loads chunks synchronously and for good: for a distant place use area.prepare"),
@@ -61,7 +61,9 @@ public final class DenyList {
             case "function" -> {
                 JsonObject args = p.get("args") instanceof JsonObject o ? o : new JsonObject();
                 for (String line : logicalLines(strings(p.get("lines")))) {
-                    String why = command(expand(line, args));
+                    String expanded = expand(line, args);
+                    if (RELOAD.matcher(strip(expanded)).find()) return "\"" + clip(strip(expanded)) + "\": " + RELOAD_WHY;
+                    String why = command(expanded);
                     if (why != null) return why;
                 }
             }
@@ -102,9 +104,20 @@ public final class DenyList {
         return null;
     }
 
+    /**
+     * E6.2: vanilla's reload and datapack enable|disable hold the server thread for the whole reload. On their own as a
+     * command line the server runs them off the tick ({@code act/Reloads}); inside a function or behind {@code execute
+     * … run} they would run vanilla's way, so there they are refused.
+     */
+    private static final Pattern RELOAD = Pattern.compile("^(reload|datapack\\s+(enable|disable))\\b", Pattern.CASE_INSENSITIVE);
+    private static final String RELOAD_WHY = "reload and datapack enable|disable hold the server for the whole reload this way; send each as"
+            + " its own line of a command call: the server runs it off the tick";
+
     /** The reason a command (with or without {@code /}, {@code execute … run} chains included) is refused, or null. */
     public static String command(String command) {
-        for (String seg : segments(command)) {
+        List<String> segs = segments(command);
+        for (int i = 1; i < segs.size(); i++) if (RELOAD.matcher(segs.get(i)).find()) return "\"" + clip(segs.get(i)) + "\": " + RELOAD_WHY;
+        for (String seg : segs) {
             for (Rule r : COMMANDS) {
                 if (r.pattern.matcher(seg).find()) return "\"" + clip(seg) + "\": " + r.why;
             }

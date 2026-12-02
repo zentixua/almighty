@@ -55,13 +55,20 @@ public final class Inbox {
         this.addressing.book(GmConfig.addressBook());
     }
 
-    /** The policy version the address book was read at: names follow policy.toml (E7.3). */
-    private long bookAt = -1;
+    /**
+     * What the address book was read from (E7.3): the policy object itself (a reload bumps the change count before it
+     * swaps the policy in, so the count alone could pin an old book) and the default agent (its built-in words follow
+     * {@code feed.default_agent}, which changes without a policy change).
+     */
+    private Object bookPolicy;
+    private String bookDefault;
 
     private void refreshBook() {
-        long now = ua.zentix.almighty.policy.Policies.CHANGES.get();
-        if (now == bookAt) return;
-        bookAt = now;
+        Object policy = ua.zentix.almighty.policy.Nodes.policy();
+        String fallback = GmConfig.FEED_DEFAULT_AGENT.get();
+        if (policy == bookPolicy && fallback.equals(bookDefault)) return;
+        bookPolicy = policy;
+        bookDefault = fallback;
         addressing.book(GmConfig.addressBook());
     }
 

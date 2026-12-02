@@ -162,7 +162,7 @@ public final class GmServer {
                 server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("rules.json"));
         this.bots = new Bots(this);
         // F9: only on a world deciding by effect (legacy: v1 as before, rules keep running under lag).
-        rules.lagging(() -> lagGuard.lagging() && worldByEffect());
+        rules.lagging(() -> lagGuard.lagging() && onProfile());
         this.effects = new ua.zentix.almighty.policy.effect.Effects(server, bots::isBotName,
                 (GmServer.configDir == null ? server.getServerDirectory().resolve("config").resolve("almighty") : GmServer.configDir).resolve("effects"));
         this.journal = new Journal(server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("changes"));
@@ -204,13 +204,15 @@ public final class GmServer {
         // Bot names from a thread-safe set the bots keep (the gate runs on bridge threads).
         this.gate = new Gate(policies, tickets, Nodes::holds, bots::isBotName);
         gate.quotas(quotas);
-        // F5: a world whose profile is not legacy decides by effect (no requester questions in the gate).
-        gate.byEffect(this::worldByEffect);
+        // F5, E1.3: every world decides by effect (no requester questions in the gate); a world without a profile on the
+        // legacy template, policy.toml v1's meaning compiled into kinds and levels.
+        gate.byEffect(() -> true);
         // F9: the world profile's owner limits (legacy: none).
         gate.ownerLimits(this::profileLimits);
         // F15: a kind node's default (what a permission plugin falls back to) is the world's profile at the player's role.
         Nodes.kindDefault(this::profileHolds);
-        Nodes.byEffect(this::worldByEffect);
+        // The option almighty.role (F15) only on a world that chose a profile: legacy keeps policy.toml v1's ladder.
+        Nodes.byEffect(this::onProfile);
         // Feedback F2: a request's command beyond the content limits is refused before anyone is asked to allow it.
         gate.contentCheck((caller, method, params, rights) -> {
             CompletableFuture<Object> checked = onMain(() -> {
@@ -401,7 +403,11 @@ public final class GmServer {
                     // GM's own lookups (reads) never shut a player out (29.11: 5 cool-downs in 40 normal requests).
                     // A request the owner was asked about (F10, asked: true) is not the player misbehaving either.
                     boolean asked = r.details().get("asked") instanceof com.google.gson.JsonPrimitive a && a.isBoolean() && a.getAsBoolean();
-                    if (!Api.readOnly(method, params) && !asked) {
+                    // Nor a command above the player's vanilla level (E1.3): v1 ran it and the game refused it, which never
+                    // counted; by effect it is refused before it runs and must not count either.
+                    boolean level = r.details().get("layer") instanceof com.google.gson.JsonPrimitive l
+                            && l.getAsString().equals(ua.zentix.almighty.policy.effect.Decide.LEVEL);
+                    if (!Api.readOnly(method, params) && !asked && !level) {
                         inbox.friction().refused(caller.requester());
                         server.execute(() -> inbox.refused(caller.requester()));
                     }
@@ -775,7 +781,7 @@ public final class GmServer {
         JsonObject d = new JsonObject();
         d.addProperty("on", lagGuard.lagging());
         d.addProperty("mspt", Math.round(mspt * 100) / 100.0);
-        if (lagGuard.lagging() && worldByEffect()) {
+        if (lagGuard.lagging() && onProfile()) {
             JsonObject paused = rules.pauseForLag();
             paused.entrySet().forEach(e -> d.add(e.getKey(), e.getValue()));
             long mobs = 0;
@@ -1245,13 +1251,11 @@ public final class GmServer {
     /**
      * E1.2: a new rule's command templates decided by effect as its creator at add time, where the creator stands (or at
      * the world spawn): a template without {@code {fields}} is the command that will run, so a kind the creator lacks is
-     * refused now; one with fields is decided at each fire, once filled. Only below the owner on a by-effect world;
-     * false: this world decides rules' commands by the legacy text check. Server thread.
+     * refused now; one with fields is decided at each fire, once filled. Only below the owner. Server thread.
      */
-    public boolean decideRuleTemplates(ua.zentix.almighty.rules.Declarative.Creator c, java.util.List<String> templates) throws RpcException {
-        if (!worldByEffect()) return false;
+    public void decideRuleTemplates(ua.zentix.almighty.rules.Declarative.Creator c, java.util.List<String> templates) throws RpcException {
         ua.zentix.almighty.policy.Role role = c.agent() == null ? ua.zentix.almighty.policy.Role.OWNER : gate.role(c.agent(), c.player());
-        if (role == ua.zentix.almighty.policy.Role.OWNER) return true;
+        if (role == ua.zentix.almighty.policy.Role.OWNER) return;
         net.minecraft.server.level.ServerPlayer player = c.player() == null ? null : server.getPlayerList().getPlayer(c.player());
         net.minecraft.server.level.ServerLevel level = player == null ? server.overworld() : (net.minecraft.server.level.ServerLevel) player.level();
         net.minecraft.world.phys.Vec3 pos = player == null ? net.minecraft.world.phys.Vec3.atBottomCenterOf(Mc.spawnPos(level)) : player.position();
@@ -1259,7 +1263,6 @@ public final class GmServer {
             if (ua.zentix.almighty.rules.Declarative.hasFields(t)) continue;
             decideRule(c, role, level, pos, t);
         }
-        return true;
     }
 
     private ua.zentix.almighty.rules.Guard ruleGuard() {
@@ -1316,74 +1319,31 @@ public final class GmServer {
                 }
                 net.minecraft.server.level.ServerLevel level = at == null ? server.overworld() : (net.minecraft.server.level.ServerLevel) at[0];
                 net.minecraft.world.phys.Vec3 pos = net.minecraft.world.phys.Vec3.atBottomCenterOf(at == null ? Mc.spawnPos(level) : (net.minecraft.core.BlockPos) at[1]);
-                ua.zentix.almighty.act.CommandRunner.As as;
                 ua.zentix.almighty.policy.Role role = c.agent() == null ? ua.zentix.almighty.policy.Role.OWNER : gate.role(c.agent(), c.player());
-                if (role == ua.zentix.almighty.policy.Role.OWNER) {
-                    as = c.player() != null && server.getPlayerList().getPlayer(c.player()) == null ? ua.zentix.almighty.act.CommandRunner.As.GM
-                            : c.player() == null ? ua.zentix.almighty.act.CommandRunner.As.GM
-                            : new ua.zentix.almighty.act.CommandRunner.As(4, server.getPlayerList().getPlayer(c.player()));
-                } else if (c.player() != null) {
-                    // The creator's own source, at their level under the agent's ceiling.
-                    net.minecraft.server.level.ServerPlayer p = server.getPlayerList().getPlayer(c.player());
-                    if (p == null) throw RpcException.conflict(c.name() + " is offline: the rule's command runs as them");
-                    int lvl = Math.max(Mc.opLevel(server, p.getGameProfile()), Nodes.role(p.getUUID()).commandLevel());
-                    as = new ua.zentix.almighty.act.CommandRunner.As(Math.min(lvl, policies.current().ceiling(c.agent()).commandLevel()), p);
-                } else {
-                    as = new ua.zentix.almighty.act.CommandRunner.As(role.commandLevel(), null);
-                }
+                // The owner's rule: as the GM, or as the owner's own player at level 4 while they are online. Below the
+                // owner the decision by effect picks the source and level (decideRule).
+                ua.zentix.almighty.act.CommandRunner.As as = c.player() == null || server.getPlayerList().getPlayer(c.player()) == null
+                        ? ua.zentix.almighty.act.CommandRunner.As.GM : new ua.zentix.almighty.act.CommandRunner.As(4, server.getPlayerList().getPlayer(c.player()));
                 if (role != ua.zentix.almighty.policy.Role.OWNER) {
                     // A rule's fill runs in one go each fire, as a command call's: the same volume bound.
                     ua.zentix.almighty.act.CommandVolume.check(java.util.List.of(command), false);
                     // The filled command, not only the template: plain-name fills could still complete a forged prefix.
                     String forged = ua.zentix.almighty.policy.Forgery.refusal(command);
                     if (forged != null) throw new RpcException(403, "policy", forged);
-                    if (worldByEffect()) {
-                        // E1.2: by effect the filled command is decided as the creator's own request (allowance by kind,
-                        // the role's level under the ceiling, content limits), its zones and claims checked, its amounts
-                        // and owner limits charged; it runs at the decided level.
-                        RuleDecision d = decideRule(c, role, level, pos, command);
-                        net.minecraft.commands.CommandSourceStack source = ua.zentix.almighty.act.CommandRunner.sourceFor(server, level, pos, d.as());
-                        ruleZones(c, role, source, command);
-                        liveCaps(profiles.active(), c.player(), c.agent(), d.effects(), source);
-                        gate.charge(c.agent(), c.player(), d.takes(), d.explosions(), d.size());
-                        final ua.zentix.almighty.act.CommandRunner.As decided = d.as();
-                        Journal.with(ruleChange(c, rule), () -> {
-                            ua.zentix.almighty.act.CommandRunner.runAs(server, level, pos, java.util.List.of(command), decided);
-                            return null;
-                        });
-                        return;
-                    }
-                    // The filled command, not only the template (rights audit M3): "kill {player}" passes at add time,
-                    // but at a fire it names someone; anything irreversible for another than the creator is refused.
-                    JsonObject one = new JsonObject();
-                    com.google.gson.JsonArray list = new com.google.gson.JsonArray();
-                    list.add(command);
-                    one.add("commands", list);
-                    if (ua.zentix.almighty.policy.Confirmations.needsRequester("command", one, c.name() == null ? "" : c.name(), c.player(),
-                            policies.current().safety().confirmFirst())) {
-                        throw new RpcException(403, "policy", "This rule's command would act on someone other than its creator, who must"
-                                + " confirm that themself: " + command);
-                    }
-                    net.minecraft.commands.CommandSourceStack source = ua.zentix.almighty.act.CommandRunner.sourceFor(server, level, pos, as);
-                    // Content limits and quotas at every fire (feedback F2), charged to the rule's creator.
-                    ua.zentix.almighty.policy.ContentLimits.Amounts takes = ua.zentix.almighty.policy.ContentLimits.command(
-                            server.getCommands().getDispatcher(), server, source, command);
+                    // E1.2, E1.3 (every world): by effect the filled command is decided as the creator's own request (allowance
+                    // by kind, the role's level under the ceiling, content limits), its zones and claims checked, its amounts
+                    // and owner limits charged; it runs at the decided level.
+                    RuleDecision d = decideRule(c, role, level, pos, command);
+                    net.minecraft.commands.CommandSourceStack source = ua.zentix.almighty.act.CommandRunner.sourceFor(server, level, pos, d.as());
                     ruleZones(c, role, source, command);
-                    // On a world with owner limits (F9): the filled command's explosions, their size and live mobs count too.
-                    var limits = profiles.active().limits();
-                    if (!limits.isEmpty()) {
-                        var read = effects.read(source, java.util.List.of(command), c.player());
-                        long explosions = 0;
-                        double size = 0;
-                        for (var x : read) {
-                            explosions += x.explosions();
-                            size += x.size();
-                        }
-                        liveCaps(profiles.active(), c.player(), c.agent(), read, source);
-                        gate.charge(c.agent(), c.player(), takes, explosions, size);
-                    } else {
-                        gate.charge(c.agent(), c.player(), takes);
-                    }
+                    liveCaps(profiles.active(), c.player(), c.agent(), d.effects(), source);
+                    gate.charge(c.agent(), c.player(), d.takes(), d.explosions(), d.size());
+                    final ua.zentix.almighty.act.CommandRunner.As decided = d.as();
+                    Journal.with(ruleChange(c, rule), () -> {
+                        ua.zentix.almighty.act.CommandRunner.runAs(server, level, pos, java.util.List.of(command), decided);
+                        return null;
+                    });
+                    return;
                 }
                 // Stability M9: the rule's block writes are journaled like a call's, so `changes` lists them and
                 // `undo {change}` reverts them. A change collects one rule's writes for up to a minute (a rule may
@@ -1619,8 +1579,12 @@ public final class GmServer {
         return effects;
     }
 
-    /** Whether the world's profile (the last one read) decides by effect: any thread. */
-    public boolean worldByEffect() {
+    /**
+     * Whether the world chose a profile (the last one read) rather than the legacy template: what only such worlds do
+     * (rules made below the owner pause under lag, the option almighty.role, the single-player host). Every world decides
+     * rights by effect since E1.3. Any thread.
+     */
+    private boolean onProfile() {
         return !profiles.active().name().equals(ua.zentix.almighty.policy.Profiles.LEGACY);
     }
 
@@ -1670,12 +1634,16 @@ public final class GmServer {
         var list = effects.read(source, commands, requester);
         int op = deciderOp >= 0 ? deciderOp : player == null ? 0 : Mc.opLevel(server, player.getGameProfile());
         var profile = profile();
-        if (profile.name().equals(ua.zentix.almighty.policy.Profiles.LEGACY)) {
-            // The gate let it through by effect, and the world went back to legacy since: legacy's questions apply.
-            throw RpcException.conflict("Not run: this world's rights changed (back to policy.toml) while the call was on its way; send it again");
-        }
         var allowance = ua.zentix.almighty.policy.effect.Effects.allowance(profile, role, op, r.ceiling(), effects.levelNeeded(source, commands),
                 roles.effectKinds(role), requester);
+        if (profile.name().equals(ua.zentix.almighty.policy.Profiles.LEGACY) && clickCommand(r, commands)) {
+            // v1's meaning on the legacy template (E1.3): a chat button's own teleport of its clicker (a command the server
+            // built and bound to the click) runs at vanilla's tp level for them, as policy.toml v1 ran it; the kind is still
+            // decided (self.move), and the ceiling still caps it.
+            allowance = new ua.zentix.almighty.policy.effect.Decide.Allowance(allowance.profile(), allowance.role(), allowance.owner(),
+                    allowance.kinds(), Math.max(allowance.maxLevel(), TELEPORT_LEVEL), allowance.opLevel(), allowance.ceilingLevel(),
+                    allowance.levelNeeded(), allowance.resetQuestion());
+        }
         var d = ua.zentix.almighty.policy.effect.Decide.decide(list, allowance);
         decidedAt = server.getTickCount();
         String who = r.ticket() == null ? "agent " + r.agent() + " (unasked)" : r.ticket().name() + " via " + r.agent();
@@ -1706,6 +1674,11 @@ public final class GmServer {
                     }
                 }
                 if (d.layer().equals(ua.zentix.almighty.policy.effect.Decide.LEVEL)) {
+                    // E1.3: on the legacy template policy.toml's [safety] ask_admin keeps its meaning: a listed command
+                    // above the requester's level goes to an admin, who decides with their own rights (as v1 did).
+                    if (mayAsk && deciderOp < 0 && profile.name().equals(ua.zentix.almighty.policy.Profiles.LEGACY)) {
+                        askAdmin(caller, r, method, params, new ua.zentix.almighty.act.CommandRunner.As(d.level(), player));
+                    }
                     e.detail("needs_level", new com.google.gson.JsonPrimitive(allowance.levelNeeded()));
                     // Who could allow it: the lowest role whose level reaches it here.
                     gate.notYours(e, r, "commands at permission level " + allowance.levelNeeded(), lowestLevel(profile, allowance.levelNeeded()));
@@ -1852,6 +1825,11 @@ public final class GmServer {
             if (k != null && k.maxLevel() >= level) return r;
         }
         return ua.zentix.almighty.policy.Role.OWNER;
+    }
+
+    /** Whether {@code commands} are the server's own button command bound to this ticket's click (a tp button). */
+    private boolean clickCommand(Gate.Rights r, java.util.List<String> commands) {
+        return r.ticket() != null && tickets.isClickCommand(r.ticket().id(), commands);
     }
 
     /** The lowest role that holds {@code kind} in {@code profile}; the owner when none does. */

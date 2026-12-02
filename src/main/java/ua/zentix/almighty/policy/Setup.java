@@ -125,10 +125,17 @@ public final class Setup {
             Set<String> now = new LinkedHashSet<>(neu.kinds(role));
             now.removeAll(was);
             if (!now.isEmpty()) out.add(cap(role) + "s can now also: " + plain(now));
+            // The command level a role runs at grants too (E1.3: the legacy template gives every kind, by level).
+            int before = level(old, role), after = level(neu, role);
+            if (after > before) out.add(cap(role) + "s' command level: " + before + " → " + after);
         }
+        // A limit raised grants; a limit where there was none only narrows (none: unlimited).
         for (var e : neu.limits().entrySet()) {
             Integer was = old.limits().get(e.getKey());
-            if (was == null || e.getValue() > was) out.add("Limit " + e.getKey() + ": " + (was == null ? "none" : was) + " → " + e.getValue());
+            if (was != null && e.getValue() > was) out.add("Limit " + e.getKey() + ": " + was + " → " + e.getValue());
+        }
+        for (var e : old.limits().entrySet()) {
+            if (!neu.limits().containsKey(e.getKey())) out.add("Limit " + e.getKey() + ": " + e.getValue() + " → none");
         }
         return out.isEmpty() ? null : String.join("\n", out);
     }
@@ -149,6 +156,17 @@ public final class Setup {
 
     private static String plain(Set<String> kinds) {
         return kinds.stream().map(k -> PLAIN.getOrDefault(k, k)).collect(Collectors.joining(", "));
+    }
+
+    /** The vanilla level {@code role} runs at in {@code p}: the highest {@code max_level} up to it (4 for every kind). */
+    private static int level(Profiles.Profile p, String role) {
+        int max = 0;
+        for (String r : ROLES) {
+            Profiles.RoleKinds k = p.roles().get(r);
+            if (k != null) max = Math.max(max, k.kinds().contains("*") ? 4 : k.maxLevel());
+            if (r.equals(role)) break;
+        }
+        return max;
     }
 
     private static int rank(String reach) {

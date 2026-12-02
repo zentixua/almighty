@@ -75,6 +75,10 @@ them.
   - A partial Minecraft handshake is still closed by vanilla's 30 s timeout: the sniffer holds at most 300 bytes, and
     the timeout handler stays in place for Minecraft connections.
   - An oversized head gets 431.
+  - **Gap:** once the head is read there is no timeout left. Vanilla's read timeout was removed and the head
+    deadline is cancelled, so a client that requests a pack and then stops reading holds a socket, the file
+    descriptor and a vanilla `Connection` until it goes away. E6.6 needs a write-progress timeout (for example, close
+    after 30 s without a completed write chunk) besides the download caps.
 - **Vanilla client** (from Q2b, by source reading): it accepts plain `http`, packs up to 250 MB, and decline means a
   disconnect for a required pack. Nothing is re-sent on reconnect, so E6.6 must push again on join.
 
@@ -87,10 +91,12 @@ them.
   The client's resource pack status (`FAILED_DOWNLOAD`) is the signal to tell the owner which setup they have. E6.6
   should report it in the push result and on the owner's line.
 - **Other mods first in the pipeline.** A mod that adds its own first handler would see the bytes before the
-  sniffer. That covers PROXY-protocol mods (HAProxy headers before any data) and other autohosts (Polymer on
-  Fabric). The PROXY header case still works if that mod strips the header before the sniffer. When Polymer is
-  installed, the two sniffers do not conflict: each answers only its own path prefix and passes the rest on. Neither
-  case was run here.
+  sniffer: a PROXY-protocol mod (HAProxy headers before any data) or another autohost. The PROXY header case still
+  works if that mod strips the header before the sniffer. **Polymer AutoHost conflicts today.** The spike's sniffer
+  answers every `GET` that is not one of its packs with 404 and closes the connection, so if it runs first,
+  Polymer's `/eu.pb4.polymer.autohost/` downloads break. If Polymer runs first, it takes every `GE…` connection, so
+  ours are never seen. E6.6 must pass a `GET` for any other path on unchanged (its bytes handed on, as for
+  Minecraft) and test with Polymer installed on Fabric. Neither case was run here.
 - **Bedrock (Geyser):** not covered. Bedrock packs are a separate `.mcpack` the owner installs in Geyser.
 - **No TLS** on this path (the vanilla client does not need it). The content is public: it is sent to every player
   the push targets, and the name is the SHA-1 the client checks.
@@ -110,7 +116,8 @@ file the JVM opens would do the same. Do not start test servers with a stdin pip
 
 1. **Default host: the game port**, with the pipeline hook above (no mixin; the reason is in the class comment).
    Serve `GET /pack/<sha1>.zip` only, from the hash-named pack store. Apply the bounds above plus per-address and
-   total download caps.
+   total download caps, a write-progress timeout, and pass-through of any other `GET` path (Polymer). `HEAD` answers
+   without a body. A missing `channels` field logs and disables hosting instead of failing server start.
 2. **URL per player from their handshake.** Add an owner setting `packs.public_url` (a base URL) for proxies, tunnels
    and CDNs. A separate read-only port remains an option only for a proxy host that forwards one extra port. It is
    the least needed of the three.

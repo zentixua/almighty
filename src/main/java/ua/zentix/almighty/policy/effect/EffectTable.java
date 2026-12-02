@@ -42,8 +42,8 @@ import java.util.TreeMap;
  * {@code "lane": {"<kind>": true}} names the kinds whose commands change a setting the whole server shares (the global
  * lane, {@code world/GlobalLane}); {@code "holds": {"<kind>": true}} the kinds whose commands hold the box they act in
  * for their request ({@code world/Holds}). An entry overrides its kind's: {@code "lane": false} keeps it out (scores and
- * teams are many settings, not one), {@code "lane": <n>} puts it in with its first {@code n} literals naming the setting
- * ({@code gamerule <rule>}; else the root literal); {@code "holds": true|false}.
+ * teams are many settings, not one), {@code "lane": <n>} puts it in with its first {@code n} parsed nodes (literals or
+ * arguments, as typed) naming the setting ({@code gamerule <rule>}; else the root); {@code "holds": true|false}.
  *
  * <p>Prior art: datapack JSON read through the resource manager, as tags and the mod's notes are; Brigadier's literal
  * path written dotted as FTB Ranks and Vanilla Permissions name command nodes.

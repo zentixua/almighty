@@ -485,12 +485,19 @@ public final class GmBotGameTests {
                 .thenWaitUntil(() -> {
                     check(undo.get().isDone(), "the undo has not started");
                     JsonObject r = undo.get().join().getAsJsonObject();
+                    long minedKept = 0;
+                    for (JsonElement j : r.getAsJsonArray("jobs")) {
+                        var job = gm(h).jobs().get(j.getAsLong());
+                        check(job != null && job.state().finished(), "the undo's pieces are running");
+                        JsonObject d = job.describe();
+                        if (d.has("mined_kept")) minedKept += d.get("mined_kept").getAsLong();
+                    }
                     h.assertBlockPresent(Blocks.AIR, dirt);
                     if (dropsGone) {
-                        check(r.has("mined_kept") && r.get("mined_kept").getAsInt() == 1, "mined kept: " + r);
+                        check(minedKept == 1, "mined kept: " + minedKept + " " + r);
                         h.assertBlockPresent(Blocks.AIR, stone);
                     } else {
-                        check(!r.has("mined_kept"), "nothing kept mined: " + r);
+                        check(minedKept == 0 && !r.has("mined_kept"), "nothing kept mined: " + minedKept + " " + r);
                         h.assertBlockPresent(Blocks.STONE, stone);
                         check(bot.player().getInventory().countItem(Items.COBBLESTONE) == 0, "its drop was taken back: "
                                 + bot.player().getInventory().countItem(Items.COBBLESTONE));

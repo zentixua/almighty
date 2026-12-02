@@ -750,10 +750,12 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   its player's tick write) goes into a change per bot, agent and program requester, open a minute the same way (method
   `bot <name>`, `GmServer.botChange`, E3.6; the running program's agent and requester; an idle or dead bot opens none;
   about 0.2–0.7 µs per busy bot tick): an undo takes back what it placed, and a block it mined comes back once every
-  drop of that break is taken back (record type 13 from the loaders' break event, the drops it spawned next as type 14,
-  G12: an item still lying untouched is discarded, one picked up comes out of that bot's inventory by item and count,
-  all or nothing per position and only while the position holds what the break left); drops someone else has keep it
-  mined (`mined_kept`: putting it back would make it twice) (`GmBotGameTests.aMinedBlockWhoseDropIsGoneStaysMined`); `/gm undo` skips an open bot change as it does an open rule change, and `/almighty stop`
+  drop of that break is taken back (record type 13 from the loaders' break event; G12: what `destroyBlock` spawned,
+  items, a container's contents and orbs, as type 14, `mixin/ServerPlayerGameModeMixin` bracketing the call, written only
+  when the break returns; the revert piece takes them back as it writes that position, after its conflict checks: an
+  item or orb still lying untouched is discarded, one picked up comes out of that bot's inventory or experience, all or
+  nothing per position); drops someone else has, or a break without a complete record, keep it mined (`mined_kept` in
+  the piece: putting it back would make it twice) (`GmBotGameTests.aMinedBlockWhoseDropIsGoneStaysMined`); `/gm undo` skips an open bot change as it does an open rule change, and `/almighty stop`
   closes the agent's open changes (`GmBotGameTests.aBotsWorkIsUndone`). Players and summons (F6): around a `command`, `function`, `script` or `undo` call on the
   server thread (`GmServer.onMain`) every online non-bot player is copied before and after (`audit/PlayerSnapshot`,
   about 8 µs per player); what changed (slots, effects, experience, game mode, place) is one delta record per

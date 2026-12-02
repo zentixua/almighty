@@ -18,7 +18,8 @@
     "LootContainerEditMixin",
     "PlayerListMixin",
     "ServerFunctionManagerMixin",
-    "ServerLevelMixin"
+    "ServerLevelMixin",
+    "ServerPlayerGameModeMixin"
   ],
   "injectors": {
     "defaultRequire": 1

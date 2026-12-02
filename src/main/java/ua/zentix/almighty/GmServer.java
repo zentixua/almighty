@@ -2330,61 +2330,70 @@ public final class GmServer {
             "HurtByTimestamp", "FallDistance", "fall_distance", "Fire", "Air", "UUID", "Passengers");
 
     /**
-     * Bring back living entities a change killed (E3.4, REVIEW I11), newest death first: only while every item its death
-     * dropped is still there (then those items, and its orbs still there, are taken back), else it stays dead
-     * ({@code kept}: someone has the loot, and the entity back would duplicate it). Restored through vanilla's
-     * {@code summon} with its saved data under a new UUID, without its riders (they are still alive; loading an entity has a
-     * different API on every node, the command does not). Server thread.
+     * G12: the drops of a change's bot breaks, taken back as its revert pieces reach each mined position, just before the
+     * block is written (server thread). All or nothing per position, every break there at once (a position mined,
+     * built and mined again), decided once: an item or orb still lying untouched is discarded; one picked up comes out
+     * of that bot (items by item and count from its inventory, orbs from its experience). False: the position stays
+     * mined. Positions no break of the change recorded pass (ordinary writes).
      */
-    /**
-     * G12: for each position a bot broke in change {@code id} that still holds what the break left, every drop of that
-     * break taken back (an item still lying, untouched, is discarded; one picked up comes out of the bot's inventory by
-     * its item and count) before the block may come back; all or nothing per position. Returns the positions whose
-     * drops were taken, per dimension. Server thread.
-     */
-    private Map<String, it.unimi.dsi.fastutil.longs.LongOpenHashSet> takeBackDrops(long id, Journal.Records rec) {
-        Map<String, it.unimi.dsi.fastutil.longs.LongOpenHashSet> back = new java.util.HashMap<>();
-        JsonObject meta = journal.describe(id);
-        String method = meta == null || !meta.has("method") ? "" : meta.get("method").getAsString();
-        ua.zentix.almighty.bot.Bot bot = method.startsWith("bot ") ? bots.find(method.substring(4)) : null;
-        net.minecraft.world.entity.player.Inventory inv = bot == null || bot.player() == null ? null : bot.player().getInventory();
-        // What each mined position holds after the change's last write there: a position changed since stays as it is.
-        Map<String, it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<net.minecraft.world.level.block.state.BlockState>> left = new java.util.HashMap<>();
-        for (int i = 0; i < rec.size(); i++) {
-            String dim = rec.dims().get(rec.dim()[i]);
-            var mined = rec.mined().get(dim);
-            if (mined != null && mined.contains(rec.pos()[i]) && rec.after()[i] != null) {
-                left.computeIfAbsent(dim, k -> new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>()).put(rec.pos()[i], rec.after()[i]);
+    private final class TakeBack {
+        private final long id;
+        private final Map<String, it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<List<Journal.MinedBreak>>> breaks = new java.util.HashMap<>();
+        private final Map<String, it.unimi.dsi.fastutil.longs.Long2BooleanOpenHashMap> decided = new java.util.HashMap<>();
+
+        TakeBack(long id, Journal.Records rec) {
+            this.id = id;
+            for (Journal.MinedBreak br : rec.breaks()) {
+                breaks.computeIfAbsent(br.dim(), k -> new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>())
+                        .computeIfAbsent(br.pos(), k -> new ArrayList<>()).add(br);
             }
         }
-        Map<String, List<Journal.MinedDrop>> drops = new java.util.HashMap<>();
-        for (Journal.MinedDrop d : rec.minedDrops()) drops.computeIfAbsent(d.dim() + "@" + d.pos(), k -> new ArrayList<>()).add(d);
-        for (var en : rec.mined().entrySet()) {
-            net.minecraft.server.level.ServerLevel level = ua.zentix.almighty.audit.PlayerSnapshot.level(server, en.getKey());
-            if (level == null) continue;
-            for (long at : en.getValue()) {
-                net.minecraft.core.BlockPos pos = net.minecraft.core.BlockPos.of(at);
-                var now = left.get(en.getKey());
-                if (now == null || now.get(at) == null || level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) == null
-                        || level.getBlockState(pos) != now.get(at)) continue;
-                List<net.minecraft.world.entity.Entity> lying = new ArrayList<>();
-                Map<Integer, Integer> fromInventory = new java.util.HashMap<>();
-                for (Journal.MinedDrop d : drops.getOrDefault(en.getKey() + "@" + at, List.of())) {
+
+        boolean allow(String dim, long at) {
+            var here = breaks.get(dim);
+            List<Journal.MinedBreak> list = here == null ? null : here.get(at);
+            if (list == null) return true;
+            var seen = decided.computeIfAbsent(dim, k -> new it.unimi.dsi.fastutil.longs.Long2BooleanOpenHashMap());
+            if (seen.containsKey(at)) return seen.get(at);
+            boolean ok = takeAll(dim, list);
+            seen.put(at, ok);
+            return ok;
+        }
+
+        private boolean takeAll(String dim, List<Journal.MinedBreak> list) {
+            net.minecraft.server.level.ServerLevel level = ua.zentix.almighty.audit.PlayerSnapshot.level(server, dim);
+            if (level == null) return false;
+            JsonObject meta = journal.describe(id);
+            String method = meta == null || !meta.has("method") ? "" : meta.get("method").getAsString();
+            ua.zentix.almighty.bot.Bot bot = method.startsWith("bot ") ? bots.find(method.substring(4)) : null;
+            net.minecraft.server.level.ServerPlayer player = bot == null ? null : bot.player();
+            List<net.minecraft.world.entity.Entity> lying = new ArrayList<>();
+            Map<Integer, Integer> items = new java.util.HashMap<>();
+            int xp = 0;
+            for (Journal.MinedBreak br : list) {
+                for (Journal.Drop d : br.items()) {
                     net.minecraft.world.entity.Entity e = level.getEntity(d.uuid());
                     if (e instanceof net.minecraft.world.entity.item.ItemEntity item && !e.isRemoved()
                             && net.minecraft.world.item.ItemStack.hashItemAndComponents(item.getItem()) == d.hash() && item.getItem().getCount() == d.count()) {
                         lying.add(e);
                     } else {
-                        fromInventory.merge(d.hash(), d.count(), Integer::sum);
+                        items.merge(d.hash(), d.count(), Integer::sum);
                     }
                 }
-                if (!fromInventory.isEmpty() && (inv == null || !holds(inv, fromInventory))) continue;
-                lying.forEach(net.minecraft.world.entity.Entity::discard);
-                if (!fromInventory.isEmpty()) take(inv, fromInventory);
-                back.computeIfAbsent(en.getKey(), k -> new it.unimi.dsi.fastutil.longs.LongOpenHashSet()).add(at);
+                for (Journal.Drop o : br.orbs()) {
+                    net.minecraft.world.entity.Entity e = level.getEntity(o.uuid());
+                    if (e instanceof net.minecraft.world.entity.ExperienceOrb orb && !e.isRemoved() && orb.getValue() == o.count()) lying.add(e);
+                    else xp += o.count();
+                }
             }
+            if ((!items.isEmpty() || xp > 0) && player == null) return false;
+            if (!items.isEmpty() && !holds(player.getInventory(), items)) return false;
+            if (xp > 0 && player.totalExperience < xp) return false;
+            lying.forEach(net.minecraft.world.entity.Entity::discard);
+            if (!items.isEmpty()) GmServer.take(player.getInventory(), items);
+            if (xp > 0) player.giveExperiencePoints(-xp);
+            return true;
         }
-        return back;
     }
 
     /** Whether {@code inv} holds at least {@code need} (item-and-components hash → count). */
@@ -2414,6 +2423,13 @@ public final class GmServer {
         inv.setChanged();
     }
 
+    /**
+     * Bring back living entities a change killed (E3.4, REVIEW I11), newest death first: only while every item its death
+     * dropped is still there (then those items, and its orbs still there, are taken back), else it stays dead
+     * ({@code kept}: someone has the loot, and the entity back would duplicate it). Restored through vanilla's
+     * {@code summon} with its saved data under a new UUID, without its riders (they are still alive; loading an entity has a
+     * different API on every node, the command does not). Server thread.
+     */
     private JsonObject revertKills(List<Journal.Killed> killed) {
         int restored = 0, kept = 0, unloaded = 0, alive = 0, failed = 0;
         for (int i = killed.size() - 1; i >= 0; i--) {
@@ -2687,25 +2703,15 @@ public final class GmServer {
             // stands there now is unknown to the world), never one whose old block is gone (it cannot be written).
             boolean force = caller == null && params != null && params.has("force") && params.get("force").getAsBoolean();
             int skipped = 0;
-            // A bot's mined block comes back only once every drop of its break is taken back (G12): from the ground while
-            // it lies untouched, else from the bot's own inventory. One whose drops are gone (someone else has them)
-            // stays broken (E3.6), since putting the block back would make it twice.
-            Map<String, it.unimi.dsi.fastutil.longs.LongOpenHashSet> minedBack = Map.of();
-            if (only == null && !rec.mined().isEmpty()) {
-                final Journal.Records r0 = rec;
-                try {
-                    minedBack = onMain(() -> takeBackDrops(id, r0)).get(10, TimeUnit.SECONDS);
-                } catch (Exception e) {
-                    LOG.warn("Almighty journal: change {}'s mined blocks stay broken: {}", id, e.toString());
-                }
-            }
+            // A bot's mined block (G12) is put back by its piece only when every drop of its break is taken back at that
+            // moment (BuildJob.beforeWrite, takeBack); one whose break left no complete record of its drops stays mined
+            // (E3.6): putting it back would make it twice.
             it.unimi.dsi.fastutil.longs.LongOpenHashSet[] minedAt = new it.unimi.dsi.fastutil.longs.LongOpenHashSet[rec.dims().size()];
             for (int d = 0; d < minedAt.length; d++) {
                 var all = rec.mined().get(rec.dims().get(d));
-                var back = minedBack.get(rec.dims().get(d));
-                if (all != null && back != null && !back.isEmpty()) {
+                if (all != null && only == null) {
                     all = new it.unimi.dsi.fastutil.longs.LongOpenHashSet(all);
-                    all.removeAll(back);
+                    for (Journal.MinedBreak br : rec.breaks()) if (br.dim().equals(rec.dims().get(d))) all.remove(br.pos());
                 }
                 minedAt[d] = all;
             }
@@ -2792,6 +2798,7 @@ public final class GmServer {
         final int skippedFinal = missingSkipped;
         final int minedFinal = minedLeft;
         final List<Journal.Edited> edits = editsToRestore;
+        final TakeBack takeBack = only == null && !rec.breaks().isEmpty() ? new TakeBack(id, rec) : null;
         CompletableFuture<JsonObject> result = onMain(() -> {
             List<Job> started = new ArrayList<>();
             try {
@@ -2804,6 +2811,7 @@ public final class GmServer {
                     ua.zentix.almighty.building.BuildJob job = ua.zentix.almighty.building.BuildJob.revert(level, areas, id, (long[]) part[1],
                             (net.minecraft.world.level.block.state.BlockState[]) part[2], (net.minecraft.world.level.block.state.BlockState[]) part[3],
                             (net.minecraft.nbt.CompoundTag[]) part[4], (int) part[5], rec.contents().get(dim), 2400);
+                    if (takeBack != null) job.beforeWrite(at -> takeBack.allow(dim, at));
                     if (!started.isEmpty()) job.after(started.get(started.size() - 1));
                     started.add(jobs().submit(job));
                 }

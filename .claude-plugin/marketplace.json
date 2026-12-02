@@ -11,7 +11,7 @@
     {
       "name": "almighty-chat",
       "source": "./mcp/gm/almighty-chat",
-      "description": "Claude Code channel: Minecraft chat and events from the Almighty bridge wake the game master session; permission requests go to the owner in the game"
+      "description": "Claude Code channel: the Almighty server wakes the game master session when a player addresses it or a rule wakes it"
     }
   ]
 }

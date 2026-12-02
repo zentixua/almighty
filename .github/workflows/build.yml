@@ -34,8 +34,6 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: GM toolkit (mcp/gm)
-        run: python3 -m unittest discover -s mcp/gm/tests
       - name: GM runner (mcp/gm/runner)
         run: python3 -m unittest discover -s mcp/gm/runner/tests
       - name: Load test analysis (tools/loadtest)

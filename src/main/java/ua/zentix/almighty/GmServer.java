@@ -300,6 +300,8 @@ public final class GmServer {
         this.rightsDir = almightyConfig.resolve("rights");
         this.dataPacks = new ua.zentix.almighty.packs.DataPacks(server, worldAlmighty, server.getWorldPath(LevelResource.DATAPACK_DIR),
                 reloads, this::packChange);
+        // E6.4: what a pack defines is read on the server thread (the dispatcher, tags and selectors live there).
+        dataPacks.classifier(files -> onMain(() -> ua.zentix.almighty.packs.PackKinds.classify(server, effects, files)).join());
         this.files = new ua.zentix.almighty.policy.ConfigFiles(almightyConfig, policies, gate, ua.zentix.almighty.policy.ConfigFiles.digest(decisions))
                 .world(norms, profiles).datapacks(dataPacks);
         // Read the profiles once now (server thread), so a profile can be chosen before anything asks for one.
@@ -1376,6 +1378,7 @@ public final class GmServer {
                 String text = note + "\nEvent: " + (event.length() > 1500 ? event.substring(0, 1500) + "…" : event);
                 long now = System.currentTimeMillis();
                 String request = requests.system(rule, agent, c.agent(), c.player(), c.name(), ticket, text, key, now, used, perHour);
+                if (request == null) return;   // dropped (every open request is being worked on): nothing to take
                 // E5.6: a harness that follows the feed (the chat channel) wakes its session on this; the request itself
                 // is taken with requests.take (only by this agent). A burst merged into one request wakes it once.
                 String last = request + "@" + rule;
@@ -1385,7 +1388,7 @@ public final class GmServer {
                 JsonObject e = new JsonObject();
                 e.addProperty("agent", agent);
                 e.addProperty("rule", rule);
-                if (request != null) e.addProperty("request", request);
+                e.addProperty("request", request);
                 feed.add("wake", e);
             }
 

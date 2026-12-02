@@ -121,6 +121,9 @@ public final class AlmightyCommand {
                                 .executes(c -> rights(c.getSource(), "agent:" + StringArgumentType.getString(c, "name"), null, StringArgumentType.getString(c, "kind")))))));
         // Feedback F4: what a command would do and how it is decided (one path, E1.6).
         root.then(owner("check")
+                // E6.4: what a game master's datapack defines, by kind (classified from its document).
+                .then(Commands.literal("pack").then(Commands.argument("name", StringArgumentType.word())
+                        .executes(c -> checkPack(c.getSource(), StringArgumentType.getString(c, "name")))))
                 .then(Commands.argument("player", net.minecraft.commands.arguments.EntityArgument.player())
                         .then(Commands.argument("command", StringArgumentType.greedyString())
                                 .executes(c -> check(c.getSource(), net.minecraft.commands.arguments.EntityArgument.getPlayer(c, "player"),
@@ -188,6 +191,34 @@ public final class AlmightyCommand {
      * whom, what it takes) and the answer in the world's own profile every layer of the
      * decision with the deciding one named, and whether the owner's confirm_first or ask_admin lists it. Nothing runs. Public for GameTest.
      */
+    /** {@code /almighty check pack <name>} (E6.4): every kind the pack's files define, and what runs on its own. */
+    public static int checkPack(CommandSourceStack source, String name) {
+        GmServer gm = GmServer.of(source.getServer());
+        if (gm == null) {
+            source.sendFailure(Component.literal("Almighty is not running on this server"));
+            return 0;
+        }
+        com.google.gson.JsonObject c;
+        try {
+            c = gm.dataPacks().kinds(name);
+        } catch (java.io.IOException | IllegalArgumentException e) {
+            source.sendFailure(Component.literal("Pack " + name + ": " + e.getMessage()));
+            return 0;
+        }
+        if (c == null) {
+            source.sendFailure(Component.literal("No game master's pack " + name));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal("Pack " + name + ": kinds " + c.get("kinds")), false);
+        for (var f : c.getAsJsonObject("files").entrySet()) {
+            source.sendSuccess(() -> Component.literal("  " + f.getKey() + ": " + f.getValue()), false);
+        }
+        for (var r : c.getAsJsonObject("runs").entrySet()) {
+            source.sendSuccess(() -> Component.literal("  runs every " + r.getKey() + ": " + r.getValue()), false);
+        }
+        return 1;
+    }
+
     public static int check(CommandSourceStack source, net.minecraft.server.level.ServerPlayer player, String command) {
         GmServer gm = GmServer.of(source.getServer());
         if (gm == null) {

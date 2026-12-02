@@ -100,6 +100,12 @@ public final class Journal {
         }
     }
 
+    /**
+     * A global setting a change set (record type 9, E3.2): its kind as the global lane names it, the fingerprint the
+     * change left, and the vanilla commands that restore the value before ({@code world/Globals}).
+     */
+    public record Global(String kind, String after, List<String> restore) {}
+
     /** One change: the writes of one GM call and the jobs it started. */
     public final class Change {
         public final long id;
@@ -131,10 +137,34 @@ public final class Journal {
          * the first positions up to the budget (index: {@code truncated}; E0.11, never deleted silently).
          */
         private boolean truncated;
+        /** It changed what the journal does not record ({@link #unrecorded}). */
+        private boolean unrecorded;
 
         /** Why this change is not fully undoable ({@code failed}, {@code truncated}), or null. */
         public String partial() {
-            return failed ? "failed" : truncated ? "truncated" : null;
+            return failed ? "failed" : truncated ? "truncated" : unrecorded ? "unrecorded" : null;
+        }
+
+        /** It changed what the journal does not record (scores, teams, boss bars; E3.2): its undo is partial. */
+        public void unrecorded() {
+            unrecorded = true;
+        }
+
+        /** A global setting this change set: recorded so its undo puts the value before back (record type 9, E3.2). */
+        public void global(String kind, String after, List<String> restore) {
+            if (closed || failed) return;
+            try {
+                open();
+                out.writeByte(9);
+                out.writeUTF(kind);
+                out.writeUTF(after);
+                out.writeByte(restore.size());
+                for (String r : restore) out.writeUTF(r);
+                count++;
+                idle = 0;
+            } catch (IOException e) {
+                failed(e);
+            }
         }
         /**
          * Block entity data saved just before its contents were cleared for a write at that position ({@link #cleared}):
@@ -528,18 +558,16 @@ public final class Journal {
 
     /**
      * A change read back for undo: positions with their states, in write order ({@code size} of them); the player
-     * deltas ({@link PlayerSnapshot.Delta}, still encoded) and summoned entities, in record order.
-     */
-    /**
-     * A change's records. A block whose mod is gone (its saved name no longer in the registry) is a null state in
-     * {@code before}/{@code after}; {@code missing} counts those positions by block name (hole 8, E0.10): the revert
-     * skips them as conflicts and reverts the rest, instead of refusing the whole change.
+     * deltas ({@link PlayerSnapshot.Delta}, still encoded) and summoned entities, in record order. A block whose mod is
+     * gone (its saved name no longer in the registry) is a null state in {@code before}/{@code after}; {@code missing}
+     * counts those positions by block name (hole 8, E0.10): the revert skips them as conflicts and reverts the rest.
+     * {@code globals}: the global settings it changed, in order (E3.2).
      */
     public record Records(List<String> dims, int[] dim, long[] pos, BlockState[] before, BlockState[] after, CompoundTag[] tag, int size,
-                          List<CompoundTag> players, List<Summoned> entities, Map<String, Integer> missing) {
+                          List<CompoundTag> players, List<Summoned> entities, Map<String, Integer> missing, List<Global> globals) {
         /** Whether anything in it can be undone. */
         public boolean empty() {
-            return size == 0 && players.isEmpty() && entities.isEmpty();
+            return size == 0 && players.isEmpty() && entities.isEmpty() && globals.isEmpty();
         }
     }
 
@@ -676,14 +704,17 @@ public final class Journal {
     private static void flagPartial(JsonObject e, Change c) {
         if (c.failed) e.addProperty("failed", true);
         if (c.truncated) e.addProperty("truncated", true);
+        if (c.unrecorded) e.addProperty("unrecorded", true);
         if (c.partial() != null) e.addProperty("undo", "partial");
     }
 
     /** What {@code failed} or {@code truncated} means for an undo, in plain words (call results and job descriptions). */
     public static String partialWords(String why) {
-        return why.equals("truncated")
-                ? "it wrote more positions than the journal keeps for one change: undo puts back only the first ones it recorded"
-                : "its journal could not be written to disk: undo puts back only what was written before that";
+        return switch (why) {
+            case "truncated" -> "it wrote more positions than the journal keeps for one change: undo puts back only the first ones it recorded";
+            case "unrecorded" -> "it changed scores, teams or boss bars, which undo does not put back";
+            default -> "its journal could not be written to disk: undo puts back only what was written before that";
+        };
     }
 
     /** Positions kept in all, the budget, changes listed and changes still open: the journal's pressure ({@code status}). */
@@ -1124,6 +1155,7 @@ public final class Journal {
         List<CompoundTag> players = new ArrayList<>();
         List<Summoned> entities = new ArrayList<>();
         Map<String, Integer> missing = new java.util.TreeMap<>();
+        List<Global> globals = new ArrayList<>();
         // The change's own file, then what happened afterwards ({@link #extend}: explosions, fire), each file with
         // its own palette and dimensions.
         for (int k = 0; ; k++) {
@@ -1161,6 +1193,13 @@ public final class Journal {
                             fileDims.add(g);
                         }
                         case 4 -> in.readUTF();
+                        case 9 -> {
+                            String gKind = in.readUTF(), gAfter = in.readUTF();
+                            int gn = in.readUnsignedByte();
+                            List<String> restore = new ArrayList<>();
+                            for (int i = 0; i < gn; i++) restore.add(in.readUTF());
+                            globals.add(new Global(gKind, gAfter, List.copyOf(restore)));
+                        }
                         case 5 -> players.add(NbtIo.read(in, NbtAccounter.unlimitedHeap()));
                         case 6, 7 -> {
                             int d = in.readUnsignedByte();
@@ -1205,7 +1244,7 @@ public final class Journal {
             }
         }
         }
-        return new Records(dims, dim, pos, before, after, tag, n, players, entities, missing);
+        return new Records(dims, dim, pos, before, after, tag, n, players, entities, missing, globals);
     }
 
     /** Drop the oldest changes beyond the budgets; never {@code ending} (the change ending now) nor the newest (E0.11). */

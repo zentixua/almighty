@@ -2105,6 +2105,27 @@ public final class GmServer {
         });
     }
 
+    /**
+     * Put back the global settings a change set (E3.2), newest first: each through vanilla's own commands, only while the
+     * setting still holds what the change left; the rest are conflicts. Server thread.
+     */
+    private JsonObject revertGlobals(List<Journal.Global> globals) {
+        JsonArray restored = new JsonArray(), conflicts = new JsonArray();
+        for (int i = globals.size() - 1; i >= 0; i--) {
+            Journal.Global g = globals.get(i);
+            var recorded = new ua.zentix.almighty.world.Globals.Recorded(g.kind(), g.after(), g.restore());
+            if (ua.zentix.almighty.world.Globals.holds(server, g.kind(), g.after()) && ua.zentix.almighty.world.Globals.restore(server, recorded)) {
+                restored.add(g.kind());
+            } else {
+                conflicts.add(g.kind());
+            }
+        }
+        JsonObject out = new JsonObject();
+        out.add("restored", restored);
+        if (!conflicts.isEmpty()) out.add("conflicts", conflicts);
+        return out;
+    }
+
     /** Changes whose revert is running: a second revert of one is refused until the first ends. */
     private final java.util.Set<Long> reverting = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
@@ -2239,7 +2260,7 @@ public final class GmServer {
                 if (only == null || only.block(rec.dims().get(rec.dim()[i]), rec.pos()[i])) kept.add(i);
             }
             missingSkipped = skipped;
-            if (only == null && kept.isEmpty() && skipped > 0 && rec.players().isEmpty() && rec.entities().isEmpty()) {
+            if (only == null && kept.isEmpty() && skipped > 0 && rec.players().isEmpty() && rec.entities().isEmpty() && rec.globals().isEmpty()) {
                 throw RpcException.conflict("Change " + id + " wrote only blocks whose mod is gone: " + rec.missing());
             }
             for (int i : kept) {
@@ -2326,6 +2347,8 @@ public final class GmServer {
             }
             // Entities and players at once, once the block pieces are queued (newest record first).
             JsonObject others = only == null ? revertOthers(rec, id) : restoreFor(rec, id, only);
+            // Global settings it set (E3.2), newest first, each only while it still holds what the change left.
+            if (only == null && !rec.globals().isEmpty()) others.add("globals", revertGlobals(rec.globals()));
             boolean whole = only == null && !others.has("incomplete") && skippedFinal == 0;
             Journal.Change now = Journal.current();
             long by = now == null ? 0 : now.id;

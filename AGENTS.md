@@ -637,6 +637,12 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   changed positions through `LevelChunk.setBlockState`, write sections directly and swap section objects. Bounded:
   32 768 copied sections in all, 8 192 block entities per snapshot. `-Dalmighty.strike.measure=true` logs how many
   recorded positions the hook saw (`GmBlastGameTests.strikeWithoutExplosionUndone`, `EffectTableTest.reachReadAndBounded`).
+  Global settings (E3.2, `world/Globals`): a `command` or `function` line the global lane parses as time, weather, a game rule,
+  difficulty or the world border records (type 9) the fingerprint it left and the vanilla commands that restore the value
+  before it (commands, not the settings' Java APIs, which differ between 1.21.1 and 26.x); an objective it adds records
+  its removal; an undo runs them newest first while the setting still holds what the change left (`globals.restored`,
+  `conflicts`); score, team and boss bar edits make the change's undo partial (`unrecorded`). Rules' and scripts' commands
+  are not recorded (`GmJournalGameTests.undoRestoresGlobalSettings`).
   Block-entity-only edits (container contents), killed or moved entities and the ender chest are not recorded. Writes are recorded at the start of `setBlockState` (true order; a block that
   rewrites itself while placed, such as redstone wire, reverts exactly). The index is saved at most every 5 s
   (tick end) and keeps at most 1000 changes; a change still running cannot be reverted; a revert is split into

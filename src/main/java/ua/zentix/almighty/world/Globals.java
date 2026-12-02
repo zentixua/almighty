@@ -1,0 +1,155 @@
+package ua.zentix.almighty.world;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.mojang.brigadier.arguments.BoolArgumentType;
+import com.mojang.brigadier.tree.ArgumentCommandNode;
+import com.mojang.brigadier.tree.CommandNode;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.phys.Vec3;
+import ua.zentix.almighty.act.CommandRunner;
+import ua.zentix.almighty.platform.Mc;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.TreeSet;
+
+/**
+ * Global settings for undo (E3.2, ADR-3): what a setting the global lane knows is now (a fingerprint) and the vanilla
+ * commands that put it back. Restoring through vanilla's own commands, run as the GM, works the same on every node:
+ * the settings' Java APIs differ between 1.21.1 and 26.x (game rules became registry entries, weather moved to
+ * {@code WeatherData}), their commands do not. A change records, per global line, the commands that restore the value
+ * before it and the fingerprint after it; an undo runs them only while the setting still holds what the change left
+ * (conflict-aware, as block writes). Server thread.
+ */
+public final class Globals {
+    private Globals() {}
+
+    /** One recorded global: its kind, the fingerprint the change left, and the commands that restore the value before. */
+    public record Recorded(String kind, String after, List<String> restore) {}
+
+    /** The value of a setting before a line runs: its fingerprint and restoring commands; null for a kind it cannot restore. */
+    public static Recorded before(MinecraftServer server, String kind) {
+        ServerLevel level = server.overworld();
+        List<String> restore = new ArrayList<>();
+        switch (kind) {
+            case "time" -> restore.add("time set " + Mc.dayTime(level));
+            case "weather" -> restore.add("weather " + Mc.weather(level));
+            case "difficulty" -> restore.add("difficulty " + server.getWorldData().getDifficulty().getSerializedName());
+            case "worldborder" -> {
+                var b = level.getWorldBorder();
+                restore.add(String.format(Locale.ROOT, "worldborder center %s %s", exact(b.getCenterX()), exact(b.getCenterZ())));
+                restore.add(String.format(Locale.ROOT, "worldborder set %s", plain(b.getSize())));
+            }
+            default -> {
+                if (!kind.startsWith("gamerule ")) return null;
+                String rule = kind.substring("gamerule ".length());
+                Integer value = query(server, rule);
+                if (value == null) return null;
+                restore.add("gamerule " + rule + " " + (isBoolean(server, rule) ? String.valueOf(value != 0) : String.valueOf(value)));
+            }
+        }
+        return new Recorded(kind, fingerprint(server, kind), List.copyOf(restore));
+    }
+
+    /**
+     * What a setting is now, as text two readings can compare. Time is the day time and the game time (the clock runs
+     * on, see {@link #holds}); weather, difficulty and the border their values; a game rule its value.
+     */
+    public static String fingerprint(MinecraftServer server, String kind) {
+        ServerLevel level = server.overworld();
+        return switch (kind) {
+            case "time" -> Mc.dayTime(level) + "/" + level.getGameTime();
+            case "weather" -> Mc.weather(level);
+            case "difficulty" -> server.getWorldData().getDifficulty().getSerializedName();
+            case "worldborder" -> {
+                var b = level.getWorldBorder();
+                yield plain(b.getCenterX()) + "," + plain(b.getCenterZ()) + "," + plain(b.getSize());
+            }
+            default -> kind.startsWith("gamerule ") ? String.valueOf(query(server, kind.substring("gamerule ".length())))
+                    : kind.startsWith("objective ") ? (objectives(server).contains(kind.substring("objective ".length())) ? "exists" : "absent") : "";
+        };
+    }
+
+    /**
+     * Whether the setting still holds what the change left ({@code after}). Time: nobody set it since, so the day time
+     * moved by the game time at most (the clock alone ran on, or the daylight cycle is off).
+     */
+    public static boolean holds(MinecraftServer server, String kind, String after) {
+        String now = fingerprint(server, kind);
+        if (!kind.equals("time")) return now.equals(after);
+        long[] a = time(after), n = time(now);
+        long day = n[0] - a[0], game = n[1] - a[1];
+        return day == 0 || day == game;
+    }
+
+    /** The commands to run for an undo of {@code g} now: the time keeps the ticks the clock ran since the change. */
+    public static List<String> restoring(MinecraftServer server, Recorded g) {
+        if (g.kind().equals("worldborder")) {
+            // Vanilla's worldborder commands fail when nothing would change: only the part that differs now.
+            var b = server.overworld().getWorldBorder();
+            String center = String.format(Locale.ROOT, "worldborder center %s %s", exact(b.getCenterX()), exact(b.getCenterZ()));
+            String size = String.format(Locale.ROOT, "worldborder set %s", plain(b.getSize()));
+            List<String> out = new ArrayList<>();
+            for (String c : g.restore()) if (!c.equals(center) && !c.equals(size)) out.add(c);
+            return out;
+        }
+        if (!g.kind().equals("time")) return g.restore();
+        long[] a = time(g.after()), n = time(fingerprint(server, "time"));
+        long before = Long.parseLong(g.restore().get(0).substring("time set ".length()));
+        return List.of("time set " + (before + (n[0] - a[0])));
+    }
+
+    /** Run {@code g}'s restoring commands as the GM; true if every one ran. */
+    public static boolean restore(MinecraftServer server, Recorded g) {
+        JsonArray r = CommandRunner.runAs(server, server.overworld(), Vec3.ZERO, restoring(server, g), CommandRunner.As.GM);
+        for (var e : r) if (!(e instanceof JsonObject o) || !o.get("ok").getAsBoolean()) return false;
+        return true;
+    }
+
+    /** Scoreboard objectives now (a line that adds one is undone by removing it). */
+    public static Set<String> objectives(MinecraftServer server) {
+        return new TreeSet<>(server.getScoreboard().getObjectiveNames());
+    }
+
+    private static long[] time(String fingerprint) {
+        int slash = fingerprint.indexOf('/');
+        return new long[] {Long.parseLong(fingerprint.substring(0, slash)), Long.parseLong(fingerprint.substring(slash + 1))};
+    }
+
+    /** A game rule's value through vanilla's own query (its result is the value; a boolean as 1 or 0); null if none. */
+    private static Integer query(MinecraftServer server, String rule) {
+        JsonArray r = CommandRunner.runAs(server, server.overworld(), Vec3.ZERO, List.of("gamerule " + rule), CommandRunner.As.GM);
+        if (r.size() == 0 || !(r.get(0) instanceof JsonObject o) || !o.get("ok").getAsBoolean() || !o.has("result")) return null;
+        return o.get("result").getAsInt();
+    }
+
+    /** Whether vanilla's {@code gamerule <rule> <value>} takes a boolean (its argument node's type). */
+    private static boolean isBoolean(MinecraftServer server, String rule) {
+        CommandNode<CommandSourceStack> node = server.getCommands().getDispatcher().getRoot().getChild("gamerule");
+        node = node == null ? null : node.getChild(rule);
+        if (node == null) return false;
+        for (CommandNode<CommandSourceStack> child : node.getChildren()) {
+            if (child instanceof ArgumentCommandNode<CommandSourceStack, ?> a && a.getType() instanceof BoolArgumentType) return true;
+        }
+        return false;
+    }
+
+    /**
+     * A coordinate exactly as given: vanilla centers a whole number on its block (0 becomes 0.5), but takes a number
+     * with a decimal point as it is.
+     */
+    private static String exact(double v) {
+        String p = plain(v);
+        return p.contains(".") ? p : p + ".0";
+    }
+
+    /** A coordinate or size as a command takes it, without exponent notation. */
+    private static String plain(double v) {
+        return java.math.BigDecimal.valueOf(v).stripTrailingZeros().toPlainString();
+    }
+}

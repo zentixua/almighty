@@ -47,7 +47,7 @@ class ConfirmationsTest {
         assertEquals(Confirmations.Undo.REVERTIBLE, Confirmations.undo("build"));
         // Commands: the decision path sets REVERTIBLE from the effects it read (only block writes); nothing claimed here.
         assertEquals(Confirmations.Undo.UNSTATED, Confirmations.undo("command"));
-        assertEquals(Confirmations.Undo.UNSTATED, Confirmations.undo("give"));
+        assertEquals(Confirmations.Undo.UNSTATED, Confirmations.undo("rule.add"));
     }
 
     @Test
@@ -60,7 +60,7 @@ class ConfirmationsTest {
         assertNull(c.byNonce(p.nonce(), guesser), "locked: not even the right one is looked up");
         assertSame(p, c.byNonce(p.nonce(), alex), "others are not locked");
         assertSame(p, c.byNonce(p.nonce(), null), "the console is never locked");
-        now.addAndGet(Confirmations.PER_PLAYER_MS);
+        now.addAndGet(Confirmations.GUESS_WINDOW_MS);
         assertFalse(c.guessLocked(guesser));
         assertSame(p, c.byNonce(p.nonce(), guesser), "after 10 minutes");
     }
@@ -88,6 +88,23 @@ class ConfirmationsTest {
         assertEquals("/kill @e", p.describe().get("call").getAsString());
     }
 
+    /** E2.8: the admin asks' limits are the owner's defaults ([defaults] admin_asks_per_hour, admin_ask_minutes). */
+    @Test
+    void adminAskLimitsAreTheOwnersDefaults() throws Exception {
+        Policies p = Policies.of(Policy.defaults());
+        try {
+            p.set(Policy.parse("[defaults]\nadmin_asks_per_hour = 2\nadmin_ask_minutes = 1"));
+            c.ask(Confirmations.Kind.ADMIN, gm, "build", JsonParser.parseString("{\"ops\":[1]}").getAsJsonObject(), null, Node.BUILD, alex, "Alex");
+            now.addAndGet(60_000);
+            c.ask(Confirmations.Kind.ADMIN, gm, "build", JsonParser.parseString("{\"ops\":[2]}").getAsJsonObject(), null, Node.BUILD, alex, "Alex");
+            RpcException e = assertThrows(RpcException.class, () -> c.ask(Confirmations.Kind.ADMIN, gm, "build",
+                    JsonParser.parseString("{\"ops\":[3]}").getAsJsonObject(), null, Node.BUILD, UUID.randomUUID(), "Sam"));
+            assertTrue(e.getMessage().contains("this hour"), "two an hour: " + e.getMessage());
+        } finally {
+            p.set(Policy.defaults());
+        }
+    }
+
     @Test
     void questionsExpire() throws Exception {
         var p = c.ask(Confirmations.Kind.REQUESTER, gm, "command", cmd("kill @e"), alex, Node.COMMAND, alex, "Alex");
@@ -112,13 +129,13 @@ class ConfirmationsTest {
                 JsonParser.parseString("{\"ops\":[2]}").getAsJsonObject(), null, Node.BUILD, alex, "Alex"));
         assertEquals(429, e.status());
         // At most 20 per hour overall.
-        for (int i = 0; i < Confirmations.PER_HOUR - 1; i++) {
+        for (int i = 0; i < Policy.Defaults.DEFAULT.adminAsksPerHour() - 1; i++) {
             c.ask(Confirmations.Kind.ADMIN, gm, "build", JsonParser.parseString("{\"ops\":[" + (10 + i) + "]}").getAsJsonObject(),
                     null, Node.BUILD, UUID.randomUUID(), "P" + i);
         }
         assertThrows(RpcException.class, () -> c.ask(Confirmations.Kind.ADMIN, gm, "build",
                 JsonParser.parseString("{\"ops\":[99]}").getAsJsonObject(), null, Node.BUILD, UUID.randomUUID(), "Late"));
-        assertEquals(Confirmations.PER_HOUR, c.waitingForAdmins().size());
+        assertEquals(Policy.Defaults.DEFAULT.adminAsksPerHour(), c.waitingForAdmins().size());
         // Only a verified holder of the right decides.
         assertTrue(c.decide(first, UUID.randomUUID(), "Nobody", true, n -> false).contains("do not hold"));
         // Holding the call's own node is not enough: deciding for others needs almighty.approve (final audit m2).

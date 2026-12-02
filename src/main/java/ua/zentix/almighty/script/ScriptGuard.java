@@ -1,0 +1,209 @@
+package ua.zentix.almighty.script;
+
+import org.codehaus.groovy.ast.ASTNode;
+import org.codehaus.groovy.ast.ClassCodeVisitorSupport;
+import org.codehaus.groovy.ast.ClassNode;
+import org.codehaus.groovy.ast.expr.ArgumentListExpression;
+import org.codehaus.groovy.ast.expr.ClassExpression;
+import org.codehaus.groovy.ast.expr.ConstructorCallExpression;
+import org.codehaus.groovy.ast.expr.Expression;
+import org.codehaus.groovy.ast.expr.MethodCallExpression;
+import org.codehaus.groovy.ast.expr.PropertyExpression;
+import org.codehaus.groovy.ast.expr.StaticMethodCallExpression;
+import org.codehaus.groovy.ast.expr.TupleExpression;
+import org.codehaus.groovy.ast.expr.VariableExpression;
+import org.codehaus.groovy.classgen.GeneratorContext;
+import org.codehaus.groovy.control.CompilationFailedException;
+import org.codehaus.groovy.control.CompilationUnit;
+import org.codehaus.groovy.control.CompilePhase;
+import org.codehaus.groovy.control.CompilerConfiguration;
+import org.codehaus.groovy.control.Phases;
+import org.codehaus.groovy.control.SourceUnit;
+import org.codehaus.groovy.control.customizers.CompilationCustomizer;
+import org.codehaus.groovy.control.messages.SyntaxErrorMessage;
+import org.codehaus.groovy.syntax.SyntaxException;
+
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * The script accident guard (plan 4.11, E2.9) on the Groovy AST rather than the source text: calls known to crash or
+ * freeze the server (chunk tickets, synchronous chunk loads, threads and deferred tasks handed to the game, event-bus
+ * listeners, sleeping, JVM exit and processes) are read from the parse, so a comment or a string that names them is
+ * not refused and a call is not hidden by spacing. Groovy's own {@code SecureASTCustomizer} checks receivers by
+ * resolved class only, which a dynamic script rarely has (most receivers are untyped variables); this visitor matches
+ * the names the parse gives at conversion, as the regexes did, which is what an accident guard needs (not security: a
+ * determined script still reaches the JVM, which is why the engine is owner-only). Used as a compilation customizer
+ * by {@link Scripts#compile} and, for the bridge's early 403, by {@link #check}.
+ */
+public final class ScriptGuard extends CompilationCustomizer {
+    static final String TICKETS = "chunk tickets from a script crash the server: for a distant place use area.prepare";
+    static final String CHUNK = "getChunk loads a chunk synchronously (the server freezes): use getChunkNow, and area.prepare for a distant place";
+    static final String THREADS = "do not hand threads or deferred tasks to the game: react to events with rule.add";
+    static final String BUS = "no event bus listeners from a script: react to events with rule.add";
+    static final String SLEEP = "sleeping on the server thread freezes the game: wait between calls, and use every in a rule";
+    static final String EXIT = "no JVM exit or processes from the game";
+
+    /** Names that are refused wherever the parse names them (a class, a static member). */
+    private static final Map<String, String> NAMES = Map.of(
+            "TicketType", TICKETS, "Executors", THREADS, "CompletableFuture", THREADS, "ProcessBuilder", EXIT, "EVENT_BUS", BUS);
+    /** Methods refused whatever they are called on. */
+    private static final Map<String, String> METHODS = Map.ofEntries(
+            Map.entry("addRegionTicket", TICKETS), Map.entry("addTicket", TICKETS), Map.entry("forceChunk", TICKETS),
+            Map.entry("setChunkForced", TICKETS), Map.entry("getChunk", CHUNK), Map.entry("getChunkAt", CHUNK),
+            Map.entry("addListener", BUS));
+    /** Methods refused on an explicit receiver (a task handed to an executor, a bus registration). */
+    private static final Map<String, String> ON_RECEIVER = Map.of("execute", THREADS, "submit", THREADS, "schedule", THREADS, "register", BUS);
+    private static final Set<String> NEW = Set.of("Thread", "Timer", "ProcessBuilder");
+
+    public ScriptGuard() {
+        super(CompilePhase.CONVERSION);
+    }
+
+    @Override
+    public void call(SourceUnit source, GeneratorContext context, ClassNode classNode) throws CompilationFailedException {
+        Visitor v = new Visitor(source);
+        String imported = imports(source.getAST());
+        if (imported != null) v.deny(imported, classNode);
+        v.visitClass(classNode);
+        if (v.why != null) {
+            source.getErrorCollector().addError(new SyntaxErrorMessage(new SyntaxException("denied: " + v.why,
+                    v.at.getLineNumber(), v.at.getColumnNumber()), source));
+        }
+    }
+
+    /** The reason this script source is refused, or null (also null when it does not parse: the compile reports that). */
+    public static String check(String code) {
+        if (code == null) return null;
+        CompilationUnit unit = new CompilationUnit(new CompilerConfiguration());
+        SourceUnit source = unit.addSource("guard.groovy", code);
+        try {
+            unit.compile(Phases.CONVERSION);
+        } catch (RuntimeException e) {
+            // CompilationFailedException among them: the real compile reports a syntax error.
+            return null;
+        }
+        String imported = imports(source.getAST());
+        if (imported != null) return imported;
+        for (ClassNode c : unit.getAST().getClasses()) {
+            Visitor v = new Visitor(source);
+            v.visitClass(c);
+            if (v.why != null) return v.why;
+        }
+        return null;
+    }
+
+    /** Types whose import under another name, or whose static members imported, would hide a refused call. */
+    private static final Set<String> HIDDEN = Set.of("Thread", "Timer", "ProcessBuilder", "Runtime", "System");
+
+    /**
+     * Imports that hide a refused name (review of E2.9): any import of a refused class ({@link #NAMES}), and an alias or
+     * a static import of {@link #HIDDEN} ({@code import static java.lang.Thread.sleep as nap}).
+     */
+    private static String imports(org.codehaus.groovy.ast.ModuleNode module) {
+        if (module == null) return null;
+        java.util.List<org.codehaus.groovy.ast.ImportNode> all = new java.util.ArrayList<>(module.getImports());
+        all.addAll(module.getStaticImports().values());
+        all.addAll(module.getStaticStarImports().values());
+        for (org.codehaus.groovy.ast.ImportNode i : all) {
+            if (i.getType() == null) continue;
+            String type = i.getType().getNameWithoutPackage();
+            if (NAMES.containsKey(type)) return NAMES.get(type);
+            boolean renamed = i.getAlias() != null && !i.getAlias().equals(i.isStatic() ? i.getFieldName() : type);
+            if (HIDDEN.contains(type) && (i.isStatic() || i.isStar() || renamed)) {
+                return type.equals("Thread") ? SLEEP + "; nor start threads" : type.equals("Timer") ? THREADS : EXIT;
+            }
+        }
+        return null;
+    }
+
+    private static final class Visitor extends ClassCodeVisitorSupport {
+        private final SourceUnit source;
+        String why;
+        ASTNode at;
+
+        Visitor(SourceUnit source) {
+            this.source = source;
+        }
+
+        @Override
+        protected SourceUnit getSourceUnit() {
+            return source;
+        }
+
+        private void deny(String reason, ASTNode node) {
+            if (why == null) {
+                why = reason;
+                at = node;
+            }
+        }
+
+        /** The name the parse gives a receiver or class reference: a variable, a class, or a qualified name's last part. */
+        private static String name(Expression e) {
+            if (e instanceof VariableExpression v) return v.getName();
+            if (e instanceof ClassExpression c) return c.getType().getNameWithoutPackage();
+            if (e instanceof PropertyExpression p) return p.getPropertyAsString();
+            return null;
+        }
+
+        private static int arguments(Expression args) {
+            return args instanceof TupleExpression t ? t.getExpressions().size() : args == ArgumentListExpression.EMPTY_ARGUMENTS ? 0 : 1;
+        }
+
+        @Override
+        public void visitMethodCallExpression(MethodCallExpression call) {
+            String method = call.getMethodAsString();
+            Expression receiver = call.getObjectExpression();
+            String on = name(receiver);
+            if (method != null) {
+                if (METHODS.containsKey(method)) deny(METHODS.get(method), call);
+                else if (ON_RECEIVER.containsKey(method) && !call.isImplicitThis()) deny(ON_RECEIVER.get(method), call);
+                else if (method.startsWith("start") && "Thread".equals(on)) deny(THREADS, call);
+                else if (method.equals("sleep") && (call.isImplicitThis() || "Thread".equals(on) || "this".equals(on))) deny(SLEEP, call);
+                else if (method.equals("wait") && arguments(call.getArguments()) == 0) deny(SLEEP, call);
+                else if (method.equals("exit") && "System".equals(on)) deny(EXIT, call);
+                else if (Set.of("exec", "exit", "halt").contains(method)
+                        && (receiver instanceof MethodCallExpression m && "getRuntime".equals(m.getMethodAsString()) || "Runtime".equals(on))) {
+                    deny(EXIT, call);
+                }
+            }
+            if (on != null && NAMES.containsKey(on)) deny(NAMES.get(on), call);
+            super.visitMethodCallExpression(call);
+        }
+
+        @Override
+        public void visitStaticMethodCallExpression(StaticMethodCallExpression call) {
+            String method = call.getMethod();
+            if (METHODS.containsKey(method)) deny(METHODS.get(method), call);
+            else if (method.equals("sleep")) deny(SLEEP, call);
+            super.visitStaticMethodCallExpression(call);
+        }
+
+        @Override
+        public void visitConstructorCallExpression(ConstructorCallExpression call) {
+            String type = call.getType().getNameWithoutPackage();
+            if (NEW.contains(type)) deny(type.equals("ProcessBuilder") ? EXIT : THREADS, call);
+            super.visitConstructorCallExpression(call);
+        }
+
+        @Override
+        public void visitPropertyExpression(PropertyExpression p) {
+            String n = p.getPropertyAsString();
+            if (n != null && NAMES.containsKey(n)) deny(NAMES.get(n), p);
+            super.visitPropertyExpression(p);
+        }
+
+        @Override
+        public void visitVariableExpression(VariableExpression v) {
+            if (NAMES.containsKey(v.getName())) deny(NAMES.get(v.getName()), v);
+            super.visitVariableExpression(v);
+        }
+
+        @Override
+        public void visitClassExpression(ClassExpression c) {
+            String n = c.getType().getNameWithoutPackage();
+            if (NAMES.containsKey(n)) deny(NAMES.get(n), c);
+            super.visitClassExpression(c);
+        }
+    }
+}

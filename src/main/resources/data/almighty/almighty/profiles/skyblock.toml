@@ -2,11 +2,8 @@
 # challenge is about unless the house norms say so.
 version = 2
 description = "Skyblock: help on your own island; others' islands are theirs; the challenge stays a challenge"
-reach = "friends"
-floor = "member"
 above_rights = "ask_owner_now"
 owner_decides_unrestorable = true
-notify_victim = "never"
 norms_example = "Skyblock with friends. Help on your own island, explain recipes, but don't hand out ores or rare items: the challenge is the point. Visiting each other is fine, griefing islands is not."
 
 [roles.guest]

@@ -42,6 +42,11 @@ public final class FeedListeners {
         GmServer gm = GmServer.of(Mc.server(p));
         // Plan 4.5: joining players are told an AI reads messages addressed to it (safety.privacy_notice); not bots.
         if (gm != null && gm.bots().of(p) == null && gm.policies().current().safety().privacyNotice()) privacyNotice(p);
+        // E10.2 (principle 7): a lifted default that concerns players is told at every join; not to bots.
+        if (gm != null && gm.bots().of(p) == null) {
+            net.minecraft.network.chat.Component lifted = liftedLine(gm, p);
+            if (lifted != null) p.sendSystemMessage(lifted);
+        }
         // E6.6: vanilla re-sends no resource pack on reconnect: the packs active for this player go again.
         if (gm != null) gm.packs().joined(p);
         // A single-player world opened to LAN: the first guest makes the agent ask the host once (F16).
@@ -70,6 +75,20 @@ public final class FeedListeners {
         p.sendSystemMessage(ua.zentix.almighty.policy.Prompts.line(GmMessages.get("almighty.gm.privacy_notice", lang).copy()
                 .withStyle(s -> s.withClickEvent(Mc.suggestCommand("/gm ")).withHoverEvent(Mc.showText(hover)))));
         return true;
+    }
+
+    /**
+     * The join line of lifted defaults (E10.2): "Here the game master may also: bots that look like players (member
+     * and up), …", with {@code /almighty whoami} for who allowed each; null when every default holds.
+     */
+    public static net.minecraft.network.chat.Component liftedLine(GmServer gm, ServerPlayer p) {
+        java.util.List<String[]> rows = gm.gate().liftedForJoin(p.getUUID());
+        if (rows.isEmpty()) return null;
+        java.util.Set<String> parts = new java.util.LinkedHashSet<>();
+        for (String[] r : rows) parts.add(ua.zentix.almighty.policy.effect.Effect.words(r[0]) + " (" + r[1] + ")");
+        String lang = GmMessages.language(p);
+        return ua.zentix.almighty.policy.Prompts.line(GmMessages.get("almighty.gm.lifted", lang, String.join(", ", parts)).copy()
+                .withStyle(s -> s.withClickEvent(Mc.suggestCommand("/almighty whoami"))));
     }
 
     public static void onLogout(ServerPlayer p) {

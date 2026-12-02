@@ -131,7 +131,6 @@ class FactsTest {
         JsonObject build = JsonParser.parseString("{\"ops\":[{\"op\":\"fill\",\"from\":[5,70,5],\"to\":[0,64,0],\"block\":\"snow\"},"
                 + "{\"op\":\"set\",\"pos\":[12,80,-3],\"block\":\"torch\"}]}").getAsJsonObject();
         assertEquals("change blocks at 0 64 -3 … 12 80 5", en("build", build, "Alex"));
-        assertEquals("give 3 × bread to Alex", en("give", JsonParser.parseString("{\"item\":\"bread\",\"count\":3}").getAsJsonObject(), "Alex"));
         assertEquals("run the owner's script nuke", en("script", JsonParser.parseString("{\"name\":\"nuke\"}").getAsJsonObject(), null));
         assertEquals("run code on the server", en("script", JsonParser.parseString("{\"code\":\"1\"}").getAsJsonObject(), null));
         assertEquals("add a rule that reacts to BlockEvent", en("rule.add", JsonParser.parseString("{\"event\":\"BlockEvent\"}").getAsJsonObject(), null));

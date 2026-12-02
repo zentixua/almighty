@@ -48,7 +48,10 @@ public final class GmSafetyGameTests {
             check(e.status() == 403 && e.code().equals("denied"), c + ": " + e.code());
         }
         check(!h.getLevel().noSave, "save-off did not run");
-        check(refused(gm, "build", params("{\"ops\":[{\"op\":\"set\",\"pos\":[20480000,64,0],\"block\":\"stone\"}]}")).status() == 403, "plot build");
+        // Sable's plot band is declared by its compat module (E2.9): only on nodes that run Sable (DenyListTest covers
+        // the rule itself on every node).
+        if (ua.zentix.almighty.world.UnsafeRegions.at(20480000) != null)
+            check(refused(gm, "build", params("{\"ops\":[{\"op\":\"set\",\"pos\":[20480000,64,0],\"block\":\"stone\"}]}")).status() == 403, "plot build");
         check(refused(gm, "script", params("{\"code\":\"Thread.sleep(50)\"}")).status() == 403, "sleep script");
         h.succeed();
     }

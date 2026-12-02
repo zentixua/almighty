@@ -60,6 +60,29 @@ public final class PolicyEdits {
             // allow_from: dropping it, or a range not listed before, lets the token in from more places.
             List<String> was = from(old, a), now = from(neu, a);
             if (!was.isEmpty() && (now.isEmpty() || !was.containsAll(now))) out.add("agent " + a + " accepted from more addresses (allow_from)");
+            // E2.11: the agent's own rows: refusing less, or giving more (a kind to a lower role, or a new one).
+            Policy.AgentRules ro = old.agents().get(a), rn = neu.agents().get(a);
+            Set<String> denyWas = ro == null ? Set.of() : ro.deny(), denyNow = rn == null ? Set.of() : rn.deny();
+            if (!denyNow.containsAll(denyWas)) out.add("agent " + a + " refuses less (deny)");
+            Map<String, Set<String>> inWas = ro == null ? Map.of() : ro.denyIn(), inNow = rn == null ? Map.of() : rn.denyIn();
+            for (Map.Entry<String, Set<String>> z : inWas.entrySet()) {
+                if (!inNow.getOrDefault(z.getKey(), Set.of()).containsAll(z.getValue())) out.add("agent " + a + " refuses less in zone " + z.getKey() + " (deny_in)");
+            }
+            Map<Role, Set<String>> gWas = ro == null ? Map.of() : ro.grant(), gNow = rn == null ? Map.of() : rn.grant();
+            for (Map.Entry<Role, Set<String>> g : gNow.entrySet()) {
+                for (String k : g.getValue()) {
+                    boolean before = false;
+                    for (Map.Entry<Role, Set<String>> w : gWas.entrySet()) if (w.getValue().contains(k) && g.getKey().atLeast(w.getKey())) before = true;
+                    if (!before) out.add("agent " + a + " gives " + k + " to " + g.getKey().id() + " (grant)");
+                }
+            }
+        }
+        // A zone an agent's deny_in names guards as the agent's own rows do (E2.11): moving or removing it narrows them.
+        Set<String> agentZones = new LinkedHashSet<>();
+        for (Policy.AgentRules r : old.agents().values()) agentZones.addAll(r.denyIn().keySet());
+        for (String z : agentZones) {
+            Policy.Zone was = old.zones().get(z), now = neu.zones().get(z);
+            if (was != null && (now == null || !sameBox(was, now))) out.add("zone " + z + " moved (an agent's deny_in names it)");
         }
         for (Map.Entry<String, Policy.Zone> e : old.zones().entrySet()) {
             Policy.Zone was = e.getValue(), now = neu.zones().get(e.getKey());
@@ -75,6 +98,7 @@ public final class PolicyEdits {
         if (!neu.safety().confirmFirst().containsAll(old.safety().confirmFirst())) out.add("fewer kinds need confirmation (confirm_first)");
         if (old.safety().privacyNotice() && !neu.safety().privacyNotice()) out.add("joining players no longer told an AI reads their messages (privacy_notice)");
         if (neu.limits().wider(old.limits())) out.add("larger quotas");
+        if (neu.numbers().wider(old.numbers())) out.add("looser defaults");
         // F17: version 2 starts new worlds on a profile template instead of today's rules.
         return out.isEmpty() ? null : String.join("; ", out);
     }

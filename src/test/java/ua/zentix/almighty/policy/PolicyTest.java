@@ -145,4 +145,28 @@ class PolicyTest {
         assertThrows(Policy.Invalid.class, () -> Policy.parse("[agents.x]\nprofile = \"tiny\""));
         assertThrows(Policy.Invalid.class, () -> Policy.parse("[agents.x]\nimages = \"no\""));
     }
+
+    /** E2.8: [defaults] reads each owner default with today's value when absent; mistakes are named; larger is wider. */
+    @Test
+    void defaultsParse() throws Exception {
+        assertEquals(Policy.Defaults.DEFAULT, Policy.parse("").numbers(), "absent: today's values");
+        assertEquals(Policy.Defaults.DEFAULT, Policy.parse(Policy.template(Policy.Preset.FRIENDS)).numbers(), "the template's lines are comments");
+        Policy.Defaults d = Policy.parse("[defaults]\nscript_ms_below_owner = 200\nrule_budget_ms_below_owner = 5.5\nmax_rules = 10\n"
+                + "conversation_seconds = 0\nadmin_asks_per_hour = 2").numbers();
+        assertEquals(200, d.scriptMsBelowOwner());
+        assertEquals(5.5, d.ruleBudgetMsBelowOwner());
+        assertEquals(10, d.maxRules());
+        assertEquals(0, d.conversationMs());
+        assertEquals(2, d.adminAsksPerHour());
+        assertEquals(Policy.Defaults.DEFAULT.maxAreasPerAgent(), d.maxAreasPerAgent(), "unnamed keys keep their default");
+        assertTrue(d.wider(Policy.Defaults.DEFAULT), "longer scripts are wider");
+        assertFalse(Policy.parse("[defaults]\nmax_rules = 10").numbers().wider(Policy.Defaults.DEFAULT), "fewer rules narrow");
+        assertTrue(Policy.parse("[defaults]\ndigest_minutes = 1").numbers().wider(Policy.Defaults.DEFAULT), "a more frequent digest asks more");
+        for (String[] bad : new String[][]{{"[defaults]\nscript_ms_below_owner = 20000", "script_ms_below_owner"},
+                {"[defaults]\nmax_rules = 1.5", "max_rules"}, {"[defaults]\nrule_budget_ms_below_owner = \"x\"", "rule_budget_ms_below_owner"},
+                {"[defaults]\ncooldown = 3", "unknown key cooldown"}, {"defaults = 3", "a table [defaults]"}}) {
+            Policy.Invalid e = assertThrows(Policy.Invalid.class, () -> Policy.parse(bad[0]), bad[0]);
+            assertTrue(e.getMessage().contains(bad[1]), e.getMessage());
+        }
+    }
 }

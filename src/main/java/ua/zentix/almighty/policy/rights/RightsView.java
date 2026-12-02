@@ -35,19 +35,44 @@ public final class RightsView {
         return b.toString();
     }
 
+    /** The disguise row's kind (E10.2): bots that look like players. */
+    public static final String DISGUISE = RightsCompiler.node(ua.zentix.almighty.policy.Node.BOTS_DISGUISE);
+
     /**
      * What concerns one player (E10.1, principle 7: a lifted default is seen by the players it affects): every grant of
-     * a kind others may use on them ({@code others.*}), whoever it is for, and every grant lifted for this player's own
-     * subject by a click grant ({@code grant by …}); each as {kind, who, source}. Rows in the table's order.
+     * a kind others may use on them ({@code others.*}), whoever it is for, the disguise row lifted below the owner (E10.2:
+     * a bot may look like a player), and every grant lifted for this player's own subject by a click grant
+     * ({@code grant by …}); each as {class, kind, who, source}. Rows in the table's order.
      */
     public static List<String[]> concerning(RightsTable t, RightsTable.Subject s, long now) {
         List<String[]> out = new ArrayList<>();
         for (RightsTable.Row r : t.rows()) {
             if (r.grant() != RightsTable.Grant.ALLOW || r.until() != 0 && now >= r.until()) continue;
             if (r.kind().startsWith("others.")) out.add(new String[]{"others", r.kind(), who(r.who()), r.source()});
+            else if (r.kind().equals(DISGUISE) && lifted(r)) out.add(new String[]{"others", "bots.disguise", who(r.who()), r.source()});
             else if (r.source().startsWith("grant by ") && r.who().matches(s)) out.add(new String[]{"lifted", r.kind(), who(r.who()), r.source()});
         }
         return out;
+    }
+
+    /**
+     * The rows a joining player is told of (E10.2, principle 7: "a lifted default can be seen by the players it
+     * affects"): of {@link #concerning}, the disguise row lifted below the owner and grants of {@code others.*} that
+     * are not the world profile's own defaults (a click grant, a zone's {@code agent_may}, a plugin's value); each as
+     * {kind, who, source}. Empty when every default holds.
+     */
+    public static List<String[]> liftedForJoin(RightsTable t, RightsTable.Subject s, long now) {
+        List<String[]> out = new ArrayList<>();
+        for (String[] r : concerning(t, s, now)) {
+            if (!r[0].equals("others")) continue;
+            if (r[1].equals("bots.disguise") || !r[3].startsWith("profile ")) out.add(new String[]{r[1], r[2], r[3]});
+        }
+        return out;
+    }
+
+    /** A grant below the owner: who it reaches is not the owner alone (the owner holds every row anyway). */
+    private static boolean lifted(RightsTable.Row r) {
+        return !(r.who() instanceof RightsTable.AtLeast a && a.role() == ua.zentix.almighty.policy.Role.OWNER);
     }
 
     static String who(RightsTable.Who w) {

@@ -43,8 +43,35 @@ mistake keeps the current settings, and the log names the key.
 | `scripts.enabled` | `true` | Groovy scripts and rules with a script. Off: both are refused, and saved rules with a script stay in the file but do not load. |
 | `bots.max` | `8` | Most bots on the server at once. A bot costs the server as much as a player. |
 | `bots.marker` | `"[bot]"` | Marker before a bot's name in the tab list and chat. Empty: no marker. |
-| `bots.allow_disguise` | `false` | Allow a bot without the marker, or with the name or skin of a player the server knows. The bot keeps its own UUID and gives a name up when that player joins. |
 | `display_name` | `"Almighty"` | The game master's name as players see it: its chat lines ("Almighty: …", "Almighty → you: …" for a private answer), the server's questions and notices, and the source of its commands. 2 to 24 letters, digits, spaces, `_`, `'` or `-`; anything else falls back to "Almighty". |
+
+## Product defaults: `[defaults]` in `policy.toml`
+
+Every number that shapes what players and agents may do is a default you can change in `config/almighty/policy.toml`
+under `[defaults]` (the file lists them, commented, with today's values). Raising one counts as granting more when the
+game master proposes the change, so it waits for you.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `script_ms_below_owner` | `50` | How long one script call made below the owner may run, in ms. Your own scripts may run up to 10 s. |
+| `rule_budget_ms_below_owner` | `2.5` | A rule's time per tick, in ms, when it was made below the owner. |
+| `rule_ttl_days_below_owner` | `7` | How long a rule made below the owner lives at most, in days. |
+| `max_rules` | `100` | Rules on the server at once. |
+| `max_areas_per_agent` | `16` | Areas one agent may keep loaded at once. |
+| `conversation_seconds` | `180` | After the game master spoke to a player, how long that player's chat is meant for it without its name. |
+| `admin_asks_per_hour` | `20` | Requests above a player's rights put to the admins per hour, all players together. |
+| `admin_ask_minutes` | `10` | One such request per player in this many minutes; also the window for `direct_asks_per_admin`. |
+| `direct_asks_per_admin` | `3` | Direct chat questions to one admin in `admin_ask_minutes`; the rest wait in `/almighty inbox`. |
+| `owner_asks_per_hour` | `6` | The one-line questions to an owner per hour. |
+| `digest_minutes` | `10` | The admins' quiet summary line of waiting requests, at most this often. |
+
+## Stability caps
+
+These protect the server from crashing or stalling and are not settings: a script never runs past 10 s (the tick
+watchdog), the game master keeps at most `work.max_chunks` chunks loaded and releases at most 64 a tick, one `fill` or
+`clone` call reaches at most 131 072 positions, a function runs at most its line cap, a rule turns itself off past its
+time budget, 10 errors in a row or 200 feed lines in a second, and the deny list (`stop`, `forceload add`, far
+coordinates) holds for every agent.
 
 ## Files Almighty keeps
 

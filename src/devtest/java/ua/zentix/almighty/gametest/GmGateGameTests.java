@@ -44,10 +44,20 @@ public final class GmGateGameTests {
     }
 
     private static RpcException refused(GmServer gm, String method, JsonObject p) {
+        java.util.concurrent.CompletableFuture<?> f;
         try {
-            gm.dispatch().invoke(GM, method, p);
+            f = gm.dispatch().invoke(GM, method, p);
         } catch (RpcException e) {
             return e;
+        }
+        // A refusal read on the game's parse (E2.10) comes through the call's future, decided on the server thread.
+        if (f.isCompletedExceptionally()) {
+            try {
+                f.join();
+            } catch (java.util.concurrent.CompletionException e) {
+                if (e.getCause() instanceof RpcException r) return r;
+                throw e;
+            }
         }
         throw new GameTestAssertException(method + " was allowed: " + p);
     }
@@ -199,11 +209,19 @@ public final class GmGateGameTests {
             RpcException e = refused(gm, "command", split);
             check(e.status() == 403 && e.code().equals("policy"), "split prefix: " + e.getMessage());
             JsonObject escaped = new JsonObject();
-            escaped.add("commands", list("tellraw @a {text:\"x\",click_event:{action:\"run_com\\u006dand\",command:\"/op x\"}}"));
+            // Read on the game's parse (E2.10): each version's own click syntax (1.21.1 ignores 26.x's keys, so a
+            // 26.x-shaped click there is no click at all), and the dialog command exists only on 26.x.
+            //? if >=26.1 {
+            /*escaped.add("commands", list("tellraw @a {text:\"x\",click_event:{action:\"run_com\\u006dand\",command:\"/op x\"}}"));
+            *///?} else {
+            escaped.add("commands", list("tellraw @a {\"text\":\"x\",\"clickEvent\":{\"action\":\"run_com\\u006dand\",\"value\":\"/op x\"}}"));
+            //?}
             check(refused(gm, "command", escaped).status() == 403, "escaped run_command");
-            JsonObject dialog = new JsonObject();
+            //? if >=26.1 {
+            /*JsonObject dialog = new JsonObject();
             dialog.add("commands", list("dialog show @a minecraft:server_links"));
             check(refused(gm, "command", dialog).status() == 403, "dialog");
+            *///?}
             JsonObject continued = new JsonObject();
             continued.add("lines", list("sto\\", "p"));
             RpcException c = refused(gm, "function", continued);
@@ -341,10 +359,8 @@ public final class GmGateGameTests {
             check(heard == online, "auto, few online: a reply without recipients is public (" + heard + " of " + online + ")");
             check(refused(gm, "file", params("{\"action\":\"write\",\"path\":\"world.toml\",\"text\":\"profile = \\\"public\\\"\",\"for\":\"%s\"}", friendTicket)).status() == 403,
                     "a friend chose the world's profile");
-            // A profile that grants waits for the owner's own click (F16), then applies.
-            RpcException asked = refused(gm, "file", params("{\"action\":\"write\",\"path\":\"world.toml\",\"text\":\"profile = \\\"public\\\"\",\"for\":\"%s\"}", ownerTicket));
-            check(asked.status() == 202, "choosing public waits for the owner's click: " + asked.status());
-            gm.decisions().decide(gm.decisions().confirmations().get(asked.details().get("id").getAsString()).nonce(), owner, true);
+            // Public only narrows survival-friends (who may ask is the preset's, E10.2): the owner's choice applies at once.
+            gm.dispatch().invoke(GM, "file", params("{\"action\":\"write\",\"path\":\"world.toml\",\"text\":\"profile = \\\"public\\\"\",\"for\":\"%s\"}", ownerTicket)).join();
             gm.profiles().refresh(h.getLevel().getServer().getResourceManager(), Long.MAX_VALUE / 2);
             check(gm.profile().name().equals("public"), "the world chose public: " + gm.profile().name());
             heard = gm.dispatch().invoke(GM, "say", params("{\"text\":\"done\",\"for\":\"%s\"}", ownerTicket)).join().getAsJsonObject().get("players").getAsInt();

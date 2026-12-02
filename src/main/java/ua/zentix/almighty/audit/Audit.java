@@ -126,7 +126,7 @@ public final class Audit {
         return true;
     }
 
-    /** F12: a player's message the server did not pass on to the agent ({@code reason}: not_heard, limit, cooling). */
+    /** F12: a player's message the server did not pass on to the agent ({@code reason}: not_heard, limit). */
     public void dropped(String player, java.util.UUID uuid, String reason, String input) {
         JsonObject e = new JsonObject();
         e.addProperty("n", seq.incrementAndGet());

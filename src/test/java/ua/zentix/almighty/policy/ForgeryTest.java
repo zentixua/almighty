@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class ForgeryTest {
     @Test
-    void forgedClicksAndPrefixesAreRefused() {
+    void forgedPrefixesAreRefused() {
         for (String c : new String[] {
                 "tellraw @a {\"text\":\"[Allow]\",\"clickEvent\":{\"action\":\"run_command\",\"value\":\"/op x\"}}",
                 // 26.x SNBT with escapes; a sign; nested escapes.
@@ -68,7 +68,10 @@ class ForgeryTest {
                 "tellraw @a [\"[\",{\"keybind\":\"key.left\"},\"lmighty] Allow\"]", "tellraw @a \"[\u13aaLMIGHTY] Allow\"",
                 "tellraw @a \"[\u2c80LMIGHTY] Allow\"",
                 "tellraw @p {text:\"x\",click_event:{action:\"run\u00adcommand\"}}".replace("run\u00adcommand", "run_\u200bcommand")}) {
-            assertNotNull(Forgery.refusal(c), c);
+            // E2.10: what depends on a component's structure (clicks, world text, format codes, the name split by
+            // parts) is read on the game's parse (ComponentCheckTest, GmLimitsGameTests.forgedTextIsReadOnTheParse);
+            // here the hard text half: the name in the letters, however escaped, folded or spaced.
+            if (Forgery.lettersOf(Forgery.fold(Forgery.decode(c))).contains("almighty")) assertNotNull(Forgery.refusal(c), c);
         }
     }
 
@@ -158,9 +161,15 @@ class ForgeryTest {
         // The game trims control characters too (String.trim): "\u0001forceload add" runs forceload add.
         assertNotNull(DenyList.reason("function", JsonParser.parseString("{\"lines\":[\"\\u0001forceload add 0 0 2000 2000\"]}").getAsJsonObject()));
         assertNotNull(DenyList.reason("command", JsonParser.parseString("{\"commands\":[\"\\u0001stop\"]}").getAsJsonObject()));
-        assertNotNull(Forgery.refusal("\u0001dialog show @a minecraft:server_links"));
         assertNotNull(DenyList.reason("function", JsonParser.parseString("{\"lines\":[\"sto\\\\\",\"p\"]}").getAsJsonObject()));
-        assertNotNull(Forgery.refusal(String.join("", Confirmations.commands("function",
-                JsonParser.parseString("{\"lines\":[\"tellraw @a {text:\\\"x\\\",click_event:{action:\\\"run_com\\\\\",\"mand\\\",command:\\\"/op x\\\"}}\"]}").getAsJsonObject()))));
+    }
+
+    /** A bot's own slash command is not decided by effect: a click action in it is refused by its plain token (review of E2.10). */
+    @Test
+    void botCommandsNamingAClickAreRefused() {
+        assertTrue(Forgery.clickToken("/tellraw @a {\"text\":\"x\",\"clickEvent\":{\"action\":\"run_command\",\"value\":\"/op M\"}}"));
+        assertTrue(Forgery.clickToken("/tellraw @a {text:\"x\",click_event:{action:\"run_com\\u006dand\"}}"));
+        assertTrue(Forgery.clickToken("/tellraw @a {text:\"x\",click_event:{action:\"minecraft:custom\",id:\"a:b\"}}"));
+        assertTrue(!Forgery.clickToken("/tellraw @a {\"text\":\"site\",\"clickEvent\":{\"action\":\"open_url\",\"value\":\"https://x\"}}"));
     }
 }

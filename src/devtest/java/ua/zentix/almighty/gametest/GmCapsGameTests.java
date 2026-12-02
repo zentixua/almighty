@@ -44,11 +44,8 @@ public final class GmCapsGameTests {
     private static final String PROFILE = """
             version = 2
             description = "Limits under test"
-            reach = "friends"
-            floor = "member"
             above_rights = "refuse"
             owner_decides_unrestorable = true
-            notify_victim = "never"
             norms_example = "test"
 
             [roles.guest]

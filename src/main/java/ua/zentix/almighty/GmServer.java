@@ -303,6 +303,8 @@ public final class GmServer {
         this.rights = new ua.zentix.almighty.policy.rights.LiveTable(policies::current, profiles::active, roles::kindGrants,
                 Nodes.live(Nodes::holds));
         gate.table(rights);
+        // E2.9: the places installed mods declare unsafe (Sable's plots), for the deny list; none without such a mod.
+        ua.zentix.almighty.world.UnsafeRegions.set(ua.zentix.almighty.compat.Compat.unsafeRegions());
         dispatch.requester((caller, params) -> {
             try {
                 return params.get("for").isJsonPrimitive() ? tickets.check(params.get("for").getAsString(), caller.name()).player() : null;
@@ -387,16 +389,15 @@ public final class GmServer {
             String answers = Api.readOnly(method, params) ? null : ticket(params);
             try {
                 if (error instanceof RpcException r && r.status() == 403 && r.code().equals("policy")) {
-                    // F3: only refusals of what the GM tried to do for the player count toward their /gm cool-down; the
-                    // GM's own lookups (reads) never shut a player out (29.11: 5 cool-downs in 40 normal requests).
-                    // A request the owner was asked about (F10, asked: true) is not the player misbehaving either.
+                    // F3: only refusals of what the GM tried to do for the player count as friction; the GM's own
+                    // lookups (reads) never do. A request the owner was asked about (F10, asked: true) is not the
+                    // player misbehaving either.
                     boolean asked = r.details().get("asked") instanceof com.google.gson.JsonPrimitive a && a.isBoolean() && a.getAsBoolean();
                     // Nor a command above the player's vanilla level: refused before it runs, as the game would refuse it.
                     boolean level = r.details().get("layer") instanceof com.google.gson.JsonPrimitive l
                             && l.getAsString().equals(ua.zentix.almighty.policy.effect.Decide.LEVEL);
                     if (!Api.readOnly(method, params) && !asked && !level) {
                         inbox.friction().refused(caller.requester());
-                        server.execute(() -> inbox.refused(caller.requester()));
                     }
                     return;
                 }
@@ -458,7 +459,7 @@ public final class GmServer {
     }
 
     /** Methods whose success is not an act of the GM in the world (the action log leaves them out). */
-    private static final java.util.Set<String> NOT_ACTS = java.util.Set.of("file", "role", "give.self");
+    private static final java.util.Set<String> NOT_ACTS = java.util.Set.of("file", "role");
 
     /**
      * The memory's side of every call (scaling X1): a line the GM said to a player joins that player's transcript (the
@@ -515,8 +516,7 @@ public final class GmServer {
             pos = m.pos();
             dim = m.dim();
         }
-        boolean personal = player != null && (method.equals("give")
-                || ua.zentix.almighty.memory.Personal.personal(method, params, name == null ? "" : name, player));
+        boolean personal = player != null && ua.zentix.almighty.memory.Personal.personal(method, params, name == null ? "" : name, player);
         memory.log(new ua.zentix.almighty.memory.Memory.Entry(now, player, name, request, method,
                 ua.zentix.almighty.policy.Summary.of(params), detail, dim, pos, personal, flags));
     }
@@ -1223,7 +1223,7 @@ public final class GmServer {
     private void ruleZones(ua.zentix.almighty.rules.Declarative.Creator c, ua.zentix.almighty.policy.Role role,
                            net.minecraft.commands.CommandSourceStack source, String command) throws RpcException {
         ua.zentix.almighty.policy.CommandZones.check(server.getCommands().getDispatcher(), source, command, (node, dim, lo, hi) -> {
-            String d = gate.zoneDenies(role, node, dim, lo, hi);
+            String d = gate.zoneDenies(role, c.agent(), node, dim, lo, hi);
             if (d != null) throw new RpcException(403, "policy", d);
             // A rule's block edits go only where its creator may build (claims), as its cancels do.
             if (node == ua.zentix.almighty.policy.Node.BUILD && claims.active()) {
@@ -1261,6 +1261,8 @@ public final class GmServer {
         net.minecraft.commands.CommandSourceStack probe = ua.zentix.almighty.act.CommandRunner.sourceFor(server, level, pos,
                 new ua.zentix.almighty.act.CommandRunner.As(0, player));
         var list = effects.read(probe, cmds, c.player());
+        // A rule's fill runs in one go each fire, as a command call's: the same volume bound, from the parse (E2.10).
+        ua.zentix.almighty.act.CommandVolume.check(ua.zentix.almighty.act.CommandVolume.of(list));
         // The owner's [safety] confirm_first: nobody is there to confirm when a rule fires.
         String listed = ua.zentix.almighty.policy.effect.Effects.listed(gate.confirmFirst(), list);
         if (listed != null) {
@@ -1362,7 +1364,7 @@ public final class GmServer {
                 net.minecraft.server.level.ServerLevel level = (net.minecraft.server.level.ServerLevel) at[0];
                 net.minecraft.core.BlockPos pos = (net.minecraft.core.BlockPos) at[1];
                 int[] p = {pos.getX(), pos.getY(), pos.getZ()};
-                String zone = gate.zoneDenies(gate.role(c.agent(), c.player()), ua.zentix.almighty.policy.Node.BUILD,
+                String zone = gate.zoneDenies(gate.role(c.agent(), c.player()), c.agent(), ua.zentix.almighty.policy.Node.BUILD,
                         ua.zentix.almighty.world.Dims.id(level), p, p);
                 if (zone != null) return zone;
                 return claims.refusal(c.player(), level, p[0], p[2], p[0], p[2]);
@@ -1398,8 +1400,6 @@ public final class GmServer {
                 ua.zentix.almighty.act.CommandRunner.As as = c.player() == null || server.getPlayerList().getPlayer(c.player()) == null
                         ? ua.zentix.almighty.act.CommandRunner.As.GM : new ua.zentix.almighty.act.CommandRunner.As(4, server.getPlayerList().getPlayer(c.player()));
                 if (role != ua.zentix.almighty.policy.Role.OWNER) {
-                    // A rule's fill runs in one go each fire, as a command call's: the same volume bound.
-                    ua.zentix.almighty.act.CommandVolume.check(java.util.List.of(command), false);
                     // The filled command, not only the template: plain-name fills could still complete a forged prefix.
                     String forged = ua.zentix.almighty.policy.Forgery.refusal(command);
                     if (forged != null) throw new RpcException(403, "policy", forged);
@@ -1708,6 +1708,8 @@ public final class GmServer {
         net.minecraft.commands.CommandSourceStack source = ua.zentix.almighty.act.CommandRunner.sourceFor(server,
                 new ua.zentix.almighty.bridge.Args(params, caller), probe);
         var list = effects.read(source, commands, requester);
+        // E2.10: one call's fill/clone volume from the parse, every fork counted (the owner's too: the bound is the tick's).
+        ua.zentix.almighty.act.CommandVolume.check(ua.zentix.almighty.act.CommandVolume.of(list));
         int op = deciderOp >= 0 ? deciderOp : player == null ? 0 : Mc.opLevel(server, player.getGameProfile());
         var profile = profile();
         var allowance = allowance(profile, role, op, r.ceiling(), effects.levelNeeded(source, commands), requester, r.agent());
@@ -2021,8 +2023,7 @@ public final class GmServer {
                 if (refusal != null) throw new RpcException(403, "policy", "Not run: " + refusal);
             }
         };
-        java.util.Collection<ua.zentix.almighty.policy.Policy.Zone> zones = policies.current().zones().values();
-        if (!ua.zentix.almighty.policy.Policy.Zone.guards(zones) && !claimed) {
+        if (!policies.current().guardsPlaces() && !claimed) {
             // Nothing guards places: only the source position matters (a zone may still deny other nodes there).
             net.minecraft.world.phys.Vec3 v = source.getPosition();
             int[] p = {(int) Math.floor(v.x), (int) Math.floor(v.y), (int) Math.floor(v.z)};

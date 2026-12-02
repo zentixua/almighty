@@ -95,6 +95,11 @@ floor = "builder"
   connection address override them.
 - **allow_from** lists the addresses or ranges its token works from, for example `["203.0.113.7", "10.0.0.0/8"]`.
   From anywhere else the token is refused and counts as a wrong token. Without it, any address.
+- **deny**, **grant** and **deny_in** give one game master its own rights, beside the others':
+  `deny = ["world.explosive"]` refuses explosives through this agent for everyone below you;
+  `[agents.<name>.grant]` with `member = ["self.creative"]` lets members do that through this agent only;
+  `[agents.<name>.deny_in]` with `spawn = ["blocks"]` refuses building through it in the zone `spawn`. If the agent edits
+  its own policy to refuse less or give more, the change waits for your approval.
 
 ### Your own app
 
@@ -125,13 +130,13 @@ a node whose default is admin or owner. Changes apply within two seconds.
 | `almighty.notes.write` | member | Write world notes |
 | `almighty.speak.all` | member | Speak to everyone, titles |
 | `almighty.build` | member | Build, and undo one's own builds |
-| `almighty.give.self` | member | Give items to the requester |
 | `almighty.bots` | member | Bots in survival or adventure |
 | `almighty.area` | builder | Keep areas loaded |
 | `almighty.rules` | builder | Rules without scripts |
 | `almighty.scripts.run` | builder | Run scripts the owner approved |
 | `almighty.observe.players` | admin | Look at other players: where they are and what they see |
 | `almighty.bots.admin` | admin | Creative or spectator bots, client packets, skins |
+| `almighty.bots.disguise` | owner | Bots that look like players: no `[bot]` marker, or a name or skin of a player your server knows. Lower it in your own `config/almighty/rights/` file; joining players are then told |
 | `almighty.undo.any` | admin | Undo other agents' and players' changes |
 | `almighty.audit` | admin | Read the audit log |
 | `almighty.approve` | admin | Decide players' commands above their rights (`ask_admin`) |
@@ -197,7 +202,7 @@ checks it against the kinds the player's role holds in the profile:
 - content limits and quotas hold on every path, as below.
 
 A function runs line by line below the owner, each line decided at its turn; a refused line stops the rest.
-`[safety] confirm_first` still asks the requester for the kinds you list there. Other methods (`build`, `give`,
+`[safety] confirm_first` still asks the requester for the kinds you list there. Other methods (`build`,
 `script` …) keep their capabilities. `/almighty check <player> <command>` shows the effect and every step of the
 decision. The owner can name a mod's commands in `config/almighty/effects/*.json` (the format of
 `data/minecraft/almighty/effects/vanilla.json`; these files win over datapacks).
@@ -228,7 +233,7 @@ that file; the world reads it within a few seconds.
 By default nothing a player asks for waits for their own yes: a request within their rights runs at once, and one
 beyond them is refused or goes to the owner (above). You choose what still waits, in `[safety] confirm_first`:
 effect kinds (`others.move`, `world.rules`, `blocks`; `/almighty check <player> <command>` shows a command's kind) or
-methods (`build`, `give`); a command name there is a mistake the policy names. Owners are never asked. The server asks the requester in one sentence: the game
+methods (`build`, `script`); a command name there is a mistake the policy names. Owners are never asked. The server asks the requester in one sentence: the game
 master's own short summary in quotes, marked as its words, then what really runs in the server's own words (the action
 and its target, taken from the call itself), with `[Allow]`, `[Deny]` and `[Details]`:
 
@@ -340,8 +345,6 @@ Below the owner, unless your own profile lifts a limit by name (see the end of t
 - builds place plain block states only (no block entity data), and never a block in the tag `#almighty:never_build`:
   command blocks, structure and jigsaw blocks, spawners, barrier, light, bedrock, portals, end portal frames and
   reinforced deepslate;
-- `give` hands the requester at most one stack of a plain item, never an item in `#almighty:never_give` (command
-  blocks, structure blocks, barrier, light, debug stick, spawners, bedrock and the like) nor a spawn egg;
 - chat text and commands may not carry click actions that run or suggest commands, nor the `[Almighty]` prefix the
   server uses for its own prompts;
 - text in messages, signs and books may not show what the world holds: no selector that can match mobs or items
@@ -349,19 +352,20 @@ Below the owner, unless your own profile lifts a limit by name (see the end of t
 - a `fill`, `clone` or `fillbiome` repeated per entity (`execute as @e …` without `limit=1`) is refused;
 - the same limits hold for commands, function lines and rules' commands, read from vanilla's own parse of the
   command: `setblock` and `fill` never place a `never_build` block or block data, `give` and `item replace` never hand
-  out a `never_give` item, a spawn egg or an item with components (enchantments, attributes, bundles or shulker boxes
+  out a `never_give` item (command blocks, structure blocks, barrier, light, debug stick, spawners, bedrock and the
+  like), a spawn egg or an item with components (enchantments, attributes, bundles or shulker boxes
   with contents), `summon` never brings an entity in `#almighty:never_summon` (wither, ender dragon, command-block
   and spawner minecarts) nor NBT with such items, block-entity or spawner data; `data merge|modify block` and
   `loot … loot|fish` need the owner;
 - the hourly quotas (`[quotas]`: `build_blocks`, `give_items`, `summons`) are charged whichever way the work is
-  done: the `build` and `give` methods, `setblock`/`fill`/`clone`, `give`/`item replace`, `summon`, each counted
+  done: the `build` method, `setblock`/`fill`/`clone`, `give`/`item replace`, `summon`, each counted
   once per entity an `execute as|at` runs it for.
 
 Datapacks may add entries to all three tags.
 
 Each limit has a name, and a refusal names it (`content_kind`): `blocks.data`, `blocks.never_build`, `items.custom`,
 `items.never_give`, `items.spawn_egg`, `summon.never_summon`, `world.place`, `loot.table`, `entities.items`,
-`execute.passengers` and `content.unchecked`. Nothing lifts them by default. To lift one for a role and the roles
+`execute.passengers`, `content.unchecked` and `speak.clicks` (chat buttons that run or suggest a command, dialogs). Nothing lifts them by default. To lift one for a role and the roles
 above it, name it in that role's `kinds` in your own copy of the world's profile (`config/almighty/profiles/`).
 For example, `kinds = ["items.custom", …]` under `[roles.builder]` lets builders receive enchanted or named items
 beyond survival. `"*"` never lifts a limit: only its name does. Undoing an undo (a redo) replays block data, so it

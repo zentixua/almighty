@@ -37,8 +37,9 @@ class SetupSummaryTest {
     void narrowingGrantsNothing() throws Exception {
         assertNull(Setup.grants(profile("creative-friends"), profile("survival-friends")), "creative → survival only narrows");
         assertNull(Setup.grants(profile("survival-friends"), profile("survival-friends")));
-        String wider = Setup.grants(profile("survival-friends"), profile("public"));
-        assertTrue(wider != null && wider.contains("Who may ask the GM: friends → public"), "public lets strangers ask: " + wider);
+        // Who may ask the GM is the policy's preset, not the profile (E10.2 deleted the profile's unused reach).
+        String toPublic = Setup.grants(profile("survival-friends"), profile("public"));
+        assertTrue(toPublic == null || !toPublic.contains("Who may ask"), "a profile does not decide who may ask: " + toPublic);
         assertTrue(Setup.grants(profile("survival-friends"), profile("creative-friends")).contains("switch themselves to creative"));
     }
 

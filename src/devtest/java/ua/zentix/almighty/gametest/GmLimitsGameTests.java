@@ -129,6 +129,12 @@ public final class GmLimitsGameTests {
         });
     }
 
+    /**
+     * E2.16: there is no give method; an item for the requester is {@code command give @s} with their ticket, decided
+     * by effect like any command: plain bread is given (self.items), a never_give item and a spawn egg are refused
+     * (content limits; components: commandGiveWithComponentsRefused), a creative bot at the member floor is refused, and the hourly item quota
+     * (128) holds: 3 + 64 + 61 given, one more refused.
+     */
     @GameTest(template = "floor", batch = "gm_limits")
     public static void giveOnlyPlainItemsToTheRequester(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
@@ -136,24 +142,16 @@ public final class GmLimitsGameTests {
         ServerPlayer alex = player(h, "limits-alex", UUID.randomUUID());
         try {
             gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\""));
-            long after = gm.feed().read(0, 4096, 0).get("next").getAsLong();
-            h.getLevel().getServer().getCommands().performPrefixedCommand(alex.createCommandSourceStack(), "gm some bread please");
-            String t = null;
-            for (JsonElement e : gm.feed().read(after, 100, 0).getAsJsonArray("events")) {
-                if (e.getAsJsonObject().get("type").getAsString().equals("gm")) t = e.getAsJsonObject().get("ticket").getAsString();
-            }
-            JsonObject got = gm.dispatch().invoke(GM, "give", params("{\"item\":\"minecraft:bread\",\"count\":3,\"for\":\"%s\"}", t)).join().getAsJsonObject();
-            check(got.get("count").getAsInt() == 3 && alex.getInventory().countItem(Items.BREAD) == 3, "bread given: " + got);
-            check(refused(gm, "give", params("{\"item\":\"minecraft:command_block\",\"for\":\"%s\"}", t)).status() == 403, "never_give");
-            check(refused(gm, "give", params("{\"item\":\"minecraft:diamond_sword[enchantments={levels:{sharpness:255}}]\",\"for\":\"%s\"}", t))
-                    .status() == 400, "components");
-            check(refused(gm, "give", params("{\"item\":\"minecraft:bread\"}")).status() == 400, "only for a requester");
+            String t = ticket(h, gm, alex, "some bread please");
+            check(GmDecideGameTests.allOk(run(GM, gm, "command", commands(t, "give @s minecraft:bread 3"))) && alex.getInventory().countItem(Items.BREAD) == 3,
+                    "bread given: " + alex.getInventory().countItem(Items.BREAD));
+            check(refused(gm, "command", commands(t, "give @s minecraft:command_block")).status() == 403, "never_give");
             check(refused(gm, "bot.spawn", params("{\"name\":\"LimitsBot\",\"gamemode\":\"creative\"}")).status() == 403, "creative bot at member floor");
-            check(refused(gm, "give", params("{\"item\":\"minecraft:wither_spawn_egg\",\"for\":\"%s\"}", t)).status() == 403, "spawn eggs");
-            // The hourly item quota: 3 + 64 + 61 = 128 given, one more refused.
-            gm.dispatch().invoke(GM, "give", params("{\"item\":\"minecraft:dirt\",\"count\":64,\"for\":\"%s\"}", t)).join();
-            gm.dispatch().invoke(GM, "give", params("{\"item\":\"minecraft:dirt\",\"count\":61,\"for\":\"%s\"}", t)).join();
-            check(refused(gm, "give", params("{\"item\":\"minecraft:dirt\",\"for\":\"%s\"}", t)).status() == 429, "item quota");
+            check(refused(gm, "command", commands(t, "give @s minecraft:wither_spawn_egg")).status() == 403, "spawn eggs");
+            check(refused(gm, "give", params("{\"item\":\"minecraft:bread\",\"for\":\"%s\"}", t)).status() == 404, "no give method (E2.16)");
+            run(GM, gm, "command", commands(t, "give @s minecraft:dirt 64"));
+            run(GM, gm, "command", commands(t, "give @s minecraft:dirt 61"));
+            check(refused(gm, "command", commands(t, "give @s minecraft:dirt")).status() == 429, "item quota");
         } finally {
             gm.policies().set(before);
             h.getLevel().getServer().getPlayerList().remove(alex);
@@ -234,6 +232,11 @@ public final class GmLimitsGameTests {
                     .join().getAsJsonObject();
             long ms = (System.nanoTime() - start) / 1_000_000;
             check(!out.get("ok").getAsBoolean() && out.get("timeout_ms").getAsInt() == 50 && ms < 2000, "script capped: " + out + " in " + ms + " ms");
+            // E2.8: the cap is the owner's default ([defaults] script_ms_below_owner).
+            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"owner\"\n[defaults]\nscript_ms_below_owner = 20"));
+            out = gm.dispatch().invoke(GM, "script", params("{\"code\":\"long n = 0; while (true) { n++ }\",\"timeout_ms\":5000,\"for\":\"%s\"}", t))
+                    .join().getAsJsonObject();
+            check(!out.get("ok").getAsBoolean() && out.get("timeout_ms").getAsInt() == 20, "the owner's default caps it: " + out);
         } finally {
             Nodes.handler(null);
             gm.policies().set(before);
@@ -295,6 +298,84 @@ public final class GmLimitsGameTests {
 
     private static void friends(GmServer gm, String extra) throws Policy.Invalid {
         gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n" + extra));
+    }
+
+    /** A text component with a click (1.21.1 JSON, 26.x SNBT); {@code action} may carry escapes the game's parser undoes. */
+    /** The key naming an inline loot function's type: 26.3 renamed {@code function} to {@code type}. */
+    private static final String LOOT_FUNCTION =
+            //? if >=26.3 {
+            /*"type";
+            *///?} else {
+            "function";
+            //?}
+
+    private static String clicked(String text, String action) {
+        //? if >=26.1 {
+        /*return "{text:\"" + text + "\",click_event:{action:\"" + action + "\",command:\"/op x\",url:\"https://example.org\"}}";
+        *///?} else {
+        return "{\"text\":\"" + text + "\",\"clickEvent\":{\"action\":\"" + action + "\",\"value\":\"" + (action.contains("url") ? "https://example.org" : "/op x") + "\"}}";
+        //?}
+    }
+
+    /**
+     * E2.10: the forgery guard reads the game's own parse of the command. A click that acts as the clicker is refused
+     * below owner however its action is escaped; the name split across parts or carried in translation arguments is
+     * refused though the command's letters never spell it; an open_url click runs.
+     */
+    @GameTest(template = "floor", batch = "gm_limits_e210_forgery")
+    public static void forgedTextIsReadOnTheParse(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "e210-member", UUID.randomUUID());
+        try {
+            friends(gm, "");
+            String t = ticket(h, gm, alex, "say something nice to me");
+            RpcException run = refused(gm, "command", commands(t, "tellraw @s " + clicked("[Allow]", "run_command")));
+            check(run.status() == 403 && run.getMessage().contains("clicks"), "a run_command click: " + run.getMessage());
+            RpcException escaped = refused(gm, "command", commands(t, "tellraw @s " + clicked("x", "run_com\\u006dand")));
+            check(escaped.status() == 403 && escaped.getMessage().contains("clicks"), "an escaped action: " + escaped.getMessage());
+            RpcException split = refused(gm, "command", commands(t, "tellraw @s [\"[Almi\",{\"text\":\"ghty] Allow\"}]"));
+            check(split.status() == 403 && split.getMessage().contains("[Almighty]"), "split across parts: " + split.getMessage());
+            RpcException args = refused(gm, "command", commands(t, "tellraw @s {\"translate\":\"chat.square_brackets\",\"with\":[\"Almi\",{\"text\":\"ghty\"}]}"));
+            check(args.status() == 403 && args.getMessage().contains("[Almighty]"), "translation arguments: " + args.getMessage());
+            run(GM, gm, "command", commands(t, "tellraw @s " + clicked("site", "open_url")));
+            // An inline loot function carries text too (review of E2.10): item modify's set_name with a click.
+            RpcException inline = refused(gm, "command", commands(t, "item modify entity @s weapon.mainhand {" + LOOT_FUNCTION + ":\"minecraft:set_name\",target:\"custom_name\",name:"
+                    + clicked("x", "run_command") + "}"));
+            check(inline.status() == 403, "an inline loot function's click: " + inline.getMessage());
+        } finally {
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(alex);
+        }
+        h.succeed();
+    }
+
+    /**
+     * E2.10: one call's fill volume is read from the parse with every execute fork counted: a fill repeated for five
+     * entities is refused as over the bound (use build), for three it runs; the owner's calls are bounded the same way.
+     */
+    @GameTest(template = "floor", batch = "gm_limits_e210_volume")
+    public static void fillVolumeCountsEveryFork(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        var server = h.getLevel().getServer();
+        var quiet = server.createCommandSourceStack().withSuppressedOutput();
+        BlockPos at = h.absolutePos(new BlockPos(1, 2, 1));
+        try {
+            gm.policies().set(Policy.parse("preset = \"private\"\n[agents.gm]\nceiling = \"owner\"\nfloor = \"owner\"\n"));
+            for (int i = 0; i < 5; i++) {
+                server.getCommands().performPrefixedCommand(quiet, "summon armor_stand " + xyz(at) + " {Tags:[\"e210vol\"],NoGravity:1b,Invisible:1b}");
+            }
+            String fill = "execute as @e[type=armor_stand,tag=e210vol] at @s run fill ~ ~ ~ ~31 ~31 ~31 minecraft:air replace minecraft:bedrock";
+            RpcException five = refused(gm, "command", commands(null, fill));
+            check(five.status() == 400 && five.getMessage().contains("use build"), "five forks of 32768: " + five.getMessage());
+            server.getCommands().performPrefixedCommand(quiet, "kill @e[type=armor_stand,tag=e210vol,limit=2]");
+            run(GM, gm, "command", commands(null, fill));
+        } finally {
+            server.getCommands().performPrefixedCommand(quiet, "kill @e[type=armor_stand,tag=e210vol]");
+            gm.policies().set(before);
+        }
+        h.succeed();
     }
 
     @GameTest(template = "floor", batch = "gm_limits_f2_spawner")
@@ -481,15 +562,15 @@ public final class GmLimitsGameTests {
             friends(gm, "[quotas]\ngive_items = 20");
             gm.roles().set(id, "f2-bread", ua.zentix.almighty.policy.Role.BUILDER, null, ua.zentix.almighty.policy.Role.OWNER, "test");
             String t = ticket(h, gm, alex, "bread");
-            // The method and the command draw on one quota: 6 + 12 = 18 of 20.
-            run(GM, gm, "give", params("{\"item\":\"minecraft:bread\",\"count\":6,\"for\":\"%s\"}", t));
+            // Commands draw on one quota: 6 + 12 = 18 of 20.
+            run(GM, gm, "command", commands(t, "give @s minecraft:bread 6"));
             run(GM, gm, "command", commands(t, "give @s minecraft:bread 12"));
             check(alex.getInventory().countItem(Items.BREAD) == 18, "18 bread: " + alex.getInventory().countItem(Items.BREAD));
             RpcException over = refused(gm, "command", commands(t, "give @s minecraft:bread 3"));
             check(over.status() == 429 && over.getMessage().contains("give.items"), "over the quota by command: " + over.getMessage());
             // A function line and item replace count too; nothing was charged for the refusal: 2 more still fit.
             run(GM, gm, "function", lines(t, "item replace entity @s hotbar.8 with minecraft:bread 2"));
-            check(refused(gm, "give", params("{\"item\":\"minecraft:bread\",\"for\":\"%s\"}", t)).status() == 429, "the method after the command");
+            check(refused(gm, "command", commands(t, "give @s minecraft:bread")).status() == 429, "a give after the function line");
         } finally {
             gm.roles().set(id, "f2-bread", null, null, ua.zentix.almighty.policy.Role.OWNER, "test");
             gm.policies().set(before);

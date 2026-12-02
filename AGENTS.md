@@ -55,8 +55,8 @@ home-made versions of them.** Every rule below follows from that.
 - **Parse, do not pattern-match.** Commands, text components, NBT, scripts and config are read with their real
   parser (Brigadier, `ComponentSerialization`, `TagParser`, the Groovy AST, NightConfig), not with regular
   expressions over their text. A regex is for plain tokens (names, ids, numbers). Today's text-level guards
-  (`DenyList`, `Forgery`, `Confirmations` selector checks, `CommandVolume`) are known exceptions due to move onto
-  the parsers; new checks do not copy them.
+  (`DenyList`'s command entries, `Forgery`'s letters check) are known exceptions: the script guard reads the Groovy
+  AST, components and the fill volume Brigadier's parse (E2.9, E2.10); new checks do not copy the text level.
 - **One mechanism per job.** Before adding a helper, search for the one that exists and extend it; no parallel
   versions of one thing (two text renderers, two selector checks). A class does one job; a file past about 500 lines
   or a method past one screen is a sign to split it.
@@ -305,17 +305,21 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   every 10 minutes, never for a merged repeat; an admin joining later finds it in the inbox), the rest in one digest line at most every 10 minutes and
   `/almighty inbox`; it runs as the requester with the admin's rights for that one call (`Pending.decider`; no
   ticket is minted). Owners' requests apply at once. Below owner, commands may not carry
-  clicks that act as whoever clicks, dialogs, or `[Almighty]` (forged prompts via tellraw, signs, books), checked by
-  `policy/Forgery` on the command's folded letters after undoing every escape (`\u`, `\U`, `\x`, `\N{}`), so split parts,
-  selectors, translation keys and look-alike letters do not hide them; text parts that show the world's own text (a
-  `selector` that can match non-players: a named mob; any `nbt` part) are refused below owner; function continuation lines are joined and lines
-  trimmed as the game trims them
+  clicks that act as whoever clicks, dialogs, or `[Almighty]` (forged prompts via tellraw, signs, books). Two halves
+  (E2.10): `policy/ComponentCheck` reads every component the game's parse gives the command (`ContentLimits.command`:
+  `Component` arguments, an item's components, NBT and its strings of component JSON, a mod's JSON string argument),
+  re-encoded canonical by `ComponentSerialization`: a click other than `open_url`/`copy_to_clipboard`/`change_page`
+  and the `dialog` command are the content kind `speak.clicks` (refused by default, liftable by name, E2.6); parts that
+  show the world's own text (a `selector` that can match non-players, `nbt`, `keybind`), translation format codes and
+  shown text spelling the marker or the GM's name as a speaker are hard. `policy/Forgery` keeps the hard text half:
+  the marker in the command's folded letters after undoing every escape (`\u`, `\U`, `\x`, `\N{}`), the speaker
+  shape, vanilla say under the marker's name (`ComponentCheckTest`, `GmLimitsGameTests.forgedTextIsReadOnTheParse`);
+  function continuation lines are joined and lines trimmed as the game trims them
   (`DenyList.logicalLines`, which the deny list reads too); an agent's function `args` must be a JSON object. `/gm` and
   `/almighty confirm|deny` accept only the player's own typing (`source.source == player`); `/gm` is on the deny
   list for GM commands (a GM bot's own `/gm` chat is allowed); `/almighty …` stays out of the feed. The agent
-  polls `pending {id, wait?}`; every state change is a `confirmation` feed event. 5 policy refusals of one player's
-  requests in 10 minutes cool
-  their `/gm` down for 10 minutes (`Inbox.refused`).
+  polls `pending {id, wait?}`; every state change is a `confirmation` feed event. Refusals never shut a player
+  out: they count as friction only (E2.8 deleted the `/gm` cool-down; `GmInboxGameTests.refusalsNeverCoolGmDown`).
 - Presets, zones, roles, quotas, claims (step 9): a fresh install writes `policy.toml` with `preset = "friends"`
   (decision D1); GameTest gets `private` (its world is on a profile, see Checks). `[zones.<name>] dim, from, to, deny, agent_may` (`Policy.Zone`): below owner, a zone meeting a
   call's box and denying its node refuses it (`Gate.zone`, called by `build` with the plan's bounds, `area.prepare`,
@@ -353,7 +357,14 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   run wholly inside that zone (`Gate.ZONE_GRANT`, set by the gate only, checked in `Gate.zone`); per worker of an agent `calls_per_minute` (1200, any agent, `bridge/CallRate`; 429), under the agent's
   `agent_calls_per_minute` (unset: 20× that), standing feed polls (`Api.standingPoll`: `events` with `wait` whose `after` is the newest event, `Feed.caughtUp`) not counted and
   `bot_minutes` (240 an hour for bots spawned below owner: spawn refused, a running bot removed). Below owner a
-  script runs at most 50 ms (`Api.SCRIPT_MS_BELOW_OWNER`). Role ladder without a plugin: `/almighty role <player> <role|clear>
+  script runs at most 50 ms. Product numbers are owner defaults (E2.8,
+  principle 2): `policy.toml [defaults]` (`Policy.Defaults`, read live through `Policy.Defaults.live()`, set with the
+  policy; larger ones are a grant in `PolicyEdits`): `script_ms_below_owner` 50, `rule_budget_ms_below_owner` 2.5,
+  `rule_ttl_days_below_owner` 7, `max_rules` 100, `max_areas_per_agent` 16, `conversation_seconds` 180,
+  `admin_asks_per_hour` 20, `admin_ask_minutes` 10, `direct_asks_per_admin` 3, `owner_asks_per_hour` 6,
+  `digest_minutes` 10 (`PolicyTest.defaultsParse`, `AddressingTest.conversationWindowIsTheOwnersDefault`,
+  `ConfirmationsTest.adminAskLimitsAreTheOwnersDefaults`); stability caps stay constants, listed in
+  docs/guide/configuration.md. Role ladder without a plugin: `/almighty role <player> <role|clear>
   [duration]` (admins and the console, only below their own role; never owner; `config/almighty/roles.json`,
   `policy/Roles`); `/almighty owner add|remove <player>` (level 4) edits `owners` in place, validated
   (`policy/PolicyFile`). `Nodes.handler` stands in for a permission handler in GameTest (the LuckPerms path).
@@ -363,18 +374,24 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   checked on the server thread through each mod's own read-only API.
 - Content limits (step 7, `policy/ContentLimits`): below owner (the call's effective role), `build` takes block
   states only (any NBT → 403) and never a block in `#almighty:never_build` (command, structure, jigsaw blocks,
-  spawners, barrier, light, bedrock, portals, end portal frame, reinforced deepslate); `give {item, count ≤ 64,
-  for}` gives the requester a plain item (no components, at most one stack) and never one in `#almighty:never_give`
-  nor a spawn egg (any `SpawnEggItem`), within 128 items per player per hour (`policy/Quotas`); `undo` of a build
+  spawners, barrier, light, bedrock, portals, end portal frame, reinforced deepslate); items for the
+  requester are `command give @s` with their ticket (E2.16: the `give` method and its node `give.self` are deleted),
+  never one in `#almighty:never_give` nor a spawn egg (any `SpawnEggItem`), within 128 items per player per hour
+  (`policy/Quotas`); `undo` of a build
   made for someone else (agent or requester) needs `undo.any`, and undoing an undo (a redo, which replays block
-  data) needs the owner; creative/spectator/unmarked/skinned bots and `payload` need `bots.admin` (step 5).
+  data) needs the owner; creative/spectator/unmarked/skinned bots and `payload` need `bots.admin` (step 5); a bot that looks like a
+  player (unmarked, or a known player's name or skin) also needs `bots.disguise` (E10.2, principle 7: owner by default,
+  checked in `Bots.check` on the server thread; `GmBotGameTests.disguiseIsARowSeenAtJoin`). A lifted default that
+  concerns players (the disguise row below the owner, an `others.*` grant that is not the profile's own) is told to each
+  joining player, not bots (`FeedListeners.liftedLine`, `RightsView.liftedForJoin`; `/almighty whoami` lists it with its
+  source). Profiles' unused `reach`, `floor` and `notify_victim` are deleted.
   Datapacks may add to the tags. `BuildPlan` keeps a refusal's status (403) and details instead of turning it into 400.
   Liftable defaults (E2.6): every refusal names a content kind (`content_kind`: `blocks.data`, `blocks.never_build`,
   `items.custom`, `items.never_give`, `items.spawn_egg`, `summon.never_summon`, `world.place`, `loot.table`,
-  `entities.items`, `execute.passengers`, `content.unchecked`; `RightsTable.CONTENT`). No row grants one by default,
+  `entities.items`, `execute.passengers`, `content.unchecked`, `speak.clicks` (E2.10); `RightsTable.CONTENT`). No row grants one by default,
   so below the owner they are refused as described here; a row that names one (a profile role's `kinds`, the owner's
   copy) lifts it for that role and up, and a profile's `*` never does. The checks run inside
-  `ContentLimits.lifting(Gate.contentLifted(rights))` (commands, functions, rules as their creator, `give`, `build`,
+  `ContentLimits.lifting(Gate.contentLifted(rights))` (commands, functions, rules as their creator, `build`,
   `/almighty check`), so a lifted kind passes and the walk goes on to the rest (lifted block data is read as NBT: what
   it holds keeps its own kinds and is charged per placed block); a redo passes where `blocks.data` and
   `blocks.never_build` are both lifted. The `never_*` tags stay the classifier's data (`GmLimitsGameTests.ownerRowLiftsCustomItemsForBuilders`).
@@ -389,7 +406,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   block entity or never-built block, `loot … loot|fish` and `execute on passengers` need the owner. `CommandWalk`
   walks the parse with each `execute` fork's own source (`as|at <selector>` resolved per step, at most 65 536 forks),
   shared with the effect reader. The gate refuses such a request before any question (`Gate.contentCheck`).
-  Quotas (`build_blocks`, `give_items`, `summons` = 300) are charged by `Gate.charge` whatever the path (methods,
+  Quotas (`build_blocks`, `give_items`, `summons` = 300) are charged by `Gate.charge` whatever the path (`build`,
   `setblock`/`fill`/`clone`, `give`/`item replace`, `summon`), times the entities an `execute as|at` runs it for,
   all or nothing (`Quotas.chargeAll`), and only for a command its own source can run (by effect: the source at the decided level,
   `GmServer.decide`; `GmDecideGameTests.memberQuotasChargedByEffect`).
@@ -418,8 +435,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   (`Gate.ownerDecidesOffline`; `GmDecideGameTests.whatUndoCannotRestoreAsksTheOwner`, `CheckCommandTest`). The owner's own tables `config/almighty/effects/*.json` load after the data ones and win (read again when a
   file changes). Every world decides by effect from its profile (ADR-4); a world without one gets setup's suggestion
   at start (`GmServer.setupFresh`), and an unreadable or unknown profile is the built-in `locked` one (only the owner
-  acts). A command above the decided level is refused before it runs (403 with `needs_level`; not counted toward the
-  `/gm` cool-down). The `legacy` template, policy.toml's `version`, `[compat]`, the migration offer and the v1 replay
+  acts). A command above the decided level is refused before it runs (403 with `needs_level`). The `legacy` template, policy.toml's `version`, `[compat]`, the migration offer and the v1 replay
   gate are deleted (PURGE-345: the mod is unreleased, no compatibility paths). One path (E1.6): an agent's `command`/`function` call is
   always decided by effect (the `BY_EFFECT` marker, `Gate.byEffect`, `askAdmin` and the shadow log are deleted; an
   in-process call runs at level 4). `[safety] ask_admin`, keyed by effect kinds or methods, is the one admin-ask outcome: a call it lists that `Decide` refuses at the allowance or level layer waits
@@ -449,7 +465,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   written only when the ask's own decision counted; [Deny] quiets that right from that player until 06:00
   (`Confirmations.quiet`). The ladder reads node grants in `Nodes.roleHolds` (a permission plugin's value wins,
   unverified names never get them); `Effects.allowance` adds effect grants. Limits: the admin asks' (1 per player per
-  10 minutes, 20 an hour, merged) and 6 lines per decider an hour (`Decisions.OWNER_ASKS_PER_HOUR`). The agent gets
+  10 minutes, 20 an hour, merged) and 6 lines per decider an hour (`[defaults] owner_asks_per_hour`). The agent gets
   the 403 with `asked`, `asking`, `id`. With nobody online who could allow it (E2.7, ADR-2) the ask is no wait for
   nobody: the 403 has `asked: false`, `not_online`, `inbox`, `id`, `request_closed` and `plain` saying so; the ask waits
   in the inbox and digest; the server tells the player (`almighty.ask.not_online`), ends their status line and closes
@@ -463,7 +479,12 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   ceiling-capped role, most specific `where`, refusal beats grant, no grant = refused, ceiling cap; an unclassified mod
   command is never refused by kind and a profile's `*` never reaches a method node, hard rules), indexed by kind, its
   `trace` built only when asked; `RightsCompiler` builds it from the sources (method defaults, policy zones and quotas,
-  the profile, kind grants), each row naming its `source`; a permission plugin is a `RightsTable.Live` source read per
+  the profile, kind grants, each agent's own rows), each row naming its `source`. E2.11 (layer 4, several GMs):
+  `[agents.<name>] deny = [kinds or nodes]` (refused through that agent below the owner), `[agents.<name>.grant]
+  <role> = [kinds]` (given through it to that role and up, content kinds too) and `[agents.<name>.deny_in] <zone> =
+  [kinds]` are rows whose `who` is `RightsTable.ForAgent`; the ceiling cap keeps the agent, so its rows bound its
+  ceiling too; an agent's own policy edit that refuses less or gives more is a grant (`PolicyEdits`;
+  `RightsTableSwitchTest.agentRowsArePerGm`, `GmDecideGameTests.agentRowsDecidePerGm`). A permission plugin is a `RightsTable.Live` source read per
   player at evaluation (`Nodes.live`: node answers as `Nodes.holds`, `almighty.kind.<kind>`, `almighty:zone` grants,
   quotas, `max_level`), the most specific `who`. Method defaults (`MethodDefaults`, `Node.defaultRole`): the mod's
   `data/almighty/almighty/rights/methods.json` (`{"defaults": {"<node>": "<role>"}}`, read from the class path, every
@@ -487,10 +508,14 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   with them (`RightsViewTest`, `GmGateGameTests.rightsViewMatchesCheck`).
 - `policy/DenyList`: built-in deny list (from `crash_guard.py`), refused for every agent and harness: `stop`, `reload`,
   `save-off`, `save-all flush`, `forceload add`, `tick rate` > 100, `almighty …` (agents and policy are the owner's),
-  far commands, builds, areas and bot spawns at Sable plot coordinates (|x| or |z| ≥ 20 000 000), bot chat commands;
-  script accident guard (tickets, `getChunk`, threads and deferred tasks, bus listeners, sleeping, JVM exit,
-  processes). Checked in `Dispatch` (403 `denied`), again for every GM command at run time (`CommandRunner.run`:
-  scripts and rules) and in `Scripts.compile` (rules loaded from a file). An accident guard, not security.
+  far commands, builds, areas and bot spawns in a region a compat module declares unsafe (`world/UnsafeRegions`, set
+  at start from `Compat.unsafeRegions`: Sable's plots, |x| or |z| ≥ 20 000 000, `compat/sable/SablePlots`, only while
+  Sable is installed; E2.9), bot chat commands; script accident guard (tickets, `getChunk`, threads and deferred tasks,
+  bus listeners, sleeping, JVM exit, processes), read from the Groovy parse (`script/ScriptGuard`, a compilation
+  customizer at conversion, so a comment or string naming a call is not refused; E2.9). Below the crash cap, `tick
+  rate` is decided by effect as any command (kind `world.rules`). Checked in `Dispatch` (403 `denied`), again for every
+  GM command at run time (`CommandRunner.run`: scripts and rules) and in `Scripts.compile` (rules loaded from a file).
+  An accident guard, not security.
 - Server-thread budget: `GmServer.onMain` from another thread queues the call; queued world calls run at tick end
   before jobs, sharing `work.ms_per_tick` (at least one call per tick, except after a call that ran past the tick
   length: the queue then waits the ticks that repay that overrun, each repaying the tick length less the server's own
@@ -521,9 +546,11 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   with effects within 10 minutes returns the first result (joining it if still running); the same key for a
   different call → 409; read-only calls (`Api.readOnly`; `notes` with `text` writes) ignore keys (images are never kept); a failed call
   forgets its key. Vanilla caps one `fill`/`clone` at 32 768 blocks; one agent call may fill/clone/fillbiome at most 131 072
-  positions in all (`act/CommandVolume`, 400 "use build"): larger work uses `build`. Below owner, a fill/clone/fillbiome
-  under an `execute` that repeats per entity (`as|at @e|@a` without `limit=1`, `on passengers`) is refused, and a
-  rule's command gets the same bound at each fire.
+  positions in all (`act/CommandVolume`, 400 "use build"): larger work uses `build`. The volume is read from the parse
+  (E2.10): each box from its parsed corners per `execute` fork, summed over the forks (`Amounts.volume`, set by
+  `EffectReader`), so a write repeated per entity counts once per entity it runs for; checked in `GmServer.decide` for
+  the owner too, a function's lines cumulatively as they are decided, and a rule's command at each fire
+  (`GmLimitsGameTests.fillVolumeCountsEveryFork`).
 - `act/`: commands and functions (`CommandRunner`), messages to players (`Chat`). Chat markup (`Markup`): an agent's
   `say {text}` in MiniMessage, parsed by Kyori Adventure's own MiniMessage bundled in the jar and relocated to
   `ua.zentix.almighty.lib.adventure` (`gradle/adventure.gradle`, Shadow; adventure-platform-mod has no 1.21.1 build),
@@ -574,7 +601,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   item names in `entities`, `player`, `see`, and every line a bot's inbox holds). Without `observe.players` a free camera
   (`see {at}`: entities and the view ray) and `map` markers show no players but bots. `feed/Inbox`
   decides what is addressed (`Addressing`, the `router.mjs` logic: `/gm`, a name from `feed.names` or one typo of
-  `feed.typo_names`, a 3-minute conversation after addressing or a `say` reply, a player alone), limits each player
+  `feed.typo_names`, a conversation after addressing (`[defaults] conversation_seconds`, 180) or a `say` reply, a player alone), limits each player
   (`feed.gm_messages` per hour for `/gm` and named lines, "slow down" from the server, no event; a solo player's or
   open conversation's lines have a silent 5× limit; the policy's owners have none), never treats a GM bot's chat as addressed (a bot's `/gm` reaches the agent without a ticket), routes to one agent
   (`/gm @<agent> …` when that agent exists, else `feed.default_agent`) and mints a ticket (`policy/Tickets`: 128 random bits, bound to player UUID, agent and event;
@@ -665,7 +692,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   about 0.2–0.7 µs per busy bot tick): an undo takes back what it placed, but a block it mined stays mined (record
   type 13 from the loaders' break event, `mined_kept`: its drops went to whoever picked them up, so putting it back
   would make it twice); `/gm undo` skips an open bot change as it does an open rule change, and `/almighty stop`
-  closes the agent's open changes (`GmBotGameTests.aBotsWorkIsUndone`). Players and summons (F6): around a `command`, `function`, `script`, `give` or `undo` call on the
+  closes the agent's open changes (`GmBotGameTests.aBotsWorkIsUndone`). Players and summons (F6): around a `command`, `function`, `script` or `undo` call on the
   server thread (`GmServer.onMain`) every online non-bot player is copied before and after (`audit/PlayerSnapshot`,
   about 8 µs per player); what changed (slots, effects, experience, game mode, place) is one delta record per
   player, and the index lists `players`. Fresh entities (`mixin/ServerLevelMixin` on `addFreshEntity`: not loaded or
@@ -949,7 +976,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   (the requester's transcript, or each player in `to`, at most 8), the action listener (`GmServer.remember`: an
   agent's successful call with effects, not bookkeeping, `requests.*`, `memory.*`, `file`, `role`: who it was for,
   the agent's `summary` or the server's facts, the exact commands, where: `pos`, a build's first point, else the
-  requester's last message's place; personal when `give` or `memory/Personal`: only self-only commands aimed
+  requester's last message's place; personal when `memory/Personal` says so: only self-only commands aimed
   at the requester), and `memory.consolidate {player, observations ≤20, agreements ≤10 [{text, scope:
   self|players|server, players (names as written, also unseen), secret?}], drop?}`: the harness's background
   consolidator, unasked (never with `for` or `lease`), one writer per player (409 `busy`); node `notes.write`; it
@@ -1002,7 +1029,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
 `ships {name?, center+radius?}` (Sable ships; 503 without Sable),
 `notes {id? | query?+kind?+offset?+limit? | id: "world:<name>"+text}` → index `{notes: [{id, source, description}], catalog}`,
 one note, or `{entries, total, next_offset?, notes}`; `audit {limit?, agent?, method?}`, `pending {id, wait?}`,
-`give {item, count?, for}`, `changes {limit?}`, `undo {change}`, `file {action: list|read|write|undo, path?, text?}`,
+`changes {limit?}`, `undo {change}`, `file {action: list|read|write|undo, path?, text?}`,
 `role {player, role (guest|member|builder|admin|clear), duration? | until? ("HH:MM", the policy's timezone)}`,
 `requests.take {lane?, worker?, wait?}`, `requests.heartbeat {lease}`, `requests.done {lease, seen?}`, `requests.handoff {lease, lane, note?}`,
 `requests.limit {reached?, reason (workers|budget|model_limit|tps|capacity), lane?}`, `requests.done {…, failed?}`,
@@ -1073,7 +1100,7 @@ event fields (`Decl.needsFields`). `{path}` fills say text with any value, but `
 commands only with plain names, ids and numbers (`Declarative.Unsafe`: chat text never becomes a command). A rule
 is bound to its creator (`creator` and `expires` in its saved spec, set by the server, never by parameters): the
 requester of the `rule.add` call, or the agent unasked; the owner's rules (console, internal, an owner's request,
-an agent whose floor is owner) have no TTL and no re-checks. Below owner the TTL is at most 7 days, and every
+an agent whose floor is owner) have no TTL and no re-checks. Below owner the TTL is at most `[defaults] rule_ttl_days_below_owner` (7) days, and every
 fire asks `Guard` (`GmServer.ruleGuard`) again: no `almighty.rules` any more → the rule turns off; a cancel only
 where the creator may build (`build`, zones, claims; an event without a block or entity place needs the owner at
 add time); say with `speak.reply` or `speak.all`; commands as the creator (their own source and level under the
@@ -1117,7 +1144,10 @@ and in the file until removed by name; move an unreadable rules file aside (`rul
   it before confirming (`Bot.acceptTeleport`; otherwise "moved too quickly", a teleport back and a new
   confirmation, endlessly within one tick). Chat signatures are optional (bots acknowledge only signed messages,
   send an empty one). Saved block states name their fields `id`/`properties` (`Mc.blockStateName`, which also
-  renames journal entries written before). Entity type constants moved to `EntityTypes`.
+  renames journal entries written before). Entity type constants moved to `EntityTypes`. Inline loot functions (`item modify … {…}`) name their
+  function with `type`, not `function` (a 1.21.1-style one does not parse there, so a check on it never runs); text
+  components on 26.x are SNBT with `click_event {action, command}`, not 1.21.1's `clickEvent {action, value}`: tests
+  that feed a forged component write it per version (`GmLimitsGameTests.clicked`).
 - Fabric: Fabric API's GameTest server reports itself dedicated; the bridge checks for `GameTestServer` itself.
   Player join and leave come from `ServerPlayerEvents.JOIN`/`LEAVE` (`PlayerList.placeNewPlayer` end, `remove`
   start, as NeoForge's logged-in/out events; connection events never fire for bots or test players). A rule's

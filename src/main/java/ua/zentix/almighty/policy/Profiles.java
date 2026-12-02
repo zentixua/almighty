@@ -59,8 +59,8 @@ public final class Profiles {
     static final List<String> LIMITS = List.of("explosives", "explosive_size", "blocks", "summons", "live_mobs", "live_mobs_area");
     static final Pattern NAME = Pattern.compile("[a-z0-9_-]{1,40}");
     private static final Pattern UUID_TEXT = Pattern.compile("(?i)[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}");
-    private static final Set<String> KEYS = Set.of("version", "description", "reach", "floor", "above_rights", "owner_decides_unrestorable",
-            "notify_victim", "norms_example", "roles", "limits", "style");
+    private static final Set<String> KEYS = Set.of("version", "description", "above_rights", "owner_decides_unrestorable", "norms_example",
+            "roles", "limits", "style");
 
     private Profiles() {}
 
@@ -101,8 +101,8 @@ public final class Profiles {
     public record RoleKinds(Set<String> kinds, int maxLevel) {}
 
     /** A parsed profile. {@code source}: mod:x, datapack:x or config (the owner's copy). */
-    public record Profile(String name, String source, String description, String reach, String floor, String aboveRights,
-                          boolean ownerDecidesUnrestorable, String notifyVictim, String normsExample, Map<String, RoleKinds> roles,
+    public record Profile(String name, String source, String description, String aboveRights,
+                          boolean ownerDecidesUnrestorable, String normsExample, Map<String, RoleKinds> roles,
                           Map<String, Integer> limits, Style style) {
         /** Every kind a role holds: its own and those of the roles below it. */
         public Set<String> kinds(String role) {
@@ -120,8 +120,6 @@ public final class Profiles {
             out.addProperty("name", name);
             out.addProperty("source", source);
             out.addProperty("description", description);
-            out.addProperty("reach", reach);
-            out.addProperty("floor", floor);
             JsonObject r = new JsonObject();
             for (String role : ROLES) {
                 if (!roles.containsKey(role)) continue;
@@ -138,7 +136,6 @@ public final class Profiles {
             out.add("limits", l);
             out.add("style", styleJson(style));
             out.addProperty("owner_decides_unrestorable", ownerDecidesUnrestorable);
-            out.addProperty("notify_victim", notifyVictim);
             return out;
         }
     }
@@ -163,12 +160,9 @@ public final class Profiles {
         for (String key : keys(c)) if (!KEYS.contains(key)) throw new Invalid(name + ": unknown key " + key);
         Object v = c.get("version");
         if (!(v instanceof Number ver) || ver.intValue() != 2) throw new Invalid(name + ": version = 2");
-        String reach = oneOf(name, c, "reach", List.of("friends", "public", "owner"));
-        String floor = oneOf(name, c, "floor", ROLES);
         String above = oneOf(name, c, "above_rights", List.of("ask_owner_now", "refuse"));
-        String notify = oneOf(name, c, "notify_victim", List.of("never", "immediately"));
-        Object unrestorable = c.get("owner_decides_unrestorable");
-        if (!(unrestorable instanceof Boolean ownerDecidesUnrestorable)) throw new Invalid(name + ": owner_decides_unrestorable = true or false");
+        Object reset = c.get("owner_decides_unrestorable");
+        if (!(reset instanceof Boolean ownerDecidesUnrestorable)) throw new Invalid(name + ": owner_decides_unrestorable = true or false");
         Map<String, RoleKinds> roles = new LinkedHashMap<>();
         Object rs = c.get("roles");
         if (rs != null) {
@@ -226,7 +220,7 @@ public final class Profiles {
         }
         String description = c.get("description") instanceof String d ? d : "";
         String example = c.get("norms_example") instanceof String e ? e : "";
-        return new Profile(name, source, description, reach, floor, above, ownerDecidesUnrestorable, notify, example, Map.copyOf(roles),
+        return new Profile(name, source, description, above, ownerDecidesUnrestorable, example, Map.copyOf(roles),
                 Map.copyOf(limits), style);
     }
 
@@ -291,7 +285,7 @@ public final class Profiles {
      * may do anything until the owner fixes it, never more than a template would give.
      */
     static final Profile LOCKED = new Profile("locked", "almighty", "No readable profile: only the owner acts until world.toml names one",
-            "owner", "guest", "refuse", false, "never", "", Map.of(), Map.of(), new Style(Replies.PUBLIC, 0));
+            "refuse", false, "", Map.of(), Map.of(), new Style(Replies.PUBLIC, 0));
 
     /**
      * The profiles of one server run and the world's choice: data profiles read again when {@code /reload} replaces

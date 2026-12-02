@@ -3,6 +3,7 @@ package ua.zentix.almighty.policy;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.world.UnsafeRegions;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -18,8 +19,6 @@ import java.util.regex.Pattern;
  * scripts and rules issue are covered too.
  */
 public final class DenyList {
-    /** Sable ship plots start at x 20 480 000; anything from 20 000 000 is treated as a plot (crash_guard's rule). */
-    public static final double PLOT = 20_000_000;
     public static final double TICK_RATE_MAX = 100;
 
     private record Rule(Pattern pattern, String why) {}
@@ -41,21 +40,6 @@ public final class DenyList {
     /** Commands that run another command after {@code run}: {@code execute … run}, {@code return run}. */
     private static final Pattern EXECUTE = Pattern.compile("^(execute|return)\\b", Pattern.CASE_INSENSITIVE);
     private static final Pattern MACRO = Pattern.compile("\\$\\((\\w+)\\)");
-
-    private static final List<Rule> SCRIPT = List.of(
-            new Rule(Pattern.compile("\\bTicketType\\b|\\baddRegionTicket\\b|\\baddTicket\\b|\\bforceChunk\\b|\\bsetChunkForced\\b"),
-                    "chunk tickets from a script crash the server: for a distant place use area.prepare"),
-            new Rule(Pattern.compile("\\bgetChunk\\s*\\(|\\bgetChunkAt\\s*\\("),
-                    "getChunk loads a chunk synchronously (the server freezes): use getChunkNow, and area.prepare for a distant place"),
-            new Rule(Pattern.compile("\\bnew\\s+Thread\\b|\\bThread\\s*\\.\\s*start|\\bExecutors\\b|\\bnew\\s+Timer\\b|\\bCompletableFuture\\b"
-                    + "|\\.(execute|submit|schedule)\\s*[({]"),
-                    "do not hand threads or deferred tasks to the game: react to events with rule.add"),
-            new Rule(Pattern.compile("EVENT_BUS|\\.addListener\\s*\\(|\\.register\\s*\\("),
-                    "no event bus listeners from a script: react to events with rule.add"),
-            new Rule(Pattern.compile("\\bThread\\s*\\.\\s*sleep\\b|(?<![\\w.])sleep\\s*\\(|\\.wait\\s*\\(\\s*\\)"),
-                    "sleeping on the server thread freezes the game: wait between calls, and use every in a rule"),
-            new Rule(Pattern.compile("\\bSystem\\s*\\.\\s*exit\\b|\\bRuntime\\s*\\.\\s*getRuntime\\s*\\(\\s*\\)\\s*\\.\\s*(exec|exit|halt)\\b|\\bProcessBuilder\\b"),
-                    "no JVM exit or processes from the game"));
 
     private DenyList() {}
 
@@ -88,12 +72,15 @@ public final class DenyList {
                 return script(string(p.get("script")));
             }
             case "build", "area.prepare" -> {
-                if (onPlot(p.get("ops")) || onPlot(p.get("from")) || onPlot(p.get("to"))) {
-                    return "building and loading areas on Sable plots (x or z from 20,000,000) crashes the server";
-                }
+                // A compat module's unsafe region (E2.9: Sable's plots); none without such a mod.
+                UnsafeRegions.Region r = unsafe(p.get("ops"));
+                if (r == null) r = unsafe(p.get("from"));
+                if (r == null) r = unsafe(p.get("to"));
+                if (r != null) return r.build();
             }
             case "bot.spawn" -> {
-                if (onPlot(p.get("pos"))) return "a bot on a Sable plot loads chunks there: reach a ship at its position in the world";
+                UnsafeRegions.Region r = unsafe(p.get("pos"));
+                if (r != null) return r.bot();
             }
             case "bot.act" -> {
                 if (p.get("actions") != null && p.get("actions").isJsonArray()) {
@@ -125,20 +112,15 @@ public final class DenyList {
             if (m.find() && Double.parseDouble(m.group(1)) > TICK_RATE_MAX) {
                 return "/tick rate above " + (int) TICK_RATE_MAX + " crashes the server";
             }
-            if (FAR_COMMAND.matcher(seg).find() && onPlot(seg)) {
-                return "do not load Sable ship plots (x or z from 20,000,000): reach a ship at its position in the world";
-            }
+            UnsafeRegions.Region r = FAR_COMMAND.matcher(seg).find() ? unsafe(seg) : null;
+            if (r != null) return r.command();
         }
         return null;
     }
 
-    /** The reason script source is refused by the accident guard, or null. */
+    /** The reason script source is refused by the accident guard, or null: read from its Groovy parse (E2.9). */
     public static String script(String code) {
-        if (code == null) return null;
-        for (Rule r : SCRIPT) {
-            if (r.pattern.matcher(code).find()) return r.why;
-        }
-        return null;
+        return ua.zentix.almighty.script.ScriptGuard.check(code);
     }
 
     /** The command and, for {@code execute … run} chains, each command after a {@code run} (chat text is not split). */
@@ -171,25 +153,35 @@ public final class DenyList {
         return out.toString();
     }
 
-    private static boolean onPlot(String text) {
+    /** The unsafe region a number in {@code text} lies in, or null. */
+    private static UnsafeRegions.Region unsafe(String text) {
         Matcher m = NUMBER.matcher(text);
-        while (m.find()) if (Math.abs(Double.parseDouble(m.group())) >= PLOT) return true;
-        return false;
+        while (m.find()) {
+            UnsafeRegions.Region r = UnsafeRegions.at(Double.parseDouble(m.group()));
+            if (r != null) return r;
+        }
+        return null;
     }
 
-    private static boolean onPlot(JsonElement e) {
-        if (e == null || e.isJsonNull()) return false;
+    private static UnsafeRegions.Region unsafe(JsonElement e) {
+        if (e == null || e.isJsonNull()) return null;
         if (e.isJsonPrimitive()) {
-            if (e.getAsJsonPrimitive().isBoolean()) return false;
-            if (e.getAsJsonPrimitive().isNumber()) return Math.abs(e.getAsDouble()) >= PLOT;
-            return onPlot(e.getAsString());
+            if (e.getAsJsonPrimitive().isBoolean()) return null;
+            if (e.getAsJsonPrimitive().isNumber()) return UnsafeRegions.at(e.getAsDouble());
+            return unsafe(e.getAsString());
         }
         if (e.isJsonArray()) {
-            for (JsonElement x : e.getAsJsonArray()) if (onPlot(x)) return true;
-            return false;
+            for (JsonElement x : e.getAsJsonArray()) {
+                UnsafeRegions.Region r = unsafe(x);
+                if (r != null) return r;
+            }
+            return null;
         }
-        for (Map.Entry<String, JsonElement> x : e.getAsJsonObject().entrySet()) if (onPlot(x.getValue())) return true;
-        return false;
+        for (Map.Entry<String, JsonElement> x : e.getAsJsonObject().entrySet()) {
+            UnsafeRegions.Region r = unsafe(x.getValue());
+            if (r != null) return r;
+        }
+        return null;
     }
 
     /**

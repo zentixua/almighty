@@ -263,7 +263,6 @@ public final class Gate implements Dispatch.Check {
             case "bot.act" -> payload(p) ? Node.BOTS_ADMIN : Node.BOTS;
             case "bot.remove" -> Node.BOTS;
             case "audit" -> Node.AUDIT;
-            case "give" -> Node.GIVE_SELF;
             case "file", "role" -> Node.POLICY;
             // E6.6: listing packs is a look; a required pack (declining disconnects) is its own, the owner's by default.
             case "pack" -> {
@@ -401,6 +400,11 @@ public final class Gate implements Dispatch.Check {
                     // Chat and sign lines are text, not commands (a bot's "say hi" in chat is just words).
                     String why = Forgery.text(t);
                     if (why != null) throw new RpcException(403, "policy", why);
+                    // A bot's own slash command is not decided by effect (it runs as the bot): a click action named in
+                    // it is refused here, by its plain token (review of E2.10).
+                    if (t.startsWith("/") && Forgery.clickToken(t)) {
+                        throw new RpcException(403, "policy", "Below owner, a bot's command may not carry clicks that act as whoever clicks");
+                    }
                 }
             }
         }
@@ -494,8 +498,8 @@ public final class Gate implements Dispatch.Check {
      * call once with the decider's rights (the {@code ask_admin} path), [Tonight] and [Always] also give the right to
      * the requester's role (owners only; only rights up to a builder's), [Deny] quiets that right from that player
      * for the evening. The refusal stays a 403 for the agent, with {@code asked: true}, {@code asking} and the
-     * {@code id} to poll. Limits are the admin asks' (one per player per 10 minutes, 20 an hour, identical asks merged) and at most six
-     * such lines per decider an hour ({@code Decisions.OWNER_ASKS_PER_HOUR}); never on a public preset, never to guests.
+     * {@code id} to poll. Limits are the admin asks' ([defaults] admin_ask_minutes and admin_asks_per_hour, identical asks merged) and at most owner_asks_per_hour
+     * such lines per decider an hour ({@code [defaults] owner_asks_per_hour}, 6); never on a public preset, never to guests.
      */
     void ownerAsk(Caller caller, String method, JsonObject params, Rights r, Node node, RpcException e) {
         ownerAsk(caller, method, params, r, node, node.defaultRole(), node.id(), node.description(), null, e);
@@ -710,9 +714,10 @@ public final class Gate implements Dispatch.Check {
     }
 
     /** Why a zone denies {@code node} over this box for these rights; null if none does (or for the owner). */
-    public String zoneDenies(Role effective, Node node, String dim, int[] lo, int[] hi) {
+    public String zoneDenies(Role effective, String agent, Node node, String dim, int[] lo, int[] hi) {
         if (effective == Role.OWNER) return null;
-        var s = new ua.zentix.almighty.policy.rights.RightsTable.Subject(effective, null, true, null, Role.OWNER, 0);
+        // The agent too (E2.11): its own deny_in rows hold for its rules and bots.
+        var s = new ua.zentix.almighty.policy.rights.RightsTable.Subject(effective, null, true, agent, Role.OWNER, 0);
         return zoneRefusal(table().refusedHere(s, ua.zentix.almighty.policy.rights.RightsCompiler.node(node),
                 new ua.zentix.almighty.policy.rights.RightsTable.Place(dim, lo, hi), now()), node);
     }
@@ -792,6 +797,18 @@ public final class Gate implements Dispatch.Check {
         Role ceiling = pol.ceiling(agent);
         var s = new ua.zentix.almighty.policy.rights.RightsTable.Subject(Role.min(Nodes.role(player), ceiling), player, Identity.verified(player), agent, ceiling, 0);
         return ua.zentix.almighty.policy.rights.RightsView.concerning(table(), s, now());
+    }
+
+    /**
+     * What a joining player is told was lifted (E10.2): each {kind, who, source} of {@link
+     * ua.zentix.almighty.policy.rights.RightsView#liftedForJoin}; empty when every default holds.
+     */
+    public java.util.List<String[]> liftedForJoin(UUID player) {
+        Policy pol = policies.current();
+        String agent = ua.zentix.almighty.GmConfig.FEED_DEFAULT_AGENT.get();
+        Role ceiling = pol.ceiling(agent);
+        var s = new ua.zentix.almighty.policy.rights.RightsTable.Subject(Role.min(Nodes.role(player), ceiling), player, Identity.verified(player), agent, ceiling, 0);
+        return ua.zentix.almighty.policy.rights.RightsView.liftedForJoin(table(), s, now());
     }
 
     /** The rows that apply to {@code s}, in words (E2.13: {@code /almighty rights}, the same view as status's rows). */

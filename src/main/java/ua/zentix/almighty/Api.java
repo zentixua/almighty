@@ -65,10 +65,6 @@ public final class Api {
     static final long CHUNK_WAIT_TICKS = 2400;
     /** The longest one-shot script: the server thread is blocked for that duration. */
     static final int MAX_SCRIPT_MS = 10_000;
-    /** Plan 4.11: the longest a script may run below owner. */
-    static final int SCRIPT_MS_BELOW_OWNER = 50;
-    /** The most areas one agent may hold prepared at once. */
-    static final int MAX_AREAS_PER_AGENT = 16;
     private static final Logger LOG = LogUtils.getLogger();
     /**
      * Which bridge pool serves a method ({@link ua.zentix.almighty.bridge.Lanes}): parked polls (the feed, a worker
@@ -204,7 +200,6 @@ public final class Api {
         m.put("entities", a -> gm.onMain(() -> Observe.entities(server, a)));
         m.put("command", a -> {
             ua.zentix.almighty.policy.Gate.Rights r = a.caller().agent() == null ? null : gm.gate().rights(a.caller(), a.raw());
-            if (r != null) CommandVolume.check(ua.zentix.almighty.policy.Confirmations.commands("command", a.raw()), r.effective() == ua.zentix.almighty.policy.Role.OWNER);
             // The settle waits on the server thread's queue: only a call from another thread (the bridge) may wait for it;
             // one on the server thread (GameTest, in-process) answers at once, or a join there would deadlock.
             boolean settles = !server.isSameThread();
@@ -240,7 +235,6 @@ public final class Api {
                 throw RpcException.badRequest("args: an object of macro values");
             }
             ua.zentix.almighty.policy.Gate.Rights r = a.caller().agent() == null ? null : gm.gate().rights(a.caller(), a.raw());
-            if (r != null) CommandVolume.check(ua.zentix.almighty.policy.Confirmations.commands("function", a.raw()), r.effective() == ua.zentix.almighty.policy.Role.OWNER);
             boolean settles = !server.isSameThread();
             if (r != null) {
                 // Line by line, so each line's global setting reaches the lane (VISION V22) and the result settles.
@@ -258,41 +252,6 @@ public final class Api {
                 // E3.2: the global settings its lines change go into its change.
                 var strikes = gm.strikes(a.caller(), "function", a.raw(), as);
                 return explosions(strikes, gm.consistency().recordAround(shapes, () -> CommandRunner.function(server, a, as)));
-            });
-        });
-        m.put("give", a -> {
-            // Items for the requester only (plan P9): a plain item id, no components, never #almighty:never_give.
-            String item = a.string("item");
-            int count = a.integer("count", 1, 1, 64);
-            if (a.caller().agent() != null && a.caller().requester() == null) {
-                throw RpcException.badRequest("give: only for the player who asked (for: their ticket)");
-            }
-            net.minecraft.resources.ResourceLocation id = net.minecraft.resources.ResourceLocation.tryParse(item);
-            if (id == null || item.contains("[") || item.contains("{")) throw RpcException.badRequest("item: a plain item id such as minecraft:bread (no components)");
-            java.util.UUID to = a.caller().requester();
-            var giveRights = a.caller().agent() == null ? null : gm.gate().rights(a.caller(), a.raw());
-            boolean owner = giveRights == null || giveRights.effective() == ua.zentix.almighty.policy.Role.OWNER;
-            return gm.onMain(() -> {
-                var holder = server.registryAccess().lookupOrThrow(Registries.ITEM).get(net.minecraft.resources.ResourceKey.create(Registries.ITEM, id))
-                        .orElseThrow(() -> RpcException.notFound("No item " + item));
-                // E2.6: a content kind a row grants these rights (a spawn egg for builders) is not refused.
-                if (!owner) {
-                    ua.zentix.almighty.policy.ContentLimits.lifting(gm.gate().contentLifted(giveRights), () -> {
-                        ua.zentix.almighty.policy.ContentLimits.item(item, new net.minecraft.world.item.ItemStack(holder.value()));
-                        return null;
-                    });
-                }
-                int n = Math.min(count, holder.value().getDefaultMaxStackSize());
-                if (!owner && to != null) gm.gate().charge(a.caller().name(), to, new ua.zentix.almighty.policy.ContentLimits.Amounts(n, 0, 0));
-                ServerPlayer p = to == null ? null : server.getPlayerList().getPlayer(to);
-                if (p == null) throw RpcException.conflict("The player who asked is offline");
-                net.minecraft.world.item.ItemStack stack = new net.minecraft.world.item.ItemStack(holder, n);
-                if (!p.getInventory().add(stack)) ua.zentix.almighty.platform.Mc.drop(p, stack);
-                JsonObject out = new JsonObject();
-                out.addProperty("player", Mc.name(p.getGameProfile()));
-                out.addProperty("item", id.toString());
-                out.addProperty("count", n);
-                return out;
             });
         });
         // E6.6: resource packs on players. add {name, zip_base64 | files, players?: "all" | [names], required?, prompt?},
@@ -430,8 +389,9 @@ public final class Api {
                     new int[]{(Math.max(from[0], to[0]) & ~15) + 15, Mc.maxBuildHeight(al) - 1, (Math.max(from[1], to[1]) & ~15) + 15});
             return gm.onMain(() -> {
                 // Stability audit M5: a loop of area.prepare piled up leases the tick walks.
-                if (a.caller().agent() != null && gm.areas().preparedBy(a.caller().name()) >= MAX_AREAS_PER_AGENT) {
-                    throw new RpcException(429, "areas", "Agent " + a.caller().name() + " holds " + MAX_AREAS_PER_AGENT
+                int maxAreas = ua.zentix.almighty.policy.Policy.Defaults.live().maxAreasPerAgent();
+                if (a.caller().agent() != null && gm.areas().preparedBy(a.caller().name()) >= maxAreas) {
+                    throw new RpcException(429, "areas", "Agent " + a.caller().name() + " holds " + maxAreas
                             + " prepared areas: release some (area.release) or let them expire");
                 }
                 Areas.Lease lease = gm.areas().acquire(Dims.level(server, a), "area", from[0], from[1], to[0], to[1], ttl * 20L);
@@ -997,10 +957,11 @@ public final class Api {
         if (code.length() > Rules.MAX_SCRIPT) throw RpcException.badRequest("code: at most " + Rules.MAX_SCRIPT / 1024 + " KB");
         int timeout = a.integer("timeout_ms", 1000, 1, MAX_SCRIPT_MS);
         // Plan 4.11: below owner (a granted engine node, an approved script run by a builder) a script holds the tick
-        // for at most SCRIPT_MS_BELOW_OWNER.
-        boolean capped = a.caller().agent() != null && timeout > SCRIPT_MS_BELOW_OWNER
+        // for at most the owner's default (policy.toml [defaults] script_ms_below_owner, E2.8).
+        int belowOwner = ua.zentix.almighty.policy.Policy.Defaults.live().scriptMsBelowOwner();
+        boolean capped = a.caller().agent() != null && timeout > belowOwner
                 && gm.gate().rights(a.caller(), a.raw()).effective() != ua.zentix.almighty.policy.Role.OWNER;
-        if (capped) timeout = SCRIPT_MS_BELOW_OWNER;
+        if (capped) timeout = belowOwner;
         Object args = a.has("args") ? Json.toJava(a.raw().get("args")) : new LinkedHashMap<String, Object>();
         Scripts.Compiled compiled;
         try {
@@ -1032,7 +993,7 @@ public final class Api {
                 if (r.line() > 0) out.addProperty("line", r.line());
                 if (!r.output().isEmpty()) out.addProperty("output", r.output());
                 out.addProperty("ms", Math.round(r.nanos() / 1e4) / 100.0);
-                if (capped) out.addProperty("timeout_ms", SCRIPT_MS_BELOW_OWNER);
+                if (capped) out.addProperty("timeout_ms", belowOwner);
                 return out;
             } finally {
                 compiled.close();
@@ -1297,12 +1258,16 @@ public final class Api {
         JsonArray results = new JsonArray();
         boolean ok = true;
         int ran = 0;
+        long volume = 0;
         for (String line : lines) {
             GmServer.ByEffect decided;
             Args lineArgs = oneLine(a, line);
             List<ua.zentix.almighty.policy.CommandZones.Shape> shapes;
             try {
                 decided = gm.decide(a.caller(), r, "function", a.raw(), java.util.List.of(line), ran == 0);
+                // The call's volume bound over its lines so far (E2.10): a line that would pass it stops here.
+                volume += CommandVolume.of(decided.effects());
+                CommandVolume.check(volume);
                 // Box holds (VISION V22): a line meeting another request's held box stops here as a refusal would.
                 shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, lineArgs, decided.as()),
                         java.util.List.of(line), false);

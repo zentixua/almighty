@@ -398,7 +398,7 @@ public final class GmConfirmGameTests {
     /**
      * Lead's note: an ask_admin request reaches an admin online as a direct question (with the server's facts and
      * the exact call), within limits: an identical request is merged, never asked again; past
-     * {@code DIRECT_PER_ADMIN} direct questions in 10 minutes the next one spills into the quiet digest and the inbox.
+     * {@code [defaults] direct_asks_per_admin} (3) direct questions in 10 minutes the next one spills into the quiet digest and the inbox.
      */
     @GameTest(template = "floor", batch = "gm_confirm_direct", timeoutTicks = 200)
     public static void adminRequestsAreAskedDirectlyWithinLimits(GameTestHelper h) throws Exception {

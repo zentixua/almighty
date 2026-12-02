@@ -37,6 +37,13 @@ public final class ConfigFiles {
     private static final Pattern NOTE = Pattern.compile("notes/[a-z0-9_-]{1,40}(/[a-z0-9_-]{1,40})?\\.md");
     /** A game master's role in the owner's words ({@code roles/<agent>.md}, E7.2; none: the Companion). */
     private static final Pattern ROLE = Pattern.compile("roles/[a-z0-9_-]{1,40}\\.md");
+    /**
+     * The owner's rights, effect and profile tables (G15, principle 6): {@code rights/<name>.json} (method defaults),
+     * {@code effects/<name>.json} (effect kinds), {@code profiles/<name>.toml} (the owner's copy of a profile). They
+     * decide rights, so the owner's alone: validated, kept with history and undo by the store, read again by their own
+     * readers within seconds; empty text removes one.
+     */
+    static final Pattern TABLE = Pattern.compile("(rights|effects)/[a-z0-9_-]{1,40}\\.json|profiles/[a-z0-9_-]{1,40}\\.toml");
 
     private final Path dir;
     private final Policies policies;
@@ -302,19 +309,50 @@ public final class ConfigFiles {
         }
     }
 
+    /** Why a rights, effect or profile table cannot be read (its own reader's words), or null. */
+    static String tableError(String path, String text) {
+        List<String> errs = new java.util.ArrayList<>();
+        if (path.startsWith("rights/")) {
+            ua.zentix.almighty.policy.rights.MethodDefaults.apply(new java.util.EnumMap<>(Node.class), null, path, text, true, errs);
+        } else if (path.startsWith("effects/")) {
+            ua.zentix.almighty.policy.effect.EffectTable.parse(java.util.Map.of(path, text), errs);
+        } else {
+            String name = path.substring("profiles/".length(), path.length() - ".toml".length());
+            try {
+                Profiles.parse(name, "config", text);
+            } catch (Profiles.Invalid e) {
+                errs.add(e.getMessage());
+            }
+        }
+        return errs.isEmpty() ? null : String.join("; ", errs);
+    }
+
     private String rel(Path p) {
         return dir.relativize(p).toString().replace('\\', '/');
     }
 
     private Path resolve(String path) throws RpcException {
-        if (path.equals("policy.toml") || SCRIPT.matcher(path).matches() || NOTE.matcher(path).matches() || ROLE.matcher(path).matches()) {
+        if (path.equals("policy.toml") || SCRIPT.matcher(path).matches() || NOTE.matcher(path).matches() || ROLE.matcher(path).matches()
+                || TABLE.matcher(path).matches()) {
             return dir.resolve(path);
         }
-        throw RpcException.badRequest("path: policy.toml, scripts/<name>.groovy, notes/<name>.md, roles/<agent>.md (lowercase letters, "
+        throw RpcException.badRequest("path: policy.toml, scripts/<name>.groovy, notes/<name>.md, roles/<agent>.md, rights/<name>.json, "
+                + "effects/<name>.json, profiles/<name>.toml (lowercase letters, "
                 + "digits, - and _), " + NORMS + " or " + WORLD);
     }
 
     static final String APPROVED = "scripts/approved.json";
+
+    /**
+     * G23: one example of every path this class writes into {@code config/almighty} through the store, and the path
+     * patterns {@code file} accepts there; {@code PortableTest} checks each pattern has an example here and each example
+     * travels with {@code /almighty export} unless {@link #STAYS} says why not. A new writer adds its example.
+     */
+    public static final List<String> WRITES = List.of("policy.toml", "scripts/x.groovy", "notes/x.md", "notes/a/b.md", "roles/x.md",
+            "rights/x.json", "effects/x.json", "profiles/x.toml", APPROVED, "roles.json", "kind-grants.json");
+    public static final List<Pattern> PATHS = List.of(SCRIPT, NOTE, ROLE, TABLE);
+    /** What never travels: approvals pin code to this server's owner (imported scripts wait for the new owner). */
+    public static final java.util.Set<String> STAYS = java.util.Set.of(APPROVED);
     /** Documents only the owner undoes through {@code file} (their history is the store's, E4.2): a step back may grant. */
     private static final java.util.Set<String> OWNER_DOCUMENTS = java.util.Set.of(APPROVED, "roles.json", "kind-grants.json");
 
@@ -332,7 +370,7 @@ public final class ConfigFiles {
         // whatever row is lowered (E4.5 review); notes, roles and scripts follow their area's row.
         if (OWNER_DOCUMENTS.contains(path) ? !owner(a) : !may(a, area(path))) throw new RpcException(403, "policy", path + " is walked back only when the owner asks");
         try {
-            var r = store(path, NOTE.matcher(path).matches() || ROLE.matcher(path).matches()).undo(path);
+            var r = store(path, NOTE.matcher(path).matches() || ROLE.matcher(path).matches() || TABLE.matcher(path).matches()).undo(path);
             if (r == null) throw RpcException.notFound("No earlier " + path + " saved");
             if (r.reload() != null) throw new RpcException(500, "reload", r.reload());
             return done(path, "undo", "the earlier text is back");
@@ -381,6 +419,15 @@ public final class ConfigFiles {
         if (Files.isDirectory(roles)) {
             try (DirectoryStream<Path> s = Files.newDirectoryStream(roles, "*.md")) {
                 s.forEach(paths::add);
+            }
+        }
+        for (String sub : List.of("rights", "effects", "profiles")) {
+            Path d = dir.resolve(sub);
+            if (!Files.isDirectory(d)) continue;
+            try (DirectoryStream<Path> st = Files.newDirectoryStream(d)) {
+                st.forEach(x -> {
+                    if (TABLE.matcher(dir.relativize(x).toString().replace('\\', '/')).matches()) paths.add(x);
+                });
             }
         }
         Path notes = dir.resolve("notes");
@@ -505,6 +552,19 @@ public final class ConfigFiles {
         if (!owner && a.caller().requester() != null && !approved() && !may(a, area)) {
             throw new RpcException(403, "policy", "Players cannot change " + path + " (only the owner, a role holding " + area.key()
                     + ", or restricting changes by the agent)");
+        }
+        if (TABLE.matcher(path).matches()) {
+            if (!owner && a.caller().agent() != null) throw new RpcException(403, "policy", path + " decides rights: written only when the owner asks");
+            if (!text.isEmpty()) {
+                String why = tableError(path, text);
+                if (why != null) throw RpcException.badRequest(path + " refused, the current one stays: " + why);
+            }
+            if (text.isEmpty()) {
+                if (Files.exists(p)) store(path, true).write(path, "");
+                return done(path, what, "removed; the mod's or datapacks' table applies again");
+            }
+            store(path, true).write(path, text);
+            return done(path, what, "written; read again within seconds");
         }
         if (ROLE.matcher(path).matches()) {
             // A game master's role is who it is on this server: the owner's words only (E7.2). Empty: back to the template.

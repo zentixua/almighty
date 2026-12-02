@@ -166,4 +166,27 @@ class PortableTest {
         assertTrue(refused.getMessage().contains("never writes Almighty's own data"), refused.getMessage());
         assertFalse(Files.exists(world.resolve("datapacks/almighty-sneaky.json")));
     }
+
+    /**
+     * G23 (principle 6): every document a writer keeps through the store travels with an export unless it is named as
+     * staying; a new path pattern without an example fails here, as G6's packs and G15's rights tables did.
+     */
+    @Test
+    void everyStoreWriterIsExported() {
+        for (java.util.regex.Pattern p : ua.zentix.almighty.policy.ConfigFiles.PATHS) {
+            assertTrue(ua.zentix.almighty.policy.ConfigFiles.WRITES.stream().anyMatch(w -> p.matcher(w).matches()),
+                    "no example of " + p + " in ConfigFiles.WRITES");
+        }
+        for (String w : ua.zentix.almighty.policy.ConfigFiles.WRITES) {
+            boolean stays = ua.zentix.almighty.policy.ConfigFiles.STAYS.contains(w);
+            assertEquals(!stays, Portable.travels("config", w), "config/almighty/" + w + (stays ? " stays" : " must travel"));
+        }
+        // The world's documents: norms, the profile choice, world notes, rules, mutes, memory, the GM's datapacks and packs.
+        for (String w : java.util.List.of("norms.md", "world.toml", "notes/x.md", "rules.json", "mutes.json", "memory/shared.json",
+                "memory/players/" + java.util.UUID.randomUUID() + ".json", "datapacks/almighty-x.json", "packs.json",
+                "packs/" + "a".repeat(40) + ".zip")) {
+            assertTrue(Portable.travels("world", w), "<world>/almighty/" + w + " must travel");
+        }
+        assertFalse(Portable.travels("config", "agents/x.token"), "secrets never travel");
+    }
 }

@@ -1004,7 +1004,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   only the rest, and closes at once when nothing is new), `attempts` counts lost leases, and calls with the old lease are refused, so
   a killed worker's late reply never reaches the player twice. Queued requests idle for an hour are dropped; at most
   512 open (both owner defaults: `feed.request_idle_minutes`, `feed.max_open_requests`; job bounds `work.jobs_per_*`) (the oldest queued one dropped for a new one; with all 512 leased the new message is); a leased request is
-  never dropped, and every drop is told to its player in their language (`almighty.request.dropped.capacity|idle`,
+  never dropped, and every drop is told to its player in their language (`almighty.request.dropped.capacity|idle|trimmed`: a request keeps its newest 50 messages, and an unanswered line pushed out is told, G10; a rule's wake with every open request leased is dropped at once, G1,
   `GmServer.tellDrops`, through the notices' throttle; `dropped` by reason in `status.requests`). Open requests are saved to `<world>/almighty/requests.json` (every 5 s when changed, and at stop; no ticket
   on disk) and restored queued, each message's ticket minted again with its original time and held
   while the request is open (`Tickets.restore`). `requests` in `status`, `/almighty requests` (owner). The `requests.*` methods and

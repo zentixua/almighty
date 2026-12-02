@@ -435,4 +435,18 @@ class RequestsTest {
         say(rq, "Ann", "line 50");
         assertEquals(List.of(new Requests.Drop(id("Ann"), "Ann", request, "trimmed")), rq.drops());
     }
+
+    /** G9 (#377): what a heartbeat's seen counted stays answered when the lease is lost before done. */
+    @Test
+    void aFollowUpAnsweredBeforeALostLeaseIsNotAnsweredAgain() throws Exception {
+        say(rq, "Ann", "build me a tower");
+        String lease = rq.take("gm", null, "w1", 0, (a, p) -> true).get("lease").getAsString();
+        say(rq, "Ann", "make it stone");
+        assertEquals(List.of("make it stone"), texts(rq.heartbeat(lease, "gm")));
+        rq.heartbeat(lease, "gm", 5);   // answered both; never beyond what it was given
+        clock.addAndGet(Requests.LEASE_MS + 1);
+        rq.tick(clock.get());
+        JsonObject next = rq.take("gm", null, "w2", 0, (a, p) -> true);
+        assertEquals(2, next.get("answered").getAsInt(), "both answered: the next holder repeats neither: " + next);
+    }
 }

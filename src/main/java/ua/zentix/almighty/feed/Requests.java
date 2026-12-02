@@ -558,9 +558,22 @@ public final class Requests {
 
     /** Renew a lease; any follow-ups since the last delivery come with it. */
     public JsonObject heartbeat(String lease, String agent) throws RpcException {
+        return heartbeat(lease, agent, -1);
+    }
+
+    /**
+     * Renew a lease. {@code seen} (≥ 0, G9) is how many of the request's messages, from the first, the holder has
+     * answered so far: they count as answered at once (never beyond what it was given before this call), so a lease
+     * lost before done does not make the next holder answer a follow-up again.
+     */
+    public JsonObject heartbeat(String lease, String agent, int seen) throws RpcException {
         lock.lock();
         try {
             Request r = leased(lease, agent);
+            if (seen > r.answered) {
+                r.answered = Math.max(r.answered, Math.min(seen, r.delivered));
+                dirty = true;
+            }
             r.expires = clock.getAsLong() + LEASE_MS;
             served.put(agent, clock.getAsLong());
             JsonObject out = new JsonObject();
@@ -657,8 +670,8 @@ public final class Requests {
      * A {@code say} carrying {@code ticket} reached the request's player ({@code to} empty, or naming them): every
      * message up to that ticket's counts as answered, but while leased never beyond what the holder's take gave it: a
      * lease binds a call to the newest ticket, which may be a follow-up the holder received by heartbeat but its model
-     * has not seen yet. Follow-ups count through {@code requests.done {seen}} (a lost lease may then repeat an answer
-     * to a follow-up, never lose one). Returns the request's answered count, or -1 when no open request holds it.
+     * has not seen yet. Follow-ups count through {@code seen} on {@code requests.heartbeat} (sent after each turn) and
+     * {@code requests.done}. Returns the request's answered count, or -1 when no open request holds it.
      */
     public int answered(String ticket, List<String> to) {
         if (ticket == null) return -1;

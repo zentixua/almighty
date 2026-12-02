@@ -243,6 +243,8 @@ class Runner:
                 res = await self.turn(c, item)
                 shared = res.shared
                 answered = len(item.messages)
+                if h and not res.err:
+                    await self.seen(item.lease, h, h.base + answered)
                 while h and h.extra and not res.err and not item.handed_off:
                     # Follow-ups that came during the turn: answered in the same conversation, same lease.
                     more = Item(lease=item.lease, request=item.request, player=item.player, messages=h.extra, role=item.role,
@@ -255,6 +257,7 @@ class Runner:
                     item.handed_off = more.handed_off
                     if not res.err:
                         answered += len(more.messages)
+                        await self.seen(item.lease, h, h.base + answered)
                 c.current = None
                 if h:
                     h.running = False
@@ -277,6 +280,16 @@ class Runner:
                 return
             h.answered = h.base + answered
         await self.done(item.lease, h)
+
+    async def seen(self, lease, h, n):
+        """G9: tell the server at once how many messages are answered, so a lease lost before done does not make the
+        next worker answer a follow-up again. Its follow-ups come with it, as with any heartbeat."""
+        h.answered = max(h.answered, n)
+        try:
+            r = await self.bridge.call("requests.heartbeat", {"lease": lease, "seen": h.answered})
+        except Exception:
+            return   # the next heartbeat or done carries it
+        self.follow_up(lease, (r or {}).get("messages") or [], (r or {}).get("language"))
 
     async def failed(self, item):
         """A request whose every attempt failed: back to the queue (False), or, after RELEASES of those, it may close
@@ -750,7 +763,7 @@ class Runner:
         queue: forgotten here, the request comes again through take."""
         for lease, h in list(self.held.items()):
             try:
-                r = await self.bridge.call("requests.heartbeat", {"lease": lease})
+                r = await self.bridge.call("requests.heartbeat", {"lease": lease, "seen": h.answered})
             except BridgeError as e:
                 # A lease closed by done or a handoff while this call was on its way is not lost (X7 counted 3 so).
                 if e.status in (403, 409) and self.held.pop(lease, None) is not None:

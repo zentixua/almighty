@@ -666,7 +666,7 @@ public final class Api {
             return CompletableFuture.completedFuture(taken);
         });
         m.put("requests.heartbeat", a -> {
-            JsonObject out = gm.requests().heartbeat(a.string("lease"), a.caller().name());
+            JsonObject out = gm.requests().heartbeat(a.string("lease"), a.caller().name(), a.integer("seen", -1, -1, Integer.MAX_VALUE));
             gm.requests().alive(a.caller().name(), a.caller().worker());
             // The player from the heartbeat's own answer: a done racing it must not lose the messages it delivered.
             java.util.UUID player = java.util.UUID.fromString(out.get("uuid").getAsString());

@@ -87,8 +87,8 @@ public final class GmReplayRightsGameTests {
 
     /** (label, preset, profile or null for legacy, friend role or null). */
     static final String[][] CONFIGS = {
-            {"legacy friends, friend builder (Open Skies after 20:06)", "friends", null, "builder"},
-            {"legacy friends, friend member (Open Skies before 20:06)", "friends", null, null},
+            {"legacy friends, friend builder (Open Skies after 20:06; the legacy template since E1.3)", "friends", null, "builder"},
+            {"legacy friends, friend member (Open Skies before 20:06; the legacy template since E1.3)", "friends", null, null},
             {"legacy private, friend builder", "private", null, "builder"},
             {"survival-friends, friends preset, friend builder", "friends", "survival-friends", "builder"},
             {"survival-friends, friends preset, friend member", "friends", "survival-friends", null},
@@ -99,12 +99,14 @@ public final class GmReplayRightsGameTests {
 
     /**
      * The outcome class of each call in {@link #CALLS} order, per configuration: r ran, g game (200 with a command the
-     * game refused), a asked (202), q 429 quota, Q 429 ask_limit, x refused (403), n not heard (no ticket). Measured at
-     * E0.6: C0→C3 differs only where requester questions and their anti-nag 429s retire (R27, R28, R41, R42).
+     * game refused), a asked (202), q 429 quota, Q 429 ask_limit, x refused (403), n not heard (no ticket). Since E1.3 the
+     * legacy columns are the legacy template decided by effect: C0 equals C3 (v1 asked R27, R28, R41 and 429'd R42 for its
+     * anti-nag limit: questions gone), and C1's member at level 0 is refused for the level before a command runs where
+     * v1 ran it and the game refused it (R17, R26, R28, R34, R36 ×2, R37, R47, R48, R49, S_day: g → x).
      */
     static final String[] EXPECTED = {
-            "rxrrrraarqgrraQrrgrrrrrgrgrrrr",
-            "gxrrgrxxgggggxxgggrgrrrgrgrrrr",
+            "rxrrrrgrrqgrrgrrrgrrrrrgrgrrrr",
+            "xxrrxrxxxxxxxxxxxxrxrrrgrgrrrr",
             "nnnnnnnnnnnnnnnnnnnnnrrgrgrrrr",
             "rxrrrrgrrqgrrgrrrgrrrrrgrgrrrr",
             "rxrrrrgrrqgrrgrrrgrrrrrgrgrrrr",

@@ -287,8 +287,12 @@ public final class Profiles {
     }
 
     /** A world's built-in fallback when no {@code legacy} profile can be read (a datapack removed or broke it). */
-    static final Profile LEGACY_FALLBACK = new Profile(LEGACY, "almighty", "Legacy: policy.toml version 1 decides as before",
-            "policy", "policy", "policy", true, "never", "", Map.of(), Map.of(), new Style(Replies.PUBLIC, 0));
+    static final Profile LEGACY_FALLBACK = new Profile(LEGACY, "almighty", "Legacy: policy.toml version 1's rights, decided by effect",
+            "policy", "policy", "policy", false, "never", "", Map.of(
+                    "guest", new RoleKinds(Set.copyOf(KINDS), 0),
+                    "member", new RoleKinds(Set.of(), 0),
+                    "builder", new RoleKinds(Set.of(), 2),
+                    "admin", new RoleKinds(Set.of(), 3)), Map.of(), new Style(Replies.PUBLIC, 0));
 
     /**
      * The profiles of one server run and the world's choice: data profiles read again when {@code /reload} replaces

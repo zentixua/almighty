@@ -497,16 +497,6 @@ public final class Api {
                     for (ua.zentix.almighty.rules.Declarative.Action c : spec.decl().actions("command")) {
                         String forged = ua.zentix.almighty.policy.Forgery.refusal(c.text());
                         if (forged != null) throw new RpcException(403, "policy", forged);
-                        JsonObject one = new JsonObject();
-                        com.google.gson.JsonArray list = new com.google.gson.JsonArray();
-                        list.add(c.text());
-                        one.add("commands", list);
-                        // Nobody is there to confirm when the rule fires: what would need a player's confirmation is refused
-                        // (legacy; by effect the template is decided as the creator below, E1.2).
-                        if (!gm.worldByEffect() && ua.zentix.almighty.policy.Confirmations.needsRequester("command", one, creator.name() == null ? "" : creator.name(), creator.player(),
-                                gm.policies().current().safety().confirmFirst())) {
-                            throw new RpcException(403, "policy", "Not in a rule: \"" + c.text() + "\" would need a player's confirmation each time");
-                        }
                     }
                 }
             }

@@ -283,8 +283,11 @@ public final class GmRequestsGameTests {
             String theirs = gm.memory().context(cidId, "x1-cid", "stash", dim, where);
             check(theirs.contains("a hidden stash"), "the requester sees it:\n" + theirs);
             String others = gm.memory().context(zedId, "x1-zed", "stash тайник chest", dim, where);
-            check(!others.contains("stash") && !others.contains("chest")
-                    && !others.contains(String.format(Locale.ROOT, "%d %d %d", at.getX(), at.getY(), at.getZ())),
+            // Only x1-cid's own lines count: tests share the memory store and run side by side on 26.x, so another
+            // test's chest may well turn up in the search.
+            String place = String.format(Locale.ROOT, "%d %d %d", at.getX(), at.getY(), at.getZ());
+            check(!others.contains("stash") && !others.contains(place)
+                    && others.lines().filter(l -> l.contains("x1-cid")).allMatch(l -> l.contains("something private")),
                     "another player sees neither what nor where:\n" + others);
             check(others.contains("for x1-cid: something private"), "only that something private happened:\n" + others);
         });

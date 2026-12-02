@@ -246,4 +246,56 @@ public final class GmMarkupGameTests {
         }
         h.succeed();
     }
+
+    /**
+     * E2.15: one lever for command buttons. A run button's command is the clicker's own request, decided by the table:
+     * on survival-friends {@code gamemode creative @s} (self.creative) is refused for a member and runs for a builder.
+     * It is never more than its sender could do: the same button sent unasked by an agent at the member floor is refused
+     * even for the builder.
+     */
+    @GameTest(template = "floor", batch = "gm_markup_run")
+    public static void aRunButtonIsTheClickersRequest(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        UUID memberId = UUID.randomUUID(), builderId = UUID.randomUUID();
+        ServerPlayer member = player(h, "run-member", memberId), builder = player(h, "run-builder", builderId);
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        try {
+            String line = "{\"text\": \"<action:run:'gamemode creative @s'>creative</action>\", \"to\": [\"run-member\", \"run-builder\"]}";
+            // gm's floor is the owner (it may do anything); low is an agent at the friends floor (member). The sender's
+            // rights are read when the button is clicked.
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + UUID.randomUUID()
+                    + "\"]\n[agents.gm]\nceiling = \"owner\"\nfloor = \"owner\"\n"));
+            Nodes.refresh(server);
+            gm.dispatch().invoke(GM, "say", params(line)).join();
+            String button = ChatActions.newest().id();
+            check(ChatActions.newest().spec().args().equals(List.of("gamemode creative @s")), "the command kept whole: " + ChatActions.newest().spec());
+            Caller low = new Caller(ua.zentix.almighty.bridge.Agents.of(java.util.Map.of("low", "l".repeat(32))).get("low"), "test");
+            gm.dispatch().invoke(low, "say", params(line)).join();
+            String fromMember = ChatActions.newest().id();
+            gm.roles().set(builderId, "run-builder", ua.zentix.almighty.policy.Role.BUILDER, null, ua.zentix.almighty.policy.Role.OWNER, "test");
+            Nodes.refresh(server);
+            member.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
+            builder.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
+            click(h, member, button);
+            check(member.gameMode.getGameModeForPlayer() == net.minecraft.world.level.GameType.SURVIVAL, "a member lacks self.creative: " + member.gameMode.getGameModeForPlayer());
+            click(h, builder, fromMember);
+            check(builder.gameMode.getGameModeForPlayer() == net.minecraft.world.level.GameType.SURVIVAL, "a button is never more than its sender could do");
+            click(h, builder, button);
+            check(builder.gameMode.getGameModeForPlayer() == net.minecraft.world.level.GameType.CREATIVE, "a builder holds self.creative: " + builder.gameMode.getGameModeForPlayer());
+            // What the sender's own call would be refused for refuses the click too: a command block (content limits),
+            // even when someone who could place one clicks (review of E2.15).
+            net.minecraft.core.BlockPos cb = h.absolutePos(new net.minecraft.core.BlockPos(2, 2, 2));
+            gm.dispatch().invoke(low, "say", params("{\"text\": \"<action:run:'setblock " + cb.getX() + " " + cb.getY() + " " + cb.getZ()
+                    + " minecraft:command_block'>block</action>\", \"to\": [\"run-builder\"]}")).join();
+            click(h, builder, ChatActions.newest().id());
+            check(!h.getLevel().getBlockState(cb).is(net.minecraft.world.level.block.Blocks.COMMAND_BLOCK), "a sender's command block refused at the click");
+        } finally {
+            gm.roles().set(builderId, "run-builder", null, null, ua.zentix.almighty.policy.Role.OWNER, "test");
+            gm.policies().set(before);
+            server.getPlayerList().remove(member);
+            server.getPlayerList().remove(builder);
+        }
+        h.succeed();
+    }
 }

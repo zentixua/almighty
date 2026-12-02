@@ -266,6 +266,10 @@
   "almighty.restore.failed": "Could not put it back.",
   "almighty.restore.wait": "Wait a few seconds before asking again.",
   "almighty.ask.not_online": "%s can allow this, but nobody who can is online now. Your request waits for them; ask again later if you like.",
+  "almighty.whoami.others": "Others may do this to you: %s, for %s (%s)",
+  "almighty.whoami.lifted": "Lifted for you: %s, for %s (%s)",
+  "almighty.whoami.claim_yours": "You stand in a claim you belong to.",
+  "almighty.whoami.claim_other": "You stand in someone else's claim.",
   "almighty.markup.run.label": "[Do it]",
   "almighty.markup.run.hover": "Click: run %s as your own request",
   "almighty.markup.beyond_sender": "This button asks for more than the game master who sent it may do."

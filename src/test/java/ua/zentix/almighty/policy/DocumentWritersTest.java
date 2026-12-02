@@ -53,7 +53,7 @@ class DocumentWritersTest {
         ConfigFiles f = files(dir);
         call(f, console, "write", "notes/arena.md", "first");
         call(f, console, "write", "notes/arena.md", "second");
-        assertEquals(1, Files.list(dir.resolve("notes/arena.history")).filter(x -> x.toString().endsWith(".md")).count());
+        assertEquals(2, Files.list(dir.resolve("notes/arena.history")).filter(x -> x.toString().endsWith(".md")).count(), "'none' and the first text");
         assertEquals(403, assertThrows(RpcException.class, () -> call(f, gm, "undo", "notes/arena.md", null)).status(), "only the owner");
         call(f, console, "undo", "notes/arena.md", null);
         assertEquals("first", Files.readString(dir.resolve("notes/arena.md")));
@@ -115,7 +115,7 @@ class DocumentWritersTest {
         Notes.Author author = new Notes.Author("gm", null, false);
         Notes.write(notes, "world:farm", "The farm is at 10 64 10.", author);
         Notes.write(notes, "world:farm", "The farm moved to 50 64 50.", author);
-        assertEquals(1, Files.list(world.resolve("notes/farm.history")).filter(x -> x.toString().endsWith(".md")).count());
+        assertEquals(2, Files.list(world.resolve("notes/farm.history")).filter(x -> x.toString().endsWith(".md")).count(), "'none' and the first text");
         assertEquals(1, Notes.all(java.util.List.of(), null, notes).size(), "the history is never served as a note");
     }
 }

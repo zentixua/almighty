@@ -61,20 +61,22 @@ public final class Roles {
         load();
         loadKinds();
         // Through the config root's document store (E4.2): a write keeps history; an undo there reads the file again.
+        // "No file" counts as a version too (empty deletes), so the first grant can be walked back.
         if (file != null) {
             ua.zentix.almighty.documents.DocumentStore st = ua.zentix.almighty.documents.DocumentStore.at(file.toAbsolutePath().getParent());
             st.register(file.getFileName().toString(), Roles::invalidJson, () -> {
                 reloadRoles();
                 return null;
-            }, false);
+            }, true);
             st.register(kindFile.getFileName().toString(), Roles::invalidJson, () -> {
                 reloadKinds();
                 return null;
-            }, false);
+            }, true);
         }
     }
 
     private static String invalidJson(String text) {
+        if (text.isEmpty()) return null;   // "no file": no grants
         try {
             JsonParser.parseString(text).getAsJsonObject();
             return null;
@@ -327,7 +329,7 @@ public final class Roles {
         try {
             // Through the config root's document store (E4.2): atomic, the replaced text kept in history.
             ua.zentix.almighty.documents.DocumentStore.at(file.toAbsolutePath().getParent())
-                    .declare(file.getFileName().toString(), false).write(file.getFileName().toString(), GSON.toJson(o));
+                    .declare(file.getFileName().toString(), true).write(file.getFileName().toString(), GSON.toJson(o));
         } catch (IOException | ua.zentix.almighty.documents.DocumentStore.Invalid | ua.zentix.almighty.documents.DocumentStore.Conflict e) {
             LOG.warn("Almighty: cannot write {}: {}", file, e.toString());
         }

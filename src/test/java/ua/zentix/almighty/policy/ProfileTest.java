@@ -58,7 +58,6 @@ class ProfileTest {
         assertFalse(survival.kinds("member").contains("others.take"), "survival friends keep their items");
         Profiles.Profile pub = Profiles.parse("public", "mod:almighty", template("public"));
         assertTrue(pub.kinds("member").stream().noneMatch(k -> k.startsWith("others.")), "public closes others' things by rights");
-        assertEquals("immediately", pub.notifyVictim());
         // The settings v1 kept as template data ([compat]) are gone: a table naming them is refused.
         assertThrows(Profiles.Invalid.class, () -> Profiles.parse("mine", "config", template("survival-friends") + "\n[compat]\nbutton_teleport_level = 2\n"));
     }
@@ -77,15 +76,15 @@ class ProfileTest {
 
     @Test
     void mistakesAreNamed() {
-        String base = "version = 2\ndescription = \"x\"\nreach = \"friends\"\nfloor = \"member\"\nabove_rights = \"refuse\"\n"
-                + "reset_question = true\nnotify_victim = \"never\"\n";
+        String base = "version = 2\ndescription = \"x\"\nabove_rights = \"refuse\"\nreset_question = true\n";
         for (String[] bad : new String[][]{
                 {base + "[roles.member]\nkinds = [\"fly\"]\nmax_level = 2\n", "unknown kind fly"},
                 {base + "[roles.member]\nkinds = []\nmax_level = 7\n", "max_level is 0 to 4"},
                 {base + "[roles.member]\nkinds = []\nmax_level = 2\n[roles.admin]\nkinds = []\nmax_level = 1\n", "below a lower role"},
                 {base + "[limits]\nnukes = 3\n", "unknown nukes"},
                 {base + "[style]\nreplies = \"loud\"\npublic_fallback_at = 1\n", "replies is one of"},
-                {base.replace("reach = \"friends\"", "reach = \"world\""), "reach is one of"},
+                {base.replace("above_rights = \"refuse\"", "above_rights = \"maybe\""), "above_rights is one of"},
+                {base + "notify_victim = \"never\"\n", "unknown key notify_victim"},
                 {base + "colour = 1\n", "unknown key colour"},
                 {base.replace("version = 2", "version = 1"), "version = 2"}}) {
             Profiles.Invalid e = assertThrows(Profiles.Invalid.class, () -> Profiles.parse("mine", "config", bad[0]), bad[1]);

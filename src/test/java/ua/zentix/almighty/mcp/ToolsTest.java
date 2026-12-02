@@ -87,8 +87,8 @@ class ToolsTest {
         call("say", "{\"text\":\"hi\",\"to\":[\"Alex\"],\"for\":\"t1\"}", "say", "{\"text\":\"hi\",\"to\":[\"Alex\"],\"for\":\"t1\"}");
         call("build", "{\"undo\":3,\"for\":\"t1\"}", "undo", "{\"job\":3,\"for\":\"t1\"}");
         call("command", "{\"commands\":[\"time set day\"],\"for\":\"t1\"}", "command", "{\"commands\":[\"time set day\"],\"for\":\"t1\"}");
-        call("call", "{\"method\":\"give\",\"params\":{\"item\":\"bread\"},\"for\":\"t1\"}", "give", "{\"item\":\"bread\",\"for\":\"t1\"}");
-        call("call", "{\"method\":\"give\",\"params\":{\"for\":\"t2\"},\"for\":\"t1\"}", "give", "{\"for\":\"t2\"}");
+        call("call", "{\"method\":\"changes\",\"params\":{\"limit\":3},\"for\":\"t1\"}", "changes", "{\"limit\":3,\"for\":\"t1\"}");
+        call("call", "{\"method\":\"changes\",\"params\":{\"for\":\"t2\"},\"for\":\"t1\"}", "changes", "{\"for\":\"t2\"}");
         assertThrows(Tools.ToolError.class, () -> route("say", "{\"text\":\"hi\",\"for\":5}"));
         for (Profile profile : Profile.values()) {
             for (var e : Tools.list(profile)) {

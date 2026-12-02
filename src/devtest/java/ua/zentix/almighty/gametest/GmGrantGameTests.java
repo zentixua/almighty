@@ -189,7 +189,11 @@ public final class GmGrantGameTests {
                     "the owner sees the server's summary");
             RpcException never = refused(gm, "grant", params("{\"kind\":\"others.harm\",\"role\":\"member\",\"always\":true,\"for\":\"%s\"}", t));
             check(never.status() == 403, "a never-granted kind: " + never.getMessage());
+            // The proposal waiting for the owner is answered no, so it leaves nothing waiting for later tests.
+            check(gm.decisions().confirmations().decide(gm.decisions().confirmations().get(asked.details().get("id").getAsString()),
+                    ownerId, "words-owner", false, n -> true) == null, "the owner says no");
         } finally {
+            gm.decisions().confirmations().forgetHourForTests();
             gm.roles().clearKey("effect:world.explosive");
             tearDown(h, gm, toml, policy, owner);
         }

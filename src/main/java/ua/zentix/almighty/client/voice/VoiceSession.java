@@ -221,7 +221,7 @@ public final class VoiceSession {
     }
 
     /** Why the server may say it did not take a spoken message, each with its own HUD line (F12). */
-    static final java.util.Set<String> NOT_SENT = java.util.Set.of("not_heard", "limit", "cooling", "unavailable", "too_long");
+    static final java.util.Set<String> NOT_SENT = java.util.Set.of("not_heard", "limit", "unavailable", "too_long");
 
     /**
      * The server did not take the message (it told the player why in chat too): the HUD names the reason when the

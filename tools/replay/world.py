@@ -110,7 +110,7 @@ def reset(setup):
 
 
 def restart_server():
-    """Clears in-memory server state (the /gm cool-down after 5 refusals). The bots reconnect by themselves."""
+    """Clears in-memory server state (quotas, conversations). The bots reconnect by themselves."""
     log = f"{SRV}/server.out"
     console("stop")
     for _ in range(120):

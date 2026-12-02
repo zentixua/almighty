@@ -46,7 +46,6 @@ public final class GmConfig {
     public static final Setting<String> PACKS_PUBLIC_URL;
     public static final Setting<Integer> BOTS_MAX;
     public static final Setting<String> BOTS_MARKER;
-    public static final Setting<Boolean> BOTS_ALLOW_DISGUISE;
     public static final Setting<Integer> HOLD_SECONDS;
     public static final Setting<Integer> GLOBAL_WINDOW_SECONDS;
     public static final Setting<Integer> GLOBAL_SETTLE_MS;
@@ -136,9 +135,6 @@ public final class GmConfig {
         BOTS_MAX = b.integer("max", 8, 0, 100, "How many bots (players controlled by the game master) can be on the server at once. A bot costs the server",
                         "as much as a player: it keeps the chunks around it loaded.");
         BOTS_MARKER = b.string("marker", "[bot]", "Marker shown before a bot's name in the tab list and in chat. Empty: no marker.");
-        BOTS_ALLOW_DISGUISE = b.bool("allow_disguise", false, "Allow a bot to look like a player of this server: without the marker, with the name or skin of a player the server",
-                        "knows (online, whitelisted, operator, or joined before). The bot still has its own UUID: when the real player joins,",
-                        "the bot gives the name up.");
         b.section("");
         NAME = b.string("display_name", DEFAULT_NAME, "The game master's name as players see it: its chat lines (\"Almighty: ...\"), the server's questions and",
                         "notices about it, and the source of its commands. 2 to 24 letters, digits, spaces, _ ' or -, starting with a letter",

@@ -57,7 +57,8 @@ public record Effect(String command, boolean parsed, List<String> path, String m
             Map.entry("others.move", "move other players"), Map.entry("others.prank", "pranks on other players"),
             Map.entry("others.take", "take other players' things"), Map.entry("others.harm", "hurt or kill other players"),
             Map.entry("world.rules", "game rules and world settings"), Map.entry("server.admin", "server administration"),
-            Map.entry("code", "code in the server"), Map.entry(MODS, "a mod's command"), Map.entry(RESET, "a map reset"));
+            Map.entry("code", "code in the server"), Map.entry(MODS, "a mod's command"), Map.entry(RESET, "a map reset"),
+            Map.entry("bots.disguise", "bots that look like players"));
 
     public static String words(String kind) {
         return WORDS.getOrDefault(kind, kind);

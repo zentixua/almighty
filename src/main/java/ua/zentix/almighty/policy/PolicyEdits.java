@@ -75,6 +75,7 @@ public final class PolicyEdits {
         if (!neu.safety().confirmFirst().containsAll(old.safety().confirmFirst())) out.add("fewer kinds need confirmation (confirm_first)");
         if (old.safety().privacyNotice() && !neu.safety().privacyNotice()) out.add("joining players no longer told an AI reads their messages (privacy_notice)");
         if (neu.limits().wider(old.limits())) out.add("larger quotas");
+        if (neu.numbers().wider(old.numbers())) out.add("looser defaults");
         // F17: version 2 starts new worlds on a profile template instead of today's rules.
         return out.isEmpty() ? null : String.join("; ", out);
     }

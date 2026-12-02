@@ -156,8 +156,6 @@ public final class Facts {
                 if (commands.isEmpty()) out.add(new Fact("almighty.fact.method", method));
             }
             case "build" -> out.add(build(p));
-            case "give" -> out.add(new Fact("almighty.fact.give_item", word(str(p, "item", "?")),
-                    word(str(p, "count", "1")), who(requesterName)));
             case "script" -> out.add(p.has("name") ? new Fact("almighty.fact.script_named", word(str(p, "name", "?")))
                     : new Fact("almighty.fact.script_code"));
             case "rule.add" -> out.add(new Fact("almighty.fact.rule_add", word(str(p, "event", "?"))));

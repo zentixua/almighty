@@ -158,7 +158,7 @@ public final class GmMarkupGameTests {
                     && last.get(0).getAsJsonObject().get("requester").getAsString().equals(alex.getUUID().toString()),
                     "by the deny list, as the player's request: " + last);
             // A line said for Alex's request but sent to Bob: Bob's click is Bob's request, not Alex's (receipts,
-            // journal, refusal cool-down), and its ticket ends with the call.
+            // journal, friction), and its ticket ends with the call.
             bob.teleportTo(start.getX() + 0.5, start.getY(), start.getZ() + 0.5);
             // Speaking to another player for Alex's request needs Alex's speak.all (an admin's).
             Gt.op(server, alex.getGameProfile(), 3);

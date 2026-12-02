@@ -19,10 +19,9 @@ import java.util.concurrent.TimeUnit;
 /**
  * Confirmations at work on the server: shows the question, takes the answer ({@code /almighty confirm|deny}), runs
  * the allowed call, tells the agent ({@code confirmation} feed event, {@code pending} method) and the requester,
- * expires stale questions, and sends admins one quiet digest line at most every {@value #DIGEST_TICKS} ticks.
+ * expires stale questions, and sends admins one quiet digest line at most every {@code [defaults] digest_minutes} (10).
  */
 public final class Decisions {
-    static final int DIGEST_TICKS = 12_000;
 
     private final MinecraftServer server;
     private final Confirmations confirmations;
@@ -49,7 +48,7 @@ public final class Decisions {
 
     /**
      * From the gate (any thread): requester questions now; an admin request goes straight to the admins online who
-     * may decide it, as a direct chat question, within limits (no approval spam): at most {@value #DIRECT_PER_ADMIN}
+     * may decide it, as a direct chat question, within limits (no approval spam): at most {@code [defaults] direct_asks_per_admin} (3)
      * direct questions per admin every 10 minutes, one per requester (or agent) as Confirmations already limits; merged
      * identical requests are never asked again. What is over a limit, or finds nobody online, waits in the quiet
      * digest and {@code /almighty inbox} as before. An admin who joins after a direct question finds it in the inbox.
@@ -62,10 +61,8 @@ public final class Decisions {
         });
     }
 
-    static final int DIRECT_PER_ADMIN = 3;
-    static final long DIRECT_WINDOW_MS = 10 * 60_000;
+    /** E2.8: the direct questions' limits are the owner's defaults ([defaults] direct_asks_per_admin, admin_ask_minutes). */
     private final java.util.Map<UUID, java.util.Deque<Long>> directByAdmin = new java.util.HashMap<>();
-    static final int OWNER_ASKS_PER_HOUR = 6;
     private final java.util.Map<UUID, java.util.Deque<Long>> ownerAsksByDecider = new java.util.HashMap<>();
     private final java.util.Map<String, Set<UUID>> prompted = new java.util.LinkedHashMap<>();
 
@@ -90,21 +87,22 @@ public final class Decisions {
         // One per requester (or agent) every 10 minutes holds already: Confirmations refuses a second admin ask (429).
         Set<UUID> told = new HashSet<>();
         boolean all = true;
+        Policy.Defaults limits = Policy.Defaults.live();
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             UUID id = player.getUUID();
             if (id.equals(p.requester) || !mayDecide(id, p)) continue;
             java.util.Deque<Long> recent = directByAdmin.computeIfAbsent(id, k -> new java.util.ArrayDeque<>());
-            while (!recent.isEmpty() && now - recent.peekFirst() >= DIRECT_WINDOW_MS) recent.pollFirst();
-            if (recent.size() >= DIRECT_PER_ADMIN) {
+            while (!recent.isEmpty() && now - recent.peekFirst() >= limits.adminAskMs()) recent.pollFirst();
+            if (recent.size() >= limits.directAsksPerAdmin()) {
                 all = false;
                 continue;
             }
             java.util.Deque<Long> hour = null;
             if (p.ownerAsk) {
-                // F10: an owner's one-line asks, at most OWNER_ASKS_PER_HOUR per decider; the rest wait in the inbox.
+                // F10: an owner's one-line asks, at most owner_asks_per_hour per decider; the rest wait in the inbox.
                 hour = ownerAsksByDecider.computeIfAbsent(id, k -> new java.util.ArrayDeque<>());
                 while (!hour.isEmpty() && now - hour.peekFirst() >= 3_600_000) hour.pollFirst();
-                if (hour.size() >= OWNER_ASKS_PER_HOUR) {
+                if (hour.size() >= limits.ownerAsksPerHour()) {
                     all = false;
                     continue;
                 }
@@ -297,7 +295,7 @@ public final class Decisions {
             event(p);
             tell(p.requester, "almighty.outcome.expired", p);
         }
-        if (!news || tickCount - lastDigest < DIGEST_TICKS) return;
+        if (!news || tickCount - lastDigest < Policy.Defaults.live().digestMinutes() * 1200) return;
         List<Confirmations.Pending> waiting = confirmations.waitingForAdmins();
         news = false;
         if (waiting.isEmpty()) return;

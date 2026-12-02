@@ -42,10 +42,26 @@ class AddressingTest {
         now.set(300_000);
         assertNull(a.chat(sam, "ещё", false));
         a.replied(List.of(sam));
-        now.set(300_000 + Addressing.CONVERSATION_MS - 1);
+        now.set(300_000 + ua.zentix.almighty.policy.Policy.Defaults.DEFAULT.conversationMs() - 1);
         assertEquals(Addressing.Via.CONVERSATION, a.chat(sam, "спасибо", false), "a reply opens a conversation");
         a.forget(sam);
         assertNull(a.chat(sam, "пока", false), "leaving ends it");
+    }
+
+    /** E2.8: the window is the owner's default ([defaults] conversation_seconds). */
+    @Test
+    void conversationWindowIsTheOwnersDefault() throws Exception {
+        ua.zentix.almighty.policy.Policies p = ua.zentix.almighty.policy.Policies.of(ua.zentix.almighty.policy.Policy.defaults());
+        try {
+            p.set(ua.zentix.almighty.policy.Policy.parse("[defaults]\nconversation_seconds = 20"));
+            a.opened(sam);
+            now.set(19_000);
+            assertEquals(Addressing.Via.CONVERSATION, a.chat(sam, "и щит", false));
+            now.set(21_000);
+            assertNull(a.chat(sam, "ещё", false), "20 s: the conversation has closed");
+        } finally {
+            p.set(ua.zentix.almighty.policy.Policy.defaults());
+        }
     }
 
     @Test

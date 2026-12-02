@@ -158,7 +158,7 @@ public final class ContentLimits {
         return nbt == null ? Amounts.NONE : nbt(server, nbt);
     }
 
-    /** An item below owner (plain, from the {@code give} method): refused if never given or a spawn egg. */
+    /** An item below owner (plain): refused if never given or a spawn egg. */
     public static void item(String text, ItemStack stack) throws RpcException {
         if (stack.is(NEVER_GIVE)) refuse(NEVER_GIVEN, text + " is never given (#almighty:never_give)");
         // Spawn eggs work in survival (a wither from one egg): never below owner, whatever mod adds them.

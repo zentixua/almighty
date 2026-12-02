@@ -136,7 +136,6 @@ public final class Setup {
      */
     public static String grants(Profiles.Profile old, Profiles.Profile neu) {
         List<String> out = new ArrayList<>();
-        if (rank(neu.reach()) > rank(old.reach())) out.add("Who may ask the GM: " + old.reach() + " → " + neu.reach());
         for (String role : ROLES) {
             Set<String> was = old.kinds(role);
             if (was.contains("*")) continue;
@@ -185,14 +184,6 @@ public final class Setup {
             if (r.equals(role)) break;
         }
         return max;
-    }
-
-    private static int rank(String reach) {
-        return switch (reach) {
-            case "owner" -> 0;
-            case "friends", "policy" -> 1;
-            default -> 2;
-        };
     }
 
     private static String cap(String s) {

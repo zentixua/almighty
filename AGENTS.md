@@ -206,7 +206,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
 - `work/`: job queue, processed in order at tick end (`ServerTickEvent.Post`) while time remains (`work.ms_per_tick`,
   3 ms); the first job gets at least one slice. With several agents' jobs each agent gets an equal share and one slice,
   the first turn rotating per tick (`JobsTest`). Completion emits a `job` feed event (except snapshots). History:
-  last 50 jobs, undo snapshots totaling at most 4 million positions.
+  last 50 jobs, views' images totaling at most 4 million pixels; a job keeps nothing for undo (E3.1): `undo {job}`
+  reverts the journal change it wrote into (`Job.changeId`, still known for 10 000 jobs after they leave the history).
 - `world/Areas`: GM chunks, leased as a chunk rectangle with a one-chunk ring of neighbors.
 - `building/`: plan (`BuildPlan`: fill/set/layers, no world needed for unit tests) and build/undo job (`BuildJob`).
 - `view/`: top-down map (`MapView`, like a vanilla map), side/top/bottom view (`LookView`), blocks as text
@@ -585,7 +586,9 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   the receipt; `status.gm.journal` gives the pressure; E0.11, `DispatchTest.aPartlyRecordedChangeIsSaidInTheResult`,
   `GmJournalGameTests.anOversizedChangeIsKeptTruncatedAndAFailedOneMarked`). `undo {change}` /
   `/almighty undo <change>` revert in reverse write order, conflict-aware: a position goes back only if it still
-  holds what the change put there; the rest are `conflicts` in the job (`BuildJob.revert`). Another agent's or
+  holds the block the change put there (any state of it: wire power, a door opened), and a container only while it
+  holds what the change's build write left in it (journal record type 8, a contents hash); the rest are `conflicts`
+  in the job (`BuildJob.revert`). `undo {job}` is the same revert of the job's change (one undo, E3.1). Another agent's or
   requester's change needs `undo.any`; reverting an undo (a redo) needs the owner. `changes {limit?}` lists them;
   receipts and audit lines carry the change id. A rule's writes, every fire of it (a declarative rule's commands and,
   since E3.5, a script rule's own writes, through `Guard.recorded`), go to one change per rule (method `rule <name>`,
@@ -744,8 +747,13 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `<world>/almighty/`): validate → compare-and-swap (a base hash) → atomic write → the document's reloader; history by
   count (50) beside the document (`<name>.history/`, entries `<stamp>.<ext>` with a `<stamp>.sha` of the text that
   replaced them, older entries without one stay readable and undoable); undo restores the newest entry, keeps the
-  replaced text in `undone/`, and refuses (409) after a hand edit. `policy.toml` (every writer: `file`, `/almighty owner`,
-  sign-in's first owner, the owner app) and `norms.md` go through it (`DocumentStoreTest`).
+  replaced text in `undone/`, and refuses (409) while a hand edit is pending (the file differs from the store's own
+  last text, `last.sha`). Every document writer goes through it: `policy.toml` (`file`, `/almighty owner`, sign-in's
+  first owner, the owner app), `norms.md`, `world.toml` (`Setup.write`; its reload rereads the profile), world notes
+  (`notes/<name>.md`), the owner's notes and scripts (`file`), `scripts/approved.json` (the SHA pin stays),
+  `roles.json` and `kind-grants.json` (their reloads swap the live grants in). `file {action: "undo", path}` walks
+  any of them back, owner only (a step back may grant); `world.toml` changes go through its profile choice. A
+  document's `<name>.history/` is never served as a note (`DocumentStoreTest`, `DocumentWritersTest`).
 - `knowledge/`: what the agent learns about this server, one method `notes`. `Notes`: notes from mods and
   datapacks (`data/<namespace>/almighty/notes/<name>.md` in the server's current data, refreshed after `/reload`,
   id `<namespace>:<name>`; a datapack overrides a mod note at the same path, an empty file removes it), the
@@ -891,7 +899,17 @@ checked at add and at each fire: the fields carry players' names and places); a 
 
 Declarative rules (`rules/Declarative`, plan 4.12; node `almighty.rules`, builder): `when` (conditions on the
 event's fields as a rule without a script reports them: equal, `ne`, `lt`, `gt`, `in`, `contains`, `exists`) and
-`then` (`cancel`, `emit`, `{say, to?, style?}`, `{command}`). `{path}` fills say text with any value, but `to` and
+`then` (`cancel`, `emit`, `script`, `{say, to?, style?}`, `{command}`, `{wake}`). `{wake: note}` (E5.3, ADR-5) opens or
+joins a system request of the creator's agent (`Requests.system`: subject `rule:<name>`, named, taken only by that
+agent; `system`, `creator` in `requests.take`): a player's rule mints a ticket for its creator, so the agent acts with
+the creator's rights; the agent's own or the owner's rule has none and the lease acts unasked (`Dispatch.Binding.system`).
+Wakes within a second (`Requests.WAKE_MERGE_MS`) add only their key line (who and where, `Declarative.key`, 64 at most,
+then a count) to the open request's last undelivered message, so a burst keeps every name; the note and event fields
+are clipped. Wakes are not saved in `requests.json` (`GmRuleGameTests.aBurstOfWakesIsOneRequestWithEveryName`). One rule lever (E5.1, ADR-5): a Groovy
+script is the `script` action of a declarative rule (`rule.add {script}` alone is `then: ["script"]`; with `then` it
+runs where `"script"` stands, else last), so `when` stands beside it, every action runs as the creator through the
+same per-fire rights check (`engine` for a script) inside the rule's journal change, and a script alone builds no
+event fields (`Decl.needsFields`). `{path}` fills say text with any value, but `to` and
 commands only with plain names, ids and numbers (`Declarative.Unsafe`: chat text never becomes a command). A rule
 is bound to its creator (`creator` and `expires` in its saved spec, set by the server, never by parameters): the
 requester of the `rule.add` call, or the agent unasked; the owner's rules (console, internal, an owner's request,
@@ -967,9 +985,8 @@ and in the file until removed by name; move an unreadable rules file aside (`rul
   (Incoming's `StopDrain`); otherwise they would also wait on GM tickets. Limit: `work.max_chunks` (1500), including rings.
 - Read only through `getChunkNow` and `LevelChunk` itself: snapshots and `blocks` never load unloaded chunks
   (checkerboard, `?`); use `area.prepare` to load. Entities: `getEntities` by bounding box (loaded sections, list snapshot).
-- Undo, both kinds, is conflict-aware: a job's undo puts a position back only while it holds the block the job left
-  (any state of it), a journal revert only while it holds the exact state; neither empties a container someone
-  filled since (`jobUndoLeavesLaterWork`). The journal keeps a container's data from before it was emptied for the
+- Undo is one mechanism, the journal's (E3.1), and conflict-aware: a position goes back only while it holds the block
+  the change left (any state of it); it never empties a container someone filled since (`jobUndoLeavesLaterWork`). The journal keeps a container's data from before it was emptied for the
   write (`Journal.Change.cleared`: a build's own clear, `mixin/ClearableMixin` for 1.21.1's `/fill`, `/setblock`,
   `/clone`; `changeUndoRestoresChestContents`).
 - Building places positions as `/fill` (`FillCommand`): first `getBlockEntity` (initializes a fresh chunk's pending

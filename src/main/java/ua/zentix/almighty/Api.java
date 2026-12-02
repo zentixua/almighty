@@ -342,20 +342,51 @@ public final class Api {
             }
             if (a.has("change")) return gm.revert(a.longValue("change", 0, 1, Long.MAX_VALUE), a.caller(), a.raw(), waitSeconds(a));
             long id = a.integer("job", 1, Integer.MAX_VALUE);
-            return gm.submit(() -> {
-                Job of = gm.jobs().get(id);
-                if (!(of instanceof BuildJob build)) throw RpcException.notFound("No build #" + id + " (the history keeps the last 50 jobs)");
-                // Own undo means the same agent and the same requester (or none); anyone else's needs undo.any.
-                if (!of.agent().equals(a.caller().name()) || !java.util.Objects.equals(of.requester(), a.caller().requester())) {
-                    gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.UNDO_ANY, "build #" + id + " was made for someone else");
-                }
-                // Undoing an undo replays the original build, data and all: below owner that would bypass the content limits.
-                if (of.kind().equals("undo") && a.caller().agent() != null
-                        && gm.gate().rights(a.caller(), a.raw()).effective() != ua.zentix.almighty.policy.Role.OWNER) {
-                    throw new RpcException(403, "policy", "Undoing an undo (a redo) needs the owner");
-                }
-                return BuildJob.undo(build, CHUNK_WAIT_TICKS);
-            }, waitSeconds(a));
+            // One undo (E3.1): a job's undo is the revert of the journal change it wrote into, with the same rules and
+            // rights (another's needs undo.any, a redo the owner: GmServer.revert). The answer keeps the job undo's
+            // shape: the first revert piece's job description, with undo_of and the reverted change.
+            long change;
+            try {
+                change = gm.<Long>onMain(() -> {
+                    Job of = gm.jobs().get(id);
+                    if (of != null && !(of instanceof BuildJob)) throw RpcException.notFound("Job #" + id + " is not a build or revert: it changed nothing to undo");
+                    long c = of != null ? of.changeId() : gm.jobs().changeOf(id);
+                    if (c == 0) throw of == null ? RpcException.notFound("No job #" + id + " is known; undo {change} with the change id from changes")
+                            : RpcException.conflict("Job #" + id + " has no journal change (it wrote nothing)");
+                    return c;
+                }).get(10, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (java.util.concurrent.ExecutionException e) {
+                return CompletableFuture.failedFuture(e.getCause());
+            } catch (java.util.concurrent.TimeoutException e) {
+                return CompletableFuture.failedFuture(RpcException.unavailable("The server thread did not answer: try again"));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return CompletableFuture.failedFuture(RpcException.unavailable("Interrupted"));
+            }
+            final long reverting = change;
+            CompletableFuture<JsonElement> reverted;
+            try {
+                reverted = gm.revert(change, a.caller(), a.raw(), waitSeconds(a));
+            } catch (RpcException e) {
+                // As the job undo answered: a refusal is a failed future, never a throw from the call.
+                return CompletableFuture.failedFuture(e);
+            }
+            return reverted.thenCompose(el -> {
+                JsonObject o = el.getAsJsonObject();
+                CompletableFuture<JsonObject> base = o.has("job") ? CompletableFuture.completedFuture(o.getAsJsonObject("job"))
+                        : o.getAsJsonArray("jobs").isEmpty() ? CompletableFuture.completedFuture(new JsonObject())
+                        : gm.onMain(() -> gm.jobs().get(o.getAsJsonArray("jobs").get(0).getAsLong()).describe());
+                return base.thenApply(b -> {
+                    JsonObject out = b.deepCopy();
+                    out.addProperty("undo_of", id);
+                    out.addProperty("reverted_change", reverting);
+                    // A wide change reverts in pieces, one after another: every piece's job, so the agent can follow the rest.
+                    out.add("jobs", o.getAsJsonArray("jobs"));
+                    out.addProperty("positions", o.get("positions").getAsLong());
+                    for (String k : new String[] {"entities_undone", "restored", "incomplete", "missing_mod"}) if (o.has(k)) out.add(k, o.get(k));
+                    return (JsonElement) out;
+                });
+            });
         });
         m.put("jobs", a -> gm.onMain(() -> gm.jobs().describe()));
         m.put("job", a -> {
@@ -635,8 +666,17 @@ public final class Api {
             if (a.caller().agent() != null && taken.get("ticket") instanceof com.google.gson.JsonPrimitive t) {
                 JsonObject asked = new JsonObject();
                 asked.add("for", t);
+                // A wake's rights are its creator's (the ticket minted for them), never the event's player (E5.3).
+                java.util.UUID who = taken.has("creator") ? java.util.UUID.fromString(taken.get("creator").getAsString()) : player;
                 try {
-                    taken.add("rights", gm.gate().describe(a.caller().withRequester(player), asked));
+                    taken.add("rights", gm.gate().describe(a.caller().withRequester(who), asked));
+                } catch (RpcException e) {
+                    taken.addProperty("rights", e.getMessage());
+                }
+            } else if (a.caller().agent() != null && taken.has("system")) {
+                // The agent's own (or the owner's) rule: the agent acts unasked, at its floor.
+                try {
+                    taken.add("rights", gm.gate().describe(a.caller(), new JsonObject()));
                 } catch (RpcException e) {
                     taken.addProperty("rights", e.getMessage());
                 }

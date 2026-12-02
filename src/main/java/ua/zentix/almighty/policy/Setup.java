@@ -80,12 +80,30 @@ public final class Setup {
         }
     }
 
-    /** Writes world.toml atomically. */
+    /** Writes world.toml through the world's document store (E4.2): validated, atomic, the old text kept in history. */
     public static void write(Path worldToml, World w) throws IOException {
-        Files.createDirectories(worldToml.getParent());
-        Path tmp = worldToml.resolveSibling(worldToml.getFileName() + ".tmp");
-        Files.writeString(tmp, w.render(), StandardCharsets.UTF_8);
-        Files.move(tmp, worldToml, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+        try {
+            store(worldToml).write(worldToml.getFileName().toString(), w.render());
+        } catch (ua.zentix.almighty.documents.DocumentStore.Invalid | ua.zentix.almighty.documents.DocumentStore.Conflict e) {
+            throw new IOException(e.getMessage());
+        }
+    }
+
+    /** The store holding world.toml, the document declared with its parser (a write that would not read is refused). */
+    public static ua.zentix.almighty.documents.DocumentStore store(Path worldToml) {
+        var st = ua.zentix.almighty.documents.DocumentStore.at(worldToml.toAbsolutePath().getParent());
+        String name = worldToml.getFileName().toString();
+        if (!st.has(name)) st.register(name, Setup::invalid, null, false);
+        return st;
+    }
+
+    static String invalid(String text) {
+        try {
+            world(text, false);
+            return null;
+        } catch (Profiles.Invalid e) {
+            return e.getMessage();
+        }
     }
 
     /**

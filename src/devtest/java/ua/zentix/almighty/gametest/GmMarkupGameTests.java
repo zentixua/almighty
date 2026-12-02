@@ -116,12 +116,12 @@ public final class GmMarkupGameTests {
         var server = h.getLevel().getServer();
         ServerPlayer alex = player(h, "markup-alex", UUID.randomUUID()), bob = player(h, "markup-bob", UUID.randomUUID());
         ua.zentix.almighty.policy.Policy before = gm.policies().current();
-        // Legacy-only (E1.1): legacy's level-2 click for a tp button (by effect: aTeleportButtonIsDecidedByEffect); goes with E1.3.
-        GmGameTests.legacyProfile(h, gm);
         try {
             // Verified players (GameTest runs offline): their op levels count.
             gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\nidentity = \"proxy\""));
-            // Not operators: vanilla's /tp needs level 2, which a button's own teleport has for its clicker.
+            // Not operators: vanilla's /tp needs level 2, which a button's own teleport has for its clicker on the legacy
+            // template (policy.toml v1's meaning, kept by E1.3; on a profile it is the role's level: aTeleportButtonIsDecidedByEffect).
+            GmGameTests.legacyProfile(h, gm);
             Nodes.refresh(server);
             BlockPos start = h.absolutePos(new BlockPos(1, 2, 1)), target = h.absolutePos(new BlockPos(3, 2, 3));
             alex.teleportTo(start.getX() + 0.5, start.getY(), start.getZ() + 0.5);

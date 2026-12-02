@@ -40,9 +40,11 @@ class PolicyTest {
     }
 
     /**
-     * Rule 1 of the feedback plan (F5): a world on the legacy profile (policy.toml version 1) decides exactly as
-     * before the switch: the same questions and passes for the same requests; only a world on a profile decides by
-     * effect, where the gate puts no question to the requester (the command is decided when it runs).
+     * E1.3 (ADR-4): policy.toml version 1 keeps its meaning by compiling into the legacy template, decided by effect like
+     * every world: the gate puts no question to the requester (v1 asked a member about others' things, summons, game
+     * rules and op: the one intended loss), and on the template every role may ask for any kind while vanilla's level
+     * decides what runs, exactly as v1 ran a request's commands as the requester at the role's level (owner 4, admin 3,
+     * builder 2, member and guest 0; mod commands too).
      */
     @Test
     void v1MeansTheSame() throws Exception {
@@ -50,15 +52,36 @@ class PolicyTest {
         java.util.List<String> commands = java.util.List.of("time set day", "setblock 0 64 0 stone", "give Bob bread", "tp Bob 0 64 0",
                 "kill @e[type=pig]", "summon minecraft:villager", "gamerule keepInventory true", "data get entity @s",
                 "tp @s 0 100 0", "effect give @s speed 30", "spreadplayers 0 0 0 10 false Member", "op Bob");
-        Gate before = gate(tickets, null), legacy = gate(tickets, false), profile = gate(tickets, true);
+        Gate v1 = gate(tickets, false), now = gate(tickets, true);
         int asked = 0;
         for (String c : commands) {
-            int was = status(before, tickets, c);
-            assertEquals(was, status(legacy, tickets, c), "legacy decides as before: " + c);
-            if (was == 202) asked++;
-            assertEquals(200, status(profile, tickets, c), "by effect the gate asks nothing: " + c);
+            if (status(v1, tickets, c) == 202) asked++;
+            assertEquals(200, status(now, tickets, c), "by effect the gate asks nothing: " + c);
         }
-        assertTrue(asked >= 5, "today's gate asks a member for others' things, summons, game rules and op: " + asked);
+        assertTrue(asked >= 5, "v1's gate asked a member for others' things, summons, game rules and op (now gone): " + asked);
+        Profiles.Profile legacy;
+        try (java.io.InputStream in = PolicyTest.class.getResourceAsStream("/data/almighty/almighty/profiles/legacy.toml")) {
+            legacy = Profiles.parse(Profiles.LEGACY, "mod:almighty", new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+        }
+        for (Profiles.Profile t : java.util.List.of(legacy, Profiles.LEGACY_FALLBACK)) {
+            for (Role role : java.util.List.of(Role.GUEST, Role.MEMBER, Role.BUILDER, Role.ADMIN)) {
+                for (String kind : ua.zentix.almighty.policy.effect.EffectTable.KINDS) {
+                    // A map reset (a mod's table only; no vanilla command) stays the owner's on every template.
+                    if (kind.equals(ua.zentix.almighty.policy.effect.Effect.RESET)) continue;
+                    for (int needed = 0; needed <= 4; needed++) {
+                        var e = new ua.zentix.almighty.policy.effect.Effect("x", true, java.util.List.of("x"),
+                                kind.equals(ua.zentix.almighty.policy.effect.Effect.MODS) ? null : "x", kind, java.util.Set.of(),
+                                ua.zentix.almighty.policy.effect.EffectTable.Target.NONE, java.util.Map.of(), false, "minecraft:overworld",
+                                java.util.List.of(), ContentLimits.Amounts.NONE, 0, 1, null);
+                        var d = ua.zentix.almighty.policy.effect.Decide.decide(java.util.List.of(e),
+                                ua.zentix.almighty.policy.effect.Effects.allowance(t, role, 0, Role.OWNER, needed));
+                        boolean runs = d.outcome() == ua.zentix.almighty.policy.effect.Decide.Outcome.RUN;
+                        assertEquals(needed <= role.commandLevel(), runs, t.source() + " " + role + " " + kind + " needs " + needed + ": " + d.trace());
+                        if (runs) assertEquals(role.commandLevel(), d.level(), "runs at the role's level: " + role + " " + kind);
+                    }
+                }
+            }
+        }
         // F17: a version 1 file (the key absent, or 1) keeps today's meaning: no world of it starts on a template;
         // a fresh install writes version 2, whose new worlds start on the template setup picks.
         assertEquals(1, Policy.parse("preset = \"friends\"\n").version());

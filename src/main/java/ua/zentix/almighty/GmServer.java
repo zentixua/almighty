@@ -154,6 +154,10 @@ public final class GmServer {
     private final java.util.concurrent.atomic.AtomicBoolean drainQueued = new java.util.concurrent.atomic.AtomicBoolean();
     /** World-call time spent since this tick started (server thread only). */
     private long usedThisTick;
+    /** Server thread: waits out a world call that ran past the tick length (BUG-329). */
+    private final ua.zentix.almighty.work.Pacer pacer = new ua.zentix.almighty.work.Pacer();
+    /** When this tick started (server thread): the server's own work in it ends where ours begins. */
+    private long tickStartNanos;
 
     private GmServer(MinecraftServer server) {
         // The owner's pause survives a restart (E0.9); GameTest keeps it in memory, so a failed run never pauses the next.
@@ -750,6 +754,7 @@ public final class GmServer {
     /** Tick start: a pause longer than {@code lag_ms} since the previous tick emits a {@code lag} event. */
     void tickStart() {
         usedThisTick = 0;
+        tickStartNanos = System.nanoTime();
         testTick = server.getTickCount();
         long now = System.nanoTime();
         if (lastTick != 0) {
@@ -794,6 +799,7 @@ public final class GmServer {
     }
 
     void tickEnd() {
+        if (tickStartNanos != 0) pacer.own(System.nanoTime() - tickStartNanos);
         bots.tick();
         // The gate reads the last profile read (bridge threads): keep it within 5 s of world.toml and /reload.
         if (server.getTickCount() % 100 == 0) profile();
@@ -847,16 +853,27 @@ public final class GmServer {
     static final int REVERT_PIECES = 64;
 
     /**
-     * Run queued world calls while {@code nanos} last; {@code atLeastOne} at tick end, so the queue always progresses.
+     * Run queued world calls while {@code nanos} last; {@code atLeastOne} at tick end, so the queue always progresses,
+     * except while it waits out a call that ran past the tick length ({@link Pacer}: the server catches up meanwhile,
+     * so back-to-back heavy calls cannot push it behind its tick schedule until vanilla's watchdog stops it, BUG-329).
      * Time used counts against this tick's GM budget.
      */
     private void runWorldCalls(long nanos, boolean atLeastOne) {
         if (worldCalls.isEmpty() || (!atLeastOne && nanos <= 0)) return;
         long start = System.nanoTime();
+        if (!pacer.ready(server.getTickCount())) return;
+        long tick = server.tickRateManager().nanosecondsPerTick();
         Runnable call;
         while ((call = worldCalls.poll()) != null) {
+            long t = System.nanoTime();
             call.run();
-            if (System.nanoTime() - start >= nanos) break;
+            long end = System.nanoTime();
+            long wait = pacer.ran(t, end, tick, server.getTickCount());
+            if (end - t >= 1_000_000_000L) {
+                LOG.info("Almighty: a call held the server thread {} ms; queued calls wait {} ticks so the server catches up",
+                        (end - t) / 1_000_000L, wait);
+            }
+            if (end - start >= nanos || wait > 0) break;
         }
         usedThisTick += System.nanoTime() - start;
     }

@@ -508,7 +508,7 @@ class Run:
             for k in range(0, len(back), 40):
                 self.rpc.ok("command", {"commands": back[k:k + 40]})
 
-    SNAP_BATCH = 20   # players per snapshot call: 100 players' boxes in one call held the server thread past its watchdog (E8.3)
+    SNAP_BATCH = 20   # players per snapshot call: shorter calls, so the bridge's queue paces them (BUG-329)
 
     def snapshot(self):
         out = {}

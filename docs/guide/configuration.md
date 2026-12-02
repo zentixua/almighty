@@ -32,6 +32,8 @@ mistake keeps the current settings, and the log names the key.
 | `consistency.global_window_seconds` | `60` | When another request changes the same global setting (time, weather, a game rule, difficulty, the world border) within this many seconds of a player's request, the server tells that player what holds now. 0: never. |
 | `consistency.global_settle_ms` | `1000` | A change of a global setting answers the game master after this many ms (counted in server ticks of 50 ms), with the state then, so it tells its player the true end state. |
 | `audit.days` | `30` | Days of audit log kept in `logs/almighty/`. |
+| `journal.max_days` | `30` | Days of changes kept undoable. Older changes are dropped, and the server log says how many. |
+| `journal.max_mb` | `256` | Megabytes of changes kept undoable on disk; beyond it the oldest go first. One change records at most half of it. 4 million changed blocks take about 73 MB. |
 | `scripts.enabled` | `true` | Groovy scripts and rules with a script. Off: both are refused, and saved rules with a script stay in the file but do not load. |
 | `bots.max` | `8` | Most bots on the server at once. A bot costs the server as much as a player. |
 | `bots.marker` | `"[bot]"` | Marker before a bot's name in the tab list and chat. Empty: no marker. |
@@ -53,7 +55,7 @@ mistake keeps the current settings, and the log names the key.
 | `config/almighty/scripts/` | Scripts you approve to run by name; `approved.json` holds their hashes. |
 | `<world>/almighty/rules.json` | Rules saved with the world. |
 | `<world>/almighty/notes/` | World notes the agents write (`world:<name>`). |
-| `<world>/almighty/changes/` | The change journal: every block the game master wrote, for undo. Up to 4 million positions and 1000 changes. |
+| `<world>/almighty/changes/` | The change journal: every block the game master wrote, for undo. Kept for `journal.max_days` and up to `journal.max_mb`. |
 | `logs/almighty/audit-<date>.jsonl` | One line per call with an effect and per refusal. |
 
 Back up `config/almighty/` with the server; anyone who reads a token file controls the server.

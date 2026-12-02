@@ -51,15 +51,33 @@ import java.util.function.Function;
  */
 public final class Journal {
     private static final Logger LOG = LogUtils.getLogger();
-    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
-    /** Positions kept over all changes; the oldest changes are dropped beyond it (like build snapshots). */
+    /** One line per change in the index ({@link #save}). */
+    private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
+    /**
+     * Twice the positions one change records at most: beyond half of it a change is truncated (E0.11), so undoing one
+     * change never reads more than 2 million positions (about 36 MB).
+     */
     public static final long MAX_POSITIONS = 4_000_000;
     /** The position budget of this journal ({@link #MAX_POSITIONS}; smaller only in tests, on a journal of their own). */
     private volatile long budget = MAX_POSITIONS;
+    /**
+     * Bytes kept on disk over all changes (their files and index entries; owner setting {@code journal.max_mb}): the
+     * oldest changes are dropped beyond it, and one change records at most half of it (E3.7; 4 million positions are
+     * about 73 MB).
+     */
+    private volatile long maxBytes = 256L << 20;
+    /** Age kept (owner setting {@code journal.max_days}): older changes are dropped (E3.7). */
+    private volatile long maxAgeMs = 30L * 24 * 3600 * 1000;
 
     /** Tests: a smaller position budget for this journal (never the server's own: other tests share it). */
     public void budget(long positions) {
         this.budget = positions;
+    }
+
+    /** The owner's bounds ({@code journal.max_mb}, {@code journal.max_days}); applied at the next prune. */
+    public void limits(long maxBytes, long maxAgeMs) {
+        this.maxBytes = Math.max(1, maxBytes);
+        this.maxAgeMs = Math.max(1, maxAgeMs);
     }
 
     /** Any change open on any thread: the hook's fast path. */
@@ -299,8 +317,9 @@ public final class Journal {
             if (closed || failed) return;
             // Half the budget: a truncated change still leaves room for the changes after it, so it is not the first one
             // the next small change evicts.
-            if (blocks >= budget / 2) {
-                if (!truncated) LOG.warn("Almighty journal: change {} wrote over {} positions; the rest is not recorded and its undo is partial", id, budget / 2);
+            if (blocks >= budget / 2 || out != null && out.size() >= maxBytes / 2) {
+                if (!truncated) LOG.warn("Almighty journal: change {} wrote over {} positions ({} bytes); the rest is not recorded and its undo is partial",
+                        id, blocks, out == null ? 0 : out.size());
                 truncated = true;
                 return;
             }
@@ -322,7 +341,6 @@ public final class Journal {
                 idle = 0;
                 count++;
                 blocks++;
-                total++;
                 grow(dim, pos);
             } catch (IOException e) {
                 failed(e);
@@ -352,7 +370,6 @@ public final class Journal {
                 NbtIo.write(encoded, out);
                 players.add(delta.player());
                 count++;
-                total++;
             } catch (IOException e) {
                 failed(e);
             }
@@ -381,7 +398,6 @@ public final class Journal {
                 if (at != null && near.size() < 64) near.add(at);
                 count++;
                 entities++;
-                total++;
             } catch (IOException e) {
                 failed(e);
             }
@@ -569,14 +585,42 @@ public final class Journal {
     }
 
     private final Path dir;
-    private final Map<Long, JsonObject> index = new LinkedHashMap<>();
+    private final LinkedHashMap<Long, JsonObject> index = new LinkedHashMap<>();
     private final List<Change> active = new ArrayList<>();
     private long next = 1;
-    private long total;
+    /** Bytes the listed changes take ({@link #bytesOf}: files and index entries), kept as they end and drop. */
+    private long bytes;
+    /** Changes dropped by age and by size since start, and those not yet in the owner's log ({@link #trim}). */
+    private long droppedAge, droppedSize, unloggedAge, unloggedSize;
+    private long droppedLogAt;
+    private int pruneTicks;
 
     public Journal(Path dir) {
+        this(dir, 256L << 20, 30L * 24 * 3600 * 1000);
+    }
+
+    /** A journal with the owner's bounds ({@link #limits}), applied already to what the directory holds. */
+    public Journal(Path dir, long maxBytes, long maxAgeMs) {
         this.dir = dir;
+        limits(maxBytes, maxAgeMs);
         load();
+        sized();
+        trim(0);
+    }
+
+    /** The bytes of every listed change, measured once for entries an older index kept without them. */
+    private void sized() {
+        for (var en : index.entrySet()) {
+            JsonObject e = en.getValue();
+            if (e.has("bytes")) {
+                bytes += bytesOf(e);
+                continue;
+            }
+            long b = fileBytes(dir.resolve(en.getKey() + ".bin")) + e.toString().length();
+            for (int k = 1; Files.isRegularFile(dir.resolve(en.getKey() + "." + k + ".bin")); k++) b += fileBytes(dir.resolve(en.getKey() + "." + k + ".bin"));
+            grow(e, b);
+            dirty = true;
+        }
     }
 
     /** Open a change for a call with effects (server or bridge thread). */
@@ -590,6 +634,7 @@ public final class Journal {
         e.addProperty("time", c.time);
         e.addProperty("open", true);
         index.put(c.id, e);
+        touch(c.id);
         active.add(c);
         open.incrementAndGet();
         return c;
@@ -656,13 +701,15 @@ public final class Journal {
             if (more != null) e.add("area", mergeAreas(e.has("area") ? e.getAsJsonArray("area") : new JsonArray(), more));
             union(e, "near", c.near);
             union(e, "players", c.players);
+            grow(e, fileBytes(c.file));
             trim(c.id);
-            dirty = true;
+            touch(c.id);
             return;
         }
         if (c.count == 0 && !c.keep && !c.failed) {
             // Nothing written: nothing on disk either (the index never saved it as open with records).
             index.remove(c.id);
+            lines.remove(c.id);
             return;
         }
         // A change whose first write already failed recorded nothing, yet its call wrote: it stays listed as failed
@@ -693,8 +740,28 @@ public final class Journal {
             for (UUID u : c.players) ps.add(u.toString());
             e.add("players", ps);
         }
+        // Its file and its index entry, counted once now (later writes to the entry are small: undone, restored).
+        grow(e, fileBytes(c.file) + e.toString().length());
         trim(c.id);
-        dirty = true;
+        touch(c.id);
+    }
+
+    /** Add {@code more} bytes to a listed change's size and the journal's total. */
+    private void grow(JsonObject e, long more) {
+        e.addProperty("bytes", bytesOf(e) + more);
+        bytes += more;
+    }
+
+    private static long bytesOf(JsonObject e) {
+        return e.has("bytes") ? e.get("bytes").getAsLong() : 0;
+    }
+
+    private static long fileBytes(Path f) {
+        try {
+            return Files.isRegularFile(f) ? Files.size(f) : 0;
+        } catch (IOException e) {
+            return 0;
+        }
     }
 
     /** A change that is not fully undoable says so in the index ({@code failed}, {@code truncated}; E0.11). */
@@ -711,14 +778,29 @@ public final class Journal {
                 : "its journal could not be written to disk: undo puts back only what was written before that";
     }
 
-    /** Positions kept in all, the budget, changes listed and changes still open: the journal's pressure ({@code status}). */
+    /**
+     * The journal's usage ({@code status}): bytes kept and the bound, the oldest change's time and the age bound,
+     * changes listed and still open, records kept, and what the bounds dropped since start (E0.11, E3.7).
+     */
     public synchronized JsonObject pressure() {
         JsonObject o = new JsonObject();
-        o.addProperty("positions", total);
-        o.addProperty("max_positions", budget);
+        long records = 0, oldest = 0;
+        for (JsonObject e : index.values()) {
+            records += count(e);
+            if (e.has("time") && (oldest == 0 || e.get("time").getAsLong() < oldest)) oldest = e.get("time").getAsLong();
+        }
+        for (Change c : active) if (!c.afterwards) records += c.count;
+        o.addProperty("bytes", bytes);
+        o.addProperty("max_bytes", maxBytes);
+        o.addProperty("used_percent", Math.round(100.0 * bytes / maxBytes));
+        if (oldest > 0) o.addProperty("oldest", java.time.Instant.ofEpochMilli(oldest).toString());
+        o.addProperty("max_days", maxAgeMs / (24 * 3600 * 1000.0));
+        o.addProperty("records", records);
+        o.addProperty("max_change_positions", budget / 2);
         o.addProperty("changes", index.size());
-        o.addProperty("max_changes", MAX_CHANGES);
         o.addProperty("open", open.get());
+        if (droppedAge > 0) o.addProperty("dropped_by_age", droppedAge);
+        if (droppedSize > 0) o.addProperty("dropped_by_size", droppedSize);
         long partial = index.values().stream().filter(e -> e.has("undo")).count();
         if (partial > 0) o.addProperty("partial", partial);
         return o;
@@ -985,10 +1067,33 @@ public final class Journal {
         return 0;
     }
 
-    /** Changes kept at most (besides the position budget): one setblock per call must not grow the index without bound. */
-    static final int MAX_CHANGES = 1000;
-    private boolean dirty;
+    /** Ticks between age prunes when no change ends (one minute at 20 TPS). */
+    private static final int PRUNE_TICKS = 1200;
+    /**
+     * The index is saved as one serialized line per change, each serialized again only when the change was touched
+     * ({@link #touch}), and written by a thread of its own: tens of thousands of changes (the age and byte bounds keep
+     * more than the old 1000) cost the server thread about a millisecond per save, not a full serialization (E3.7).
+     * {@code dirty}: any entry may have changed (serialize all again); {@code pending}: only the touched ones, removals
+     * and new entries.
+     */
+    private boolean dirty = true;
+    private boolean pending;
+    private final java.util.TreeSet<Long> touched = new java.util.TreeSet<>();
+    /** The serialized entries in the index's order (ids ascending: a new id is appended). */
+    private final LinkedHashMap<Long, String> lines = new LinkedHashMap<>();
+    private static final java.util.concurrent.ThreadPoolExecutor WRITER = new java.util.concurrent.ThreadPoolExecutor(0, 1, 30,
+            java.util.concurrent.TimeUnit.SECONDS, new java.util.concurrent.LinkedBlockingQueue<>(), r -> {
+                Thread t = new Thread(r, "Almighty journal index");
+                t.setDaemon(true);
+                return t;
+            });
     private long savedAt;
+
+    /** A listed change's entry changed: its line is serialized again at the next save. */
+    private void touch(long id) {
+        touched.add(id);
+        pending = true;
+    }
 
     /** Tick end: flush what was recorded this tick; save the index at most every 5 seconds. */
     public synchronized void flush() {
@@ -1002,18 +1107,21 @@ public final class Journal {
                 c.release();
             }
         }
+        // The age bound holds on a quiet server too (pruning otherwise runs as changes end).
+        if (++pruneTicks >= PRUNE_TICKS) {
+            pruneTicks = 0;
+            trim(0);
+        }
         long now = System.currentTimeMillis();
-        if (dirty && now - savedAt >= 5_000) {
+        if ((dirty || pending) && now - savedAt >= 5_000) {
             savedAt = now;
-            dirty = false;
-            save();
+            save(false);
         }
     }
 
-    /** Write the index now (tests; otherwise at most every 5 s at tick end and at stop). */
+    /** Write the index now and wait for it (tests; otherwise at most every 5 s at tick end and at stop). */
     public synchronized void saveIndex() {
-        dirty = false;
-        save();
+        save(true);
     }
 
     /** Server stop: close open changes (their files stay undoable). */
@@ -1022,7 +1130,7 @@ public final class Journal {
             c.refs = 1;
             c.release();
         }
-        save();
+        save(true);
     }
 
     public synchronized JsonObject describe(long id) {
@@ -1096,7 +1204,8 @@ public final class Journal {
         JsonObject e = index.get(id);
         if (e != null) {
             e.addProperty("undone_by", by);
-            save();
+            touch(id);
+            save(false);
         }
     }
 
@@ -1129,7 +1238,7 @@ public final class Journal {
         if (e == null || slots.isEmpty()) return;
         if (!e.has("taken")) e.add("taken", new JsonArray());
         for (String t : slots) e.getAsJsonArray("taken").add(t);
-        dirty = true;
+        touch(id);
     }
 
     /**
@@ -1148,8 +1257,8 @@ public final class Journal {
         for (long id : ids) {
             JsonObject e = index.get(id);
             if (e != null) e.addProperty("group_of", key);
+            touch(id);
         }
-        dirty = true;
     }
 
     /** The request group change {@code id} belongs to ({@link #group}), newest first, or null; changes since dropped are left out. */
@@ -1172,7 +1281,7 @@ public final class Journal {
             if (!e.has("restored")) e.add("restored", new JsonArray());
             e.getAsJsonArray("restored").add(player.toString());
         }
-        dirty = true;
+        touch(id);
     }
 
     /** Read a change's records ({@code states}: block state from its saved form). */
@@ -1280,30 +1389,62 @@ public final class Journal {
         return new Records(dims, dim, pos, before, after, tag, n, players, entities, missing, contents);
     }
 
-    /** Drop the oldest changes beyond the budgets; never {@code ending} (the change ending now) nor the newest (E0.11). */
+    /** Records a listed change holds (positions, summoned entities, players). */
+    private static long count(JsonObject e) {
+        long n = e.has("positions") ? e.get("positions").getAsLong() : 0;
+        n += e.has("entities") ? e.get("entities").getAsLong() : 0;
+        return n + (e.has("players") ? e.getAsJsonArray("players").size() : 0);
+    }
+
+    /**
+     * Drop the oldest changes beyond the owner's bounds, by age ({@code journal.max_days}) and by bytes
+     * ({@code journal.max_mb}); never an open change, {@code ending} (the change ending now) nor the newest (E0.11: one
+     * that alone outgrows the bound was truncated while it recorded, and says so). Changes are listed oldest first, so
+     * this stops at the first one young enough while the bytes fit: its cost is the changes it drops. Never silent:
+     * {@code status} counts what was dropped and the owner's log says so, at most once an hour (E3.7).
+     */
     private void trim(long ending) {
-        long kept = 0;
-        List<Long> ids = new ArrayList<>(index.keySet());
-        for (int i = ids.size() - 1; i >= 0; i--) {
-            JsonObject e = index.get(ids.get(i));
-            kept += e.has("positions") ? e.get("positions").getAsLong() : 0;
-            kept += e.has("entities") ? e.get("entities").getAsLong() : 0;
-            kept += e.has("players") ? e.getAsJsonArray("players").size() : 0;
-            // The newest change is never dropped (E0.11): older ones go first, and one that alone exceeds the budget was
-            // truncated while it recorded (and says so).
-            if ((kept > budget || ids.size() - i > MAX_CHANGES) && !e.has("open") && i < ids.size() - 1 && ids.get(i) != ending) {
-                index.remove(ids.get(i));
-                try {
-                    Files.deleteIfExists(dir.resolve(ids.get(i) + ".bin"));
-                    for (int k = 1; Files.deleteIfExists(dir.resolve(ids.get(i) + "." + k + ".bin")); k++) {
-                        // Its later explosions and fire too.
-                    }
-                } catch (IOException ignored) {
-                    // Gone already.
+        if (index.isEmpty()) return;
+        long now = System.currentTimeMillis();
+        long newest = index.lastEntry().getKey();
+        int byAge = 0, bySize = 0;
+        for (var it = index.entrySet().iterator(); it.hasNext(); ) {
+            var en = it.next();
+            long id = en.getKey();
+            JsonObject e = en.getValue();
+            boolean old = e.has("time") && now - e.get("time").getAsLong() > maxAgeMs;
+            boolean over = bytes > maxBytes;
+            if (!old && !over) break;
+            if (e.has("open") || id == ending || id == newest) continue;
+            it.remove();
+            lines.remove(id);
+            bytes -= bytesOf(e);
+            if (old) byAge++;
+            else bySize++;
+            try {
+                Files.deleteIfExists(dir.resolve(id + ".bin"));
+                for (int k = 1; Files.deleteIfExists(dir.resolve(id + "." + k + ".bin")); k++) {
+                    // Its later explosions and fire too.
                 }
+            } catch (IOException ignored) {
+                // Gone already.
             }
         }
-        total = Math.min(kept, budget);
+        if (byAge + bySize == 0) return;
+        pending = true;
+        droppedAge += byAge;
+        droppedSize += bySize;
+        unloggedAge += byAge;
+        unloggedSize += bySize;
+        if (now - droppedLogAt >= 3_600_000L) {
+            droppedLogAt = now;
+            JsonObject oldest = index.isEmpty() ? null : index.firstEntry().getValue();
+            LOG.info("Almighty journal: dropped {} changes older than {} days and {} beyond {} MB; the oldest undoable change is now from {} (journal.max_days, journal.max_mb)",
+                    unloggedAge, String.format(java.util.Locale.ROOT, "%.1f", maxAgeMs / 86_400_000.0), unloggedSize, maxBytes >> 20,
+                    oldest == null || !oldest.has("time") ? "now" : java.time.Instant.ofEpochMilli(oldest.get("time").getAsLong()));
+            unloggedAge = 0;
+            unloggedSize = 0;
+        }
     }
 
     private void load() {
@@ -1359,13 +1500,45 @@ public final class Journal {
         }
     }
 
-    private void save() {
+    /** Serialize what changed and hand the index to the writer thread; {@code wait}: until it is on disk (stop, tests). */
+    private void save(boolean wait) {
+        if (dirty) {
+            lines.clear();
+            for (var en : index.entrySet()) lines.put(en.getKey(), GSON.toJson(en.getValue()));
+        } else {
+            for (long id : touched) {
+                JsonObject e = index.get(id);
+                if (e != null) lines.put(id, GSON.toJson(e));
+            }
+        }
+        List<String> out = new ArrayList<>(lines.values());
+        dirty = false;
+        pending = false;
+        touched.clear();
+        var written = WRITER.submit(() -> write(out));
+        if (!wait) return;
+        try {
+            written.get();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (java.util.concurrent.ExecutionException e) {
+            LOG.warn("Almighty journal: cannot save the index: {}", e.getCause().toString());
+        }
+    }
+
+    /** The writer thread: one change per line, replaced atomically (saves run in order, one at a time). */
+    private void write(List<String> entries) {
         try {
             Files.createDirectories(dir);
             Path tmp = dir.resolve("index.json.tmp");
-            JsonArray a = new JsonArray();
-            for (JsonObject e : index.values()) a.add(e);
-            Files.writeString(tmp, GSON.toJson(a), StandardCharsets.UTF_8);
+            try (var w = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8)) {
+                w.write("[\n");
+                for (int i = 0; i < entries.size(); i++) {
+                    w.write(entries.get(i));
+                    w.write(i < entries.size() - 1 ? ",\n" : "\n");
+                }
+                w.write("]\n");
+            }
             Files.move(tmp, dir.resolve("index.json"), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         } catch (IOException e) {
             LOG.warn("Almighty journal: cannot save the index: {}", e.toString());

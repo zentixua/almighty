@@ -165,7 +165,8 @@ public final class GmServer {
         rules.lagging(() -> lagGuard.lagging() && onProfile());
         this.effects = new ua.zentix.almighty.policy.effect.Effects(server, bots::isBotName,
                 (GmServer.configDir == null ? server.getServerDirectory().resolve("config").resolve("almighty") : GmServer.configDir).resolve("effects"));
-        this.journal = new Journal(server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("changes"));
+        this.journal = new Journal(server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("changes"),
+                journalBytes(), journalAge());
         this.strikeShots = new ua.zentix.almighty.audit.StrikeShots(journal, areas);
 
         // Which chunks a change wrote in were claimed then (F7: only those can be a victim's claim later).
@@ -821,6 +822,8 @@ public final class GmServer {
         } catch (RuntimeException e) {
             LOG.warn("Almighty strike: comparing a snapshot failed: {}", e.toString());
         }
+        // The owner's journal bounds, read again as the config file changes (E3.7).
+        if (server.getTickCount() % 20 == 0) journal.limits(journalBytes(), journalAge());
         journal.flush();
         inbox.tick(server.getTickCount());
         if (server.getTickCount() % 20 == 0) requests.tick(System.currentTimeMillis());
@@ -835,6 +838,14 @@ public final class GmServer {
     }
 
     /** The GM budget per tick; a quarter of it while the lag guard holds, so builds and views slow down but go on. */
+    private static long journalBytes() {
+        return (long) GmConfig.JOURNAL_MAX_MB.get() << 20;
+    }
+
+    private static long journalAge() {
+        return GmConfig.JOURNAL_MAX_DAYS.get() * 86_400_000L;
+    }
+
     private long budget() {
         return lagGuard.lagging() ? GmConfig.workNanosPerTick() / 4 : GmConfig.workNanosPerTick();
     }

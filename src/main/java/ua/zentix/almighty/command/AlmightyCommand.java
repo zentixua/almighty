@@ -112,8 +112,8 @@ public final class AlmightyCommand {
         root.then(trueOwner("revoke").then(Commands.argument("name", StringArgumentType.word()).suggests(AGENTS)
                 .executes(c -> change(c, "revoke"))));
         root.then(owner("reload").executes(c -> reload(c.getSource())));
-        // Feedback F4: what a command would do and how it is decided, today and by effect.
-        root.then(owner("check").then(Commands.literal("recent").executes(c -> checkRecent(c.getSource())))
+        // Feedback F4: what a command would do and how it is decided (one path, E1.6).
+        root.then(owner("check")
                 .then(Commands.argument("player", net.minecraft.commands.arguments.EntityArgument.player())
                         .then(Commands.argument("command", StringArgumentType.greedyString())
                                 .executes(c -> check(c.getSource(), net.minecraft.commands.arguments.EntityArgument.getPlayer(c, "player"),
@@ -178,9 +178,8 @@ public final class AlmightyCommand {
 
     /**
      * {@code /almighty check <player> <command>} (feedback F4): the command's effect as the server reads it (path, kind,
-     * whom, what it takes), today's answer ({@code policy.toml} v1: run, ask, refuse) and the answer by effect in the
-     * world's profile (the friends template while on legacy), every layer of the decision with the deciding one named.
-     * Nothing runs.
+     * whom, what it takes) and the answer in the world's own profile (legacy too: v1's meaning, E1.6), every layer of the
+     * decision with the deciding one named, and whether the owner's confirm_first or ask_admin lists it. Nothing runs.
      */
     private static int check(CommandSourceStack source, net.minecraft.server.level.ServerPlayer player, String command) {
         GmServer gm = GmServer.of(source.getServer());
@@ -200,38 +199,23 @@ public final class AlmightyCommand {
         var list = effects.read(as, commands, player.getUUID());
         int needed = effects.levelNeeded(as, commands);
         gm.profile();
-        var profile = ua.zentix.almighty.policy.effect.Effects.shadowProfile(gm.profiles());
+        var profile = gm.profiles().active();
         var decision = ua.zentix.almighty.policy.effect.Decide.decide(list,
-                ua.zentix.almighty.policy.effect.Effects.allowance(profile, role, op, ceiling, needed, gm.roles().effectKinds(role),
-                        // A permission plugin's kinds answer for the world's own profile: none on legacy's shadow.
-                        profile == gm.profiles().active() ? player.getUUID() : null));
+                ua.zentix.almighty.policy.effect.Effects.allowance(profile, role, op, ceiling, needed, gm.roles().effectKinds(role), player.getUUID()));
         String name = Mc.name(player.getGameProfile());
-        String today = ua.zentix.almighty.policy.effect.Effects.today(role, name, player.getUUID(), commands,
-                policy.safety().confirmFirst(), needed, runLevel);
         for (var e : list) source.sendSuccess(() -> Component.literal("Check " + name + ": " + e.plain()), false);
-        source.sendSuccess(() -> Component.literal("Today (policy.toml, " + role.id() + ", level " + runLevel + "): " + today), false);
-        source.sendSuccess(() -> Component.literal("By effect (" + profile.name() + ", " + role.id() + "): " + decision.outcome().id()
+        source.sendSuccess(() -> Component.literal("Decided (" + profile.name() + ", " + role.id() + "): " + decision.outcome().id()
                 + (decision.reason() == null ? " at level " + decision.level() : " — " + decision.layer() + ": " + decision.reason())), false);
         for (String t : decision.trace()) source.sendSuccess(() -> Component.literal("  " + t), false);
-        return 1;
-    }
-
-    /** {@code /almighty check recent}: the last command calls decided in shadow where today and by effect differ. */
-    private static int checkRecent(CommandSourceStack source) {
-        GmServer gm = GmServer.of(source.getServer());
-        if (gm == null) return 0;
-        int n = 0;
-        for (var o : gm.effects().recent()) {
-            if (!o.get("differs").getAsBoolean()) continue;
-            n++;
-            String line = o.get("who").getAsString() + ": today " + o.get("today").getAsString() + ", by effect "
-                    + o.getAsJsonObject("by_effect").get("outcome").getAsString() + " — " + o.getAsJsonArray("effects");
-            source.sendSuccess(() -> Component.literal(line), false);
+        String first = ua.zentix.almighty.policy.effect.Effects.listed(policy.safety().confirmFirst(), list);
+        if (first != null && role != ua.zentix.almighty.policy.Role.OWNER) {
+            source.sendSuccess(() -> Component.literal("  asks " + name + " first (confirm_first: " + first + ")"), false);
         }
-        int shown = n;
-        source.sendSuccess(() -> Component.literal(shown + " of the last " + gm.effects().recent().size() + " command calls decide"
-                + " differently by effect"), false);
-        return shown;
+        String admin = ua.zentix.almighty.policy.effect.Effects.listed(policy.safety().askAdmin(), list);
+        if (admin != null && decision.outcome() == ua.zentix.almighty.policy.effect.Decide.Outcome.REFUSE) {
+            source.sendSuccess(() -> Component.literal("  refused, so it waits for an admin (ask_admin: " + admin + ")"), false);
+        }
+        return 1;
     }
 
     /** An owner subcommand: permission level 4. */

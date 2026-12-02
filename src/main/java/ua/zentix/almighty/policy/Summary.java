@@ -19,7 +19,7 @@ public final class Summary {
     public static final String PARAM = "summary";
 
     /** Lang keys whose text is the server's own voice in a prompt or receipt; a summary may not spell them. */
-    private static final List<String> RESERVED_KEYS = List.of("almighty.prompt.what_runs", "almighty.prompt.irreversible",
+    private static final List<String> RESERVED_KEYS = List.of("almighty.prompt.what_runs",
             "almighty.prompt.undoable", "almighty.prompt.partner", "almighty.prompt.expires", "almighty.inbox.player", "almighty.inbox.agent");
 
     private Summary() {}

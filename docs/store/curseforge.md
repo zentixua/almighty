@@ -35,9 +35,9 @@ how much of that it may do, for whom and where. Players install nothing.
 - **Presets:** a new server starts as `friends`: players with a verified Minecraft account talk to the game master,
   and on its own it acts as a member would. On a public server, use `public`: everyone talks to it, and on its own it
   acts as a guest would. On `private`, only the owners talk to it, and on its own it acts with its full rights.
-- **Confirmation:** something that affects other players and cannot be undone waits until the player who asked presses
-  [Allow] in chat, or in a dialog on 26.x; the question is in the player's game language, English or Russian. A
-  teleport between the player and a friend asks the friend instead. A request beyond the player's rights, or a call
+- **Confirmation:** a request within the player's rights runs at once; what you list under `confirm_first` waits until
+  the player who asked presses [Allow] in chat, or in a dialog on 26.x; the question is in the player's game language,
+  English or Russian. A request beyond the player's rights, or a call
   beyond the game master's own rights, is refused, unless you list its kind under `ask_admin`; then an admin can
   approve it with one click, and the owners online are told of every such decision.
 - **Roles:** owner, admin, builder, member and guest. Give one for a while with `/almighty role <player> builder 3h`
@@ -194,9 +194,9 @@ Almighty подключает к серверу ИИ-агента, наприм�
   сам по себе он действует как участник. На публичном сервере ставьте `public`: говорить с ним может любой, а сам по
   себе он действует как гость. На `private` с ним говорят только владельцы, а сам по себе он действует со всеми
   своими правами.
-- **Подтверждение:** то, что затрагивает других игроков и не отменяется, ждёт, пока попросивший нажмёт [Разрешить] в
-  чате или, на 26.x, в диалоге; вопрос задаётся на языке игры игрока, английском или русском. Телепорт между игроком и
-  другом спрашивает вместо этого друга. Просьба сверх прав игрока или вызов сверх собственных прав ведущего
+- **Подтверждение:** просьба в пределах прав игрока выполняется сразу; то, что вы перечислите в `confirm_first`, ждёт,
+  пока попросивший нажмёт [Разрешить] в чате или, на 26.x, в диалоге; вопрос задаётся на языке игры игрока, английском
+  или русском. Просьба сверх прав игрока или вызов сверх собственных прав ведущего
   отклоняется, если только вы не впишете его вид в `ask_admin`; тогда его одним нажатием может одобрить админ, а
   владельцам в игре сообщают о каждом таком решении.
 - **Роли:** владелец, админ, строитель, участник и гость. Роль на время даёт `/almighty role <игрок> builder 3h` или

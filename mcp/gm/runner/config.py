@@ -63,6 +63,10 @@ class Settings:
     # 10 players with half the memory. `pool`: "auto" (from free memory, about 220 MB a process, within max_live
     # less a reserve for masters and consolidations) or a number.
     session_mode: str = "kept"
+    # The front and master system prompt (E7.4): "preset" appends the mod's base to Claude Code's own (the measured
+    # setup), "plain" is the base alone as the whole system prompt (spike Q7, tools off: same behaviour, ~10% fewer
+    # prefix tokens). The consolidator is always plain.
+    system_prompt: str = "preset"
     pool: str | int = "auto"
     # Allow state_dir on a network or FUSE filesystem (refused by default: see network_fs).
     allow_network_state_dir: bool = False
@@ -110,6 +114,8 @@ def load(path=None, env=None):
     for lane in LANES:
         if getattr(s, lane).effort not in ("low", "medium", "high", "xhigh", "max"):
             raise ValueError(f"runner.toml: [{lane}] effort is low, medium, high, xhigh or max")
+    if s.system_prompt not in ("preset", "plain"):
+        raise ValueError("runner.toml: system_prompt is preset or plain")
     if s.session_mode not in ("kept", "stateless"):
         raise ValueError("runner.toml: session_mode is kept or stateless")
     if s.session_mode == "stateless" and s.max_live < 2:

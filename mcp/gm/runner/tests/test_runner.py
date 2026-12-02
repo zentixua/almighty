@@ -264,6 +264,47 @@ class Retry(Base):
         self.assertTrue(first.startswith("Your role on this server:"), first[:80])
         self.assertLess(first.index("## Your role: Chaos"), first.index("New message from the game"))
 
+    async def test_with_the_mods_guide_the_system_prompt_is_the_base_alone(self):
+        """E7.4 (ADR-9): when the mod serves almighty:requests, the system prompt is the base alone and the guide leads
+        each new session (after it, the role); a changed base rebuilds the system prompt for new sessions."""
+        r = self.make()
+        r.guide = "# Working through requests\nGUIDE"
+        r.refresh_character("BASE\n")
+        self.assertEqual("BASE\n", r.front_system)
+        self.assertEqual("BASE\n", r.master_system)
+        texts = []
+        self.factory.script = lambda s, text: texts.append(text)
+        t = fakes.take("Ann", "l1")
+        t["role"] = "ROLE"
+        r.accept(t)
+        await self.settle()
+        self.assertTrue(texts[0].lstrip().startswith(prompts.RUNNER_FRONT.strip()[:40]), texts[0][:60])
+        self.assertLess(texts[0].index("GUIDE"), texts[0].index("ROLE"))
+        r.refresh_character("BASE2\n")
+        self.assertEqual("BASE2\n", r.front_system)
+
+    def test_without_the_guide_the_runners_words_stay_in_the_system_prompt(self):
+        self.make()
+        self.assertTrue(self.runner.front_system.endswith(prompts.FRONT), "a mod before E7.4")
+
+    def test_the_budget_window_survives_a_restart(self):
+        """E7.4: the last hour's spend comes back from the ledger, so a restart never resets the owner's cap."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "ledger.jsonl")
+            clock = fakes.Clock()
+            b = Budget(1.0, clock=clock, ledger=path)
+            b.add(0.6, lane="front")
+            clock.t += 1800
+            b.add(0.5, lane="front")
+            clock.t += 1900   # the first is now over an hour old
+            again = Budget(1.0, clock=clock, ledger=path)
+            self.assertEqual(1, again.restore())
+            self.assertAlmostEqual(0.5, again.last_hour())
+            with open(path, "a") as f:
+                f.write("{cut by a crash\n")
+            self.assertEqual(1, Budget(1.0, clock=clock, ledger=path).restore(), "a broken line is skipped")
+
     async def test_a_request_that_keeps_failing_is_requeued_then_told(self):
         r = self.make()
         self.factory.script = lambda s, t: RuntimeError("down")

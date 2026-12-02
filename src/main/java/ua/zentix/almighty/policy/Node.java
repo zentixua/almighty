@@ -5,43 +5,43 @@ import java.util.Locale;
 /**
  * Capabilities as permission nodes (plan 4.3): {@code almighty.<id>}, registered with the server's permission API
  * ({@link Nodes}), so a permission plugin (LuckPerms) can grant them; without one each answers from the role ladder
- * at its default role.
+ * at its default role, which is data (E2.3, {@link #defaultRole}).
  */
 public enum Node {
-    KNOWLEDGE("knowledge", Role.GUEST, "read notes, the catalog and the event feed"),
-    NOTES_WRITE("notes.write", Role.MEMBER, "write world notes"),
-    OBSERVE_WORLD("observe.world", Role.GUEST, "look at the world: status, maps, views, blocks, entities, jobs"),
-    OBSERVE_PLAYERS("observe.players", Role.ADMIN, "look at other players: where they are and what they see"),
+    KNOWLEDGE("knowledge", "read notes, the catalog and the event feed"),
+    NOTES_WRITE("notes.write", "write world notes"),
+    OBSERVE_WORLD("observe.world", "look at the world: status, maps, views, blocks, entities, jobs"),
+    OBSERVE_PLAYERS("observe.players", "look at other players: where they are and what they see"),
     // F3: the requester's own state is theirs to read; only a ticket's own player maps here (Gate.selfScoped).
-    OBSERVE_SELF("observe.self", Role.GUEST, "look at the requester themself: status, position, inventory, view"),
+    OBSERVE_SELF("observe.self", "look at the requester themself: status, position, inventory, view"),
     // F20: the server reads public HTTPS pages for the GM (web.read): friends' members yes, a public server's guests no.
-    WEB_READ("web.read", Role.MEMBER, "read public web pages (HTTPS, no private addresses)"),
-    SPEAK_REPLY("speak.reply", Role.GUEST, "answer players privately"),
-    SPEAK_ALL("speak.all", Role.MEMBER, "speak to everyone, titles"),
-    BUILD("build", Role.MEMBER, "build and undo own builds"),
-    GIVE_SELF("give.self", Role.MEMBER, "give items to the requester"),
-    BOTS("bots", Role.MEMBER, "bots in survival or adventure"),
-    BOTS_ADMIN("bots.admin", Role.ADMIN, "creative or spectator bots, client packets, skins"),
-    AREA("area", Role.BUILDER, "keep areas loaded"),
-    RULES("rules", Role.BUILDER, "rules without scripts (declarative: when/then)"),
-    SCRIPTS_RUN("scripts.run", Role.BUILDER, "run scripts the owner approved (script {name})"),
-    UNDO_ANY("undo.any", Role.ADMIN, "undo other agents' changes"),
-    AUDIT("audit", Role.ADMIN, "read the audit log"),
-    APPROVE("approve", Role.ADMIN, "approve players' commands above their rights (ask_admin)"),
+    WEB_READ("web.read", "read public web pages (HTTPS, no private addresses)"),
+    SPEAK_REPLY("speak.reply", "answer players privately"),
+    SPEAK_ALL("speak.all", "speak to everyone, titles"),
+    BUILD("build", "build and undo own builds"),
+    GIVE_SELF("give.self", "give items to the requester"),
+    BOTS("bots", "bots in survival or adventure"),
+    BOTS_ADMIN("bots.admin", "creative or spectator bots, client packets, skins"),
+    AREA("area", "keep areas loaded"),
+    RULES("rules", "rules without scripts (declarative: when/then)"),
+    SCRIPTS_RUN("scripts.run", "run scripts the owner approved (script {name})"),
+    UNDO_ANY("undo.any", "undo other agents' changes"),
+    AUDIT("audit", "read the audit log"),
+    APPROVE("approve", "approve players' commands above their rights (ask_admin)"),
     // Commands run as the requester (or at the floor's permission level): vanilla's own checks decide what runs.
-    POLICY("policy", Role.GUEST, "read and propose changes to Almighty's own files (friction follows who asked)"),
-    COMMAND("command", Role.GUEST, "run commands and functions with the requester's own permission level"),
-    ENGINE("engine", Role.OWNER, "scripts and rules with scripts (code in the server JVM)"),
+    POLICY("policy", "read and propose changes to Almighty's own files (friction follows who asked)"),
+    COMMAND("command", "run commands and functions with the requester's own permission level"),
+    ENGINE("engine", "scripts and rules with scripts (code in the server JVM)"),
+    // E2.3 (AUDIT P6.2): allowing the agent's own policy and role changes is its own right, apart from writing code.
+    POLICY_APPROVE("policy.approve", "allow the game master's own changes to Almighty's policy and roles"),
     // A player's own right, not an agent's: the client part's voice to the game master (the owner's speech minutes).
-    VOICE("voice", Role.MEMBER, "speak to the game master by voice (the owner's speech-to-text minutes)");
+    VOICE("voice", "speak to the game master by voice (the owner's speech-to-text minutes)");
 
     private final String id;
-    private final Role defaultRole;
     private final String description;
 
-    Node(String id, Role defaultRole, String description) {
+    Node(String id, String description) {
         this.id = id;
-        this.defaultRole = defaultRole;
         this.description = description;
     }
 
@@ -60,8 +60,13 @@ public enum Node {
         return id.toLowerCase(Locale.ROOT);
     }
 
+    /**
+     * The lowest role that holds this node by default: a rights-table row from data (E2.3,
+     * {@code data/almighty/almighty/rights/methods.json}, changed by datapacks and the owner's
+     * {@code config/almighty/rights/}; {@link ua.zentix.almighty.policy.rights.MethodDefaults}).
+     */
     public Role defaultRole() {
-        return defaultRole;
+        return ua.zentix.almighty.policy.rights.MethodDefaults.role(this);
     }
 
     public String description() {

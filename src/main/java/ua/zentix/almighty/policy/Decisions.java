@@ -123,7 +123,7 @@ public final class Decisions {
     }
 
     private static boolean mayDecide(UUID id, Confirmations.Pending p) {
-        return Identity.verified(id) && Nodes.holds(id, p.node) && (p.node == Node.ENGINE || Nodes.holds(id, Node.APPROVE))
+        return Identity.verified(id) && Nodes.holds(id, p.node) && (p.node == Node.POLICY_APPROVE || Nodes.holds(id, Node.APPROVE))
                 && (p.needed == null || Nodes.role(id).atLeast(p.needed));
     }
 

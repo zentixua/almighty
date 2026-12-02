@@ -117,4 +117,34 @@ class RightsTableSwitchTest {
                 () -> Policy.parse("[zones.z]\nfrom = [0, 0, 0]\nto = [1, 1, 1]\ndeny = [\"nope\"]\n"));
         assertTrue(bad.getMessage().contains("no node or effect kind nope"), bad.getMessage());
     }
+
+    /** E2.5: one how_much column: the hourly quotas (bot minutes too), the profile's 10-minute limits and live caps. */
+    @Test
+    void oneHowMuchColumn() throws Exception {
+        Policy policy = Policy.parse("preset = \"friends\"\n[quotas]\nbot_minutes = 7\nsummons = 9\n");
+        RightsTable t = RightsCompiler.compile(policy, RightsTableDiffTest.template("creative-friends"), List.of(), Map.of());
+        var s = new RightsTable.Subject(Role.MEMBER, java.util.UUID.randomUUID(), true, "gm", Role.OWNER, 0);
+        Map<String, RightsTable.HowMuch> m = t.limits(s, Set.of("*"), null, 0);
+        assertEquals(new RightsTable.HowMuch("rate", "bot_minutes", 7, RightsCompiler.HOUR), m.get("bot_minutes@" + RightsCompiler.HOUR));
+        assertEquals(9, m.get("summons@" + RightsCompiler.HOUR).n(), "the hourly summons quota");
+        assertEquals(new RightsTable.HowMuch("rate", "summons", 300, Gate.LIMIT_WINDOW_MS), m.get("summons@" + Gate.LIMIT_WINDOW_MS),
+                "the profile's 10-minute summons limit is its own row beside the hourly one");
+        assertEquals("live", m.get("live_mobs@0").type());
+        assertEquals(300, m.get("live_mobs@0").n());
+        assertEquals(150, m.get("live_mobs_area@0").n());
+        // A plugin's per-player quota is the most specific who for its counter.
+        var plugin = new RightsTable.Live() {
+            @Override
+            public Boolean value(java.util.UUID player, String kind) {
+                return null;
+            }
+
+            @Override
+            public Integer quota(java.util.UUID player, String counter) {
+                return counter.equals("summons") ? 2 : null;
+            }
+        };
+        RightsTable withPlugin = RightsCompiler.compile(policy, RightsTableDiffTest.template("creative-friends"), List.of(), Map.of(), plugin);
+        assertEquals(2, withPlugin.limits(s, Set.of("*"), null, 0).get("summons@" + RightsCompiler.HOUR).n());
+    }
 }

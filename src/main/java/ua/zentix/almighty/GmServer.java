@@ -1522,7 +1522,7 @@ public final class GmServer {
                     RuleDecision d = decideRule(c, role, level, pos, command);
                     net.minecraft.commands.CommandSourceStack source = ua.zentix.almighty.act.CommandRunner.sourceFor(server, level, pos, d.as());
                     ruleZones(c, role, source, command);
-                    liveCaps(profiles.active(), c.player(), c.agent(), d.effects(), source);
+                    liveCaps(c.player(), c.agent(), d.effects(), source);
                     gate.charge(c.agent(), c.player(), d.takes(), d.explosions(), d.size());
                     final ua.zentix.almighty.act.CommandRunner.As decided = d.as();
                     Journal.with(ruleChange(c, rule), () -> {
@@ -1900,7 +1900,7 @@ public final class GmServer {
                 size += e.size();
                 live += e.liveSummons();
             }
-            if (live > 0) liveCaps(profile, requester, caller.name(), list, source);
+            if (live > 0) liveCaps(requester, caller.name(), list, source);
         }
         return new ByEffect(new ua.zentix.almighty.act.CommandRunner.As(d.level(), player), takes, list, d, explosions, size);
     }
@@ -1942,14 +1942,22 @@ public final class GmServer {
      * {@code live_mobs} for one requester's requests (the agent's own, unasked, count as its), and
      * {@code live_mobs_area} for anyone's within the 4×4 chunks around where each command summons (its own place and
      * dimension, not the caller's). Over: 429 {@code limit} with the alternative ({@code try}: fewer, or NoAI ones,
-     * which do not count). Server thread; only for calls that summon mobs below the owner.
+     * which do not count). The caps are the rights table's {@code live} rows for this subject (E2.5: the profile's
+     * {@code [limits]}, the most specific {@code who}). Server thread; only for calls that summon mobs below the owner.
      */
-    void liveCaps(ua.zentix.almighty.policy.Profiles.Profile profile, java.util.UUID requester, String agent,
+    void liveCaps(java.util.UUID requester, String agent,
                   java.util.List<ua.zentix.almighty.policy.effect.Effect> effects, net.minecraft.commands.CommandSourceStack source) throws RpcException {
-        Integer perPlayer = profile.limits().get("live_mobs"), perArea = profile.limits().get("live_mobs_area");
         long adding = 0;
         for (var e : effects) adding += e.liveSummons();
-        if (adding <= 0 || perPlayer == null && perArea == null) return;
+        if (adding <= 0) return;
+        Integer perPlayer = null, perArea = null;
+        for (var h : gate.amounts(agent, requester).values()) {
+            if (!h.type().equals("live")) continue;
+            int n = (int) Math.min(Integer.MAX_VALUE, h.n());
+            if (h.counter().equals("live_mobs")) perPlayer = n;
+            else if (h.counter().equals("live_mobs_area")) perArea = n;
+        }
+        if (perPlayer == null && perArea == null) return;
         java.util.List<GmMob> mobs = gmMobs();
         if (perPlayer != null) {
             java.util.Set<String> mine = journal.summonTags(requester, agent);

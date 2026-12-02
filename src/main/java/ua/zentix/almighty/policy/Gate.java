@@ -125,27 +125,38 @@ public final class Gate implements Dispatch.Check {
      */
     public void charge(String agent, UUID requester, ContentLimits.Amounts a, long explosions, double size) throws RpcException {
         if (quotas == null || a.none() && explosions <= 0 && size <= 0) return;
-        String who = requester != null ? requester.toString() : "agent:" + agent;
-        java.util.List<Quotas.Charge> charges = new java.util.ArrayList<>();
-        ua.zentix.almighty.policy.rights.RightsTable t = table();
-        // The table's amounts (E2.2): the policy's hourly quotas, a plugin's per-player values, the profile's
-        // limits over 10 minutes; the subject is below owner (callers charge only there), so every row applies.
+        chargeCounters(agent, requester, java.util.Map.of("give.items", a.items(), "build.blocks", a.blocks(), "blocks", a.blocks(),
+                "summons", a.summons(), "explosives", explosions, "explosive_size", (long) Math.ceil(size)));
+    }
+
+    /**
+     * The table's amounts for one subject (E2.5, the {@code how_much} column): the policy's hourly quotas, a plugin's
+     * per-player values, the profile's limits over 10 minutes and its live caps, the agent's bot minutes; the most
+     * specific {@code who} per counter. Keyed {@code <counter>@<window ms>} (live caps: window 0). The subject is below
+     * owner (callers charge only there), as the requester capped by the agent's ceiling, or, unasked, the agent's floor.
+     */
+    public java.util.Map<String, ua.zentix.almighty.policy.rights.RightsTable.HowMuch> amounts(String agent, UUID requester) {
         Policy pol = policies.current();
         Role ceiling = pol.ceiling(agent);
         ua.zentix.almighty.policy.rights.RightsTable.Subject s = requester == null
                 ? new ua.zentix.almighty.policy.rights.RightsTable.Subject(Role.min(pol.floor(agent), Role.ADMIN), null, true, agent, ceiling, 0)
                 : new ua.zentix.almighty.policy.rights.RightsTable.Subject(Role.min(Role.min(Nodes.role(requester), ceiling), Role.ADMIN),
                 requester, Identity.verified(requester), agent, ceiling, 0);
-        for (var lim : t.limits(s, Set.of("*"), null, now()).values()) {
+        return table().limits(s, Set.of("*"), null, now());
+    }
+
+    /**
+     * Charge {@code amounts} (counter → how much this call takes) against every {@code rate} row of the subject's
+     * amounts, all or nothing: an hourly quota (429 {@code quota}) or an owner limit over its window (429 {@code
+     * limit}, with who can raise it). A counter no row bounds is free.
+     */
+    public void chargeCounters(String agent, UUID requester, java.util.Map<String, Long> amounts) throws RpcException {
+        if (quotas == null) return;
+        String who = requester != null ? requester.toString() : "agent:" + agent;
+        java.util.List<Quotas.Charge> charges = new java.util.ArrayList<>();
+        for (var lim : amounts(agent, requester).values()) {
             if (!lim.type().equals("rate")) continue;
-            long amount = switch (lim.counter()) {
-                case "give.items" -> a.items();
-                case "build.blocks", "blocks" -> a.blocks();
-                case "summons" -> a.summons();
-                case "explosives" -> explosions;
-                case "explosive_size" -> (long) Math.ceil(size);
-                default -> 0;
-            };
+            long amount = amounts.getOrDefault(lim.counter(), 0L);
             boolean window = lim.windowMs() != ua.zentix.almighty.policy.rights.RightsCompiler.HOUR;
             if (window && amount <= 0) continue;
             charges.add(new Quotas.Charge(lim.counter(), amount, lim.n(), lim.windowMs(), window));
@@ -169,7 +180,7 @@ public final class Gate implements Dispatch.Check {
         }
     }
 
-    private static final java.util.List<String> CHARGE_ORDER = java.util.List.of("give.items", "build.blocks", "summons",
+    private static final java.util.List<String> CHARGE_ORDER = java.util.List.of("give.items", "build.blocks", "summons", "bot_minutes",
             "~explosives", "~explosive_size", "~blocks", "~summons");
 
     /** A parameter present and not JSON null (as {@code Args.has}). */

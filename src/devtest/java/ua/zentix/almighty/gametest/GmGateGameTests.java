@@ -616,7 +616,9 @@ public final class GmGateGameTests {
             GmGameTests.useProfile(h, gm, "public");
             gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n"));
             ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
-            check(gm.gate().concerning(alex.getUUID()).stream().noneMatch(r -> r[1].equals("others.prank")), "no prank row before the grant");
+            // Other roles' grants of others.* are listed too (whoever they are for); the owner's grant is not there yet.
+            check(gm.gate().concerning(alex.getUUID()).stream().noneMatch(r -> r[1].equals("others.prank") && r[3].equals("grant by wv-owner")),
+                    "no owner's prank row before the grant");
             check(gm.roles().grantEffect("others.prank", ua.zentix.almighty.policy.Role.MEMBER, 0, "wv-owner") == null, "the owner's grant");
             var rows = gm.gate().concerning(alex.getUUID());
             check(rows.stream().anyMatch(r -> r[0].equals("others") && r[1].equals("others.prank") && r[3].equals("grant by wv-owner")),

@@ -87,6 +87,27 @@ public final class Consistency {
                 h.lo[0], h.lo[1], h.lo[2], h.hi[0], h.hi[1], h.hi[2]);
     }
 
+    /**
+     * G13: whose hold a script's or rule's command meets, from its parse (the box it writes or names, as a command
+     * call's claim reads it), or null. A command whose box is unknown before it runs (a moving {@code execute}) passes
+     * here; its writes are held after its change ends, as any undeclared write. Server thread.
+     */
+    public String heldAgainst(String owner, CommandSourceStack source, String command) {
+        if (!holding(owner)) return null;
+        CommandZones.Shape s;
+        try {
+            s = CommandZones.shape(gm.server().getCommands().getDispatcher(), source, command, gm.effects().table());
+        } catch (RuntimeException e) {
+            return null;
+        }
+        if (s == null || !s.boxKnown()) return null;
+        Holds.Hold h = holds.conflict(owner, s.dim(), s.holdLo(), s.holdHi());
+        if (h == null) return null;
+        String who = h.player != null ? h.player + "'s request" : "agent " + h.agent + " (unasked)";
+        return String.format(Locale.ROOT, "Busy: %s (%s) holds %s %d %d %d .. %d %d %d; /%s did not run", who, h.what, h.dim,
+                h.lo[0], h.lo[1], h.lo[2], h.hi[0], h.hi[1], h.hi[2], command);
+    }
+
     private boolean holding(String owner) {
         return testOwners == null || testOwners.contains(owner);
     }

@@ -579,8 +579,8 @@ public final class GmConsistencyGameTests {
     }
 
     /**
-     * G13: holds protect a request's box from a script and a bot too, not only builds and commands: a script's write
-     * inside Alex's hold is skipped and the call is 409 busy; a bot's break there is refused at the world event.
+     * G13: holds protect a request's box from a script and a bot too, not only builds and commands: a script's command
+     * inside Alex's hold does not run (decided from its parse) and the result says busy; a bot's break there is refused.
      */
     @GameTest(template = "floor", batch = "gm_consistency_script_bot", timeoutTicks = 600, skyAccess = true)
     public static void scriptsAndBotsMeetHoldsToo(GameTestHelper h) throws Exception {
@@ -590,19 +590,30 @@ public final class GmConsistencyGameTests {
         String[] held = {ua.zentix.almighty.world.Holds.owner(alex.getUUID(), "gm"), ua.zentix.almighty.world.Holds.owner(null, "gm")};
         gm.consistency().testHolds(true, held);
         try {
-            gm.policies().set(owners(alex.getUUID()));
+            // The agent below the owner (the owner's own work passes holds, as a build's override does).
+            gm.policies().set(Policy.parse("preset = \"private\"\nidentity = \"proxy\"\nowners = [\"" + alex.getUUID()
+                    + "\"]\n[agents.gm]\nceiling = \"admin\"\n"));
             ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
             String ta = ticket(h, gm, alex, "a stone floor here");
             loadNow(h, 0, 0, 16, 16);
             var floor = call(gm, "build", params("{\"ops\":[%s],\"wait\":0,\"for\":\"%s\"}", fill(h, 1, 2, 1, 6, 2, 6, "minecraft:stone"), ta));
             check(!floor.isCompletedExceptionally(), "Alex's floor starts: " + floor);
             BlockPos inside = abs(h, 3, 2, 3);
-            var script = call(gm, "script", params("{\"code\":\"gm.command('setblock %d %d %d minecraft:gold_block'); return 1\"}",
-                    inside.getX(), inside.getY(), inside.getZ()));
-            RpcException busy = refusal(script);
-            check(busy != null && busy.status() == 409 && busy.code().equals("busy") && busy.getMessage().contains("g13-alex"),
-                    "the agent's script inside Alex's hold is busy: " + (busy == null ? script.join() : busy.getMessage()) + " block "
-                            + h.getLevel().getBlockState(inside) + " holds " + gm.consistency().holds().describe());
+            // A script's or rule's command below the owner (its change is guarded, as GmServer marks them; a script below
+            // the owner needs almighty.engine lowered, so the guarded change is opened here as the agent unasked).
+            ua.zentix.almighty.audit.Journal.Change change = gm.journal().begin("gm", "script", null);
+            change.guarded = true;
+            com.google.gson.JsonArray ran;
+            try {
+                ran = ua.zentix.almighty.audit.Journal.with(change, () -> ua.zentix.almighty.act.CommandRunner.run(h.getLevel().getServer(),
+                        h.getLevel(), net.minecraft.world.phys.Vec3.ZERO, null,
+                        java.util.List.of(String.format(java.util.Locale.ROOT, "setblock %d %d %d minecraft:gold_block", inside.getX(), inside.getY(), inside.getZ())), true));
+            } finally {
+                change.release();
+            }
+            JsonObject r0 = ran.get(0).getAsJsonObject();
+            check(!r0.get("ok").getAsBoolean() && r0.get("busy").getAsString().contains("g13-alex") && change.heldOff() != null,
+                    "the command inside Alex's hold did not run and says whose hold: " + r0);
             check(!h.getLevel().getBlockState(inside).is(Blocks.GOLD_BLOCK), "nothing was written inside the hold");
             JsonObject spawned = call(gm, "bot.spawn", params("{\"name\":\"GmTestG13\",\"pos\":[%d, %d, %d],\"gamemode\":\"survival\"}",
                     abs(h, 10, 2, 10).getX(), abs(h, 10, 2, 10).getY(), abs(h, 10, 2, 10).getZ())).join().getAsJsonObject();
@@ -612,7 +623,7 @@ public final class GmConsistencyGameTests {
             String why = gm.bots().refusal(bot.player(), ua.zentix.almighty.bot.Bots.Act.BREAK, h.getLevel(), abs(h, 3, 2, 3), null);
             check(why != null && why.startsWith("Busy") && why.contains("g13-alex"), "the agent's bot breaking inside Alex's hold is refused: " + why);
             check(gm.bots().refusal(bot.player(), ua.zentix.almighty.bot.Bots.Act.BREAK, h.getLevel(), abs(h, 12, 2, 12), null) == null,
-                    "beside the hold it may: ");
+                    "beside the hold a bot may break");
         } finally {
             call(gm, "bot.remove", params("{\"name\":\"GmTestG13\"}"));
             gm.consistency().testHolds(false, held);

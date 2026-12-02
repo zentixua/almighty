@@ -326,9 +326,9 @@ public final class GmServer {
         dispatch.listen((caller, method, params, text, result, error, nanos, change) ->
                 audit.ended(caller, method, params, text, result, error, nanos, Api.readOnly(method, params), change));
         // The change journal: every call with effects records its block writes, and its jobs continue the change.
-        // G13: a guarded change's write inside another owner's hold is skipped (scripts, rules).
-        Journal.holdCheck((c, dim, pos) -> consistency == null ? null
-                : consistency.heldAgainst(ua.zentix.almighty.world.Holds.owner(c.requester, c.agent), dim, pos));
+        // G13: a guarded change's command whose box meets another owner's hold does not run (scripts, rules below owner).
+        ua.zentix.almighty.act.CommandRunner.holdCheck((c, source, command) -> consistency == null ? null
+                : consistency.heldAgainst(ua.zentix.almighty.world.Holds.owner(c.requester, c.agent), source, command));
         // Principle 4 (G18): every policy refusal names who can allow it, in plain words.
         dispatch.explain((caller, e) -> ua.zentix.almighty.policy.Gate.explain(e,
                 ua.zentix.almighty.policy.Nodes.deciders(ua.zentix.almighty.policy.Role.OWNER, caller.requester())));
@@ -341,8 +341,9 @@ public final class GmServer {
                     server.execute(() -> status.onIt(player));
                 }
                 Journal.Change c = journal.begin(caller.name(), method, caller.requester());
-                // G13: a script declares no box first, so its writes meet other requests' holds one by one.
-                if (method.equals("script")) c.guarded = true;
+                // G13: a script declares no box first, so its commands meet other requests' holds one by one; the owner's
+                // and in-process work pass (as a build's override does).
+                if (method.equals("script") && caller.agent() != null && !ownersWork(caller, params)) c.guarded = true;
                 return c;
             }
 
@@ -1378,6 +1379,15 @@ public final class GmServer {
     /** The last wake event told per request and rule (server thread): a burst within the merge window is told once. */
     private final java.util.Map<String, Long> wakesTold = new java.util.LinkedHashMap<>();
 
+    /** G13: whether a call is the owner's own work (its rights are the owner's), so holds never stop it. */
+    private boolean ownersWork(ua.zentix.almighty.bridge.Caller caller, JsonObject params) {
+        try {
+            return gate.rights(caller, params).effective() == ua.zentix.almighty.policy.Role.OWNER;
+        } catch (RpcException | RuntimeException e) {
+            return false;
+        }
+    }
+
     /** G22: when each player was last told that a rule stopped them (player and rule), at most once a minute. */
     private final Map<String, Long> canceledTold = new java.util.concurrent.ConcurrentHashMap<>();
 
@@ -1723,8 +1733,8 @@ public final class GmServer {
         if (open != null) return open;
         Journal.Change change = journal.begin(c.agent() == null ? ua.zentix.almighty.bridge.Caller.INTERNAL.name() : c.agent(),
                 "rule " + rule, c.player());
-        // G13: a rule's writes meet other requests' holds as they happen (its creator is the owner of what it writes).
-        change.guarded = true;
+        // G13: a rule's commands meet other requests' holds (its creator owns what it writes); the owner's rules pass.
+        change.guarded = c.agent() != null && !ruleGuard().owner(c);
         ruleChanges.put(key, change);
         ruleChangeOpened.put(key, (long) server.getTickCount());
         return change;

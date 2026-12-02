@@ -24,8 +24,10 @@ class SetupSummaryTest {
         Setup.World w = Setup.world("profile = \"creative-friends\" # friends can do nothing dangerous, just colours\n");
         assertEquals("creative-friends", w.profile());
         assertThrows(Profiles.Invalid.class, () -> Setup.world("profile = \"creative-friends\"\nsummary = \"nothing changes\"\n"));
+        // E1.3: the legacy template gives every kind by vanilla level; creative-friends raises members to level 2.
         String grants = Setup.grants(Profiles.LEGACY_FALLBACK, profile("creative-friends"));
-        assertTrue(grants.contains("Members can now also") && grants.contains("prank others") && grants.contains("take others' items"), grants);
+        assertTrue(grants.contains("Members' command level: 0 → 2"), grants);
+        assertFalse(grants.contains("Limit"), "limits where legacy had none only narrow: " + grants);
         assertFalse(grants.contains("nothing dangerous") || grants.contains("colours"), grants);
         String summary = Setup.summary(profile("survival-friends"));
         assertTrue(summary.startsWith("survival-friends: ") && summary.contains("Admins: ") && summary.contains("hurt or kill others"), summary);

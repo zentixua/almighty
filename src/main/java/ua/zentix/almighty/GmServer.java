@@ -178,8 +178,8 @@ public final class GmServer {
         this.rules = new Rules(server, ua.zentix.almighty.platform.Platform.get().events(), feed, state,
                 server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("rules.json"));
         this.bots = new Bots(this);
-        // F9: where the template says so (legacy: v1, rules keep running under lag; Profiles.Compat).
-        rules.lagging(() -> lagGuard.lagging() && compat().lagPausesRules());
+        // F9: rules made below the owner pause under lag.
+        rules.lagging(lagGuard::lagging);
         this.effects = new ua.zentix.almighty.policy.effect.Effects(server, bots::isBotName,
                 (GmServer.configDir == null ? server.getServerDirectory().resolve("config").resolve("almighty") : GmServer.configDir).resolve("effects"));
         this.journal = new Journal(server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("changes"),
@@ -241,12 +241,9 @@ public final class GmServer {
         // Bot names from a thread-safe set the bots keep (the gate runs on bridge threads).
         this.gate = new Gate(policies, tickets, Nodes::holds, bots::isBotName);
         gate.quotas(quotas);
-        // F5, E1.3: every world decides by effect, one path (E1.6); a world without a profile on the legacy template,
-        // policy.toml v1's meaning compiled into kinds, levels and its compat answers.
+        // F5: every world decides by effect, one path, from its profile.
         // F15: a kind node's default (what a permission plugin falls back to) is the world's profile at the player's role.
         Nodes.kindDefault(this::profileHolds);
-        // The option almighty.role (F15) where the template reads it (legacy keeps policy.toml v1's ladder; Profiles.Compat).
-        Nodes.roleOption(() -> compat().roleOption());
         // Feedback F2: a request's command beyond the content limits is refused before anyone is asked to allow it.
         gate.contentCheck((caller, method, params, rights) -> {
             CompletableFuture<Object> checked = onMain(() -> {
@@ -313,22 +310,6 @@ public final class GmServer {
         });
         dispatch.listen((caller, method, params, text, result, error, nanos, change) ->
                 audit.ended(caller, method, params, text, result, error, nanos, Api.readOnly(method, params), change));
-        // F17: on legacy, a player's command call that was refused or asked is decided in the migration's template too,
-        // for the owner's offer (after the fact).
-        dispatch.listen((caller, method, params, text, result, error, nanos, change) -> {
-            if (caller.agent() == null || !(method.equals("command") || method.equals("function"))) return;
-            // Only the gate's answers (asked, refused by policy): a rate-limited, paused or overloaded agent costs the
-            // server thread nothing more (F4 review).
-            // F17: and a call the game refused for every command (a member's give at level 0), which the template may run.
-            boolean gameRefused = error == null && ua.zentix.almighty.audit.Audit.gameRefused(method, result);
-            if (!gameRefused && (!(error instanceof RpcException e) || !(e.status() == 202 || e.status() == 403 && e.code().equals("policy")))) return;
-            // The offer is for a world on the legacy template only (the template choice).
-            if (!profiles.active().name().equals(ua.zentix.almighty.policy.Profiles.LEGACY)) return;
-            String today = gameRefused ? "game_refused" : ((RpcException) error).status() == 202 ? "asked" : "refused";
-            Gate.Rights peeked = gate.peekRights(caller, params);
-            if (peeked == null) return;
-            server.execute(() -> migrationLine(caller, peeked, method, params, today));
-        });
         // The change journal: every call with effects records its block writes, and its jobs continue the change.
         dispatch.around(new Dispatch.Around() {
             @Override
@@ -408,8 +389,7 @@ public final class GmServer {
                     // GM's own lookups (reads) never shut a player out (29.11: 5 cool-downs in 40 normal requests).
                     // A request the owner was asked about (F10, asked: true) is not the player misbehaving either.
                     boolean asked = r.details().get("asked") instanceof com.google.gson.JsonPrimitive a && a.isBoolean() && a.getAsBoolean();
-                    // Nor a command above the player's vanilla level (E1.3): v1 ran it and the game refused it, which never
-                    // counted; by effect it is refused before it runs and must not count either.
+                    // Nor a command above the player's vanilla level: refused before it runs, as the game would refuse it.
                     boolean level = r.details().get("layer") instanceof com.google.gson.JsonPrimitive l
                             && l.getAsString().equals(ua.zentix.almighty.policy.effect.Decide.LEVEL);
                     if (!Api.readOnly(method, params) && !asked && !level) {
@@ -710,23 +690,18 @@ public final class GmServer {
     }
 
     static GmServer start(MinecraftServer server, Path configDir) {
-        // An existing install (its token predates this start) keeps the behaviour it had: preset private.
-        // GameTest sets its own policies per test and starts from today's behaviour.
-        boolean existing = java.nio.file.Files.exists(configDir.resolve("token")) || server instanceof net.minecraft.gametest.framework.GameTestServer;
+        // GameTest sets its own policies per test and starts private.
+        boolean gametest0 = server instanceof net.minecraft.gametest.framework.GameTestServer;
         GmServer.configDir = configDir;
-        // A new world (setup by conversation, F16): never played (game time under 10 s) and without Almighty's folder.
-        // The folder alone is not enough: a world that ran Almighty may never have written there.
-        boolean freshWorld = server.overworld().getGameTime() < 200
-                && !java.nio.file.Files.exists(server.getWorldPath(LevelResource.ROOT).resolve("almighty"));
         GmServer gm = new GmServer(server);
         current = gm;
-        // Decision D1: a fresh install starts as a friends' server; an existing one keeps today's behaviour (private).
-        gm.policies.load(existing ? Policy.Preset.PRIVATE : Policy.Preset.FRIENDS, existing ? 1 : Policy.VERSION);
+        // Decision D1: a new install starts as a friends' server.
+        gm.policies.load(gametest0 ? Policy.Preset.PRIVATE : Policy.Preset.FRIENDS);
         Nodes.start(server, gm.policies::current);
         // E2.3: the method kinds' default rows (the mod's, datapacks', the owner's), read again after /reload or an edit.
         ua.zentix.almighty.policy.rights.MethodDefaults.refresh(server.getResourceManager(), gm.rightsDir, System.currentTimeMillis());
-        // F17: a version 2 policy (fresh installs) starts new worlds on a template; a version 1 one keeps today's rules.
-        gm.setupFresh(freshWorld, gm.policies.current().version());
+        // F16: a world that chose no profile starts on the template its facts suggest, setup open.
+        gm.setupFresh();
         Nodes.refresh(server);
         ua.zentix.almighty.policy.Identity.onlineMode(server.usesAuthentication());
         gm.rules.load();
@@ -814,7 +789,7 @@ public final class GmServer {
         JsonObject d = new JsonObject();
         d.addProperty("on", lagGuard.lagging());
         d.addProperty("mspt", Math.round(mspt * 100) / 100.0);
-        if (lagGuard.lagging() && compat().lagPausesRules()) {
+        if (lagGuard.lagging()) {
             JsonObject paused = rules.pauseForLag();
             paused.entrySet().forEach(e -> d.add(e.getKey(), e.getValue()));
             long mobs = 0;
@@ -1099,7 +1074,7 @@ public final class GmServer {
         boolean more = false;
         for (var e : inside.entrySet()) if (e.getValue() && held.add(e.getKey())) more = true;
         return !more ? a : new ua.zentix.almighty.policy.effect.Decide.Allowance(a.profile(), a.role(), false, java.util.Set.copyOf(held),
-                a.maxLevel(), a.opLevel(), a.ceilingLevel(), a.levelNeeded(), a.resetQuestion(), a.modsAtRoleLevel());
+                a.maxLevel(), a.opLevel(), a.ceilingLevel(), a.levelNeeded(), a.resetQuestion());
     }
 
     /** The owner's method defaults directory ({@code config/almighty/rights/}, E2.3). */
@@ -1122,173 +1097,31 @@ public final class GmServer {
     }
 
     /**
-     * A fresh world (no {@code <world>/almighty} before this start, on a fresh install or a single-player game) starts
-     * on the template its facts suggest with setup open (F16): the agent asks the owner for two sentences, and without
-     * an answer the template stays. A single-player world gets the singleplayer profile, setup done, and its host is
-     * the owner. Existing worlds and installs are left as they are (legacy until the owner chooses).
+     * A world that chose no profile ({@code world.toml} missing) starts on the template its facts suggest with setup
+     * open (F16): the agent asks the owner for two sentences, and without an answer the template stays. A single-player
+     * world gets the singleplayer profile, setup done, and its host is the owner. GameTest writes its own profile.
      */
-    void setupFresh(boolean freshWorld, int policyVersion) {
+    void setupFresh() {
         boolean integrated = !server.isDedicatedServer();
-        if (!ua.zentix.almighty.policy.Migration.startsOnTemplate(policyVersion, integrated, freshWorld)
-                || server instanceof net.minecraft.gametest.framework.GameTestServer) {
-            hostOwner();
-            return;
+        if (!(server instanceof net.minecraft.gametest.framework.GameTestServer) && !java.nio.file.Files.isRegularFile(profiles.worldToml())) {
+            String profile = ua.zentix.almighty.policy.Setup.suggest(integrated, server.getDefaultGameType() == net.minecraft.world.level.GameType.CREATIVE,
+                    server.getMaxPlayers(), server.getPlayerList().isUsingWhitelist());
+            try {
+                ua.zentix.almighty.policy.Setup.write(profiles.worldToml(), new ua.zentix.almighty.policy.Setup.World(profile, !integrated, false));
+            } catch (java.io.IOException e) {
+                LOG.warn("Almighty: could not write world.toml: {}", e.getMessage());
+            }
+            profiles.reread();
         }
-        String profile = ua.zentix.almighty.policy.Setup.suggest(integrated, server.getDefaultGameType() == net.minecraft.world.level.GameType.CREATIVE,
-                server.getMaxPlayers(), server.getPlayerList().isUsingWhitelist());
-        try {
-            ua.zentix.almighty.policy.Setup.write(profiles.worldToml(), new ua.zentix.almighty.policy.Setup.World(profile, !integrated, false));
-        } catch (java.io.IOException e) {
-            LOG.warn("Almighty: could not write world.toml: {}", e.getMessage());
-        }
-        profiles.reread();
         hostOwner();
     }
 
-    /** On a single-player (integrated) world set up by Almighty (any profile but legacy), its host is the owner (F16). */
+    /** On a single-player (integrated) world its host is the owner of their game (F16), whatever profile it chose since. */
     void hostOwner() {
         if (server.isDedicatedServer()) return;
         profiles.refresh(server.getResourceManager(), System.currentTimeMillis());
         com.mojang.authlib.GameProfile host = server.getSingleplayerProfile();
-        // Any profile this world chose since (the LAN host's friends profile too): the host stays the owner of their game.
-        if (host != null && compat().hostIsOwner()) {
-            Nodes.host(ua.zentix.almighty.platform.Mc.id(host));
-        }
-    }
-
-    /**
-     * F17: whether this world may be offered the switch to rights by profile: a dedicated server, the world still on
-     * {@code legacy}, not a public preset (the friends template does not fit a public server). Server thread.
-     */
-    public boolean migrationOpen() {
-        return Nodes.dedicated() && profile().name().equals(ua.zentix.almighty.policy.Profiles.LEGACY)
-                && policies.current().preset() != Policy.Preset.PUBLIC;
-    }
-
-    /** The world template's answers to what policy.toml version 1 did that is not a right (E1.6; any thread). */
-    private ua.zentix.almighty.policy.Profiles.Compat compat() {
-        return profiles.active().compat();
-    }
-
-    /** The template the offer's numbers come from and the switch applies (the migration's audit lines decide with it). */
-    public String migrationProfile() {
-        return ua.zentix.almighty.policy.effect.Effects.MIGRATION_TEMPLATE;
-    }
-
-    /**
-     * F17: the offer from this server's own audit of the last day, read and counted off the server thread (names from
-     * the shadow lines, the online snapshots or the profile cache). One computation is shared for 30 s, so repeated
-     * {@code /almighty migrate} costs nothing more. Completes with null when the audit could not be read (logged).
-     */
-    public synchronized CompletableFuture<ua.zentix.almighty.policy.Migration.Offer> migrationOffer() {
-        long now = System.currentTimeMillis();
-        if (offerCache != null && now - offerAt < 30_000) return offerCache;
-        java.time.Instant since = java.time.Instant.now().minusMillis(ua.zentix.almighty.policy.Migration.WINDOW_MS);
-        java.util.Set<java.util.UUID> owners = policies.current().owners();
-        offerAt = now;
-        offerCache = CompletableFuture.supplyAsync(() -> ua.zentix.almighty.policy.Migration.offer(audit.since(since), since, owners, id -> {
-            String n = Nodes.knownName(id);
-            return n != null ? n : Mc.cachedName(server, id);
-        })).exceptionally(e -> {
-            LOG.warn("Almighty: the migration offer could not be read from the audit: {}", e.toString());
-            return null;
-        });
-        return offerCache;
-    }
-
-    private CompletableFuture<ua.zentix.almighty.policy.Migration.Offer> offerCache;
-    private long offerAt;
-
-    /** Owners told this run: one line each, at most once per server run. */
-    private final java.util.Set<java.util.UUID> migrationTold = java.util.concurrent.ConcurrentHashMap.newKeySet();
-
-    /**
-     * F17: the switch codes the server's own offer lines carry ({@code /almighty migrate switch <code>}), per owner,
-     * 30 minutes, used once: a click an agent planted in a chat line (an owner-ceiling agent may write any click)
-     * cannot switch the world without the server's own line and its numbers.
-     */
-    private final java.util.Map<java.util.UUID, String> switchCodes = new java.util.concurrent.ConcurrentHashMap<>();
-    private final java.util.Map<java.util.UUID, Long> switchCodeUntil = new java.util.concurrent.ConcurrentHashMap<>();
-
-    /** A fresh switch code for this owner's offer line. */
-    public String switchCode(java.util.UUID owner) {
-        byte[] b = new byte[4];
-        new java.security.SecureRandom().nextBytes(b);
-        String code = java.util.HexFormat.of().formatHex(b);
-        switchCodes.put(owner, code);
-        switchCodeUntil.put(owner, System.currentTimeMillis() + 30 * 60_000L);
-        return code;
-    }
-
-    /** Whether {@code code} is this owner's live switch code; used once. */
-    public boolean useSwitchCode(java.util.UUID owner, String code) {
-        String c = switchCodes.get(owner);
-        Long until = switchCodeUntil.get(owner);
-        if (c == null || until == null || System.currentTimeMillis() > until || !java.security.MessageDigest.isEqual(
-                c.getBytes(java.nio.charset.StandardCharsets.UTF_8), code.getBytes(java.nio.charset.StandardCharsets.UTF_8))) return false;
-        switchCodes.remove(owner);
-        switchCodeUntil.remove(owner);
-        return true;
-    }
-
-    /**
-     * F17: a policy owner joining a world still on today's rules gets the one line, once per run, when the audit shows
-     * a request the template would have run (none: no line).
-     */
-    public void offerMigration(net.minecraft.server.level.ServerPlayer player) {
-        java.util.UUID id = player.getUUID();
-        if (!migrationOpen() || !policies.current().owners().contains(id) || !ua.zentix.almighty.policy.Identity.verified(id)) return;
-        // Its buttons are /almighty migrate, the console's and a level-4 owner's (AlmightyCommand.isTrueOwner).
-        if (Mc.opLevel(server, player.getGameProfile()) < 4) return;
-        if (!migrationTold.add(id)) return;
-        migrationOffer().thenAcceptAsync(o -> {
-            if (o == null || o.wouldRun() == 0 || !migrationOpen() || player.hasDisconnected()) return;
-            player.sendSystemMessage(ua.zentix.almighty.policy.Prompts.migrationOffer(o, migrationProfile(),
-                    ua.zentix.almighty.feed.GmMessages.language(player), switchCode(id)));
-        }, server);
-    }
-
-    /**
-     * F17: the owner's click: this world decides rights by the template from now on ({@code world.toml}, setup done,
-     * as an owner's profile choice). Returns null, or why not.
-     */
-    public String migrate(String by) {
-        synchronized (profiles) {
-            if (!migrationOpen()) return "not_open";
-            ua.zentix.almighty.policy.Setup.World w = profiles.world();
-            try {
-                ua.zentix.almighty.policy.Setup.write(profiles.worldToml(), new ua.zentix.almighty.policy.Setup.World(migrationProfile(), false, w.lanAsked()));
-            } catch (java.io.IOException e) {
-                LOG.warn("Almighty: could not write world.toml: {}", e.getMessage());
-                return "io";
-            }
-            profiles.reread();
-            // Read now: the gate decides with the last profile read.
-            profile();
-        }
-        audit.owner(by, "migrate switch", migrationProfile());
-        LOG.info("Almighty: {} switched this world to rights by the {} template (F17)", by, migrationProfile());
-        return null;
-    }
-
-    /** F17: back to today's rules ({@code legacy}), only while the world is on the template the switch applied. */
-    public boolean unmigrate(String by) {
-        synchronized (profiles) {
-            ua.zentix.almighty.policy.Setup.World w = profiles.world();
-            if (!w.profile().equals(migrationProfile())) return false;
-            try {
-                ua.zentix.almighty.policy.Setup.write(profiles.worldToml(), new ua.zentix.almighty.policy.Setup.World(
-                        ua.zentix.almighty.policy.Profiles.LEGACY, false, w.lanAsked()));
-            } catch (java.io.IOException e) {
-                LOG.warn("Almighty: could not write world.toml: {}", e.getMessage());
-                return false;
-            }
-            profiles.reread();
-            // Read now: the gate decides with the last profile read.
-            profile();
-        }
-        audit.owner(by, "migrate undo", ua.zentix.almighty.policy.Profiles.LEGACY);
-        return true;
+        if (host != null) Nodes.host(ua.zentix.almighty.platform.Mc.id(host));
     }
 
     /** Whether setup by conversation is still open for this world (F16): {@code {pending, profile, hint}} or null when done. */
@@ -1796,12 +1629,12 @@ public final class GmServer {
         ua.zentix.almighty.policy.Role role = r.effective();
         java.util.UUID requester = r.ticket() == null ? null : r.ticket().player();
         // F10: the one call an owner or admin allowed ([Allow] on an ask) is decided with the decider's role and level,
-        // but it is the asker's request: their effects, their own source (as commandAs on legacy worlds).
+        // but it is the asker's request: their effects, their own source (as commandAs).
         Confirmations.Pending approved = Confirmations.running();
         int deciderOp = -1;
         if (approved != null && approved.kind == Confirmations.Kind.ADMIN && approved.decider != null
                 && r.ticket() != null && approved.decider.equals(r.ticket().player())) {
-            // Never as the decider's own entity: an approved call with no asker runs nowhere (as commandAs on legacy).
+            // Never as the decider's own entity: an approved call with no asker runs nowhere (as commandAs).
             if (approved.requester == null) throw RpcException.conflict("Not run: an approved call without the player who asked");
             requester = approved.requester;
             var admin = server.getPlayerList().getPlayer(approved.decider);
@@ -1818,15 +1651,6 @@ public final class GmServer {
         int op = deciderOp >= 0 ? deciderOp : player == null ? 0 : Mc.opLevel(server, player.getGameProfile());
         var profile = profile();
         var allowance = allowance(profile, role, op, r.ceiling(), effects.levelNeeded(source, commands), requester, r.agent());
-        int buttonLevel = profile.compat().buttonTeleportLevel();
-        if (buttonLevel > allowance.maxLevel() && clickCommand(r, commands)) {
-            // Where the template says so (legacy: as policy.toml v1 ran it, Profiles.Compat), a chat button's own teleport of
-            // its clicker (a command the server built and bound to the click) runs at that level for them; the kind is
-            // still decided (self.move), and the ceiling still caps it.
-            allowance = new ua.zentix.almighty.policy.effect.Decide.Allowance(allowance.profile(), allowance.role(), allowance.owner(),
-                    allowance.kinds(), buttonLevel, allowance.opLevel(), allowance.ceilingLevel(),
-                    allowance.levelNeeded(), allowance.resetQuestion(), allowance.modsAtRoleLevel());
-        }
         allowance = kindZones(profile, allowance, new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, requester,
                 requester == null || ua.zentix.almighty.policy.Identity.verified(requester), r.agent(), r.ceiling(), op), list, source);
         var d = ua.zentix.almighty.policy.effect.Decide.decide(list, allowance);
@@ -1834,7 +1658,7 @@ public final class GmServer {
         switch (d.outcome()) {
             case REFUSE -> {
                 // [safety] ask_admin (E1.6): a listed kind beyond the requester's rights or level waits for an admin, who
-                // decides with their own rights for that one call (the same outcome on every template; legacy's v1 meaning).
+                // decides with their own rights for that one call.
                 if (mayAsk && deciderOp < 0 && r.ticket() != null && Confirmations.running() == null
                         && (d.layer().equals(ua.zentix.almighty.policy.effect.Decide.ALLOWANCE) || d.layer().equals(ua.zentix.almighty.policy.effect.Decide.LEVEL))
                         && ua.zentix.almighty.policy.effect.Effects.listed(policies.current().safety().askAdmin(), list) != null) {
@@ -2016,11 +1840,6 @@ public final class GmServer {
         return ua.zentix.almighty.policy.Role.OWNER;
     }
 
-    /** Whether {@code commands} are the server's own button command bound to this ticket's click (a tp button). */
-    private boolean clickCommand(Gate.Rights r, java.util.List<String> commands) {
-        return r.ticket() != null && tickets.isClickCommand(r.ticket().id(), commands);
-    }
-
     /** The lowest role that holds {@code kind} in {@code profile}; the owner when none does. */
     private static ua.zentix.almighty.policy.Role lowestHolding(ua.zentix.almighty.policy.Profiles.Profile profile, String kind) {
         for (ua.zentix.almighty.policy.Role r : ua.zentix.almighty.policy.Role.values()) {
@@ -2090,37 +1909,6 @@ public final class GmServer {
         decisions.prompt(p);
         throw Confirmations.waiting(p, ownerName);
     }
-
-    /**
-     * F17's line for the migration offer (the audit's decision line, kept for review when the shadow log went, E1.6): a
-     * player's command or function call that a world on {@code legacy} refused, asked or the game refused, decided by
-     * effect in the template the offer names, written to the audit ({@code effect.shadow}); never deciding anything and
-     * never breaking the call. Server thread.
-     */
-    public void migrationLine(ua.zentix.almighty.bridge.Caller caller, Gate.Rights r, String method, JsonObject params, String today) {
-        if (caller.agent() == null || r == null || r.ticket() == null || r.effective() == ua.zentix.almighty.policy.Role.OWNER) return;
-        try {
-            java.util.List<String> commands = Confirmations.commands(method, params);
-            if (commands.size() > ua.zentix.almighty.policy.effect.Effects.MAX_READ_COMMANDS) return;
-            ua.zentix.almighty.act.CommandRunner.As as = commandAs(r);
-            net.minecraft.commands.CommandSourceStack source = ua.zentix.almighty.act.CommandRunner.sourceFor(server,
-                    new ua.zentix.almighty.bridge.Args(params, caller), as);
-            java.util.UUID requester = r.ticket().player();
-            var list = effects.read(source, commands, requester);
-            var player = server.getPlayerList().getPlayer(requester);
-            profile();
-            var template = ua.zentix.almighty.policy.effect.Effects.migrationTemplate(profiles);
-            // The template's answer for the requester's role, without their plugin values (as the offer counts it).
-            var allowance = allowance(template, r.effective(), ua.zentix.almighty.policy.effect.Effects.opLevel(server, player), r.ceiling(),
-                    effects.levelNeeded(source, commands), null, r.agent());
-            var decision = ua.zentix.almighty.policy.effect.Decide.decide(list, allowance);
-            audit.shadow(requester, r.ticket().name(), method, String.join("\n", commands), today,
-                    decision.outcome().name().toLowerCase(java.util.Locale.ROOT), template.name());
-        } catch (RpcException | RuntimeException e) {
-            LOG.debug("Almighty: migration line skipped: {}", e.toString());
-        }
-    }
-
 
     /**
      * Content limits for commands (feedback F2), server thread, before anything runs: below owner, every command (or

@@ -211,48 +211,18 @@ hold the right are asked too. The player hears who was asked. The line offers:
 
 `/almighty grants` lists the rights given to roles; `/almighty grants clear <right>` takes one back. They are kept in
 `config/almighty/kind-grants.json`. An owner gets at most 6 such lines an hour; the rest wait in `/almighty inbox`.
-Public servers, single-player worlds and worlds without a profile never ask this way.
+Public servers and single-player worlds never ask this way.
 
-A world without a profile (`legacy`, every world that ran Almighty before profiles) keeps the confirmations below.
-
-### Moving an existing server to profiles
-
-Nothing changes on an updated server by itself. `policy.toml` has a `version`:
-
-- **Version 1** (absent, or written before profiles): every world without a profile stays `legacy`, with today's rules.
-- **Version 2** (fresh installs): a world new to Almighty starts on the template that setup picks.
-
-On a version 1 server, while a world is still `legacy`, Almighty compares each refused or asked request with what the
-`survival-friends` template would have done, and writes the comparison to the audit. When an owner (operator
-level 4) joins, they get one line, once per server run, if the last day had any such requests:
-
-> In the last day ENOT was refused 2 times and asked 4 times. With the survival-friends template, 6 of those would
-> have just worked. [Switch] [Show me]
-
-- **[Show me]** (`/almighty migrate show`) lists those requests and what the template would have done.
-- **[Switch]** sets this world's profile to `survival-friends` in `<world>/almighty/world.toml`. The button
-  carries a code that only the server's own line has (30 minutes, once), so a click hidden in someone else's chat
-  line cannot switch your world. From the console: `/almighty migrate switch`.
-- `/almighty migrate undo` puts the world back on `legacy`, and `/almighty migrate` shows the line again.
-
-Without the line (or for another template), stop nothing and write the file yourself:
-`<world>/almighty/world.toml` with `profile = "survival-friends"`; the world reads it within a few seconds. Keep
-`preset = "friends"` in `policy.toml`: with `private` only owners reach the game master, so your friends would not be
-heard at all. A template like `survival-friends` already lets members do most everyday things, so `roles.json`
-promotions you gave only for those (a friend raised to builder to get items or teleport) can go. To go back, write
-`profile = "legacy"` in the same file.
-
-Another template is chosen by asking the game master (Rights by effect, above). Requests refused by a capability (a
-script, another player's position) are counted, but a template does not change capabilities, so they are not among
-those that "would have worked".
+A world gets its profile when Almighty first starts on it (the template setup picks, `<world>/almighty/world.toml`).
+Another template is chosen by asking the game master (Rights by effect, above), or by writing `profile = "<name>"` in
+that file; the world reads it within a few seconds.
 
 ## Confirmations
 
 By default nothing a player asks for waits for their own yes: a request within their rights runs at once, and one
 beyond them is refused or goes to the owner (above). You choose what still waits, in `[safety] confirm_first`:
 effect kinds (`others.move`, `world.rules`, `blocks`; `/almighty check <player> <command>` shows a command's kind) or
-methods (`build`, `give`). A command name written there before kinds (`tp`) still matches that command, and the server
-log suggests the kind to write instead. Owners are never asked. The server asks the requester in one sentence: the game
+methods (`build`, `give`); a command name there is a mistake the policy names. Owners are never asked. The server asks the requester in one sentence: the game
 master's own short summary in quotes, marked as its words, then what really runs in the server's own words (the action
 and its target, taken from the call itself), with `[Allow]`, `[Deny]` and `[Details]`:
 
@@ -279,8 +249,7 @@ ask_admin = ["server.admin"]    # these may go to an admin when the player lacks
 confirm_first = ["others.move"] # these always need the requester's confirmation
 ```
 
-`ask_admin` takes effect kinds (a command name written before kinds still matches it, with a warning in the log) and
-methods. A request it lists that is above the player's rights or level goes to admins who hold what it needs (for a
+`ask_admin` takes effect kinds and methods. A request it lists that is above the player's rights or level goes to admins who hold what it needs (for a
 command, `almighty.approve`). Admins online are asked directly in chat, with the server's facts and the exact call: at
 most 3 questions per admin and one per player or agent every 10 minutes, and a repeat of a waiting request is never
 asked again. The rest wait in `/almighty inbox`, announced by one quiet line at most every 10 minutes. An approved request runs once with that admin's rights.

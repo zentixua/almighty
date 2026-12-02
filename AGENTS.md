@@ -276,10 +276,9 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `group_of`, E3.11); `/almighty undo
   <job>` works for that player or level 4, answering in their language, once (N7, N8). `policy/Confirmations` + `Decisions` + `Prompts`: the one requester
   question (ADR-4, E1.5; the default questions, `SAFE`/`SELF_ONLY`, the teleport partner and the level pre-check are
-  deleted) is the owner's `[safety] confirm_first`: effect kinds, methods, or command names written before kinds (still
-  matched, warned at parse, `Policy.warnCommandNames`); a command call meeting it is asked where it is decided
-  (`GmServer.confirmFirst`, `Effects.confirmFirst` over the effects read: a kind, a kind beside it, the command's name
-  as typed or with aliases resolved), a function only for its first line (a later one 409), a rule's command refused,
+  deleted) is the owner's `[safety] confirm_first`: effect kinds or methods (a command name is a parse error naming
+  `/almighty check`, PURGE-345); a command call meeting it is asked where it is decided
+  (`GmServer.confirmFirst`, `Effects.confirmFirst` over the effects read: a kind or a kind beside it), a function only for its first line (a later one 409), a rule's command refused,
   other methods in the gate (`Gate.ownersConfirm`); never an owner's request or an unasked call (`ConfirmFirstTest`,
   `GmDecideGameTests.ownersConfirmFirstStillAsks`). Function macros are expanded in the prompt. → 202 `pending` with an id; the server asks
   that player in a sentence (`policy/Prompts`): the agent's optional `summary` (any call; `policy/Summary`: one
@@ -315,8 +314,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   requests in 10 minutes cool
   their `/gm` down for 10 minutes (`Inbox.refused`).
 - Presets, zones, roles, quotas, claims (step 9): a fresh install writes `policy.toml` with `preset = "friends"`
-  (decision D1); an existing install (its token predates the start) and GameTest get `private`, so Open Skies keeps
-  today's behaviour (GameTest's world is on a profile, see Checks). `[zones.<name>] dim, from, to, deny, agent_may` (`Policy.Zone`): below owner, a zone meeting a
+  (decision D1); GameTest gets `private` (its world is on a profile, see Checks). `[zones.<name>] dim, from, to, deny, agent_may` (`Policy.Zone`): below owner, a zone meeting a
   call's box and denying its node refuses it (`Gate.zone`, called by `build` with the plan's bounds, `area.prepare`,
   `bot.spawn`, and commands at their source position); unasked above the floor, `build`/`area.prepare`/`bot.spawn`
   pass the gate only with an internal marker (`Gate.ZONE_ONLY`, dropped from incoming parameters) and must lie
@@ -327,8 +325,19 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   the agent lacks is held for that call when that box lies wholly inside a zone whose `agent_may` lists it and the
   command neither moves nor forks; a zone denying or granting a kind guards like `build` (moving `execute` refused;
   `GmDecideGameTests.zoneDeniesExplosivesAtSpawn`).
-  A bot spawned below owner that stands in a zone
-  denying `bots` or `build` has its programs stopped (`Bots.zoneDenies`, checked every second while it is busy). `[quotas] build_blocks, give_items` per player per hour
+  A GM bot's world acts are the second decision point
+  (E2.12, ADR-15): its block break and place, block and entity use and attacks are decided at the loaders' interaction
+  events (NeoForge `BreakEvent`/`BreakBlockEvent`, `EntityPlaceEvent`, `RightClickBlock` and `RightClickItem` (cancelled with `FAIL`, so the held item is not used
+  instead), `EntityInteract`,
+  `AttackEntityEvent` at `HIGHEST`; Fabric's `PlayerBlockBreakEvents.BEFORE`, `UseBlockCallback` (a block in hand also decided as a placement where it lands),
+  `UseItemCallback`,
+  `AttackEntityCallback`, `UseEntityCallback`) with the driving subject's rights: the running program's requester under
+  its agent's ceiling, else the agent unasked at its floor (the console's and in-process programs act as the owner): the
+  kind (`blocks` for break and place, `others.harm` for hitting another non-bot player) at that place in the rights
+  table, zones denying `bots` (every act) or `build` (block and item acts), and the claims the requester may build in (unasked: unclaimed only) (`Bots.refusal`,
+  `Gate.actorRefusal`); a refused act is cancelled and the bot's inbox gets a `refused` line saying why (one per
+  refusal, not per repeat of a held key)
+  (`GmBotGameTests.botActsAreDecidedAtWorldEvents`; about 2–3 µs per event). `[quotas] build_blocks, give_items` per player per hour
   below owner (`policy/Quotas`; 429; a permission plugin's integer node `almighty.quota.build_blocks|give_items`, LuckPerms
   meta, sets one verified online player's own limit, `Nodes.quota`); F15 on profile worlds: the option
   `almighty.role` (meta; never owner, never for an unverified player, `Nodes.role`), `almighty.max_level` (0–3,
@@ -389,21 +398,13 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   allowance by kind in the profile → command level: the role's `max_level`, never below the player's own op level,
   under the ceiling; `mods` only at the player's own level → owner limits → map reset asks an owner, the owner too →
   run). The owner's own tables `config/almighty/effects/*.json` load after the data ones and win (read again when a
-  file changes). Since E1.3 (ADR-4) every world decides by effect: a world without a profile is on the `legacy`
-  template, policy.toml version 1's meaning compiled into kinds and levels (every kind for every role, `max_level`
-  0/0/2/3 for guest/member/builder/admin as v1's `Role.commandLevel`, the kind `mods` so mod commands run at the role's
-  level too, no reset question; the preset, quotas, zones, `confirm_first` and `ask_admin` as before). What v1 did and
-  the template does not: requester questions and their anti-nag 429s, and a command above the level is refused before
-  it runs (403 with `needs_level`; not counted toward the `/gm` cool-down, as v1's game refusals were not) instead of
-  failing in the game (`PolicyTest.v1MeansTheSame`, the replay gate). What else v1 did is template data, `[compat]` in
-  the profile (`Profiles.Compat`, E1.6), so the one path never asks which template it is on: legacy's rules made below
-  the owner run on under lag (`lag_pauses_rules`), the option `almighty.role` is ignored (`role_option`), a
-  single-player host is not the owner (`host_is_owner`), a chat button's own teleport runs at v1's level 2 for its
-  clicker (`button_teleport_level`; `GmMarkupGameTests.aButtonIsItsRecipientsOnceUntilItExpires`), mod commands at the
-  role's level (`mods_level`); replies stay public (`[style]`). One path (E1.6): an agent's `command`/`function` call is
+  file changes). Every world decides by effect from its profile (ADR-4); a world without one gets setup's suggestion
+  at start (`GmServer.setupFresh`), and an unreadable or unknown profile is the built-in `locked` one (only the owner
+  acts). A command above the decided level is refused before it runs (403 with `needs_level`; not counted toward the
+  `/gm` cool-down). The `legacy` template, policy.toml's `version`, `[compat]`, the migration offer and the v1 replay
+  gate are deleted (PURGE-345: the mod is unreleased, no compatibility paths). One path (E1.6): an agent's `command`/`function` call is
   always decided by effect (the `BY_EFFECT` marker, `Gate.byEffect`, `askAdmin` and the shadow log are deleted; an
-  in-process call runs at level 4). `[safety] ask_admin`, keyed by effect kinds (a command name still matches,
-  warned), is the one admin-ask outcome: a call it lists that `Decide` refuses at the allowance or level layer waits
+  in-process call runs at level 4). `[safety] ask_admin`, keyed by effect kinds or methods, is the one admin-ask outcome: a call it lists that `Decide` refuses at the allowance or level layer waits
   for an admin (`Gate.askAdmins`, 202; `GmDecideGameTests.askAdminByKindOnAProfile`), other methods by their node in
   the gate; `/almighty check` shows the decision in the world's own profile and whether `confirm_first` or `ask_admin`
   lists it. No requester is asked anything but what the owner listed in `[safety] confirm_first` (the default
@@ -416,9 +417,9 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `policy` with `layer`, `kinds` and F10's `missing` (the kinds in plain words, `Effect.WORDS`), `who_can_allow` and
   `plain`. Methods other than command and function keep their nodes. `/almighty check <player> <command>` shows the
   effect, today's answer and every layer. Tests: `EffectTableTest`, `CheckCommandTest`, `DecideTest`,
-  `PolicyTest.v1MeansTheSame`, GameTest `GmEffectsGameTests`, `GmDecideGameTests`.
+  GameTest `GmEffectsGameTests`, `GmDecideGameTests`.
 - The owner's one-line answer (feedback F10, `Gate.ownerAsk`): on a profile whose `above_rights` is `ask_owner_now`
-  (never legacy, public profiles or a public preset, single-player), a verified player's request beyond their rights
+  (never public profiles or a public preset, single-player), a verified player's request beyond their rights
   (a node refusal in `Gate.check`, or the allowance layer in `GmServer.decide`) goes at once to the owners online and
   the admins online who hold the right, its role and `approve` (`Nodes.onlineDeciders`), as one line
   (`Prompts.adminQuestion`): [Allow] runs it once with the decider's role and level as the asker's own source
@@ -432,20 +433,6 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   unverified names never get them); `Effects.allowance` adds effect grants. Limits: the admin asks' (1 per player per
   10 minutes, 20 an hour, merged) and 6 lines per decider an hour (`Decisions.OWNER_ASKS_PER_HOUR`). The agent gets
   the 403 with `asked`, `asking`, `id`. Tests: `RolesTest`, GameTest `GmGrantGameTests`.
-- Migration (feedback F17, `policy/Migration`): `policy.toml` `version` 2 (`Policy.VERSION`, fresh installs; an
-  existing install writing its first file gets 1) starts a world new to Almighty on setup's template
-  (`Migration.startsOnTemplate`, `GmServer.setupFresh`); version 1 keeps every world without a profile on `legacy`.
-  Raising the version is a grant (`PolicyEdits`). While a world is `legacy`, a player's refused, asked or
-  game-refused command call is decided in the offer's template too and written to the audit, the decision line kept
-  for review (`GmServer.migrationLine`, `Audit.shadow`, method `effect.shadow`, `today`, `by_effect`). A verified level-4 policy owner joining gets one line per server run
-  (`GmServer.offerMigration`, `Prompts.migrationOffer`) when the last day has any: each player's refused and asked
-  requests and how many the `survival-friends` template would have run (`Migration.offer` over `Audit.since`, which
-  keeps only requesters' lines in the window; read and counted off the server thread, shared for 30 s, owners left
-  out; no line when none would have run), with [Switch] and [Show me]. `/almighty migrate [show|switch|undo]`
-  (console or a true owner): `switch` writes `world.toml` with that template, setup done, and from a player needs the
-  code of the server's own line (`GmServer.switchCode`, 30 minutes, once: an owner-ceiling agent can plant any click);
-  `undo` goes back to `legacy`. Never on a public preset or single-player. Tests: `PolicyTest.v1MeansTheSame`, `v1ToV2OfferUsesAudit`,
-  GameTest `GmSetupGameTests.existingInstallOfferedWithNumbers`.
 - `policy/rights/` (E2.1, ADR-1; E2.2: the one evaluator; E2.3: method defaults are data): `RightsTable`, one table of
   rows `who × kind × where × how_much × grant × ask × source × until` with one precedence (owner short-circuit on the
   ceiling-capped role, most specific `where`, refusal beats grant, no grant = refused, ceiling cap; an unclassified mod
@@ -488,8 +475,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   thread it runs at once; a
   throw completes the call's future, never the tick. Lag guard (`work/LagGuard`): average tick above the target
   tick length (`/tick rate`; 50 ms at 20) for 10 s → GM budget a quarter until 10 s below, and, on a world deciding by
-  effect, rules made below the owner pause and the bots they drive stop at once (`Rules.pauseForLag`, F9; legacy rules
-  run on); `lag_guard` feed event (`GmServer.lagUpdate`; when on: `paused_rules`, `bots_stopped`, `gm_mobs`),
+  effect, rules made below the owner pause and the bots they drive stop at once (`Rules.pauseForLag`, F9);
+  `lag_guard` feed event (`GmServer.lagUpdate`; when on: `paused_rules`, `bots_stopped`, `gm_mobs`),
   `lag_guard` in `status`. Owner limits (F9, design 3.5-3.6): the profile's `[limits]` per player (the
   agent's own: per agent) over a sliding 10 minutes, summed, below owner, charged with the hourly quotas in
   `Gate.charge` (all or nothing, `Quotas.Charge` with a window): `explosives` (`Effect.explosions`: summoned
@@ -500,7 +487,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   attributes, armor stands aside): `live_mobs` per requester (`Journal.summonTags`) and `live_mobs_area` per 4×4
   chunks around each command's own place and dimension (any GM summon tag), over loaded mobs with AI (scanned once
   per tick, again after a call that passed); NoAI ones (and `{NoAI:1b}` summons) do not count; over → 429 `limit`
-  with `try`. Rules' filled commands are read into effects at each fire on a world with limits. Legacy has no limits.
+  with `try`. Rules' filled commands are read into effects at each fire on a world with limits.
   One `how_much` column (E2.5): `[quotas]` (hourly, `bot_minutes` too), a plugin's per-player quotas and `max_level`,
   the profile's `[limits]` (10 minutes) and live caps are rows of the rights table (`rate` counter/n/window, `max`,
   `live`), the most specific `who` per counter; `Gate.amounts` reads them for one subject, `Gate.chargeCounters`
@@ -522,9 +509,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   [dim]>`, `<coords:x y z>`, `<action:undo>`): minted per line, bound to its recipients (each once) and the agent, 10
   minutes; `/almighty act <id>` accepts only the player's own click (`Mc.typedBy`) and runs a `command` call through
   `Dispatch` with a ticket minted for the click (gate, deny list, confirmations, receipt, journal), undo through
-  `/almighty undo` (`MarkupTest`, `GmMarkupGameTests`). A tp button's own command, bound to its click's ticket
-  (`Tickets.clickCommand`), runs at vanilla's `/tp` level 2 for its clicker (`GmServer.commandAs`, and on the legacy template in `GmServer.decide`, E1.3): members and
-  guests have level 0 there, so without it the button fails for every non-operator. On a profile the click is decided
+  `/almighty undo` (`MarkupTest`, `GmMarkupGameTests`). A tp button's click is decided
   as the clicker's own command (`self.move` at the role's level; refused, the clicker is told who can allow it;
   `GmMarkupGameTests.aTeleportButtonIsDecidedByEffect`). Markup over 8192 characters, a tag over 512
   and more than 32 open tags stay literal: the parse runs on the server thread once per recipient. `feed/`: event feed and a player's
@@ -746,7 +731,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   one request holds its box while its journal change is open and `consistency.hold_seconds` (60) after it ends;
   `build` (plan bounds; claimed before the block quota is charged) and a `command`'s or `function`'s
   fill/setblock/clone/place (`CommandZones.shape`, the same Brigadier walk as the zone check; `BLOCK_EDITS`, not
-  summon, loot or fillbiome; boxes known only without a moving `execute`), on legacy and by-effect paths alike, held
+  summon, loot or fillbiome; boxes known only without a moving `execute`), held
   one hold per box (never their hull; at most 256 per change) and never dropped while their change is open, meeting
   another owner's hold are refused 409 `busy` with `holder` (player, agent, what, where, change, `running`/`free_in_seconds`; never the agent's
   summary, V23) and write nothing. Owner = the requester, else the agent unasked: the same owner never blocks itself;
@@ -789,15 +774,14 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   ticket, `file` path `norms.md`, the console), with history in `norms.history/` and `file {action: "undo", path:
   "norms.md"}`; a norms write changes no right. Profiles (`policy/Profiles`): templates
   `data/<ns>/almighty/profiles/<name>.toml` (creative-friends, survival-friends, rp, minigames, public, skyblock,
-  singleplayer, legacy; a datapack overrides, the owner's copy in `config/almighty/profiles/` wins; no UUIDs), each
+  singleplayer; a datapack overrides, the owner's copy in `config/almighty/profiles/` wins; no UUIDs), each
   with roles' effect kinds (cumulative up the ladder; commands are decided by them since F5), limits, `[style] replies`
   and a norms example. A world picks one in `<world>/almighty/world.toml` (`profile = "<name>"`, owner origin, `file`
-  path `world.toml`); none is the `legacy` template (policy.toml v1's rights by effect, E1.3) and replies stay public. `status` gives `profile` and
+  path `world.toml`); none is `survival-friends` (`Profiles.DEFAULT`), an unreadable one `locked`. `status` gives `profile` and
   `style`; a `say` with a ticket and no `to` goes to the requester alone where the style says (`private`, or `auto`
   above `public_fallback_at` online).
-- Setup by conversation (feedback F16, `policy/Setup`, note `almighty:setup`): a world that never ran Almighty, on a
-  fresh install or a single-player game, gets the template its facts suggest (`Setup.suggest`: creative, slots,
-  whitelist) in `world.toml` with `setup = "pending"`; existing worlds stay legacy. While pending, `status.setup`,
+- Setup by conversation (feedback F16, `policy/Setup`, note `almighty:setup`): a world without `world.toml` gets the
+  template its facts suggest at start (`Setup.suggest`: creative, slots, whitelist) with `setup = "pending"`. While pending, `status.setup`,
   `setup` beside every addressed `events` page, the MCP summary line and the `/almighty approve` reply carry the hint
   (ask the owner once for two sentences; without an answer the template stays). Owner-origin norms or a profile choice
   end it. A profile choice that only narrows applies at once; one that grants (`Setup.grants`: kinds per role, reach,
@@ -814,8 +798,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   the owner's); the agent unasked never holds one
   (`GmGateGameTests.fileAreasAreRows`). `file` reads and writes only `policy.toml`,
   `scripts/<name>.groovy` and the owner's notes `notes/<name>.md` (written only by the owner origin; read by any agent).
-  `policy.toml` has a schema `version` (absent = 1, `Policy.VERSION`): a newer one is refused with the reason and the
-  last good policy stays; migrations of older schemas go in `Policy.parse` (none yet). Roles by asking: `role`
+  Roles by asking: `role`
   (`GmServer.role`, `policy/RoleCalls`; node `policy`): the console at once; a request with that player's rights
   (admin or owner, roles below their own); the agent's own initiative applies only clearing or narrowing an existing
   grant (a role no higher, ending no later; owners told), since a stored grant outlives op levels and presets;
@@ -1050,8 +1033,7 @@ refusal for rights turns the rule off at that fire (`Guard.TURNS_OFF`; E1.2, `Gm
 admin, `rule.remove` (and a same-named `rule.add`) touches only rules made for you. The creator's rights are
 cached per rule for a second or until the policy or a role changes (`Policies.CHANGES`); a script rule needs
 `engine` again, a rule with commands `command`. A rule's command template gets a command call's checks at add time
-(no `run_command`/`suggest_command`/`[Almighty]`; on legacy nothing that would need a player's confirmation; by effect
-a template without `{fields}` is decided as the creator, so a kind they lack is refused at add); a say is a
+(no `run_command`/`suggest_command`/`[Almighty]`; by effect a template without `{fields}` is decided as the creator, so a kind they lack is refused at add); a say is a
 reply only as a chat line to the creator themself. Pause of one agent stops its rules; pause of all stops every rule an agent made. A rule is never made
 through an admin's one-call approval. Saved rules keep their file's `expires` verbatim; any rule's `ttl_hours`
 expires. Time counts toward `budget_ms` from the rights check on, a non-matching `when` included. Owner-approved scripts: `script {name, args}` (node
@@ -1256,9 +1238,7 @@ Before planning or changing bot or vision behavior (including compatibility driv
 - GameTest (`src/devtest`, `almighty:floor` template from `scripts/gen_test_structures.py`): one batch per test
   (job clock and GM tickets are shared server-wide). The test world decides by effect on `survival-friends`
   (`GmGameTests.DEFAULT_PROFILE`, written by the first `gm(h)`; E1.1); a test that needs another profile sets it with
-  `GmGameTests.useProfile` and puts the default back with `restoreProfile`; tests of the legacy template (v1's
-  levels, its `[compat]` answers) start with `legacyProfile`. `GmReplayRightsGameTests` replays the 29.11 Open Skies calls under legacy and
-  profiles and fails on any changed outcome class (the template replay gate). Hold the job clock (`GmServer.testClock(ticks)`, 1 ms per
+  `GmGameTests.useProfile` and puts the default back with `restoreProfile`. Hold the job clock (`GmServer.testClock(ticks)`, 1 ms per
   reading on top of real time, never backwards) for per-tick slices without wall-clock timing, and release it at the
   end; a hold also ends by itself at its end tick, so a failed test never leaves it on for later tests, and tests
   running side by side (26.x) never restore each other's clock (`testClockHoldEndsByItself`). A GameTest tick is not

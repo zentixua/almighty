@@ -47,7 +47,7 @@ public final class Chat {
         String style = args.string("style", "chat").toLowerCase(Locale.ROOT);
         List<ServerPlayer> to = new ArrayList<>();
         // The world's [style] (F11): a reply to a request without recipients goes to its requester alone where the
-        // profile says so (private, or auto above public_fallback_at players online); legacy keeps public chat.
+        // profile says so (private, or auto above public_fallback_at players online).
         boolean styled = privateReply(server, args, style);
         boolean addressed = args.has("to") || styled;
         if (styled) {

@@ -296,6 +296,98 @@ public final class GmBotGameTests {
     }
 
     /**
+     * E2.12 (ADR-15): a GM bot's world acts are decided at the loader's events with the driving subject's rights. The gm
+     * agent unasked on a friends server (floor member) may not break stone in a chunk a claim mod keeps strangers out
+     * of (the break is cancelled and the bot's inbox says why), may outside a claim, and the owner's bot may in the
+     * claim. Also times the decision per event (logged for the PR).
+     */
+    @GameTest(template = "floor", batch = "gm_bot_world_events", timeoutTicks = 600, skyAccess = true)
+    public static void botActsAreDecidedAtWorldEvents(GameTestHelper h) {
+        BlockPos stone = new BlockPos(12, GROUND + 1, 10);
+        BlockPos abs = h.absolutePos(stone);
+        ua.zentix.almighty.GmServer gm = gm(h);
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        ua.zentix.almighty.bridge.Caller agent = new ua.zentix.almighty.bridge.Caller(
+                ua.zentix.almighty.bridge.Agents.of(java.util.Map.of("gm", "g".repeat(32))).get("gm"), "test");
+        int[] claimed = {abs.getX() >> 4, abs.getZ() >> 4};
+        ua.zentix.almighty.world.Claims.Source claim = new ua.zentix.almighty.world.Claims.Source() {
+            public String name() {
+                return "test claims";
+            }
+
+            public boolean mayBuild(java.util.UUID player, ServerLevel level, int cx, int cz) {
+                return cx != claimed[0] || cz != claimed[1];
+            }
+        };
+        java.util.function.Function<String, CompletableFuture<JsonElement>> as = actions -> {
+            try {
+                return gm.dispatch().invoke(agent, "bot.act", params("{\"name\":\"GmTestClaimed\",\"actions\":%s,\"wait\":50}", actions));
+            } catch (ua.zentix.almighty.bridge.RpcException e) {
+                throw new GameTestAssertException("bot.act: " + e.getMessage());
+            }
+        };
+        String dig = "[{\"look_at\":" + block(h, 12, GROUND + 1, 10) + "},{\"hold\":\"attack\"},{\"wait\":20},{\"release\":\"attack\"}]";
+        AtomicReference<CompletableFuture<JsonElement>> step = new AtomicReference<>();
+        Bot[] bot = new Bot[1];
+        h.setBlock(stone, Blocks.STONE);
+        try {
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n"));
+            JsonObject spawned = gm.dispatch().invoke(agent, "bot.spawn", params("{\"name\":\"GmTestClaimed\",\"pos\":%s,\"yaw\":-90,\"gamemode\":\"survival\"}",
+                    vec(h, 10.5, GROUND, 10.5))).join().getAsJsonObject();
+            check(spawned.get("bot").getAsBoolean(), "bot.spawn: " + spawned);
+            bot[0] = gm.bots().find("GmTestClaimed");
+            bot[0].player().setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIAMOND_PICKAXE));
+            ua.zentix.almighty.world.Claims.testSource(claim);
+            step.set(as.apply(dig));
+        } catch (Exception e) {
+            ua.zentix.almighty.world.Claims.testSource(null);
+            gm.policies().set(before);
+            throw new GameTestAssertException("setup: " + e);
+        }
+        h.startSequence()
+                .thenWaitUntil(() -> finished(step.get()))
+                .thenExecute(() -> {
+                    h.assertBlockPresent(Blocks.STONE, stone);
+                    JsonObject state = now(call(h, "bot", params("{\"name\":\"GmTestClaimed\"}"))).getAsJsonObject();
+                    check(state.toString().contains("\"kind\":\"refused\"") && state.toString().contains("test claims"), "the inbox says why: " + state);
+                    // Outside any claim (the claim moved away), the same subject may.
+                    claimed[0] += 1000;
+                    step.set(as.apply(dig));
+                })
+                .thenWaitUntil(() -> finished(step.get()))
+                .thenExecute(() -> {
+                    h.assertBlockPresent(Blocks.AIR, stone);
+                    // The owner's bot may in the claim.
+                    claimed[0] -= 1000;
+                    h.setBlock(stone, Blocks.STONE);
+                    try {
+                        gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\n[agents.gm]\nceiling = \"owner\"\nfloor = \"owner\"\n"));
+                    } catch (ua.zentix.almighty.policy.Policy.Invalid e) {
+                        throw new GameTestAssertException(e.toString());
+                    }
+                    step.set(as.apply(dig));
+                })
+                .thenWaitUntil(() -> finished(step.get()))
+                .thenExecute(() -> {
+                    h.assertBlockPresent(Blocks.AIR, stone);
+                    // The decision's cost per event, with a claim source and the table (logged for the PR).
+                    try {
+                        gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n"));
+                    } catch (ua.zentix.almighty.policy.Policy.Invalid e) {
+                        throw new GameTestAssertException(e.toString());
+                    }
+                    int n = 20_000;
+                    long t0 = System.nanoTime();
+                    for (int i = 0; i < n; i++) gm.bots().refusal(bot[0].player(), ua.zentix.almighty.bot.Bots.Act.BREAK, h.getLevel(), abs.offset(1000, 0, 0), null);
+                    LogUtils.getLogger().info("Almighty E2.12: bot world-event decision {} µs per event", String.format(java.util.Locale.ROOT, "%.2f", (System.nanoTime() - t0) / 1000.0 / n));
+                    ua.zentix.almighty.world.Claims.testSource(null);
+                    gm.policies().set(before);
+                    leave(h, "GmTestClaimed");
+                })
+                .thenSucceed();
+    }
+
+    /**
      * E3.6 (ADR-3): what a bot's programs do goes into a change per bot per minute (method {@code bot <name>}), so an
      * undo of it takes away the dirt it placed; the stone it mined stays mined (its drop went to the bot: putting it back
      * would make it twice). Also times the wrapper per bot tick (logged for the PR).

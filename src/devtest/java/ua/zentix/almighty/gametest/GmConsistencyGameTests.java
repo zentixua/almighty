@@ -577,4 +577,48 @@ public final class GmConsistencyGameTests {
             server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "weather clear");
         });
     }
+
+    /**
+     * G13: holds protect a request's box from a script and a bot too, not only builds and commands: a script's write
+     * inside Alex's hold is skipped and the call is 409 busy; a bot's break there is refused at the world event.
+     */
+    @GameTest(template = "floor", batch = "gm_consistency_script_bot", timeoutTicks = 600, skyAccess = true)
+    public static void scriptsAndBotsMeetHoldsToo(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "g13-alex", UUID.randomUUID());
+        String[] held = {ua.zentix.almighty.world.Holds.owner(alex.getUUID(), "gm"), ua.zentix.almighty.world.Holds.owner(null, "gm")};
+        gm.consistency().testHolds(true, held);
+        try {
+            gm.policies().set(owners(alex.getUUID()));
+            ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+            String ta = ticket(h, gm, alex, "a stone floor here");
+            loadNow(h, 0, 0, 16, 16);
+            var floor = call(gm, "build", params("{\"ops\":[%s],\"wait\":0,\"for\":\"%s\"}", fill(h, 1, 2, 1, 6, 2, 6, "minecraft:stone"), ta));
+            check(!floor.isCompletedExceptionally(), "Alex's floor starts: " + floor);
+            BlockPos inside = abs(h, 3, 2, 3);
+            var script = call(gm, "script", params("{\"code\":\"gm.command('setblock %d %d %d minecraft:gold_block'); return 1\"}",
+                    inside.getX(), inside.getY(), inside.getZ()));
+            RpcException busy = refusal(script);
+            check(busy != null && busy.status() == 409 && busy.code().equals("busy") && busy.getMessage().contains("g13-alex"),
+                    "the agent's script inside Alex's hold is busy: " + (busy == null ? script.join() : busy.getMessage()) + " block "
+                            + h.getLevel().getBlockState(inside) + " holds " + gm.consistency().holds().describe());
+            check(!h.getLevel().getBlockState(inside).is(Blocks.GOLD_BLOCK), "nothing was written inside the hold");
+            JsonObject spawned = call(gm, "bot.spawn", params("{\"name\":\"GmTestG13\",\"pos\":[%d, %d, %d],\"gamemode\":\"survival\"}",
+                    abs(h, 10, 2, 10).getX(), abs(h, 10, 2, 10).getY(), abs(h, 10, 2, 10).getZ())).join().getAsJsonObject();
+            check(spawned.get("bot").getAsBoolean(), "bot.spawn: " + spawned);
+            call(gm, "bot.act", params("{\"name\":\"GmTestG13\",\"actions\":[{\"wait\":150}],\"wait\":0}"));
+            var bot = gm.bots().find("GmTestG13");
+            String why = gm.bots().refusal(bot.player(), ua.zentix.almighty.bot.Bots.Act.BREAK, h.getLevel(), abs(h, 3, 2, 3), null);
+            check(why != null && why.startsWith("Busy") && why.contains("g13-alex"), "the agent's bot breaking inside Alex's hold is refused: " + why);
+            check(gm.bots().refusal(bot.player(), ua.zentix.almighty.bot.Bots.Act.BREAK, h.getLevel(), abs(h, 12, 2, 12), null) == null,
+                    "beside the hold it may: ");
+        } finally {
+            call(gm, "bot.remove", params("{\"name\":\"GmTestG13\"}"));
+            gm.consistency().testHolds(false, held);
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(alex);
+        }
+        h.succeed();
+    }
 }

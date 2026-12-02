@@ -859,7 +859,9 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   what it writes, else the hull of the coordinates it names, widened by the entry's `reach`; summons and moves hold
   nothing, entity holds deferred; boxes known only without a moving `execute`), held
   one hold per box (never their hull; at most 256 per change) and never dropped while their change is open, meeting
-  another owner's hold are refused 409 `busy` with `holder` (player, agent, what, where, change, `running`/`free_in_seconds`; never the agent's
+  another owner's hold (G13: a script's or rule's write there is skipped at the write hook, `Journal.HoldCheck`, and a
+  script call then answers 409 `busy`; a GM bot's break or placement there is refused at the world event,
+  `Consistency.heldAgainst`; `GmConsistencyGameTests.scriptsAndBotsMeetHoldsToo`) are refused 409 `busy` with `holder` (player, agent, what, where, change, `running`/`free_in_seconds`; never the agent's
   summary, V23) and write nothing. Owner = the requester, else the agent unasked: the same owner never blocks itself;
   in-process calls neither wait nor hold; `override: true` passes for the owner's work only (else 403). Undeclared
   writes (scripts, moving `execute`, macro lines) are held from the change's written bounds once it ends

@@ -1021,6 +1021,13 @@ public final class Api {
                 if (!r.output().isEmpty()) out.addProperty("output", r.output());
                 out.addProperty("ms", Math.round(r.nanos() / 1e4) / 100.0);
                 if (capped) out.addProperty("timeout_ms", belowOwner);
+                // G13: a write inside another request's hold was skipped: the call is busy, as a build there would be.
+                ua.zentix.almighty.audit.Journal.Change ch = ua.zentix.almighty.audit.Journal.current();
+                if (ch != null && ch.heldOff() != null) {
+                    throw new RpcException(409, "busy", ch.heldOff() + ". The script ran; what it wrote elsewhere stays (undo {change}"
+                            + " takes it back). Tell your player whose work is there and choose another place, or ask again after it"
+                            + " is free.").detail("result", out);
+                }
                 return out;
             } finally {
                 compiled.close();

@@ -84,6 +84,33 @@ public final class Journal {
         this.maxAgeMs = Math.max(1, maxAgeMs);
     }
 
+    /** G13: whose hold a guarded change's write at a position meets (a refusal), or null; set by the server. */
+    public interface HoldCheck {
+        String refuse(Change change, String dim, BlockPos pos);
+    }
+
+    private static volatile HoldCheck holdCheck;
+
+    public static void holdCheck(HoldCheck check) {
+        holdCheck = check;
+    }
+
+    /**
+     * The write hook's question for a guarded change (G13): null to write, else the write is skipped (the change keeps
+     * the first refusal). Never throws.
+     */
+    public static String heldOff(Change c, String dim, BlockPos pos) {
+        HoldCheck check = holdCheck;
+        if (!c.guarded || check == null) return null;
+        try {
+            String why = check.refuse(c, dim, pos);
+            if (why != null) c.heldOff(why);
+            return why;
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
     /** Any change open on any thread: the hook's fast path. */
     private static final java.util.concurrent.atomic.AtomicInteger open = new java.util.concurrent.atomic.AtomicInteger();
     private static final ThreadLocal<Change> CURRENT = new ThreadLocal<>();
@@ -181,6 +208,21 @@ public final class Journal {
         public final String agent;
         public final String method;
         public final UUID requester;
+        /**
+         * G13: this change's writes are checked against other owners' holds as they happen (a script call's, a rule's):
+         * one inside another's hold is skipped, and the first such refusal is kept here for the call to answer busy.
+         */
+        public volatile boolean guarded;
+        private volatile String heldOff;
+
+        /** The first write this change was kept from (another owner's hold), or null. */
+        public String heldOff() {
+            return heldOff;
+        }
+
+        void heldOff(String why) {
+            if (heldOff == null) heldOff = why;
+        }
         public final long time;
         private final Path file;
         private DataOutputStream out;

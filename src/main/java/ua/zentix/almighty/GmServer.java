@@ -326,6 +326,9 @@ public final class GmServer {
         dispatch.listen((caller, method, params, text, result, error, nanos, change) ->
                 audit.ended(caller, method, params, text, result, error, nanos, Api.readOnly(method, params), change));
         // The change journal: every call with effects records its block writes, and its jobs continue the change.
+        // G13: a guarded change's write inside another owner's hold is skipped (scripts, rules).
+        Journal.holdCheck((c, dim, pos) -> consistency == null ? null
+                : consistency.heldAgainst(ua.zentix.almighty.world.Holds.owner(c.requester, c.agent), dim, pos));
         // Principle 4 (G18): every policy refusal names who can allow it, in plain words.
         dispatch.explain((caller, e) -> ua.zentix.almighty.policy.Gate.explain(e,
                 ua.zentix.almighty.policy.Nodes.deciders(ua.zentix.almighty.policy.Role.OWNER, caller.requester())));
@@ -337,7 +340,10 @@ public final class GmServer {
                     java.util.UUID player = caller.requester();
                     server.execute(() -> status.onIt(player));
                 }
-                return journal.begin(caller.name(), method, caller.requester());
+                Journal.Change c = journal.begin(caller.name(), method, caller.requester());
+                // G13: a script declares no box first, so its writes meet other requests' holds one by one.
+                if (method.equals("script")) c.guarded = true;
+                return c;
             }
 
             @Override
@@ -1717,6 +1723,8 @@ public final class GmServer {
         if (open != null) return open;
         Journal.Change change = journal.begin(c.agent() == null ? ua.zentix.almighty.bridge.Caller.INTERNAL.name() : c.agent(),
                 "rule " + rule, c.player());
+        // G13: a rule's writes meet other requests' holds as they happen (its creator is the owner of what it writes).
+        change.guarded = true;
         ruleChanges.put(key, change);
         ruleChangeOpened.put(key, (long) server.getTickCount());
         return change;

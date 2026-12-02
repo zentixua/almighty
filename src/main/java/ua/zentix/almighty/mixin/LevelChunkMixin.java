@@ -19,11 +19,11 @@ import ua.zentix.almighty.platform.Mc;
  *
  * <p>Recorded at the start of the write, in the order writes really happen: a block that rewrites its own position
  * while being placed (redstone wire, rails) records the outer write first, so a revert in reverse order is exact.
- * Never throws into the game's write.
+ * Never throws into the game's write; a script's or rule's write inside another request's hold is skipped (G13).
  */
 @Mixin(LevelChunk.class)
 abstract class LevelChunkMixin {
-    @Inject(method = "setBlockState", at = @At("HEAD"))
+    @Inject(method = "setBlockState", at = @At("HEAD"), cancellable = true)
     //? if >=26.1 {
     /*private void almighty$record(BlockPos pos, BlockState state, int flags, CallbackInfoReturnable<BlockState> cir) {
     *///?} else {
@@ -39,6 +39,12 @@ abstract class LevelChunkMixin {
             if (before == state) return;
             BlockEntity be = self.getBlockEntity(pos, LevelChunk.EntityCreationType.CHECK);
             String dim = Mc.id(self.getLevel().dimension()).toString();
+            // G13: a script's or rule's write inside another request's hold is skipped (as a write that changed
+            // nothing), never thrown into the game's write; the call answers busy.
+            if (c.guarded && Journal.heldOff(c, dim, pos) != null) {
+                cir.setReturnValue(null);
+                return;
+            }
             c.record(dim, pos, before, state, c.before(dim, pos, be == null ? null : be.saveWithFullMetadata(self.getLevel().registryAccess())));
         } catch (RuntimeException e) {
             LogUtils.getLogger().warn("Almighty journal: could not record a write at {}: {}", pos, e.toString());

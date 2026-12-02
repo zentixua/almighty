@@ -61,7 +61,7 @@ public final class RightsCompiler {
         List<RightsTable.Zone> zones = new ArrayList<>();
         for (Policy.Zone z : policy.zones().values()) zones.add(new RightsTable.Zone(z.name(), z.dim(), z.from(), z.to()));
         // 1. Node defaults: the enum's role per method family.
-        for (Node n : Node.values()) rows.add(Row.allow(new AtLeast(n.defaultRole()), node(n), "node default"));
+        for (Node n : Node.values()) rows.add(Row.allow(new AtLeast(n.defaultRole()), node(n), "node default (" + MethodDefaults.get(n).source() + ")"));
         // 2. Kind grants (owner's [Tonight]/[Always]): a node or an effect kind to a role and up, with an expiry.
         for (Roles.KindGrant g : grants) {
             String kind = g.node().startsWith(Roles.EFFECT) ? g.node().substring(Roles.EFFECT.length()) : NODE + g.node();

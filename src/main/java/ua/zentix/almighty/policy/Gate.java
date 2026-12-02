@@ -752,6 +752,18 @@ public final class Gate implements Dispatch.Check {
         return ua.zentix.almighty.policy.rights.RightsView.concerning(table(), s, now());
     }
 
+    /**
+     * What a joining player is told was lifted (E10.2): each {kind, who, source} of {@link
+     * ua.zentix.almighty.policy.rights.RightsView#liftedForJoin}; empty when every default holds.
+     */
+    public java.util.List<String[]> liftedForJoin(UUID player) {
+        Policy pol = policies.current();
+        String agent = ua.zentix.almighty.GmConfig.FEED_DEFAULT_AGENT.get();
+        Role ceiling = pol.ceiling(agent);
+        var s = new ua.zentix.almighty.policy.rights.RightsTable.Subject(Role.min(Nodes.role(player), ceiling), player, Identity.verified(player), agent, ceiling, 0);
+        return ua.zentix.almighty.policy.rights.RightsView.liftedForJoin(table(), s, now());
+    }
+
     /** The rows that apply to {@code s}, in words (E2.13: {@code /almighty rights}, the same view as status's rows). */
     public java.util.List<String> rightsLines(ua.zentix.almighty.policy.rights.RightsTable.Subject s, String kind) {
         return ua.zentix.almighty.policy.rights.RightsView.lines(table(), s, kind, now());

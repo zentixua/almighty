@@ -14,8 +14,9 @@ English · [Русский](security.ru.md)
   everything on your machine.
 - The server tells each joining player: "An AI game master (<its name>) runs on this server: it reads the public
   chat, and acts on messages addressed to it (/gm, or its name in chat). Server owners can see what it did."
-  (`[safety] privacy_notice` in `policy.toml`). Bots are marked `[bot]` in the tab list and chat unless you allow
-  disguise (`bots.allow_disguise`).
+  (`[safety] privacy_notice` in `policy.toml`). Bots are marked `[bot]` in the tab list and chat unless you lift
+  disguise (the right `almighty.bots.disguise`, yours alone by default, see [Permissions](permissions.md)); while it
+  is lifted, joining players are told, as with any lifted right that concerns them.
 - Almighty itself connects to the internet only to fetch an app's public sign-in description during sign-in (for
   example Claude Code's or Codex's, over HTTPS) and, when the agent asks for a bot with an account's skin, through the
   server's own Mojang profile lookup. It sends no telemetry.

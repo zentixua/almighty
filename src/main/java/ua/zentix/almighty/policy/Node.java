@@ -22,6 +22,9 @@ public enum Node {
     GIVE_SELF("give.self", "give items to the requester"),
     BOTS("bots", "bots in survival or adventure"),
     BOTS_ADMIN("bots.admin", "creative or spectator bots, client packets, skins"),
+    // Principle 7 (E10.2): bots are labelled. A bot that looks like a player (no marker, or the name or skin of a
+    // player this server knows) is a row the owner lifts; players see it lifted when they join.
+    BOTS_DISGUISE("bots.disguise", "bots that look like players: without the marker, or with the name or skin of a player this server knows"),
     AREA("area", "keep areas loaded"),
     RULES("rules", "rules without scripts (declarative: when/then)"),
     SCRIPTS_RUN("scripts.run", "run scripts the owner approved (script {name})"),

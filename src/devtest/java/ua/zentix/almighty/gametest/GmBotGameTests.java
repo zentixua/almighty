@@ -1053,27 +1053,48 @@ public final class GmBotGameTests {
     }
 
     /**
-     * Player protection: without {@code bots.allow_disguise}, a bot cannot take a whitelisted player's name or
-     * log in unmarked; with it, unmarked login works. A real player with the bot's name logs in; the bot yields the name.
+     * Player protection (E10.2, principle 7: bots are labelled): a disguise is the row {@code almighty.bots.disguise},
+     * the owner's alone by default. Below the owner (friends: the agent unasked is a member), a bot cannot take a
+     * whitelisted player's name or skin or log in unmarked, and no join line speaks of it. The owner lifts the row in
+     * {@code config/almighty/rights/}: the same spawn works, the bot keeps its own UUID, joining players are told, and a
+     * real player with the bot's name logs in while the bot yields the name.
      */
     @GameTest(template = "floor", batch = "gm_bot_guard", timeoutTicks = 100, skyAccess = true)
-    public static void disguiseNeedsOwnerSwitch(GameTestHelper h) {
+    public static void disguiseIsARowSeenAtJoin(GameTestHelper h) throws Exception {
         MinecraftServer server = h.getLevel().getServer();
+        ua.zentix.almighty.GmServer gm = gm(h);
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        java.nio.file.Path file = gm.rightsDir().resolve("gametest-disguise.json");
         GameProfile friend = new GameProfile(UUID.randomUUID(), "GmTestFriend");
         Gt.whitelist(server, friend, true);
-        boolean disguise = GmConfig.BOTS_ALLOW_DISGUISE.get();
-        ServerPlayer real = null;
+        ua.zentix.almighty.bridge.Caller agent = new ua.zentix.almighty.bridge.Caller(
+                ua.zentix.almighty.bridge.Agents.of(java.util.Map.of("gm", "g".repeat(32))).get("gm"), "test");
+        ServerPlayer real = null, joiner = null;
         try {
-            check(refused(h, "{\"name\":\"GmTestFriend\"}"), "bot took a whitelisted player name");
-            check(refused(h, "{\"name\":\"GmTestGhost\",\"marker\":false}"), "bot logged in unmarked");
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"friends\"\n"));
+            ua.zentix.almighty.policy.Nodes.refresh(server);
+            joiner = GmGameTests.player(h, "GmTestJoiner", UUID.randomUUID());
+            check(ua.zentix.almighty.feed.FeedListeners.liftedLine(gm, joiner) == null
+                    || !ua.zentix.almighty.feed.FeedListeners.liftedLine(gm, joiner).getString().contains("look like players"),
+                    "no disguise line while the default holds");
+            check(refusedAs(gm, agent, "{\"name\":\"GmTestFriend\"}"), "bot took a whitelisted player name");
+            check(refusedAs(gm, agent, "{\"name\":\"GmTestGhost\",\"marker\":false}"), "bot logged in unmarked");
             // A server player skin's textures property (as Mojang services provide it): owner in profileName/profileId.
             String skin = Base64.getEncoder().encodeToString(("{\"profileId\":\"" + UndashedUuid.toString(Mc.id(friend))
                     + "\",\"profileName\":\"Someone\",\"textures\":{}}").getBytes(StandardCharsets.UTF_8));
-            check(refused(h, "{\"name\":\"GmTestGhost\",\"skin\":{\"value\":\"" + skin + "\"}}"), "bot took a whitelisted player skin");
+            check(refusedAs(gm, agent, "{\"name\":\"GmTestGhost\",\"skin\":{\"value\":\"" + skin + "\"}}"), "bot took a whitelisted player skin");
             check(refused(h, "{\"name\":\"GmTestGhost\",\"skin\":{\"value\":\"не base64\"}}"), "unreadable skin property accepted");
-            GmConfig.BOTS_ALLOW_DISGUISE.set(true);
-            Bot bot = spawn(h, "GmTestFriend", 10.5, 10.5, ",\"marker\":false");
-            check(bot.player().getTabListDisplayName() == null, "disguised bot marker: " + bot.player().getTabListDisplayName());
+            // The owner lifts the row for members.
+            java.nio.file.Files.createDirectories(file.getParent());
+            java.nio.file.Files.writeString(file, "{\"defaults\": {\"bots.disguise\": \"member\"}}");
+            ua.zentix.almighty.policy.rights.MethodDefaults.load(server.getResourceManager(), gm.rightsDir());
+            net.minecraft.network.chat.Component line = ua.zentix.almighty.feed.FeedListeners.liftedLine(gm, joiner);
+            check(line != null && line.getString().contains("bots that look like players (member and up)"), "joining players are told: " + line);
+            JsonObject r = now(gm.dispatch().invoke(agent, "bot.spawn", params("{\"name\":\"GmTestFriend\",\"pos\":%s,\"yaw\":-90}",
+                    vec(h, 10.5, GROUND, 10.5)))).getAsJsonObject();
+            check(r.get("bot").getAsBoolean(), "the lifted row lets a member's agent take the name: " + r);
+            Bot bot = gm.bots().find("GmTestFriend");
+            check(bot != null && bot.online(), "bot is missing from the list");
             check(!bot.player().getUUID().equals(Mc.id(friend)), "bot took a player UUID");
             // A real player with the same name logs in: the bot leaves.
             GameProfile profile = new GameProfile(UUID.randomUUID(), "GmTestFriend");
@@ -1087,15 +1108,35 @@ public final class GmBotGameTests {
             // 26.x: as the client's ServerboundPlayerLoadedPacket.
             //? if >=26.1
             /*real.connection.handleAcceptPlayerLoad(new net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket());*/
-            check(gm(h).bots().find("GmTestFriend") == null && !bot.online(), "bot did not yield the name to a player");
+            check(gm.bots().find("GmTestFriend") == null && !bot.online(), "bot did not yield the name to a player");
         } finally {
-            GmConfig.BOTS_ALLOW_DISGUISE.set(disguise);
+            java.nio.file.Files.deleteIfExists(file);
+            ua.zentix.almighty.policy.rights.MethodDefaults.load(server.getResourceManager(), gm.rightsDir());
+            gm.policies().set(before);
             Gt.whitelist(server, friend, false);
             if (real != null) server.getPlayerList().remove(real);
+            if (joiner != null) server.getPlayerList().remove(joiner);
             leave(h, "GmTestFriend");
             leave(h, "GmTestGhost");
         }
         h.succeed();
+    }
+
+    /** Whether the agent's spawn is refused (at the gate or at the disguise row). */
+    private static boolean refusedAs(ua.zentix.almighty.GmServer gm, ua.zentix.almighty.bridge.Caller caller, String json) {
+        CompletableFuture<JsonElement> f;
+        try {
+            f = gm.dispatch().invoke(caller, "bot.spawn", params(json));
+        } catch (RpcException e) {
+            return e.status() == 403;
+        }
+        if (!f.isCompletedExceptionally()) return false;
+        try {
+            f.join();
+        } catch (java.util.concurrent.CompletionException e) {
+            return e.getCause() instanceof RpcException r && r.status() == 403;
+        }
+        return false;
     }
 
     private static boolean refused(GameTestHelper h, String json) {

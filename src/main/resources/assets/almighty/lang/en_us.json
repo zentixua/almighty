@@ -265,6 +265,7 @@
   "almighty.restore.started": "Putting your part back. What changed since stays as it is.",
   "almighty.restore.failed": "Could not put it back.",
   "almighty.restore.wait": "Wait a few seconds before asking again.",
+  "almighty.gm.lifted": "Here the game master may also: %s. /almighty whoami shows who allowed it.",
   "almighty.ask.not_online": "%s can allow this, but nobody who can is online now. Your request waits for them; ask again later if you like.",
   "almighty.whoami.others": "Others may do this to you: %s, for %s (%s)",
   "almighty.whoami.lifted": "Lifted for you: %s, for %s (%s)",

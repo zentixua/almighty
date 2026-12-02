@@ -1,12 +1,9 @@
 # Public server: many strangers. The GM helps everyone with their own things; others' things are closed by rights,
-# and the victim is told at once when a request changed their things ([Restore]).
+# and a player whose things a request changed gets them back with /gm restore.
 version = 2
 description = "Public server: polite help with each player's own things; others' things are staff matters"
-reach = "public"
-floor = "guest"
 above_rights = "refuse"
 reset_question = true
-notify_victim = "immediately"
 norms_example = "Public survival server, 100+ players, many newcomers. Players get help with their own things. Never touch other people's bases or items; griefing and complaints are for the moderators. Pranks only on someone who agreed."
 
 [roles.guest]

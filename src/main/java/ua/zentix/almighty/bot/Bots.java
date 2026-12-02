@@ -49,8 +49,9 @@ import java.util.regex.Pattern;
 /**
  * Bots for one server run: login, list, tick, logout; tab and chat markers; protection of real players.
  * A bot cannot take a real player's UUID (its UUID comes from its name in its own namespace), and yields its name
- * to a player logging in with it. Without {@code bots.allow_disguise}, a bot is always marked and cannot take
- * the name or skin of a player known to the server (online, whitelisted, operator, profile cache).
+ * to a player logging in with it. Unless the caller holds {@code almighty.bots.disguise} (E10.2: a rights-table row,
+ * the owner's alone by default, lifted in {@code config/almighty/rights/}), a bot is always marked and cannot take the
+ * name or skin of a player known to the server (online, whitelisted, operator, profile cache).
  * Server thread except parameter parsing.
  */
 public final class Bots {
@@ -118,9 +119,10 @@ public final class Bots {
     /** Bot login: checks here, skin lookup (if an account name) in the background through server services, login on the server thread. */
     public CompletableFuture<JsonObject> spawn(Spec spec) {
         // Who spawns it, while the call's caller is still known (the login continues in later stages).
-        String by = ua.zentix.almighty.bridge.Dispatch.current().name();
+        ua.zentix.almighty.bridge.Caller caller = ua.zentix.almighty.bridge.Dispatch.current();
+        String by = caller.name();
         return gm.onMain(() -> {
-            check(spec);
+            check(spec, caller);
             // The first minute up front: an agent whose bot minutes are used up gets 429 before anything loads.
             if (spec.meter() != null) chargeMinute(spec.meter());
             return spec;
@@ -130,12 +132,12 @@ public final class Bots {
                         .handle((profile, e) -> profile == null ? Optional.<Property>empty()
                                 : profile.flatMap(p -> Mc.properties(p).get("textures").stream().findFirst())))
                 .thenCompose(textures -> gm.onMain(() -> {
-                    check(spec);
+                    check(spec, caller);
                     return prepare(spec);
                 }).thenCompose(ready -> ready).thenCompose(lease -> gm.onMain(() -> {
                     Bot bot;
                     try {
-                        check(spec);
+                        check(spec, caller);
                         bot = place(spec, textures.orElse(null));
                         bot.spawner = by;
                     } catch (RpcException | RuntimeException e) {
@@ -169,20 +171,33 @@ public final class Bots {
         return ready;
     }
 
-    private void check(Spec spec) throws RpcException {
+    private void check(Spec spec, ua.zentix.almighty.bridge.Caller caller) throws RpcException {
         MinecraftServer server = gm.server();
         if (byName.containsKey(key(spec.name()))) throw RpcException.conflict("Bot " + spec.name() + " is already online");
         if (byName.size() >= GmConfig.BOTS_MAX.get()) throw RpcException.conflict("Already " + byName.size() + " bots: that is the bots.max limit in config/" + Almighty.ID + "-common.toml");
         if (server.getPlayerList().getPlayerByName(spec.name()) != null) throw RpcException.conflict("Player " + spec.name() + " is online: a bot cannot take their name");
-        boolean disguise = GmConfig.BOTS_ALLOW_DISGUISE.get();
-        if (!disguise && !spec.marker()) throw RpcException.badRequest("A bot without the marker needs bots.allow_disguise = true (the server owner decides)");
-        if (!disguise && known(spec.name())) throw RpcException.badRequest("The name " + spec.name() + " belongs to a player of this server: needs bots.allow_disguise = true (the server owner decides)");
-        if (!disguise && spec.skinOf() != null && known(spec.skinOf())) throw RpcException.badRequest("The skin of a player of this server needs bots.allow_disguise = true (the server owner decides)");
-        if (!disguise && spec.textures() != null) {
-            GameProfile owner = texturesOwner(spec.textures());
-            if (known(Mc.name(owner)) || knownId(Mc.id(owner))) throw RpcException.badRequest("The skin of a player of this server needs bots.allow_disguise = true (the server owner decides)");
+        String disguise = disguise(spec);
+        // The console and in-process callers act as the owner, who holds every row.
+        if (disguise != null && caller != null && caller.agent() != null
+                && !gm.gate().holds(caller.agent().name(), caller.requester(), ua.zentix.almighty.policy.Node.BOTS_DISGUISE)) {
+            RpcException e = new RpcException(403, "policy", "Not allowed: " + ua.zentix.almighty.policy.Node.BOTS_DISGUISE.key() + " (" + disguise
+                    + "): bots are labelled on this server; the owner lifts it in config/almighty/rights/");
+            e.detail("node", ua.zentix.almighty.policy.Node.BOTS_DISGUISE.key());
+            throw e;
         }
         if (spec.dimension() != null) Dims.level(server, spec.dimension());
+    }
+
+    /** How the bot would look like a player (a disguise), or null when it is labelled as a bot. */
+    private String disguise(Spec spec) throws RpcException {
+        if (!spec.marker()) return "a bot without the marker";
+        if (known(spec.name())) return "the name " + spec.name() + " belongs to a player of this server";
+        if (spec.skinOf() != null && known(spec.skinOf())) return "the skin of a player of this server";
+        if (spec.textures() != null) {
+            GameProfile owner = texturesOwner(spec.textures());
+            if (known(Mc.name(owner)) || knownId(Mc.id(owner))) return "the skin of a player of this server";
+        }
+        return null;
     }
 
     /** Name known to the server: online player (not a bot), whitelist, operators, profile cache (excluding bots). */

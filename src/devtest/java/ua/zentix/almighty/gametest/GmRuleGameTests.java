@@ -265,6 +265,50 @@ public final class GmRuleGameTests {
         });
     }
 
+    /**
+     * E6.4 (ADR-8, review I1): what a GM pack defines is classified when it is written, with the mod's own classifiers,
+     * so the kinds exist before anyone lifts the pack row: a recipe outputting a command block is
+     * {@code items.never_give}; a {@code #minecraft:tick} function summoning a wither is {@code summon.never_summon} and
+     * runs every tick; {@code file read} and {@code /almighty check pack} show the same.
+     */
+    @GameTest(template = "floor", batch = "gm_rules_datapack_kinds")
+    public static void aGmDatapackIsClassifiedWhenWritten(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        JsonObject files = new JsonObject();
+        files.addProperty("data/e64/recipe/cb.json", "{\"type\":\"minecraft:crafting_shapeless\",\"ingredients\":[{\"item\":\"minecraft:dirt\"}],"
+                + "\"result\":{\"id\":\"minecraft:command_block\",\"count\":1}}");
+        files.addProperty("data/e64/function/tick.mcfunction", "# every tick\nsummon minecraft:wither ~ ~300 ~\n");
+        files.addProperty("data/minecraft/tags/function/tick.json", "{\"values\":[\"e64:tick\"]}");
+        JsonObject pack = new JsonObject();
+        pack.add("files", files);
+        JsonObject write = new JsonObject();
+        write.addProperty("action", "write");
+        write.addProperty("path", "datapacks/e64");
+        write.addProperty("text", pack.toString());
+        try {
+            JsonObject out = GmGameTests.call(h, "file", write).join().getAsJsonObject();
+            JsonObject c = out.getAsJsonObject("classified");
+            check(c != null, "the write says what the pack defines: " + out);
+            String kinds = c.get("kinds").toString();
+            check(kinds.contains("items.never_give"), "a command block from a recipe: " + c);
+            check(kinds.contains("summon.never_summon"), "a wither from a function: " + c);
+            check(c.getAsJsonObject("files").get("data/e64/recipe/cb.json").toString().contains("items.never_give"), "per file: " + c);
+            check(c.getAsJsonObject("runs").get("tick").toString().contains("e64:tick"), "runs every tick: " + c);
+            JsonObject read = new JsonObject();
+            read.addProperty("action", "read");
+            read.addProperty("path", "datapacks/e64");
+            check(GmGameTests.call(h, "file", read).join().getAsJsonObject().getAsJsonObject("classified").equals(c), "read shows the same");
+            var server = h.getLevel().getServer();
+            check(ua.zentix.almighty.command.AlmightyCommand.checkPack(server.createCommandSourceStack().withSuppressedOutput(), "e64") == 1,
+                    "/almighty check pack shows it");
+        } finally {
+            // Gone again: an empty text removes the pack (it was never enabled).
+            write.addProperty("text", "");
+            GmGameTests.call(h, "file", write).join();
+        }
+        h.succeed();
+    }
+
     private static RpcException assertRefused(java.util.concurrent.Callable<?> call) {
         try {
             call.call();

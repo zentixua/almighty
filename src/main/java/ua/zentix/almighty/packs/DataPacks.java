@@ -207,6 +207,25 @@ public final class DataPacks {
         functions = Map.copyOf(out);
     }
 
+    /** What a pack's files define, read into kinds on the server thread (E6.4; set by the server, {@link PackKinds}). */
+    private volatile Function<JsonObject, JsonObject> classifier;
+
+    public void classifier(Function<JsonObject, JsonObject> c) {
+        this.classifier = c;
+    }
+
+    /**
+     * What pack {@code name} defines, classified from its document (E6.4, {@link PackKinds}): {@code kinds},
+     * {@code files}, {@code runs}; null without the pack or a classifier. Any thread (the classifier runs on the server's).
+     */
+    public JsonObject kinds(String name) throws IOException {
+        Function<JsonObject, JsonObject> c = classifier;
+        Path file = worldAlmighty.resolve(doc(name));
+        if (c == null || !Files.isRegularFile(file)) return null;
+        JsonObject pack = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject();
+        return pack.get("files") instanceof JsonObject files ? c.apply(files) : null;
+    }
+
     /** The names of the GM packs that exist (their documents), sorted. */
     public List<String> names() throws IOException {
         Path dir = worldAlmighty.resolve(DIR);

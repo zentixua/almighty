@@ -535,6 +535,13 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   change per pack and minute (method `pack <name>`, `mixin/ServerFunctionManagerMixin` around vanilla's
   `ServerFunctionManager.execute`: no loader event wraps a function call). `/almighty stop` (all) disables every GM pack
   (`GmRuleGameTests.aGmDatapackIsTheOwnersFencedAndUndone`).
+  What a pack defines is classified from its document (E6.4, ADR-8, `packs/PackKinds`; on the server thread through
+  `DataPacks.classifier`), so the kinds exist before anyone lifts the pack row: recipe results and loot item entries
+  decoded by `ItemStack.CODEC` and read by `ContentLimits.item` (a loot function writing components or data is
+  `items.custom`), each function line read by the effect reader and by `ContentLimits.command` at the owner's level
+  with every content kind named (each found kind lifted and the line read again), a macro line `content.unchecked`,
+  and the `#minecraft:tick`/`#minecraft:load` tags it joins (`runs`). `file` write and read answer `classified {kinds,
+  files, runs}`, and `/almighty check pack <name>` shows it (`GmRuleGameTests.aGmDatapackIsClassifiedWhenWritten`).
 - Restart wrapper (E6.1, ADR-8, `work/Restart`): an agent's `command` call whose only line is `stop` is decided as any
   command (kind `server.restart`, in no template: the owner's, liftable by an owner's profile copy; never given by a
   click) and then runs `GmServer.stopServer`, not vanilla's `stop` at once: a translated countdown line to every player

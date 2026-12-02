@@ -300,6 +300,8 @@ public final class GmServer {
         this.rightsDir = almightyConfig.resolve("rights");
         this.dataPacks = new ua.zentix.almighty.packs.DataPacks(server, worldAlmighty, server.getWorldPath(LevelResource.DATAPACK_DIR),
                 reloads, this::packChange);
+        // E6.4: what a pack defines is read on the server thread (the dispatcher, tags and selectors live there).
+        dataPacks.classifier(files -> onMain(() -> ua.zentix.almighty.packs.PackKinds.classify(server, effects, files)).join());
         this.files = new ua.zentix.almighty.policy.ConfigFiles(almightyConfig, policies, gate, ua.zentix.almighty.policy.ConfigFiles.digest(decisions))
                 .world(norms, profiles).datapacks(dataPacks);
         // Read the profiles once now (server thread), so a profile can be chosen before anything asks for one.

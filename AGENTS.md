@@ -732,7 +732,10 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `changes/files/<sha>.txt`) and keeps the change though it wrote no block; a write outside any change (the console, an
   owner command) opens a change of its own. `undo {change}` restores its files newest first through the store, each
   only while it still holds that change's text (else `files.conflicts`: a hand edit or a later write stays), and the
-  reloaders run (`rules.json`: the persisted rules re-created on the server thread). Owners of live state save without
+  reloaders run (`rules.json`: the persisted rules re-created on the server thread, declared by the server's own
+  `Rules`). Putting back an owner-only document (policy, profile, norms, roles, grants, scripts, approvals, the owner's
+  notes) needs the owner; others restore only world notes and `rules.json`, under the usual undo rules. A rule's end or
+  expiry saves `rules.json` unrecorded (`DocumentStore.unrecorded`: history, no pointer). Owners of live state save without
   their reload (`DocumentStore.save`: rules, roles). When the journal drops a change, its pointers go and the documents'
   own history stays (`GmDocumentsGameTests`).
 - `knowledge/`: what the agent learns about this server, one method `notes`. `Notes`: notes from mods and

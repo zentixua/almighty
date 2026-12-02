@@ -320,8 +320,16 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   call's box and denying its node refuses it (`Gate.zone`, called by `build` with the plan's bounds, `area.prepare`,
   `bot.spawn`, and commands at their source position); unasked above the floor, `build`/`area.prepare`/`bot.spawn`
   pass the gate only with an internal marker (`Gate.ZONE_ONLY`, dropped from incoming parameters) and must lie
-  wholly inside a zone whose `agent_may` lists the node. A bot spawned below owner that stands in a zone
-  denying `bots` or `build` has its programs stopped (`Bots.zoneDenies`, checked every second while it is busy). `[quotas] build_blocks, give_items` per player per hour
+  wholly inside a zone whose `agent_may` lists the node. A GM bot's world acts are the second decision point
+  (E2.12, ADR-15): its block break and place, block and entity use and attacks are decided at the loaders' interaction
+  events (NeoForge `BreakEvent`/`BreakBlockEvent`, `EntityPlaceEvent`, `RightClickBlock`, `EntityInteract`,
+  `AttackEntityEvent` at `HIGHEST`; Fabric's `PlayerBlockBreakEvents.BEFORE`, `UseBlockCallback` (placing included),
+  `AttackEntityCallback`, `UseEntityCallback`) with the driving subject's rights: the running program's requester under
+  its agent's ceiling, else the agent unasked at its floor (the console's and in-process programs act as the owner): the
+  kind (`blocks` for break and place, `others.harm` for hitting another non-bot player) at that place in the rights
+  table, `build` zones, and the claims the requester may build in (unasked: unclaimed only) (`Bots.refusal`,
+  `Gate.actorRefusal`); a refused act is cancelled and the bot's inbox gets a `refused` line saying why
+  (`GmBotGameTests.botActsAreDecidedAtWorldEvents`; about 1.8 µs per event). `[quotas] build_blocks, give_items` per player per hour
   below owner (`policy/Quotas`; 429; a permission plugin's integer node `almighty.quota.build_blocks|give_items`, LuckPerms
   meta, sets one verified online player's own limit, `Nodes.quota`); F15 on profile worlds: the option
   `almighty.role` (meta; never owner, never for an unverified player, `Nodes.role`), `almighty.max_level` (0–3,

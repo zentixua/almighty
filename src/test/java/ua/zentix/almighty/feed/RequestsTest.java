@@ -42,7 +42,7 @@ class RequestsTest {
     String say(Requests r, String player, String text, String agent, boolean named) {
         clock.addAndGet(1000);
         return r.message(id(player), player, agent, new Requests.Message("t-" + text, text, clock.get(), "gm", null, "minecraft:overworld",
-                new int[] {1, 64, 2}), true, named, Privacy.Flags.NONE);
+                new int[] {1, 64, 2}), true, named);
     }
 
     JsonObject take(String lane) throws InterruptedException {
@@ -196,7 +196,7 @@ class RequestsTest {
     @Test
     void flagsOnlyRise() {
         String r = say(rq, "Ann", "one");
-        rq.flag(r, new Privacy.Flags(true, false, false));
+        rq.flag(r, new Privacy.Flags(true, false));
         rq.flag(r, Privacy.Flags.NONE);
         assertTrue(rq.flags(r).secret());
     }
@@ -228,12 +228,12 @@ class RequestsTest {
     @Test
     void aClosedRequestStillOwnsItsLateActs() throws Exception {
         String r = say(rq, "Ann", "по секрету: тайник");
-        rq.flag(r, new Privacy.Flags(true, false, false));
+        rq.flag(r, new Privacy.Flags(true, false));
         rq.done(take(null).get("lease").getAsString(), "gm");
         assertNull(rq.openFor(id("Ann")));
         assertEquals(r, rq.currentFor(id("Ann")));
         assertTrue(rq.flags(r).secret());
-        rq.flag(r, new Privacy.Flags(false, true, false));
+        rq.flag(r, new Privacy.Flags(false, true));
         assertTrue(rq.flags(r).prank() && rq.flags(r).secret(), "raised after done too");
         clock.addAndGet(Requests.CLOSED_MS + 1);
         assertNull(rq.currentFor(id("Ann")));

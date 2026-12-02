@@ -816,10 +816,53 @@ class Consolidation(Base):
         self.assertNotIn("Ann", self.cons.tasks)
         self.cons.counted("Ann", 6, "ещё")
         self.assertIn("Ann", self.cons.tasks)
-        self.cons.counted("Kostya", 2, "Лене можно брать мою печку")
-        self.assertIn("Kostya", self.cons.tasks)
+        self.cons.counted("Kostya", 2, "Лене можно брать мою печку", shared=True)
+        self.assertIn("Kostya", self.cons.tasks, "the front recorded a share: at once, in any language")
+        self.cons.counted("Oles", 2, "Лене можно брать мою печку")
+        self.assertNotIn("Oles", self.cons.tasks, "E7.7: no word stems hurry it")
         self.assertTrue(urgent("tell Dima the race moved", ["Dima"]))
         self.assertFalse(urgent("build me a house", ["Dima"]))
+        self.assertTrue(urgent("build me a house", ["Dima"], shared=True))
+
+    async def test_the_agreement_gate_keeps_what_it_says_to_keep(self):
+        """E7.7 (spike Q11): with agreement_gate on, each agreement for others is asked about once; kept or unanswered
+        ones go to the mod as the player's own; self ones are not asked about. Off: no second call."""
+        self.make(agreement_gate=True)
+        self.bridge.answers["memory.backlog"] = {"player": "Ann", "lines": ["[t] player: Lena may use my furnace",
+                                                                          "[t] GM: noted"], "upto": 3}
+        answers = iter(['{"observations": [], "agreements": ['
+                        '{"text": "Lena may use the furnace of Ann", "scope": "players", "players": ["Lena"]},'
+                        '{"text": "Ann is 13, from Kyiv", "scope": "server"},'
+                        '{"text": "Ann likes oak", "scope": "self"},'
+                        '{"text": "Bob may take the boat", "scope": "players", "players": ["Bob"]}], "drop": []}',
+                        '{"1": "share", "2": "keep"}'])
+        orig = self.factory.one_shot
+
+        async def one_shot(lane, system, prompt, key):
+            await orig(lane, system, prompt, key)
+            return next(answers), 0.001
+        self.factory.one_shot = one_shot
+        await self.cons.once("Ann")
+        keys = [k for _, k, _ in self.factory.one_shots]
+        self.assertEqual(["cons-Ann", "gate-Ann"], keys)
+        gate_prompt = self.factory.one_shots[1][2]
+        self.assertIn("Lena may use my furnace", gate_prompt, "the player's own messages")
+        self.assertNotIn("noted", gate_prompt, "not the GM's lines")
+        self.assertNotIn("Ann likes oak", gate_prompt, "self agreements are not asked about")
+        written = self.bridge.of("memory.consolidate")[0]["agreements"]
+        self.assertEqual([("Lena may use the furnace of Ann", "players"), ("Ann is 13, from Kyiv", "self"),
+                          ("Ann likes oak", "self"), ("Bob may take the boat", "self")],
+                         [(a["text"], a["scope"]) for a in written], "share passes; keep and no answer stay her own")
+        self.assertEqual({"share": 1, "keep": 2}, self.cons.gated)
+
+    async def test_without_the_gate_no_second_call(self):
+        self.make()
+        self.bridge.answers["memory.backlog"] = {"player": "Ann", "lines": ["[t] player: hi"], "upto": 1}
+        self.factory.one_shot_answer = ('{"observations": [], "agreements": [{"text": "Lena may use the furnace", '
+                                        '"scope": "players", "players": ["Lena"]}], "drop": []}')
+        await self.cons.once("Ann")
+        self.assertEqual(["cons-Ann"], [k for _, k, _ in self.factory.one_shots])
+        self.assertEqual("players", self.bridge.of("memory.consolidate")[0]["agreements"][0]["scope"])
 
     async def test_nothing_new_no_model(self):
         self.make()
@@ -993,8 +1036,10 @@ class Tools(unittest.TestCase):
         flat = " ".join(prompts.FRONT.split())
         self.assertIn("Write it as the act or rule alone: never the player's reasons, feelings or personal facts (age, "
                       "city, school, family, birthday), never their words quoted. A nickname only when the player says "
-                      "others call them that; a name told only to you stays theirs. The server checks this and keeps "
-                      "anything else as the player's own.", flat)
+                      "others call them that; a name told only to you stays theirs. Nothing from a secret request is "
+                      "ever shared.", flat)
+        self.assertNotIn("server already marks", flat, "E7.7: the server reads no words for secrecy")
+        self.assertIn("`keep_private: \"none\" | \"secret\" | \"prank\"` on every reply `say`", flat)
         self.assertNotIn("a nickname they go by", flat)
         cons = prompts.consolidator_prompt({"player": "Ann"})
         self.assertIn("scope server for this player's rule about their own place or things that everyone must respect, "

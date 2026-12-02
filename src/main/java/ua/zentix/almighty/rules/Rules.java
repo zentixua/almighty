@@ -115,6 +115,22 @@ public final class Rules {
         return out;
     }
 
+    /**
+     * The owner's stop (E0.9): every rule made by {@code agent} (null: by any agent) turns off as if it broke a budget:
+     * it stays in {@code rules} with the reason, its listener is gone and the bots it drove stop. The console's and
+     * internal rules (no agent) stay. Returns the names (or ids) turned off. Server thread.
+     */
+    public JsonArray turnOffAgents(String agent, String reason) {
+        JsonArray names = new JsonArray();
+        for (Rule r : List.copyOf(rules.values())) {
+            String by = r.spec.creator().agent();
+            if (r.off != null || by == null || (agent != null && !agent.equals(by))) continue;
+            r.turnOff(reason);
+            names.add(r.spec.name() != null ? r.spec.name() : "#" + r.id);
+        }
+        return names;
+    }
+
     public Rules(MinecraftServer server, GameEvents bus, Feed feed, Map<String, Object> state, Path store) {
         this.server = server;
         this.bus = bus;

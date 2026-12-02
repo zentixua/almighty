@@ -126,7 +126,7 @@ CI (GitHub Actions) checks every PR and push to `main`: GM toolkit once, then bu
 node in parallel (`versions/*`); each node's jar is the `almighty-<node>` artifact; the required check is "Сборка и
 тесты", which waits for all of them. Release: bump `mod_version` (`gradle.properties`) and both `plugin/almighty` manifests (CI checks), write `docs/releases/<version>.md`, merge
 into `main` and manually run `build` on `main` with `release=true`; the workflow runs the load test gate (stub 10/50/100 on
-a real server, 100 reported but not gating until the session pool is the default, `tools/loadtest/README.md` "Release"; nothing lost or silent, TPS held, no worse than the last release's
+a real server, 100 reported but not gating until a 100-player run passes on the release host, `tools/loadtest/README.md` "Release"; nothing lost or silent, TPS held, no worse than the last release's
 `loadtest.json`) and releases `v<version>` with every node's jar, the gate file and the load table in the notes; one
 real-model run is a manual step whose row goes into `docs/releases/<version>.md`.
 open-skies-friends picks the jar up by itself (its `update` workflow, every 3 hours; run it manually to get it at once).
@@ -856,7 +856,7 @@ plugin), `crash_guard.py` crash-prevention hook (PreToolUse; the bridge now enfo
 methods (Python, Claude Agent SDK, uv-runnable): one dispatcher holds the only `requests.take` loop and renews every
 lease; one kept SDK session per active conversation (front lane, Sonnet 5.5 low; suspended after 90 s idle, resumed by
 id; new from the request's `context` after 10 minutes, a kill or the context cap; `max_live` 24 with LRU suspension,
-a hard bound in bursts too, counting masters and consolidations; `session_mode = "stateless"` (E8.2, ADR-10) runs each request on one of `pool` warm processes
+a hard bound in bursts too, counting masters and consolidations; `session_mode = "stateless"` (E8.2, ADR-10; the default since E8.3, after E8.1's recall gate; `kept` stays an option) runs each request on one of `pool` warm processes
 (`auto`: from free memory within `max_live`), `/clear`ed between requests, the mod's `context` the only memory (a new conversation waits for a turn to end); 4 process starts at once, 180 s each; a
 resumed session's earlier cost never charged again; any exception a failed attempt retried on a fresh process, a request that keeps failing
 requeued twice then told; text without `say` is sent); `handoff` → `requests.handoff` lane `master` (Opus 5.5 medium,

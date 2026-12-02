@@ -57,12 +57,12 @@ class Settings:
     worker: str = "runner"
     # A JSON-lines file of every model call's cost, tokens and time (lane, player, request); empty: none.
     ledger: str = ""
-    # How the front lane keeps conversations (E8.2, ADR-10): "kept" (a session per conversation, suspended when idle,
-    # the default) or "stateless" (each request on one of `pool` warm processes, cleared between requests, the mod's
-    # `context` its only memory: processes = the pool, not the players talking). Spike Q4.2: same cost and recall at
-    # 10 players with half the memory. `pool`: "auto" (from free memory, about 220 MB a process, within max_live
+    # How the front lane keeps conversations (E8.2, ADR-10): "stateless", the default since E8.3 (each request on one
+    # of `pool` warm processes, cleared between requests, the mod's `context` its only memory: processes = the pool,
+    # not the players talking), or "kept" (a session per conversation, suspended when idle). Spike Q4.2: same cost and
+    # recall at 10 players with half the memory; E8.1: no recall gap on long conversations, a follow-up, the next day. `pool`: "auto" (from free memory, about 220 MB a process, within max_live
     # less a reserve for masters and consolidations) or a number.
-    session_mode: str = "kept"
+    session_mode: str = "stateless"
     pool: str | int = "auto"
     # Allow state_dir on a network or FUSE filesystem (refused by default: see network_fs).
     allow_network_state_dir: bool = False

@@ -297,8 +297,8 @@ public final class GmBotGameTests {
 
     /**
      * E3.6 (ADR-3): what a bot's programs do goes into a change per bot per minute (method {@code bot <name>}), so an
-     * undo of it puts back the stone the bot mined and takes away the dirt it placed. Also times the wrapper per bot
-     * tick (logged for the PR).
+     * undo of it takes away the dirt it placed; the stone it mined stays mined (its drop went to the bot: putting it back
+     * would make it twice). Also times the wrapper per bot tick (logged for the PR).
      */
     @GameTest(template = "floor", batch = "gm_bot_undo", timeoutTicks = 400, skyAccess = true)
     public static void aBotsWorkIsUndone(GameTestHelper h) {
@@ -338,8 +338,10 @@ public final class GmBotGameTests {
                     gm.closeRuleChanges();
                 })
                 .thenWaitUntil(() -> {
-                    h.assertBlockPresent(Blocks.STONE, stone);
+                    check(undo.get().isDone(), "the undo has not started");
+                    check(undo.get().join().getAsJsonObject().get("mined_kept").getAsInt() == 1, "mined kept: " + undo.get().join());
                     h.assertBlockPresent(Blocks.AIR, dirt);
+                    h.assertBlockPresent(Blocks.AIR, stone);
                 })
                 .thenExecute(() -> leave(h, "GmTestUndoer"))
                 .thenSucceed();

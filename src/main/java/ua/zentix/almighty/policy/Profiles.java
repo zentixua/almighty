@@ -61,7 +61,7 @@ public final class Profiles {
     static final List<String> LIMITS = List.of("explosives", "explosive_size", "blocks", "summons", "live_mobs", "live_mobs_area");
     static final Pattern NAME = Pattern.compile("[a-z0-9_-]{1,40}");
     private static final Pattern UUID_TEXT = Pattern.compile("(?i)[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}");
-    private static final Set<String> KEYS = Set.of("version", "description", "above_rights", "reset_question", "norms_example",
+    private static final Set<String> KEYS = Set.of("version", "description", "above_rights", "owner_decides_unrestorable", "norms_example",
             "roles", "limits", "style");
 
     private Profiles() {}
@@ -104,7 +104,7 @@ public final class Profiles {
 
     /** A parsed profile. {@code source}: mod:x, datapack:x or config (the owner's copy). */
     public record Profile(String name, String source, String description, String aboveRights,
-                          boolean resetQuestion, String normsExample, Map<String, RoleKinds> roles,
+                          boolean ownerDecidesUnrestorable, String normsExample, Map<String, RoleKinds> roles,
                           Map<String, Integer> limits, Style style) {
         /** Every kind a role holds: its own and those of the roles below it. */
         public Set<String> kinds(String role) {
@@ -137,7 +137,7 @@ public final class Profiles {
             limits.forEach(l::addProperty);
             out.add("limits", l);
             out.add("style", styleJson(style));
-            out.addProperty("reset_question", resetQuestion);
+            out.addProperty("owner_decides_unrestorable", ownerDecidesUnrestorable);
             return out;
         }
     }
@@ -163,8 +163,8 @@ public final class Profiles {
         Object v = c.get("version");
         if (!(v instanceof Number ver) || ver.intValue() != 2) throw new Invalid(name + ": version = 2");
         String above = oneOf(name, c, "above_rights", List.of("ask_owner_now", "refuse"));
-        Object reset = c.get("reset_question");
-        if (!(reset instanceof Boolean resetQuestion)) throw new Invalid(name + ": reset_question = true or false");
+        Object reset = c.get("owner_decides_unrestorable");
+        if (!(reset instanceof Boolean ownerDecidesUnrestorable)) throw new Invalid(name + ": owner_decides_unrestorable = true or false");
         Map<String, RoleKinds> roles = new LinkedHashMap<>();
         Object rs = c.get("roles");
         if (rs != null) {
@@ -222,7 +222,7 @@ public final class Profiles {
         }
         String description = c.get("description") instanceof String d ? d : "";
         String example = c.get("norms_example") instanceof String e ? e : "";
-        return new Profile(name, source, description, above, resetQuestion, example, Map.copyOf(roles),
+        return new Profile(name, source, description, above, ownerDecidesUnrestorable, example, Map.copyOf(roles),
                 Map.copyOf(limits), style);
     }
 

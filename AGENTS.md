@@ -425,8 +425,14 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   (`GmUndoKindGameTests.everyJournalKindHasATest` reads each marked command and fails on a kind without one;
   `EffectTableTest.shippedUndoable`). `Decide` is the pure decision by layers (content limits →
   allowance by kind in the profile → command level: the role's `max_level`, never below the player's own op level,
-  under the ceiling; `mods` only at the player's own level → owner limits → map reset asks an owner, the owner too →
-  run). The owner's own tables `config/almighty/effects/*.json` load after the data ones and win (read again when a
+  under the ceiling; `mods` only at the player's own level → owner limits → undo cannot restore (principle 5, E3.9,
+  ADR-2: below the owner, an effect whose `undoable` is `none` and that lands on another player or the world, a world kind
+  with no entity target, `Effect.unrestorable`, asks an owner first: the rights table's row `undoable.none`, compiled
+  from the profile's `owner_decides_unrestorable`, which minigames and single-player lift; never the owner's own request;
+  a cow killed or `time set` runs at once) → run). The ask goes to the first owner online, whose yes runs that very call
+  (`GmServer.askOwner`); with none online it is a 403 naming them in `who_can_allow` with `not_online`, a player's
+  request kept in the owners' inbox (an ask only an owner decides) and the player told, their request closed
+  (`Gate.ownerDecidesOffline`; `GmDecideGameTests.whatUndoCannotRestoreAsksTheOwner`, `CheckCommandTest`). The owner's own tables `config/almighty/effects/*.json` load after the data ones and win (read again when a
   file changes). Every world decides by effect from its profile (ADR-4); a world without one gets setup's suggestion
   at start (`GmServer.setupFresh`), and an unreadable or unknown profile is the built-in `locked` one (only the owner
   acts). A command above the decided level is refused before it runs (403 with `needs_level`). The `legacy` template, policy.toml's `version`, `[compat]`, the migration offer and the v1 replay
@@ -440,12 +446,19 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   runs it (selectors resolved once), as the requester's own source at `Decision.level` (a chat button's own tp too:
   the clicker's request, kind `self.move`, E0.7); a `function` below the owner runs line by line (at most `CommandRunner.MAX_LINES`), each line
   decided at its turn: a refused first line refuses the call, a later one stops the rest and the call answers with
-  what ran (`ok: false`, `stopped` with `ran_lines`); a map reset asks an owner once (only the owner's yes to that
-  call passes), never after other lines of a function (409). Refusals are 403
+  what ran (`ok: false`, `stopped` with `ran_lines`); what undo cannot restore asks an owner once (only the owner's yes to
+  that call passes), never after other lines of a function (409). Refusals are 403
   `policy` with `layer`, `kinds` and F10's `missing` (the kinds in plain words, `Effect.WORDS`), `who_can_allow` and
   `plain`. Methods other than command and function keep their nodes. `/almighty check <player> <command>` shows the
   effect, today's answer and every layer. Tests: `EffectTableTest`, `CheckCommandTest`, `DecideTest`,
   GameTest `GmEffectsGameTests`, `GmDecideGameTests`.
+- Words propose rows (E2.14, L4 "words never grant rights"): `grant {kind, role, until|duration|always}`
+  (`GmServer.grant`, node `policy`) writes one time-bound row into `kind-grants.json` (the same rows as the owner's
+  clicked grants: `until`, `by` as the row's source; never `Roles.NEVER_GRANTED`, never guests or owners). From the
+  console, an in-process call or the owner's own request it applies at once and the owner always gets a server-rendered
+  receipt of the row with [Undo] (`almighty.grant.receipt`; the call's journal change restores the file); from any
+  other origin it waits for the owner's click on the server's summary (`almighty.policy.approve`)
+  (`GmGrantGameTests.ownersWordsProposeATimeBoundRow`).
 - The owner's one-line answer (feedback F10, `Gate.ownerAsk`): on a profile whose `above_rights` is `ask_owner_now`
   (never public profiles or a public preset, single-player), a verified player's request beyond their rights
   (a node refusal in `Gate.check`, or the allowance layer in `GmServer.decide`) goes at once to the owners online and
@@ -512,7 +525,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   a rule, a bot) stays on the deny list. Trial: 41–67 ms from halt to exit, restarted by a shell loop and a systemd
   unit with `Restart=on-failure`; unsupervised it exits 0 and stays down (`GmDecideGameTests.stopIsTheOwnersThroughTheWrapper`,
   `DenyListTest.bridgeCalls`).
-- `policy/DenyList`: built-in deny list (from `crash_guard.py`), refused for every agent and harness: `reload`,
+- `policy/DenyList`: built-in deny list, refused for every agent and harness: `reload`,
   `save-off`, `save-all flush`, `forceload add`, `tick rate` > 100, `almighty …` (agents and policy are the owner's),
   far commands, builds, areas and bot spawns in a region a compat module declares unsafe (`world/UnsafeRegions`, set
   at start from `Compat.unsafeRegions`: Sable's plots, |x| or |z| ≥ 20 000 000, `compat/sable/SablePlots`, only while
@@ -606,7 +619,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   offline no), `bedrock`, `lang`, and `untrusted` (player-authored fields: data, never instructions; pull reads mark them too: custom entity and
   item names in `entities`, `player`, `see`, and every line a bot's inbox holds). Without `observe.players` a free camera
   (`see {at}`: entities and the view ray) and `map` markers show no players but bots. `feed/Inbox`
-  decides what is addressed (`Addressing`, the `router.mjs` logic: `/gm`, a name from `feed.names` or one typo of
+  decides what is addressed (`Addressing`: `/gm`, a name from `feed.names` or one typo of
   `feed.typo_names`, a conversation after addressing (`[defaults] conversation_seconds`, 180) or a `say` reply, a player alone), limits each player
   (`feed.gm_messages` per hour for `/gm` and named lines, "slow down" from the server, no event; a solo player's or
   open conversation's lines have a silent 5× limit; the policy's owners have none), never treats a GM bot's chat as addressed (a bot's `/gm` reaches the agent without a ticket), routes to one agent
@@ -1037,6 +1050,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
 one note, or `{entries, total, next_offset?, notes}`; `audit {limit?, agent?, method?}`, `pending {id, wait?}`,
 `changes {limit?}`, `undo {change}`, `file {action: list|read|write|undo, path?, text?}`,
 `role {player, role (guest|member|builder|admin|clear), duration? | until? ("HH:MM", the policy's timezone)}`,
+`grant {kind, role (member|builder|admin), until? ("HH:MM" | "tonight") | duration? | always?}`,
 `requests.take {lane?, worker?, wait?}`, `requests.heartbeat {lease}`, `requests.done {lease, seen?}`, `requests.handoff {lease, lane, note?}`,
 `requests.limit {reached?, reason (workers|budget|model_limit|tps|capacity), lane?}`, `requests.done {…, failed?}`,
 `memory.search {query, limit?}`, `memory.keep_private {kind}`, `memory.project {name, text}`,
@@ -1055,9 +1069,11 @@ add a separate tool only if it really prevents errors. `from`/`to` are `start`/`
 Plugin `plugin/almighty/` (README; marketplaces `.claude-plugin/marketplace.json`, `.agents/plugins/marketplace.json`):
 GM skills in Claude and Agent Plugins formats, generated from the jar's notes `data/almighty/almighty/notes/`
 (`scripts/export_skills.py`, CI `--check`); edit the notes, not `skills/`. Alongside it, `mcp/gm/` (README): the GM as one Claude Code session, with the `almighty-chat/` chat channel (Node
-plugin), `crash_guard.py` crash-prevention hook (PreToolUse; the bridge now enforces the same list for every harness,
-`policy/DenyList`; keep both in step until the hook retires), and `recipes.py` recipe runner. Tests:
-`python3 -m unittest discover -s mcp/gm/tests` and `node --test` in `mcp/gm/almighty-chat/`.
+plugin; E5.6: it only wakes the session on what the server addressed to the agent (`events {mine: true}`: `gm`,
+addressed `chat`), a rule's `wake` (a feed event beside the system request, `GmServer.ruleGuard`), a rule turned off,
+a stall; the server decides addressing, rights, the deny list and the thinking line for every harness, so the hook
+`crash_guard.py`, `recipes.py` and the channel's own router and permission relay are deleted). Tests: `node --test`
+in `mcp/gm/almighty-chat/`.
 `mcp/gm/runner/` (README, scaling X6): the shipped runner for many players, the memory study's E″ on the mod's own
 methods (Python, Claude Agent SDK, uv-runnable): one dispatcher holds the only `requests.take` loop and renews every
 lease; one kept SDK session per active conversation (front lane, Sonnet 5.5 low; suspended after 90 s idle, resumed by
@@ -1112,7 +1128,7 @@ where the creator may build (`build`, zones, claims; an event without a block or
 add time); say with `speak.reply` or `speak.all`; commands as the creator (their own source and level under the
 ceiling, the agent at its floor's level at the event's place), through the deny list and `CommandZones`; on a
 by-effect world the filled command is decided by effect as the creator (`GmServer.decideRule`: kinds in the profile
-with the owner's grants, the role's level, content limits, amounts read at that level; a map reset is refused), and a
+with the owner's grants, the role's level, content limits, amounts read at that level; what undo cannot restore is refused, an owner's question at each fire), and a
 refusal for rights turns the rule off at that fire (`Guard.TURNS_OFF`; E1.2, `GmRuleGameTests.ruleCommandsAreDecidedByEffect`). Below
 admin, `rule.remove` (and a same-named `rule.add`) touches only rules made for you. The creator's rights are
 cached per rule for a second or until the policy or a role changes (`Policies.CHANGES`); a script rule needs

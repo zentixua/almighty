@@ -45,7 +45,7 @@ public final class GmCapsGameTests {
             version = 2
             description = "Limits under test"
             above_rights = "refuse"
-            reset_question = true
+            owner_decides_unrestorable = true
             norms_example = "test"
 
             [roles.guest]

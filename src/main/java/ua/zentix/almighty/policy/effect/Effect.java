@@ -44,10 +44,28 @@ public record Effect(String command, boolean parsed, List<String> path, String m
     public static final String READ = "read";
     /** A command no effect table names: never run above what the player could type themselves (design 2.5). */
     public static final String MODS = "mods";
-    /** Deleting or regenerating a world or dimension (map tools a table classifies so): the owner is asked once. */
+    /** Deleting or regenerating a world or dimension (map tools a table classifies so); undo cannot bring it back. */
     public static final String RESET = "world.reset";
     /** Stopping the server through the restart wrapper ({@code stop}, E6.1): the owner's by default, liftable by a row. */
     public static final String RESTART = "server.restart";
+    /**
+     * The rights table's key for principle 5's default row (E3.9, ADR-2): an effect undo cannot restore
+     * ({@link #unrestorable()}) asks the owner first, unless the profile lifts it.
+     */
+    public static final String UNRESTORABLE = "undoable.none";
+
+    /**
+     * Principle 5 (E3.9, ADR-2): what an undo of its change cannot bring back ({@code undoable = none}) and lands on
+     * another player or the world itself: targets another player (or what they own), or a world kind (blocks,
+     * {@code world.*}, server administration, code) with no entity target. Not the requester's own things, not other
+     * entities (a killed cow comes back while its drops lie), not chat.
+     */
+    public boolean unrestorable() {
+        if (!parsed || !"none".equals(undoable) || kind == null) return false;
+        if (target == EffectTable.Target.OTHERS) return true;
+        if (target == EffectTable.Target.ENTITIES || target == EffectTable.Target.SELF) return false;
+        return kind.equals("blocks") || kind.startsWith("world.") || kind.equals("server.admin") || kind.equals("code");
+    }
 
     /** Each kind in plain words: what a refusal says is missing. */
     public static final Map<String, String> WORDS = Map.ofEntries(Map.entry("read", "look at the world"),

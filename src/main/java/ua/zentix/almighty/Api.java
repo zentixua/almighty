@@ -292,6 +292,7 @@ public final class Api {
             com.mojang.authlib.GameProfile looked = ua.zentix.almighty.platform.Mc.cachedProfile(server, a.string("player"));
             return gm.onMain(() -> gm.role(a, looked));
         });
+        m.put("grant", a -> gm.onMain(() -> gm.grant(a)));
         m.put("changes", a -> {
             int limit = a.integer("limit", 20, 1, 200);
             if (!a.bool("mine", false)) return CompletableFuture.completedFuture(gm.journal().list(limit));

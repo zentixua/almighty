@@ -44,6 +44,7 @@
   "almighty.inbox.show": "Показать",
   "almighty.inbox.none": "Нет запросов, ждущих вашего решения.",
   "almighty.receipt.done": "Сделано по вашей просьбе: %s ",
+  "almighty.grant.receipt": "Разрешено по вашим словам: %s (%s). Так ведущий понял сказанное; отмените, если неверно.",
   "almighty.receipt.undo": "Отменить",
   "almighty.receipt.undo_hover": "Нажмите, чтобы отменить",
   "almighty.receipt.partial": "(отменится не полностью: часть не записана)",

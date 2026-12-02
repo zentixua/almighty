@@ -459,7 +459,7 @@ public final class GmServer {
     }
 
     /** Methods whose success is not an act of the GM in the world (the action log leaves them out). */
-    private static final java.util.Set<String> NOT_ACTS = java.util.Set.of("file", "role");
+    private static final java.util.Set<String> NOT_ACTS = java.util.Set.of("file", "role", "grant");
 
     /**
      * The memory's side of every call (scaling X1): a line the GM said to a player joins that player's transcript (the
@@ -1018,7 +1018,7 @@ public final class GmServer {
      * Why {@code sender} (an agent speaking for its requester, or unasked at its floor) could not run {@code command}
      * itself, or null (E2.15: a run button is never more than its sender may do). The same layers its own call would
      * meet, without asking anyone: the forgery guard, then the decision by effect (content limits, kinds, the command
-     * level, mod commands only at the player's own level, a map reset); the sender's rights as they are now. Server thread.
+     * level, mod commands only at the player's own level, what undo cannot restore); the sender's rights as they are now. Server thread.
      */
     public String senderRefusal(ua.zentix.almighty.bridge.Caller sender, net.minecraft.commands.CommandSourceStack source, String command) {
         var policy = policies.current();
@@ -1035,7 +1035,8 @@ public final class GmServer {
         net.minecraft.server.level.ServerPlayer player = requester == null ? null : server.getPlayerList().getPlayer(requester);
         int op = player == null ? 0 : Mc.opLevel(server, player.getGameProfile());
         var d = ua.zentix.almighty.policy.effect.Decide.decide(list, allowance(profile(), role, op, ceiling, effects.levelNeeded(source, cmds), requester, agent));
-        return d.outcome() == ua.zentix.almighty.policy.effect.Decide.Outcome.RUN ? null : d.reason();
+        // An owner's question (principle 5) is not the sender's refusal: the click asks it as the clicker's own request.
+        return d.outcome() == ua.zentix.almighty.policy.effect.Decide.Outcome.REFUSE ? d.reason() : null;
     }
 
     /**
@@ -1119,7 +1120,7 @@ public final class GmServer {
         boolean more = false;
         for (var e : inside.entrySet()) if (e.getValue() && held.add(e.getKey())) more = true;
         return !more ? a : new ua.zentix.almighty.policy.effect.Decide.Allowance(a.profile(), a.role(), false, java.util.Set.copyOf(held),
-                a.maxLevel(), a.opLevel(), a.ceilingLevel(), a.levelNeeded(), a.resetQuestion());
+                a.maxLevel(), a.opLevel(), a.ceilingLevel(), a.levelNeeded(), a.ownerDecidesUnrestorable());
     }
 
     /**
@@ -1259,7 +1260,7 @@ public final class GmServer {
     /**
      * E1.2: a rule's (filled) command decided by effect as its creator below the owner, at add time and at each fire: the
      * creator's own source (the agent at its floor unasked), the allowance by kind in the world's profile (with the
-     * owner's kind grants), the role's level under the ceiling, content limits; a map reset and the owner's {@code
+     * owner's kind grants), the role's level under the ceiling, content limits; what undo cannot restore and the owner's {@code
      * confirm_first} kinds are refused (nobody is there to ask when a rule fires). A refusal for rights (allowance,
      * level, reset) carries {@link ua.zentix.almighty.rules.Guard#TURNS_OFF}: a command without fields then turns the
      * rule off at that fire, as when its creator loses {@code almighty.rules}. The amounts are read at the decided level (E0.6). Server thread.
@@ -1295,9 +1296,9 @@ public final class GmServer {
                 list, ua.zentix.almighty.act.CommandRunner.sourceFor(server, level, pos, new ua.zentix.almighty.act.CommandRunner.As(0, player)));
         var d = ua.zentix.almighty.policy.effect.Decide.decide(list, allowance);
         if (d.outcome() != ua.zentix.almighty.policy.effect.Decide.Outcome.RUN) {
-            boolean reset = d.outcome() == ua.zentix.almighty.policy.effect.Decide.Outcome.ASK_RESET;
+            boolean reset = d.outcome() == ua.zentix.almighty.policy.effect.Decide.Outcome.ASK_OWNER;
             RpcException e = new RpcException(403, "policy", reset
-                    ? "Not in a rule: \"" + command + "\" is a map reset, which an owner is asked about each time"
+                    ? "Not in a rule: \"" + command + "\" is " + d.reason() + " each time"
                     : "Not allowed: " + d.reason() + " (\"" + command + "\")");
             e.detail("layer", d.layer());
             if (!d.missing().isEmpty()) {
@@ -1339,6 +1340,9 @@ public final class GmServer {
         }
     }
 
+    /** The last wake event told per request and rule (server thread): a burst within the merge window is told once. */
+    private final java.util.Map<String, Long> wakesTold = new java.util.LinkedHashMap<>();
+
     private ua.zentix.almighty.rules.Guard ruleGuard() {
         return new ua.zentix.almighty.rules.Guard() {
             /** E5.3: a wake is a system request of the creator's agent; a player's rule carries a ticket of the creator. */
@@ -1353,7 +1357,19 @@ public final class GmServer {
                 };
                 String event = fields == null ? "" : fields.toString();
                 String text = note + "\nEvent: " + (event.length() > 1500 ? event.substring(0, 1500) + "…" : event);
-                requests.system(rule, agent, c.agent(), c.player(), c.name(), ticket, text, key, System.currentTimeMillis(), used, perHour);
+                long now = System.currentTimeMillis();
+                String request = requests.system(rule, agent, c.agent(), c.player(), c.name(), ticket, text, key, now, used, perHour);
+                // E5.6: a harness that follows the feed (the chat channel) wakes its session on this; the request itself
+                // is taken with requests.take (only by this agent). A burst merged into one request wakes it once.
+                String last = request + "@" + rule;
+                Long seen = wakesTold.put(last, now);
+                if (seen != null && now - seen < ua.zentix.almighty.feed.Requests.WAKE_MERGE_MS) return;
+                wakesTold.keySet().removeIf(k -> !k.equals(last) && wakesTold.size() > 256);
+                JsonObject e = new JsonObject();
+                e.addProperty("agent", agent);
+                e.addProperty("rule", rule);
+                if (request != null) e.addProperty("request", request);
+                feed.add("wake", e);
             }
 
             /** E3.5: every fire, a script's included, writes into the rule's minute change (stability M9). */
@@ -1532,6 +1548,91 @@ public final class GmServer {
         return out;
     }
 
+    /**
+     * {@code grant {kind, role, until? ("HH:MM" | "tonight") | duration? | always?}} (E2.14, L4 "words never grant
+     * rights"): the agent proposes a time-bound row of the rights table from the owner's words ("members may use
+     * explosives tonight"), stored in {@code kind-grants.json} beside the owner's clicked grants. {@code kind} is an
+     * effect kind or a method node; never one of {@link ua.zentix.almighty.policy.Roles#NEVER_GRANTED}, never to guests
+     * or owners. Origin friction: from the console, an in-process call or the owner's own request it applies at once,
+     * and the owner always gets a server-rendered receipt of the row with [Undo] (the row is the GM's reading of the
+     * words, which others' text in its context could steer); from any other origin it waits for the owner's click on a
+     * server-rendered summary ({@code almighty.policy.approve}). Server thread.
+     */
+    public JsonObject grant(ua.zentix.almighty.bridge.Args a) throws RpcException {
+        String kind = a.string("kind");
+        ua.zentix.almighty.policy.Role role = ua.zentix.almighty.policy.Role.parse(a.string("role").toLowerCase(java.util.Locale.ROOT));
+        if (role == null || role == ua.zentix.almighty.policy.Role.GUEST || role == ua.zentix.almighty.policy.Role.OWNER) {
+            throw RpcException.badRequest("role: member, builder or admin (that role and up)");
+        }
+        ua.zentix.almighty.policy.Node node = null;
+        if (!ua.zentix.almighty.policy.Profiles.KINDS.contains(kind)) {
+            node = ua.zentix.almighty.policy.Nodes.node(ua.zentix.almighty.policy.rights.RightsCompiler.NODE + kind);
+            if (node == null) throw RpcException.badRequest("kind: an effect kind (" + String.join(", ", ua.zentix.almighty.policy.Profiles.KINDS)
+                    + ") or a method node such as web.read");
+        }
+        int given = (a.has("until") ? 1 : 0) + (a.has("duration") ? 1 : 0) + (a.bool("always", false) ? 1 : 0);
+        if (given != 1) throw RpcException.badRequest("one of until (\"HH:MM\" or \"tonight\"), duration (30m, 3h, 2d) or always: true");
+        long until = 0;
+        java.time.ZoneId zone = policies.current().timezone();
+        if (a.has("until")) {
+            String u = a.string("until");
+            until = ua.zentix.almighty.policy.RoleCalls.until(u.equalsIgnoreCase("tonight") ? "06:00" : u, zone, java.time.Instant.now());
+        } else if (a.has("duration")) {
+            java.time.Duration d = ua.zentix.almighty.policy.Roles.parse(a.string("duration"));
+            if (d == null) throw RpcException.badRequest("duration such as 30m, 3h, 2d");
+            until = System.currentTimeMillis() + d.toMillis();
+        }
+        Confirmations.Pending approved = Confirmations.running();
+        boolean ownerApproved = approved != null && approved.kind == Confirmations.Kind.ADMIN && approved.method.equals("grant")
+                && approved.node == ua.zentix.almighty.policy.Node.POLICY_APPROVE && approved.decider != null;
+        // The end the owner was shown, fixed when it was proposed (server-set; never from the agent's own call).
+        if (ownerApproved && a.raw().get(GRANT_UNTIL) instanceof com.google.gson.JsonPrimitive u) until = u.getAsLong();
+        String words = (node == null ? ua.zentix.almighty.policy.effect.Effect.words(kind) + " (" + kind + ")" : node.description() + " (" + node.key() + ")")
+                + " for " + role.id() + "s and up, " + (until == 0 ? "always" : "until "
+                + java.time.Instant.ofEpochMilli(until).atZone(zone).toLocalDateTime().withSecond(0).withNano(0).toString().replace('T', ' '));
+        boolean ownersRequest = a.caller().requester() != null
+                && gate.rights(a.caller(), a.raw()).effective() == ua.zentix.almighty.policy.Role.OWNER;
+        String by;
+        if (a.caller().agent() == null) by = a.caller().name();
+        else if (ownerApproved) by = approved.deciderName + " (approved)";
+        else if (ownersRequest) by = gate.rights(a.caller(), a.raw()).ticket().name() + "'s words via " + a.caller().name();
+        else {
+            // Any other origin: the owner's own click on the server's summary, never the agent's words.
+            JsonObject proposal = a.raw().deepCopy();
+            proposal.addProperty(GRANT_UNTIL, until);
+            Confirmations.Pending pending = decisions.confirmations().ask(Confirmations.Kind.ADMIN, a.caller(), "grant", proposal,
+                    null, ua.zentix.almighty.policy.Node.POLICY_APPROVE, null, "the agent", "grant: the agent proposes " + words);
+            if (pending.count() == 1) decisions.prompt(pending);
+            throw Confirmations.waiting(pending, "the owner (it grants a right)");
+        }
+        String why = node == null ? roles.grantEffect(kind, role, until, by) : roles.grantKind(node, role, until, by);
+        if (why != null) throw new RpcException(403, "policy", why);
+        Nodes.refresh(server);
+        // The receipt: the server's own rendering of the row, with [Undo] (the call's journal change restores the file).
+        Journal.Change change = Journal.current();
+        java.util.Set<java.util.UUID> to = new java.util.LinkedHashSet<>();
+        if (ownersRequest) to.add(a.caller().requester());
+        else to.addAll(policies.current().owners());
+        for (java.util.UUID id : to) {
+            net.minecraft.server.level.ServerPlayer p = server.getPlayerList().getPlayer(id);
+            if (p == null) continue;
+            String lang = ua.zentix.almighty.feed.GmMessages.language(p);
+            net.minecraft.network.chat.Component line = ua.zentix.almighty.policy.Prompts.line("almighty.grant.receipt", lang, words, by);
+            p.sendSystemMessage(change == null ? line : line.copy().append(ua.zentix.almighty.policy.Prompts.undoButton(change.id, lang)));
+        }
+        LOG.info("Almighty: granted {} (by {})", words, by);
+        JsonObject out = new JsonObject();
+        out.addProperty("kind", kind);
+        out.addProperty("role", role.id());
+        if (until != 0) out.addProperty("until", java.time.Instant.ofEpochMilli(until).atZone(zone).toOffsetDateTime().toString());
+        out.addProperty("receipt", words);
+        if (change != null) out.addProperty("change", change.id);
+        return out;
+    }
+
+    /** The end of a proposed grant as the owner was shown it (set by the server at ask time, read at the approved replay). */
+    static final String GRANT_UNTIL = "_grant_until";
+
     /** The UUID a role proposal was made for (set by the server at ask time, checked at the approved replay). */
     static final String ROLE_PLAYER = "_role_player";
 
@@ -1693,8 +1794,8 @@ public final class GmServer {
      * Feedback F5 (design 3.1): {@code commands} decided by effect on the server thread, in the task that then runs
      * them (selectors are resolved once; nothing changes between the check and the run). Content limits, the allowance
      * by kind in the world's profile, the command level (the role's {@code max_level}, never below the player's own op
-     * level, under the ceiling; an unclassified mod command only at the player's own level), then a map reset asks an
-     * owner once; everything else runs at once as the requester's own source, or the agent at its floor unasked.
+     * level, under the ceiling; an unclassified mod command only at the player's own level), then what undo cannot
+     * restore on others or the world asks an owner first (principle 5, E3.9); everything else runs at once as the requester's own source, or the agent at its floor unasked.
      * Refused: 403 {@code policy} with the deciding layer and the missing kinds.
      */
     public ByEffect decide(ua.zentix.almighty.bridge.Caller caller, Gate.Rights r, String method, JsonObject params,
@@ -1775,14 +1876,18 @@ public final class GmServer {
                 }
                 throw e;
             }
-            case ASK_RESET -> {
-                // Only an owner's yes to this very call passes (a requester's or an admin's answer to another question does not).
+            case ASK_OWNER -> {
+                // The owner asking is the permission: a request whose player is an owner runs, whatever the agent's
+                // ceiling caps its role to (the allowance was decided with the capped role). So does an owner's [Allow]
+                // from the inbox, whose run carries the deciding owner's ticket. Otherwise only an owner's yes to this very
+                // call passes (a requester's or an admin's answer to another question does not).
                 Confirmations.Pending running = Confirmations.running();
+                boolean ownersOwn = r.ticket() != null && Nodes.role(r.ticket().player()) == ua.zentix.almighty.policy.Role.OWNER;
                 boolean ownersYes = running != null && method.equals(running.method) && running.kind == Confirmations.Kind.REQUESTER
                         && running.confirmer != null && Nodes.role(running.confirmer) == ua.zentix.almighty.policy.Role.OWNER;
-                if (!ownersYes) {
-                    if (!mayAsk) throw RpcException.conflict("Not run: a map reset after other lines of a function; send it as a call of its own");
-                    askReset(caller, r, method, params);
+                if (!ownersOwn && !ownersYes) {
+                    if (!mayAsk) throw RpcException.conflict("Not run: " + d.reason() + ", and a function asks only before its first line; send it as a call of its own");
+                    askOwner(caller, r, method, params, d);
                 }
             }
             case RUN -> {}
@@ -1929,7 +2034,6 @@ public final class GmServer {
         return ua.zentix.almighty.policy.Role.OWNER;
     }
 
-    /** A map reset: one question to an owner (the requester, if they are one; else the first owner online). */
     /** Put a question to whoever decides it; one waiting for a player's answer chimes so it is not lost in busy chat (P25). */
     private void prompt(Confirmations.Pending p) {
         decisions.prompt(p);
@@ -1967,27 +2071,33 @@ public final class GmServer {
         throw Confirmations.waiting(p, r.ticket().name());
     }
 
-    private void askReset(ua.zentix.almighty.bridge.Caller caller, Gate.Rights r, String method, JsonObject params) throws RpcException {
+    /**
+     * Principle 5 (E3.9, ADR-2): what undo cannot restore on others or the world is the owner's to decide. One question
+     * to the first owner online, whose yes runs this very call; with no owner online, a refusal that names them and says
+     * they are not online now, the ask kept in their inbox and the player told ({@link Gate#ownerDecidesOffline}).
+     */
+    private void askOwner(ua.zentix.almighty.bridge.Caller caller, Gate.Rights r, String method, JsonObject params,
+                          ua.zentix.almighty.policy.effect.Decide.Decision d) throws RpcException {
         java.util.UUID owner = null;
         String ownerName = null;
-        if (r.ticket() != null && Nodes.role(r.ticket().player()) == ua.zentix.almighty.policy.Role.OWNER) {
-            owner = r.ticket().player();
-            ownerName = r.ticket().name();
-        } else {
-            for (java.util.UUID id : policies.current().owners()) {
-                var p = server.getPlayerList().getPlayer(id);
-                if (p != null) {
-                    owner = id;
-                    ownerName = Mc.name(p.getGameProfile());
-                    break;
-                }
+        for (java.util.UUID id : policies.current().owners()) {
+            var p = server.getPlayerList().getPlayer(id);
+            if (p != null) {
+                owner = id;
+                ownerName = Mc.name(p.getGameProfile());
+                break;
             }
         }
-        if (owner == null) throw RpcException.conflict("A map reset waits for an owner's yes, and no owner is online");
+        if (owner == null) {
+            RpcException e = new RpcException(403, "policy", "Not run yet: " + d.reason());
+            e.detail("layer", d.layer());
+            gate.ownerDecidesOffline(caller, method, params, r, d.reason(), e);
+            throw e;
+        }
         Confirmations.Pending p = decisions.confirmations().ask(Confirmations.Kind.REQUESTER, caller, method, params, owner,
                 ua.zentix.almighty.policy.Node.COMMAND, r.ticket() == null ? null : r.ticket().player(),
                 r.ticket() == null ? "agent " + r.agent() : r.ticket().name());
-        decisions.prompt(p);
+        prompt(p);
         throw Confirmations.waiting(p, ownerName);
     }
 

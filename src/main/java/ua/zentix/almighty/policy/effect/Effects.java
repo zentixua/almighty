@@ -161,8 +161,8 @@ public final class Effects {
 
     /**
      * The allowance from the rights table (E2.2, ADR-1): the kinds the subject holds (its rows, a permission plugin's
-     * values for its player, capped by the agent's ceiling), the role's {@code max_level} or the plugin's, and whether a
-     * reset asks an owner (an ask row). A role the profile gives every kind ({@code *}, singleplayer's player) acts as
+     * values for its player, capped by the agent's ceiling), the role's {@code max_level} or the plugin's, and whether
+     * what undo cannot restore asks an owner first (principle 5's ask row). A role the profile gives every kind ({@code *}, singleplayer's player) acts as
      * the owner. {@code s}'s player is null where nobody asked (the agent at its floor).
      */
     public static Decide.Allowance allowance(ua.zentix.almighty.policy.rights.RightsTable t, Profiles.Profile profile,
@@ -182,8 +182,8 @@ public final class Effects {
             var level = t.limits(s, Set.of("*"), null, now).get("level");
             max = level == null ? 0 : (int) level.n();
         }
-        // Whether a reset asks: the ask row the subject meets, held or not (Decide asks only once the kind is held).
-        boolean reset = t.asks(s, Effect.RESET, ua.zentix.almighty.policy.rights.RightsTable.Ask.ON_ALLOW, null, now).contains("owner");
+        // Principle 5's row (E3.9): whether what undo cannot restore asks an owner first for this subject.
+        boolean reset = t.asks(s, Effect.UNRESTORABLE, ua.zentix.almighty.policy.rights.RightsTable.Ask.ON_ALLOW, null, now).contains("owner");
         return new Decide.Allowance(profile.name(), s.role().id(), owner, kinds, max, s.opLevel(), s.ceiling().commandLevel(), levelNeeded,
                 reset);
     }

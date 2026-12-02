@@ -818,11 +818,12 @@ public final class GmServer {
      * tell who to ask. Server thread.
      */
     public void lagUpdate(double mspt, double targetMspt, long now) {
-        if (!lagGuard.update(mspt, targetMspt, now)) return;
+        var defaults = ua.zentix.almighty.policy.Policy.Defaults.live();
+        if (!lagGuard.update(mspt, targetMspt, now, defaults.lagMarginMs(), defaults.lagHoldSeconds() * 1000L)) return;
         JsonObject d = new JsonObject();
         d.addProperty("on", lagGuard.lagging());
         d.addProperty("mspt", Math.round(mspt * 100) / 100.0);
-        if (lagGuard.lagging()) {
+        if (lagGuard.lagging() && defaults.lagPausesRules()) {
             JsonObject paused = rules.pauseForLag();
             paused.entrySet().forEach(e -> d.add(e.getKey(), e.getValue()));
             long mobs = 0;

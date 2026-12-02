@@ -362,7 +362,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   policy; larger ones are a grant in `PolicyEdits`): `script_ms_below_owner` 50, `rule_budget_ms_below_owner` 2.5,
   `rule_ttl_days_below_owner` 7, `max_rules` 100, `max_areas_per_agent` 16, `conversation_seconds` 180,
   `admin_asks_per_hour` 20, `admin_ask_minutes` 10, `direct_asks_per_admin` 3, `owner_asks_per_hour` 6,
-  `digest_minutes` 10 (`PolicyTest.defaultsParse`, `AddressingTest.conversationWindowIsTheOwnersDefault`,
+  `digest_minutes` 10, and the lag guard's `lag_margin_ms` 0, `lag_hold_seconds` 10, `lag_pauses_rules` true (G3; the budget cut
+  stays the stability part, `LagGuardTest.theOwnersMarginAndHold`) (`PolicyTest.defaultsParse`, `AddressingTest.conversationWindowIsTheOwnersDefault`,
   `ConfirmationsTest.adminAskLimitsAreTheOwnersDefaults`); stability caps stay constants, listed in
   docs/guide/configuration.md. Role ladder without a plugin: `/almighty role <player> <role|clear>
   [duration]` (admins and the console, only below their own role; never owner; `config/almighty/roles.json`,

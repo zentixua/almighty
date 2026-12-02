@@ -37,14 +37,18 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
      * @param directAsksPerAdmin      direct chat questions to one admin per {@code adminAskMinutes}
      * @param ownerAsksPerHour        the owner's one-line asks per decider per hour
      * @param digestMinutes           the admins' quiet digest line at most every so many minutes
+     * @param lagMarginMs             the lag guard trips this many ms above the target tick length (G3)
+     * @param lagHoldSeconds          how long the average stays past it before the guard changes
+     * @param lagPausesRules          whether rules made below the owner pause (and their bots stop) while it is on
      */
     public record Defaults(int scriptMsBelowOwner, double ruleBudgetMsBelowOwner, int ruleTtlDaysBelowOwner, int maxRules,
                            int maxAreasPerAgent, int conversationSeconds, int adminAsksPerHour, int adminAskMinutes,
-                           int directAsksPerAdmin, int ownerAsksPerHour, int digestMinutes) {
-        public static final Defaults DEFAULT = new Defaults(50, 2.5, 7, 100, 16, 180, 20, 10, 3, 6, 10);
+                           int directAsksPerAdmin, int ownerAsksPerHour, int digestMinutes, double lagMarginMs, int lagHoldSeconds,
+                           boolean lagPausesRules) {
+        public static final Defaults DEFAULT = new Defaults(50, 2.5, 7, 100, 16, 180, 20, 10, 3, 6, 10, 0, 10, true);
         static final Set<String> KEYS = Set.of("script_ms_below_owner", "rule_budget_ms_below_owner", "rule_ttl_days_below_owner",
                 "max_rules", "max_areas_per_agent", "conversation_seconds", "admin_asks_per_hour", "admin_ask_minutes",
-                "direct_asks_per_admin", "owner_asks_per_hour", "digest_minutes");
+                "direct_asks_per_admin", "owner_asks_per_hour", "digest_minutes", "lag_margin_ms", "lag_hold_seconds", "lag_pauses_rules");
 
         private static volatile Defaults live = DEFAULT;
 
@@ -63,7 +67,9 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                     || ruleTtlDaysBelowOwner > old.ruleTtlDaysBelowOwner || maxRules > old.maxRules || maxAreasPerAgent > old.maxAreasPerAgent
                     || conversationSeconds > old.conversationSeconds || adminAsksPerHour > old.adminAsksPerHour
                     || adminAskMinutes < old.adminAskMinutes || directAsksPerAdmin > old.directAsksPerAdmin
-                    || ownerAsksPerHour > old.ownerAsksPerHour || digestMinutes < old.digestMinutes;
+                    || ownerAsksPerHour > old.ownerAsksPerHour || digestMinutes < old.digestMinutes
+                    // A lag guard that trips later or never pauses rules lets rules made below the owner run on.
+                    || lagMarginMs > old.lagMarginMs || lagHoldSeconds > old.lagHoldSeconds || (!lagPausesRules && old.lagPausesRules);
         }
 
         public long conversationMs() {
@@ -513,7 +519,10 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                     bounded(t.get("admin_ask_minutes"), "defaults.admin_ask_minutes", d.adminAskMinutes(), 0, 1440, errors),
                     bounded(t.get("direct_asks_per_admin"), "defaults.direct_asks_per_admin", d.directAsksPerAdmin(), 0, 100, errors),
                     bounded(t.get("owner_asks_per_hour"), "defaults.owner_asks_per_hour", d.ownerAsksPerHour(), 0, 100, errors),
-                    bounded(t.get("digest_minutes"), "defaults.digest_minutes", d.digestMinutes(), 1, 1440, errors));
+                    bounded(t.get("digest_minutes"), "defaults.digest_minutes", d.digestMinutes(), 1, 1440, errors),
+                    decimal(t.get("lag_margin_ms"), "defaults.lag_margin_ms", d.lagMarginMs(), 0, 1000, errors),
+                    bounded(t.get("lag_hold_seconds"), "defaults.lag_hold_seconds", d.lagHoldSeconds(), 1, 600, errors),
+                    flag(t.get("lag_pauses_rules"), "defaults.lag_pauses_rules", d.lagPausesRules(), errors));
         } else if (df != null) {
             errors.add("defaults: a table [defaults]");
         }
@@ -555,6 +564,14 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
     }
 
     /** A whole number from {@code lo} to {@code hi}; absent: the default. */
+    /** A true/false default; anything else is named in {@code errors} and the default kept. */
+    private static boolean flag(Object v, String key, boolean d, List<String> errors) {
+        if (v == null) return d;
+        if (v instanceof Boolean b) return b;
+        errors.add(key + ": true or false");
+        return d;
+    }
+
     private static int bounded(Object v, String key, int fallback, int lo, int hi, List<String> errors) {
         if (v == null) return fallback;
         if (!(v instanceof Number n) || n.doubleValue() != n.longValue() || n.longValue() < lo || n.longValue() > hi) {
@@ -741,6 +758,11 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                 # direct_asks_per_admin = 3
                 # owner_asks_per_hour = 6
                 # digest_minutes = 10
+                # The lag guard (GM work cut to a quarter while the average tick runs long): how far above the target
+                # tick length it trips (ms), how long it must last (s), and whether rules made below the owner pause.
+                # lag_margin_ms = 0
+                # lag_hold_seconds = 10
+                # lag_pauses_rules = true
 
                 # Zones: boxes where some rights are denied below owner, or where the agent may act on its own.
                 # deny: build, area, bots (bots.admin too), command, or an effect kind (world.explosive, blocks, spawn ...).

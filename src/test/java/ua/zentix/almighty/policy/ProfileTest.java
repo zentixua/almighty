@@ -62,6 +62,15 @@ class ProfileTest {
         Profiles.Profile legacy = Profiles.parse("legacy", "mod:almighty", template("legacy"));
         assertEquals(Profiles.Replies.PUBLIC, legacy.style().replies(), "legacy replies stay public, as before profiles");
         assertEquals("policy", legacy.floor());
+        // E1.6: what v1 did that is not a right is template data; every other template takes the defaults.
+        assertEquals(Profiles.Compat.V1, legacy.compat(), "legacy.toml's [compat] is v1's");
+        assertEquals(Profiles.Compat.DEFAULT, survival.compat());
+        // A legacy copy written before [compat] keeps v1's answers; a partial table fills the rest from the template's base.
+        String old = template("legacy").replaceAll("(?s)\\[compat\\].*", "");
+        assertEquals(Profiles.Compat.V1, Profiles.parse("legacy", "config", old).compat());
+        Profiles.Profile partial = Profiles.parse("legacy", "config", old + "\n[compat]\nrole_option = true\n");
+        assertTrue(partial.compat().roleOption() && !partial.compat().lagPausesRules() && partial.compat().buttonTeleportLevel() == 2);
+        assertThrows(Profiles.Invalid.class, () -> Profiles.parse("mine", "config", template("survival-friends") + "\n[compat]\nbutton_teleport_level = 9\n"));
     }
 
     @Test

@@ -332,14 +332,15 @@ public final class Tools {
 
     private static Call rule(A a) throws ToolError {
         a.allow("action", "event", "script", "when", "then", "name", "every", "limit", "priority", "canceled", "budget_ms", "persist",
-                "ttl_hours", "id", "query");
+                "ttl_hours", "wakes_per_hour", "id", "query");
         String action = a.string("action", "list");
         Map<String, List<String>> takes = Map.of(
-                "add", List.of("event", "script", "when", "then", "name", "every", "limit", "priority", "canceled", "budget_ms", "persist", "ttl_hours"),
+                "add", List.of("event", "script", "when", "then", "name", "every", "limit", "priority", "canceled", "budget_ms", "persist", "ttl_hours",
+                        "wakes_per_hour"),
                 "remove", List.of("id", "name"), "list", List.of(), "types", List.of("query"));
         if (!takes.containsKey(action)) throw new ToolError("rule: action is add, remove, list or types, not '" + action + "'");
         List<String> not = new ArrayList<>(List.of("event", "script", "when", "then", "name", "every", "limit", "priority", "canceled", "budget_ms",
-                "persist", "ttl_hours", "id", "query"));
+                "persist", "ttl_hours", "wakes_per_hour", "id", "query"));
         not.removeAll(takes.get(action));
         a.only("rule " + action, not.toArray(String[]::new));
         return switch (action) {

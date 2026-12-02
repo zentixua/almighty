@@ -61,12 +61,16 @@ public final class Portable {
     /** The mod's settings file under {@code config/} (G16). */
     public static final String COMMON = "almighty-common.toml";
     /**
-     * Keys of {@link #COMMON} that belong to the machine, not the server's character (G16): where the bridge listens,
-     * its certificate and key files, the public addresses. Never exported; an import keeps the target's own.
+     * Keys of {@link #COMMON} that belong to the machine or to the target owner's own switches, not the server's
+     * character (G16): where the bridge listens, its certificate and key files, the public addresses, whether a
+     * supervisor restarts the process (else the restart lever would promise a return that never comes), and the switches
+     * an owner turns off on purpose (the bridge, scripts, pack hosting). Never exported; an import keeps the target's own.
      */
     static final List<List<String>> MACHINE_KEYS = List.of(List.of("bridge", "host"), List.of("bridge", "port"),
             List.of("bridge", "public_url"), List.of("bridge", "tls_cert"), List.of("bridge", "tls_key"),
-            List.of("bridge", "allow_plain_http_off_loopback"), List.of("bridge", "allowed_origins"), List.of("packs", "public_url"));
+            List.of("bridge", "allow_plain_http_off_loopback"), List.of("bridge", "allowed_origins"), List.of("packs", "public_url"),
+            List.of("restart", "supervised"), List.of("restart", "exit_code"), List.of("bridge", "enabled"), List.of("scripts", "enabled"),
+            List.of("packs", "host"));
 
     /** {@code toml} without {@link #MACHINE_KEYS}, read and written by NightConfig (the format's own parser). */
     static String stripped(String toml) {
@@ -219,10 +223,16 @@ public final class Portable {
             }
             if (root.equals("settings")) {
                 Path target = roots.get(root).resolve(rel);
+                String own = Files.isRegularFile(target) ? Files.readString(target, StandardCharsets.UTF_8) : null;
                 try {
-                    text = merged(text, Files.isRegularFile(target) ? Files.readString(target, StandardCharsets.UTF_8) : null);
+                    new com.electronwill.nightconfig.toml.TomlParser().parse(text);
                 } catch (RuntimeException e) {
                     throw new Refused("settings/" + rel + " in the export cannot be read: " + e.getMessage() + "; nothing was imported");
+                }
+                try {
+                    text = merged(text, own);
+                } catch (RuntimeException e) {
+                    throw new Refused("this server's own config/" + rel + " cannot be read (" + e.getMessage() + "): fix it first; nothing was imported");
                 }
             }
             // A datapack's fence is checked here: its store kind is declared only for packs this server already has.

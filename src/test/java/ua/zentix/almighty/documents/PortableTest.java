@@ -198,7 +198,7 @@ class PortableTest {
     void theSettingsFileTravelsWithoutTheMachinesKeys(@TempDir Path tmp) throws Exception {
         Path a = source(tmp), zip = tmp.resolve("export.zip");
         put(a.resolve("config"), Portable.COMMON, "[bridge]\nhost = \"0.0.0.0\"\nport = 25580\ntls_key = \"/etc/key.pem\"\ncall_threads = 12\n"
-                + "[work]\nms_per_tick = 5.0\n");
+                + "[work]\nms_per_tick = 5.0\n[restart]\nsupervised = true\n");
         Portable.export(a.resolve("config/almighty"), a.resolve("world/almighty"), "online", Set.of("gm"), zip);
         assertTrue(entries(zip).contains("settings/" + Portable.COMMON), entries(zip).toString());
         Path b = tmp.resolve("b");
@@ -209,5 +209,6 @@ class PortableTest {
         assertTrue(now.contains("ms_per_tick = 5.0") && now.contains("call_threads = 12"), "the server's character travels: " + now);
         assertTrue(now.contains("127.0.0.1") && now.contains("25590"), "this machine's own bridge address stays: " + now);
         assertFalse(now.contains("0.0.0.0") || now.contains("key.pem") || now.contains("25580"), "the old machine's keys never travel: " + now);
+        assertFalse(now.contains("supervised"), "whether a supervisor restarts the process is the machine's: " + now);
     }
 }

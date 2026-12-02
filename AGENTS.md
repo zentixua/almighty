@@ -987,8 +987,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   hash) and the documents of `config/almighty` (policy, roles, grants, owner notes, scripts (never their approvals: imported scripts wait for this owner), profiles,
   effect tables, roles) and `<world>/almighty` (world.toml, norms, rules, world notes, memory, mutes, the GM's datapack documents, which arrive disabled, and
   `packs.json` with its `packs/<sha1>.zip` files, copied as bytes and refused unless the SHA-1 matches the name, G6), `config/almighty-common.toml` without the
-  machine's own keys (bridge address, port, TLS files, origins, public URLs; NightConfig strips them, an import keeps the
-  target's, G16, `PortableTest.theSettingsFileTravelsWithoutTheMachinesKeys`), never a token,
+  machine's own keys and the target owner's switches (bridge address, port, TLS files, origins, public URLs, restart
+  supervision, bridge, scripts and pack hosting on or off; NightConfig strips them, an import keeps the target's, G16, `PortableTest.theSettingsFileTravelsWithoutTheMachinesKeys`), never a token,
   key, sign-in state, the journal or histories; `/almighty import <file>` refuses a different UUID kind (owners, roles
   and creators would point at others), writes each file through the store (the replaced text keeps history), marks
   rules of an agent without a token here `unloaded` (`Rules.load` keeps them, removable by name), reloads the policy

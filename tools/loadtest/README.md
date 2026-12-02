@@ -65,6 +65,28 @@ and the request queue every 5 s), `host.jsonl`, `runner.log`, `server.out`, `rep
 - **host**: GM and server cores (average and peak), GM core-seconds per request, GM processes, GM RSS, RSS per live
   model session, RAM free, MSPT and TPS.
 
+## Long conversations and the next day (E8.1)
+
+The five-request scenario asks one recall question within a short conversation. Before the stateless pool becomes the
+runner's default (ADR-10), `--scenario long` gives each player a longer conversation:
+- the facts first;
+- ten more exchanges, so the recall falls outside the mod's verbatim window (the last 10 exchanges of `context`);
+- a build, then a follow-up after it ("make it taller": the second layer doubles the build's blocks).
+
+`--next-day` then restarts the runner, so kept sessions and pool processes are gone and only the mod's memory is left,
+and asks each player's facts again. The report's `recall_by` gives recall within the window (`recall`), beyond it
+(`recall_long`) and the next day (`recall_next_day`); `followup_done` counts the follow-ups.
+
+```sh
+python3 tools/loadtest/loadtest.py run --server ~/lt-server --players 5 --tag long-kept --model real --budget-per-hour 10 --scenario long --next-day
+python3 tools/loadtest/loadtest.py run --server ~/lt-server --players 5 --tag long-pool --model real --budget-per-hour 10 --scenario long --next-day \
+  --runner-set 'session_mode = "stateless"' --runner-set 'pool = 3'
+```
+
+`clearprobe.py` checks the pool's premise on one model process: a word planted before `/clear` is gone after it, and
+the byte-stable prefix stays cached (`cache_read_input_tokens` after the clear). Saved output:
+[results/clearprobe-sonnet-5-5.jsonl](results/clearprobe-sonnet-5-5.jsonl).
+
 ## Release
 
 Every release runs this as a gate (`.github/workflows/build.yml`, job "Нагрузочный тест", only with `release=true`):

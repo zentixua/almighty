@@ -134,6 +134,8 @@ class SignInTest {
         assertEquals("claude-code-2", s.approve(q.code(), null), "a new login gets another name");
         assertEquals("owner-made", made.get("claude-code"));
         assertThrows(SignIn.OAuthError.class, () -> s.approve("0000", "Bad Name"));
+        SignIn.Pending r = s.authorize(c, authorizeQuery(c.id(), "http://localhost:1/callback"), "http://127.0.0.1:25650/mcp", "127.0.0.1");
+        assertThrows(SignIn.OAuthError.class, () -> s.approve(r.code(), "internal"), "reserved for the server's own calls (E0.8)");
     }
 
     @Test

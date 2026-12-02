@@ -169,10 +169,10 @@ public final class GmSetupGameTests {
 
     @GameTest(template = "floor", batch = "gm_setup_single")
     public static void singleplayerNoQuestions(GameTestHelper h) throws Exception {
-        withOwner(h, "preset = \"friends\"\nidentity = \"proxy\"", (gm, owner, t) -> {
-            // Without the host rule the player is a member: their summon is refused.
+        withOwner(h, "preset = \"public\"\nidentity = \"proxy\"", (gm, owner, t) -> {
+            // Without the host rule the player is a guest: their summon is refused.
             RpcException e = waits(gm, "command", params("{\"commands\":[\"summon pig ~ ~ ~\"],\"for\":\"%s\"}", t));
-            check(e.status() == 403 || e.status() == 202, "a member's summon does not just run: " + e.status());
+            check(e.status() == 403 || e.status() == 202, "a guest's summon does not just run: " + e.status());
             Setup.write(gm.profiles().worldToml(), new Setup.World("singleplayer", false, false));
             gm.profiles().reread();
             check(gm.profile().name().equals("singleplayer") && gm.setup() == null, "singleplayer: no setup to do");

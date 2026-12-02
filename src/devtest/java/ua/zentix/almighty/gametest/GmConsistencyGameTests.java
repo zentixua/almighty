@@ -487,4 +487,31 @@ public final class GmConsistencyGameTests {
             h.getLevel().getServer().getPlayerList().remove(bob);
         }
     }
+
+    /**
+     * E0.12: the lane reports the weather a command set, not the rain level fading in (right after `weather thunder`
+     * the level still reads clear for seconds). Read in the same tick as the command, so tests beside it on 26.x that
+     * set the weather too cannot change it in between; the call's own result is checked as well, allowing a later
+     * change by another owner (`then`).
+     */
+    @GameTest(template = "floor", batch = "gm_consistency_weather", timeoutTicks = 200)
+    public static void theLaneReportsTheWeatherSetNotTheFadingRain(GameTestHelper h) throws Exception {
+        GmServer gm = GmGameTests.gm(h);
+        var server = h.getLevel().getServer();
+        server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "weather clear");
+        server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "weather thunder");
+        JsonObject now = gm.consistency().state("weather").getAsJsonObject();
+        check(now.get("weather").getAsString().equals("thunder"), "right after weather thunder: " + now);
+        check(Mc.weather(server.overworld()).equals("thunder"), "Mc.weather: " + Mc.weather(server.overworld()));
+        server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "weather clear");
+        check(gm.consistency().state("weather").getAsJsonObject().get("weather").getAsString().equals("clear"), "after weather clear");
+        java.util.concurrent.CompletableFuture<JsonElement> call = GmGameTests.call(h, "command", GmGameTests.params("{\"commands\":[\"weather thunder\"]}"));
+        h.succeedWhen(() -> {
+            check(call.isDone(), "the global answer settles");
+            JsonObject g = call.join().getAsJsonArray().get(0).getAsJsonObject().getAsJsonObject("global");
+            check(g != null && (g.getAsJsonObject("state").get("weather").getAsString().equals("thunder") || g.has("then")), "the call's result: " + g);
+            // The test server never cycles the weather: leave it clear for the tests after this one.
+            server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "weather clear");
+        });
+    }
 }

@@ -88,7 +88,7 @@ public final class Memory {
         String name;
         final Deque<Line> transcript = new ArrayDeque<>();
         final List<Observation> observations = new ArrayList<>();
-        /** The language of the player's last message long enough to tell (kept once seen); null: not yet known. */
+        /** The language of the player's game (their client's locale, in English); null: not known yet. */
         String language;
         /** The time of the last transcript line a consolidation covered (0: none yet). */
         long consolidated;
@@ -100,8 +100,9 @@ public final class Memory {
     }
 
     /** An agreement: {@code players} are names as written (lower case for matching). */
+    /** {@code request}: the request a turn's {@code memory.share} made it for (null: a consolidation or before E7.7). */
     public record Agreement(String id, UUID owner, String ownerName, String text, Scope scope, List<String> players, long time,
-                            boolean secret) {}
+                            boolean secret, String request) {}
 
     /** What the GM did: {@code what} the agent's words or the server's, {@code detail} the server's own description. */
     public static final class Entry {
@@ -156,27 +157,26 @@ public final class Memory {
 
     // ---- writes -------------------------------------------------------------------------------------------------
 
-    /** A player's message to the GM (their own words, clipped). */
-    public void heard(UUID player, String name, String text, long time) {
+    /** A player's message to the GM (their own words, clipped); {@code locale}: their client's language, if known. */
+    public void heard(UUID player, String name, String text, long time, String locale) {
         line(player, name, new Line(time, true, clip(text, LINE)));
+        String lang = Privacy.language(locale);
+        if (lang == null) return;
         synchronized (lock) {
             Person p = person(player, name);
-            String lang = Privacy.language(text, p.language);
-            if (lang != null && !lang.equals(p.language)) {
+            if (!lang.equals(p.language)) {
                 p.language = lang;
                 dirtyPeople.add(player);
             }
         }
     }
 
-    /** The player's own last {@value SharedCheck#MESSAGES} messages to the GM, oldest first (for {@link SharedCheck}). */
-    private static List<String> ownMessages(Person p) {
-        List<String> out = new ArrayList<>();
-        for (Line l : p.transcript) if (l.in) out.add(l.text);
-        return out.size() > SharedCheck.MESSAGES ? List.copyOf(out.subList(out.size() - SharedCheck.MESSAGES, out.size())) : out;
+    /** As {@link #heard(UUID, String, String, long, String)} with no locale known. */
+    public void heard(UUID player, String name, String text, long time) {
+        heard(player, name, text, time, null);
     }
 
-    /** The language this player writes in, from their own words (kept once seen); null when not known yet. */
+    /** The language of this player's game (their client's locale); null when not known yet. */
     public String language(UUID player) {
         synchronized (lock) {
             Person p = people.get(player);
@@ -232,6 +232,18 @@ public final class Memory {
                 } else if (f.prank() && now - e.time >= 0 && now - e.time <= FLAG_BACK_MS) {
                     e.prank = true;
                     dirtyLog = true;
+                }
+            }
+            if (f.secret() && request != null) {
+                // Rule 0 after the fact: an agreement this request shared before the agent said it is a secret goes
+                // back to the requester's own (the flag may come with the turn's closing say, after its share).
+                for (var it = agreements.listIterator(); it.hasNext(); ) {
+                    Agreement a = it.next();
+                    if (player.equals(a.owner) && request.equals(a.request) && (a.scope != Scope.SELF || !a.secret)) {
+                        it.set(new Agreement(a.id, a.owner, a.ownerName, a.text, Scope.SELF, List.of(), a.time, true, a.request));
+                        dirtyShared = true;
+                        LOG.info("Almighty memory: agreement {} asked {}, stored self (secret request, flagged later)", a.id, a.scope.id());
+                    }
                 }
             }
             if (f.secret()) {
@@ -292,16 +304,15 @@ public final class Memory {
                 for (String id : drop) {
                     if (agreements.removeIf(a -> a.id.equals(id) && player.equals(a.owner))) dropped++;
                 }
-                List<String> msgs = ownMessages(p);
                 for (AgreementIn a : in) {
                     boolean secret = a.secret || secretTurn;
-                    SharedCheck.Result checked = SharedCheck.check(clip(a.text, TEXT), a.scope, msgs, secret);
+                    SharedCheck.Result checked = SharedCheck.check(clip(a.text, TEXT), a.scope, secret);
                     String text = checked.text();
                     String key = text.strip().toLowerCase(Locale.ROOT);
                     if (agreements.stream().anyMatch(x -> player.equals(x.owner) && x.text.strip().toLowerCase(Locale.ROOT).equals(key))) continue;
                     List<String> names = checked.scope() == Scope.PLAYERS
                             ? a.players.stream().map(n -> n.toLowerCase(Locale.ROOT)).distinct().sorted().toList() : List.of();
-                    Agreement made = new Agreement("a" + nextAgreement++, player, p.name, text, checked.scope(), names, now, secret);
+                    Agreement made = new Agreement("a" + nextAgreement++, player, p.name, text, checked.scope(), names, now, secret, null);
                     agreements.add(made);
                     added.add(made.id);
                     if (checked.why() != null) logCheck(made, a.scope, checked);
@@ -551,6 +562,15 @@ public final class Memory {
      * and is not for everyone. Duplicates of the owner's own text are not added again.
      */
     public Shared share(UUID owner, String ownerName, String text, List<String> players, boolean everyone, boolean secretRequest, long now) {
+        return share(owner, ownerName, text, players, everyone, secretRequest, null, now);
+    }
+
+    /**
+     * As above, for {@code request}: if that request is flagged secret later in the turn (the agent's keep_private on
+     * its closing say), {@link #flag} takes the agreement back to the requester's own (rule 0, ADR-11).
+     */
+    public Shared share(UUID owner, String ownerName, String text, List<String> players, boolean everyone, boolean secretRequest,
+                        String request, long now) {
         boolean secret = secretRequest || now - secretAt.getOrDefault(owner, Long.MIN_VALUE / 2) <= FLAG_BACK_MS;
         Scope asked = everyone ? Scope.SERVER : Scope.PLAYERS;
         Agreement made;
@@ -559,14 +579,14 @@ public final class Memory {
             Person p = person(owner, ownerName);
             List<String> names = players.stream().map(x -> x.toLowerCase(Locale.ROOT)).filter(x -> !x.equalsIgnoreCase(p.name)).distinct().sorted().toList();
             if (asked == Scope.PLAYERS && names.isEmpty()) return null;
-            checked = SharedCheck.check(clip(text, TEXT), asked, ownMessages(p), secret);
+            checked = SharedCheck.check(clip(text, TEXT), asked, secret);
             String kept = checked.kept() ? checked.why() : null;
             String key = checked.text().toLowerCase(Locale.ROOT);
             for (Agreement x : agreements) {
                 if (owner.equals(x.owner) && x.text.strip().toLowerCase(Locale.ROOT).equals(key)) return new Shared(x, kept);
             }
             made = new Agreement("a" + nextAgreement++, owner, p.name, checked.text(), checked.scope(),
-                    checked.scope() == Scope.PLAYERS ? names : List.of(), now, secret);
+                    checked.scope() == Scope.PLAYERS ? names : List.of(), now, secret, request);
             agreements.add(made);
             List<Agreement> own = agreements.stream().filter(x -> owner.equals(x.owner)).toList();
             for (int i = 0; i < own.size() - OWN_AGREEMENTS; i++) agreements.remove(own.get(i));
@@ -654,8 +674,12 @@ public final class Memory {
     public String context(UUID viewer, String name, String query, String dim, int[] pos) {
         List<String> parts = new ArrayList<>();
         String lang = language(viewer);
-        // The reply language from the player's own words (the study's E″: W10 answered an English question in Russian).
-        if (lang != null) parts.add("This player writes in " + lang + ": reply in " + lang + ".");
+        // The reply language (the study's E″: W10 answered an English question in Russian): the player's own words
+        // decide, their game's language is the hint (ADR-11: the server reads no words for it).
+        if (lang != null) {
+            parts.add("This player's game is in " + lang + ": reply in the language of their own words (" + lang
+                    + " when they are too short to tell).");
+        }
         String ag = agreementsText(viewer, name, query, dim, pos);
         if (!ag.isEmpty()) parts.add(ag);
         List<Line> last;
@@ -842,6 +866,7 @@ public final class Memory {
             j.add("players", names);
             j.addProperty("time", x.time);
             if (x.secret) j.addProperty("secret", true);
+            if (x.request != null) j.addProperty("request", x.request);
             a.add(j);
         }
         o.add("agreements", a);
@@ -923,7 +948,8 @@ public final class Memory {
                     j.getAsJsonArray("players").forEach(n -> names.add(n.getAsString()));
                     agreements.add(new Agreement(j.get("id").getAsString(), UUID.fromString(j.get("owner").getAsString()),
                             j.get("owner_name").getAsString(), j.get("text").getAsString(), Scope.of(j.get("scope").getAsString()),
-                            List.copyOf(names), j.get("time").getAsLong(), j.has("secret")));
+                            List.copyOf(names), j.get("time").getAsLong(), j.has("secret"),
+                            j.has("request") ? j.get("request").getAsString() : null));
                 }
                 for (JsonElement e : shared.getAsJsonArray("projects")) {
                     JsonObject j = e.getAsJsonObject();
@@ -946,7 +972,7 @@ public final class Memory {
                             j.has("name") ? j.get("name").getAsString() : null, j.has("request") ? j.get("request").getAsString() : null,
                             j.get("method").getAsString(), j.get("what").getAsString(), j.get("detail").getAsString(),
                             j.has("dimension") ? j.get("dimension").getAsString() : null, pos, j.has("personal"),
-                            new Privacy.Flags(j.has("secret"), j.has("prank"), false));
+                            new Privacy.Flags(j.has("secret"), j.has("prank")));
                     log.add(e);
                 }
             }

@@ -329,7 +329,7 @@ player may build in; an unasked build only on unclaimed chunks.
 
 ## Content limits
 
-Below the owner, whatever the policy says:
+Below the owner, unless your own profile lifts a limit by name (see the end of this section):
 
 - builds place plain block states only (no block entity data), and never a block in the tag `#almighty:never_build`:
   command blocks, structure and jigsaw blocks, spawners, barrier, light, bedrock, portals, end portal frames and
@@ -352,6 +352,14 @@ Below the owner, whatever the policy says:
   once per entity an `execute as|at` runs it for.
 
 Datapacks may add entries to all three tags.
+
+Each limit has a name, and a refusal names it (`content_kind`): `blocks.data`, `blocks.never_build`, `items.custom`,
+`items.never_give`, `items.spawn_egg`, `summon.never_summon`, `world.place`, `loot.table`, `entities.items`,
+`execute.passengers` and `content.unchecked`. Nothing lifts them by default. To lift one for a role and the roles
+above it, name it in that role's `kinds` in your own copy of the world's profile (`config/almighty/profiles/`).
+For example, `kinds = ["items.custom", …]` under `[roles.builder]` lets builders receive enchanted or named items
+beyond survival. `"*"` never lifts a limit: only its name does. Undoing an undo (a redo) replays block data, so it
+needs both `blocks.data` and `blocks.never_build`.
 
 ## Rules made for players
 

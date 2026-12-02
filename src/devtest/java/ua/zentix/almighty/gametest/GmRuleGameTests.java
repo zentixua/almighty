@@ -173,6 +173,37 @@ public final class GmRuleGameTests {
         });
     }
 
+    /**
+     * E5.1 (one rule lever): a script is an action of the declarative rule, so when stands beside it: a condition that
+     * does not hold keeps the script from running.
+     */
+    @GameTest(template = "floor", batch = "gm_rules_script_when", timeoutTicks = 100)
+    public static void aScriptRuleObeysWhen(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer p = player(h, "rule-script-when", UUID.randomUUID());
+        BlockPos at = h.absolutePos(new BlockPos(3, 2, 3)), mark = h.absolutePos(new BlockPos(6, 2, 6));
+        try {
+            JsonObject spec = new JsonObject();
+            spec.addProperty("event", Gt.BREAK_EVENT);
+            spec.addProperty("name", "script-when");
+            spec.add("when", com.google.gson.JsonParser.parseString("{\"no_such_field\": {\"exists\": true}}"));
+            spec.addProperty("script", String.format(Locale.ROOT,
+                    "event.level.setBlock(new BlockPos(%d, %d, %d), Blocks.GOLD_BLOCK.defaultBlockState(), 3)", mark.getX(), mark.getY(), mark.getZ()));
+            JsonObject added = call(gm, "rule.add", spec.toString()).getAsJsonObject();
+            check(added.toString().contains("script"), "a script rule with when is accepted: " + added);
+            breaks(h, at, p);
+            check(h.getLevel().getBlockState(mark).isAir(), "the condition does not hold: the script did not run");
+        } finally {
+            try {
+                call(gm, "rule.remove", "{\"name\":\"script-when\"}");
+            } catch (Exception ignored) {
+                // Not added.
+            }
+            h.getLevel().getServer().getPlayerList().remove(p);
+        }
+        h.succeed();
+    }
+
     /** Final audit M1: below owner, a rule that writes event fields to the feed (they carry players' places) needs observe.players. */
     @GameTest(template = "floor", batch = "gm_rules_fields")
     public static void fieldRulesNeedObservePlayers(GameTestHelper h) throws Exception {

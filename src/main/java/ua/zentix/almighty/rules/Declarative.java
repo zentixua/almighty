@@ -20,7 +20,8 @@ import java.util.regex.Pattern;
  * <ul>
  * <li>{@code when}: {@code {"path": value}} (equal), or {@code {"path": {"ne"|"lt"|"gt"|"in"|"contains"|"exists": x}}};
  * all must hold.</li>
- * <li>{@code then}: a list of {@code "cancel"}, {@code "emit"}, {@code {"say": text, "to"?: name, "style"?}},
+ * <li>{@code then}: a list of {@code "cancel"}, {@code "emit"}, {@code "script"} (the rule's script, E5.1: one rule lever,
+ * {@code rule.add {script}} alone is {@code then: ["script"]}), {@code {"say": text, "to"?: name, "style"?}},
  * {@code {"command": text}}. {@code {path}} in say text is the field's text; in {@code to} and commands only values
  * of letters, digits and {@code _ : . -} are filled in (no command injection through chat text or names).</li>
  * </ul>
@@ -85,6 +86,16 @@ public final class Declarative {
         public boolean emits() {
             return then.stream().anyMatch(a -> a.kind.equals("emit"));
         }
+
+        /** Whether the rule's script runs as one of the actions (E5.1). */
+        public boolean scripts() {
+            return then.stream().anyMatch(a -> a.kind.equals("script"));
+        }
+
+        /** Whether a fire needs the event's fields: conditions, or an action that reads them (not a script alone). */
+        public boolean needsFields() {
+            return !when.isEmpty() || then.stream().anyMatch(a -> !a.kind.equals("script"));
+        }
     }
 
     /** Whether a say speaks to everyone: anything but a chat line to the creator player themself (case-insensitive). */
@@ -128,11 +139,11 @@ public final class Declarative {
         }
         if (list.isEmpty() || list.size() > MAX_ACTIONS) throw RpcException.badRequest("then: 1 to " + MAX_ACTIONS + " actions");
         for (JsonElement a : list) {
-            if (a.isJsonPrimitive() && Set.of("cancel", "emit").contains(a.getAsString())) {
+            if (a.isJsonPrimitive() && Set.of("cancel", "emit", "script").contains(a.getAsString())) {
                 actions.add(new Action(a.getAsString(), null, null, null));
                 continue;
             }
-            if (!a.isJsonObject()) throw RpcException.badRequest("then: \"cancel\", \"emit\", {\"say\": text}, {\"command\": text}");
+            if (!a.isJsonObject()) throw RpcException.badRequest("then: \"cancel\", \"emit\", \"script\", {\"say\": text}, {\"command\": text}");
             JsonObject o = a.getAsJsonObject();
             if (o.has("say")) {
                 String text = string(o, "say");
@@ -142,7 +153,7 @@ public final class Declarative {
             } else if (o.has("command")) {
                 actions.add(new Action("command", string(o, "command"), null, null));
             } else {
-                throw RpcException.badRequest("then: \"cancel\", \"emit\", {\"say\": text}, {\"command\": text}");
+                throw RpcException.badRequest("then: \"cancel\", \"emit\", \"script\", {\"say\": text}, {\"command\": text}");
             }
         }
         return new Decl(w, List.copyOf(actions));

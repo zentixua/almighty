@@ -862,7 +862,11 @@ checked at add and at each fire: the fields carry players' names and places); a 
 
 Declarative rules (`rules/Declarative`, plan 4.12; node `almighty.rules`, builder): `when` (conditions on the
 event's fields as a rule without a script reports them: equal, `ne`, `lt`, `gt`, `in`, `contains`, `exists`) and
-`then` (`cancel`, `emit`, `{say, to?, style?}`, `{command}`). `{path}` fills say text with any value, but `to` and
+`then` (`cancel`, `emit`, `script`, `{say, to?, style?}`, `{command}`). One rule lever (E5.1, ADR-5): a Groovy
+script is the `script` action of a declarative rule (`rule.add {script}` alone is `then: ["script"]`; with `then` it
+runs where `"script"` stands, else last), so `when` stands beside it, every action runs as the creator through the
+same per-fire rights check (`engine` for a script) inside the rule's journal change, and a script alone builds no
+event fields (`Decl.needsFields`). `{path}` fills say text with any value, but `to` and
 commands only with plain names, ids and numbers (`Declarative.Unsafe`: chat text never becomes a command). A rule
 is bound to its creator (`creator` and `expires` in its saved spec, set by the server, never by parameters): the
 requester of the `rule.add` call, or the agent unasked; the owner's rules (console, internal, an owner's request,

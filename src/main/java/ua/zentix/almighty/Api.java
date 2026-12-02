@@ -712,8 +712,23 @@ public final class Api {
         });
         // A worker's word that the owner's limits hold requests back: players see their place in line only while every
         // live worker of the agent reports one (brief X5; E8.4: per worker, so two runners never overwrite each other).
-        m.put("requests.limit", a -> CompletableFuture.completedFuture(gm.requests().limit(a.caller().name(), a.caller().worker(),
-                lane(a, null), a.string("reason", null), a.bool("reached", true))));
+        m.put("requests.limit", a -> {
+            // G19: what the worker spent on the model in the last hour, beside its limits (or alone).
+            if (a.has("spend")) {
+                JsonObject sp = a.object("spend");
+                double usd = sp.has("last_hour_usd") ? sp.get("last_hour_usd").getAsDouble() : -1;
+                double budget = sp.has("budget_per_hour_usd") ? sp.get("budget_per_hour_usd").getAsDouble() : 0;
+                if (!(usd >= 0)) throw RpcException.badRequest("spend: {last_hour_usd, budget_per_hour_usd?}, dollars");
+                gm.requests().spend(a.caller().name(), a.caller().worker(), usd, budget);
+                if (!a.has("reached") && !a.has("reason")) {
+                    JsonObject now = gm.requests().describe(), out = new JsonObject();
+                    out.add("spend", now.has("spend") ? now.getAsJsonObject("spend") : new JsonObject());
+                    return CompletableFuture.completedFuture(out);
+                }
+            }
+            return CompletableFuture.completedFuture(gm.requests().limit(a.caller().name(), a.caller().worker(),
+                    lane(a, null), a.string("reason", null), a.bool("reached", true)));
+        });
         m.put("memory.search", a -> {
             java.util.UUID player = a.caller().requester();
             if (player == null) throw RpcException.badRequest("memory.search: the player's memory, with lease (or for)");

@@ -915,6 +915,18 @@ class Limits(Base):
         self.assertEqual({"reached": False}, self.bridge.of("requests.limit")[-1])
         self.assertEqual(1, len(self.bridge.of("requests.take")))
 
+    async def test_the_spend_is_told_to_the_server(self):
+        """G19: the last hour's model cost and the owner's budget reach the server, at most once a minute, so the GM can
+        quote them from status instead of guessing."""
+        r = self.make(budget_per_hour=2.0)
+        self.budget.add(0.25)
+        await r.report_spend()
+        await r.report_spend()
+        self.assertEqual([{"spend": {"last_hour_usd": 0.25, "budget_per_hour_usd": 2.0}}], self.bridge.of("requests.limit"))
+        self.clock.t += 61
+        await r.report_spend()
+        self.assertEqual(2, len(self.bridge.of("requests.limit")))
+
     def test_model_limit_text(self):
         from sessions import model_limited
         for t in ("Error code: 429 rate_limit_error", "overloaded_error", "API Error: 529", "Rate limit reached"):

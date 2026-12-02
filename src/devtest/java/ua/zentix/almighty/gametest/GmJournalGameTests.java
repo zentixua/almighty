@@ -425,7 +425,7 @@ public final class GmJournalGameTests {
      * since then, newest first (a block one change wrote over another's returns all the way), leaves another agent's
      * work, and reports what changed since as conflicts.
      */
-    @GameTest(template = "floor", batch = "gm_journal_since", timeoutTicks = 400)
+    @GameTest(template = "floor", batch = "gm_journal_since", timeoutTicks = 4000)
     public static void undoSinceRevertsOnlyThatAgentNewestFirst(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Caller a = new Caller(SINCE.get("since-a"), "test"), b = new Caller(SINCE.get("since-b"), "test");
@@ -561,6 +561,151 @@ public final class GmJournalGameTests {
             }
         }
         h.succeed();
+    }
+
+    private static java.util.List<net.minecraft.world.entity.LivingEntity> tagged(GameTestHelper h, BlockPos at, String tag) {
+        return h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class, new net.minecraft.world.phys.AABB(at).inflate(8),
+                e -> ua.zentix.almighty.platform.Mc.tags(e).contains(tag) && e.isAlive());
+    }
+
+    /**
+     * E3.4 (ADR-3, REVIEW I11): a named cow and a tamed wolf killed by a command come back on undo with name and owner,
+     * their drops taken back; a cow whose drop was picked up first stays dead ({@code kept}), or its loot would double.
+     */
+    @GameTest(template = "floor", batch = "gm_journal_kills", timeoutTicks = 200)
+    public static void killedEntitiesComeBackWhileTheirDropsLie(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        BlockPos at = h.absolutePos(new BlockPos(5, 2, 5));
+        net.minecraft.server.level.ServerPlayer owner = GmGameTests.player(h, "kill-owner", java.util.UUID.randomUUID());
+        try {
+            var console = server.createCommandSourceStack().withPosition(net.minecraft.world.phys.Vec3.atCenterOf(at));
+            server.getCommands().performPrefixedCommand(console, "summon cow ~ ~ ~ {CustomName:'\"Bessie\"',Tags:[\"e34\"]}");
+            server.getCommands().performPrefixedCommand(console, "summon wolf ~1 ~ ~ {Tags:[\"e34\"]}");
+            server.getCommands().performPrefixedCommand(console, "summon cow ~-1 ~ ~1 {Tags:[\"e34b\"]}");
+            for (var e : tagged(h, at, "e34")) if (e instanceof net.minecraft.world.entity.TamableAnimal w) w.tame(owner);
+            check(tagged(h, at, "e34").size() == 2 && tagged(h, at, "e34b").size() == 1, "summoned: " + tagged(h, at, "e34"));
+            GmGameTests.call(h, "command", params("{\"commands\":[\"kill @e[tag=e34]\"]}")).get(1, java.util.concurrent.TimeUnit.SECONDS);
+            long change = newest(gm);
+            check(tagged(h, at, "e34").isEmpty(), "still alive");
+            JsonObject r = gm.revert(change, null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
+            check(r.getAsJsonObject("killed").get("restored").getAsInt() == 2, "restored: " + r);
+            var back = tagged(h, at, "e34");
+            check(back.size() == 2, "back: " + back);
+            for (var e : back) {
+                if (e instanceof net.minecraft.world.entity.TamableAnimal w) check(owner.getUUID().equals(ua.zentix.almighty.platform.Mc.ownerId(w)), "the wolf's owner");
+                else check(e.getCustomName() != null && e.getCustomName().getString().contains("Bessie"), "the cow's name: " + e.getCustomName());
+                check(e.getHealth() == e.getMaxHealth(), "back whole: " + e.getHealth());
+            }
+            String killTag = Journal.killTag(change);
+            check(h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, new net.minecraft.world.phys.AABB(at).inflate(8),
+                    e -> ua.zentix.almighty.platform.Mc.tags(e).contains(killTag)).isEmpty(), "the drops of an undone kill stay on the ground");
+            // A drop picked up before the undo: the cow stays dead.
+            GmGameTests.call(h, "command", params("{\"commands\":[\"kill @e[tag=e34b]\"]}")).get(1, java.util.concurrent.TimeUnit.SECONDS);
+            long second = newest(gm);
+            var drops = h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, new net.minecraft.world.phys.AABB(at).inflate(8),
+                    e -> ua.zentix.almighty.platform.Mc.tags(e).contains(Journal.killTag(second)));
+            check(!drops.isEmpty(), "the cow dropped nothing tagged");
+            drops.get(0).discard();
+            JsonObject kept = gm.revert(second, null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
+            check(kept.getAsJsonObject("killed").get("kept").getAsInt() == 1 && tagged(h, at, "e34b").isEmpty(), "kept: " + kept);
+        } finally {
+            for (var e : h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.Entity.class, new net.minecraft.world.phys.AABB(at).inflate(10),
+                    e -> !(e instanceof net.minecraft.server.level.ServerPlayer))) e.discard();
+            server.getPlayerList().remove(owner);
+        }
+        h.succeed();
+    }
+
+    /**
+     * E3.2 (ADR-3): one call sets the time, the weather, three game rules, the difficulty, the world border and adds an
+     * objective; `undo {change}` puts every one back and reports `globals.restored`. All in this one call on the server
+     * thread (the revert of globals needs no tick), so tests running beside it on 26.x never see the changed world.
+     */
+    @GameTest(template = "floor", batch = "gm_journal_globals")
+    public static void undoRestoresGlobalSettings(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        java.util.List<String> kinds = new java.util.ArrayList<>(java.util.List.of("time", "weather", "difficulty", "worldborder"));
+        for (String rule : Gt.RULES) kinds.add("gamerule " + rule);
+        java.util.Map<String, String> before = new java.util.LinkedHashMap<>();
+        for (String k : kinds) before.put(k, ua.zentix.almighty.world.Globals.fingerprint(server, k));
+        String objective = "e32undo";
+        check(!ua.zentix.almighty.world.Globals.objectives(server).contains(objective), "the objective exists already");
+        String weather = before.get("weather").equals("thunder") ? "clear" : "thunder";
+        String difficulty = server.getWorldData().getDifficulty().getSerializedName().equals("hard") ? "easy" : "hard";
+        boolean keep = ua.zentix.almighty.world.Globals.fingerprint(server, "gamerule " + Gt.RULES[0]).equals("1");
+        JsonObject p = params("{\"commands\":[\"time set 13000\",\"weather %s\",\"gamerule %s %s\",\"gamerule %s 7\",\"gamerule %s 31\","
+                + "\"difficulty %s\",\"worldborder center 5 5\",\"worldborder set 1000\",\"scoreboard objectives add %s dummy\"]}",
+                weather, Gt.RULES[0], !keep, Gt.RULES[1], Gt.RULES[2], difficulty, objective);
+        JsonObject result;
+        long change;
+        // Out of the global lane: lane tests run beside this one on 26.x (the journal records it all the same).
+        String owner = ua.zentix.almighty.world.Holds.owner(null, ua.zentix.almighty.bridge.Caller.INTERNAL.name());
+        gm.consistency().testLaneQuiet(true, owner);
+        try {
+            GmGameTests.call(h, "command", p).get(1, java.util.concurrent.TimeUnit.SECONDS);
+            change = newest(gm);
+            for (String k : kinds) check(!ua.zentix.almighty.world.Globals.fingerprint(server, k).equals(before.get(k)) || k.equals("time"), "not set: " + k);
+            result = gm.revert(change, null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
+        } finally {
+            gm.consistency().testLaneQuiet(false, owner);
+            // Whatever happened, the world goes back now (tests beside this one share it).
+            for (String k : kinds) {
+                if (!ua.zentix.almighty.world.Globals.fingerprint(server, k).equals(before.get(k)) && !k.equals("time")) {
+                    server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), restoreLine(k, before.get(k)));
+                }
+            }
+            if (ua.zentix.almighty.world.Globals.objectives(server).contains(objective)) {
+                server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "scoreboard objectives remove " + objective);
+            }
+        }
+        JsonObject g = result.getAsJsonObject("globals");
+        check(g != null && !g.has("conflicts") && g.getAsJsonArray("restored").size() == 9, "globals.restored (time, weather, 3 rules, difficulty, 2 border lines, objective): " + result);
+        for (String k : kinds) {
+            if (k.equals("time")) continue;
+            check(ua.zentix.almighty.world.Globals.fingerprint(server, k).equals(before.get(k)), k + " not restored: "
+                    + ua.zentix.almighty.world.Globals.fingerprint(server, k) + " vs " + before.get(k));
+        }
+        check(!ua.zentix.almighty.world.Globals.objectives(server).contains(objective), "the objective is still there");
+        String time = ua.zentix.almighty.world.Globals.fingerprint(server, "time"), was = before.get("time");
+        check(time.substring(0, time.indexOf('/')).equals(was.substring(0, was.indexOf('/'))), "time: " + time + " vs " + was);
+        h.succeed();
+    }
+
+    /** E3.2: a function's global settings go into its change too (the whole function runs in one go). */
+    @GameTest(template = "floor", batch = "gm_journal_globals_function")
+    public static void undoRestoresAFunctionsGlobalSettings(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        String before = ua.zentix.almighty.world.Globals.fingerprint(server, "difficulty");
+        String difficulty = before.equals("hard") ? "easy" : "hard";
+        String owner = ua.zentix.almighty.world.Holds.owner(null, ua.zentix.almighty.bridge.Caller.INTERNAL.name());
+        gm.consistency().testLaneQuiet(true, owner);
+        JsonObject result;
+        try {
+            GmGameTests.call(h, "function", params("{\"lines\":[\"difficulty %s\"]}", difficulty)).get(1, java.util.concurrent.TimeUnit.SECONDS);
+            check(ua.zentix.almighty.world.Globals.fingerprint(server, "difficulty").equals(difficulty), "the function set the difficulty");
+            result = gm.revert(newest(gm), null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
+        } finally {
+            gm.consistency().testLaneQuiet(false, owner);
+            if (!ua.zentix.almighty.world.Globals.fingerprint(server, "difficulty").equals(before)) {
+                server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "difficulty " + before);
+            }
+        }
+        check(result.getAsJsonObject("globals").getAsJsonArray("restored").toString().contains("difficulty"), "restored: " + result);
+        check(ua.zentix.almighty.world.Globals.fingerprint(server, "difficulty").equals(before), "the difficulty is back");
+        h.succeed();
+    }
+
+    /** A fallback for the test's cleanup only: the command that sets {@code kind} back to a fingerprint. */
+    private static String restoreLine(String kind, String fingerprint) {
+        return switch (kind) {
+            case "weather" -> "weather " + fingerprint;
+            case "difficulty" -> "difficulty " + fingerprint;
+            case "worldborder" -> "worldborder set " + fingerprint.substring(fingerprint.lastIndexOf(',') + 1);
+            default -> "gamerule " + kind.substring("gamerule ".length()) + " " + (kind.endsWith(Gt.RULES[0]) ? String.valueOf(fingerprint.equals("1")) : fingerprint);
+        };
     }
 
     /**

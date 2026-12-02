@@ -61,7 +61,7 @@ public final class Tools {
     /**
      * Every tool takes {@code for} (plan 4.13: one optional parameter everywhere, no new tools): the ticket of the
      * player's message the call answers. The server then acts with that player's rights (capped by the agent's
-     * ceiling), runs irreversible commands only after that player confirms, and sends the player a receipt.
+     * ceiling), asks that player first only for what the owner listed in confirm_first, and sends the player a receipt.
      */
     public static final String FOR = "Ticket of the player's message this call answers (the ticket field of an addressed event): "
             + "the server then acts with that player's rights, asks them to confirm what cannot be undone and tells them "

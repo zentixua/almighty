@@ -192,7 +192,7 @@ class RightsTableDiffTest {
         Nodes.granted(roles::of);
         Nodes.kindGrants(roles::kindHeld);
         Nodes.handler(handler(plugin));
-        Nodes.byEffect(() -> true);
+        Nodes.roleOption(() -> true);
     }
 
     @AfterAll
@@ -200,7 +200,7 @@ class RightsTableDiffTest {
         Nodes.handler(null);
         Nodes.kindGrants((n, r) -> false);
         Nodes.granted(id -> null);
-        Nodes.byEffect(() -> false);
+        Nodes.roleOption(() -> false);
         Nodes.snapshot(Map.of(), Map.of(), true);
     }
 

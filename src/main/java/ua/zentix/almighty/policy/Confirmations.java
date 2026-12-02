@@ -22,13 +22,12 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.LongSupplier;
-import java.util.regex.Pattern;
 
 /**
  * Human confirmation, done by the server (plan 4.8). Two kinds:
  * <ul>
- * <li><b>Requester</b>: a player's request that is irreversible for others (kills, items, effects, inventory
- * clears, bans …) or listed in {@code confirm_first} waits until that same player confirms the exact call;</li>
+ * <li><b>Requester</b>: a player's request of a kind the owner listed in {@code confirm_first} waits until that
+ * same player confirms the exact call (ADR-4, E1.5: nothing else asks the requester; a map reset asks an owner);</li>
  * <li><b>Admin</b>: a request above the player's rights, of a kind the owner listed in {@code ask_admin}, waits for
  * an admin who holds the right. Rate-limited per player (1 per 10 minutes) and overall (20 per hour), merged with an
  * identical waiting request, and announced in one quiet digest line, never one ping per request.</li>
@@ -47,30 +46,17 @@ public final class Confirmations {
 
     public enum State { WAITING, ALLOWED, DENIED, EXPIRED, DONE, FAILED }
 
-    /**
-     * Commands a player's request may run without confirming (plan 4.2): their effects can be undone (blocks, once
-     * the change journal records them) or touch nobody. Everything else — kills, items, effects, bans, data,
-     * summons, functions, schedules, any mod command — waits for the requester, unless it is {@link #SELF_ONLY} and
-     * aimed at the requester alone. An allowlist, so commands nobody thought of are confirmed, not let through.
-     */
-    static final Set<String> SAFE = Set.of("time", "weather", "say", "me", "msg", "tell", "w", "teammsg", "tm", "list",
-            "locate", "playsound", "stopsound", "particle", "help", "trigger", "seed", "setblock", "fill", "clone", "place",
-            "fillbiome");
-    /** Commands that need no confirmation when they act only on the requester ({@code @s}, their name or UUID). */
-    static final Set<String> SELF_ONLY = Set.of("tp", "teleport", "give", "effect", "clear", "gamemode", "xp", "experience",
-            "enchant", "kill", "spawnpoint", "title", "ride", "attribute", "item", "advancement", "recipe");
     static final int PER_REQUESTER = 3;
     static final int PER_AGENT = 20;
 
-    private static final Pattern WORD = Pattern.compile("\\S+");
     private static final SecureRandom RANDOM = new SecureRandom();
 
     public static final class Pending {
         public final String id;
         final String nonce;
         public final Kind kind;
-        /** What the question says of undoing it ({@link #undo}). */
-        public final Undo undo;
+        /** What the question says of undoing it ({@link #undo}; the decision path may know more, from the effects). */
+        public volatile Undo undo;
         public final Caller caller;
         public final String method;
         public final JsonObject params;
@@ -123,7 +109,7 @@ public final class Confirmations {
             this.id = hex(6);
             this.nonce = nonce;
             this.kind = kind;
-            this.undo = Confirmations.undo(method, params, requesterName, requester);
+            this.undo = Confirmations.undo(method);
             this.caller = caller;
             this.method = method;
             this.params = params.deepCopy();
@@ -235,174 +221,21 @@ public final class Confirmations {
         return colon >= 0 ? r.substring(colon + 1) : r;
     }
 
-    /**
-     * Whether a call needs its requester's confirmation: any command not in {@link #SAFE}, unless it is
-     * {@link #SELF_ONLY} and every target is the requester; or a kind in {@code confirm_first}.
-     */
-    public static boolean needsRequester(String method, JsonObject p, String requesterName, Set<String> confirmFirst) {
-        return needsRequester(method, p, requesterName, null, confirmFirst);
-    }
-
-    public static boolean needsRequester(String method, JsonObject p, String requesterName, UUID requester, Set<String> confirmFirst) {
-        for (String k : kinds(method, p)) if (confirmFirst.contains(k)) return true;
-        if (!method.equals("command") && !method.equals("function")) return false;
-        for (String c : commands(method, p)) {
-            boolean selfOnly = false;
-            for (String seg : segments(c)) {
-                String root = root(seg);
-                if (root.equals("execute") || root.equals("return")) continue;
-                if (SELF_ONLY.contains(root)) selfOnly = true;
-                else if (!SAFE.contains(root)) return true;
-            }
-            // execute as/at <targets> runs even a safe command once per target, where they stand (lava under each of
-            // @a): with execute, the targets must be the requester too (review of the rights fixes).
-            boolean executes = segments(c).stream().anyMatch(seg -> root(seg).equals("execute"));
-            if ((selfOnly || executes) && !onlySelf(c, requesterName, requester)) return true;
-        }
-        return false;
-    }
-
-    /**
-     * Whether a command call acts only on its requester: every command is {@link #SELF_ONLY} and aimed only at them
-     * (an item, an effect, their own teleport). Such an act is personal: the memory shows it to that player alone.
-     */
-    public static boolean personal(String method, JsonObject p, String requesterName, UUID requester) {
-        if (!method.equals("command") && !method.equals("function")) return false;
-        List<String> commands = commands(method, p);
-        if (commands.isEmpty()) return false;
-        for (String c : commands) {
-            boolean acts = false;
-            for (String seg : segments(c)) {
-                String root = root(seg);
-                if (root.equals("execute") || root.equals("return")) continue;
-                if (!SELF_ONLY.contains(root)) return false;
-                acts = true;
-            }
-            if (!acts || !onlySelf(c, requesterName, requester)) return false;
-        }
-        return true;
-    }
-
     /** What a question may truthfully say of undoing a call afterwards. */
     public enum Undo {
         /** Only block writes the change journal records and the requester's [Undo] reverts: "You can undo it." */
         REVERTIBLE,
-        /** Asked because it is irreversible for others (kills, items, effects …), which no undo covers: "It cannot be undone." */
-        PERMANENT,
-        /** Neither claim is true: asked only through {@code confirm_first}, or a teleport (nothing is lost, nothing reverts it). */
+        /** Nothing is claimed: what undo covers is not known for it here (E3.8 makes it data per effect kind). */
         UNSTATED
     }
 
-    /** Commands whose every effect is block writes the change journal records and reverts ({@code audit/Journal}). */
-    static final Set<String> JOURNALED = Set.of("setblock", "fill", "clone");
-
     /**
-     * What undo covers for a call: {@link Undo#PERMANENT} when the call is asked for being irreversible for others (as
-     * {@link #needsRequester} without {@code confirm_first}: lava under another player is a fill, and their death is
-     * not undone) and is not a teleport; else {@link Undo#REVERTIBLE} for {@code build} and for commands that only set,
-     * fill or clone blocks (no {@code destroy} mode, whose drops stay; under {@code execute} without {@code store},
-     * which writes scores or data the journal does not keep); else {@link Undo#UNSTATED}.
+     * What undo covers for a call before its effects are read: a {@code build} is block writes the journal reverts;
+     * anything else claims nothing here (the decision path sets {@link Undo#REVERTIBLE} when every effect it read is
+     * {@code blocks}, {@code GmServer.decide}).
      */
-    public static Undo undo(String method, JsonObject p, String requesterName, UUID requester) {
-        if (method.equals("build")) return Undo.REVERTIBLE;
-        if (!method.equals("command") && !method.equals("function")) return Undo.UNSTATED;
-        List<String> commands = commands(method, p);
-        if (commands.isEmpty()) return Undo.UNSTATED;
-        boolean journaled = true, teleports = true, reads = true;
-        for (String c : commands) {
-            List<String> segs = segments(c);
-            // execute … store writes the result (scores, entity or block data): neither journaled nor a read.
-            if (root(segs.get(0)).equals("execute") && segs.get(0).matches("(?is).*\\bstore\\b.*")) journaled = reads = false;
-            if (segs.get(segs.size() - 1).matches("(?is).*\\sdestroy\\b.*")) journaled = false;
-            boolean acts = false;
-            for (String seg : segs) {
-                String root = root(seg);
-                if (root.equals("execute") || root.equals("return")) continue;
-                acts = true;
-                if (!JOURNALED.contains(root)) journaled = false;
-                if (!root.equals("tp") && !root.equals("teleport")) teleports = false;
-                if (!readsData(seg)) reads = false;
-            }
-            if (!acts) journaled = teleports = reads = false;
-        }
-        // B1: a read changes nothing, so "it cannot be undone" would be untrue (lab 29.11: `data get` asked so).
-        if (teleports || reads) return Undo.UNSTATED;
-        if (needsRequester(method, p, requesterName, requester, Set.of())) return Undo.PERMANENT;
-        return journaled ? Undo.REVERTIBLE : Undo.UNSTATED;
-    }
-
-    /** Whether a command segment only reads game data ({@code data get …}): nothing to undo. */
-    static boolean readsData(String seg) {
-        String[] t = seg.strip().split("\\s+");
-        return t.length > 1 && root(t[0]).equals("data") && t[1].equalsIgnoreCase("get");
-    }
-
-    /**
-     * Scenario P10: a call that is one teleport between the requester and one other player ({@code tp Bob},
-     * {@code tp @s Bob}, {@code tp Me Bob}, {@code tp Bob Me}): that other player's name, who confirms it (being
-     * visited or moved is theirs to allow); null for anything else (the requester confirms as before).
-     */
-    public static String teleportPartner(String method, JsonObject p, String requesterName) {
-        if (!method.equals("command") && !method.equals("function")) return null;
-        List<String> commands = commands(method, p);
-        if (commands.size() != 1) return null;
-        List<String> segs = segments(commands.get(0));
-        if (segs.size() != 1) return null;
-        String[] t = segs.get(0).strip().split("\\s+");
-        String root = root(segs.get(0));
-        if (!root.equals("tp") && !root.equals("teleport")) return null;
-        java.util.function.Predicate<String> self = w -> w.equals("@s") || w.equalsIgnoreCase(requesterName);
-        java.util.function.Predicate<String> name = w -> w.matches("[.*]?[A-Za-z0-9_]{1,16}") && !self.test(w) && looksLikePlayer(w);
-        if (t.length == 2 && name.test(t[1])) return t[1];
-        if (t.length == 3 && self.test(t[1]) && name.test(t[2])) return t[2];
-        if (t.length == 3 && name.test(t[1]) && self.test(t[2])) return t[1];
-        return null;
-    }
-
-    /** Every target in the command is the requester: no selector but {@code @s}, no other name or UUID, no {@code execute on}. */
-    private static boolean onlySelf(String c, String requesterName, UUID requester) {
-        String text = c.strip().replaceFirst("^[/$]+", "");
-        // A quoted name targets a player just as well ("kill \"Friend\""): any quoted word that is not the requester.
-        var quoted = java.util.regex.Pattern.compile("\"((?:[^\"\\\\]|\\\\.)*)\"|'((?:[^'\\\\]|\\\\.)*)'").matcher(text);
-        while (quoted.find()) {
-            String q = quoted.group(1) != null ? quoted.group(1) : quoted.group(2);
-            if (q.matches("[.*]?[A-Za-z0-9_]{1,16}") && !q.equalsIgnoreCase(requesterName) && looksLikePlayer(q)) return false;
-        }
-        var m = WORD.matcher(text);
-        String prev = "";
-        while (m.find()) {
-            // Quotes taken off: the game reads a quoted name or UUID as the same target.
-            String w = m.group().replaceAll("^[\"']+|[\"',]+$", "");
-            if (w.startsWith("@") && !w.equals("@s") && !w.startsWith("@s[")) return false;
-            if (prev.equalsIgnoreCase("on")) return false;
-            // UUIDs as the game reads them: groups may drop leading zeros (0-0-0-0-1).
-            if (w.matches("[0-9a-fA-F]+(-[0-9a-fA-F]+){4}")) {
-                UUID id;
-                try {
-                    id = UUID.fromString(w);
-                } catch (IllegalArgumentException e) {
-                    return false;
-                }
-                if (!id.equals(requester)) return false;
-            }
-            // Names: offline and Floodgate names can be 1 or 2 characters, Floodgate ones start with a dot or star
-            // (.Steve is another player than Steve: compared whole).
-            String name = w.startsWith(".") || w.startsWith("*") ? w.substring(1) : w;
-            if (name.matches("[A-Za-z0-9_]{1,16}") && !w.equalsIgnoreCase(requesterName) && looksLikePlayer(w)) return false;
-            prev = w;
-        }
-        return true;
-    }
-
-    /** Names are told from keywords by the server ({@link #players}); without one any name counts as another player. */
-    private static volatile java.util.function.Predicate<String> players = w -> true;
-
-    public static void players(java.util.function.Predicate<String> isPlayerName) {
-        players = isPlayerName;
-    }
-
-    private static boolean looksLikePlayer(String w) {
-        return players.test(w);
+    public static Undo undo(String method) {
+        return method.equals("build") ? Undo.REVERTIBLE : Undo.UNSTATED;
     }
 
     /** The exact call as the decider sees it: commands verbatim, other calls as method and clipped parameters. */

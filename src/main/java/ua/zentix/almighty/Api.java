@@ -208,9 +208,9 @@ public final class Api {
             boolean settles = !server.isSameThread();
             return gm.onMain(() -> {
                 java.util.List<String> cmds = ua.zentix.almighty.policy.Confirmations.commands("command", a.raw());
-                // A chat button's own tp is decided here too, as the clicker's own request (kind self.move, E0.7): the
-                // click carries no level of its own on a by-effect world.
-                if (r != null && a.raw().has(ua.zentix.almighty.policy.Gate.BY_EFFECT)) {
+                // An agent's call is decided by effect here (one path, E1.6); a chat button's own tp too, as the clicker's
+                // own request (kind self.move, E0.7).
+                if (r != null) {
                     // F5: decided by effect in this task, then run; no question but a map reset's.
                     var decided = gm.decide(a.caller(), r, "command", a.raw(), cmds, true);
                     gm.commandZone(a, decided.as(), false);
@@ -222,17 +222,13 @@ public final class Api {
                     // F8: the strike window opens before the lines run (strikes is evaluated first).
                     return explosions(gm.strikes(a.caller(), "command", a.raw(), decided.as()), commandsRecorded(gm, a, decided.as(), shapes, lines));
                 }
-                CommandRunner.As as = gm.commandAs(r, ua.zentix.almighty.policy.Confirmations.commands("command", a.raw()));
-                var takes = gm.commandContent(a.caller(), r, "command", a.raw(), as);
+                // In-process (the console, the server, GameTest): level 4, nothing decided or charged.
+                CommandRunner.As as = gm.commandAs(null);
                 gm.commandZone(a, as, false);
-                gm.askAdmin(a.caller(), r, "command", a.raw(), as);
-                // Box holds and the global lane (VISION V22): refuse block edits where another request's work is held
-                // (before anything is charged), record global settings in the order they ran.
+                // Box holds and the global lane (VISION V22): refuse block edits where another request's work is held,
+                // record global settings in the order they ran.
                 List<String> lines = a.strings("commands");
-                var shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, as), lines,
-                        r == null || r.effective() == ua.zentix.almighty.policy.Role.OWNER);
-                if (r != null) gm.gate().charge(a.caller().name(), a.caller().requester(), takes);
-                gm.shadow(a.caller(), r, "command", a.raw(), "ran");
+                var shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, as), lines, true);
                 return explosions(gm.strikes(a.caller(), "command", a.raw(), as), commandsRecorded(gm, a, as, shapes, lines));
             }).thenCompose(out -> settles ? gm.consistency().settle(a.caller(), out) : CompletableFuture.completedFuture(out));
         });
@@ -243,7 +239,7 @@ public final class Api {
             ua.zentix.almighty.policy.Gate.Rights r = a.caller().agent() == null ? null : gm.gate().rights(a.caller(), a.raw());
             if (r != null) CommandVolume.check(ua.zentix.almighty.policy.Confirmations.commands("function", a.raw()), r.effective() == ua.zentix.almighty.policy.Role.OWNER);
             boolean settles = !server.isSameThread();
-            if (r != null && a.raw().has(ua.zentix.almighty.policy.Gate.BY_EFFECT)) {
+            if (r != null) {
                 // Line by line, so each line's global setting reaches the lane (VISION V22) and the result settles.
                 // F8: the window opens before the lines run (a line may strike at once); a refused function keeps an
                 // empty change with a window, which records only blasts there.
@@ -251,16 +247,14 @@ public final class Api {
                         .thenCompose(out -> settles ? gm.consistency().settle(a.caller(), out) : CompletableFuture.completedFuture(out));
             }
             return gm.onMain(() -> {
-                CommandRunner.As as = gm.commandAs(r);
-                var takes = gm.commandContent(a.caller(), r, "function", a.raw(), as);
+                // In-process: level 4, the whole function at once.
+                CommandRunner.As as = gm.commandAs(null);
                 gm.commandZone(a, as, true);
-                gm.askAdmin(a.caller(), r, "function", a.raw(), as);
                 // Box holds (VISION V22): lines whose edit box is known before they run (no macro, no moving execute).
-                gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, as), a.strings("lines"),
-                        r == null || r.effective() == ua.zentix.almighty.policy.Role.OWNER);
-                if (r != null) gm.gate().charge(a.caller().name(), a.caller().requester(), takes);
-                gm.shadow(a.caller(), r, "function", a.raw(), "ran");
-                return explosions(gm.strikes(a.caller(), "function", a.raw(), as), CommandRunner.function(server, a, as));
+                var shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, as), a.strings("lines"), true);
+                // E3.2: the global settings its lines change go into its change.
+                var strikes = gm.strikes(a.caller(), "function", a.raw(), as);
+                return explosions(strikes, gm.consistency().recordAround(shapes, () -> CommandRunner.function(server, a, as)));
             });
         });
         m.put("give", a -> {
@@ -1240,8 +1234,9 @@ public final class Api {
             var decided = gm.decide(a.caller(), r, "function", a.raw(), lines, true);
             gm.commandZone(a, decided.as(), true);
             // Box holds (VISION V22): the owner's own work holds its boxes too (it is not refused by them).
-            gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, decided.as()), lines, true);
-            return CommandRunner.function(server, a, decided.as());
+            var shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, decided.as()), lines, true);
+            // E3.2: the global settings its lines change go into its change (one go: vanilla runs the function).
+            return gm.consistency().recordAround(shapes, () -> CommandRunner.function(server, a, decided.as()));
         }
         JsonArray results = new JsonArray();
         boolean ok = true;
@@ -1272,8 +1267,10 @@ public final class Api {
             gm.commandZone(lineArgs, decided.as(), false);
             // The global lane (VISION V22): this line's setting is recorded once it ran.
             gm.gate().charge(a.caller().name(), a.caller().requester(), decided.takes(), decided.explosions(), decided.size());
-            for (JsonElement res : CommandRunner.commands(server, lineArgs, decided.as()).getAsJsonArray()) {
-                if (res instanceof JsonObject first) gm.consistency().global(a.caller(), a.raw(), shapes.get(0), line, first);
+            final GmServer.ByEffect lineDecided = decided;
+            // The lane and the journal (E3.2): the line's global setting is numbered and recorded once it ran.
+            for (JsonElement res : gm.consistency().runRecorded(a.caller(), a.raw(), shapes, java.util.List.of(line),
+                    i -> CommandRunner.commands(server, lineArgs, lineDecided.as()).getAsJsonArray())) {
                 results.add(res);
                 if (res.isJsonObject() && !res.getAsJsonObject().get("ok").getAsBoolean()) ok = false;
             }

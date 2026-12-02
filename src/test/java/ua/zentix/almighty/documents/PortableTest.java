@@ -119,4 +119,34 @@ class PortableTest {
         assertFalse(Files.exists(tmp.resolve("evil.md")));
         assertFalse(Files.exists(config.resolve("token")));
     }
+
+    /** G6 (#374): the GM's datapacks and resource packs travel; a pack file must be the pack its SHA-1 name says. */
+    @Test
+    void packsTravelAndArePinnedByTheirSha(@TempDir Path tmp) throws Exception {
+        Path a = source(tmp), zip = tmp.resolve("export.zip");
+        byte[] pack = "PK fake resource pack".getBytes();
+        String sha = Portable.sha1(pack);
+        Path w = a.resolve("world/almighty");
+        put(w, "datapacks/almighty-arena.json", "{\"files\":{\"data/arena/function/load.mcfunction\":\"say hi\\n\"}}");
+        put(w, "packs.json", "{\"packs\":[{\"name\":\"arena\",\"sha1\":\"" + sha + "\"}]}");
+        Files.write(w.resolve("packs/" + sha + ".zip"), pack);
+        Portable.export(a.resolve("config/almighty"), w, "online", Set.of("gm"), zip);
+        assertTrue(entries(zip).containsAll(List.of("world/datapacks/almighty-arena.json", "world/packs.json", "world/packs/" + sha + ".zip")));
+        Path world = tmp.resolve("b/world/almighty");
+        Portable.importFrom(zip, tmp.resolve("b/config/almighty"), world, "online", Set.of("gm"));
+        assertTrue(Files.readString(world.resolve("datapacks/almighty-arena.json")).contains("arena"));
+        assertTrue(Files.readString(world.resolve("packs.json")).contains(sha));
+        assertEquals(new String(pack), new String(Files.readAllBytes(world.resolve("packs/" + sha + ".zip"))));
+
+        Path evil = tmp.resolve("evil.zip");
+        try (ZipOutputStream z = new ZipOutputStream(Files.newOutputStream(evil))) {
+            z.putNextEntry(new ZipEntry("world/packs/" + sha + ".zip"));
+            z.write("another pack".getBytes());
+            z.putNextEntry(new ZipEntry("manifest.json"));
+            z.write(("{\"format\":1,\"uuids\":\"online\",\"agents\":[],\"files\":[{\"root\":\"world\",\"path\":\"packs/" + sha + ".zip\"}]}").getBytes());
+        }
+        Path other = tmp.resolve("c/world/almighty");
+        assertThrows(Portable.Refused.class, () -> Portable.importFrom(evil, tmp.resolve("c/config/almighty"), other, "online", Set.of()));
+        assertFalse(Files.exists(other.resolve("packs/" + sha + ".zip")), "a swapped pack is never written");
+    }
 }

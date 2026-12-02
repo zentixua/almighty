@@ -129,7 +129,8 @@ public final class Rules {
                        Declarative.Decl decl, Declarative.Creator creator, long expires) {
         /** Whether fires write the event's fields to the feed: no script, and no then or a then with emit. */
         public boolean writesFields() {
-            return decl == null ? code == null : decl.emits();
+            // A wake hands the agent who and where (names, UUIDs, places), as emit does.
+            return decl == null ? code == null : decl.emits() || !decl.actions("wake").isEmpty();
         }
     }
 

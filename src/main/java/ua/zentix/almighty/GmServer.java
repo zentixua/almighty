@@ -1269,14 +1269,15 @@ public final class GmServer {
             public void wake(ua.zentix.almighty.rules.Declarative.Creator c, String rule, String note, String key, JsonObject fields, int used,
                              int perHour) {
                 String agent = c.agent() != null ? c.agent() : GmConfig.FEED_DEFAULT_AGENT.get();
-                String ticket = null;
-                if (c.player() != null) {
-                    ticket = ua.zentix.almighty.policy.Tickets.newId();
-                    tickets.mint(ticket, c.player(), c.name(), agent, 0, true, true);
-                }
+                // Minted only when the wake starts a new message (Requests.system): never one per fire.
+                java.util.function.Supplier<String> ticket = c.player() == null ? null : () -> {
+                    String id = ua.zentix.almighty.policy.Tickets.newId();
+                    tickets.mint(id, c.player(), c.name(), agent, 0, ua.zentix.almighty.policy.Identity.verified(c.player()), true);
+                    return id;
+                };
                 String event = fields == null ? "" : fields.toString();
                 String text = note + "\nEvent: " + (event.length() > 1500 ? event.substring(0, 1500) + "…" : event);
-                requests.system(rule, agent, c.player(), c.name(), ticket, text, key, System.currentTimeMillis(), used, perHour);
+                requests.system(rule, agent, c.agent(), c.player(), c.name(), ticket, text, key, System.currentTimeMillis(), used, perHour);
             }
 
             /** E3.5: every fire, a script's included, writes into the rule's minute change (stability M9). */

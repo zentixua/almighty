@@ -66,9 +66,15 @@ public final class Requests {
     /** Key lines one merged message keeps; past it, a count. */
     static final int MAX_WAKE_KEYS = 64;
 
-    /** The subject id of a rule's wakes: one open request per rule and agent. */
-    public static UUID ruleSubject(String rule) {
-        return UUID.nameUUIDFromBytes(("almighty:rule:" + rule).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    /** A merged message older than this starts a new one (its ticket is minted then, never left to age in the queue). */
+    static final long WAKE_MESSAGE_MS = 5 * 60_000L;
+
+    /**
+     * The subject id of a rule's wakes: one open request per rule, creator and agent (a same-named rule of another
+     * creator never joins it: its rights are another's).
+     */
+    public static UUID ruleSubject(String rule, UUID creator, String creatorAgent) {
+        return UUID.nameUUIDFromBytes(("almighty:rule:" + rule + ":" + creatorAgent + ":" + creator).getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 
     /**
@@ -78,17 +84,18 @@ public final class Requests {
      * last one adds only its {@code key} line (who and where, never free text) to the last message not yet delivered,
      * so a burst keeps every player's name; the first message carries the note and the event's fields, clipped.
      */
-    public String system(String rule, String agent, UUID creator, String creatorName, String ticket, String note, String key, long time,
-                         int wakesUsed, int wakesPerHour) {
+    public String system(String rule, String agent, String creatorAgent, UUID creator, String creatorName,
+                         java.util.function.Supplier<String> ticket, String note, String key, long time, int wakesUsed, int wakesPerHour) {
         lock.lock();
         try {
-            UUID subject = ruleSubject(rule);
+            UUID subject = ruleSubject(rule, creator, creatorAgent);
             Request r = find(subject, agent);
             if (r != null) {
                 r.wakesUsed = wakesUsed;
                 r.wakesPerHour = wakesPerHour;
             }
-            if (r != null && !r.messages.isEmpty() && r.delivered < r.messages.size() && time - r.messages.getLast().time() < WAKE_MERGE_MS) {
+            if (r != null && !r.messages.isEmpty() && r.delivered < r.messages.size() && time - r.messages.getLast().time() < WAKE_MERGE_MS
+                    && time - r.wakeStarted < WAKE_MESSAGE_MS) {
                 Message last = r.messages.removeLast();
                 r.wakeKeys++;
                 String text = r.wakeKeys <= MAX_WAKE_KEYS ? last.text() + "\n- " + key
@@ -111,7 +118,10 @@ public final class Requests {
                 open.put(r.id, r);
             }
             r.wakeKeys = 1;
-            r.messages.add(new Message(ticket, clip(note) + "\nEvents (who, where):\n- " + key, time, "rule", null, null, null));
+            r.wakeStarted = time;
+            // The creator's ticket is minted only for a new message: a burst merges without minting (the ticket table
+            // is shared with every player's messages).
+            r.messages.add(new Message(ticket == null ? null : ticket.get(), clip(note) + "\nEvents (who, where):\n- " + key, time, "rule", null, null, null));
             while (r.messages.size() > MAX_MESSAGES) {
                 r.messages.removeFirst();
                 r.delivered = Math.max(0, r.delivered - 1);
@@ -147,8 +157,9 @@ public final class Requests {
         boolean system;
         UUID creator;
         String creatorName;
-        /** Key lines in the last message (merged wakes). */
+        /** Key lines in the last message (merged wakes), and when that message began. */
         int wakeKeys;
+        long wakeStarted;
         /** The rule's wakes this hour and its budget (E5.4): told to the harness, which counts them in the owner's budget. */
         int wakesUsed, wakesPerHour;
 

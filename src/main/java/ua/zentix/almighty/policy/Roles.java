@@ -91,6 +91,7 @@ public final class Roles {
         if (!load(read)) return;   // unreadable: the live grants stay (logged)
         grants.keySet().retainAll(read.keySet());
         grants.putAll(read);
+        Policies.CHANGES.incrementAndGet();
     }
 
     /** Reads kind-grants.json again (an undo through the store), the same way. */
@@ -99,6 +100,7 @@ public final class Roles {
         if (!loadKinds(read)) return;
         kinds.keySet().retainAll(read.keySet());
         kinds.putAll(read);
+        Policies.CHANGES.incrementAndGet();
     }
 
     /** Whether a live kind grant gives {@code node} to {@code role} (any thread). */

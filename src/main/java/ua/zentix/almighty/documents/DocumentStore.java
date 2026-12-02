@@ -24,7 +24,7 @@ import java.util.function.Supplier;
  * text it replaced is kept beside the document, in {@code <name>.history/} (the document's name without its
  * extension: {@code policy.history/}, {@code norms.history/}, the folders these files always used, so older history
  * stays readable), {@value #KEEP} entries by count. Each entry {@code <stamp>.<ext>} has a {@code <stamp>.sha} beside it
- * (the hash of the text that replaced it), and {@code last.sha} holds the hash of the text the store itself put last,
+ * (the hash of the text that replaced it), and {@code last.<ext>.sha} holds the hash of the text the store itself put last,
  * so an undo tells a hand edit still pending and refuses it (409) instead of losing it; once the store writes again
  * (or an undo puts an earlier text back), walking back goes on. An undo writes the newest entry's text back, moves the
  * text it replaces to {@code <name>.history/undone/}, and drops the entry.
@@ -194,7 +194,7 @@ public final class DocumentStore {
     private Result undoLocked(String path, Kind kind, Path entry, String now) throws IOException, Conflict {
         Path mark = sidecar(entry);
         // The store's own last text if it knows it, else the entry's own mark (written before last.sha existed).
-        Path last = historyDir(path).resolve(LAST);
+        Path last = last(path);
         Path check = Files.isRegularFile(last) ? last : mark;
         if (Files.isRegularFile(check) && !Files.readString(check, StandardCharsets.UTF_8).strip().equals(sha(now))) {
             throw new Conflict(path + " was edited by hand after its last change: undo would lose that edit; read it and write what you want");
@@ -246,11 +246,20 @@ public final class DocumentStore {
         }
     }
 
-    private static final String LAST = "last.sha";
+    /**
+     * The store's own last text's hash, per document: {@code last.<ext>.sha} (a script and a JSON file of the same
+     * name share one history folder, never this mark). Before E4.2 it was {@code last.sha}, still read.
+     */
+    private Path last(String path) {
+        Path own = historyDir(path).resolve("last." + ext(path) + ".sha");
+        Path old = historyDir(path).resolve("last.sha");
+        return !Files.exists(own) && Files.exists(old) ? old : own;
+    }
 
     private void put(String path, String text, Kind kind) throws IOException {
         Files.createDirectories(historyDir(path));
-        Files.writeString(historyDir(path).resolve(LAST), sha(text) + "\n", StandardCharsets.UTF_8);
+        Files.writeString(historyDir(path).resolve("last." + ext(path) + ".sha"), sha(text) + "\n", StandardCharsets.UTF_8);
+        Files.deleteIfExists(historyDir(path).resolve("last.sha"));
         Path f = file(path);
         if (text.isEmpty() && kind != null && kind.emptyDeletes) {
             Files.deleteIfExists(f);

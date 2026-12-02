@@ -11,7 +11,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Set;
@@ -61,6 +60,43 @@ public final class Roles {
         this.clockMillis = clockMillis;
         load();
         loadKinds();
+        // Through the config root's document store (E4.2): a write keeps history; an undo there reads the file again.
+        if (file != null) {
+            ua.zentix.almighty.documents.DocumentStore st = ua.zentix.almighty.documents.DocumentStore.at(file.toAbsolutePath().getParent());
+            st.register(file.getFileName().toString(), Roles::invalidJson, () -> {
+                reloadRoles();
+                return null;
+            }, false);
+            st.register(kindFile.getFileName().toString(), Roles::invalidJson, () -> {
+                reloadKinds();
+                return null;
+            }, false);
+        }
+    }
+
+    private static String invalidJson(String text) {
+        try {
+            JsonParser.parseString(text).getAsJsonObject();
+            return null;
+        } catch (RuntimeException e) {
+            return "not a JSON object: " + e.getMessage();
+        }
+    }
+
+    /** Reads roles.json again (an undo through the store): read aside, then swapped in, never empty in between. */
+    void reloadRoles() {
+        Map<UUID, Grant> read = new java.util.HashMap<>();
+        if (!load(read)) return;   // unreadable: the live grants stay (logged)
+        grants.keySet().retainAll(read.keySet());
+        grants.putAll(read);
+    }
+
+    /** Reads kind-grants.json again (an undo through the store), the same way. */
+    void reloadKinds() {
+        Map<String, KindGrant> read = new java.util.HashMap<>();
+        if (!loadKinds(read)) return;
+        kinds.keySet().retainAll(read.keySet());
+        kinds.putAll(read);
     }
 
     /** Whether a live kind grant gives {@code node} to {@code role} (any thread). */
@@ -147,7 +183,12 @@ public final class Roles {
     }
 
     private void loadKinds() {
-        if (kindFile == null || !Files.isRegularFile(kindFile)) return;
+        loadKinds(kinds);
+    }
+
+    /** Reads kind-grants.json into {@code kinds}; false when the file exists but cannot be read. */
+    private boolean loadKinds(Map<String, KindGrant> kinds) {
+        if (kindFile == null || !Files.isRegularFile(kindFile)) return true;
         try {
             JsonObject o = JsonParser.parseString(Files.readString(kindFile, StandardCharsets.UTF_8)).getAsJsonObject();
             for (var e : o.entrySet()) {
@@ -169,7 +210,9 @@ public final class Roles {
             }
         } catch (IOException | RuntimeException e) {
             LOG.error("Almighty: cannot read {} (rights granted to roles do not apply until it is fixed): {}", kindFile, e.toString());
+            return false;
         }
+        return true;
     }
 
     private void saveKinds() {
@@ -242,7 +285,12 @@ public final class Roles {
     }
 
     private void load() {
-        if (file == null || !Files.isRegularFile(file)) return;
+        load(grants);
+    }
+
+    /** Reads roles.json into {@code grants}; false when the file exists but cannot be read. */
+    private boolean load(Map<UUID, Grant> grants) {
+        if (file == null || !Files.isRegularFile(file)) return true;
         try {
             JsonObject o = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject();
             for (var e : o.entrySet()) {
@@ -254,7 +302,9 @@ public final class Roles {
             }
         } catch (IOException | RuntimeException e) {
             LOG.error("Almighty: cannot read {} (granted roles do not apply until it is fixed): {}", file, e.toString());
+            return false;
         }
+        return true;
     }
 
     private void save() {
@@ -275,11 +325,10 @@ public final class Roles {
 
     private static void write(Path file, JsonObject o) {
         try {
-            Files.createDirectories(file.getParent());
-            Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
-            Files.writeString(tmp, GSON.toJson(o), StandardCharsets.UTF_8);
-            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } catch (IOException e) {
+            // Through the config root's document store (E4.2): atomic, the replaced text kept in history.
+            ua.zentix.almighty.documents.DocumentStore.at(file.toAbsolutePath().getParent())
+                    .declare(file.getFileName().toString(), false).write(file.getFileName().toString(), GSON.toJson(o));
+        } catch (IOException | ua.zentix.almighty.documents.DocumentStore.Invalid | ua.zentix.almighty.documents.DocumentStore.Conflict e) {
             LOG.warn("Almighty: cannot write {}: {}", file, e.toString());
         }
     }

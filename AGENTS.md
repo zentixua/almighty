@@ -720,8 +720,13 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `<world>/almighty/`): validate → compare-and-swap (a base hash) → atomic write → the document's reloader; history by
   count (50) beside the document (`<name>.history/`, entries `<stamp>.<ext>` with a `<stamp>.sha` of the text that
   replaced them, older entries without one stay readable and undoable); undo restores the newest entry, keeps the
-  replaced text in `undone/`, and refuses (409) after a hand edit. `policy.toml` (every writer: `file`, `/almighty owner`,
-  sign-in's first owner, the owner app) and `norms.md` go through it (`DocumentStoreTest`).
+  replaced text in `undone/`, and refuses (409) while a hand edit is pending (the file differs from the store's own
+  last text, `last.sha`). Every document writer goes through it: `policy.toml` (`file`, `/almighty owner`, sign-in's
+  first owner, the owner app), `norms.md`, `world.toml` (`Setup.write`; its reload rereads the profile), world notes
+  (`notes/<name>.md`), the owner's notes and scripts (`file`), `scripts/approved.json` (the SHA pin stays),
+  `roles.json` and `kind-grants.json` (their reloads swap the live grants in). `file {action: "undo", path}` walks
+  any of them back, owner only (a step back may grant); `world.toml` changes go through its profile choice. A
+  document's `<name>.history/` is never served as a note (`DocumentStoreTest`, `DocumentWritersTest`).
 - `knowledge/`: what the agent learns about this server, one method `notes`. `Notes`: notes from mods and
   datapacks (`data/<namespace>/almighty/notes/<name>.md` in the server's current data, refreshed after `/reload`,
   id `<namespace>:<name>`; a datapack overrides a mod note at the same path, an empty file removes it), the

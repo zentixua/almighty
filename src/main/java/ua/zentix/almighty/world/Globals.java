@@ -32,18 +32,41 @@ public final class Globals {
     /** One recorded global: its kind, the fingerprint the change left, and the commands that restore the value before. */
     public record Recorded(String kind, String after, List<String> restore) {}
 
+    /**
+     * The journal's kind for a lane kind run in dimension {@code dim}: the world border is per dimension on 26.x
+     * ({@code worldborder <dim>}; on 1.21.1 every dimension follows the overworld's, so the overworld's is the one).
+     */
+    public static String kind(String laneKind, String dim) {
+        //? if >=26.1 {
+        /*if (laneKind.equals("worldborder") && dim != null) return "worldborder " + dim;
+        *///?}
+        return laneKind;
+    }
+
+    /** The level a kind's setting lives in: a border's own dimension (26.x), else the overworld. */
+    private static ServerLevel level(MinecraftServer server, String kind) {
+        if (kind.startsWith("worldborder ")) {
+            for (ServerLevel l : server.getAllLevels()) if (Dims.id(l).equals(kind.substring("worldborder ".length()))) return l;
+        }
+        return server.overworld();
+    }
+
+    private static boolean border(String kind) {
+        return kind.equals("worldborder") || kind.startsWith("worldborder ");
+    }
+
     /** The value of a setting before a line runs: its fingerprint and restoring commands; null for a kind it cannot restore. */
     public static Recorded before(MinecraftServer server, String kind) {
-        ServerLevel level = server.overworld();
+        ServerLevel level = level(server, kind);
         List<String> restore = new ArrayList<>();
-        switch (kind) {
+        switch (border(kind) ? "worldborder" : kind) {
             case "time" -> restore.add("time set " + Mc.dayTime(level));
             case "weather" -> restore.add("weather " + Mc.weather(level));
             case "difficulty" -> restore.add("difficulty " + server.getWorldData().getDifficulty().getSerializedName());
             case "worldborder" -> {
                 var b = level.getWorldBorder();
                 restore.add(String.format(Locale.ROOT, "worldborder center %s %s", exact(b.getCenterX()), exact(b.getCenterZ())));
-                restore.add(String.format(Locale.ROOT, "worldborder set %s", plain(b.getSize())));
+                restore.add(String.format(Locale.ROOT, "worldborder set %s", plain(b.getLerpTarget())));
             }
             default -> {
                 if (!kind.startsWith("gamerule ")) return null;
@@ -61,14 +84,15 @@ public final class Globals {
      * on, see {@link #holds}); weather, difficulty and the border their values; a game rule its value.
      */
     public static String fingerprint(MinecraftServer server, String kind) {
-        ServerLevel level = server.overworld();
-        return switch (kind) {
+        ServerLevel level = level(server, kind);
+        return switch (border(kind) ? "worldborder" : kind) {
             case "time" -> Mc.dayTime(level) + "/" + level.getGameTime();
             case "weather" -> Mc.weather(level);
             case "difficulty" -> server.getWorldData().getDifficulty().getSerializedName();
             case "worldborder" -> {
                 var b = level.getWorldBorder();
-                yield plain(b.getCenterX()) + "," + plain(b.getCenterZ()) + "," + plain(b.getSize());
+                // The size it is set to (a border moving over time is at its target already, for undo).
+                yield plain(b.getCenterX()) + "," + plain(b.getCenterZ()) + "," + plain(b.getLerpTarget());
             }
             default -> kind.startsWith("gamerule ") ? String.valueOf(query(server, kind.substring("gamerule ".length())))
                     : kind.startsWith("objective ") ? (objectives(server).contains(kind.substring("objective ".length())) ? "exists" : "absent") : "";
@@ -89,11 +113,11 @@ public final class Globals {
 
     /** The commands to run for an undo of {@code g} now: the time keeps the ticks the clock ran since the change. */
     public static List<String> restoring(MinecraftServer server, Recorded g) {
-        if (g.kind().equals("worldborder")) {
+        if (border(g.kind())) {
             // Vanilla's worldborder commands fail when nothing would change: only the part that differs now.
-            var b = server.overworld().getWorldBorder();
+            var b = level(server, g.kind()).getWorldBorder();
             String center = String.format(Locale.ROOT, "worldborder center %s %s", exact(b.getCenterX()), exact(b.getCenterZ()));
-            String size = String.format(Locale.ROOT, "worldborder set %s", plain(b.getSize()));
+            String size = String.format(Locale.ROOT, "worldborder set %s", plain(b.getLerpTarget()));
             List<String> out = new ArrayList<>();
             for (String c : g.restore()) if (!c.equals(center) && !c.equals(size)) out.add(c);
             return out;
@@ -106,7 +130,7 @@ public final class Globals {
 
     /** Run {@code g}'s restoring commands as the GM; true if every one ran. */
     public static boolean restore(MinecraftServer server, Recorded g) {
-        JsonArray r = CommandRunner.runAs(server, server.overworld(), Vec3.ZERO, restoring(server, g), CommandRunner.As.GM);
+        JsonArray r = CommandRunner.runAs(server, level(server, g.kind()), Vec3.ZERO, restoring(server, g), CommandRunner.As.GM);
         for (var e : r) if (!(e instanceof JsonObject o) || !o.get("ok").getAsBoolean()) return false;
         return true;
     }

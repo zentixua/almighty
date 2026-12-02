@@ -256,11 +256,13 @@ public final class Api {
                 gm.commandZone(a, as, true);
                 gm.askAdmin(a.caller(), r, "function", a.raw(), as);
                 // Box holds (VISION V22): lines whose edit box is known before they run (no macro, no moving execute).
-                gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, as), a.strings("lines"),
+                var shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, as), a.strings("lines"),
                         r == null || r.effective() == ua.zentix.almighty.policy.Role.OWNER);
                 if (r != null) gm.gate().charge(a.caller().name(), a.caller().requester(), takes);
                 gm.shadow(a.caller(), r, "function", a.raw(), "ran");
-                return explosions(gm.strikes(a.caller(), "function", a.raw(), as), CommandRunner.function(server, a, as));
+                // E3.2: the global settings its lines change go into its change.
+                var strikes = gm.strikes(a.caller(), "function", a.raw(), as);
+                return explosions(strikes, gm.consistency().recordAround(shapes, () -> CommandRunner.function(server, a, as)));
             });
         });
         m.put("give", a -> {
@@ -1196,8 +1198,9 @@ public final class Api {
             var decided = gm.decide(a.caller(), r, "function", a.raw(), lines, true);
             gm.commandZone(a, decided.as(), true);
             // Box holds (VISION V22): the owner's own work holds its boxes too (it is not refused by them).
-            gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, decided.as()), lines, true);
-            return CommandRunner.function(server, a, decided.as());
+            var shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, decided.as()), lines, true);
+            // E3.2: the global settings its lines change go into its change (one go: vanilla runs the function).
+            return gm.consistency().recordAround(shapes, () -> CommandRunner.function(server, a, decided.as()));
         }
         JsonArray results = new JsonArray();
         boolean ok = true;
@@ -1228,8 +1231,10 @@ public final class Api {
             gm.commandZone(lineArgs, decided.as(), false);
             // The global lane (VISION V22): this line's setting is recorded once it ran.
             gm.gate().charge(a.caller().name(), a.caller().requester(), decided.takes(), decided.explosions(), decided.size());
-            for (JsonElement res : CommandRunner.commands(server, lineArgs, decided.as()).getAsJsonArray()) {
-                if (res instanceof JsonObject first) gm.consistency().global(a.caller(), a.raw(), shapes.get(0), line, first);
+            final GmServer.ByEffect lineDecided = decided;
+            // The lane and the journal (E3.2): the line's global setting is numbered and recorded once it ran.
+            for (JsonElement res : gm.consistency().runRecorded(a.caller(), a.raw(), shapes, java.util.List.of(line),
+                    i -> CommandRunner.commands(server, lineArgs, lineDecided.as()).getAsJsonArray())) {
                 results.add(res);
                 if (res.isJsonObject() && !res.getAsJsonObject().get("ok").getAsBoolean()) ok = false;
             }

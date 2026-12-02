@@ -619,6 +619,31 @@ public final class GmJournalGameTests {
         h.succeed();
     }
 
+    /** E3.2: a function's global settings go into its change too (the whole function runs in one go). */
+    @GameTest(template = "floor", batch = "gm_journal_globals_function")
+    public static void undoRestoresAFunctionsGlobalSettings(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        String before = ua.zentix.almighty.world.Globals.fingerprint(server, "difficulty");
+        String difficulty = before.equals("hard") ? "easy" : "hard";
+        String owner = ua.zentix.almighty.world.Holds.owner(null, ua.zentix.almighty.bridge.Caller.INTERNAL.name());
+        gm.consistency().testLaneQuiet(true, owner);
+        JsonObject result;
+        try {
+            GmGameTests.call(h, "function", params("{\"lines\":[\"difficulty %s\"]}", difficulty)).get(1, java.util.concurrent.TimeUnit.SECONDS);
+            check(ua.zentix.almighty.world.Globals.fingerprint(server, "difficulty").equals(difficulty), "the function set the difficulty");
+            result = gm.revert(newest(gm), null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
+        } finally {
+            gm.consistency().testLaneQuiet(false, owner);
+            if (!ua.zentix.almighty.world.Globals.fingerprint(server, "difficulty").equals(before)) {
+                server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "difficulty " + before);
+            }
+        }
+        check(result.getAsJsonObject("globals").getAsJsonArray("restored").toString().contains("difficulty"), "restored: " + result);
+        check(ua.zentix.almighty.world.Globals.fingerprint(server, "difficulty").equals(before), "the difficulty is back");
+        h.succeed();
+    }
+
     /** A fallback for the test's cleanup only: the command that sets {@code kind} back to a fingerprint. */
     private static String restoreLine(String kind, String fingerprint) {
         return switch (kind) {

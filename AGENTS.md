@@ -642,7 +642,9 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   before it (commands, not the settings' Java APIs, which differ between 1.21.1 and 26.x); an objective it adds records
   its removal; an undo runs them newest first while the setting still holds what the change left (`globals.restored`,
   `conflicts`); score, team and boss bar edits make the change's undo partial (`unrecorded`). Rules' and scripts' commands
-  are not recorded (`GmJournalGameTests.undoRestoresGlobalSettings`).
+  are not recorded; a function the owner runs in one go records the settings its lines name, read around the whole run
+  (`Consistency.recordAround`); the border is per dimension on 26.x (`worldborder <dim>`), its size the target it moves to
+  (`GmJournalGameTests.undoRestoresGlobalSettings`, `undoRestoresAFunctionsGlobalSettings`).
   Block-entity-only edits (container contents), killed or moved entities and the ender chest are not recorded. Writes are recorded at the start of `setBlockState` (true order; a block that
   rewrites itself while placed, such as redstone wire, reverts exactly). The index is saved at most every 5 s
   (tick end) and keeps at most 1000 changes; a change still running cannot be reverted; a revert is split into

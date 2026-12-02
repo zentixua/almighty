@@ -189,7 +189,8 @@ public final class Consistency {
             CommandZones.Shape shape = i < shapes.size() ? shapes.get(i) : null;
             // E3.2: what the line's global setting was before it, so its change can put it back on undo.
             Journal.Change change = Journal.current();
-            Globals.Recorded before = change != null && shape != null && shape.global() != null ? Globals.before(server, shape.global()) : null;
+            Globals.Recorded before = change != null && shape != null && shape.global() != null
+                    ? Globals.before(server, Globals.kind(shape.global(), shape.dim())) : null;
             java.util.Set<String> objectives = change != null && shape != null && objectiveAdd(shape) ? Globals.objectives(server) : null;
             JsonArray r = run.run(i);
             if (r.size() > 0 && r.get(0) instanceof JsonObject first) {
@@ -198,6 +199,30 @@ public final class Consistency {
             }
             out.addAll(r);
         }
+        return out;
+    }
+
+    /**
+     * E3.2 for a whole function the owner runs in one go (vanilla's function execution, not line by line): the settings
+     * its parsed lines name are read before and after it, and what changed goes into its change.
+     */
+    public JsonElement recordAround(List<CommandZones.Shape> shapes, Dispatch.ThrowingSupplier<JsonElement, RpcException> work) throws RpcException {
+        Journal.Change change = Journal.current();
+        if (change == null) return work.get();
+        MinecraftServer server = gm.server();
+        java.util.Map<String, Globals.Recorded> before = new java.util.LinkedHashMap<>();
+        boolean objectives = false, unrecorded = false;
+        for (CommandZones.Shape s : shapes) {
+            if (s == null) continue;
+            if (s.global() != null) before.computeIfAbsent(Globals.kind(s.global(), s.dim()), k -> Globals.before(server, k));
+            objectives |= objectiveAdd(s);
+            unrecorded |= unrecorded(s);
+        }
+        java.util.Set<String> names = objectives ? Globals.objectives(server) : null;
+        JsonElement out = work.get();
+        for (Globals.Recorded b : before.values()) record(server, change, null, b, null);
+        record(server, change, null, null, names);
+        if (unrecorded) change.unrecorded();
         return out;
     }
 

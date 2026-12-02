@@ -17,7 +17,7 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Today's sources compiled into rows of one {@link RightsTable} (E2.1; not yet wired), each row naming its
+ * Today's sources compiled into rows of one {@link RightsTable} (E2.1; wired by {@link LiveTable}, E2.2), each row naming its
  * {@code source}. Sources: the {@link Node} enum's default roles, {@code policy.toml} (zones, quotas), the world's
  * profile (kinds and {@code max_level} per role, {@code reset_question}, {@code [limits]}), {@code kind-grants.json}
  * (node and effect grants to roles, with their expiry) and a permission plugin's explicit values per player
@@ -32,7 +32,7 @@ public final class RightsCompiler {
     private RightsCompiler() {}
 
     public static final String NODE = "node:";
-    static final long HOUR = 3_600_000, TEN_MIN = 600_000;
+    public static final long HOUR = 3_600_000, TEN_MIN = 600_000;
 
     /** A permission plugin's explicit values for one player (null: unset). */
     public record Plugin(Map<Node, Boolean> nodes, Map<String, Boolean> kinds, Map<String, Set<Node>> zoneNodes,
@@ -45,7 +45,18 @@ public final class RightsCompiler {
     }
 
     public static RightsTable compile(Policy policy, Profiles.Profile profile, List<Roles.KindGrant> grants, Map<UUID, Plugin> plugin) {
+        return compile(policy, profile, grants, plugin, RightsTable.Live.NONE);
+    }
+
+    /**
+     * The table of these sources; {@code live}: a permission plugin read per player at evaluation (the server's), beside
+     * or instead of the compiled {@code plugin} values (tests).
+     */
+    public static RightsTable compile(Policy policy, Profiles.Profile profile, List<Roles.KindGrant> grants, Map<UUID, Plugin> plugin,
+                                      RightsTable.Live live) {
         List<Row> rows = new ArrayList<>();
+        List<RightsTable.Zone> zones = new ArrayList<>();
+        for (Policy.Zone z : policy.zones().values()) zones.add(new RightsTable.Zone(z.name(), z.dim(), z.from(), z.to()));
         // 1. Node defaults: the enum's role per method family.
         for (Node n : Node.values()) rows.add(Row.allow(new AtLeast(n.defaultRole()), node(n), "node default"));
         // 2. Kind grants (owner's [Tonight]/[Always]): a node or an effect kind to a role and up, with an expiry.
@@ -75,14 +86,13 @@ public final class RightsCompiler {
                 rows.add(new Row(new AtLeast(r), "*", new RightsTable.Anywhere(), new HowMuch("max", "level", max, 0), null, null,
                         "profile " + profile.name(), 0, false));
             }
-            // An unclassified mod command is never refused by kind: it runs at the player's own level (design 2.5).
-            rows.add(Row.allow(new AtLeast(Role.GUEST), "mods", "design 2.5"));
+            // An unclassified mod command is never refused by kind: a hard rule in RightsTable.evaluate (design 2.5).
             if (profile.resetQuestion()) rows.add(new Row(new AtLeast(Role.GUEST), "world.reset", new RightsTable.Anywhere(), null, null,
                     new RightsTable.Ask(RightsTable.Ask.ON_ALLOW, "owner"), "profile " + profile.name(), 0, false));
             for (var e : profile.limits().entrySet()) {
-                boolean live = e.getKey().startsWith("live_mobs");
+                boolean isLive = e.getKey().startsWith("live_mobs");
                 rows.add(new Row(new Below(Role.OWNER), "*", new RightsTable.Anywhere(),
-                        new HowMuch(live ? "live" : "rate", e.getKey(), e.getValue(), live ? 0 : TEN_MIN), null, null,
+                        new HowMuch(isLive ? "live" : "rate", e.getKey(), e.getValue(), isLive ? 0 : TEN_MIN), null, null,
                         "profile limits", 0, false));
             }
         }
@@ -111,7 +121,7 @@ public final class RightsCompiler {
             if (p.maxLevel() != null) rows.add(new Row(who, "*", new RightsTable.Anywhere(),
                     new HowMuch("max", "level", Math.min(3, Math.max(0, p.maxLevel())), 0), null, null, "plugin", 0, true));
         });
-        return new RightsTable(List.copyOf(rows));
+        return new RightsTable(List.copyOf(rows), zones, live);
     }
 
     private static Row quota(String counter, long n) {

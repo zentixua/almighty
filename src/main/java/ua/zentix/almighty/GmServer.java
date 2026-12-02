@@ -139,6 +139,7 @@ public final class GmServer {
     private final ua.zentix.almighty.knowledge.Norms norms;
     /** The profiles and the world's choice (feedback F11). */
     private final ua.zentix.almighty.policy.Profiles.Loaded profiles;
+    private final ua.zentix.almighty.policy.rights.LiveTable rights;
     private static final java.util.Set<String> PAUSE_ALLOWS = java.util.Set.of("cancel", "area.release", "rule.remove", "bot.remove");
     private final Audit audit;
     private Bridge bridge;
@@ -285,6 +286,11 @@ public final class GmServer {
         profiles.refresh(server.getResourceManager(), System.currentTimeMillis());
         // F10: what a request beyond the player's rights does on this world's profile (the active one is volatile).
         gate.aboveRights(() -> profiles.active().aboveRights());
+        // E2.2, ADR-1: one rights table decides nodes, zones, kinds, levels and amounts; a permission plugin is read per
+        // player at evaluation. Rebuilt when the policy, a role, a grant or the profile changes.
+        this.rights = new ua.zentix.almighty.policy.rights.LiveTable(policies::current, profiles::active, roles::kindGrants,
+                Nodes.live(Nodes::holds));
+        gate.table(rights);
         dispatch.requester((caller, params) -> {
             try {
                 return params.get("for").isJsonPrimitive() ? tickets.check(params.get("for").getAsString(), caller.name()).player() : null;
@@ -425,12 +431,14 @@ public final class GmServer {
         boolean test = server instanceof net.minecraft.gametest.framework.GameTestServer;
         this.requests = new ua.zentix.almighty.feed.Requests(System::currentTimeMillis, test ? null : worldAlmighty.resolve("requests.json"));
         status.requests(requests::view);
+        requests.tickets(tickets);
         int restored = requests.load(tickets::restore);
         if (restored > 0) LOG.info("Almighty: {} open requests from the last run are back in the queue", restored);
         this.memory = new ua.zentix.almighty.memory.Memory(test ? null : worldAlmighty.resolve("memory"),
                 () -> policies.current().timezone());
         dispatch.leases((caller, lease) -> {
             var b = requests.bound(lease, caller.name());
+            // The request holds its tickets while open, and bound() mints one if none lives (ADR-6).
             return new Dispatch.Binding(b.player(), b.name(), b.ticket() != null && tickets.peek(b.ticket()) != null ? b.ticket() : null,
                     b.system() && b.creator() == null);
         });
@@ -944,6 +952,30 @@ public final class GmServer {
     }
 
     /** The world's profile, re-read when packs reload or the files change; server thread. */
+    /**
+     * The allowance a command call runs with in {@code profile} (E2.2: from the rights table; {@code -Dalmighty.rights=old}
+     * the path before it): {@code role} the requester's under the ceiling, or the agent's floor ({@code requester} null),
+     * the requester's own op level, the level the commands need.
+     */
+    public ua.zentix.almighty.policy.effect.Decide.Allowance allowance(ua.zentix.almighty.policy.Profiles.Profile profile,
+                                                                       ua.zentix.almighty.policy.Role role, int op,
+                                                                       ua.zentix.almighty.policy.Role ceiling, int needed,
+                                                                       java.util.UUID requester, String agent) {
+        if (!ua.zentix.almighty.policy.rights.LiveTable.ON) {
+            return requester == null
+                    ? ua.zentix.almighty.policy.effect.Effects.allowance(profile, role, op, ceiling, needed, roles.effectKinds(role))
+                    : ua.zentix.almighty.policy.effect.Effects.allowance(profile, role, op, ceiling, needed, roles.effectKinds(role), requester);
+        }
+        var s = new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, requester,
+                requester == null || ua.zentix.almighty.policy.Identity.verified(requester), agent, ceiling, op);
+        return ua.zentix.almighty.policy.effect.Effects.allowance(rights.table(profile), profile, s, needed, rights.now());
+    }
+
+    /** The rights table (E2.2). */
+    public ua.zentix.almighty.policy.rights.LiveTable rights() {
+        return rights;
+    }
+
     public ua.zentix.almighty.policy.Profiles.Profile profile() {
         profiles.refresh(server.getResourceManager(), System.currentTimeMillis());
         return profiles.active();
@@ -1213,8 +1245,7 @@ public final class GmServer {
         }
         int op = player == null ? 0 : Mc.opLevel(server, player.getGameProfile());
         var profile = profile();
-        var allowance = ua.zentix.almighty.policy.effect.Effects.allowance(profile, role, op, policies.current().ceiling(c.agent()),
-                effects.levelNeeded(probe, cmds), roles.effectKinds(role), c.player());
+        var allowance = allowance(profile, role, op, policies.current().ceiling(c.agent()), effects.levelNeeded(probe, cmds), c.player(), c.agent());
         var d = ua.zentix.almighty.policy.effect.Decide.decide(list, allowance);
         if (d.outcome() != ua.zentix.almighty.policy.effect.Decide.Outcome.RUN) {
             boolean reset = d.outcome() == ua.zentix.almighty.policy.effect.Decide.Outcome.ASK_RESET;
@@ -1477,6 +1508,21 @@ public final class GmServer {
         return change;
     }
 
+    /**
+     * The open change for a bot's work (E3.6, server thread): one per bot, agent and requester, open for up to
+     * {@link #RULE_CHANGE_TICKS} as a rule's (method {@code bot <name>}, the program's requester), so undo reverts what the
+     * bot did for that request.
+     */
+    public Journal.Change botChange(String bot, String agent, java.util.UUID requester) {
+        String key = "bot " + bot + "/" + agent + "/" + (requester == null ? "" : requester);
+        Journal.Change open = ruleChanges.get(key);
+        if (open != null) return open;
+        Journal.Change change = journal.begin(agent, "bot " + bot, requester);
+        ruleChanges.put(key, change);
+        ruleChangeOpened.put(key, (long) server.getTickCount());
+        return change;
+    }
+
     /** Close rule changes older than {@link #RULE_CHANGE_TICKS} (every change when {@code all}), server thread. */
     private void closeRuleChanges(boolean all) {
         if (ruleChanges.isEmpty()) return;
@@ -1624,8 +1670,7 @@ public final class GmServer {
         var list = effects.read(source, commands, requester);
         int op = deciderOp >= 0 ? deciderOp : player == null ? 0 : Mc.opLevel(server, player.getGameProfile());
         var profile = profile();
-        var allowance = ua.zentix.almighty.policy.effect.Effects.allowance(profile, role, op, r.ceiling(), effects.levelNeeded(source, commands),
-                roles.effectKinds(role), requester);
+        var allowance = allowance(profile, role, op, r.ceiling(), effects.levelNeeded(source, commands), requester, r.agent());
         int buttonLevel = profile.compat().buttonTeleportLevel();
         if (buttonLevel > allowance.maxLevel() && clickCommand(r, commands)) {
             // Where the template says so (legacy: as policy.toml v1 ran it, Profiles.Compat), a chat button's own teleport of
@@ -1913,9 +1958,9 @@ public final class GmServer {
             var player = server.getPlayerList().getPlayer(requester);
             profile();
             var template = ua.zentix.almighty.policy.effect.Effects.migrationTemplate(profiles);
-            var allowance = ua.zentix.almighty.policy.effect.Effects.allowance(template, r.effective(),
-                    ua.zentix.almighty.policy.effect.Effects.opLevel(server, player), r.ceiling(), effects.levelNeeded(source, commands),
-                    roles.effectKinds(r.effective()));
+            // The template's answer for the requester's role, without their plugin values (as the offer counts it).
+            var allowance = allowance(template, r.effective(), ua.zentix.almighty.policy.effect.Effects.opLevel(server, player), r.ceiling(),
+                    effects.levelNeeded(source, commands), null, r.agent());
             var decision = ua.zentix.almighty.policy.effect.Decide.decide(list, allowance);
             audit.shadow(requester, r.ticket().name(), method, String.join("\n", commands), today,
                     decision.outcome().name().toLowerCase(java.util.Locale.ROOT), template.name());
@@ -2327,6 +2372,7 @@ public final class GmServer {
         // Positions skipped for a block whose mod is gone: the change is then not wholly undone and stays revertible
         // (the owner may force it later, or revert again once the mod is back).
         int missingSkipped;
+        int minedLeft;
         List<Journal.Edited> editsToRestore;
         try {
             Journal.Records r;
@@ -2369,7 +2415,17 @@ public final class GmServer {
             // stands there now is unknown to the world), never one whose old block is gone (it cannot be written).
             boolean force = caller == null && params != null && params.has("force") && params.get("force").getAsBoolean();
             int skipped = 0;
+            // A bot's mined blocks stay broken (E3.6): their drops went to whoever picked them up, and putting the block
+            // back would make it twice.
+            it.unimi.dsi.fastutil.longs.LongOpenHashSet[] minedAt = new it.unimi.dsi.fastutil.longs.LongOpenHashSet[rec.dims().size()];
+            for (int d = 0; d < minedAt.length; d++) minedAt[d] = rec.mined().get(rec.dims().get(d));
+            int minedKept = 0;
             for (int i = 0; i < rec.size(); i++) {
+                var mined = minedAt[rec.dim()[i]];
+                if (mined != null && mined.contains(rec.pos()[i])) {
+                    minedKept++;
+                    continue;
+                }
                 if (rec.before()[i] == null || (rec.after()[i] == null && !force)) {
                     skipped++;
                     continue;
@@ -2377,6 +2433,7 @@ public final class GmServer {
                 if (only == null || only.block(rec.dims().get(rec.dim()[i]), rec.pos()[i])) kept.add(i);
             }
             missingSkipped = skipped;
+            minedLeft = minedKept;
             if (only == null && kept.isEmpty() && skipped > 0 && rec.players().isEmpty() && rec.entities().isEmpty() && rec.globals().isEmpty()
                     && rec.killed().isEmpty()) {
                 throw RpcException.conflict("Change " + id + " wrote only blocks whose mod is gone: " + rec.missing());
@@ -2443,6 +2500,7 @@ public final class GmServer {
             throw RpcException.conflict("Change " + id + " was already undone");
         }
         final int skippedFinal = missingSkipped;
+        final int minedFinal = minedLeft;
         final List<Journal.Edited> edits = editsToRestore;
         CompletableFuture<JsonObject> result = onMain(() -> {
             List<Job> started = new ArrayList<>();
@@ -2526,6 +2584,8 @@ public final class GmServer {
             out.addProperty("change", id);
             out.add("jobs", jobs);
             out.addProperty("positions", pieces.stream().mapToInt(p -> (int) p[5]).sum());
+            // Blocks a bot mined during the change stay broken (E3.6).
+            if (minedFinal > 0) out.addProperty("mined_kept", minedFinal);
             if (only != null) out.addProperty("part_of", only.player().toString());
             if (skippedFinal > 0) {
                 // Positions skipped because their block's mod is gone, by block name (hole 8, E0.10); the change stays
@@ -2548,14 +2608,46 @@ public final class GmServer {
                 journal.reverting(id, false);
             }
         });
+        // E3.8 (ADR-2): every revert result says what it restored, kept and missed; blocks once their pieces finished
+        // (the pieces run one after another, so waiting for the last waits for all), else pending.
+        String partial = partialReason(id);
         return result.thenCompose(o -> {
             JsonArray jobs = o.getAsJsonArray("jobs");
-            if (jobs.isEmpty() || waitSeconds == 0) return CompletableFuture.completedFuture((JsonElement) o);
-            return onMain(() -> jobs().get(jobs.get(0).getAsLong())).thenCompose(j -> await(j, waitSeconds)).thenApply(d -> {
-                o.add("job", d);
-                return (JsonElement) o;
-            });
+            if (jobs.isEmpty() || waitSeconds == 0) {
+                if (jobs.isEmpty()) {
+                    o.add("report", ua.zentix.almighty.audit.RevertReport.of(o, List.of(), partial));
+                    return CompletableFuture.completedFuture((JsonElement) o);
+                }
+                return onMain(() -> jobDescriptions(jobs)).thenApply(ds -> {
+                    o.add("report", ua.zentix.almighty.audit.RevertReport.of(o, ds, partial));
+                    return (JsonElement) o;
+                });
+            }
+            return onMain(() -> jobs().get(jobs.get(jobs.size() - 1).getAsLong())).thenCompose(j -> await(j, waitSeconds))
+                    .thenCompose(last -> onMain(() -> jobDescriptions(jobs))).thenApply(ds -> {
+                        if (!ds.isEmpty()) o.add("job", ds.get(0));
+                        o.add("report", ua.zentix.almighty.audit.RevertReport.of(o, ds, partial));
+                        return (JsonElement) o;
+                    });
         });
+    }
+
+    /** The descriptions of a revert's block jobs still in the history (server thread). */
+    private List<JsonObject> jobDescriptions(JsonArray ids) {
+        List<JsonObject> out = new ArrayList<>();
+        for (JsonElement i : ids) {
+            Job j = jobs().get(i.getAsLong());
+            if (j != null) out.add(j.describe());
+        }
+        return out;
+    }
+
+    /** Why change {@code id} is only partly recorded (truncated, unrecorded, failed), from its index entry; null if whole. */
+    private String partialReason(long id) {
+        JsonObject d = journal.describe(id);
+        if (d == null) return null;
+        for (String why : List.of("failed", "truncated", "unrecorded")) if (d.has(why) && d.get(why).getAsBoolean()) return why;
+        return null;
     }
 
     /**
@@ -2783,6 +2875,14 @@ public final class GmServer {
         out.addProperty("bots_stopped", pause(agent));
         out.addProperty("jobs_cancelled", cancelJobs(agent, false));
         out.add("rules_off", rules.turnOffAgents(agent, "stopped by the owner (/almighty stop)"));
+        // Its bots' and rules' open changes close now, so /almighty undo reverts their work at once (E3.6).
+        for (var it = ruleChanges.entrySet().iterator(); it.hasNext(); ) {
+            var entry = it.next();
+            if (agent != null ? !entry.getValue().agent.equals(agent) : entry.getValue().agent.equals(ua.zentix.almighty.bridge.Caller.INTERNAL.name())) continue;
+            entry.getValue().release();
+            ruleChangeOpened.remove(entry.getKey());
+            it.remove();
+        }
         return out;
     }
 

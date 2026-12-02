@@ -124,6 +124,7 @@ public final class GmJournalGameTests {
         });
     }
 
+    @UndoCase(kind = "blocks", command = "fill ~ ~ ~ ~2 ~ ~2 minecraft:stone")
     @GameTest(template = "floor", batch = "gm_journal_1", timeoutTicks = 200)
     public static void commandWritesRevertConflictAware(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
@@ -311,7 +312,10 @@ public final class GmJournalGameTests {
                 h.getLevel(), 4, "Owner", net.minecraft.network.chat.Component.literal("Owner"), h.getLevel().getServer(), null);
         ua.zentix.almighty.command.AlmightyCommand.undo(source, (int) id, "ru_ru");
         h.startSequence()
-                .thenWaitUntil(() -> check(gm.journal().describe(id).has("undone_by") && h.getLevel().getBlockState(a).isAir(), "undone"))
+                // "Undoing" is queued with server.execute when the revert starts; its job can finish before that task
+                // runs (26.x, tests side by side), so wait for the line too, not only for the undo.
+                .thenWaitUntil(() -> check(gm.journal().describe(id).has("undone_by") && h.getLevel().getBlockState(a).isAir()
+                        && !said.isEmpty(), "undone and told"))
                 .thenExecute(() -> {
                     check(said.size() == 1 && said.get(0).equals("[Almighty] Отменяю. Блоки, изменённые после этого, остаются как есть."), "one Russian line once it started, no internal id: " + said);
                     said.clear();
@@ -622,6 +626,8 @@ public final class GmJournalGameTests {
      * objective; `undo {change}` puts every one back and reports `globals.restored`. All in this one call on the server
      * thread (the revert of globals needs no tick), so tests running beside it on 26.x never see the changed world.
      */
+    @UndoCase(kind = "world.shared", command = "time set 13000")
+    @UndoCase(kind = "world.rules", command = "difficulty hard")
     @GameTest(template = "floor", batch = "gm_journal_globals")
     public static void undoRestoresGlobalSettings(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);

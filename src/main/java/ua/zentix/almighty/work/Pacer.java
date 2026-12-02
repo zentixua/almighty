@@ -12,7 +12,7 @@ package ua.zentix.almighty.work;
  * at least a tenth of a tick so the queue always moves. Heavy calls back to back then keep the server within about one
  * call of its schedule while its own work stays under nine tenths of a tick ({@code PacerTest}; past the tick length the
  * server lags by itself), and calls shorter than a tick are never paced. Counted in ticks, not wall time: a fast-ticking
- * server (GameTest, sprint) waits no longer than it needs.
+ * server (sprint) waits no longer than it needs. Only a dedicated server paces (GmServer.paced): elsewhere no watchdog runs.
  *
  * <p>Why our own: neither vanilla nor the loaders pace work queued for the server thread ({@code server.execute} runs
  * every task between ticks); our queue's minimum of one call per tick is what this bounds.

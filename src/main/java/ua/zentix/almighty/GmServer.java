@@ -156,10 +156,17 @@ public final class GmServer {
     private long usedThisTick;
     /** Server thread: waits out a world call that ran past the tick length (BUG-329). */
     private final ua.zentix.almighty.work.Pacer pacer = new ua.zentix.almighty.work.Pacer();
+    /**
+     * Whether queued calls are paced: only where vanilla's watchdog runs, a dedicated server (Fabric's GameTest server
+     * reports itself dedicated, so it is named). GameTest and single-player have no watchdog, and on 26.x GameTests run
+     * side by side: the server's own heavy ticks would hold the queue far past a test's timeout (BUG-329's CI run).
+     */
+    private final boolean paced;
     /** When this tick started (server thread): the server's own work in it ends where ours begins. */
     private long tickStartNanos;
 
     private GmServer(MinecraftServer server) {
+        this.paced = server.isDedicatedServer() && !(server instanceof net.minecraft.gametest.framework.GameTestServer);
         // The owner's pause survives a restart (E0.9); GameTest keeps it in memory, so a failed run never pauses the next.
         this.pause = new Pause(server instanceof net.minecraft.gametest.framework.GameTestServer || GmServer.configDir == null ? null
                 : GmServer.configDir.resolve("pause.json"));
@@ -862,14 +869,14 @@ public final class GmServer {
     private void runWorldCalls(long nanos, boolean atLeastOne) {
         if (worldCalls.isEmpty() || (!atLeastOne && nanos <= 0)) return;
         long start = System.nanoTime();
-        if (!pacer.ready(server.getTickCount())) return;
+        if (paced && !pacer.ready(server.getTickCount())) return;
         long tick = server.tickRateManager().nanosecondsPerTick();
         Runnable call;
         while ((call = worldCalls.poll()) != null) {
             long t = System.nanoTime();
             call.run();
             long end = System.nanoTime();
-            long wait = pacer.ran(t, end, tick, server.getTickCount());
+            long wait = paced ? pacer.ran(t, end, tick, server.getTickCount()) : 0;
             if (end - t >= 1_000_000_000L) {
                 LOG.info("Almighty: a call held the server thread {} ms; queued calls wait {} ticks so the server catches up",
                         (end - t) / 1_000_000L, wait);

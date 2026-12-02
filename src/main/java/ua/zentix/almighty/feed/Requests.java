@@ -748,12 +748,6 @@ public final class Requests {
         return new java.util.HashSet<>(by.keySet());
     }
 
-    /**
-     * A worker's word on its owner's limits ({@code requests.limit}): {@code reached} with a reason
-     * ({@link Limits#REASONS}) for {@code lane} (null: every lane) holds for {@value Limits#TTL_MS} ms unless repeated;
-     * not reached clears it. The agent's requests wait behind limits only while every live worker reports one.
-     * Returns how many of this agent's requests wait.
-     */
     /** What each agent's workers spent on the model in the last hour, as they last said it: agent → worker → {usd, budget, at}. */
     private final Map<String, Map<String, double[]>> spend = new java.util.HashMap<>();
     /** A worker's word on its spend counts this long after it said it. */
@@ -768,8 +762,12 @@ public final class Requests {
         if (!(lastHourUsd >= 0) || !(budgetPerHourUsd >= 0) || lastHourUsd > 1e6 || budgetPerHourUsd > 1e6) return;
         lock.lock();
         try {
+            long now = clock.getAsLong();
             spend.computeIfAbsent(agent, k -> new java.util.HashMap<>()).put(worker == null ? "" : worker,
-                    new double[] {lastHourUsd, budgetPerHourUsd, clock.getAsLong()});
+                    new double[] {lastHourUsd, budgetPerHourUsd, now});
+            // Words gone stale go, so workers that came and went never pile up.
+            spend.values().forEach(m -> m.values().removeIf(w -> now - (long) w[2] > SPEND_TTL_MS));
+            spend.values().removeIf(Map::isEmpty);
         } finally {
             lock.unlock();
         }
@@ -797,6 +795,12 @@ public final class Requests {
         return out;
     }
 
+    /**
+     * A worker's word on its owner's limits ({@code requests.limit}): {@code reached} with a reason
+     * ({@link Limits#REASONS}) for {@code lane} (null: every lane) holds for {@value Limits#TTL_MS} ms unless repeated;
+     * not reached clears it. The agent's requests wait behind limits only while every live worker reports one.
+     * Returns how many of this agent's requests wait.
+     */
     public JsonObject limit(String agent, String worker, String lane, String reason, boolean reached) throws RpcException {
         if (reached && (reason == null || !Limits.REASONS.contains(reason))) {
             throw RpcException.badRequest("reason: workers (all of the owner's workers are busy), budget (the owner's budget is spent "

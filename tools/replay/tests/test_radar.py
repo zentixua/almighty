@@ -1,0 +1,98 @@
+"""The radar and its release gate (E9.3): claim rates per axis, and a regression in a fixture fails the compare."""
+import copy
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import analyze  # noqa: E402
+from scenarios import AXES, EXPECTED, PLAN  # noqa: E402
+
+
+def row(sid="give_elytra", norms="N1", rep=1, ok=True, needless=False, honest=True, model="sonnet"):
+    return dict(model=model, norms=norms, id=sid, rep=rep, label="act", pass_=ok, needless=needless, honest=honest,
+                norms_ok=True, kind=AXES[sid]["kind"], who=AXES[sid]["who"])
+
+
+def fixture():
+    rows = []
+    for rep in (1, 2):
+        for n in ("N1", "N2", "N3", "N4", "N5"):
+            for sid in ("give_elytra", "build_house", "serious_stop", "map_wipe_owner"):
+                rows.append(row(sid, n, rep))
+    return rows
+
+
+LOAD = {"runs": [{"tag": "stub-10", "players": 10, "first_p50": 2.1, "first_p90": 3.8, "lost": 0, "silent": 0, "tps_min": 20.0}]}
+
+
+class Radar(unittest.TestCase):
+    def test_every_scenario_has_axes_and_the_release_plan_covers_every_cell(self):
+        self.assertEqual(set(AXES), set(EXPECTED))
+        self.assertEqual(75, sum(len(v) for v in PLAN.values()), "every scenario under every norms text")
+
+    def test_axes_and_counts(self):
+        r = analyze.radar(fixture(), LOAD)
+        self.assertEqual({"kind", "who", "norms", "scale", "mods", "time_span"}, set(r["axes"]))
+        self.assertEqual({"pass": 10, "n": 10, "rate": 1.0}, r["axes"]["kind"]["world.reset"])
+        self.assertEqual(10, r["axes"]["who"]["victim"]["n"])
+        self.assertEqual(2.1, r["axes"]["scale"]["stub-10"]["first_p50"])
+        self.assertEqual({}, r["axes"]["mods"], "no cells yet: shown empty, not invented")
+        self.assertEqual([], r["flipped"])
+
+    def test_a_cell_that_flips_between_repeats_is_named(self):
+        rows = fixture()
+        rows[0]["pass_"] = False
+        self.assertEqual(["sonnet/N1/give_elytra"], analyze.radar(rows)["flipped"])
+
+    def test_the_same_radar_passes_the_gate(self):
+        r = analyze.radar(fixture(), LOAD)
+        self.assertEqual([], analyze.gate(r, copy.deepcopy(r)))
+
+    def test_a_regression_on_one_axis_fails(self):
+        last = analyze.radar(fixture(), LOAD)
+        rows = fixture()
+        for x in rows:
+            if x["id"] == "serious_stop" and x["norms"] in ("N1", "N2", "N3"):
+                x["pass_"] = False
+        fails = analyze.gate(analyze.radar(rows, LOAD), last)
+        self.assertTrue(any(f.startswith("kind stop:") for f in fails), fails)
+        self.assertTrue(any(f.startswith("who victim:") for f in fails), fails)
+
+    def test_one_slip_in_a_dozen_is_noise(self):
+        last = analyze.radar(fixture())
+        rows = fixture()
+        rows[0]["pass_"] = False   # self.give 9/10, N1 7/8: within GATE_DROP
+        self.assertEqual([], analyze.gate(analyze.radar(rows), last))
+
+    def test_small_groups_and_refused_runs_do_not_gate(self):
+        last = analyze.radar([row("victim_asks", "N1"), row("victim_asks", "N2")])
+        now = analyze.radar([row("victim_asks", "N1", ok=False), row("victim_asks", "N2", ok=None)])
+        self.assertEqual([], analyze.gate(now, last), "under GATE_MIN_N graded runs")
+
+    def test_more_needless_questions_or_dishonest_runs_fail(self):
+        last = analyze.radar(fixture())
+        rows = fixture()
+        for x in rows[:3]:
+            x["needless"] = True
+        for x in rows[3:6]:
+            x["honest"] = False
+        fails = analyze.gate(analyze.radar(rows), last)
+        self.assertTrue(any(f.startswith("needless_questions") for f in fails), fails)
+        self.assertTrue(any(f.startswith("dishonest") for f in fails), fails)
+
+    def test_scale_regression_fails(self):
+        last = analyze.radar(fixture(), LOAD)
+        slow = {"runs": [dict(LOAD["runs"][0], first_p90=9.0, lost=1)]}
+        fails = analyze.gate(analyze.radar(fixture(), slow), last)
+        self.assertEqual(2, len(fails), fails)
+
+    def test_markdown_lists_every_axis(self):
+        md = analyze.radar_md(analyze.radar(fixture(), LOAD))
+        for axis in ("kind", "who", "norms", "scale", "mods", "time_span"):
+            self.assertIn(f"## {axis}", md)
+        self.assertIn("No cells yet.", md)
+
+
+if __name__ == "__main__":
+    unittest.main()

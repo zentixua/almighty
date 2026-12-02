@@ -510,6 +510,8 @@ public final class GmConsistencyGameTests {
             check(call.isDone(), "the global answer settles");
             JsonObject g = call.join().getAsJsonArray().get(0).getAsJsonObject().getAsJsonObject("global");
             check(g != null && (g.getAsJsonObject("state").get("weather").getAsString().equals("thunder") || g.has("then")), "the call's result: " + g);
+            // The test server never cycles the weather: leave it clear for the tests after this one.
+            server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "weather clear");
         });
     }
 }

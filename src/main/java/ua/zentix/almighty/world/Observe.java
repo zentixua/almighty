@@ -72,8 +72,9 @@ public final class Observe {
             l.addProperty("entities", entities);
             l.add("top_entities", top(types, 10));
             l.addProperty("day_time", Mc.dayTime(level));
-            // The weather it is set to, not the rain level fading in (E0.12).
-            String weather = Mc.weather(level);
+            // The weather it is set to, not the rain level fading in (E0.12); the weather is server-wide, and a dimension
+            // without sky (the Nether, the End) has none.
+            String weather = level.dimensionType().hasSkyLight() ? Mc.weather(level) : "clear";
             l.addProperty("raining", !weather.equals("clear"));
             l.addProperty("thundering", weather.equals("thunder"));
             levels.add(l);

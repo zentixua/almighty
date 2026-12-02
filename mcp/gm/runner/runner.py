@@ -30,7 +30,7 @@ from bridge import Bridge  # noqa: E402
 from budget import Budget  # noqa: E402
 from consolidator import Consolidator  # noqa: E402
 from runtime import Runner  # noqa: E402
-from sessions import Factory, Starts  # noqa: E402
+from sessions import Factory, Pool, Starts  # noqa: E402
 
 CHARACTER_NOTE = "almighty:game_master"
 
@@ -93,6 +93,12 @@ async def main(argv=None):
         loop = asyncio.get_running_loop()
         for sig in (signal.SIGTERM, signal.SIGINT):
             loop.add_signal_handler(sig, stop.set)
+        if s.session_mode == "stateless":
+            n = config.pool_size(s)
+            t0 = time.time()
+            runner.pool = Pool(factory, n, runner.front_system, log=log)
+            await runner.pool.fill()
+            log(f"stateless: {n} warm processes in {time.time() - t0:.1f} s (max_live {s.max_live})")
         log(f"runner on {s.url}: front {s.front.model} {s.front.effort}, master {s.master.model} {s.master.effort}, "
             f"max_live {s.max_live}, max_workers {s.max_workers}, budget {s.budget_per_hour or 'none'}/h, "
             f"auth {auth or 'none in the environment'}")
@@ -109,6 +115,8 @@ async def main(argv=None):
         runner.stopping = True
         tasks[0].cancel()   # the take loop first: nothing new is taken while the rest ends
         await runner.stop()
+        if runner.pool:
+            await runner.pool.close()
         for t in tasks:
             t.cancel()
         await cons.drain()

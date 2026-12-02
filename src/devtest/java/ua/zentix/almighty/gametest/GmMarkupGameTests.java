@@ -116,6 +116,8 @@ public final class GmMarkupGameTests {
         var server = h.getLevel().getServer();
         ServerPlayer alex = player(h, "markup-alex", UUID.randomUUID()), bob = player(h, "markup-bob", UUID.randomUUID());
         ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        // Legacy-only (E1.1): legacy's level-2 click for a tp button (by effect: aTeleportButtonIsDecidedByEffect); goes with E1.3.
+        GmGameTests.legacyProfile(h, gm);
         try {
             // Verified players (GameTest runs offline): their op levels count.
             gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\nidentity = \"proxy\""));

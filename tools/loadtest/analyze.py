@@ -1,6 +1,7 @@
 """The load test's numbers from one run directory (loadtest.py writes it; tests/test_analyze.py checks this file).
 
   python3 tools/loadtest/analyze.py <run dir> [<run dir> ...] [--md out.md]
+  python3 tools/loadtest/analyze.py <run dir> ... --gate [--baseline last.json] [--json out.json]   # the release gate
 
 Per request (one /gm line a player sent), within its window (from its sending to the same player's next one; the
 last runs to the end of the run):
@@ -18,6 +19,7 @@ Cost: the runner's ledger; each front or master call is charged to the request w
 (front) or whose request id it shares (master); consolidations are their own row. $ per active player-hour = $ per
 request × 22.3 requests per active player-hour (the replay set's rate, the memory study's convention).
 Host: host.jsonl (hostmon.py) and samples.jsonl (the mod's TPS and MSPT)."""
+import argparse
 import json
 import os
 import re
@@ -457,17 +459,75 @@ def markdown(reps):
     return "\n".join(out) + "\n"
 
 
+# The release gate (VISION Scalability: "a load test with bot players on every release … against the last release").
+# Absolute: nothing lost, nobody left in silence, the stub's own record agrees with the analysis, every request was sent,
+# the server keeps its tick rate. Against the last release's gate file (same tag): first reply p90 at most this many
+# times the last one plus a second (host noise on shared CI runners), and TPS not lower by more than one.
+GATE_TPS_MIN = 18.0
+GATE_P90_FACTOR = 1.5
+GATE_P90_SLACK_S = 1.0
+
+
+def gate(rep, last=None):
+    """What fails the release gate for one run (empty: it passes). `last`: the same tag's headline from the last
+    release's gate file, or None (the first gated release, or a new player count)."""
+    fails = []
+    if not rep.get("requests"):
+        fails.append("no request in the run (the bots did not play)")
+    if rep.get("tps_min") is None:
+        fails.append("no TPS sample (the server's tick rate was not measured)")
+    if rep.get("lost"):
+        fails.append(f"{rep['lost']} request(s) lost")
+    if rep.get("silent"):
+        fails.append(f"{rep['silent']} request(s) left in silence")
+    if rep.get("not_sent"):
+        fails.append(f"{rep['not_sent']} request(s) never sent (a bot did not play)")
+    truth = rep.get("truth") or {}
+    if rep.get("model") == "stub" and not truth:
+        fails.append("the stub left no record of its own replies (truth.jsonl)")
+    if truth.get("mismatched"):
+        fails.append(f"the stub's record and the analysis disagree on {truth['mismatched']} request(s)")
+    if rep.get("tps_min") is not None and rep["tps_min"] < GATE_TPS_MIN:
+        fails.append(f"TPS fell to {rep['tps_min']} (gate {GATE_TPS_MIN})")
+    if last:
+        p90, was = rep.get("first_p90"), last.get("first_p90")
+        if p90 is not None and was is not None and p90 > was * GATE_P90_FACTOR + GATE_P90_SLACK_S:
+            fails.append(f"first reply p90 {p90} s against {was} s in the last release")
+        tps, was_tps = rep.get("tps_min"), last.get("tps_min")
+        if tps is not None and was_tps is not None and tps < was_tps - 1:
+            fails.append(f"TPS min {tps} against {was_tps} in the last release")
+    return fails
+
+
 def main():
-    dirs = [a for a in sys.argv[1:] if not a.startswith("--") and not a.endswith(".md")]
-    reps = [analyze(d) for d in dirs]
+    ap = argparse.ArgumentParser(description="The load test's numbers from run directories, and the release gate.")
+    ap.add_argument("dirs", nargs="+", help="run directories (loadtest.py run --out)")
+    ap.add_argument("--md", help="write the table here (default: print it)")
+    ap.add_argument("--json", help="write the runs' headlines here (the next release's baseline)")
+    ap.add_argument("--gate", action="store_true", help="exit 1 when a run fails the release gate")
+    ap.add_argument("--baseline", help="with --gate: the last release's --json file")
+    ap.add_argument("--inform", action="append", default=[], metavar="TAG",
+                    help="with --gate: report this run's verdict without failing on it (a figure not yet promised)")
+    a = ap.parse_args()
+    reps = [analyze(d) for d in a.dirs]
     for r in reps:
         print(json.dumps(headline(r), ensure_ascii=False))
     md = markdown(reps)
-    if "--md" in sys.argv:
-        open(sys.argv[sys.argv.index("--md") + 1], "w").write(md)
+    if a.md:
+        open(a.md, "w").write(md)
     else:
         print(md)
-
+    if a.json:
+        json.dump({"runs": [headline(r) for r in reps]}, open(a.json, "w"), indent=1)
+    if a.gate:
+        last = {r["tag"]: r for r in (read_json(a.baseline, {}) or {}).get("runs", [])} if a.baseline else {}
+        failed = False
+        for r in reps:
+            fails = gate(r, last.get(r["tag"]))
+            told = r["tag"] in a.inform
+            print(f"gate {r['tag']}{' (informative)' if told else ''}: " + ("pass" if not fails else "FAIL: " + "; ".join(fails)))
+            failed = failed or (bool(fails) and not told)
+        sys.exit(1 if failed else 0)
 
 if __name__ == "__main__":
     main()

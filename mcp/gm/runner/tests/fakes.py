@@ -78,6 +78,11 @@ class FakeSession:
         self.context_tokens = self.f.tokens
         return res
 
+    async def clear(self):
+        self.cleared = getattr(self, "cleared", 0) + 1
+        self.session_id = f"{self.session_id}-c{self.cleared}"
+        self.context_tokens = 0
+
     def kill(self):
         self.killed, self.alive = True, False
 

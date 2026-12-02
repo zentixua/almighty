@@ -524,6 +524,9 @@ class Stateless(Base):
             f.write('session_mode = "stateless"\npool = 4\n')
         s = config.load(f.name, env={})
         self.assertEqual(("stateless", 4), (s.session_mode, s.pool))
+        with tempfile.NamedTemporaryFile("w", suffix=".toml", delete=False) as f:
+            f.write("max_live = 1\n")
+        self.assertEqual("kept", config.load(f.name, env={}).session_mode, "E8.3: a kept-era config with max_live 1 still starts")
 
 
 class StartLimiter(Base):

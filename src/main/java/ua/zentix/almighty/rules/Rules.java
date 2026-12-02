@@ -66,6 +66,7 @@ public final class Rules {
     private final List<JsonObject> unloaded = new ArrayList<>();
     private long next = 1;
     private boolean loading;
+    private RuleUndo undoLog;
 
     /** While true (the owner paused every agent), rules with a script or an agent creator do not run: the red button stops autopilots too. */
     private java.util.function.BooleanSupplier paused = () -> false;
@@ -79,6 +80,11 @@ public final class Rules {
     public void guard(Guard guard, java.util.function.LongSupplier clockMillis) {
         this.guard = guard;
         this.clockMillis = clockMillis;
+    }
+
+    /** Where rule actions are recorded for undo (E5.2): the server's own rules only, never a test's copy. */
+    public void undoLog(RuleUndo undoLog) {
+        this.undoLog = undoLog;
     }
 
     public void paused(java.util.function.BooleanSupplier paused) {
@@ -302,6 +308,7 @@ public final class Rules {
         boolean replacedSaved = spec.name() != null && unloaded.removeIf(u -> spec.name().equals(savedName(u)));
         rules.put(rule.id, rule);
         LOG.info("GM: rule #{} on {}{}", rule.id, spec.event().name(), spec.code() == null ? "" : ", script:\n" + spec.code());
+        if (undoLog != null && !loading) undoLog.record("added", rule.id, spec.name(), spec.params(), old != null ? old.spec.params() : null);
         if (spec.persist() || old != null && old.spec.persist() || replacedSaved) save();
         return rule.describe();
     }
@@ -325,7 +332,10 @@ public final class Rules {
         if (rule != null && !may.test(rule.spec.creator())) {
             throw new RpcException(403, "policy", "This rule was made for " + rule.spec.creator().describe() + ": only they, an admin or the owner remove it");
         }
-        if (rule == null && name != null && unloaded.removeIf(u -> name.equals(savedName(u)))) {
+        JsonObject saved = rule == null && name != null ? unloaded.stream().filter(u -> name.equals(savedName(u))).findFirst().orElse(null) : null;
+        if (saved != null) {
+            unloaded.remove(saved);
+            if (undoLog != null && saved.get("spec").isJsonObject()) undoLog.record("removed", 0, name, saved.getAsJsonObject("spec"), null);
             save();
             JsonObject out = new JsonObject();
             out.addProperty("removed", name);
@@ -333,10 +343,48 @@ public final class Rules {
         }
         if (rule == null) throw RpcException.notFound("No such rule; the list is in rules");
         drop(rule);
+        if (undoLog != null) undoLog.record("removed", rule.id, rule.spec.name(), rule.spec.params(), null);
         if (rule.spec.persist()) save();
         JsonObject out = new JsonObject();
         out.addProperty("removed", rule.id);
         return out;
+    }
+
+    /** What {@link #takeBack} found. */
+    enum Back { DONE, GONE, CHANGED }
+
+    /**
+     * Undo of an add (E5.2, server thread): removes rule {@code id} (this run) or the rule named {@code name} while it
+     * holds exactly {@code spec}; gone already is no conflict, a same-named rule with another spec is.
+     */
+    Back takeBack(long id, String name, JsonObject spec) {
+        Rule rule = rules.get(id);
+        if (rule == null || !rule.spec.params().equals(spec)) rule = name == null ? null : byName(name);
+        if (rule == null) return Back.GONE;
+        if (!rule.spec.params().equals(spec)) return Back.CHANGED;
+        drop(rule);
+        if (undoLog != null) undoLog.record("removed", rule.id, rule.spec.name(), rule.spec.params(), null);
+        if (rule.spec.persist()) save();
+        return Back.DONE;
+    }
+
+    /**
+     * Undo of a remove (E5.2, server thread): adds the rule back from its saved spec, with its own creator and expiry
+     * (parsed as a saved rule). Null when it is back, else why not: its name is taken, it expired, or it no longer
+     * parses here (scripts off, an event gone).
+     */
+    String putBack(JsonObject spec) {
+        JsonElement n = spec.get("name");
+        String name = n != null && n.isJsonPrimitive() ? n.getAsString() : null;
+        if (name != null && (byName(name) != null || unloaded.stream().anyMatch(u -> name.equals(savedName(u))))) return "its name is taken now";
+        long now = clockMillis.getAsLong();
+        if (spec.has("expires") && spec.get("expires").getAsLong() <= now) return "it has expired";
+        try {
+            add(saved(spec.deepCopy(), now));
+            return null;
+        } catch (RpcException | RuntimeException e) {
+            return e.getMessage();
+        }
     }
 
     public JsonArray describe() {
@@ -428,13 +476,16 @@ public final class Rules {
         for (JsonObject u : unloaded) list.add(u.get("spec"));
         JsonObject root = new JsonObject();
         root.add("rules", list);
-        try {
-            // Through the world's document store: atomic, history kept, the change's file pointer recorded (E4.3).
-            ua.zentix.almighty.documents.DocumentStore.at(store.toAbsolutePath().getParent())
-                    .save(store.getFileName().toString(), new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(root));
-        } catch (IOException | ua.zentix.almighty.documents.DocumentStore.Invalid | ua.zentix.almighty.documents.DocumentStore.Conflict e) {
-            LOG.error("GM rules could not be saved to {}", store, e);
-        }
+        String text = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(root);
+        // Through the world's document store (atomic, history kept), but without a file pointer: rules are lever state,
+        // undone by the action's inverse (RuleUndo, ADR-5), so restoring the file too would undo twice.
+        ua.zentix.almighty.documents.DocumentStore.unrecorded(() -> {
+            try {
+                ua.zentix.almighty.documents.DocumentStore.at(store.toAbsolutePath().getParent()).save(store.getFileName().toString(), text);
+            } catch (IOException | ua.zentix.almighty.documents.DocumentStore.Invalid | ua.zentix.almighty.documents.DocumentStore.Conflict e) {
+                LOG.error("GM rules could not be saved to {}", store, e);
+            }
+        });
     }
 
     /** One rule: subscription, counters, budget. Fields are server-thread only. */
@@ -597,9 +648,9 @@ public final class Rules {
             JsonObject d = who();
             d.addProperty("reason", reason);
             feed.add("rule.off", d);
-            // Bookkeeping, not the act of the call that happened to make it fire: history, no change pointer (E4.3),
-            // so undoing that call never brings an ended rule back.
-            if (spec.persist()) ua.zentix.almighty.documents.DocumentStore.unrecorded(Rules.this::save);
+            // Bookkeeping, not the act of the call that happened to make it fire: history, no change pointer and no rule
+            // action recorded (E4.3, E5.2), so undoing that call never brings an ended rule back.
+            if (spec.persist()) save();
         }
 
         /** Declarative actions, in order; a refused or failed action is a rule error (10 in a row turn it off). */

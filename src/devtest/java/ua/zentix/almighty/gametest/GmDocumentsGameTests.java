@@ -103,8 +103,9 @@ public final class GmDocumentsGameTests {
             check(Files.readString(note, StandardCharsets.UTF_8).contains("10 64 10"), "the note's earlier text is back");
 
             u = call(gm, "undo", String.format(Locale.ROOT, "{\"change\":%d,\"wait\":0}", ruleChange)).getAsJsonObject();
-            check(u.getAsJsonObject("files").getAsJsonArray("restored").toString().contains("rules.json"), "rules.json restored: " + u);
-            // No rules.json before the rule: the undo removes it again.
+            // Rules are lever state (E5.2): the rule goes by the action's inverse, rules.json is no file pointer of the change.
+            check(u.has("rules") && u.getAsJsonObject("rules").getAsJsonArray("removed").toString().contains("e43-persisted"), "the rule removed: " + u);
+            check(!u.has("files"), "rules.json is not restored as a file too: " + u);
             check(!Files.exists(rules) || !Files.readString(rules, StandardCharsets.UTF_8).contains("e43-persisted"), "the file follows");
 
             // A hand edit since: a conflict, and the edit stays.
@@ -141,5 +142,54 @@ public final class GmDocumentsGameTests {
                 throw new GameTestAssertException(e.toString());
             }
         });
+    }
+
+    /**
+     * E5.2 (ADR-5): rules are lever state, undone by the action's inverse. An added rule goes (one never persisted too,
+     * which no file restore could reach); a removed one comes back with its creator and is saved again; a rule replaced
+     * since its change is a conflict and stays, and undoing the replacement brings the first rule back.
+     */
+    @GameTest(template = "floor", batch = "gm_rules_undo", timeoutTicks = 100)
+    public static void undoOfARuleChangeAppliesItsInverse(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Path rulesFile = h.getLevel().getServer().getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("rules.json");
+        String event = Gt.BREAK_EVENT;
+        try {
+            call(gm, "rule.add", String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"e52-mem\"}", event));
+            long added = newest(gm, "rule.add");
+            JsonObject u = call(gm, "undo", String.format(Locale.ROOT, "{\"change\":%d,\"wait\":0}", added)).getAsJsonObject();
+            check(u.getAsJsonObject("rules").getAsJsonArray("removed").toString().contains("e52-mem"), "the added rule removed: " + u);
+            check(!call(gm, "rules", "{}").toString().contains("e52-mem"), "a rule never persisted is gone too");
+
+            call(gm, "rule.add", String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"e52-saved\",\"persist\":true}", event));
+            call(gm, "rule.remove", "{\"name\":\"e52-saved\"}");
+            long removed = newest(gm, "rule.remove");
+            check(!Files.readString(rulesFile, StandardCharsets.UTF_8).contains("e52-saved"), "removed from rules.json");
+            u = call(gm, "undo", String.format(Locale.ROOT, "{\"change\":%d,\"wait\":0}", removed)).getAsJsonObject();
+            check(u.getAsJsonObject("rules").getAsJsonArray("restored").toString().contains("e52-saved"), "the removed rule restored: " + u);
+            check(call(gm, "rules", "{}").toString().contains("e52-saved"), "the rule is live again");
+            check(Files.readString(rulesFile, StandardCharsets.UTF_8).contains("e52-saved"), "and saved again");
+
+            call(gm, "rule.add", String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"e52-x\"}", event));
+            long first = newest(gm, "rule.add");
+            call(gm, "rule.add", String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"e52-x\",\"every\":5}", event));
+            long second = newest(gm, "rule.add");
+            u = call(gm, "undo", String.format(Locale.ROOT, "{\"change\":%d,\"wait\":0}", first)).getAsJsonObject();
+            check(u.getAsJsonObject("rules").getAsJsonArray("conflicts").size() == 1, "a rule replaced since is a conflict: " + u);
+            check(call(gm, "rules", "{}").toString().contains("\"every\":5"), "the replacement stays");
+            u = call(gm, "undo", String.format(Locale.ROOT, "{\"change\":%d,\"wait\":0}", second)).getAsJsonObject();
+            check(u.getAsJsonObject("rules").getAsJsonArray("restored").toString().contains("e52-x"), "the replaced rule comes back: " + u);
+            String live = call(gm, "rules", "{}").toString();
+            check(live.contains("e52-x") && !live.contains("\"every\":5"), "the first rule is live again: " + live);
+        } finally {
+            for (String n : new String[] {"e52-mem", "e52-saved", "e52-x"}) {
+                try {
+                    call(gm, "rule.remove", "{\"name\":\"" + n + "\"}");
+                } catch (Exception ignored) {
+                    // Not there.
+                }
+            }
+        }
+        h.succeed();
     }
 }

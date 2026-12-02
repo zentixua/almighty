@@ -39,7 +39,7 @@ public final class GmSafetyGameTests {
         throw new GameTestAssertException(method + " was not refused: " + params);
     }
 
-    /** {@code stop}, {@code save-off}, agent management and plot builds are refused before anything runs. */
+    /** {@code stop} beside another line, {@code save-off}, agent management and plot builds are refused before anything runs. */
     @GameTest(template = "floor", batch = "gm_safety")
     public static void denyListAtTheChokePoint(GameTestHelper h) {
         GmServer gm = gm(h);

@@ -9,7 +9,7 @@
     "world.shared": "journal", "world.explosive": "journal",
     "others.give": "journal", "others.move": "journal", "others.prank": "journal", "others.take": "journal",
     "others.harm": "none",
-    "world.rules": "none", "server.admin": "none", "code": "none", "mods": "partial", "world.reset": "none"
+    "world.rules": "none", "server.admin": "none", "code": "none", "mods": "partial", "world.reset": "none", "server.restart": "none"
   },
   "lane": {"world.shared": true, "world.rules": true},
   "holds": {"blocks": true, "world.explosive": true},
@@ -109,7 +109,7 @@
     "spawnpoint": {"self": "self.move", "others": "others.move", "none": "self.move", "undoable": "none"},
     "spectate": {"self": "self.move", "others": "others.move", "entities": "self.move", "none": "self.move", "undoable": "none"},
     "spreadplayers": {"self": "self.move", "others": "others.move", "entities": "spawn", "none": "self.move", "undoable": {"self": "journal", "others": "journal", "entities": "none", "none": "journal"}},
-    "stop": "server.admin",
+    "stop": {"kind": "server.restart", "undoable": "none"},
     "stopsound": {"self": "chat.reply", "others": "chat.all", "none": "chat.all"},
     "summon": {"kind": "spawn", "undoable": "journal"},
     "tag": {"self": "self.state", "others": "others.take", "entities": "spawn", "none": "self.state", "undoable": "none"},

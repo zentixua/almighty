@@ -46,6 +46,8 @@ public record Effect(String command, boolean parsed, List<String> path, String m
     public static final String MODS = "mods";
     /** Deleting or regenerating a world or dimension (map tools a table classifies so): the owner is asked once. */
     public static final String RESET = "world.reset";
+    /** Stopping the server through the restart wrapper ({@code stop}, E6.1): the owner's by default, liftable by a row. */
+    public static final String RESTART = "server.restart";
 
     /** Each kind in plain words: what a refusal says is missing. */
     public static final Map<String, String> WORDS = Map.ofEntries(Map.entry("read", "look at the world"),
@@ -58,7 +60,7 @@ public record Effect(String command, boolean parsed, List<String> path, String m
             Map.entry("others.take", "take other players' things"), Map.entry("others.harm", "hurt or kill other players"),
             Map.entry("world.rules", "game rules and world settings"), Map.entry("server.admin", "server administration"),
             Map.entry("code", "code in the server"), Map.entry(MODS, "a mod's command"), Map.entry(RESET, "a map reset"),
-            Map.entry("bots.disguise", "bots that look like players"));
+            Map.entry("bots.disguise", "bots that look like players"), Map.entry(RESTART, "stop or restart the server"));
 
     public static String words(String kind) {
         return WORDS.getOrDefault(kind, kind);

@@ -205,6 +205,13 @@ public final class Api {
             boolean settles = !server.isSameThread();
             return gm.onMain(() -> {
                 java.util.List<String> cmds = ua.zentix.almighty.policy.Confirmations.commands("command", a.raw());
+                // E6.1: stop alone runs through the restart wrapper, decided as any command (kind server.restart, the
+                // owner's by default); the deny list lets it through only as a call of its own.
+                List<String> typed = a.strings("commands");
+                if (typed.size() == 1 && ua.zentix.almighty.policy.DenyList.plainStop(typed.get(0))) {
+                    if (r != null) gm.decide(a.caller(), r, "command", a.raw(), cmds, true);
+                    return gm.stopServer();
+                }
                 // An agent's call is decided by effect here (one path, E1.6); a chat button's own tp too, as the clicker's
                 // own request (kind self.move, E0.7).
                 if (r != null) {

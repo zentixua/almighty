@@ -53,7 +53,9 @@ public final class Profiles {
      */
     public static final List<String> KINDS = List.of("read", "chat.reply", "chat.all", "blocks", "self.move", "self.state",
             "self.creative", "self.items", "spawn", "world.shared", "world.explosive", "others.give", "others.move",
-            "others.prank", "others.take", "others.harm", "world.rules", "server.admin", "code", "mods");
+            "others.prank", "others.take", "others.harm", "world.rules", "server.admin", "code", "mods",
+            // E6.1: stopping the server; no template gives it (the owner's by default), an owner's copy may lift it.
+            "server.restart");
     /** Roles, lowest first (the ladder of {@link Role}). */
     static final List<String> ROLES = List.of("guest", "member", "builder", "admin", "owner");
     static final List<String> LIMITS = List.of("explosives", "explosive_size", "blocks", "summons", "live_mobs", "live_mobs_area");

@@ -272,5 +272,9 @@
   "almighty.whoami.claim_other": "Вы стоите в чужом привате.",
   "almighty.markup.run.label": "[Сделать]",
   "almighty.markup.run.hover": "Нажмите: выполнить %s как вашу просьбу",
-  "almighty.markup.beyond_sender": "Эта кнопка просит больше, чем может сделать отправивший её ведущий."
+  "almighty.markup.beyond_sender": "Эта кнопка просит больше, чем может сделать отправивший её ведущий.",
+  "almighty.stop.countdown": "Сервер остановится через %s с.",
+  "almighty.stop.now": "Сервер останавливается.",
+  "almighty.restart.countdown": "Сервер перезапустится через %s с.",
+  "almighty.restart.now": "Сервер перезапускается; вернётся через минуту-две."
 }

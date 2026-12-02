@@ -113,7 +113,13 @@ class DenyListTest {
         assertNotNull(DenyList.reason("bot.act", json("{\"name\":\"b\",\"actions\":[{\"chat\":\"/stop\"}]}")), "bot typing a command");
         assertNull(DenyList.reason("bot.act", json("{\"name\":\"b\",\"actions\":[{\"chat\":\"stop\"}]}")), "plain chat");
         assertNull(DenyList.reason("status", new JsonObject()));
-        RpcException e = assertThrows(RpcException.class, () -> DenyList.check("command", json("{\"commands\":[\"stop\"]}")));
+        // E6.1: stop alone as a command call goes to the restart wrapper (decided by kind there); anywhere else it is refused.
+        assertNull(DenyList.reason("command", json("{\"commands\":[\"stop\"]}")), "stop alone: the restart wrapper");
+        assertNull(DenyList.reason("command", json("{\"commands\":[\" /STOP \"]}")), "as the game trims and cases it");
+        assertNotNull(DenyList.reason("command", json("{\"commands\":[\"stop\",\"say bye\"]}")), "stop beside another line");
+        assertNotNull(DenyList.reason("command", json("{\"commands\":[\"execute as @a run stop\"]}")), "under execute");
+        assertNotNull(DenyList.reason("function", json("{\"lines\":[\"stop\"]}")), "a function line");
+        RpcException e = assertThrows(RpcException.class, () -> DenyList.check("command", json("{\"commands\":[\"reload\"]}")));
         assertEquals(403, e.status());
         assertEquals("denied", e.code());
     }

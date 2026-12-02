@@ -42,6 +42,8 @@ public final class GmConfig {
     /** The game master's display name ({@link #name()}): {@code display_name}. Read it through {@link #name()}, which validates it. */
     public static final Setting<String> NAME;
     public static final String DEFAULT_NAME = "Almighty";
+    public static final Setting<Boolean> RESTART_SUPERVISED;
+    public static final Setting<Integer> RESTART_EXIT_CODE, RESTART_COUNTDOWN;
     public static final Setting<Boolean> PACKS_HOST;
     public static final Setting<String> PACKS_PUBLIC_URL;
     public static final Setting<Integer> BOTS_MAX;
@@ -125,6 +127,14 @@ public final class GmConfig {
                         "server: rules with a script saved with the world then do not load but stay in the file (rules without a script still load).");
         RULE_WAKES_PER_HOUR = b.integer("wakes_per_hour", 20, 0, 3600, "How many times one rule may wake the game master in an hour (a wake is a model turn, about $0.045 on a",
                         "new session); past it the rule turns off with reason wake_budget. A rule may ask for fewer (wakes_per_hour), never more; 0: rules cannot wake.");
+        b.section("restart");
+        RESTART_SUPERVISED = b.bool("supervised", false, "Whether something starts this server again after it stops: a start script that loops, a systemd unit",
+                        "with Restart=, a Docker restart policy or a panel (E6.1). The server cannot see that from inside. true: an owner's",
+                        "stop through the game master ends the process with exit_code, so the supervisor starts it again. false: it",
+                        "stops as vanilla's stop does, and the game master is told the server stays down until someone starts it.");
+        RESTART_EXIT_CODE = b.integer("exit_code", 75, 1, 255, "The exit code of a supervised stop (75: a temporary failure, restarted by systemd's",
+                        "Restart=on-failure and by loops that stop only on 0).");
+        RESTART_COUNTDOWN = b.integer("countdown_seconds", 10, 0, 300, "Seconds of countdown in chat before the server stops.");
         b.section("packs");
         PACKS_HOST = b.bool("host", true, "Serve the game master's resource packs on the game port of a dedicated server (HTTP on the same port as",
                         "Minecraft; players fetch them at the address they joined with). Off: only packs.public_url.");

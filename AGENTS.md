@@ -500,7 +500,19 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   who, where, how much, `source` and `until`; `status {rows: true[, kind]}` returns the same rows in `rights.rows`.
   A permission plugin's per-player values are read at evaluation, not compiled, so `/almighty check` shows decisions
   with them (`RightsViewTest`, `GmGateGameTests.rightsViewMatchesCheck`).
-- `policy/DenyList`: built-in deny list (from `crash_guard.py`), refused for every agent and harness: `stop`, `reload`,
+- Restart wrapper (E6.1, ADR-8, `work/Restart`): an agent's `command` call whose only line is `stop` is decided as any
+  command (kind `server.restart`, in no template: the owner's, liftable by an owner's profile copy; never given by a
+  click) and then runs `GmServer.stopServer`, not vanilla's `stop` at once: a translated countdown line to every player
+  (`[restart] countdown_seconds`, 10), vanilla's `halt(false)` (saves and fires the stopping events, so rules, requests
+  and the journal close as at any stop), and with `[restart] supervised` a non-daemon thread that joins the server
+  thread and exits with `[restart] exit_code` (75; `System.exit` on the server thread deadlocks against its shutdown
+  hook). The result says whether the server comes back by itself (`supervised`, `plain`); who restarts a process is
+  invisible from inside it, so the lever never pretends a restart. Only on a dedicated server (409 on GameTest and
+  single-player); one at a time. `stop` anywhere else (a function line, under `execute`, beside another line, a script,
+  a rule, a bot) stays on the deny list. Trial: 41–67 ms from halt to exit, restarted by a shell loop and a systemd
+  unit with `Restart=on-failure`; unsupervised it exits 0 and stays down (`GmDecideGameTests.stopIsTheOwnersThroughTheWrapper`,
+  `DenyListTest.bridgeCalls`).
+- `policy/DenyList`: built-in deny list (from `crash_guard.py`), refused for every agent and harness: `reload`,
   `save-off`, `save-all flush`, `forceload add`, `tick rate` > 100, `almighty …` (agents and policy are the owner's),
   far commands, builds, areas and bot spawns in a region a compat module declares unsafe (`world/UnsafeRegions`, set
   at start from `Compat.unsafeRegions`: Sable's plots, |x| or |z| ≥ 20 000 000, `compat/sable/SablePlots`, only while

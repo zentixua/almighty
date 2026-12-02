@@ -1068,7 +1068,12 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   request: the study's E3, a public greenhouse hidden by a later secret), and a secret makes their agreements written
   within 30 minutes secret. Others see a command's own text, never the agent's summary of it. `memory.project {name, text}`
   (node `notes.write`): shared multi-day notes; a secret request's is its writer's alone and not overwritten by
-  others. MCP: `events {request: take|heartbeat|handoff|done, lane?, note?, worker?}`, `notes {memory | keep_private |
+  others. What `memory.share`, `memory.project` and `memory.consolidate` write is undone with their change (G7): each write
+  lists its inverse in `changes/<id>.memory.json` (`audit/ChangeLists`, the one lever-list mechanism, rules' too), and
+  `undo {change}` applies them newest first (`memory {removed, restored, conflicts}`, ids and project names only): an
+  added agreement, observation or project goes, a dropped agreement or replaced project comes back (a project written
+  since is kept), never less secret than its request has become since; `/gm undo` never picks a memory change
+  (`MemoryTest.aChangesMemoryIsUndoneByItsInverse`, `GmRequestsGameTests.aSharedAgreementIsUndoneWithItsChange`). MCP: `events {request: take|heartbeat|handoff|done, lane?, note?, worker?}`, `notes {memory | keep_private |
   project+text | share+players|everyone}`, `lease` on every tool beside `for`; consolidation through `call`. Tests: `RequestsTest`,
   `MemoryTest`, `PrivacyTest`, `DispatchTest.aLeaseBindsTheRequester`, `ToolsTest.requestsAndMemoryFoldIntoExistingTools`;
   GameTest `GmRequestsGameTests`.

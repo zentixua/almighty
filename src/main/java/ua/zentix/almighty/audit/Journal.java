@@ -1520,6 +1520,9 @@ public final class Journal {
         for (int i = all.size() - 1; i >= 0; i--) {
             JsonObject c = all.get(i);
             if (!madeFor(c, player) || c.get("method").getAsString().equals("undo") || c.has("undone_by")) continue;
+            // What the GM noted for the player (memory.share, G7) is bookkeeping, never "what it did for me": undone by
+            // undo {change}, not by the player's own undo of their latest change.
+            if (c.get("method").getAsString().startsWith("memory.")) continue;
             // A rule's or a bot's change collects writes for up to a minute (E3.6): it is not the player's latest yet.
             if (c.has("open") && (c.get("method").getAsString().startsWith("rule ") || c.get("method").getAsString().startsWith("bot "))) continue;
             return c.deepCopy();

@@ -148,6 +148,9 @@ public final class Memory {
     private long nextAgreement = 1;
     private ScheduledExecutorService saver;
 
+    /** Where each agreement, observation and project write lists its inverse (G7); null: nowhere. */
+    private volatile java.util.function.Consumer<JsonObject> undoLog;
+
     /** {@code dir} null: in memory only (GameTest, unit tests). */
     public Memory(Path dir, Supplier<ZoneId> zone) {
         this.dir = dir;
@@ -156,6 +159,35 @@ public final class Memory {
     }
 
     // ---- writes -------------------------------------------------------------------------------------------------
+
+    /**
+     * Where writes list their inverse (G7, principle 6): the server hands each to the journal change running on the
+     * calling thread ({@code audit/ChangeLists}), so {@code undo {change}} takes back what {@code memory.share},
+     * {@code memory.project} and {@code memory.consolidate} wrote ({@link #revert}). Transcripts and the action log are
+     * history, not the GM's creation, and stay.
+     */
+    public void undoLog(java.util.function.Consumer<JsonObject> log) {
+        this.undoLog = log;
+    }
+
+    /** Hands {@code entries} to the undo log, outside the lock (it writes a file). */
+    private void recordUndo(List<JsonObject> entries) {
+        var l = undoLog;
+        if (l == null) return;
+        for (JsonObject e : entries) l.accept(e);
+    }
+
+    private static JsonObject undoEntry(String op) {
+        JsonObject e = new JsonObject();
+        e.addProperty("op", op);
+        return e;
+    }
+
+    private static JsonObject agreementEntry(String op, Agreement a) {
+        JsonObject e = undoEntry(op);
+        e.add("agreement", agreementJson(a));
+        return e;
+    }
 
     /** A player's message to the GM (their own words, clipped); {@code locale}: their client's language, if known. */
     public void heard(UUID player, String name, String text, long time, String locale) {
@@ -291,18 +323,32 @@ public final class Memory {
         try {
             boolean secretTurn = now - secretAt.getOrDefault(player, Long.MIN_VALUE / 2) <= FLAG_BACK_MS;
             JsonArray added = new JsonArray(), keptOwn = new JsonArray();
+            List<JsonObject> undo = new ArrayList<>();
             int dropped = 0, kept = 0;
             synchronized (lock) {
                 Person p = person(player, name);
                 p.consolidated = Math.max(p.consolidated, upto);
                 for (String o : observations) {
-                    p.observations.add(new Observation(now, clip(o, TEXT)));
+                    Observation made = new Observation(now, clip(o, TEXT));
+                    p.observations.add(made);
+                    JsonObject e = undoEntry("observation");
+                    e.addProperty("player", player.toString());
+                    e.addProperty("time", made.time());
+                    e.addProperty("text", made.text());
+                    undo.add(e);
                     kept++;
                 }
                 while (p.observations.size() > OBSERVATIONS) p.observations.removeFirst();
                 dirtyPeople.add(player);
                 for (String id : drop) {
-                    if (agreements.removeIf(a -> a.id.equals(id) && player.equals(a.owner))) dropped++;
+                    for (var it = agreements.iterator(); it.hasNext(); ) {
+                        Agreement a = it.next();
+                        if (a.id.equals(id) && player.equals(a.owner)) {
+                            it.remove();
+                            undo.add(agreementEntry("agreement_dropped", a));
+                            dropped++;
+                        }
+                    }
                 }
                 for (AgreementIn a : in) {
                     boolean secret = a.secret || secretTurn;
@@ -314,6 +360,7 @@ public final class Memory {
                             ? a.players.stream().map(n -> n.toLowerCase(Locale.ROOT)).distinct().sorted().toList() : List.of();
                     Agreement made = new Agreement("a" + nextAgreement++, player, p.name, text, checked.scope(), names, now, secret, null);
                     agreements.add(made);
+                    undo.add(agreementEntry("agreement_added", made));
                     added.add(made.id);
                     if (checked.why() != null) logCheck(made, a.scope, checked);
                     if (a.scope != Scope.SELF && checked.kept()) {
@@ -323,12 +370,10 @@ public final class Memory {
                         keptOwn.add(k);
                     }
                 }
-                // Each player keeps their newest agreements; the oldest go first.
-                List<Agreement> own = agreements.stream().filter(x -> player.equals(x.owner)).toList();
-                for (int i = 0; i < own.size() - OWN_AGREEMENTS; i++) agreements.remove(own.get(i));
-                while (agreements.size() > AGREEMENTS) agreements.removeFirst();
+                trim(player, undo);
                 dirtyShared = true;
             }
+            recordUndo(undo);
             changed();
             JsonObject out = new JsonObject();
             out.addProperty("player", name);
@@ -348,17 +393,146 @@ public final class Memory {
      * request is its writer's alone. False when the name is another player's secret note (not overwritten).
      */
     public boolean project(String name, String text, UUID owner, String ownerName, String request, boolean secret, long now) {
+        List<JsonObject> undo = new ArrayList<>();
         synchronized (lock) {
             String key = clip(name, 60);
             Project old = projects.get(key);
             if (old != null && old.secret && !java.util.Objects.equals(old.owner, owner)) return false;
             projects.remove(key);
-            projects.put(key, new Project(key, clip(text, PROJECT_TEXT), owner, ownerName, secret || (old != null && old.secret), request, now));
-            while (projects.size() > PROJECTS) projects.remove(projects.keySet().iterator().next());
+            Project made = new Project(key, clip(text, PROJECT_TEXT), owner, ownerName, secret || (old != null && old.secret), request, now);
+            projects.put(key, made);
+            JsonObject e = undoEntry("project");
+            e.addProperty("name", key);
+            if (old != null) e.add("before", projectJson(old));
+            e.add("after", projectJson(made));
+            undo.add(e);
+            while (projects.size() > PROJECTS) {
+                Project gone = projects.remove(projects.keySet().iterator().next());
+                JsonObject g = undoEntry("project_dropped");
+                g.add("project", projectJson(gone));
+                undo.add(g);
+            }
+            dirtyShared = true;
+        }
+        recordUndo(undo);
+        changed();
+        return true;
+    }
+
+    /** Each player keeps their newest agreements, the memory its newest in all; what goes is listed for the undo. */
+    private void trim(UUID player, List<JsonObject> undo) {
+        List<Agreement> own = agreements.stream().filter(x -> player.equals(x.owner)).toList();
+        for (int i = 0; i < own.size() - OWN_AGREEMENTS; i++) {
+            agreements.remove(own.get(i));
+            undo.add(agreementEntry("agreement_dropped", own.get(i)));
+        }
+        while (agreements.size() > AGREEMENTS) undo.add(agreementEntry("agreement_dropped", agreements.removeFirst()));
+    }
+
+    /**
+     * Applies the inverses of one change's memory writes ({@link #undoLog} entries, oldest first), newest first (G7):
+     * an agreement it added goes, one it dropped comes back while its id is free, an observation it added goes, a
+     * project goes back to what it was while it still holds the change's text (one written since is a conflict, kept).
+     * What comes back never lowers a secrecy raised since: an agreement or project whose request has been flagged secret
+     * returns as its owner's own secret. Labels name ids and project names, never the words (they may be a player's).
+     * Returns {@code {removed, restored, conflicts}}.
+     */
+    public JsonObject revert(JsonArray entries) {
+        JsonArray removed = new JsonArray(), restored = new JsonArray(), conflicts = new JsonArray();
+        synchronized (lock) {
+            for (int i = entries.size() - 1; i >= 0; i--) {
+                JsonObject e = entries.get(i).getAsJsonObject();
+                switch (e.get("op").getAsString()) {
+                    case "agreement_added" -> {
+                        String id = e.getAsJsonObject("agreement").get("id").getAsString();
+                        if (agreements.removeIf(a -> a.id.equals(id))) removed.add("agreement " + id);
+                    }
+                    case "agreement_dropped" -> {
+                        Agreement a = agreementFrom(e.getAsJsonObject("agreement"));
+                        String id = a.id;
+                        if (agreements.stream().anyMatch(x -> x.id.equals(id))) continue;
+                        if (!a.secret && (secretRequest(a.request) || secretSince(a.owner, a.time))) {
+                            a = new Agreement(a.id, a.owner, a.ownerName, a.text, Scope.SELF, List.of(), a.time, true, a.request);
+                        }
+                        int at = 0;
+                        while (at < agreements.size() && agreements.get(at).time <= a.time) at++;
+                        agreements.add(at, a);
+                        restored.add("agreement " + a.id);
+                    }
+                    case "observation" -> {
+                        Person p = people.get(UUID.fromString(e.get("player").getAsString()));
+                        long time = e.get("time").getAsLong();
+                        String text = e.get("text").getAsString();
+                        if (p != null && p.observations.removeIf(new java.util.function.Predicate<>() {
+                            boolean done;
+
+                            @Override
+                            public boolean test(Observation o) {
+                                if (done || o.time() != time || !o.text().equals(text)) return false;
+                                return done = true;
+                            }
+                        })) {
+                            removed.add("observation about " + p.name);
+                            dirtyPeople.add(p.id);
+                        }
+                    }
+                    case "project" -> {
+                        String name = e.get("name").getAsString();
+                        Project now = projects.get(name);
+                        if (now == null || !projectJson(now).equals(e.getAsJsonObject("after"))) {
+                            conflicts.add("project " + name + " (" + (now == null ? "gone since" : "written since: kept") + ")");
+                            continue;
+                        }
+                        projects.remove(name);
+                        if (e.has("before")) {
+                            projects.put(name, guarded(projectFrom(e.getAsJsonObject("before"))));
+                            restored.add("project " + name);
+                        } else {
+                            removed.add("project " + name);
+                        }
+                    }
+                    case "project_dropped" -> {
+                        Project x = projectFrom(e.getAsJsonObject("project"));
+                        if (projects.containsKey(x.name)) {
+                            conflicts.add("project " + x.name + " (written since: kept)");
+                            continue;
+                        }
+                        projects.put(x.name, guarded(x));
+                        restored.add("project " + x.name);
+                    }
+                    default -> { }
+                }
+            }
             dirtyShared = true;
         }
         changed();
-        return true;
+        JsonObject out = new JsonObject();
+        out.add("removed", removed);
+        out.add("restored", restored);
+        out.add("conflicts", conflicts);
+        return out;
+    }
+
+    /** A project coming back keeps a secrecy its request gained since it left. */
+    private Project guarded(Project p) {
+        return p.secret || !secretRequest(p.request) && !secretSince(p.owner, p.time) ? p : new Project(p.name, p.text, p.owner, p.ownerName, true, p.request, p.time);
+    }
+
+    /**
+     * Whether a request of {@code owner}'s was flagged secret at or after {@code time} (or within the look-back before
+     * it): a flag raised while the entry was away could not reach it, so it comes back secret (privacy errs closed).
+     */
+    private boolean secretSince(UUID owner, long time) {
+        return owner != null && secretAt.getOrDefault(owner, Long.MIN_VALUE / 2) >= time - FLAG_BACK_MS;
+    }
+
+    /** Whether {@code request} has been flagged secret: its acts in the log, agreements or projects say so (lock held). */
+    private boolean secretRequest(String request) {
+        if (request == null) return false;
+        for (Entry e : log) if (e.secret && request.equals(e.request)) return true;
+        for (Agreement a : agreements) if (a.secret && request.equals(a.request)) return true;
+        for (Project p : projects.values()) if (p.secret && request.equals(p.request)) return true;
+        return false;
     }
 
     // ---- reads --------------------------------------------------------------------------------------------------
@@ -575,6 +749,7 @@ public final class Memory {
         Scope asked = everyone ? Scope.SERVER : Scope.PLAYERS;
         Agreement made;
         SharedCheck.Result checked;
+        List<JsonObject> undo = new ArrayList<>();
         synchronized (lock) {
             Person p = person(owner, ownerName);
             List<String> names = players.stream().map(x -> x.toLowerCase(Locale.ROOT)).filter(x -> !x.equalsIgnoreCase(p.name)).distinct().sorted().toList();
@@ -588,11 +763,11 @@ public final class Memory {
             made = new Agreement("a" + nextAgreement++, owner, p.name, checked.text(), checked.scope(),
                     checked.scope() == Scope.PLAYERS ? names : List.of(), now, secret, request);
             agreements.add(made);
-            List<Agreement> own = agreements.stream().filter(x -> owner.equals(x.owner)).toList();
-            for (int i = 0; i < own.size() - OWN_AGREEMENTS; i++) agreements.remove(own.get(i));
-            while (agreements.size() > AGREEMENTS) agreements.removeFirst();
+            undo.add(agreementEntry("agreement_added", made));
+            trim(owner, undo);
             dirtyShared = true;
         }
+        recordUndo(undo);
         if (checked.why() != null) logCheck(made, asked, checked);
         changed();
         return new Shared(made, checked.kept() ? checked.why() : null);
@@ -854,39 +1029,59 @@ public final class Memory {
         JsonObject o = new JsonObject();
         o.addProperty("next_agreement", nextAgreement);
         JsonArray a = new JsonArray();
-        for (Agreement x : agreements) {
-            JsonObject j = new JsonObject();
-            j.addProperty("id", x.id);
-            j.addProperty("owner", x.owner.toString());
-            j.addProperty("owner_name", x.ownerName);
-            j.addProperty("text", x.text);
-            j.addProperty("scope", x.scope.id());
-            JsonArray names = new JsonArray();
-            x.players.forEach(names::add);
-            j.add("players", names);
-            j.addProperty("time", x.time);
-            if (x.secret) j.addProperty("secret", true);
-            if (x.request != null) j.addProperty("request", x.request);
-            a.add(j);
-        }
+        for (Agreement x : agreements) a.add(agreementJson(x));
         o.add("agreements", a);
         JsonArray pr = new JsonArray();
-        for (Project x : projects.values()) {
-            JsonObject j = new JsonObject();
-            j.addProperty("name", x.name);
-            j.addProperty("text", x.text);
-            if (x.owner != null) j.addProperty("owner", x.owner.toString());
-            if (x.ownerName != null) j.addProperty("owner_name", x.ownerName);
-            if (x.secret) j.addProperty("secret", true);
-            if (x.request != null) j.addProperty("request", x.request);
-            j.addProperty("time", x.time);
-            pr.add(j);
-        }
+        for (Project x : projects.values()) pr.add(projectJson(x));
         o.add("projects", pr);
         JsonObject flags = new JsonObject();
         secretAt.forEach((k, v) -> flags.addProperty(k.toString(), v));
         o.add("secret_at", flags);
         return o;
+    }
+
+    private static JsonObject agreementJson(Agreement x) {
+        JsonObject j = new JsonObject();
+        j.addProperty("id", x.id);
+        j.addProperty("owner", x.owner.toString());
+        j.addProperty("owner_name", x.ownerName);
+        j.addProperty("text", x.text);
+        j.addProperty("scope", x.scope.id());
+        JsonArray names = new JsonArray();
+        x.players.forEach(names::add);
+        j.add("players", names);
+        j.addProperty("time", x.time);
+        if (x.secret) j.addProperty("secret", true);
+        if (x.request != null) j.addProperty("request", x.request);
+        return j;
+    }
+
+    private static Agreement agreementFrom(JsonObject j) {
+        List<String> names = new ArrayList<>();
+        j.getAsJsonArray("players").forEach(n -> names.add(n.getAsString()));
+        return new Agreement(j.get("id").getAsString(), UUID.fromString(j.get("owner").getAsString()),
+                j.get("owner_name").getAsString(), j.get("text").getAsString(), Scope.of(j.get("scope").getAsString()),
+                List.copyOf(names), j.get("time").getAsLong(), j.has("secret"),
+                j.has("request") ? j.get("request").getAsString() : null);
+    }
+
+    private static JsonObject projectJson(Project x) {
+        JsonObject j = new JsonObject();
+        j.addProperty("name", x.name);
+        j.addProperty("text", x.text);
+        if (x.owner != null) j.addProperty("owner", x.owner.toString());
+        if (x.ownerName != null) j.addProperty("owner_name", x.ownerName);
+        if (x.secret) j.addProperty("secret", true);
+        if (x.request != null) j.addProperty("request", x.request);
+        j.addProperty("time", x.time);
+        return j;
+    }
+
+    private static Project projectFrom(JsonObject j) {
+        return new Project(j.get("name").getAsString(), j.get("text").getAsString(),
+                j.has("owner") ? UUID.fromString(j.get("owner").getAsString()) : null,
+                j.has("owner_name") ? j.get("owner_name").getAsString() : null, j.has("secret"),
+                j.has("request") ? j.get("request").getAsString() : null, j.get("time").getAsLong());
     }
 
     private JsonObject logJson() {
@@ -942,21 +1137,10 @@ public final class Memory {
             JsonObject shared = read(dir.resolve("shared.json"));
             if (shared != null) {
                 nextAgreement = shared.get("next_agreement").getAsLong();
-                for (JsonElement e : shared.getAsJsonArray("agreements")) {
-                    JsonObject j = e.getAsJsonObject();
-                    List<String> names = new ArrayList<>();
-                    j.getAsJsonArray("players").forEach(n -> names.add(n.getAsString()));
-                    agreements.add(new Agreement(j.get("id").getAsString(), UUID.fromString(j.get("owner").getAsString()),
-                            j.get("owner_name").getAsString(), j.get("text").getAsString(), Scope.of(j.get("scope").getAsString()),
-                            List.copyOf(names), j.get("time").getAsLong(), j.has("secret"),
-                            j.has("request") ? j.get("request").getAsString() : null));
-                }
+                for (JsonElement e : shared.getAsJsonArray("agreements")) agreements.add(agreementFrom(e.getAsJsonObject()));
                 for (JsonElement e : shared.getAsJsonArray("projects")) {
-                    JsonObject j = e.getAsJsonObject();
-                    projects.put(j.get("name").getAsString(), new Project(j.get("name").getAsString(), j.get("text").getAsString(),
-                            j.has("owner") ? UUID.fromString(j.get("owner").getAsString()) : null,
-                            j.has("owner_name") ? j.get("owner_name").getAsString() : null, j.has("secret"),
-                            j.has("request") ? j.get("request").getAsString() : null, j.get("time").getAsLong()));
+                    Project x = projectFrom(e.getAsJsonObject());
+                    projects.put(x.name, x);
                 }
                 if (shared.get("secret_at") instanceof JsonObject flags) {
                     flags.entrySet().forEach(en -> secretAt.put(UUID.fromString(en.getKey()), en.getValue().getAsLong()));

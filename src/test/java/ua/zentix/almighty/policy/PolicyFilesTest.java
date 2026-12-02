@@ -103,6 +103,25 @@ class PolicyFilesTest {
         assertNotNull(f.undoByOwner(), "nothing earlier");
     }
 
+    /** E4.1: an undo after a hand edit of policy.toml is a conflict (409) and keeps the hand edit; owner edits keep history. */
+    @Test
+    void anUndoAfterAHandEditIsAConflict(@TempDir Path dir) throws Exception {
+        ConfigFiles f = files(dir, friends(""));
+        Caller console = new Caller(null, "console", null);
+        write(f, console, friends("[quotas]\nbuild_blocks = 20"));
+        String byHand = friends("[quotas]\nbuild_blocks = 30");
+        Files.writeString(dir.resolve("policy.toml"), byHand);
+        JsonObject undo = new JsonObject();
+        undo.addProperty("action", "undo");
+        assertEquals(409, assertThrows(RpcException.class, () -> f.call(new Args(undo, console))).status());
+        assertEquals(byHand, Files.readString(dir.resolve("policy.toml")), "the hand edit stays");
+        assertTrue(f.undoByOwner().contains("edited by hand"), "the owner's command says why");
+        int before = (int) Files.list(dir.resolve("policy.history")).filter(x -> x.toString().endsWith(".toml")).count();
+        assertNull(PolicyFile.owners(dir.resolve("policy.toml"), java.util.Set.of(OWNER, UUID.randomUUID())));
+        assertEquals(before + 1, Files.list(dir.resolve("policy.history")).filter(x -> x.toString().endsWith(".toml")).count(),
+                "an owner edit through PolicyFile keeps history too");
+    }
+
     /**
      * Rights audit m3: an approved proposal applies only to the file it was made against; an owner edit since makes
      * it a conflict, never a silent revert. m4: the owners hear of the agent's own restricting change.

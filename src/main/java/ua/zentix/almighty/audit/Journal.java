@@ -553,12 +553,14 @@ public final class Journal {
 
     /**
      * A change read back for undo: positions with their states, in write order ({@code size} of them); the player
-     * deltas ({@link PlayerSnapshot.Delta}, still encoded) and summoned entities, in record order; {@code contents}: per
-     * dimension, what its last build write at a position left in a container (a hash; positions it left empty are
-     * absent), for the revert's container rule (E3.1).
+     * deltas ({@link PlayerSnapshot.Delta}, still encoded) and summoned entities, in record order. A block whose mod is
+     * gone (its saved name no longer in the registry) is a null state in {@code before}/{@code after}; {@code missing}
+     * counts those positions by block name (hole 8, E0.10): the revert skips them as conflicts and reverts the rest.
+     * {@code contents}: per dimension, what its last build write at a position left in a container (a hash; positions it
+     * left empty are absent), for the revert's container rule (E3.1).
      */
     public record Records(List<String> dims, int[] dim, long[] pos, BlockState[] before, BlockState[] after, CompoundTag[] tag, int size,
-                          List<CompoundTag> players, List<Summoned> entities,
+                          List<CompoundTag> players, List<Summoned> entities, Map<String, Integer> missing,
                           Map<String, it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap> contents) {
         /** Whether anything in it can be undone. */
         public boolean empty() {
@@ -1008,6 +1010,12 @@ public final class Journal {
         }
     }
 
+    /** Write the index now (tests; otherwise at most every 5 s at tick end and at stop). */
+    public synchronized void saveIndex() {
+        dirty = false;
+        save();
+    }
+
     /** Server stop: close open changes (their files stay undoable). */
     public synchronized void stop() {
         for (Change c : new ArrayList<>(active)) {
@@ -1124,6 +1132,37 @@ public final class Journal {
         dirty = true;
     }
 
+    /**
+     * The changes of one request, newest first, that its receipt's [Undo] reverts together, kept in the index so the
+     * button undoes the whole request after a restart too (E3.11): the newest change holds the list ({@code group}),
+     * every member names it ({@code group_of}), so the index grows by the group's size, not its square.
+     */
+    public synchronized void group(List<Long> ids) {
+        if (ids.size() < 2) return;
+        long key = ids.get(0);
+        JsonObject head = index.get(key);
+        if (head == null) return;
+        JsonArray a = new JsonArray();
+        ids.forEach(a::add);
+        head.add("group", a);
+        for (long id : ids) {
+            JsonObject e = index.get(id);
+            if (e != null) e.addProperty("group_of", key);
+        }
+        dirty = true;
+    }
+
+    /** The request group change {@code id} belongs to ({@link #group}), newest first, or null; changes since dropped are left out. */
+    public synchronized List<Long> groupOf(long id) {
+        JsonObject e = index.get(id);
+        if (e == null || !e.has("group_of")) return null;
+        JsonObject head = index.get(e.get("group_of").getAsLong());
+        if (head == null || !head.has("group")) return null;
+        List<Long> out = new ArrayList<>();
+        for (var g : head.getAsJsonArray("group")) if (index.containsKey(g.getAsLong())) out.add(g.getAsLong());
+        return out;
+    }
+
     /** Mark change {@code id}'s summoned entities discarded ({@code player} null) or one player's part put back. */
     public synchronized void markRestored(long id, UUID player) {
         JsonObject e = index.get(id);
@@ -1147,12 +1186,14 @@ public final class Journal {
         List<CompoundTag> players = new ArrayList<>();
         List<Summoned> entities = new ArrayList<>();
         Map<String, it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap> contents = new java.util.HashMap<>();
+        Map<String, Integer> missing = new java.util.TreeMap<>();
         // The change's own file, then what happened afterwards ({@link #extend}: explosions, fire), each file with
         // its own palette and dimensions.
         for (int k = 0; ; k++) {
         Path f = dir.resolve(k == 0 ? id + ".bin" : id + "." + k + ".bin");
         if (k > 0 && !Files.isRegularFile(f)) break;
         List<BlockState> palette = new ArrayList<>();
+        List<String> paletteNames = new ArrayList<>();
         List<Integer> fileDims = new ArrayList<>();
         try (InputStream raw = Files.newInputStream(f); DataInputStream in = new DataInputStream(new java.io.BufferedInputStream(raw))) {
             while (true) {
@@ -1168,11 +1209,10 @@ public final class Journal {
                             CompoundTag t = NbtIo.read(in, NbtAccounter.unlimitedHeap());
                             String name = Mc.blockStateName(t);
                             BlockState st = states.apply(t);
-                            // A block whose mod is gone reads back as air: refuse rather than write air over the world.
-                            if (st.isAir() && !name.endsWith("air")) {
-                                throw new IOException("change " + id + " has a block that no longer exists: " + name);
-                            }
-                            palette.add(st);
+                            // A block whose mod is gone reads back as air: never write air for it; its positions are
+                            // skipped and named (null here, counted in missing below).
+                            palette.add(st.isAir() && !name.endsWith("air") ? null : st);
+                            paletteNames.add(name);
                         }
                         case 1 -> {
                             String d = in.readUTF();
@@ -1223,6 +1263,8 @@ public final class Journal {
                             if (bi < 0 || bi >= palette.size() || ai < 0 || ai >= palette.size()) throw new IOException("change " + id + " is corrupt");
                             before[n] = palette.get(bi);
                             after[n] = palette.get(ai);
+                            if (before[n] == null) missing.merge(paletteNames.get(bi), 1, Integer::sum);
+                            else if (after[n] == null) missing.merge(paletteNames.get(ai), 1, Integer::sum);
                             tag[n] = type == 3 ? NbtIo.read(in, NbtAccounter.unlimitedHeap()) : null;
                             n++;
                         }
@@ -1235,7 +1277,7 @@ public final class Journal {
             }
         }
         }
-        return new Records(dims, dim, pos, before, after, tag, n, players, entities, contents);
+        return new Records(dims, dim, pos, before, after, tag, n, players, entities, missing, contents);
     }
 
     /** Drop the oldest changes beyond the budgets; never {@code ending} (the change ending now) nor the newest (E0.11). */

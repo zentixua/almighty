@@ -200,7 +200,7 @@ public final class GmRequestsGameTests {
         gm.tickets().mint(ticket, ann, "x1-restart", "gm", 0, true);
         Requests one = new Requests(System::currentTimeMillis, dir.resolve("requests.json"));
         one.message(ann, "x1-restart", "gm", new Requests.Message(ticket, "a bridge over the river", now, "gm", null, "minecraft:overworld",
-                new int[] {0, 64, 0}), true, false, Privacy.Flags.NONE);
+                new int[] {0, 64, 0}), true, false);
         one.take("gm", null, "a", 0, (x, p) -> true);
         one.save(true);
         Memory before = new Memory(dir.resolve("memory"), java.time.ZoneId::systemDefault);
@@ -227,8 +227,9 @@ public final class GmRequestsGameTests {
     }
 
     /**
-     * V23: a secret request's act (classified from the player's own words) is the requester's alone: another player's
-     * context shows only that something private happened, never what or where.
+     * V23: a secret request's act (marked by the agent through the contract, ADR-11: the server reads no words for it)
+     * is the requester's alone: another player's context shows only that something private happened, never what or
+     * where.
      */
     @GameTest(template = "floor", batch = "gm_requests_secret", timeoutTicks = 200)
     public static void aSecretRequestsActIsTheRequestersAlone(GameTestHelper h) throws Exception {
@@ -242,8 +243,9 @@ public final class GmRequestsGameTests {
             drain(gm);
             gmCommand(h, cid, "по секрету: сделай мне тайник под домом");
             JsonObject taken = call(gm, "requests.take", new JsonObject());
-            check("secret".equals(taken.has("private") ? taken.get("private").getAsString() : null), "flagged secret by the server: " + taken);
+            check(!taken.has("private"), "the server reads no words for secrecy (E7.7): " + taken);
             String lease = taken.get("lease").getAsString();
+            call(gm, "memory.keep_private", params("{\"kind\":\"secret\",\"lease\":\"%s\"}", lease));
             h.getLevel().getChunk(at);
             // Not joined: a build's answer may wait for a tick, and this is the server thread (Pitfalls).
             gm.dispatch().invoke(GM, "build", params("{\"ops\":[{\"op\":\"set\",\"pos\":[%d,%d,%d],\"block\":\"minecraft:chest\"}],\"wait\":0,"

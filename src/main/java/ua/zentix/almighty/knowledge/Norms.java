@@ -2,18 +2,14 @@ package ua.zentix.almighty.knowledge;
 
 import com.google.gson.JsonObject;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.documents.DocumentStore;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 
 /**
  * The house norms (feedback F11, design 1a): a few plain sentences from the owner on how this server plays ("creative
@@ -21,29 +17,27 @@ import java.util.Locale;
  * as note {@code server:norms}, in {@code status.norms} and beside every addressed message the agent reads (the
  * per-request digest, plan M4), never in the byte-stable character. Written only by an owner origin (the console, an
  * in-process caller, or a request whose player is an owner): another player's "the owner allowed it" never writes
- * them. A write is not a grant: it changes no right. Every write keeps the old text in {@code norms.history/}
- * ({@value #HISTORY} kept); undo writes the newest saved text back and moves the undone one to
- * {@code norms.history/undone/}. Small files on the calling thread, one lock.
+ * them. A write is not a grant: it changes no right. Written through the world's {@link DocumentStore} (E4.1): every
+ * write keeps the old text in {@code norms.history/} ({@value DocumentStore#KEEP} kept); undo writes the newest saved
+ * text back and moves the undone one to {@code norms.history/undone/}, refused (409) when the file was edited by hand
+ * since. Small files on the calling thread.
  */
 public final class Norms {
     public static final String ID = "server:norms";
     public static final int MAX_CHARS = 1_000;
-    static final int HISTORY = 50;
-    private static final Object LOCK = new Object();
+    static final String PATH = "norms.md";
 
-    private final Path dir;
+    private final DocumentStore store;
 
     /** {@code dir}: the world's {@code almighty} folder. */
     public Norms(Path dir) {
-        this.dir = dir;
+        this.store = DocumentStore.at(dir).register(PATH,
+                t -> t.strip().length() > MAX_CHARS ? "the house norms are a few sentences, at most " + MAX_CHARS + " characters" : null,
+                null, true);
     }
 
     public Path file() {
-        return dir.resolve("norms.md");
-    }
-
-    private Path history() {
-        return dir.resolve("norms.history");
+        return store.file(PATH);
     }
 
     /** The norms text, or empty when the owner has not described the server yet. */
@@ -97,73 +91,37 @@ public final class Norms {
         }
         String t = text.strip();
         if (t.length() > MAX_CHARS) throw RpcException.badRequest("text: the house norms are a few sentences, at most " + MAX_CHARS + " characters");
-        synchronized (LOCK) {
-            try {
-                String old = text();
-                if (old.equals(t)) return done("unchanged");
-                save(old);
-                put(t);
-                return done(t.isEmpty() ? "cleared" : "written");
-            } catch (IOException e) {
-                throw new RpcException(500, "io", "Could not write the house norms: " + e.getMessage());
-            }
+        if (text().equals(t)) return done("unchanged");
+        try {
+            store.write(PATH, t.isEmpty() ? "" : t + "\n");
+            return done(t.isEmpty() ? "cleared" : "written");
+        } catch (DocumentStore.Invalid e) {
+            throw RpcException.badRequest("text: " + e.getMessage());
+        } catch (DocumentStore.Conflict e) {
+            throw RpcException.conflict(e.getMessage());
+        } catch (IOException e) {
+            throw new RpcException(500, "io", "Could not write the house norms: " + e.getMessage());
         }
     }
 
-    /** Puts the newest saved text back; the undone text goes to {@code undone/}. */
+    /** Puts the newest saved text back; the undone text goes to {@code undone/}; 409 after a hand edit since. */
     public JsonObject undo(boolean owner) throws RpcException {
         if (!owner) throw new RpcException(403, "policy", "The house norms are changed only when the owner asks");
-        synchronized (LOCK) {
-            try {
-                List<Path> h = saved();
-                if (h.isEmpty()) throw RpcException.notFound("No earlier house norms saved");
-                Path last = h.get(h.size() - 1);
-                String back = Files.readString(last, StandardCharsets.UTF_8);
-                String now = text();
-                Path undone = history().resolve("undone");
-                Files.createDirectories(undone);
-                Files.writeString(undone.resolve(last.getFileName()), now, StandardCharsets.UTF_8);
-                put(back.strip());
-                Files.delete(last);
-                return done("undone");
-            } catch (IOException e) {
-                throw new RpcException(500, "io", "Could not undo the house norms: " + e.getMessage());
-            }
+        try {
+            if (store.undo(PATH) == null) throw RpcException.notFound("No earlier house norms saved");
+            return done("undone");
+        } catch (DocumentStore.Invalid e) {
+            throw RpcException.badRequest("The saved house norms are not valid: " + e.getMessage());
+        } catch (DocumentStore.Conflict e) {
+            throw RpcException.conflict(e.getMessage());
+        } catch (IOException e) {
+            throw new RpcException(500, "io", "Could not undo the house norms: " + e.getMessage());
         }
     }
 
     /** Saved earlier versions, oldest first. */
     public List<Path> saved() throws IOException {
-        List<Path> out = new ArrayList<>();
-        if (!Files.isDirectory(history())) return out;
-        try (DirectoryStream<Path> s = Files.newDirectoryStream(history(), "*.md")) {
-            s.forEach(out::add);
-        }
-        out.sort(null);
-        return out;
-    }
-
-    private void save(String old) throws IOException {
-        Files.createDirectories(history());
-        long t = Instant.now().toEpochMilli();
-        for (Path p : saved()) {
-            String n = p.getFileName().toString().replace(".md", "");
-            if (n.matches("\\d{15}")) t = Math.max(t, Long.parseLong(n) + 1);
-        }
-        Files.writeString(history().resolve(String.format(Locale.ROOT, "%015d.md", t)), old, StandardCharsets.UTF_8);
-        List<Path> all = saved();
-        for (int i = 0; i + HISTORY < all.size(); i++) Files.deleteIfExists(all.get(i));
-    }
-
-    private void put(String t) throws IOException {
-        Files.createDirectories(dir);
-        if (t.isEmpty()) {
-            Files.deleteIfExists(file());
-            return;
-        }
-        Path tmp = dir.resolve("norms.md.tmp");
-        Files.writeString(tmp, t + "\n", StandardCharsets.UTF_8);
-        Files.move(tmp, file(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        return store.history(PATH);
     }
 
     private JsonObject done(String how) {

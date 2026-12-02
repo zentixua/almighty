@@ -22,6 +22,8 @@ public final class Policies {
 
     public Policies(Path file) {
         this.file = file;
+        // Every write through the document store reloads the live policy (E4.1).
+        if (file != null) PolicyFile.declare(file, this::reload);
     }
 
     /** In-memory policy (tests). */

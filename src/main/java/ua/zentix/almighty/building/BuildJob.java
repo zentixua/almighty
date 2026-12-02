@@ -170,7 +170,9 @@ public final class BuildJob extends Job {
         for (int i = 0; i < n; i++) {
             p.set(pos[i]);
             if (last[i] && contents != null && contents.containsKey(pos[i])) s.contents.put(s.size, contents.get(pos[i]));
-            s.add(p, before[i], tags[i], Block.getId(after[i]));
+            // No new block (its mod is gone, the owner forced the revert): the world loads it as air, so air is what the
+            // change left there; anything built since is a conflict as usual.
+            s.add(p, before[i], tags[i], Block.getId(after[i] == null ? net.minecraft.world.level.block.Blocks.AIR.defaultBlockState() : after[i]));
             int[] c = {p.getX(), p.getY(), p.getZ()};
             for (int a = 0; a < 3; a++) {
                 b[a] = Math.min(b[a], c[a]);

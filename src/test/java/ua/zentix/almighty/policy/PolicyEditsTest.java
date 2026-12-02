@@ -37,6 +37,11 @@ class PolicyEditsTest {
         assertEquals("", norms.text(), "back to not described");
         assertFalse(Files.exists(norms.file()));
         assertThrows(RpcException.class, () -> norms.undo(true), "nothing earlier");
+        norms.write("Survival.", true);
+        Files.writeString(norms.file(), "Edited by hand.\n");
+        assertEquals(409, assertThrows(RpcException.class, () -> norms.undo(true)).status(), "E4.1: a hand edit since is a conflict");
+        assertEquals("Edited by hand.", norms.text());
+        norms.write("", true);
         try (var undone = Files.list(tmp.resolve("norms.history").resolve("undone"))) {
             assertEquals(2, undone.count(), "what was undone is kept");
         }

@@ -413,6 +413,92 @@ public final class GmJournalGameTests {
                 .thenSucceed();
     }
 
+    private static final Agents SINCE = Agents.of(Map.of("since-a", "a".repeat(32), "since-b", "c".repeat(32)));
+
+    private static void set(GmServer gm, Caller c, BlockPos at, String block) throws Exception {
+        gm.dispatch().invoke(c, "command", params("{\"commands\":[\"setblock %d %d %d %s\"]}", at.getX(), at.getY(), at.getZ(), block))
+                .get(1, java.util.concurrent.TimeUnit.SECONDS);
+    }
+
+    /**
+     * Hard rule 2 at incident scale (E0.10): `/almighty undo since <time> <agent>` reverts every change of that agent
+     * since then, newest first (a block one change wrote over another's returns all the way), leaves another agent's
+     * work, and reports what changed since as conflicts.
+     */
+    @GameTest(template = "floor", batch = "gm_journal_since", timeoutTicks = 400)
+    public static void undoSinceRevertsOnlyThatAgentNewestFirst(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Caller a = new Caller(SINCE.get("since-a"), "test"), b = new Caller(SINCE.get("since-b"), "test");
+        BlockPos p = h.absolutePos(new BlockPos(3, 2, 3)), q = h.absolutePos(new BlockPos(5, 2, 5)), other = h.absolutePos(new BlockPos(7, 2, 7));
+        long since = System.currentTimeMillis() - 1;
+        set(gm, a, p, "minecraft:stone");
+        set(gm, b, other, "minecraft:emerald_block");
+        set(gm, a, p, "minecraft:gold_block");
+        set(gm, a, q, "minecraft:diamond_block");
+        // Someone changes the agent's block afterwards: a conflict, left as it is.
+        h.getLevel().setBlockAndUpdate(q, Blocks.LAPIS_BLOCK.defaultBlockState());
+        // The owner's command parses a duration, a time of day with a dot or quoted with a colon, and force without an agent.
+        var dispatcher = h.getLevel().getServer().getCommands().getDispatcher();
+        for (String typed : new String[] {"almighty undo since 1h30m since-a", "almighty undo since 12.30 all force",
+                "almighty undo since \"12:30\" since-a", "almighty undo since 1m force"}) {
+            var parse = dispatcher.parse(typed, h.getLevel().getServer().createCommandSourceStack());
+            check(!parse.getReader().canRead() && parse.getExceptions().isEmpty() && parse.getContext().getCommand() != null, "does not parse: " + typed);
+        }
+        java.util.concurrent.CompletableFuture<JsonObject> undone = gm.undoSince(since, "since-a", false);
+        h.succeedWhen(() -> {
+            check(undone.isDone(), "still undoing");
+            JsonObject r = undone.join();
+            check(r.getAsJsonArray("changes").size() == 3 && r.getAsJsonArray("reverted").size() == 3, "summary: " + r);
+            check(r.get("conflicts").getAsLong() == 1, "the changed position is a conflict: " + r);
+            check(h.getLevel().getBlockState(p).isAir(), "newest first: gold, then stone, back to air: " + h.getLevel().getBlockState(p));
+            check(h.getLevel().getBlockState(q).is(Blocks.LAPIS_BLOCK), "the later edit stays");
+            check(h.getLevel().getBlockState(other).is(Blocks.EMERALD_BLOCK), "another agent's work stays");
+        });
+    }
+
+    /**
+     * Hole 8 (E0.10): a change holding a block whose mod is gone reverts its other positions and names the skipped
+     * ones (missing_mod) instead of refusing the whole revert. The change file's palette is edited here to a block no
+     * registry has (same length, so the file stays well-formed).
+     */
+    @GameTest(template = "floor", batch = "gm_journal_missing_mod", timeoutTicks = 200)
+    public static void aMissingModsBlockIsSkippedTheRestReverts(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        BlockPos gold = h.absolutePos(new BlockPos(3, 2, 3)), diamond = h.absolutePos(new BlockPos(5, 2, 5));
+        GmGameTests.call(h, "command", params("{\"commands\":[\"setblock %d %d %d minecraft:gold_block\",\"setblock %d %d %d minecraft:diamond_block\"]}",
+                gold.getX(), gold.getY(), gold.getZ(), diamond.getX(), diamond.getY(), diamond.getZ())).get(1, java.util.concurrent.TimeUnit.SECONDS);
+        long change = newest(gm);
+        java.nio.file.Path file = h.getLevel().getServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
+                .resolve("almighty").resolve("changes").resolve(change + ".bin");
+        java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CompletableFuture<com.google.gson.JsonElement>> reverted = new java.util.concurrent.atomic.AtomicReference<>();
+        h.runAfterDelay(3, () -> {
+            try {
+                byte[] bytes = java.nio.file.Files.readAllBytes(file);
+                byte[] from = "minecraft:diamond_block".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                byte[] to = "vanishedmod:gizmo_block".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                int at = -1;
+                for (int i = 0; at < 0 && i + from.length <= bytes.length; i++) {
+                    if (java.util.Arrays.equals(bytes, i, i + from.length, from, 0, from.length)) at = i;
+                }
+                check(at >= 0, "the change file names the diamond block");
+                System.arraycopy(to, 0, bytes, at, to.length);
+                java.nio.file.Files.write(file, bytes);
+                reverted.set(gm.revert(change, null, new JsonObject(), 0));
+            } catch (java.io.IOException | RpcException e) {
+                throw new GameTestAssertException("revert: " + e);
+            }
+        });
+        h.succeedWhen(() -> {
+            check(reverted.get() != null && reverted.get().isDone(), "not started");
+            JsonObject r = reverted.get().join().getAsJsonObject();
+            check(r.has("missing_mod") && r.getAsJsonObject("missing_mod").get("vanishedmod:gizmo_block").getAsInt() == 1, "named: " + r);
+            check(h.getLevel().getBlockState(gold).isAir(), "the other position reverted: " + h.getLevel().getBlockState(gold));
+            check(h.getLevel().getBlockState(diamond).is(Blocks.DIAMOND_BLOCK), "the skipped position untouched");
+            // Partly reverted: not marked undone, so the owner can still force it or revert again once the mod is back.
+            check(!gm.journal().describe(change).has("undone_by"), "a change with skipped blocks was marked undone");
+        });
+    }
+
     /**
      * E0.11: a change that alone outgrows the journal's position budget is kept, truncated and marked (undo: partial),
      * never deleted; a change whose file cannot be written is kept and marked failed; the receipt says it is not fully

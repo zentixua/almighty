@@ -97,8 +97,8 @@ public final class Globals {
             default -> kind.startsWith("gamerule ") ? String.valueOf(query(server, kind.substring("gamerule ".length())))
                     : kind.startsWith("objective ") ? (objectives(server).contains(kind.substring("objective ".length())) ? "exists" : "absent")
                     // G17: a team or boss bar a line added is undone by removing it while it still exists.
-                    : kind.startsWith("team ") ? (teams(server).contains(kind.substring("team ".length())) ? "exists" : "absent")
-                    : kind.startsWith("bossbar ") ? (bossbars(server).contains(kind.substring("bossbar ".length())) ? "exists" : "absent") : "";
+                    : kind.startsWith("team ") ? team(server, kind.substring("team ".length()))
+                    : kind.startsWith("bossbar ") ? bossbar(server, kind.substring("bossbar ".length())) : "";
         };
     }
 
@@ -148,6 +148,31 @@ public final class Globals {
         Set<String> out = new TreeSet<>();
         for (var id : server.getCustomBossEvents().getIds()) out.add(id.toString());
         return out;
+    }
+
+    /**
+     * A team as it stands (G17 review): its members and settings, so one someone joined or changed since is a conflict
+     * an undo leaves, never removes; "absent" when there is none.
+     */
+    static String team(MinecraftServer server, String name) {
+        var t = server.getScoreboard().getPlayerTeam(name);
+        if (t == null) return "absent";
+        return "exists:" + new TreeSet<>(t.getPlayers()) + "|" + t.getColor() + "|" + t.getDisplayName().getString() + "|"
+                + t.getPlayerPrefix().getString() + "|" + t.getPlayerSuffix().getString() + "|" + t.isAllowFriendlyFire();
+    }
+
+    /** A boss bar as it stands (G17 review): its players, value, maximum, visibility and name; "absent" when there is none. */
+    static String bossbar(MinecraftServer server, String id) {
+        for (var key : server.getCustomBossEvents().getIds()) {
+            if (!key.toString().equals(id)) continue;
+            var b = server.getCustomBossEvents().get(key);
+            if (b == null) return "absent";
+            Set<String> players = new TreeSet<>();
+            for (var p : b.getPlayers()) players.add(p.getUUID().toString());
+            // The base BossEvent's own getters (the custom bar's value and maximum are named differently on 26.3).
+            return "exists:" + players + "|" + b.getProgress() + "|" + b.isVisible() + "|" + b.getName().getString();
+        }
+        return "absent";
     }
 
     /** What a line may add, by its registry: names now (G17: objectives, teams, boss bars). */

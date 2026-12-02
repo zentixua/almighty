@@ -714,6 +714,28 @@ public final class GmJournalGameTests {
         h.succeed();
     }
 
+    /** G17 review: a team someone joined since the change added it is a conflict the undo leaves, never removes. */
+    @GameTest(template = "floor", batch = "gm_journal_team_kept")
+    public static void aTeamJoinedSinceIsKeptByTheUndo(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        String owner = ua.zentix.almighty.world.Holds.owner(null, ua.zentix.almighty.bridge.Caller.INTERNAL.name());
+        gm.consistency().testLaneQuiet(true, owner);
+        JsonObject result;
+        try {
+            GmGameTests.call(h, "command", params("{\"commands\":[\"team add g17kept\"]}")).get(1, java.util.concurrent.TimeUnit.SECONDS);
+            long change = newest(gm);
+            server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "team join g17kept G17Someone");
+            result = gm.revert(change, null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
+            check(ua.zentix.almighty.world.Globals.teams(server).contains("g17kept"), "a team joined since stays: " + result);
+            check(result.getAsJsonObject("globals").has("conflicts"), "said as a conflict: " + result);
+        } finally {
+            gm.consistency().testLaneQuiet(false, owner);
+            server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "team remove g17kept");
+        }
+        h.succeed();
+    }
+
     /** E3.2: a function's global settings go into its change too (the whole function runs in one go). */
     @GameTest(template = "floor", batch = "gm_journal_globals_function")
     public static void undoRestoresAFunctionsGlobalSettings(GameTestHelper h) throws Exception {

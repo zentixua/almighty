@@ -235,8 +235,8 @@ public final class Consistency {
 
     /**
      * E3.2: a global setting a line changed goes into its change (record type 9) with what restores the value before; an
-     * objective it added, as its removal; scores, teams and boss bars, which nothing records, make the change's undo
-     * partial.
+     * objective, team or boss bar it added, as its removal (G17; a team or boss bar only while it is as the line left it);
+     * scores and other team and boss bar edits, which nothing records, make the change's undo partial.
      */
     private static void record(MinecraftServer server, Journal.Change change, CommandZones.Shape shape, Globals.Recorded before,
                                java.util.Map<String, java.util.Set<String>> objectives) {
@@ -250,10 +250,10 @@ public final class Consistency {
                 if (!objectives.get("objective").contains(name)) change.global("objective " + name, "exists", List.of("scoreboard objectives remove " + name));
             }
             for (String name : now.get("team")) {
-                if (!objectives.get("team").contains(name)) change.global("team " + name, "exists", List.of("team remove " + name));
+                if (!objectives.get("team").contains(name)) change.global("team " + name, Globals.fingerprint(server, "team " + name), List.of("team remove " + name));
             }
             for (String id : now.get("bossbar")) {
-                if (!objectives.get("bossbar").contains(id)) change.global("bossbar " + id, "exists", List.of("bossbar remove " + id));
+                if (!objectives.get("bossbar").contains(id)) change.global("bossbar " + id, Globals.fingerprint(server, "bossbar " + id), List.of("bossbar remove " + id));
             }
         }
         if (shape != null && unrecorded(shape)) change.unrecorded();

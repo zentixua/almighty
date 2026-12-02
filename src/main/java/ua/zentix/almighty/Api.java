@@ -65,10 +65,6 @@ public final class Api {
     static final long CHUNK_WAIT_TICKS = 2400;
     /** The longest one-shot script: the server thread is blocked for that duration. */
     static final int MAX_SCRIPT_MS = 10_000;
-    /** Plan 4.11: the longest a script may run below owner. */
-    static final int SCRIPT_MS_BELOW_OWNER = 50;
-    /** The most areas one agent may hold prepared at once. */
-    static final int MAX_AREAS_PER_AGENT = 16;
     private static final Logger LOG = LogUtils.getLogger();
     /**
      * Which bridge pool serves a method ({@link ua.zentix.almighty.bridge.Lanes}): parked polls (the feed, a worker
@@ -395,8 +391,9 @@ public final class Api {
                     new int[]{(Math.max(from[0], to[0]) & ~15) + 15, Mc.maxBuildHeight(al) - 1, (Math.max(from[1], to[1]) & ~15) + 15});
             return gm.onMain(() -> {
                 // Stability audit M5: a loop of area.prepare piled up leases the tick walks.
-                if (a.caller().agent() != null && gm.areas().preparedBy(a.caller().name()) >= MAX_AREAS_PER_AGENT) {
-                    throw new RpcException(429, "areas", "Agent " + a.caller().name() + " holds " + MAX_AREAS_PER_AGENT
+                int maxAreas = ua.zentix.almighty.policy.Policy.Defaults.live().maxAreasPerAgent();
+                if (a.caller().agent() != null && gm.areas().preparedBy(a.caller().name()) >= maxAreas) {
+                    throw new RpcException(429, "areas", "Agent " + a.caller().name() + " holds " + maxAreas
                             + " prepared areas: release some (area.release) or let them expire");
                 }
                 Areas.Lease lease = gm.areas().acquire(Dims.level(server, a), "area", from[0], from[1], to[0], to[1], ttl * 20L);
@@ -962,10 +959,11 @@ public final class Api {
         if (code.length() > Rules.MAX_SCRIPT) throw RpcException.badRequest("code: at most " + Rules.MAX_SCRIPT / 1024 + " KB");
         int timeout = a.integer("timeout_ms", 1000, 1, MAX_SCRIPT_MS);
         // Plan 4.11: below owner (a granted engine node, an approved script run by a builder) a script holds the tick
-        // for at most SCRIPT_MS_BELOW_OWNER.
-        boolean capped = a.caller().agent() != null && timeout > SCRIPT_MS_BELOW_OWNER
+        // for at most the owner's default (policy.toml [defaults] script_ms_below_owner, E2.8).
+        int belowOwner = ua.zentix.almighty.policy.Policy.Defaults.live().scriptMsBelowOwner();
+        boolean capped = a.caller().agent() != null && timeout > belowOwner
                 && gm.gate().rights(a.caller(), a.raw()).effective() != ua.zentix.almighty.policy.Role.OWNER;
-        if (capped) timeout = SCRIPT_MS_BELOW_OWNER;
+        if (capped) timeout = belowOwner;
         Object args = a.has("args") ? Json.toJava(a.raw().get("args")) : new LinkedHashMap<String, Object>();
         Scripts.Compiled compiled;
         try {
@@ -997,7 +995,7 @@ public final class Api {
                 if (r.line() > 0) out.addProperty("line", r.line());
                 if (!r.output().isEmpty()) out.addProperty("output", r.output());
                 out.addProperty("ms", Math.round(r.nanos() / 1e4) / 100.0);
-                if (capped) out.addProperty("timeout_ms", SCRIPT_MS_BELOW_OWNER);
+                if (capped) out.addProperty("timeout_ms", belowOwner);
                 return out;
             } finally {
                 compiled.close();

@@ -316,7 +316,7 @@ class VoiceSessionTest {
     void notSentShowsReason() {
         long t = 0;
         int id = 0;
-        for (String[] c : new String[][] {{"limit", "limit"}, {"not_heard", "not_heard"}, {"cooling", "cooling"},
+        for (String[] c : new String[][] {{"limit", "limit"}, {"not_heard", "not_heard"}, 
                 {"unavailable", "unavailable"}, {"something_new", "not_sent"}, {null, "not_sent"}}) {
             id++;
             s.press(t);

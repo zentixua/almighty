@@ -18,7 +18,66 @@ import java.util.UUID;
  * and a bad file never replaces a good policy ({@link Policies}).
  */
 public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Map<String, AgentRules> agents, Safety safety,
-                     Map<String, Zone> zones, Limits limits, java.time.ZoneId timezone) {
+                     Map<String, Zone> zones, Limits limits, java.time.ZoneId timezone, Defaults numbers) {
+
+    /**
+     * {@code [defaults]}, the component {@code numbers} (E2.8, principle 2: "every number in the mod is either an owner's default or protection of the
+     * server from crashing"): the product numbers the owner may change, each with today's value. Stability caps that
+     * protect the server (the hard script deadline, chunk and command caps, rules' self-disable) are not here; they are
+     * listed in docs/guide/configuration.md. The live values are read where they act ({@link #live}).
+     *
+     * @param scriptMsBelowOwner      how long a script call below the owner may run, ms (the owner's own run up to 10 s)
+     * @param ruleBudgetMsBelowOwner  a rule's per-tick time budget below the owner, ms
+     * @param ruleTtlDaysBelowOwner   how long a rule made below the owner lives at most, days
+     * @param maxRules                rules on the server at once
+     * @param maxAreasPerAgent        prepared areas one agent may hold at once
+     * @param conversationSeconds     how long a player's chat stays addressed after the GM addressed or answered them
+     * @param adminAsksPerHour        requests put to the admins per hour (all players)
+     * @param adminAskMinutes         one admin request per player in this many minutes
+     * @param directAsksPerAdmin      direct chat questions to one admin per {@code adminAskMinutes}
+     * @param ownerAsksPerHour        the owner's one-line asks per decider per hour
+     * @param digestMinutes           the admins' quiet digest line at most every so many minutes
+     */
+    public record Defaults(int scriptMsBelowOwner, double ruleBudgetMsBelowOwner, int ruleTtlDaysBelowOwner, int maxRules,
+                           int maxAreasPerAgent, int conversationSeconds, int adminAsksPerHour, int adminAskMinutes,
+                           int directAsksPerAdmin, int ownerAsksPerHour, int digestMinutes) {
+        public static final Defaults DEFAULT = new Defaults(50, 2.5, 7, 100, 16, 180, 20, 10, 3, 6, 10);
+        static final Set<String> KEYS = Set.of("script_ms_below_owner", "rule_budget_ms_below_owner", "rule_ttl_days_below_owner",
+                "max_rules", "max_areas_per_agent", "conversation_seconds", "admin_asks_per_hour", "admin_ask_minutes",
+                "direct_asks_per_admin", "owner_asks_per_hour", "digest_minutes");
+
+        private static volatile Defaults live = DEFAULT;
+
+        /** The server's defaults now (set with the policy; unit tests and pure classes read {@link #DEFAULT}). */
+        public static Defaults live() {
+            return live;
+        }
+
+        static void use(Defaults d) {
+            live = d;
+        }
+
+        /** Whether any default here lets agents or players do more than {@code old} (a grant, PolicyEdits). */
+        boolean wider(Defaults old) {
+            return scriptMsBelowOwner > old.scriptMsBelowOwner || ruleBudgetMsBelowOwner > old.ruleBudgetMsBelowOwner
+                    || ruleTtlDaysBelowOwner > old.ruleTtlDaysBelowOwner || maxRules > old.maxRules || maxAreasPerAgent > old.maxAreasPerAgent
+                    || conversationSeconds > old.conversationSeconds || adminAsksPerHour > old.adminAsksPerHour
+                    || adminAskMinutes < old.adminAskMinutes || directAsksPerAdmin > old.directAsksPerAdmin
+                    || ownerAsksPerHour > old.ownerAsksPerHour || digestMinutes < old.digestMinutes;
+        }
+
+        public long conversationMs() {
+            return conversationSeconds * 1000L;
+        }
+
+        public long ruleTtlMs() {
+            return ruleTtlDaysBelowOwner * 24L * 3_600_000L;
+        }
+
+        public long adminAskMs() {
+            return adminAskMinutes * 60_000L;
+        }
+    }
 
     /**
      * {@code [zones.<name>]} (plan 4.7): a box in a dimension where some nodes are denied below owner ({@code deny}),
@@ -209,12 +268,14 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
      * guest. A typo must never open the server wider than the owner chose.
      */
     public static Policy lockdown() {
-        return new Policy(Preset.PUBLIC, Set.of(), Identity.Mode.AUTO, Map.of(), Safety.NONE, Map.of(), Limits.DEFAULT, java.time.ZoneId.systemDefault());
+        return new Policy(Preset.PUBLIC, Set.of(), Identity.Mode.AUTO, Map.of(), Safety.NONE, Map.of(), Limits.DEFAULT, java.time.ZoneId.systemDefault(),
+                Defaults.DEFAULT);
     }
 
     /** The policy when the file has nothing to say: private, no owners, every agent at its default ceiling. */
     public static Policy defaults() {
-        return new Policy(Preset.PRIVATE, Set.of(), Identity.Mode.AUTO, Map.of(), Safety.NONE, Map.of(), Limits.DEFAULT, java.time.ZoneId.systemDefault());
+        return new Policy(Preset.PRIVATE, Set.of(), Identity.Mode.AUTO, Map.of(), Safety.NONE, Map.of(), Limits.DEFAULT, java.time.ZoneId.systemDefault(),
+                Defaults.DEFAULT);
     }
 
     public static final class Invalid extends Exception {
@@ -232,7 +293,7 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
             throw new Invalid("not valid TOML: " + e.getMessage());
         }
         List<String> errors = new ArrayList<>();
-        Set<String> known = Set.of("preset", "owners", "identity", "timezone", "agents", "safety", "zones", "quotas");
+        Set<String> known = Set.of("preset", "owners", "identity", "timezone", "agents", "safety", "zones", "quotas", "defaults");
         for (Config.Entry entry : c.entrySet()) if (!known.contains(entry.getKey())) errors.add("unknown key " + entry.getKey());
         Preset preset = Preset.PRIVATE;
         Object p = c.get("preset");
@@ -366,6 +427,28 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
         } else if (q != null) {
             errors.add("quotas: a table [quotas]");
         }
+        Defaults defaults = Defaults.DEFAULT;
+        Object df = c.get("defaults");
+        if (df instanceof Config t) {
+            for (Config.Entry k : t.entrySet()) {
+                if (!Defaults.KEYS.contains(k.getKey())) errors.add("defaults: unknown key " + k.getKey());
+            }
+            Defaults d = Defaults.DEFAULT;
+            defaults = new Defaults(
+                    bounded(t.get("script_ms_below_owner"), "defaults.script_ms_below_owner", d.scriptMsBelowOwner(), 1, 10_000, errors),
+                    decimal(t.get("rule_budget_ms_below_owner"), "defaults.rule_budget_ms_below_owner", d.ruleBudgetMsBelowOwner(), 0.1, 50, errors),
+                    bounded(t.get("rule_ttl_days_below_owner"), "defaults.rule_ttl_days_below_owner", d.ruleTtlDaysBelowOwner(), 1, 365, errors),
+                    bounded(t.get("max_rules"), "defaults.max_rules", d.maxRules(), 1, 1000, errors),
+                    bounded(t.get("max_areas_per_agent"), "defaults.max_areas_per_agent", d.maxAreasPerAgent(), 1, 256, errors),
+                    bounded(t.get("conversation_seconds"), "defaults.conversation_seconds", d.conversationSeconds(), 0, 3600, errors),
+                    bounded(t.get("admin_asks_per_hour"), "defaults.admin_asks_per_hour", d.adminAsksPerHour(), 0, 1000, errors),
+                    bounded(t.get("admin_ask_minutes"), "defaults.admin_ask_minutes", d.adminAskMinutes(), 0, 1440, errors),
+                    bounded(t.get("direct_asks_per_admin"), "defaults.direct_asks_per_admin", d.directAsksPerAdmin(), 0, 100, errors),
+                    bounded(t.get("owner_asks_per_hour"), "defaults.owner_asks_per_hour", d.ownerAsksPerHour(), 0, 100, errors),
+                    bounded(t.get("digest_minutes"), "defaults.digest_minutes", d.digestMinutes(), 1, 1440, errors));
+        } else if (df != null) {
+            errors.add("defaults: a table [defaults]");
+        }
         java.time.ZoneId zone = java.time.ZoneId.systemDefault();
         Object tz = c.get("timezone");
         if (tz != null) {
@@ -376,7 +459,27 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
             }
         }
         if (!errors.isEmpty()) throw new Invalid(String.join("; ", errors));
-        return new Policy(preset, Set.copyOf(owners), identity, Map.copyOf(agents), safety, Map.copyOf(zones), limits, zone);
+        return new Policy(preset, Set.copyOf(owners), identity, Map.copyOf(agents), safety, Map.copyOf(zones), limits, zone, defaults);
+    }
+
+    /** A whole number from {@code lo} to {@code hi}; absent: the default. */
+    private static int bounded(Object v, String key, int fallback, int lo, int hi, List<String> errors) {
+        if (v == null) return fallback;
+        if (!(v instanceof Number n) || n.doubleValue() != n.longValue() || n.longValue() < lo || n.longValue() > hi) {
+            errors.add(key + ": a whole number from " + lo + " to " + hi);
+            return fallback;
+        }
+        return n.intValue();
+    }
+
+    /** A number from {@code lo} to {@code hi}; absent: the default. */
+    private static double decimal(Object v, String key, double fallback, double lo, double hi, List<String> errors) {
+        if (v == null) return fallback;
+        if (!(v instanceof Number n) || n.doubleValue() < lo || n.doubleValue() > hi) {
+            errors.add(key + ": a number from " + lo + " to " + hi);
+            return fallback;
+        }
+        return n.doubleValue();
     }
 
     private static int[] point(Object v, String key, List<String> errors) {
@@ -488,8 +591,8 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
 
                 [safety]
                 # The only kinds of request that may reach an admin when the player (or the agent acting on its own) lacks
-                # the right (effect kinds such as "others.harm", or methods such as "build"); batched into one quiet line every
-                # 10 minutes; owners are told each decision. Empty: none ever.
+                # the right (effect kinds such as "others.harm", or methods such as "build"); batched into one quiet line every digest_minutes
+                # ([defaults]); owners are told each decision. Empty: none ever.
                 ask_admin = []
                 # What the requesting player must confirm even when allowed: effect kinds (for example "others.move") or methods ("build").
                 confirm_first = []
@@ -509,6 +612,24 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                 calls_per_minute = 1200
                 # agent_calls_per_minute = 24000
                 bot_minutes = 240
+
+                # Product defaults (each line shows today's value; uncomment to change it). Below the owner: how long a
+                # script may run (ms), a rule's time per tick (ms) and life (days); rules on the server; areas one agent
+                # may keep loaded; how long a player's chat stays addressed after the GM spoke to them (s); requests put
+                # to admins (per hour, one per player per admin_ask_minutes, direct questions per admin); the owner's
+                # one-line asks per hour; the admins' digest line at most every digest_minutes.
+                [defaults]
+                # script_ms_below_owner = 50
+                # rule_budget_ms_below_owner = 2.5
+                # rule_ttl_days_below_owner = 7
+                # max_rules = 100
+                # max_areas_per_agent = 16
+                # conversation_seconds = 180
+                # admin_asks_per_hour = 20
+                # admin_ask_minutes = 10
+                # direct_asks_per_admin = 3
+                # owner_asks_per_hour = 6
+                # digest_minutes = 10
 
                 # Zones: boxes where some rights are denied below owner, or where the agent may act on its own.
                 # deny: build, area, bots (bots.admin too), command, or an effect kind (world.explosive, blocks, spawn ...).

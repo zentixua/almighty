@@ -6,7 +6,7 @@ places moved to this flat world; the GM's chat lines and summaries are left out.
 Outcomes per call: ran (200, every command ok, a job done), game (200 but a command the game refused), job_<state>
 (a job that did not finish), question (202: the server asked someone), policy (403 policy: above the player's
 rights, with who_can_allow when the server names it), denied (403 denied: the deny list), quota (429), other. Each
-label starts on a fresh server run (quotas and the /gm cool-down are in memory).
+label starts on a fresh server run (quotas are in memory).
 
 usage: lab_replay.py <label> [--policy P0|P1|P2|keep] [--profile <name>]   → $REPLAY_OUT/lab/<label>.json and a table on stdout"""
 import json
@@ -102,7 +102,7 @@ def classify(r):
 
 
 def main(label, policy, profile=None):
-    # Quotas and the /gm cool-down live in the server's memory: every label starts on a fresh server run.
+    # Quotas live in the server's memory: every label starts on a fresh server run.
     world.restart_server()
     if policy != "keep":
         world.set_policy(policy)

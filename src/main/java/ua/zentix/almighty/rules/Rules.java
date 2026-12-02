@@ -48,7 +48,6 @@ import java.util.Set;
  */
 public final class Rules {
     private static final Logger LOG = LogUtils.getLogger();
-    static final int MAX_RULES = 100;
     public static final int ERRORS_OFF = 10;
     static final int EMITS_PER_SECOND = 200;
     /** Timing and feed-entry counting window, in ticks. */
@@ -182,8 +181,10 @@ public final class Rules {
         }
     }
 
-    /** TTL of a rule made below owner (plan 4.12): 7 days at most. */
-    public static final long TTL_MAX_MS = 7L * 24 * 3_600_000;
+    /** TTL of a rule made below owner (plan 4.12): at most the owner's default, 7 days (E2.8, [defaults] rule_ttl_days_below_owner). */
+    static long ttlMaxMs() {
+        return ua.zentix.almighty.policy.Policy.Defaults.live().ruleTtlMs();
+    }
 
     /** A rule the owner made (the console, scripts, an owner's request): no TTL unless asked. */
     public static Spec parse(Args a) throws RpcException {
@@ -222,8 +223,9 @@ public final class Rules {
             decl = new Declarative.Decl(decl.when(), List.copyOf(then));
         }
         if (decl != null && decl.scripts() && !a.has("script")) throw RpcException.badRequest("then: \"script\" needs the rule's script (script: code)");
-        double ttlHours = a.number("ttl_hours", owner ? 0 : TTL_MAX_MS / 3_600_000.0, 0, owner ? 1e6 : TTL_MAX_MS / 3_600_000.0);
-        if (!owner && ttlHours <= 0) ttlHours = TTL_MAX_MS / 3_600_000.0;
+        double maxHours = ttlMaxMs() / 3_600_000.0;
+        double ttlHours = a.number("ttl_hours", owner ? 0 : maxHours, 0, owner ? 1e6 : maxHours);
+        if (!owner && ttlHours <= 0) ttlHours = maxHours;
         long expires = ttlHours > 0 ? now + (long) (ttlHours * 3_600_000) : 0;
         if (creator.agent() != null) params.add("creator", creator.json());
         if (expires > 0) params.addProperty("expires", expires);
@@ -241,7 +243,7 @@ public final class Rules {
         boolean canceled = a.bool("canceled", false);
         // Below owner (plan 4.11) a rule holds the tick no longer than a script may: 20 x budget_ms within 50 ms.
         double budget = a.number("budget_ms", 5, 0.1, 1000);
-        if (!owner) budget = Math.min(budget, BUDGET_BELOW_OWNER);
+        if (!owner) budget = Math.min(budget, ua.zentix.almighty.policy.Policy.Defaults.live().ruleBudgetMsBelowOwner());
         boolean persist = a.bool("persist", false);
         // A rule may ask for fewer wakes an hour than the owner allows, never more (E5.4): bounded here, capped by the
         // owner's value at every fire, so a saved rule still loads after the owner lowers it.
@@ -266,9 +268,6 @@ public final class Rules {
         return then;
     }
 
-    /** The most {@code budget_ms} below owner: one run then stops at 50 ms, as a script does. */
-    static final double BUDGET_BELOW_OWNER = 2.5;
-
     /** One-run deadline: the whole window's budget, at least 50 ms and at most 10 s. */
     static long runLimitMs(double budgetMs) {
         return Math.min(10_000, Math.max(50, (long) Math.ceil(budgetMs * WINDOW)));
@@ -292,9 +291,10 @@ public final class Rules {
             throw new RpcException(403, "policy", "A rule named " + spec.name() + " was made for "
                     + (old != null ? old.spec.creator().describe() : "the owner") + ": choose another name");
         }
-        if (old == null && rules.size() >= MAX_RULES) {
+        int maxRules = ua.zentix.almighty.policy.Policy.Defaults.live().maxRules();
+        if (old == null && rules.size() >= maxRules) {
             if (spec.script() != null) spec.script().close();
-            throw RpcException.conflict("Already " + MAX_RULES + " rules: remove unused ones (rule.remove)");
+            throw RpcException.conflict("Already " + maxRules + " rules: remove unused ones (rule.remove)");
         }
         Rule rule = new Rule(next, spec);
         try {

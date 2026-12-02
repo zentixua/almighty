@@ -1497,6 +1497,21 @@ public final class GmServer {
         return change;
     }
 
+    /**
+     * The open change for a bot's work (E3.6, server thread): one per bot, agent and requester, open for up to
+     * {@link #RULE_CHANGE_TICKS} as a rule's (method {@code bot <name>}, the program's requester), so undo reverts what the
+     * bot did for that request.
+     */
+    public Journal.Change botChange(String bot, String agent, java.util.UUID requester) {
+        String key = "bot " + bot + "/" + agent + "/" + (requester == null ? "" : requester);
+        Journal.Change open = ruleChanges.get(key);
+        if (open != null) return open;
+        Journal.Change change = journal.begin(agent, "bot " + bot, requester);
+        ruleChanges.put(key, change);
+        ruleChangeOpened.put(key, (long) server.getTickCount());
+        return change;
+    }
+
     /** Close rule changes older than {@link #RULE_CHANGE_TICKS} (every change when {@code all}), server thread. */
     private void closeRuleChanges(boolean all) {
         if (ruleChanges.isEmpty()) return;
@@ -2323,6 +2338,7 @@ public final class GmServer {
         // Positions skipped for a block whose mod is gone: the change is then not wholly undone and stays revertible
         // (the owner may force it later, or revert again once the mod is back).
         int missingSkipped;
+        int minedLeft;
         List<Journal.Edited> editsToRestore;
         try {
             Journal.Records r;
@@ -2364,7 +2380,17 @@ public final class GmServer {
             // stands there now is unknown to the world), never one whose old block is gone (it cannot be written).
             boolean force = caller == null && params != null && params.has("force") && params.get("force").getAsBoolean();
             int skipped = 0;
+            // A bot's mined blocks stay broken (E3.6): their drops went to whoever picked them up, and putting the block
+            // back would make it twice.
+            it.unimi.dsi.fastutil.longs.LongOpenHashSet[] minedAt = new it.unimi.dsi.fastutil.longs.LongOpenHashSet[rec.dims().size()];
+            for (int d = 0; d < minedAt.length; d++) minedAt[d] = rec.mined().get(rec.dims().get(d));
+            int minedKept = 0;
             for (int i = 0; i < rec.size(); i++) {
+                var mined = minedAt[rec.dim()[i]];
+                if (mined != null && mined.contains(rec.pos()[i])) {
+                    minedKept++;
+                    continue;
+                }
                 if (rec.before()[i] == null || (rec.after()[i] == null && !force)) {
                     skipped++;
                     continue;
@@ -2372,6 +2398,7 @@ public final class GmServer {
                 if (only == null || only.block(rec.dims().get(rec.dim()[i]), rec.pos()[i])) kept.add(i);
             }
             missingSkipped = skipped;
+            minedLeft = minedKept;
             if (only == null && kept.isEmpty() && skipped > 0 && rec.players().isEmpty() && rec.entities().isEmpty() && rec.globals().isEmpty()
                     && rec.killed().isEmpty()) {
                 throw RpcException.conflict("Change " + id + " wrote only blocks whose mod is gone: " + rec.missing());
@@ -2438,6 +2465,7 @@ public final class GmServer {
             throw RpcException.conflict("Change " + id + " was already undone");
         }
         final int skippedFinal = missingSkipped;
+        final int minedFinal = minedLeft;
         final List<Journal.Edited> edits = editsToRestore;
         CompletableFuture<JsonObject> result = onMain(() -> {
             List<Job> started = new ArrayList<>();
@@ -2501,6 +2529,8 @@ public final class GmServer {
             out.addProperty("change", id);
             out.add("jobs", jobs);
             out.addProperty("positions", pieces.stream().mapToInt(p -> (int) p[5]).sum());
+            // Blocks a bot mined during the change stay broken (E3.6).
+            if (minedFinal > 0) out.addProperty("mined_kept", minedFinal);
             if (only != null) out.addProperty("part_of", only.player().toString());
             if (skippedFinal > 0) {
                 // Positions skipped because their block's mod is gone, by block name (hole 8, E0.10); the change stays
@@ -2758,6 +2788,14 @@ public final class GmServer {
         out.addProperty("bots_stopped", pause(agent));
         out.addProperty("jobs_cancelled", cancelJobs(agent, false));
         out.add("rules_off", rules.turnOffAgents(agent, "stopped by the owner (/almighty stop)"));
+        // Its bots' and rules' open changes close now, so /almighty undo reverts their work at once (E3.6).
+        for (var it = ruleChanges.entrySet().iterator(); it.hasNext(); ) {
+            var entry = it.next();
+            if (agent != null ? !entry.getValue().agent.equals(agent) : entry.getValue().agent.equals(ua.zentix.almighty.bridge.Caller.INTERNAL.name())) continue;
+            entry.getValue().release();
+            ruleChangeOpened.remove(entry.getKey());
+            it.remove();
+        }
         return out;
     }
 

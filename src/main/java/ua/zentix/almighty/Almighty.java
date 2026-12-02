@@ -46,6 +46,9 @@ public final class Almighty {
     public static void playerBroke(net.minecraft.world.level.Level level, net.minecraft.core.BlockPos pos) {
         GmServer gm = level instanceof net.minecraft.server.level.ServerLevel l ? GmServer.of(l.getServer()) : null;
         if (gm != null) gm.strikeShots().playerBroke(pos);
+        // Broken inside GM work (a bot's program): its drops are someone's now, so the undo leaves it broken (E3.6).
+        ua.zentix.almighty.audit.Journal.Change c = ua.zentix.almighty.audit.Journal.current();
+        if (c != null && level instanceof net.minecraft.server.level.ServerLevel l) c.mined(ua.zentix.almighty.platform.Mc.id(l.dimension()).toString(), pos);
     }
 
     /** A player used the block at {@code pos} (the loader's event): a container's copy is stale (F8b). */

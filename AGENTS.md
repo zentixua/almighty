@@ -608,7 +608,13 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   receipts and audit lines carry the change id. A rule's writes, every fire of it (a declarative rule's commands and,
   since E3.5, a script rule's own writes, through `Guard.recorded`), go to one change per rule (method `rule <name>`,
   its creator as agent and requester), open for up to a minute (`GmServer.RULE_CHANGE_TICKS`), then revertible
-  (`GmRuleGameTests.scriptRuleWritesAreJournaled`; about 0.1 µs per fire). Players and summons (F6): around a `command`, `function`, `script`, `give` or `undo` call on the
+  (`GmRuleGameTests.scriptRuleWritesAreJournaled`; about 0.1 µs per fire). What a busy bot does (blocks its packets and
+  its player's tick write) goes into a change per bot, agent and program requester, open a minute the same way (method
+  `bot <name>`, `GmServer.botChange`, E3.6; the running program's agent and requester; an idle or dead bot opens none;
+  about 0.2–0.7 µs per busy bot tick): an undo takes back what it placed, but a block it mined stays mined (record
+  type 13 from the loaders' break event, `mined_kept`: its drops went to whoever picked them up, so putting it back
+  would make it twice); `/gm undo` skips an open bot change as it does an open rule change, and `/almighty stop`
+  closes the agent's open changes (`GmBotGameTests.aBotsWorkIsUndone`). Players and summons (F6): around a `command`, `function`, `script`, `give` or `undo` call on the
   server thread (`GmServer.onMain`) every online non-bot player is copied before and after (`audit/PlayerSnapshot`,
   about 8 µs per player); what changed (slots, effects, experience, game mode, place) is one delta record per
   player, and the index lists `players`. Fresh entities (`mixin/ServerLevelMixin` on `addFreshEntity`: not loaded or

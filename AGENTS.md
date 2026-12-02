@@ -640,7 +640,14 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   changed positions through `LevelChunk.setBlockState`, write sections directly and swap section objects. Bounded:
   32 768 copied sections in all, 8 192 block entities per snapshot. `-Dalmighty.strike.measure=true` logs how many
   recorded positions the hook saw (`GmBlastGameTests.strikeWithoutExplosionUndone`, `EffectTableTest.reachReadAndBounded`).
-  Block-entity-only edits (container contents), killed or moved entities and the ender chest are not recorded. Writes are recorded at the start of `setBlockState` (true order; a block that
+  Killed living entities (E3.4, `mixin/LivingEntityDeathMixin` on `die`): inside GM work the entity's data (health set
+  to its maximum), UUID and place go into the change (record type 12) with the item drops and orbs its death spawned
+  (tagged `almighty.k<change>` by `ServerLevelMixin`); an undo brings it back through vanilla's `summon` only while every
+  item it dropped is still there, taking them back, else it stays dead (`killed.kept`: someone has the loot); an
+  unloaded chunk leaves the change revertible; players are never recorded (their death drops their inventory); a
+  non-living entity killed (`EntityKillMixin`: an item, a minecart) makes the undo partial
+  (`GmJournalGameTests.killedEntitiesComeBackWhileTheirDropsLie`).
+  Block-entity-only edits (container contents), moved entities and the ender chest are not recorded. Writes are recorded at the start of `setBlockState` (true order; a block that
   rewrites itself while placed, such as redstone wire, reverts exactly). The index is saved at most every 5 s
   (tick end) and keeps at most 1000 changes; a change still running cannot be reverted; a revert is split into
   pieces of consecutive writes within 128×128 blocks (so spread-out changes stay within the chunk budget) that run
@@ -969,7 +976,7 @@ and in the file until removed by name; move an unreadable rules file aside (`rul
   a door half or a torch that a write breaks drops no free item (lead's F4); a block broken by a write's knock-on
   shape update (a lantern under a ceiling an undo removed), where vanilla clears that flag, drops nothing either
   (not blocks that pop off in `neighborChanged`: rails, redstone wire)
-  (`BuildJob.writing`, `mixin/LevelMixin`, lead's N9; `aHangingLanternDropsNothingOnUndo`). Undo does not bring back killed entities.
+  (`BuildJob.writing`, `mixin/LevelMixin`, lead's N9; `aHangingLanternDropsNothingOnUndo`). Undo brings back killed living entities only while their drops lie (E3.4).
 - A completed job's description in its future is shared by all waiters: copy responses (`GmServer.await`), or a
   snapshot would append the image to the shared object, retaining it in history and returning it again.
 - A method called on the server thread (GameTest) runs immediately (`server.execute` does not enqueue on that

@@ -5,9 +5,11 @@
   "compatibilityLevel": "JAVA_21",
   "mixins": [
     "ClearableMixin",
+    "EntityKillMixin",
     "ExplosionMixin",
     "FireBlockMixin",
     "LevelChunkMixin",
+    "LivingEntityDeathMixin",
     "LevelMixin",
     "PlayerListMixin",
     "ServerLevelMixin"

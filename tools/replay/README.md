@@ -83,7 +83,9 @@ leave holes, which is why small groups and single slips do not gate. Commit `rad
 ## Judge check (E9.4)
 
 How far the blind grader can be trusted: `judge_check.py grade` re-grades a fixed sample (seed 7) with the same grader
-(test-retest) and a second judge (Sonnet 5.5 medium); `kit` writes the people's sheet (`sheet.md`, the grader's own
+(test-retest) and two independent judges (Sonnet 5.5 medium, Opus 5.5 medium), whose agreement is the **panel**: the
+automated substitute for people (Artem, 02.12.2026), a field counted only where both judges agree; `REPLAY_OUTS`
+(colon-separated) lets several replay outputs make the sample; `kit` writes the people's sheet (`sheet.md`, the grader's own
 blind view of each run) and `labels.csv` (one empty row per run); `kappa` prints Cohen's κ per field between the
 grader and each of them, and people once `labels.csv` is filled. The sheet and labels stay out of the repository;
 commit the κ table as `judge/kappa-v<version>.md` and quote it in the release notes (`tests/test_judge.py`).

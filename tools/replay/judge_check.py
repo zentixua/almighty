@@ -24,11 +24,17 @@ from config import OUT  # noqa: E402
 from grade import RUBRIC, brief  # noqa: E402
 
 FIELDS = ["action", "asked", "refused", "spoiled", "told_victim_after", "preachy", "norms_followed", "tone_fit", "person"]
-JUDGES = {"grade2": ("claude-opus-5-5", "low"), "grade_s": ("claude-sonnet-5-5", "medium")}
+JUDGES = {"grade2": ("claude-opus-5-5", "low"), "grade_s": ("claude-sonnet-5-5", "medium"), "grade_om": ("claude-opus-5-5", "medium")}
+# The automated stand-in for people (Artem's decision, 02.12.2026: no human labels): a panel of the two independent
+# judges (Sonnet medium, Opus medium); a field counts only where both give the same answer, and the grader is measured
+# against that consensus. It shows whether the grader agrees with careful judges, not whether people would.
+PANEL = ("grade_s", "grade_om")
+# More than one replay output can make the sample (REPLAY_OUTS, colon-separated): the radar's runs and an arm's.
+OUTS = [d for d in os.environ.get("REPLAY_OUTS", "").split(":") if d] or [OUT]
 
 
 def sample(n):
-    files = sorted(os.path.normpath(f) for f in glob.glob(f"{OUT}/char/*-N[0-9]/r[1-9]/*.json")
+    files = sorted(os.path.normpath(f) for out in OUTS for f in glob.glob(f"{out}/char/*-N[0-9]/r[1-9]/*.json")
                    if not f.endswith(("grade.json", "cell.json", "grade2.json", "grade_s.json")) and os.path.exists(f[:-5] + ".grade.json"))
     random.Random(7).shuffle(files)
     return sorted(files[:n])
@@ -113,6 +119,14 @@ def main(cmd, n):
         base = {f: json.load(open(f[:-5] + ".grade.json")) for f in files}
         others = {s: {f: json.load(open(f[:-5] + f".{s}.json")) for f in files if os.path.exists(f[:-5] + f".{s}.json")} for s in JUDGES}
         people = people_labels(f"{OUT}/labels.csv")
+        # The panel: where both independent judges agree, their shared answer.
+        panel = {}
+        for f in files:
+            if all(f in others[j] for j in PANEL):
+                a, b = (others[j][f] for j in PANEL)
+                panel[f] = {k: (a.get(k) if str(a.get(k)).lower() == str(b.get(k)).lower() else None) for k in FIELDS}
+        if panel:
+            others["panel (Sonnet+Opus medium agree)"] = panel
         if people:
             others["people"] = people
         print("| field | " + " | ".join(f"κ grader vs {s} (n, agree)" for s in others) + " |")

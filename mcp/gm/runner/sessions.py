@@ -205,6 +205,17 @@ class Session:
         self.last_used = time.time()
         return res
 
+    async def clear(self):
+        """`/clear` on a kept process (stateless pool, E8.2): a new session id, nothing of the last conversation; the
+        cached prefix stays (spike Q4.1: 0.03-0.16 s). The CLI's cost total restarts with the session."""
+        from claude_agent_sdk import ResultMessage
+        await self.client.query("/clear")
+        async for m in self.client.receive_response():
+            if isinstance(m, ResultMessage):
+                self.session_id = m.session_id
+        self.cost_seen = 0.0
+        self.context_tokens = 0
+
     def kill(self):
         try:
             proc = self.client._transport._process  # the SDK keeps the child here; no public kill
@@ -221,6 +232,77 @@ class Session:
         except Exception:
             self.kill()
         self.alive = False
+
+
+class Pool:
+    """The stateless mode's warm front processes (E8.2, ADR-10; spike Q4.2), shared by every conversation: `get` hands
+    out an idle one, waiting while all are busy (the hard bound on front processes); `put` gives it back; a dead one is
+    replaced in the background. The runner counts the pool inside max_live (Runner.live)."""
+
+    def __init__(self, factory, n, system, log=None):
+        self.factory, self.n, self.system = factory, n, system
+        self.log = log or (lambda *a: None)
+        self.idle = asyncio.Queue()
+        self.all = []
+        self.waits = 0
+        self.peak_busy = 0
+        self.replacing = 0
+
+    async def _one(self, i):
+        base = getattr(getattr(self.factory, "s", None), "worker", "runner")
+        s = self.factory.session("front", self.system, f"pool{i}", worker=f"{base}-pool{i}", handoff=_unbound_handoff)
+        await s.start()
+        s.pool_index, s.used = i, 0
+        return s
+
+    async def fill(self):
+        procs = await asyncio.gather(*(self._one(i) for i in range(self.n)))
+        for s in procs:
+            self.all.append(s)
+            self.idle.put_nowait(s)
+
+    async def get(self):
+        if self.idle.empty():
+            self.waits += 1
+        s = await self.idle.get()
+        self.peak_busy = max(self.peak_busy, self.n - self.idle.qsize())
+        return s
+
+    def put(self, s):
+        if s.alive:
+            self.idle.put_nowait(s)
+        else:
+            self.replacing += 1
+            asyncio.ensure_future(self._replace(s))
+
+    async def _replace(self, dead):
+        try:
+            for attempt in range(3):
+                try:
+                    s = await self._one(dead.pool_index)
+                    break
+                except Exception as e:   # a start that failed: tried again, then the pool runs one short
+                    self.log(f"pool {dead.pool_index} attempt {attempt + 1}: {e}")
+                    await asyncio.sleep(2 + 3 * attempt)
+            else:
+                self.all = [x for x in self.all if x is not dead]
+                return
+            self.all = [x for x in self.all if x is not dead] + [s]
+            self.idle.put_nowait(s)
+        finally:
+            self.replacing -= 1
+
+    def live(self):
+        """Processes the pool holds now (alive, or being replaced: a start counts as live)."""
+        return len(self.all)
+
+    async def close(self):
+        for s in self.all:
+            await s.close()
+
+
+async def _unbound_handoff(task):
+    return "nothing handed off: no request"
 
 
 class Factory:

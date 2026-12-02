@@ -108,6 +108,7 @@ class Runner:
         self.cap_waiting = 0
         self.others = 0                # live master and consolidator processes: inside max_live with the conversations
         self.urgent_waiting = 0        # urgent consolidations waiting for a process slot: they go first
+        self.pool = None               # sessions.Pool in stateless mode (runner.py fills it; E8.2)
         consolidator.pressure = self.pressure
         consolidator.slot = self.process
 
@@ -177,6 +178,11 @@ class Runner:
                     await self.release(item)
             finally:
                 c.busy = False
+                if self.pool and c.session and not c.queue:
+                    # Stateless: the process goes back to the pool once the conversation has nothing queued; the next
+                    # request on it starts cleared, from the mod's context.
+                    self.pool.put(c.session)
+                    c.session = None
                 self.freed.set()   # a conversation waiting for a live slot may take this one's
 
     async def answer(self, c, item):
@@ -282,6 +288,8 @@ class Runner:
             self.log(f"front {c.player} attempt {attempt + 1}: {res.err}")
             if c.session:
                 c.session.kill()
+                if self.pool:
+                    self.pool.put(c.session)   # replaced in the background
             c.session, c.suspended = None, None   # retried on a fresh process, from the mod's memory
             await asyncio.sleep(1 + 2 * attempt)
         self.stats["turns"] += 1
@@ -302,6 +310,8 @@ class Runner:
 
     async def session_for(self, c, item, retry=False):
         """The conversation's live session, a resumed one, or a new one; True when it starts from the full memory."""
+        if self.pool:
+            return await self.pooled(c, item)
         if c.closing:
             await asyncio.shield(c.closing)
         now = self.clock()
@@ -355,9 +365,36 @@ class Runner:
         finally:
             c.starting = False
 
+    async def pooled(self, c, item):
+        """Stateless (E8.2): a request's turns, follow-ups during it included, run on one pool process; each request
+        starts on a cleared one, from the mod's context (its only memory)."""
+        if item.context:
+            c.context = item.context
+        c.last_message = self.clock()
+        if c.session and c.session.alive:
+            return False   # the same request's follow-up turn
+        if c.session:   # died during the request: back to the pool to be replaced
+            self.pool.put(c.session)
+            c.session = None
+        t0 = self.clock()
+        s = await self.pool.get()
+        c.cap_s = self.clock() - t0
+        if s.used:
+            await s.clear()
+        s.used += 1
+        s.handoff = self.handoff_for(c)
+        s.player = c.player
+        c.session = s
+        c.sent, c.rights_sent = {}, None
+        c.started = "pool"
+        self.stats["new_sessions"] += 1
+        return True
+
     def live(self, keep=None):
         """Conversations whose process lives now (alive, starting or closing; `keep` left out). The cap adds
         `others`, the masters' and consolidations' processes."""
+        if self.pool:
+            return []   # stateless: every front process is the pool's, counted by the cap as the pool
         # A suspend still closing its process counts too: the process lives until its close returns.
         return [c for c in self.convs.values() if c is not keep and ((c.session and (c.session.alive or c.starting))
                                                                      or (c.closing and not c.closing.done()))]
@@ -373,7 +410,9 @@ class Runner:
         while True:
             live = self.live(keep)
             ahead = 0 if urgent else self.urgent_waiting
-            if len(live) + self.others + ahead < self.s.max_live:
+            # Stateless: the pool's processes are the conversations' share of max_live (never suspended).
+            pooled = self.pool.live() if self.pool else 0
+            if len(live) + pooled + self.others + ahead < self.s.max_live:
                 if keep is not None:
                     keep.cap_s = getattr(keep, "cap_s", 0.0) + self.clock() - t0
                 return
@@ -435,6 +474,8 @@ class Runner:
             await self.reap_once()
 
     async def reap_once(self):
+        if self.pool:
+            return   # pool processes are warm by design; nothing to suspend
         now = self.clock()
         for c in list(self.convs.values()):
             if c.session and c.session.alive and not c.busy and not c.queue and now - c.last_used > self.s.idle_suspend:
@@ -655,6 +696,9 @@ class Runner:
 
     def describe(self):
         live = sum(1 for c in self.convs.values() if c.session and c.session.alive)
+        if self.pool:
+            self.stats["pool_waits"], self.stats["pool_peak_busy"] = self.pool.waits, self.pool.peak_busy
+            live = self.pool.live()
         return dict(self.stats, live=live, conversations=len(self.convs), held=len(self.held),
                     spent_last_hour=round(self.budget.last_hour(), 4), spent=round(self.budget.total, 4))
 

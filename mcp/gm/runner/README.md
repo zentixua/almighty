@@ -66,6 +66,8 @@ All optional; `runner.example.toml` lists them with their defaults. An unknown k
 | `oom_score_adj` | 1000 | The kernel's OOM killer takes GM processes first, never the server |
 | `worker` | `runner` | The name the bridge counts this runner's calls under |
 | `ledger` | none | A JSON-lines file: one line per model call (lane, player, request, dollars, tokens, start and turn time) and each crossing of the budget; `tools/loadtest` reads it |
+| `session_mode` | `kept` | `kept`: one session per conversation, suspended when idle and resumed by id. `stateless`: each request runs on one of `pool` warm processes, cleared between requests, with the server's `context` as its only memory (same cost and recall at 10 players with half the memory, spike Q4.2; latency then depends on the pool's size) |
+| `pool` | `auto` | Stateless only: how many warm processes. `auto`: from free memory (70% of it at about 220 MB a process), never more than `max_live` less a reserve for masters and urgent consolidations; or a number |
 | `allow_network_state_dir` | false | `state_dir` on a network or FUSE filesystem is refused: a model process can hang on exit there and keep its memory |
 
 ## Credentials

@@ -1,0 +1,6 @@
+{
+  "_comment": "GameTest only (E3.10): a datapack-declared command of a kind other than world.explosive that names a reach gets an area snapshot (GmBlastGameTests.reachKindGetsSnapshot).",
+  "commands": {
+    "almightytestterraform": {"kind": "blocks", "reach": 16}
+  }
+}

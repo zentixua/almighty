@@ -25,7 +25,7 @@ import java.util.regex.Pattern;
  * (an agent raised to an owner ceiling) need the console;</li>
  * <li>a player's request — never: players cannot originate policy changes;</li>
  * <li>the agent's own initiative — a change that only restricts applies at once; one that grants anything waits
- * for one owner's approval (the admin digest, decided by a holder of {@code almighty.engine}).</li>
+ * for one owner's approval (the admin digest, decided by a holder of {@code almighty.policy.approve}).</li>
  * </ul>
  */
 public final class ConfigFiles {
@@ -179,7 +179,7 @@ public final class ConfigFiles {
         }
     }
 
-    /** The game's asker: an admin confirmation of the exact call, decided by a holder of {@code almighty.engine}. */
+    /** The game's asker: an admin confirmation of the exact call, decided by a holder of {@code almighty.policy.approve}. */
     public static Asker digest(Decisions decisions) {
         return new Asker() {
             @Override
@@ -195,7 +195,7 @@ public final class ConfigFiles {
                     java.util.UUID owner = a.caller().requester();
                     if (owner == null) return new RpcException(403, "policy", "A profile that grants is proposed with the owner's ticket");
                     Confirmations.Pending pending = decisions.confirmations().ask(Confirmations.Kind.REQUESTER, a.caller(), "file", a.raw(),
-                            owner, Node.ENGINE, owner, "the owner", display);
+                            owner, Node.POLICY_APPROVE, owner, "the owner", display);
                     decisions.tellPlayer(owner, display + ":\n" + details);
                     decisions.prompt(pending);
                     return Confirmations.waiting(pending, who);
@@ -212,7 +212,7 @@ public final class ConfigFiles {
                 String display = "file: the agent proposes policy.toml (" + text.lines().count() + " lines, sha256 " + sha(text)
                         + "), which grants " + grants;
                 Confirmations.Pending pending = decisions.confirmations().ask(Confirmations.Kind.ADMIN, a.caller(), "file", a.raw(),
-                        null, Node.ENGINE, null, "the agent", display);
+                        null, Node.POLICY_APPROVE, null, "the agent", display);
                 if (pending.count() == 1) decisions.prompt(pending);
                 return Confirmations.waiting(pending, "the owner (it grants " + grants + ")");
             } catch (RpcException e) {
@@ -373,11 +373,11 @@ public final class ConfigFiles {
                 && WORLD.equals(running.params.has("path") ? running.params.get("path").getAsString() : null);
     }
 
-    /** This exact call was allowed in game by a holder of almighty.engine (the owner's digest), not any admin ask. */
+    /** This exact call was allowed in game by a holder of almighty.policy.approve (the owner's digest), not any admin ask. */
     private static boolean approved() {
         Confirmations.Pending running = Confirmations.running();
         return running != null && running.kind == Confirmations.Kind.ADMIN && running.method.equals("file")
-                && running.node == Node.ENGINE && running.decider != null;
+                && running.node == Node.POLICY_APPROVE && running.decider != null;
     }
 
     /**

@@ -1046,7 +1046,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   lease 409 `lease`, another agent's 403.
 - Memory (`memory/`, the memory study's E′; `Memory` ports its `memstore.py`): `<world>/almighty/memory/`
   (`players/<uuid>.json`: transcript of the player's messages and the GM's lines to them, 200 kept; dated
-  observations; `shared.json`: agreements (30 per player, their newest kept; no shared server cap, G14:
+  observations; `shared.json`: agreements (30 per player, their newest kept; only a stability bound of 30×1024 server-wide, logged hourly
+  when reached; a request's context and a search rank others' server-wide ones among the newest 512, G14:
   `MemoryTest.aHundredPlayersKeepThirtyAgreementsEach`), projects; `log.json`: the action log, 2000 kept), written on a thread of
   its own at most every 2 s, never on the server thread. Written by: `GmServer.heard` (a message), the `say` listener
   (the requester's transcript, or each player in `to`, at most 8), the action listener (`GmServer.remember`: an

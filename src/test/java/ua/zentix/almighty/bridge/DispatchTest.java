@@ -208,4 +208,39 @@ class DispatchTest {
         assertFalse(d.invoke(gm, "fill", json("{}")).get().getAsJsonObject().has("undo"), "a whole change says nothing");
     }
 
+    /**
+     * G18 (principle 4): every 403 {@code policy} refusal reaches the caller with {@code who_can_allow} and {@code plain},
+     * whether a check refused it before the method ran, the method threw, or its future failed; what a refusal says
+     * itself is kept.
+     */
+    @Test
+    void everyPolicyRefusalSaysWhoCanAllowIt() {
+        Dispatch d = new Dispatch(Map.of(
+                "zone", a -> {
+                    throw ua.zentix.almighty.policy.ContentLimits.refusal("blocks.data", "a build below the owner takes block states only");
+                },
+                "ok", a -> CompletableFuture.completedFuture(new JsonPrimitive(1)),
+                "later", a -> CompletableFuture.failedFuture(new RpcException(403, "policy", "inside a zone that denies build")),
+                "said", a -> CompletableFuture.failedFuture(new RpcException(403, "policy", "x")
+                        .detail("who_can_allow", new com.google.gson.JsonArray()).detail("plain", "Its own words."))),
+                List.of((caller, method, params) -> {
+                    if (params.has("claim")) throw new RpcException(403, "policy", "a claimed chunk");
+                }), (m, p) -> false, clock::get);
+        d.explain((c, e) -> ua.zentix.almighty.policy.Gate.explain(e, java.util.Arrays.asList("Artem", null)));
+        java.util.List<RpcException> seen = new java.util.ArrayList<>();
+        seen.add(assertThrows(RpcException.class, () -> d.invoke(gm, "zone", json("{}"))));
+        seen.add(assertThrows(RpcException.class, () -> d.invoke(gm, "ok", json("{\"claim\":1}"))));
+        java.util.concurrent.ExecutionException later = assertThrows(java.util.concurrent.ExecutionException.class,
+                () -> d.invoke(gm, "later", json("{}")).get());
+        seen.add((RpcException) later.getCause());
+        for (RpcException e : seen) {
+            assertEquals("[\"Artem\"]", e.details().get("who_can_allow").toString(), e.getMessage());
+            assertTrue(e.details().get("plain").getAsString().endsWith("Artem can allow it."), e.details().toString());
+        }
+        java.util.concurrent.ExecutionException said = assertThrows(java.util.concurrent.ExecutionException.class,
+                () -> d.invoke(gm, "said", json("{}")).get());
+        assertEquals("Its own words.", ((RpcException) said.getCause()).details().get("plain").getAsString());
+        RpcException other = assertThrows(RpcException.class, () -> dispatch.invoke(gm, "count", json("{\"forbidden\":1}")));
+        assertTrue(other.details() == null || !other.details().has("plain"), "only policy refusals are explained");
+    }
 }

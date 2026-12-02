@@ -589,6 +589,28 @@ public final class Gate implements Dispatch.Check {
     }
 
     /**
+     * Principle 4 (G18): a policy refusal raised without saying who can allow it (a zone, a content limit, a claim, a
+     * node) gets {@code who_can_allow} (the owners, {@code owners} as {@link Nodes#deciders} names them: null for one
+     * never seen) and {@code plain} (its own message, then who can allow it). What a refusal says itself is kept. Pure.
+     */
+    public static void explain(RpcException e, java.util.List<String> owners) {
+        JsonObject d = e.details();
+        if (d == null || !d.has("who_can_allow")) {
+            JsonArray who = new JsonArray();
+            for (String n : owners) if (n != null) who.add(n);
+            e.detail("who_can_allow", who);
+        }
+        if (e.details().has("plain")) return;
+        java.util.List<String> named = new java.util.ArrayList<>();
+        for (JsonElement n : e.details().getAsJsonArray("who_can_allow")) if (n.isJsonPrimitive()) named.add(n.getAsString());
+        String names = named.isEmpty() ? "The server owner"
+                : named.size() == 1 ? named.get(0) : String.join(", ", named.subList(0, named.size() - 1)) + " or " + named.get(named.size() - 1);
+        String why = e.getMessage() == null ? "Refused" : e.getMessage().strip();
+        if (!why.endsWith(".")) why += ".";
+        e.detail("plain", why + " " + names + " can allow it.");
+    }
+
+    /**
      * Principle 5 with no owner online (E3.9, ADR-2): what undo cannot restore waits for an owner, and none is here. Not a
      * wait for nobody: the refusal names the owners ({@code who_can_allow}) and says they are not online now; a player's
      * request is kept in the owners' inbox (an ask only an owner decides, {@code /almighty inbox}, the digest when they

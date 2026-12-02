@@ -326,6 +326,9 @@ public final class GmServer {
         dispatch.listen((caller, method, params, text, result, error, nanos, change) ->
                 audit.ended(caller, method, params, text, result, error, nanos, Api.readOnly(method, params), change));
         // The change journal: every call with effects records its block writes, and its jobs continue the change.
+        // Principle 4 (G18): every policy refusal names who can allow it, in plain words.
+        dispatch.explain((caller, e) -> ua.zentix.almighty.policy.Gate.explain(e,
+                ua.zentix.almighty.policy.Nodes.deciders(ua.zentix.almighty.policy.Role.OWNER, caller.requester())));
         dispatch.around(new Dispatch.Around() {
             @Override
             public Object begin(ua.zentix.almighty.bridge.Caller caller, String method, JsonObject params) {

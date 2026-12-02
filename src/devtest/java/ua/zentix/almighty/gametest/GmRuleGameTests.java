@@ -250,6 +250,40 @@ public final class GmRuleGameTests {
         h.succeed();
     }
 
+    /** E5.4: a rule past its wakes an hour turns itself off with reason wake_budget and says so (rule.off). */
+    @GameTest(template = "floor", batch = "gm_rules_wake_budget", timeoutTicks = 200)
+    public static void aRulePastItsWakeBudgetTurnsOff(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        java.util.List<ServerPlayer> players = new java.util.ArrayList<>();
+        BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
+        long after = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+        try {
+            call(gm, "rule.add", String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"wake-budget\",\"wakes_per_hour\":3,"
+                    + "\"then\":[{\"wake\":\"A block was broken\"}]}", Gt.BREAK_EVENT));
+            for (int i = 0; i < 4; i++) {
+                ServerPlayer p = player(h, "wkbudget" + i, UUID.randomUUID());
+                players.add(p);
+                breaks(h, at, p);
+            }
+            check("off".equals(state(gm, "wake-budget")), "the 4th wake with a budget of 3 turns the rule off: " + state(gm, "wake-budget"));
+            String feed = gm.feed().read(after, 500, 0).toString();
+            check(feed.contains("rule.off") && feed.contains("wake_budget"), "rule.off says why: " + feed);
+        } finally {
+            try {
+                call(gm, "rule.remove", "{\"name\":\"wake-budget\"}");
+            } catch (Exception ignored) {
+                // Not added.
+            }
+            for (ServerPlayer p : players) h.getLevel().getServer().getPlayerList().remove(p);
+            for (int i = 0; i < 20; i++) {
+                JsonObject r = call(gm, "requests.take", "{\"wait\":0}").getAsJsonObject();
+                if (!r.has("lease") || r.get("lease").isJsonNull()) break;
+                if (!r.has("follow_up")) call(gm, "requests.done", String.format(Locale.ROOT, "{\"lease\":\"%s\"}", r.get("lease").getAsString()));
+            }
+        }
+        h.succeed();
+    }
+
     /** Final audit M1: below owner, a rule that writes event fields to the feed (they carry players' places) needs observe.players. */
     @GameTest(template = "floor", batch = "gm_rules_fields")
     public static void fieldRulesNeedObservePlayers(GameTestHelper h) throws Exception {

@@ -102,6 +102,7 @@ Make the server react to a game event by itself, in the same tick, while you are
 | `budget_ms` | number | add: average time per tick over 20 ticks (default 5, at most 2.5 below owner); one run may take 20 times this |
 | `persist` | boolean | add: keep the rule across restarts |
 | `ttl_hours` | number | add: remove after this many hours |
+| `wakes_per_hour` | integer | add: wake actions allowed per hour (at most the owner's, scripts.wakes_per_hour, default 20); past it the rule turns off (rule.off, wake_budget) |
 | `id` | integer | remove: the rule's id |
 | `query` | string | types: part of an event name |
 

@@ -161,7 +161,7 @@ public final class Rules {
     public static Spec parse(Args a, Declarative.Creator creator, boolean owner, long now) throws RpcException {
         JsonObject params = new JsonObject();
         for (String key : List.of("event", "script", "name", "every", "limit", "priority", "canceled", "budget_ms", "persist",
-                "when", "then", "ttl_hours")) {
+                "when", "then", "ttl_hours", "wakes_per_hour")) {
             if (a.has(key)) params.add(key, a.raw().get(key));
         }
         // One rule lever (E5.1, ADR-5): a script is an action of the declarative rule ("script" in then; alone, or last
@@ -194,6 +194,8 @@ public final class Rules {
         double budget = a.number("budget_ms", 5, 0.1, 1000);
         if (!owner) budget = Math.min(budget, BUDGET_BELOW_OWNER);
         boolean persist = a.bool("persist", false);
+        // A rule may ask for fewer wakes an hour than the owner allows, never more (E5.4).
+        if (a.has("wakes_per_hour")) a.integer("wakes_per_hour", 0, 0, GmConfig.RULE_WAKES_PER_HOUR.get());
         String code = a.string("script", null);
         Scripts.Compiled script = null;
         if (code != null) {
@@ -397,6 +399,8 @@ public final class Rules {
         String off;
         long fired, emitted, errors;
         int errorsInRow;
+        /** Wakes over the last hour (E5.4). */
+        final WakeBudget wakeBudget = new WakeBudget();
         long lastRun = Long.MIN_VALUE;
         /** Counting-window starts (tick number; one window before zero until the first) and error feed reporting. */
         long timeTick = -WINDOW, timeNanos, emitTick = -WINDOW, lastErrorTick = -WINDOW;
@@ -566,8 +570,17 @@ public final class Rules {
                         case "emit" -> emit(fields);
                         case "say" -> guard.say(c, Declarative.fill(a.text(), fields, false), a.to() == null ? null : Declarative.fill(a.to(), fields, true), a.style());
                         case "command" -> guard.command(c, event, Declarative.fill(a.text(), fields, true), spec.name() != null ? spec.name() : "#" + id);
-                        case "wake" -> guard.wake(c, spec.name() != null ? spec.name() : "#" + id, Declarative.fill(a.text(), fields, false),
-                                Declarative.key(fields), fields);
+                        case "wake" -> {
+                            // A wake is a model turn the owner pays for: past the hour's budget the rule turns off (E5.4).
+                            int perHour = wakesPerHour();
+                            long now = clockMillis.getAsLong();
+                            if (!wakeBudget.take(now, perHour)) {
+                                turnOff("wake_budget: more than " + perHour + " wakes in an hour (wakes_per_hour)");
+                                return;
+                            }
+                            guard.wake(c, spec.name() != null ? spec.name() : "#" + id, Declarative.fill(a.text(), fields, false),
+                                    Declarative.key(fields), fields, wakeBudget.used(now), perHour);
+                        }
                         case "script" -> {
                             // A failed run is the rule's error (its line, a timeout); the actions after it do not run.
                             if (!script(event, tick)) return;
@@ -588,6 +601,13 @@ public final class Rules {
             } catch (Declarative.Unsafe | RuntimeException e) {
                 error(e.getMessage(), 0, false, tick);
             }
+        }
+
+        /** The owner's wakes an hour, or the rule's own when it asked for fewer (E5.4). */
+        private int wakesPerHour() {
+            int owner = GmConfig.RULE_WAKES_PER_HOUR.get();
+            JsonElement own = spec.params().get("wakes_per_hour");
+            return own != null && own.isJsonPrimitive() ? Math.min(owner, own.getAsInt()) : owner;
         }
 
         /** The rule's script as an action (E5.1), with the bots it drives; false after a failed run (reported). */

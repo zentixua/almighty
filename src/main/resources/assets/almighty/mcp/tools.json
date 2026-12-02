@@ -307,6 +307,11 @@
       "minimum": 0,
       "description": "add: remove after this many hours"
      },
+     "wakes_per_hour": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "add: wake actions allowed per hour (at most the owner's, scripts.wakes_per_hour, default 20); past it the rule turns off (rule.off, wake_budget)"
+     },
      "id": {
       "type": "integer",
       "description": "remove: the rule's id"

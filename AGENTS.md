@@ -868,7 +868,11 @@ agent; `system`, `creator` in `requests.take`): a player's rule mints a ticket f
 the creator's rights; the agent's own or the owner's rule has none and the lease acts unasked (`Dispatch.Binding.system`).
 Wakes within a second (`Requests.WAKE_MERGE_MS`) add only their key line (who and where, `Declarative.key`, 64 at most,
 then a count) to the open request's last undelivered message, so a burst keeps every name; the note and event fields
-are clipped. Wakes are not saved in `requests.json` (`GmRuleGameTests.aBurstOfWakesIsOneRequestWithEveryName`). One rule lever (E5.1, ADR-5): a Groovy
+are clipped. Wakes are not saved in `requests.json` (`GmRuleGameTests.aBurstOfWakesIsOneRequestWithEveryName`). Each wake is a model
+turn the owner pays for: a rule wakes at most `scripts.wakes_per_hour` times an hour (default 20; `rule.add
+{wakes_per_hour}` asks for fewer, never more; `rules/WakeBudget`, a sliding hour), past it the rule turns off with
+reason `wake_budget` (`rule.off`); the system request carries `wakes_this_hour` and `wakes_per_hour` so the harness
+counts them in the owner's budget (`WakeBudgetTest`, `GmRuleGameTests.aRulePastItsWakeBudgetTurnsOff`). One rule lever (E5.1, ADR-5): a Groovy
 script is the `script` action of a declarative rule (`rule.add {script}` alone is `then: ["script"]`; with `then` it
 runs where `"script"` stands, else last), so `when` stands beside it, every action runs as the creator through the
 same per-fire rights check (`engine` for a script) inside the rule's journal change, and a script alone builds no

@@ -271,6 +271,8 @@
   "almighty.whoami.lifted": "Lifted for you: %s, for %s (%s)",
   "almighty.whoami.claim_yours": "You stand in a claim you belong to.",
   "almighty.whoami.claim_other": "You stand in someone else's claim.",
+  "almighty.rule.canceled": "A rule stopped that: %s (made by %s).",
+  "almighty.whoami.rule": "Rule %s can stop %s here (made by %s).",
   "almighty.markup.run.label": "[Do it]",
   "almighty.markup.run.hover": "Click: run %s as your own request",
   "almighty.markup.beyond_sender": "This button asks for more than the game master who sent it may do.",

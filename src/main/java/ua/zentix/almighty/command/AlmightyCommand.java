@@ -1096,6 +1096,11 @@ public final class AlmightyCommand {
                     words + " (" + r[1] + ")", r[2], r[3]);
             source.sendSuccess(() -> c, false);
         }
+        // G22 (principle 7): the rules that can stop what a player does, with whose they are.
+        for (String[] r : gm.rules().cancelling()) {
+            Component c = ua.zentix.almighty.feed.GmMessages.get("almighty.whoami.rule", lang, r[0], r[1], r[2]);
+            source.sendSuccess(() -> c, false);
+        }
         net.minecraft.core.BlockPos at = p.blockPosition();
         if (gm.claims().active() && gm.claims().claimed(ua.zentix.almighty.platform.Mc.level(p), at.getX() >> 4, at.getZ() >> 4)) {
             boolean mine = gm.claims().claimedFor(id, ua.zentix.almighty.platform.Mc.level(p), at.getX() >> 4, at.getZ() >> 4);

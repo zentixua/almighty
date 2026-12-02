@@ -231,7 +231,9 @@ public final class Rules {
         if (expires > 0) params.addProperty("expires", expires);
         GameEvents.Found event = ua.zentix.almighty.platform.Platform.get().events().resolve(a.string("event"));
         String name = a.string("name", null);
-        if (name != null && (name.isBlank() || name.length() > 64)) throw RpcException.badRequest("name: 1 to 64 characters");
+        // A plain token (G22 review): the name reaches players inside the server's own lines (a cancel, whoami), so it may
+        // never carry a line break, a format code or anything that could pose as the server's voice.
+        if (name != null && !name.matches("[A-Za-z0-9_.:-]{1,64}")) throw RpcException.badRequest("name: 1 to 64 letters, digits, _ . : -");
         int every = a.integer("every", 0, 0, 72_000);
         long limit = a.longValue("limit", 0, 0, 1_000_000_000L);
         Priority priority;
@@ -423,6 +425,19 @@ public final class Rules {
             if (r.spec.params().equals(spec)) return r;
         }
         return null;
+    }
+
+    /**
+     * G22 (principle 7): the live rules whose actions cancel an event, as {@code [rule, event, creator]}: what can stop a
+     * player here, for {@code /almighty whoami}. A script rule that cancels by its own code is not known here. Server thread.
+     */
+    public List<String[]> cancelling() {
+        List<String[]> out = new java.util.ArrayList<>();
+        for (Rule r : rules.values()) {
+            if (r.off != null || r.spec.decl() == null || !r.spec.decl().cancels()) continue;
+            out.add(new String[] {r.spec.name() != null ? r.spec.name() : "#" + r.id, r.spec.event().name(), r.spec.creator().describe()});
+        }
+        return out;
     }
 
     public JsonArray describe() {
@@ -704,6 +719,7 @@ public final class Rules {
                             String why = guard.cancel(c, event);
                             if (why != null) throw new IllegalStateException("not canceled: " + why);
                             bus.cancel(event);
+                            guard.canceled(c, event, spec.name() != null ? spec.name() : "#" + id);
                         }
                         case "emit" -> emit(fields);
                         case "say" -> guard.say(c, Declarative.fill(a.text(), fields, false), a.to() == null ? null : Declarative.fill(a.to(), fields, true), a.style());

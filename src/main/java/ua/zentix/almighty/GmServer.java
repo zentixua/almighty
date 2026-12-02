@@ -137,6 +137,7 @@ public final class GmServer {
     private final ua.zentix.almighty.knowledge.Norms norms;
     /** The profiles and the world's choice (feedback F11). */
     private final ua.zentix.almighty.policy.Profiles.Loaded profiles;
+    private final ua.zentix.almighty.policy.rights.LiveTable rights;
     private static final java.util.Set<String> PAUSE_ALLOWS = java.util.Set.of("cancel", "area.release", "rule.remove", "bot.remove");
     private final Audit audit;
     private Bridge bridge;
@@ -275,6 +276,11 @@ public final class GmServer {
         profiles.refresh(server.getResourceManager(), System.currentTimeMillis());
         // F10: what a request beyond the player's rights does on this world's profile (the active one is volatile).
         gate.aboveRights(() -> profiles.active().aboveRights());
+        // E2.2, ADR-1: one rights table decides nodes, zones, kinds, levels and amounts; a permission plugin is read per
+        // player at evaluation. Rebuilt when the policy, a role, a grant or the profile changes.
+        this.rights = new ua.zentix.almighty.policy.rights.LiveTable(policies::current, profiles::active, roles::kindGrants,
+                Nodes.live(Nodes::holds));
+        gate.table(rights);
         dispatch.requester((caller, params) -> {
             try {
                 return params.get("for").isJsonPrimitive() ? tickets.check(params.get("for").getAsString(), caller.name()).player() : null;
@@ -933,6 +939,30 @@ public final class GmServer {
     }
 
     /** The world's profile, re-read when packs reload or the files change; server thread. */
+    /**
+     * The allowance a command call runs with in {@code profile} (E2.2: from the rights table; {@code -Dalmighty.rights=old}
+     * the path before it): {@code role} the requester's under the ceiling, or the agent's floor ({@code requester} null),
+     * the requester's own op level, the level the commands need.
+     */
+    public ua.zentix.almighty.policy.effect.Decide.Allowance allowance(ua.zentix.almighty.policy.Profiles.Profile profile,
+                                                                       ua.zentix.almighty.policy.Role role, int op,
+                                                                       ua.zentix.almighty.policy.Role ceiling, int needed,
+                                                                       java.util.UUID requester, String agent) {
+        if (!ua.zentix.almighty.policy.rights.LiveTable.ON) {
+            return requester == null
+                    ? ua.zentix.almighty.policy.effect.Effects.allowance(profile, role, op, ceiling, needed, roles.effectKinds(role))
+                    : ua.zentix.almighty.policy.effect.Effects.allowance(profile, role, op, ceiling, needed, roles.effectKinds(role), requester);
+        }
+        var s = new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, requester,
+                requester == null || ua.zentix.almighty.policy.Identity.verified(requester), agent, ceiling, op);
+        return ua.zentix.almighty.policy.effect.Effects.allowance(rights.table(profile), profile, s, needed, rights.now());
+    }
+
+    /** The rights table (E2.2). */
+    public ua.zentix.almighty.policy.rights.LiveTable rights() {
+        return rights;
+    }
+
     public ua.zentix.almighty.policy.Profiles.Profile profile() {
         profiles.refresh(server.getResourceManager(), System.currentTimeMillis());
         return profiles.active();
@@ -1202,8 +1232,7 @@ public final class GmServer {
         }
         int op = player == null ? 0 : Mc.opLevel(server, player.getGameProfile());
         var profile = profile();
-        var allowance = ua.zentix.almighty.policy.effect.Effects.allowance(profile, role, op, policies.current().ceiling(c.agent()),
-                effects.levelNeeded(probe, cmds), roles.effectKinds(role), c.player());
+        var allowance = allowance(profile, role, op, policies.current().ceiling(c.agent()), effects.levelNeeded(probe, cmds), c.player(), c.agent());
         var d = ua.zentix.almighty.policy.effect.Decide.decide(list, allowance);
         if (d.outcome() != ua.zentix.almighty.policy.effect.Decide.Outcome.RUN) {
             boolean reset = d.outcome() == ua.zentix.almighty.policy.effect.Decide.Outcome.ASK_RESET;
@@ -1613,8 +1642,7 @@ public final class GmServer {
         var list = effects.read(source, commands, requester);
         int op = deciderOp >= 0 ? deciderOp : player == null ? 0 : Mc.opLevel(server, player.getGameProfile());
         var profile = profile();
-        var allowance = ua.zentix.almighty.policy.effect.Effects.allowance(profile, role, op, r.ceiling(), effects.levelNeeded(source, commands),
-                roles.effectKinds(role), requester);
+        var allowance = allowance(profile, role, op, r.ceiling(), effects.levelNeeded(source, commands), requester, r.agent());
         int buttonLevel = profile.compat().buttonTeleportLevel();
         if (buttonLevel > allowance.maxLevel() && clickCommand(r, commands)) {
             // Where the template says so (legacy: as policy.toml v1 ran it, Profiles.Compat), a chat button's own teleport of
@@ -1902,9 +1930,9 @@ public final class GmServer {
             var player = server.getPlayerList().getPlayer(requester);
             profile();
             var template = ua.zentix.almighty.policy.effect.Effects.migrationTemplate(profiles);
-            var allowance = ua.zentix.almighty.policy.effect.Effects.allowance(template, r.effective(),
-                    ua.zentix.almighty.policy.effect.Effects.opLevel(server, player), r.ceiling(), effects.levelNeeded(source, commands),
-                    roles.effectKinds(r.effective()));
+            // The template's answer for the requester's role, without their plugin values (as the offer counts it).
+            var allowance = allowance(template, r.effective(), ua.zentix.almighty.policy.effect.Effects.opLevel(server, player), r.ceiling(),
+                    effects.levelNeeded(source, commands), null, r.agent());
             var decision = ua.zentix.almighty.policy.effect.Decide.decide(list, allowance);
             audit.shadow(requester, r.ticket().name(), method, String.join("\n", commands), today,
                     decision.outcome().name().toLowerCase(java.util.Locale.ROOT), template.name());

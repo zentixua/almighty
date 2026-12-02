@@ -512,4 +512,83 @@ public final class GmDecideGameTests {
         }
         h.succeed();
     }
+
+    /**
+     * E2.2: the rights table decides a command call (the allowance by kind, the level) and {@code /almighty check} shows
+     * its rows. A member's {@code execute} that forks 100 times runs; its kind is held by the profile's row, and a kind
+     * the member lacks is refused by the table. The cost of the table's allowance per call and of the whole 100-fork call
+     * is logged ("Almighty E2.2 rights cost").
+     */
+    @GameTest(template = "floor", batch = "gm_decide_table", timeoutTicks = 400)
+    public static void tableDecidesAHundredForkExecute(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "dc-table", UUID.randomUUID());
+        var server = h.getLevel().getServer();
+        var console = server.createCommandSourceStack().withSuppressedOutput();
+        BlockPos at = h.absolutePos(new BlockPos(2, 2, 2));
+        try {
+            byEffect(h, gm, "survival-friends", UUID.randomUUID());
+            for (int i = 0; i < 100; i++) {
+                server.getCommands().performPrefixedCommand(console, "summon minecraft:armor_stand " + (at.getX() + i % 10 * 0.3) + " " + at.getY()
+                        + " " + (at.getZ() + i / 10 * 0.3) + " {Tags:[\"rt100\"],NoGravity:1b,Invisible:1b}");
+            }
+            String cmd = "execute as @e[type=minecraft:armor_stand,tag=rt100] run data get entity @s Pos";
+            String t = ticket(h, gm, alex, "where are my stands");
+            JsonElement first = run(gm, commands(t, cmd));
+            check(allOk(first), "a member's 100-fork read runs: " + first);
+            long[] calls = new long[5];
+            for (int i = 0; i < calls.length; i++) {
+                long start = System.nanoTime();
+                run(gm, commands(t, cmd));
+                calls[i] = System.nanoTime() - start;
+            }
+            java.util.Arrays.sort(calls);
+            var profile = gm.profile();
+            int n = 2000;
+            long start = System.nanoTime();
+            for (int i = 0; i < n; i++) gm.allowance(profile, Role.MEMBER, 0, Role.OWNER, 2, alex.getUUID(), "gm");
+            long perAllowance = (System.nanoTime() - start) / n;
+            var a = gm.allowance(profile, Role.MEMBER, 0, Role.OWNER, 2, alex.getUUID(), "gm");
+            check(a.kinds().contains("read") && a.maxLevel() == 2, "the table gives a member read at level 2: " + a);
+            com.mojang.logging.LogUtils.getLogger().info("Almighty E2.2 rights cost: the table's allowance {} ns per call; a member's 100-fork execute {} µs per call (median of 5, decided and run)",
+                    perAllowance, calls[2] / 1000);
+            // A kind the member lacks in survival-friends is refused by the table, naming it.
+            RpcException e = refused(gm, "command", commands(t, "op dc-table"));
+            check(e.status() == 403 && e.details().has("missing"), "op refused by the table: " + e.getMessage() + " " + e.details());
+            // /almighty check shows the table's deciding row per kind.
+            java.util.List<String> lines = new java.util.concurrent.CopyOnWriteArrayList<>();
+            net.minecraft.commands.CommandSource capture = new net.minecraft.commands.CommandSource() {
+                @Override
+                public void sendSystemMessage(net.minecraft.network.chat.Component c) {
+                    lines.add(c.getString());
+                }
+
+                @Override
+                public boolean acceptsSuccess() {
+                    return true;
+                }
+
+                @Override
+                public boolean acceptsFailure() {
+                    return true;
+                }
+
+                @Override
+                public boolean shouldInformAdmins() {
+                    return false;
+                }
+            };
+            var source = Mc.source(capture, net.minecraft.world.phys.Vec3.atCenterOf(at), net.minecraft.world.phys.Vec2.ZERO,
+                    h.getLevel(), 4, "Owner", net.minecraft.network.chat.Component.literal("Owner"), server, null);
+            ua.zentix.almighty.command.AlmightyCommand.check(source, alex, cmd);
+            check(lines.stream().anyMatch(l -> l.contains("rights: ") && l.contains("allowed by profile survival-friends")),
+                    "check shows the table's row: " + lines);
+        } finally {
+            server.getCommands().performPrefixedCommand(console, "kill @e[tag=rt100]");
+            restore(h, gm, before);
+            remove(h, alex);
+        }
+        h.succeed();
+    }
 }

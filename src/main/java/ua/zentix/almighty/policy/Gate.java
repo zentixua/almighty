@@ -64,6 +64,40 @@ public final class Gate implements Dispatch.Check {
         return policies;
     }
 
+    private ua.zentix.almighty.policy.rights.LiveTable table;
+
+    /**
+     * The rights table the gate decides with (E2.2; set by the server). Without one (unit tests of the paths before it),
+     * or with {@code -Dalmighty.rights=old}, the gate reads nodes, zones and quotas as before.
+     */
+    public void table(ua.zentix.almighty.policy.rights.LiveTable table) {
+        this.table = table;
+    }
+
+    /** The table now, or null when the gate decides without it. */
+    public ua.zentix.almighty.policy.rights.RightsTable table() {
+        return table == null || !ua.zentix.almighty.policy.rights.LiveTable.ON ? null : table.table();
+    }
+
+    /** The time the table is evaluated at. */
+    private long now() {
+        return table == null ? System.currentTimeMillis() : table.now();
+    }
+
+    /** The table's subject for these rights: the requester's role under the ceiling, or the agent unasked at its floor. */
+    public static ua.zentix.almighty.policy.rights.RightsTable.Subject subject(Rights r) {
+        if (r.ticket == null) return new ua.zentix.almighty.policy.rights.RightsTable.Subject(r.floor, null, true, r.agent, r.ceiling, 0);
+        UUID p = r.ticket.player();
+        return new ua.zentix.almighty.policy.rights.RightsTable.Subject(Role.min(Nodes.role(p), r.ceiling), p, Identity.verified(p), r.agent, r.ceiling, 0);
+    }
+
+    /** Whether these rights hold {@code node} (at {@code place}; null: anywhere the call has no box yet). */
+    boolean holds(Rights r, Node node, ua.zentix.almighty.policy.rights.RightsTable.Place place) {
+        ua.zentix.almighty.policy.rights.RightsTable t = table();
+        if (t == null) return r.holds(node, holder);
+        return t.evaluate(subject(r), Set.of(ua.zentix.almighty.policy.rights.RightsCompiler.node(node)), place, now()).allowed();
+    }
+
     private Quotas quotas;
 
     /** The hourly quotas the gate charges (set by the server; none in unit tests). */
@@ -99,17 +133,46 @@ public final class Gate implements Dispatch.Check {
      */
     public void charge(String agent, UUID requester, ContentLimits.Amounts a, long explosions, double size) throws RpcException {
         if (quotas == null || a.none() && explosions <= 0 && size <= 0) return;
-        Policy.Limits l = policies.current().limits();
         String who = requester != null ? requester.toString() : "agent:" + agent;
-        java.util.List<Quotas.Charge> charges = new java.util.ArrayList<>(java.util.List.of(
-                new Quotas.Charge("give.items", a.items(), Nodes.quota(requester, "give_items", l.giveItems())),
-                new Quotas.Charge("build.blocks", a.blocks(), Nodes.quota(requester, "build_blocks", l.buildBlocks())),
-                new Quotas.Charge("summons", a.summons(), Nodes.quota(requester, "summons", l.summons()))));
-        java.util.Map<String, Integer> lim = ownerLimits.get();
-        limit(charges, lim, "explosives", explosions);
-        limit(charges, lim, "explosive_size", (long) Math.ceil(size));
-        limit(charges, lim, "blocks", a.blocks());
-        limit(charges, lim, "summons", a.summons());
+        java.util.List<Quotas.Charge> charges = new java.util.ArrayList<>();
+        ua.zentix.almighty.policy.rights.RightsTable t = table();
+        if (t != null) {
+            // The table's amounts (E2.2): the policy's hourly quotas, a plugin's per-player values, the profile's
+            // limits over 10 minutes; the subject is below owner (callers charge only there), so every row applies.
+            Policy pol = policies.current();
+            Role ceiling = pol.ceiling(agent);
+            ua.zentix.almighty.policy.rights.RightsTable.Subject s = requester == null
+                    ? new ua.zentix.almighty.policy.rights.RightsTable.Subject(Role.min(pol.floor(agent), Role.ADMIN), null, true, agent, ceiling, 0)
+                    : new ua.zentix.almighty.policy.rights.RightsTable.Subject(Role.min(Role.min(Nodes.role(requester), ceiling), Role.ADMIN),
+                    requester, Identity.verified(requester), agent, ceiling, 0);
+            for (var lim : t.limits(s, Set.of("*"), null, now()).values()) {
+                if (!lim.type().equals("rate")) continue;
+                long amount = switch (lim.counter()) {
+                    case "give.items" -> a.items();
+                    case "build.blocks", "blocks" -> a.blocks();
+                    case "summons" -> a.summons();
+                    case "explosives" -> explosions;
+                    case "explosive_size" -> (long) Math.ceil(size);
+                    default -> 0;
+                };
+                boolean window = lim.windowMs() != ua.zentix.almighty.policy.rights.RightsCompiler.HOUR;
+                if (window && amount <= 0) continue;
+                charges.add(new Quotas.Charge(lim.counter(), amount, lim.n(), lim.windowMs(), window));
+            }
+            // The order a refusal names them in: the hourly quotas, then the owner's limits.
+            charges.sort(java.util.Comparator.comparingInt(c -> CHARGE_ORDER.indexOf((c.ownerLimit() ? "~" : "") + c.counter())));
+        } else {
+            Policy.Limits l = policies.current().limits();
+            charges.addAll(java.util.List.of(
+                    new Quotas.Charge("give.items", a.items(), Nodes.quota(requester, "give_items", l.giveItems())),
+                    new Quotas.Charge("build.blocks", a.blocks(), Nodes.quota(requester, "build_blocks", l.buildBlocks())),
+                    new Quotas.Charge("summons", a.summons(), Nodes.quota(requester, "summons", l.summons()))));
+            java.util.Map<String, Integer> lim = ownerLimits.get();
+            limit(charges, lim, "explosives", explosions);
+            limit(charges, lim, "explosive_size", (long) Math.ceil(size));
+            limit(charges, lim, "blocks", a.blocks());
+            limit(charges, lim, "summons", a.summons());
+        }
         try {
             quotas.chargeAll(who, charges);
         } catch (RpcException e) {
@@ -126,6 +189,9 @@ public final class Gate implements Dispatch.Check {
             throw e;
         }
     }
+
+    private static final java.util.List<String> CHARGE_ORDER = java.util.List.of("give.items", "build.blocks", "summons",
+            "~explosives", "~explosive_size", "~blocks", "~summons");
 
     private static void limit(java.util.List<Quotas.Charge> charges, java.util.Map<String, Integer> lim, String key, long amount) {
         Integer max = lim.get(key);
@@ -346,13 +412,27 @@ public final class Gate implements Dispatch.Check {
                 }
             }
         }
-        if (r.holds(node, holder)) {
+        if (holds(r, node, null)) {
             ownersConfirm(caller, method, params, r, node, decided);
             return;
         }
+        ua.zentix.almighty.policy.rights.RightsTable t = table();
+        if (t != null && ZONED.contains(method)) {
+            // Refused everywhere, but a zone's own box allowed (a plugin's almighty:zone grant to the requester, or the
+            // owner's agent_may for the agent unasked): the method checks its exact box against the table (zone()).
+            String k = ua.zentix.almighty.policy.rights.RightsCompiler.node(node);
+            ua.zentix.almighty.policy.rights.RightsTable.Subject s = subject(r);
+            long now = now();
+            for (ua.zentix.almighty.policy.rights.RightsTable.Zone z : t.zones()) {
+                if (!t.evaluate(s, Set.of(k), ua.zentix.almighty.policy.rights.RightsTable.box(z), now).allowed()) continue;
+                if (r.ticket != null) ownersConfirm(caller, method, params, r, node, decided);
+                params.addProperty(r.ticket != null ? ZONE_GRANT : ZONE_ONLY, true);
+                return;
+            }
+        }
         // A request beyond the player's rights, where a permission plugin grants the node in some zone (the dynamic
         // context almighty:zone, plan 4.3): allowed only wholly inside such a zone; the method checks its exact box.
-        if (r.ticket != null && r.ceiling.atLeast(node.defaultRole()) && ZONED.contains(method)) {
+        if (t == null && r.ticket != null && r.ceiling.atLeast(node.defaultRole()) && ZONED.contains(method)) {
             for (Policy.Zone z : policies.current().zones().values()) {
                 if (Nodes.holdsIn(r.ticket.player(), node, z.name())) {
                     // The same confirmations as a grant everywhere (confirm_first; review of #98).
@@ -364,7 +444,7 @@ public final class Gate implements Dispatch.Check {
         }
         // Unasked, above the floor: allowed only inside a zone where the owner lets the agent (agent_may); the method
         // checks its exact box against those zones.
-        if (r.ticket == null && r.ceiling.atLeast(node.defaultRole()) && ZONED.contains(method)) {
+        if (t == null && r.ticket == null && r.ceiling.atLeast(node.defaultRole()) && ZONED.contains(method)) {
             for (Policy.Zone z : policies.current().zones().values()) {
                 if (z.agentMay().contains(node.id())) {
                     params.addProperty(ZONE_ONLY, true);
@@ -547,6 +627,23 @@ public final class Gate implements Dispatch.Check {
         if (caller.agent() == null) return;
         Rights r = rights(caller, params);
         if (r.effective() == Role.OWNER) return;
+        ua.zentix.almighty.policy.rights.RightsTable t = table();
+        if (t != null) {
+            // The table at the call's box (E2.2): a zone's deny refuses whatever else allows; a call the gate let through
+            // only for a zone must be allowed here, wholly inside one.
+            var s = subject(r);
+            String k = ua.zentix.almighty.policy.rights.RightsCompiler.node(node);
+            var place = new ua.zentix.almighty.policy.rights.RightsTable.Place(dim, lo, hi);
+            long now = now();
+            String deny = zoneRefusal(t.refusedHere(s, k, place, now), node);
+            if (deny != null) throw new RpcException(403, "policy", deny);
+            if (!params.has(ZONE_ONLY) && !params.has(ZONE_GRANT) || t.evaluate(s, Set.of(k), place, now).allowed()) return;
+            if (params.has(ZONE_ONLY) || r.ticket() == null) {
+                throw new RpcException(403, "policy", "Not allowed: " + node.key() + " outside the zones where the agent may (agent_may)");
+            }
+            throw new RpcException(403, "policy", "Not allowed: " + r.ticket().name() + " may " + node.description()
+                    + " only inside the zones granted to them (almighty:zone)");
+        }
         String denied = zoneDenies(r.effective(), node, dim, lo, hi);
         if (denied != null) throw new RpcException(403, "policy", denied);
         if (params.has(ZONE_ONLY)) {
@@ -567,10 +664,23 @@ public final class Gate implements Dispatch.Check {
     /** Why a zone denies {@code node} over this box for these rights; null if none does (or for the owner). */
     public String zoneDenies(Role effective, Node node, String dim, int[] lo, int[] hi) {
         if (effective == Role.OWNER) return null;
+        ua.zentix.almighty.policy.rights.RightsTable t = table();
+        if (t != null) {
+            var s = new ua.zentix.almighty.policy.rights.RightsTable.Subject(effective, null, true, null, Role.OWNER, 0);
+            return zoneRefusal(t.refusedHere(s, ua.zentix.almighty.policy.rights.RightsCompiler.node(node),
+                    new ua.zentix.almighty.policy.rights.RightsTable.Place(dim, lo, hi), now()), node);
+        }
         for (Policy.Zone z : policies.current().zones().values()) {
             if (z.denies(node) && z.meets(dim, lo, hi)) return "Zone " + z.name() + " denies " + node.key() + " here";
         }
         return null;
+    }
+
+    /** A zone row's refusal in words, or null when {@code row} is none. */
+    private static String zoneRefusal(ua.zentix.almighty.policy.rights.RightsTable.Row row, Node node) {
+        if (row == null) return null;
+        String name = row.where() instanceof ua.zentix.almighty.policy.rights.RightsTable.Meets m ? m.z().name() : row.source();
+        return "Zone " + name + " denies " + node.key() + " here";
     }
 
     /** A rule creator's role now (plan 4.12): the agent's floor unasked, else the player's role under the ceiling. */
@@ -582,8 +692,8 @@ public final class Gate implements Dispatch.Check {
     /** Whether a rule creator holds {@code node} now (the same answer a call with their ticket would get). */
     public boolean holds(String agent, java.util.UUID player, Node node) {
         Policy p = policies.current();
-        return new Rights(agent, p.ceiling(agent), p.floor(agent), player == null ? null
-                : new Tickets.Ticket("rule", player, null, agent, 0, 0, Identity.verified(player))).holds(node, holder);
+        return holds(new Rights(agent, p.ceiling(agent), p.floor(agent), player == null ? null
+                : new Tickets.Ticket("rule", player, null, agent, 0, 0, Identity.verified(player))), node, null);
     }
 
     /** The node a call needs (for methods that check zones themselves). */
@@ -595,7 +705,7 @@ public final class Gate implements Dispatch.Check {
     public void require(ua.zentix.almighty.bridge.Caller caller, JsonObject params, Node node, String why) throws RpcException {
         if (caller.agent() == null) return;
         Rights r = rights(caller, params);
-        if (r.holds(node, holder)) return;
+        if (holds(r, node, null)) return;
         RpcException e = new RpcException(403, "policy", "Not allowed: " + node.key() + " (" + why + ")");
         e.detail("node", node.key());
         e.detail("allowed", allowed(r));
@@ -606,7 +716,7 @@ public final class Gate implements Dispatch.Check {
     /** The nodes these rights hold: the refusal's hint and {@code status} rights. */
     public JsonArray allowed(Rights r) {
         JsonArray out = new JsonArray();
-        for (Node n : Node.values()) if (!n.playerOnly() && r.holds(n, holder)) out.add(n.key());
+        for (Node n : Node.values()) if (!n.playerOnly() && holds(r, n, null)) out.add(n.key());
         return out;
     }
 

@@ -112,6 +112,21 @@ public final class AlmightyCommand {
         root.then(trueOwner("revoke").then(Commands.argument("name", StringArgumentType.word()).suggests(AGENTS)
                 .executes(c -> change(c, "revoke"))));
         root.then(owner("reload").executes(c -> reload(c.getSource())));
+        // E2.13: the rights table's rows that apply to a player, a role or an agent, with their sources.
+        root.then(owner("rights").executes(c -> rights(c.getSource(), "agent", null, null))
+                .then(Commands.literal("player").then(Commands.argument("player", net.minecraft.commands.arguments.EntityArgument.player())
+                        .executes(c -> rights(c.getSource(), "player", net.minecraft.commands.arguments.EntityArgument.getPlayer(c, "player"), null))
+                        .then(Commands.argument("kind", StringArgumentType.word())
+                                .executes(c -> rights(c.getSource(), "player", net.minecraft.commands.arguments.EntityArgument.getPlayer(c, "player"),
+                                        StringArgumentType.getString(c, "kind"))))))
+                .then(Commands.literal("role").then(Commands.argument("role", StringArgumentType.word())
+                        .executes(c -> rights(c.getSource(), "role:" + StringArgumentType.getString(c, "role"), null, null))
+                        .then(Commands.argument("kind", StringArgumentType.word())
+                                .executes(c -> rights(c.getSource(), "role:" + StringArgumentType.getString(c, "role"), null, StringArgumentType.getString(c, "kind"))))))
+                .then(Commands.literal("agent").then(Commands.argument("name", StringArgumentType.word()).suggests(AGENTS)
+                        .executes(c -> rights(c.getSource(), "agent:" + StringArgumentType.getString(c, "name"), null, null))
+                        .then(Commands.argument("kind", StringArgumentType.word())
+                                .executes(c -> rights(c.getSource(), "agent:" + StringArgumentType.getString(c, "name"), null, StringArgumentType.getString(c, "kind")))))));
         // Feedback F4: what a command would do and how it is decided (one path, E1.6).
         root.then(owner("check")
                 .then(Commands.argument("player", net.minecraft.commands.arguments.EntityArgument.player())
@@ -227,6 +242,47 @@ public final class AlmightyCommand {
     }
 
     /** An owner subcommand: permission level 4. */
+    /**
+     * {@code /almighty rights [player <p> | role <r> | agent <a>] [kind]} (E2.13): the compiled rows that apply, one line
+     * each with its source and until ({@code RightsView}). Without a subject: the default agent unasked, at its floor.
+     */
+    static int rights(CommandSourceStack source, String who, net.minecraft.server.level.ServerPlayer player, String kind) {
+        GmServer gm = GmServer.of(source.getServer());
+        if (gm == null) {
+            source.sendFailure(Component.literal("Almighty is not running on this server"));
+            return 0;
+        }
+        var policy = gm.policies().current();
+        String agent = ua.zentix.almighty.GmConfig.FEED_DEFAULT_AGENT.get();
+        ua.zentix.almighty.policy.rights.RightsTable.Subject s;
+        String title;
+        if (player != null) {
+            java.util.UUID id = player.getUUID();
+            ua.zentix.almighty.policy.Role ceiling = policy.ceiling(agent);
+            s = new ua.zentix.almighty.policy.rights.RightsTable.Subject(ua.zentix.almighty.policy.Role.min(ua.zentix.almighty.policy.Nodes.role(id), ceiling),
+                    id, ua.zentix.almighty.policy.Identity.verified(id), agent, ceiling, Mc.opLevel(source.getServer(), player.getGameProfile()));
+            title = Mc.name(player.getGameProfile()) + " (" + s.role().id() + ") through " + agent;
+        } else if (who.startsWith("role:")) {
+            ua.zentix.almighty.policy.Role role = ua.zentix.almighty.policy.Role.parse(who.substring(5));
+            if (role == null) {
+                source.sendFailure(Component.literal("No role " + who.substring(5) + ": guest, member, builder, admin or owner"));
+                return 0;
+            }
+            // A role's rows: a stand-in player of that role (a player's own rows never match it), no ceiling.
+            s = new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, new java.util.UUID(0, 0), true, agent, ua.zentix.almighty.policy.Role.OWNER, 0);
+            title = "role " + role.id();
+        } else {
+            String name = who.startsWith("agent:") ? who.substring(6) : agent;
+            s = new ua.zentix.almighty.policy.rights.RightsTable.Subject(policy.floor(name), null, true, name, policy.ceiling(name), 0);
+            title = "agent " + name + " unasked (floor " + policy.floor(name).id() + ", ceiling " + policy.ceiling(name).id() + ")";
+        }
+        java.util.List<String> lines = gm.gate().rightsLines(s, kind);
+        source.sendSuccess(() -> Component.literal("Rights of " + title + (kind == null ? "" : ", kind " + kind) + ": " + lines.size() + " rows"
+                + (s.role() == ua.zentix.almighty.policy.Role.OWNER ? " (the owner holds every kind whatever the rows say)" : "")), false);
+        for (String l : lines) source.sendSuccess(() -> Component.literal("  " + l), false);
+        return lines.size();
+    }
+
     private static LiteralArgumentBuilder<CommandSourceStack> owner(String name) {
         return Commands.literal(name).requires(s -> Mc.has(s, 4));
     }

@@ -108,16 +108,23 @@ public final class ChatActions {
      * {@code <action:run '<command>'>label</action>} (E2.15, principle 1: one lever, not a button per scenario): one
      * command, run as the clicking player's own request through {@code Dispatch} with a ticket minted for the click, so
      * the table decides it as theirs (kinds, level, zones, content limits, confirmations, receipt, journal). The hover
-     * shows the exact command. Never more than the button's sender could do: a kind the sending agent (for the
-     * player it spoke for, or unasked at its floor) lacks refuses the click, so a button cannot lend an admin's click
-     * to an agent's own wish.
+     * shows the exact command. Never more than the button's sender could do: what its own call would be refused
+     * ({@code GmServer.senderRefusal}: forgery, content limits, kinds, level, mod commands at its own level) refuses the
+     * click, so a button cannot lend an admin's click to an agent's own wish.
      */
     static final Kind RUN = new Kind() {
         @Override
         public boolean valid(List<String> a) {
             if (a.size() != 1) return false;
             String c = a.get(0);
-            return !c.isBlank() && c.length() <= MAX_RUN && c.indexOf('\n') < 0 && c.indexOf('\r') < 0;
+            if (c.isBlank() || c.length() > MAX_RUN) return false;
+            // Shown exactly on hover: no formatting codes, control or format characters (bidi overrides, zero-width)
+            // that could hide part of what runs.
+            for (int i = 0; i < c.length(); i++) {
+                char ch = c.charAt(i);
+                if (ch == '\u00a7' || Character.isISOControl(ch) || Character.getType(ch) == Character.FORMAT) return false;
+            }
+            return true;
         }
 
         @Override
@@ -148,13 +155,9 @@ public final class ChatActions {
      */
     static void runCommand(GmServer gm, Action action, ServerPlayer player, CommandSourceStack source, String command, boolean teleport) {
         String lang = GmMessages.language(player);
-        if (!teleport) {
-            java.util.Set<String> kinds = new java.util.LinkedHashSet<>();
-            for (var e : gm.effects().read(source, List.of(command), action.caller().requester())) if (e.parsed()) kinds.addAll(e.kinds());
-            if (!gm.gate().lacks(action.caller().name(), action.caller().requester(), kinds).isEmpty()) {
-                source.sendFailure(GmMessages.get("almighty.markup.beyond_sender", lang));
-                return;
-            }
+        if (!teleport && gm.senderRefusal(action.caller(), source, command) != null) {
+            source.sendFailure(GmMessages.get("almighty.markup.beyond_sender", lang));
+            return;
         }
         JsonObject params = new JsonObject();
         params.addProperty("commands", command);

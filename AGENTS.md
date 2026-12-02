@@ -520,9 +520,10 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `Dispatch` with a ticket minted for the click (gate, deny list, confirmations, receipt, journal), undo through
   `/almighty undo` (`MarkupTest`, `GmMarkupGameTests`). A run button (E2.15, one lever instead of a button per
   scenario) carries one command of at most 256 characters, shown exactly on hover, run as the clicker's own request and
-  decided by the table; it is never more than its sender may do: a kind the sending agent lacks when it is clicked (for
-  the player it spoke for, or unasked at its floor) refuses the click (`Gate.lacks`;
-  `GmMarkupGameTests.aRunButtonIsTheClickersRequest`). A tp button's own command, bound to its click's ticket
+  decided by the table; it is never more than its sender may do: what the sending agent's own call would be refused
+  when it is clicked (for the player it spoke for, or unasked at its floor: forgery, content limits, kinds, level, mod
+  commands at its own level; `GmServer.senderRefusal`) refuses the click; no formatting, control or format characters
+  in the command (`GmMarkupGameTests.aRunButtonIsTheClickersRequest`). A tp button's own command, bound to its click's ticket
   (`Tickets.clickCommand`), runs at vanilla's `/tp` level 2 for its clicker (`GmServer.commandAs`, and on the legacy template in `GmServer.decide`, E1.3): members and
   guests have level 0 there, so without it the button fails for every non-operator. On a profile the click is decided
   as the clicker's own command (`self.move` at the role's level; refused, the clicker is told who can allow it;

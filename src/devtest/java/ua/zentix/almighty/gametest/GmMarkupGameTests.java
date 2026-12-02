@@ -284,6 +284,13 @@ public final class GmMarkupGameTests {
             check(builder.gameMode.getGameModeForPlayer() == net.minecraft.world.level.GameType.SURVIVAL, "a button is never more than its sender could do");
             click(h, builder, button);
             check(builder.gameMode.getGameModeForPlayer() == net.minecraft.world.level.GameType.CREATIVE, "a builder holds self.creative: " + builder.gameMode.getGameModeForPlayer());
+            // What the sender's own call would be refused for refuses the click too: a command block (content limits),
+            // even when someone who could place one clicks (review of E2.15).
+            net.minecraft.core.BlockPos cb = h.absolutePos(new net.minecraft.core.BlockPos(2, 2, 2));
+            gm.dispatch().invoke(low, "say", params("{\"text\": \"<action:run:'setblock " + cb.getX() + " " + cb.getY() + " " + cb.getZ()
+                    + " minecraft:command_block'>block</action>\", \"to\": [\"run-builder\"]}")).join();
+            click(h, builder, ChatActions.newest().id());
+            check(!h.getLevel().getBlockState(cb).is(net.minecraft.world.level.block.Blocks.COMMAND_BLOCK), "a sender's command block refused at the click");
         } finally {
             gm.roles().set(builderId, "run-builder", null, null, ua.zentix.almighty.policy.Role.OWNER, "test");
             gm.policies().set(before);

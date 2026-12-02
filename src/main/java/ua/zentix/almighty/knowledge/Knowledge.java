@@ -116,12 +116,16 @@ public final class Knowledge {
         });
     }
 
-    /** The notes with the world's house norms as {@code server:norms} (first, so the index shows them at the top). */
+    /**
+     * The notes in ADR-9's order: the base first ({@link Base#NOTE_ID}, from the jar: a datapack or mod note with that id
+     * is dropped, so nothing shadows it), then the world's house norms as {@code server:norms}, then the rest.
+     */
     static List<Notes.Note> withNorms(List<Notes.Note> notes, Norms norms) {
         List<Notes.Note> out = new java.util.ArrayList<>();
+        out.add(Base.note());
         Notes.Note n = Norms.note(norms.text());
         if (n != null) out.add(n);
-        for (Notes.Note o : notes) if (!o.id().equals(Norms.ID)) out.add(o);
+        for (Notes.Note o : notes) if (!o.id().equals(Norms.ID) && !o.id().equals(Base.NOTE_ID)) out.add(o);
         return out;
     }
 }

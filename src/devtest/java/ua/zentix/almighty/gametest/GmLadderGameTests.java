@@ -241,7 +241,7 @@ public final class GmLadderGameTests {
             check(guest.status() == 403 && guest.getMessage().contains("self.move"), "a guest by the plugin may not move: " + guest.getMessage());
         } finally {
             Nodes.handler(null);
-            GmDecideGameTests.legacy(h, gm, before);
+            GmDecideGameTests.restore(h, gm, before);
             h.getLevel().getServer().getPlayerList().remove(alex);
             h.getLevel().getServer().getPlayerList().remove(bob);
         }
@@ -428,8 +428,12 @@ public final class GmLadderGameTests {
             String moved = String.format(Locale.ROOT, "{\"commands\":[\"execute positioned %d %d %d run setblock ~ ~ ~ minecraft:stone\"],\"for\":\"%s\"}",
                     in.getX(), in.getY(), in.getZ(), t);
             check(refused(gm, "command", params(moved)).getMessage().contains("execute positioned"), "execute relocation refused");
-            String macro = "{\"lines\":[\"$setblock $(x) 1 1 minecraft:stone\"],\"args\":{\"x\":1},\"for\":\"" + t + "\"}";
-            check(refused(gm, "function", params(macro)).status() == 403, "macro lines cannot be checked");
+            // By effect a function runs line by line, each macro line filled in first: the filled line is checked like
+            // any other (E1.1; legacy refused every macro line, which it could not check).
+            String macro = String.format(Locale.ROOT, "{\"lines\":[\"$setblock $(x) %d %d minecraft:stone\"],\"args\":{\"x\":%d},\"for\":\"%s\"}",
+                    in.getY(), in.getZ(), in.getX(), t);
+            RpcException m = refused(gm, "function", params(macro));
+            check(m.status() == 403 && m.getMessage().contains("Zone spawn"), "a macro line filled into the zone: " + m.getMessage());
             String fine = String.format(Locale.ROOT, "{\"commands\":[\"setblock %d %d %d minecraft:stone\"],\"for\":\"%s\"}",
                     out.getX(), out.getY(), out.getZ(), t);
             gm.dispatch().invoke(GM, "command", params(fine)).get(5, java.util.concurrent.TimeUnit.SECONDS);

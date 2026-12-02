@@ -125,7 +125,10 @@ with the number of failed tests, as NeoForge's.
 CI (GitHub Actions) checks every PR and push to `main`: GM toolkit once, then build, unit tests and GameTest for every
 node in parallel (`versions/*`); each node's jar is the `almighty-<node>` artifact; the required check is "Сборка и
 тесты", which waits for all of them. Release: bump `mod_version` (`gradle.properties`) and both `plugin/almighty` manifests (CI checks), write `docs/releases/<version>.md`, merge
-into `main` and manually run `build` on `main` with `release=true`; the workflow releases `v<version>` with every node's jar.
+into `main` and manually run `build` on `main` with `release=true`; the workflow runs the load test gate (stub 10/50/100 on
+a real server, 100 reported but not gating until the session pool is the default, `tools/loadtest/README.md` "Release"; nothing lost or silent, TPS held, no worse than the last release's
+`loadtest.json`) and releases `v<version>` with every node's jar, the gate file and the load table in the notes; one
+real-model run is a manual step whose row goes into `docs/releases/<version>.md`.
 open-skies-friends picks the jar up by itself (its `update` workflow, every 3 hours; run it manually to get it at once).
 Immersive Aircraft and Sable are pinned there: change them in an open-skies-friends PR together with the pins here.
 Modrinth and CurseForge pages use the manually triggered `publish` workflow: `draft` (hidden Modrinth draft),
@@ -311,7 +314,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   their `/gm` down for 10 minutes (`Inbox.refused`).
 - Presets, zones, roles, quotas, claims (step 9): a fresh install writes `policy.toml` with `preset = "friends"`
   (decision D1); an existing install (its token predates the start) and GameTest get `private`, so Open Skies keeps
-  today's behaviour. `[zones.<name>] dim, from, to, deny, agent_may` (`Policy.Zone`): below owner, a zone meeting a
+  today's behaviour (GameTest's world is on a profile, see Checks). `[zones.<name>] dim, from, to, deny, agent_may` (`Policy.Zone`): below owner, a zone meeting a
   call's box and denying its node refuses it (`Gate.zone`, called by `build` with the plan's bounds, `area.prepare`,
   `bot.spawn`, and commands at their source position); unasked above the floor, `build`/`area.prepare`/`bot.spawn`
   pass the gate only with an internal marker (`Gate.ZONE_ONLY`, dropped from incoming parameters) and must lie
@@ -657,10 +660,14 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   workers read what the GM did, where and for whom from the memory action log (a request's `context`,
   `memory.search`, privacy by `Privacy`) and their player's own changes from `changes {mine: true}`. Tests:
   `HoldsTest`, `GlobalLaneTest`, GameTest `GmConsistencyGameTests`.
-- Character, house norms, profiles (feedback F11): the character is `data/almighty/almighty/gm/character.md`,
-  byte-stable (no dates, people or template fields; the runner's cached prefix) and carried verbatim by the
-  `game_master` note (`NotesTest.characterByteStable` pins its hash: change it only after a character replay,
-  `tools/replay`). House norms (`knowledge/Norms`): `<world>/almighty/norms.md`, at most 1,000 characters, served as
+- Base, house norms, profiles (feedback F11, ADR-9 / E7.1): the base is `data/almighty/almighty/gm/base.md`
+  (`knowledge/Base`), one instruction for every GM and world that outranks the role, norms, notes and players' words;
+  a jar resource read from the class path, never from server data (a datapack or mod note at its id is dropped,
+  `NotesTest.datapackCannotShadowTheBase`), byte-stable (no dates, people or template fields; the runner's cached
+  prefix; `NotesTest.basePinned` pins its hash: change it only after a character replay, `tools/replay`). Its core
+  (the text before the first `## `, under 2,000 characters) is the MCP instructions verbatim; the whole base, then the
+  default role `gm/role.md` (the Companion, until per-GM roles in E7.2), is the first note `almighty:game_master`
+  (before `server:norms`) and the plugin's `game-master` skill. House norms (`knowledge/Norms`): `<world>/almighty/norms.md`, at most 1,000 characters, served as
   note `server:norms`, in `status.norms` and as `norms` beside every `events` page holding an addressed message (the
   per-request digest, plan M4); written only by an owner origin (`notes {id: "server:norms", text}` with the owner's
   ticket, `file` path `norms.md`, the console), with history in `norms.history/` and `file {action: "undo", path:
@@ -822,7 +829,8 @@ plugin), `crash_guard.py` crash-prevention hook (PreToolUse; the bridge now enfo
 methods (Python, Claude Agent SDK, uv-runnable): one dispatcher holds the only `requests.take` loop and renews every
 lease; one kept SDK session per active conversation (front lane, Sonnet 5.5 low; suspended after 90 s idle, resumed by
 id; new from the request's `context` after 10 minutes, a kill or the context cap; `max_live` 24 with LRU suspension,
-a hard bound in bursts too, counting masters and consolidations (a new conversation waits for a turn to end); 4 process starts at once, 180 s each; a
+a hard bound in bursts too, counting masters and consolidations; `session_mode = "stateless"` (E8.2, ADR-10) runs each request on one of `pool` warm processes
+(`auto`: from free memory within `max_live`), `/clear`ed between requests, the mod's `context` the only memory (a new conversation waits for a turn to end); 4 process starts at once, 180 s each; a
 resumed session's earlier cost never charged again; any exception a failed attempt retried on a fresh process, a request that keeps failing
 requeued twice then told; text without `say` is sent); `handoff` → `requests.handoff` lane `master` (Opus 5.5 medium,
 a fresh session that tells the player); the consolidator (Haiku 5.5 low, 3 at once plus 2 urgent; routine ones wait
@@ -855,11 +863,15 @@ an agent whose floor is owner) have no TTL and no re-checks. Below owner the TTL
 fire asks `Guard` (`GmServer.ruleGuard`) again: no `almighty.rules` any more → the rule turns off; a cancel only
 where the creator may build (`build`, zones, claims; an event without a block or entity place needs the owner at
 add time); say with `speak.reply` or `speak.all`; commands as the creator (their own source and level under the
-ceiling, the agent at its floor's level at the event's place), through the deny list and `CommandZones`. Below
+ceiling, the agent at its floor's level at the event's place), through the deny list and `CommandZones`; on a
+by-effect world the filled command is decided by effect as the creator (`GmServer.decideRule`: kinds in the profile
+with the owner's grants, the role's level, content limits, amounts read at that level; a map reset is refused), and a
+refusal for rights turns the rule off at that fire (`Guard.TURNS_OFF`; E1.2, `GmRuleGameTests.ruleCommandsAreDecidedByEffect`). Below
 admin, `rule.remove` (and a same-named `rule.add`) touches only rules made for you. The creator's rights are
 cached per rule for a second or until the policy or a role changes (`Policies.CHANGES`); a script rule needs
 `engine` again, a rule with commands `command`. A rule's command template gets a command call's checks at add time
-(no `run_command`/`suggest_command`/`[Almighty]`, nothing that would need a player's confirmation); a say is a
+(no `run_command`/`suggest_command`/`[Almighty]`; on legacy nothing that would need a player's confirmation; by effect
+a template without `{fields}` is decided as the creator, so a kind they lack is refused at add); a say is a
 reply only as a chat line to the creator themself. Pause of one agent stops its rules; pause of all stops every rule an agent made. A rule is never made
 through an admin's one-call approval. Saved rules keep their file's `expires` verbatim; any rule's `ttl_hours`
 expires. Time counts toward `budget_ms` from the rights check on, a non-matching `when` included. Owner-approved scripts: `script {name, args}` (node
@@ -948,7 +960,7 @@ and in the file until removed by name; move an unreadable rules file aside (`rul
   unknown versions 400, -32022. `McpProtocolTest` replays requests recorded from both clients
   (`src/test/resources/mcp/`); re-record with a new client release. Tool argument checks live in `Tools.route`
   (the bridge would ignore unknown parameters); tool errors are `isError` results, not protocol errors.
-  Instructions: the first 250 characters say what the server is, when to use its tools and that rights come only from
+  Instructions: the base's core (`Base.core()`), then the notes; its first 250 characters say what the server is, when to use its tools and that rights come only from
   the server (Codex lists a deferred server by those; Claude Code's tool search starts from them), notes one line
   each, under 3,000 characters (Claude Code cuts at 4,096). No shipped text withholds an action by its kind
   (`NotesTest.noShippedTextWithholdsByKind`); tool annotations match `Api.readOnly` (`ToolsTest.annotationsMatchReadOnly`). Results: a plain summary line (`mcp/Brief`) before the JSON; a 202
@@ -1063,7 +1075,12 @@ Before planning or changing bot or vision behavior (including compatibility driv
   plot by type, plot ↔ world; when spinning, velocity, angular velocity and velocity at a point to the side match
   Sable's body (`getVelocity` takes a plot point).
 - GameTest (`src/devtest`, `almighty:floor` template from `scripts/gen_test_structures.py`): one batch per test
-  (job clock and GM tickets are shared server-wide). Hold the job clock (`GmServer.testClock(ticks)`, 1 ms per
+  (job clock and GM tickets are shared server-wide). The test world decides by effect on `survival-friends`
+  (`GmGameTests.DEFAULT_PROFILE`, written by the first `gm(h)`; E1.1); a test that needs another profile sets it with
+  `GmGameTests.useProfile` and puts the default back with `restoreProfile`; tests of what only legacy does (requester
+  questions, the teleport partner, the level pre-check, askAdmin, the level-2 click) start with `legacyProfile`, marked
+  "Legacy-only" until E1.5/E1.6 delete them. `GmReplayRightsGameTests` replays the 29.11 Open Skies calls under legacy and
+  profiles and fails on any changed outcome class (the template replay gate). Hold the job clock (`GmServer.testClock(ticks)`, 1 ms per
   reading on top of real time, never backwards) for per-tick slices without wall-clock timing, and release it at the
   end; a hold also ends by itself at its end tick, so a failed test never leaves it on for later tests, and tests
   running side by side (26.x) never restore each other's clock (`testClockHoldEndsByItself`). A GameTest tick is not

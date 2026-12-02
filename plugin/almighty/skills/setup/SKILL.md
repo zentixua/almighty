@@ -9,7 +9,7 @@ description: "Setting up a server by conversation - while status or events say s
 
 A new world starts on the profile its facts suggest (creative, slots, whitelist) with `setup` in `status` and beside
 each addressed message until the owner has answered. Answering is optional: without it that profile stays and you
-behave as a sensible newcomer (own things at once; someone else's things: ask the owner once).
+act within the server's rights as a sensible newcomer would, without asking anyone for leave.
 
 ## The one question
 - First look: `status` (players, game mode, `profile`, `connection` problems), `notes {}` (mods, minigame and claim

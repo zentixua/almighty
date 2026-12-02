@@ -275,4 +275,73 @@ public final class GmRuleGameTests {
         }
         h.succeed();
     }
+
+    /**
+     * E1.2: on a by-effect world a rule's command is decided by effect as its creator: a kind the creator lacks is
+     * refused when the rule is added, one they hold runs at a fire (at the role's level), and once the kind is taken
+     * away the rule turns off at its next fire. The creator is a member whom the owner let make rules (a kind grant of
+     * almighty.rules), on survival-friends.
+     */
+    @GameTest(template = "floor", batch = "gm_rules_by_effect")
+    public static void ruleCommandsAreDecidedByEffect(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        UUID id = UUID.randomUUID();
+        ServerPlayer alex = player(h, "rule-member", id);
+        BlockPos mine = h.absolutePos(new BlockPos(3, 2, 3)), gold = h.absolutePos(new BlockPos(5, 2, 5));
+        String when = String.format(Locale.ROOT, "{\"pos.1\":%d}", mine.getY());
+        java.nio.file.Path file = gm.profiles().ownerDir().resolve("rules-test.toml");
+        try {
+            GmDecideGameTests.byEffect(h, gm, "survival-friends", UUID.randomUUID());
+            check(gm.roles().grantKind(ua.zentix.almighty.policy.Node.RULES, Role.MEMBER, 0, "test") == null, "members may make rules");
+            ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+            String t = ticket(h, gm, alex);
+            // A kind the member lacks (defaultgamemode: world.rules, a builder's on survival-friends): refused at add.
+            RpcException lacks = refused(gm, "rule.add", "{\"event\":\"" + Gt.BREAK_EVENT + "\",\"name\":\"fire\",\"then\":[{\"command\":"
+                    + "\"defaultgamemode survival\"}],\"for\":\"" + t + "\"}");
+            check(lacks.status() == 403 && lacks.details().has("kinds") && lacks.details().get("kinds").toString().contains("world.rules"),
+                    "refused at add for world.rules: " + lacks.getMessage() + " " + lacks.details());
+            // What the owner wants confirmed each time (confirm_first) has nobody to confirm it in a rule: refused.
+            GmDecideGameTests.byEffect(h, gm, "survival-friends", UUID.randomUUID(), "[safety]\nconfirm_first = [\"setblock\"]");
+            RpcException first = refused(gm, "rule.add", String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"gold\",\"then\":[{\"command\":"
+                    + "\"setblock %d %d %d minecraft:gold_block\"}],\"for\":\"%s\"}", Gt.BREAK_EVENT, gold.getX(), gold.getY(), gold.getZ(), t));
+            check(first.status() == 403 && first.getMessage().contains("confirm_first"), "confirm_first in a rule: " + first.getMessage());
+            GmDecideGameTests.byEffect(h, gm, "survival-friends", UUID.randomUUID());
+            // A kind the member holds (blocks, at level 2: setblock): added, and it runs at a fire.
+            call(gm, "rule.add", String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"gold\",\"when\":%s,\"then\":[{\"command\":"
+                    + "\"setblock %d %d %d minecraft:gold_block\"}],\"for\":\"%s\"}", Gt.BREAK_EVENT, when, gold.getX(), gold.getY(), gold.getZ(), t));
+            breaks(h, mine, alex);
+            check(h.getLevel().getBlockState(gold).is(Blocks.GOLD_BLOCK), "the member's rule ran at its fire");
+            check(state(gm, "gold").equals("on"), "still on: " + state(gm, "gold"));
+            // The owner takes blocks away from members (an owner's copy of the profile): the next fire turns it off.
+            String shipped;
+            var res = h.getLevel().getServer().getResourceManager().getResource(
+                    net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(ua.zentix.almighty.Almighty.ID, "almighty/profiles/survival-friends.toml"));
+            check(res.isPresent(), "the shipped profile");
+            try (var in = res.get().open()) {
+                shipped = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            }
+            check(shipped.contains("[\"read\", \"chat.reply\", \"chat.all\", \"blocks\", "), "members hold blocks in the shipped profile");
+            java.nio.file.Files.createDirectories(file.getParent());
+            java.nio.file.Files.writeString(file, shipped.replace("[\"read\", \"chat.reply\", \"chat.all\", \"blocks\", ", "[\"read\", \"chat.reply\", \"chat.all\", "));
+            GmDecideGameTests.byEffect(h, gm, "rules-test", UUID.randomUUID());
+            h.getLevel().setBlockAndUpdate(gold, Blocks.AIR.defaultBlockState());
+            breaks(h, mine, alex);
+            check(h.getLevel().getBlockState(gold).isAir(), "not run once the member lost blocks");
+            check(state(gm, "gold").equals("off"), "turned off at that fire, still listed: " + state(gm, "gold"));
+        } finally {
+            for (String n : new String[]{"fire", "gold"}) {
+                try {
+                    gm.dispatch().invoke(Caller.INTERNAL, "rule.remove", params("{\"name\":\"" + n + "\"}"));
+                } catch (RpcException e) {
+                    // not there
+                }
+            }
+            gm.roles().clearKind(ua.zentix.almighty.policy.Node.RULES);
+            java.nio.file.Files.deleteIfExists(file);
+            GmDecideGameTests.restore(h, gm, before);
+            h.getLevel().getServer().getPlayerList().remove(alex);
+        }
+        h.succeed();
+    }
 }

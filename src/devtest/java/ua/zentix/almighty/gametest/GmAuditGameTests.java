@@ -181,6 +181,9 @@ public final class GmAuditGameTests {
                     JsonObject r;
                     try {
                         check(!gm.jobs().get(id).state().finished() && stone.get() < 288, "the build finished before the stop: " + gm.jobs().get(id).describe());
+                        // The running job names its change (the journal list is server-wide: other batches add to it).
+                        JsonObject running = gm.jobs().get(id).describe();
+                        if (running.has("change")) change[0] = running.get("change").getAsLong();
                         r = gm.stop("audit-stopper");
                     } finally {
                         GmServer.releaseTestClock(clock);
@@ -193,14 +196,8 @@ public final class GmAuditGameTests {
                         if (o.has("name") && o.get("name").getAsString().equals("stop-rule")) state = o.get("state").getAsString();
                     }
                     check("off".equals(state), "the agent's rule: " + state);
-                    for (JsonElement e : gm.journal().list(50)) {
-                        JsonObject c = e.getAsJsonObject();
-                        if (c.get("agent").getAsString().equals("audit-stopper") && c.get("method").getAsString().equals("build")) {
-                            change[0] = c.get("id").getAsLong();
-                            check(!c.has("open"), "the cancelled build's change is still open: " + c);
-                            break;
-                        }
-                    }
+                    JsonObject meta = change[0] > 0 ? gm.journal().describe(change[0]) : null;
+                    check(meta != null && !meta.has("open"), "the cancelled build's change is still open: " + meta);
                     check(change[0] > 0, "the build's change: " + gm.journal().list(5));
                     ua.zentix.almighty.command.AlmightyCommand.undo(h.getLevel().getServer().createCommandSourceStack(), (int) change[0], "en_us");
                 })

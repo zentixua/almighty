@@ -338,7 +338,7 @@ public final class AlmightyCommand {
         int rules = r.getAsJsonArray("rules_off").size();
         source.sendSuccess(() -> Component.literal("Stopped " + who + ": " + r.get("jobs_cancelled").getAsInt() + " job(s) cancelled, "
                 + r.get("bots_stopped").getAsInt() + " bot(s) stopped, " + rules + " rule(s) off; paused until /almighty resume"
-                + (agent == null ? "" : " " + agent) + " (also after a restart). /almighty changes and /almighty undo <change> revert what was done"), true);
+                + (agent == null ? "" : " " + agent) + " (also after a restart). /almighty log" + (agent == null ? "" : " " + agent) + " shows its changes; /almighty undo <change> reverts one"), true);
         return 1;
     }
 

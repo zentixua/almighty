@@ -980,6 +980,12 @@ public final class Journal {
         }
     }
 
+    /** Write the index now (tests; otherwise at most every 5 s at tick end and at stop). */
+    public synchronized void saveIndex() {
+        dirty = false;
+        save();
+    }
+
     /** Server stop: close open changes (their files stay undoable). */
     public synchronized void stop() {
         for (Change c : new ArrayList<>(active)) {
@@ -1094,6 +1100,30 @@ public final class Journal {
         if (!e.has("taken")) e.add("taken", new JsonArray());
         for (String t : slots) e.getAsJsonArray("taken").add(t);
         dirty = true;
+    }
+
+    /**
+     * The changes of one request, newest first, that its receipt's [Undo] reverts together: kept in each change's index
+     * entry ({@code group}), so the button undoes the whole request after a restart too (E3.11).
+     */
+    public synchronized void group(List<Long> ids) {
+        if (ids.size() < 2) return;
+        JsonArray a = new JsonArray();
+        ids.forEach(a::add);
+        for (long id : ids) {
+            JsonObject e = index.get(id);
+            if (e != null) e.add("group", a.deepCopy());
+        }
+        dirty = true;
+    }
+
+    /** The request group change {@code id} belongs to ({@link #group}), newest first, or null; changes since dropped are left out. */
+    public synchronized List<Long> groupOf(long id) {
+        JsonObject e = index.get(id);
+        if (e == null || !e.has("group")) return null;
+        List<Long> out = new ArrayList<>();
+        for (var g : e.getAsJsonArray("group")) if (index.containsKey(g.getAsLong())) out.add(g.getAsLong());
+        return out;
     }
 
     /** Mark change {@code id}'s summoned entities discarded ({@code player} null) or one player's part put back. */

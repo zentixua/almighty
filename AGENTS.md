@@ -262,7 +262,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   its calls started has finished and no change of it is still open, after 5 s without a call or at once after the
   agent's reply with that ticket; bookkeeping such as `say`, `area.*`, `notes`, `pending`, `events`, `cancel` never
   makes one; a failed or stopped job's call is left out), with a soft sound; its [Undo] (and `/gm undo`) reverts every
-  undoable change of that request, newest first, each after the one before finished (`GmServer.requestChanges`); `/almighty undo
+  undoable change of that request, newest first, each after the one before finished (`GmServer.requestChanges`; the group is kept in the journal's index as `group`,
+  so [Undo] still reverts the whole request after a restart, E3.11); `/almighty undo
   <job>` works for that player or level 4, answering in their language, once (N7, N8). `policy/Confirmations` + `Decisions` + `Prompts`: a request's command
   waits for that player's confirmation unless every command in it is in the allowlist `SAFE` (time, weather, say,
   msg, setblock, fill, clone, place …) or `SELF_ONLY` (tp, give, effect, clear, gamemode, kill …) aimed only at

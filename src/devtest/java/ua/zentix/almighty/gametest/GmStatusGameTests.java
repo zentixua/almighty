@@ -155,6 +155,14 @@ public final class GmStatusGameTests {
                     // The request's [Undo] covers both builds: /gm undo finds Alex's latest change, its request has two.
                     long newest = second.get().join().getAsJsonObject().get("change").getAsLong();
                     check(gm.requestChanges(newest).size() == 2, "the receipt's undo covers the request: " + gm.requestChanges(newest));
+                    // E3.11: after a restart the group comes from the journal's index (a journal reopened on its folder
+                    // reads it), so [Undo] and /gm undo still revert the whole request.
+                    gm.journal().saveIndex();
+                    java.util.List<Long> reopened = new ua.zentix.almighty.audit.Journal(h.getLevel().getServer()
+                            .getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).resolve("almighty").resolve("changes")).groupOf(newest);
+                    check(reopened != null && reopened.size() == 2, "the group in the reopened journal: " + reopened);
+                    gm.forgetRequestGroups();
+                    check(gm.requestChanges(newest).size() == 2, "the group after a restart: " + gm.requestChanges(newest));
                     h.assertBlockPresent(net.minecraft.world.level.block.Blocks.STONE, new BlockPos(0, 2, 0));
                     h.assertBlockPresent(net.minecraft.world.level.block.Blocks.GOLD_BLOCK, new BlockPos(20, 10, 20));
                     h.getLevel().getServer().getCommands().performPrefixedCommand(alex.createCommandSourceStack(), "gm undo");

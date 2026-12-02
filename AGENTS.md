@@ -439,22 +439,28 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   code of the server's own line (`GmServer.switchCode`, 30 minutes, once: an owner-ceiling agent can plant any click);
   `undo` goes back to `legacy`. Never on a public preset or single-player. Tests: `PolicyTest.v1MeansTheSame`, `v1ToV2OfferUsesAudit`,
   GameTest `GmSetupGameTests.existingInstallOfferedWithNumbers`.
-- `policy/rights/` (E2.1, ADR-1; E2.2: the one evaluator): `RightsTable`, one table of rows `who × kind × where ×
-  how_much × grant × ask × source × until` with one precedence (owner short-circuit on the ceiling-capped role, most
-  specific `where`, refusal beats grant, no grant = refused, ceiling cap; an unclassified mod command is never refused
-  by kind, a hard rule), indexed by kind, its `trace` built only when asked; `RightsCompiler` builds it from the
-  sources (Node defaults, policy zones and quotas, the profile, kind grants), each row naming its `source`; a permission
-  plugin is a `RightsTable.Live` source read per player at evaluation (`Nodes.live`: node answers as `Nodes.holds`,
-  `almighty.kind.<kind>`, `almighty:zone` grants, quotas, `max_level`), the most specific `who`. `LiveTable` is the
-  server's table, rebuilt when `Policies.CHANGES` (policy, roles, grants), the policy or the profile changes; the gate
-  (`Gate.holds`, `zone`, `zoneDenies`, `charge`), the allowance by effect (`GmServer.allowance` → `Effects.allowance`
-  over the table: kinds, `max_level`, the reset ask row; `Decide` reads it) and `/almighty check` (`rights:` lines,
-  the deciding row per kind) use it; `-Dalmighty.rights=old` puts back the paths before E2.2 for this release only,
-  as `RightsTableDiffTest`'s oracle (they go with E2.3). `RightsTableDiffTest` is the zero-diff gate over 1.29 million
-  cases, the gate wired to the table against the gate before it (120 000 calls), whole allowances (13 440) and quota
-  charges; the one intended difference (576 cases each) is that a kind grant to a role reaches an agent whose ceiling
-  is that role, which the method path before E2.2 ignored. Cost: about 0.6 µs per evaluation, the allowance a few µs
-  per call (once per call, not per fork; `GmDecideGameTests.tableDecidesAHundredForkExecute` logs it).
+- `policy/rights/` (E2.1, ADR-1; E2.2: the one evaluator; E2.3: method defaults are data): `RightsTable`, one table of
+  rows `who × kind × where × how_much × grant × ask × source × until` with one precedence (owner short-circuit on the
+  ceiling-capped role, most specific `where`, refusal beats grant, no grant = refused, ceiling cap; an unclassified mod
+  command is never refused by kind and a profile's `*` never reaches a method node, hard rules), indexed by kind, its
+  `trace` built only when asked; `RightsCompiler` builds it from the sources (method defaults, policy zones and quotas,
+  the profile, kind grants), each row naming its `source`; a permission plugin is a `RightsTable.Live` source read per
+  player at evaluation (`Nodes.live`: node answers as `Nodes.holds`, `almighty.kind.<kind>`, `almighty:zone` grants,
+  quotas, `max_level`), the most specific `who`. Method defaults (`MethodDefaults`, `Node.defaultRole`): the mod's
+  `data/almighty/almighty/rights/methods.json` (`{"defaults": {"<node>": "<role>"}}`, read from the class path, every
+  node), then datapacks' `data/<ns>/almighty/rights/*.json`, then the owner's `config/almighty/rights/*.json` (later
+  wins; only the owner's files lower `engine` and `policy.approve`; a click grant's bound stays the mod's default),
+  read again after `/reload` or an edit (every 2 s), named errors logged; `policy.approve` (owner) decides the agent's
+  own policy and role changes, apart from `engine`. `LiveTable` is the server's table, rebuilt when `Policies.CHANGES`
+  (policy, roles, grants, defaults), the policy or the profile changes; the gate (`Gate.holds`, `zone`,
+  `zoneDenies`, `charge`; a `Gate` without the server's table compiles the policy alone), the allowance by effect
+  (`GmServer.allowance` → `Effects.allowance` over the table: kinds, `max_level`, the reset ask row; `Decide` reads it)
+  and `/almighty check` (`rights:` lines, the deciding row per kind) use it. `RightsTableDiffTest` is the zero-diff gate
+  over 1.29 million cases against a frozen copy of the decisions before the table (`BeforeTable`): a compiled table and
+  the gate wired to the live table (120 000 calls), whole allowances (13 440) and quota charges; the one intended
+  difference (576 cases each) is that a kind grant to a role reaches an agent whose ceiling is that role. Cost: about
+  0.6 µs per evaluation, the allowance 11–15 µs per call (once per call, not per fork;
+  `GmDecideGameTests.tableDecidesAHundredForkExecute` logs it). GameTest `GmGateGameTests.dataRowsChangeMethodDefaults`.
 - `policy/DenyList`: built-in deny list (from `crash_guard.py`), refused for every agent and harness: `stop`, `reload`,
   `save-off`, `save-all flush`, `forceload add`, `tick rate` > 100, `almighty …` (agents and policy are the owner's),
   far commands, builds, areas and bot spawns at Sable plot coordinates (|x| or |z| ≥ 20 000 000), bot chat commands;
@@ -776,12 +782,12 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   (`GmServer.role`, `policy/RoleCalls`; node `policy`): the console at once; a request with that player's rights
   (admin or owner, roles below their own); the agent's own initiative applies only clearing or narrowing an existing
   grant (a role no higher, ending no later; owners told), since a stored grant outlives op levels and presets;
-  anything else waits for an `almighty.engine` holder, bound to the player's UUID. The name lookup runs on the bridge thread. Friction follows origin: the owner (the console, an internal caller, or a request
+  anything else waits for an `almighty.policy.approve` holder, bound to the player's UUID. The name lookup runs on the bridge thread. Friction follows origin: the owner (the console, an internal caller, or a request
   whose player is an owner) applies at once; a player's request is refused (403); the agent's own initiative, on
   any preset (private too, where its floor is owner), applies at once only if `PolicyEdits.grants` finds nothing
   (preset more open or leaving private, identity verifying more people, owners added or removed, ceilings or
   floors raised, deny zones narrowed, `agent_may` widened, ask_admin wider, confirm_first narrower, larger
-  quotas); otherwise it becomes an admin confirmation that a holder of `almighty.engine` decides (202; the owner
+  quotas); otherwise it becomes an admin confirmation that a holder of `almighty.policy.approve` decides (202; the owner
   sees a summary with the text's hash, the exact text runs when allowed, and only while `policy.toml` is still the file it
   was proposed against, else 409; owners online are told of the agent's own restricting changes). An undo is a write of the saved text
   (`undo_of`, honoured only for the newest history entry), so its approval is bound to that text; the undone version stays in `policy.history/undone/`. One

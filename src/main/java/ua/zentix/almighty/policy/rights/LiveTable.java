@@ -14,15 +14,10 @@ import java.util.function.Supplier;
  * world's profile, the owner's kind grants) and rebuilt when one changes ({@link Policies#CHANGES}, which every policy
  * reload, role and grant bumps, or another profile or policy object); a permission plugin is read per player at
  * evaluation ({@link RightsTable.Live}). Any thread: a rebuild is a few hundred rows, published whole.
- * <p>
- * {@link #ON}: the gate, the allowance by effect and the quotas decide with the table; {@code -Dalmighty.rights=old}
- * puts back the code paths it replaced for this release only (they are the differential's oracle in
- * {@code RightsTableDiffTest}, and go in E2.3 when node defaults become data).
+ * The gate, the allowance by effect and the quotas decide with it; the paths before it went in E2.3 (a frozen copy is
+ * {@code RightsTableDiffTest}'s oracle).
  */
 public final class LiveTable {
-    /** Whether decisions use the table (the default); {@code -Dalmighty.rights=old}: the paths before E2.2. */
-    public static final boolean ON = !"old".equals(System.getProperty("almighty.rights"));
-
     private final Supplier<Policy> policy;
     private final Supplier<Profiles.Profile> profile;
     private final Supplier<List<Roles.KindGrant>> grants;

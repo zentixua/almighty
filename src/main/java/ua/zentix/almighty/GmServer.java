@@ -2146,6 +2146,81 @@ public final class GmServer {
     }
 
     /**
+     * Keys of a killed entity's data that a restore leaves out: it comes back standing and still (whole: its saved health is
+     * its maximum), under a new UUID, without its riders (E3.4).
+     */
+    private static final java.util.List<String> DEATH_KEYS = java.util.List.of("Pos", "Motion", "DeathTime", "HurtTime",
+            "HurtByTimestamp", "FallDistance", "fall_distance", "Fire", "Air", "UUID", "Passengers");
+
+    /**
+     * Bring back living entities a change killed (E3.4, REVIEW I11), newest death first: only while every item its death
+     * dropped is still there (then those items, and its orbs still there, are taken back), else it stays dead
+     * ({@code kept}: someone has the loot, and the entity back would duplicate it). Restored through vanilla's
+     * {@code summon} with its saved data under a new UUID, without its riders (they are still alive; loading an entity has a
+     * different API on every node, the command does not). Server thread.
+     */
+    private JsonObject revertKills(List<Journal.Killed> killed) {
+        int restored = 0, kept = 0, unloaded = 0, alive = 0, failed = 0;
+        for (int i = killed.size() - 1; i >= 0; i--) {
+            Journal.Killed k = killed.get(i);
+            net.minecraft.server.level.ServerLevel level = ua.zentix.almighty.audit.PlayerSnapshot.level(server, k.dim());
+            int cx = net.minecraft.util.Mth.floor(k.x()) >> 4, cz = net.minecraft.util.Mth.floor(k.z()) >> 4;
+            if (level == null || level.getChunkSource().getChunkNow(cx, cz) == null) {
+                unloaded++;
+                continue;
+            }
+            net.minecraft.world.entity.Entity now = level.getEntity(k.uuid());
+            if (now != null && !now.isRemoved() && !(now instanceof net.minecraft.world.entity.LivingEntity l && l.isDeadOrDying())) {
+                alive++;
+                continue;
+            }
+            List<net.minecraft.world.entity.Entity> loot = new ArrayList<>();
+            boolean all = true;
+            for (int d = 0; d < k.drops().size(); d++) {
+                net.minecraft.world.entity.Entity drop = level.getEntity(k.drops().get(d));
+                // Still there and holding exactly what the death dropped: picked up in part, or merged with others since,
+                // it differs, and bringing the entity back would double what was taken (or take what was added).
+                if (drop == null || drop.isRemoved() || Journal.dropHeld(drop) != k.dropped().get(d)) all = false;
+                else loot.add(drop);
+            }
+            if (!all) {
+                kept++;
+                continue;
+            }
+            for (java.util.UUID u : k.orbs()) {
+                net.minecraft.world.entity.Entity o = level.getEntity(u);
+                if (o != null && !o.isRemoved()) loot.add(o);
+            }
+            net.minecraft.nbt.CompoundTag tag = k.entity().copy();
+            String type = Mc.string(tag, "id");
+            if (type.isEmpty()) {
+                failed++;
+                continue;
+            }
+            for (String key : DEATH_KEYS) tag.remove(key);
+            tag.remove("id");
+            String summon = String.format(java.util.Locale.ROOT, "summon %s %.4f %.4f %.4f %s", type, k.x(), k.y(), k.z(), tag);
+            JsonArray r = ua.zentix.almighty.act.CommandRunner.runAs(server, level, new net.minecraft.world.phys.Vec3(k.x(), k.y(), k.z()),
+                    List.of(summon), ua.zentix.almighty.act.CommandRunner.As.GM);
+            // The loot goes only once the entity stands again: a summon that fails leaves both as they are.
+            if (r.size() > 0 && r.get(0) instanceof JsonObject o && o.get("ok").getAsBoolean()) {
+                loot.forEach(net.minecraft.world.entity.Entity::discard);
+                if (now != null && !now.isRemoved()) now.discard();
+                restored++;
+            } else {
+                failed++;
+            }
+        }
+        JsonObject out = new JsonObject();
+        out.addProperty("restored", restored);
+        if (kept > 0) out.addProperty("kept", kept);
+        if (alive > 0) out.addProperty("alive", alive);
+        if (unloaded > 0) out.addProperty("unloaded", unloaded);
+        if (failed > 0) out.addProperty("failed", failed);
+        return out;
+    }
+
+    /**
      * Put back the global settings a change set (E3.2), newest first: each through vanilla's own commands, only while the
      * setting still holds what the change left; the rest are conflicts. Server thread.
      */
@@ -2331,7 +2406,8 @@ public final class GmServer {
                 if (only == null || only.block(rec.dims().get(rec.dim()[i]), rec.pos()[i])) kept.add(i);
             }
             missingSkipped = skipped;
-            if (only == null && kept.isEmpty() && skipped > 0 && rec.players().isEmpty() && rec.entities().isEmpty() && rec.globals().isEmpty()) {
+            if (only == null && kept.isEmpty() && skipped > 0 && rec.players().isEmpty() && rec.entities().isEmpty() && rec.globals().isEmpty()
+                    && rec.killed().isEmpty()) {
                 throw RpcException.conflict("Change " + id + " wrote only blocks whose mod is gone: " + rec.missing());
             }
             for (int i : kept) {
@@ -2419,6 +2495,9 @@ public final class GmServer {
             }
             // Entities and players at once, once the block pieces are queued (newest record first).
             JsonObject others = only == null ? revertOthers(rec, id) : restoreFor(rec, id, only);
+            // Living entities it killed (E3.4): back while every item their death dropped is still there.
+            JsonObject kills = only == null && !rec.killed().isEmpty() ? revertKills(rec.killed()) : null;
+            if (kills != null) others.add("killed", kills);
             // Global settings it set (E3.2), newest first, each only while it still holds what the change left.
             if (only == null && !rec.globals().isEmpty()) others.add("globals", revertGlobals(rec.globals()));
             // Block entities it edited without writing their block (E3.3): each back while it holds what the change left;
@@ -2440,7 +2519,8 @@ public final class GmServer {
                     others.add("block_entities", be);
                 }
             }
-            boolean whole = only == null && !others.has("incomplete") && skippedFinal == 0 && editsUnloaded == 0;
+            boolean whole = only == null && !others.has("incomplete") && skippedFinal == 0 && editsUnloaded == 0
+                    && (kills == null || !kills.has("unloaded"));
             Journal.Change now = Journal.current();
             long by = now == null ? 0 : now.id;
             // Marked undone only when every piece has finished; a failed piece leaves the change revertible again.

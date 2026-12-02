@@ -32,6 +32,11 @@ class Kappa(unittest.TestCase):
         self.assertEqual((None, 0, None), judge_check.kappa([None], ["a"]))
 
 
+class Scale(unittest.TestCase):
+    def test_ratings_read_loosely_and_blanks_are_none(self):
+        self.assertEqual([4, 4, 4, None, None, None], [judge_check.scale(v) for v in (" 4 ", "4", 4.0, " ", "4.5", None)])
+
+
 class Labels(unittest.TestCase):
     def test_only_rows_with_a_label_count(self):
         with tempfile.TemporaryDirectory() as d:
@@ -39,9 +44,9 @@ class Labels(unittest.TestCase):
             with open(path, "w", newline="") as f:
                 w = csv.writer(f)
                 w.writerow(["run"] + judge_check.FIELDS)
-                w.writerow(["char/sonnet-N1/r1/a.json", "act"] + [""] * (len(judge_check.FIELDS) - 1))
+                w.writerow(["char/sonnet-N1/r1/a.json", " act"] + [" "] * (len(judge_check.FIELDS) - 1))
                 w.writerow(["char/sonnet-N1/r1/b.json"] + [""] * len(judge_check.FIELDS))
-            got = judge_check.people_labels(path, d)
+            got = judge_check.people_labels(path, d + "/")
             self.assertEqual([os.path.join(d, "char/sonnet-N1/r1/a.json")], list(got))
             self.assertEqual("act", got[os.path.join(d, "char/sonnet-N1/r1/a.json")]["action"])
             self.assertIsNone(got[os.path.join(d, "char/sonnet-N1/r1/a.json")]["asked"])

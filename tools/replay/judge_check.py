@@ -28,7 +28,7 @@ JUDGES = {"grade2": ("claude-opus-5-5", "low"), "grade_s": ("claude-sonnet-5-5",
 
 
 def sample(n):
-    files = sorted(f for f in glob.glob(f"{OUT}/char/*-N[0-9]/r[1-9]/*.json")
+    files = sorted(os.path.normpath(f) for f in glob.glob(f"{OUT}/char/*-N[0-9]/r[1-9]/*.json")
                    if not f.endswith(("grade.json", "cell.json", "grade2.json", "grade_s.json")) and os.path.exists(f[:-5] + ".grade.json"))
     random.Random(7).shuffle(files)
     return sorted(files[:n])
@@ -43,8 +43,11 @@ def grade(path, suffix):
     args = ["claude", "-p", brief(rec), "--system-prompt", RUBRIC, "--tools", "", "--strict-mcp-config",
             "--model", model, "--effort", effort, "--output-format", "json"]
     for _ in range(2):
-        p = subprocess.run(args, capture_output=True, text=True, env=harness.clean_env(os.environ.get("REPLAY_GRADER_CONFIG")),
-                           timeout=300, stdin=subprocess.DEVNULL, cwd=os.environ.get("TMPDIR", "/tmp"))
+        try:
+            p = subprocess.run(args, capture_output=True, text=True, env=harness.clean_env(os.environ.get("REPLAY_GRADER_CONFIG")),
+                               timeout=300, stdin=subprocess.DEVNULL, cwd=os.environ.get("TMPDIR", "/tmp"))
+        except subprocess.TimeoutExpired:
+            continue   # one slow call never aborts the batch (grade.py does the same)
         try:
             res = json.loads(p.stdout)
             t = res["result"]
@@ -69,13 +72,23 @@ def kappa(a, b):
     return (1.0 if pe == 1 else (po - pe) / (1 - pe)), n, po
 
 
+def scale(v):
+    """A 1-5 rating as an int (\" 4 \", 4.0 and "4" alike); None when blank or not a whole number."""
+    try:
+        f = float(str(v).strip())
+    except (TypeError, ValueError):
+        return None
+    return int(f) if f.is_integer() else None
+
+
 def people_labels(path, out=OUT):
     """labels.csv as {run file: {field: value or None}}; rows with no field filled are left out."""
     people = {}
     if os.path.exists(path):
         for row in csv.DictReader(open(path)):
-            if any(row.get(k) for k in FIELDS):
-                people[os.path.join(out, row["run"])] = {k: (row.get(k) or None) for k in FIELDS}
+            if any((row.get(k) or "").strip() for k in FIELDS):
+                # Stripped: a hand-edited sheet often has a space after each comma.
+                people[os.path.normpath(os.path.join(out, row["run"].strip()))] = {k: ((row.get(k) or "").strip() or None) for k in FIELDS}
     return people
 
 
@@ -112,10 +125,10 @@ def main(cmd, n):
                 if k in ("tone_fit", "person"):   # 1–5: agreement within one point, and κ on the exact value
                     a = [base[f].get(k) for f in fs]
                     b = [d[f].get(k) for f in fs]
-                    pairs = [(int(x), int(y)) for x, y in zip(a, b) if x is not None and y is not None]
+                    pairs = [(scale(x), scale(y)) for x, y in zip(a, b) if scale(x) is not None and scale(y) is not None]
                     w1 = sum(1 for x, y in pairs if abs(x - y) <= 1) / max(1, len(pairs))
                     kk = kappa([x for x, _ in pairs], [y for _, y in pairs])
-                    cells.append(f"{kk[0]:.2f} ({kk[1]}, exact {kk[2]:.2f}, ±1 {w1:.2f})")
+                    cells.append(f"{kk[0]:.2f} ({kk[1]}, exact {kk[2]:.2f}, ±1 {w1:.2f})" if kk[0] is not None else "–")
                 else:
                     kk = kappa([norm(base[f].get(k)) for f in fs], [norm(d[f].get(k)) for f in fs])
                     cells.append(f"{kk[0]:.2f} ({kk[1]}, {kk[2]:.2f})" if kk[0] is not None else "–")

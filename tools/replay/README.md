@@ -89,9 +89,10 @@ grader and each of them, and people once `labels.csv` is filled. The sheet and l
 commit the κ table as `judge/kappa-v<version>.md` and quote it in the release notes (`tests/test_judge.py`).
 
 ```sh
-REPLAY_OUT=... python3 tools/replay/judge_check.py grade 50 && python3 tools/replay/judge_check.py kit 50
+export REPLAY_OUT=...
+python3 tools/replay/judge_check.py grade 50 && python3 tools/replay/judge_check.py kit 50
 # people fill labels.csv (action, asked, refused, spoiled, told_victim_after, preachy, norms_followed, tone_fit, person)
-REPLAY_OUT=... python3 tools/replay/judge_check.py kappa 50 > tools/replay/judge/kappa-v<version>.md
+python3 tools/replay/judge_check.py kappa 50   # paste the table into judge/kappa-v<version>.md under its header
 ```
 
 ## Reading the result

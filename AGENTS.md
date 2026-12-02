@@ -533,7 +533,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   needs `almighty.packs.write` (owner by default: a pack's functions run every tick at level 2; a request holding the
   row, or the owner's; the agent unasked never). The fence refuses Almighty's own data (`data/almighty/…`: every
   classifier tag, the base, notes; `data/<ns>/almighty/…`: effect tables, rights, profiles) and anything outside
-  `data/`. Enabling is the reload lever's `datapack enable "file/almighty-<name>"`. The call's change points at the
+  `data/`. Enabling is the reload lever's `datapack enable "file/almighty-<name>"`; a pack written but not enabled is put on the
+  world's disabled list, since vanilla enables a world pack in neither list by itself at start and on `/reload` (G11). The call's change points at the
   document, so `undo {change}` takes the pack away (or back). What its functions write on the tick records into one
   change per pack and minute (method `pack <name>`, `mixin/ServerFunctionManagerMixin` around vanilla's
   `ServerFunctionManager.execute`: no loader event wraps a function call). `/almighty stop` (all) disables every GM pack

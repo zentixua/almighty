@@ -201,7 +201,7 @@ public final class GmLadderGameTests {
 
     /**
      * F15: on a world deciding by effect, a permission plugin's explicit kind node wins over the profile (false takes
-     * gifts away from a member; true lets a member hurt), and its almighty.role sets the role (the LuckPerms path through
+     * gifts away from a member; true lets a member hurt, which undo cannot bring back, so an owner decides first), and its almighty.role sets the role (the LuckPerms path through
      * the {@code Nodes.handler} stand-in).
      */
     @GameTest(template = "floor", batch = "gm_ladder_kinds")
@@ -233,8 +233,11 @@ public final class GmLadderGameTests {
             });
             RpcException no = GmDecideGameTests.refused(gm, "command", GmDecideGameTests.commands(t, "give lk-bob minecraft:bread 1"));
             check(no.status() == 403 && no.getMessage().contains("others.give"), "the plugin's false wins: " + no.getMessage());
-            check(GmDecideGameTests.allOk(GmDecideGameTests.run(gm, GmDecideGameTests.commands(t, "kill lk-bob"))), "the plugin's true lets a member hurt");
-            check(!bob.isAlive(), "Bob killed");
+            // The plugin's true gives the kind; a kill undo cannot bring back still goes to the owner first (E3.9), who is offline.
+            RpcException hurt = GmDecideGameTests.refused(gm, "command", GmDecideGameTests.commands(t, "kill lk-bob"));
+            check(hurt.details().get("layer").getAsString().equals(ua.zentix.almighty.policy.effect.Decide.UNRESTORABLE),
+                    "the plugin's true lets a member hurt, past the allowance: " + hurt.getMessage() + " " + hurt.details());
+            check(bob.isAlive(), "Bob alive until an owner decides");
             role[0] = "guest";
             check(Nodes.role(aid) == Role.GUEST, "the plugin's role: " + Nodes.role(aid));
             RpcException guest = GmDecideGameTests.refused(gm, "command", GmDecideGameTests.commands(t, "tp @s ~ ~1 ~"));

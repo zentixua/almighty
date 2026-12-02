@@ -1,7 +1,7 @@
 {
   "name": "almighty-chat",
-  "version": "0.3.0",
-  "description": "Claude Code channel: Minecraft players talk to the game master session through the Almighty bridge; replies go through the say tool of the Almighty MCP adapter",
+  "version": "0.4.0",
+  "description": "Claude Code channel: the Almighty server wakes the game master session when a player addresses it or a rule wakes it; replies go through the Almighty MCP tools",
   "author": { "name": "zentixua" },
   "license": "GPL-3.0-only"
 }

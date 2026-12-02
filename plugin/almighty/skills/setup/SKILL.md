@@ -36,5 +36,11 @@ act within the server's rights as a sensible newcomer would, without asking anyo
   ticket (they apply it with a click). On no, propose `survival-friends`.
 
 ## Later
-The owner changes the norms with one sentence at any time (the character says how). Profiles and norms are never
+The owner changes the norms with one sentence at any time (the character says how).
+- When the owner's words lift a right for a while ("members may use TNT tonight"), propose it as one row with the
+  owner's ticket: `call grant {kind, role: member|builder|admin, until: "06:00" | "tonight" | duration: "3h" |
+  always: true, for}` (`kind`: an effect kind such as `world.explosive`, or a method node such as `web.read`). From the
+  owner's own request it applies at once and the server shows the owner its own reading of the row with [Undo]; on
+  your own initiative it waits for the owner's click. Harm to others, the world's rules, server administration and
+  code are never lifted this way. Profiles and norms are never
 rights by themselves: the server's answers stay the rights.

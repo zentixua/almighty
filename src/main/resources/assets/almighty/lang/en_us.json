@@ -44,6 +44,7 @@
   "almighty.inbox.show": "Show",
   "almighty.inbox.none": "No requests wait for you.",
   "almighty.receipt.done": "Done for you: %s ",
+  "almighty.grant.receipt": "Granted from your words: %s (%s). This is the game master's reading of what you said; undo it if it is wrong.",
   "almighty.receipt.undo": "Undo",
   "almighty.receipt.undo_hover": "Click to undo it",
   "almighty.receipt.partial": "(not fully undoable: part of it was not recorded)",

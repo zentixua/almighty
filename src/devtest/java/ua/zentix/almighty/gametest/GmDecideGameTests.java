@@ -20,6 +20,7 @@ import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.Policy;
 import ua.zentix.almighty.policy.Role;
+import ua.zentix.almighty.policy.effect.Decide;
 
 import java.nio.file.Files;
 import java.util.Map;
@@ -31,7 +32,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.player;
 /**
  * Rights by effect (feedback F5): a request within the player's rights runs at
  * once at the role's level (no [Allow]), one beyond them is refused with the missing kind, an unclassified mod command
- * runs only at the player's own level, function lines are decided one by one, and a map reset asks an owner once.
+ * runs only at the player's own level, function lines are decided one by one, and what undo cannot restore asks the owner.
  * Each test sets the world to its profile and back to the tests' default.
  */
 @GameTestHolder(Almighty.ID)
@@ -247,7 +248,11 @@ public final class GmDecideGameTests {
             check(bob.isAlive(), "Bob alive");
             gm.roles().set(aid, "dc-admin6", Role.ADMIN, null, Role.OWNER, "test");
             String ta = ticket(h, gm, admin, "kill Bob");
-            check(allOk(run(gm, commands(ta, "kill dc-bob6"))), "an admin may, at once");
+            // An admin holds the kind, but a kill undo cannot bring back is the owner's to decide first (E3.9), and no owner is online.
+            RpcException ask = refused(gm, "command", commands(ta, "kill dc-bob6"));
+            check(ask.status() == 403 && ask.details().get("layer").getAsString().equals(Decide.UNRESTORABLE)
+                    && ask.details().get("not_online").getAsBoolean(), "an admin's kill waits for the owner: " + ask.getMessage() + " " + ask.details());
+            check(bob.isAlive(), "Bob alive");
         } finally {
             gm.roles().set(aid, "dc-admin6", null, null, Role.OWNER, "test");
             restore(h, gm, before);
@@ -398,36 +403,50 @@ public final class GmDecideGameTests {
         h.succeed();
     }
 
-    /** A map reset (an owner-classified mod command) asks an owner once; nothing runs until they answer. */
-    @GameTest(template = "floor", batch = "gm_decide_reset")
-    public static void mapResetAsksOnce(GameTestHelper h) throws Exception {
+    /**
+     * Principle 5 (E3.9, ADR-2): a member's act undo cannot restore on another player (a spawn point set for them) asks
+     * the owner online, once, and nothing runs; the owner's own request runs; a cow killed (back while its drops lie)
+     * runs without a question; with no owner online it is refused, saying who can allow it and that they are not online;
+     * minigames lifts the row.
+     */
+    @GameTest(template = "floor", batch = "gm_decide_unrestorable")
+    public static void whatUndoCannotRestoreAsksTheOwner(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
-        int[] ran = {0};
-        h.getLevel().getServer().getCommands().getDispatcher().register(Commands.literal("zzdecidetestmaps")
-                .then(Commands.literal("reset").executes(c -> ++ran[0])));
+        var server = h.getLevel().getServer();
         UUID owner = UUID.randomUUID();
-        ServerPlayer artem = player(h, "dc-owner", owner);
-        ServerPlayer alex = player(h, "dc-alex10", UUID.randomUUID());
-        java.nio.file.Path file = gm.effects().ownerDir().resolve("test-maps.json");
+        ServerPlayer artem = player(h, "dc-p5owner", owner);
+        ServerPlayer alex = player(h, "dc-p5alex", UUID.randomUUID());
+        ServerPlayer bob = player(h, "dc-p5bob", UUID.randomUUID());
+        BlockPos cow = h.absolutePos(new BlockPos(3, 2, 3));
         try {
-            Files.createDirectories(file.getParent());
-            Files.writeString(file, "{\"commands\": {\"zzdecidetestmaps.reset\": \"world.reset\"}}");
-            gm.effects().reread();
-            byEffect(h, gm, "creative-friends", owner);
-            String t = ticket(h, gm, artem, "reset the map");
-            RpcException asked = refused(gm, "command", commands(t, "zzdecidetestmaps reset"));
-            check(asked.status() == 202 && asked.getMessage().contains("dc-owner"), "the owner is asked, even for their own: " + asked.getMessage());
-            check(ran[0] == 0, "nothing ran yet");
-            // A friend's reset goes to the owner too, never to the friend.
-            String ta = ticket(h, gm, alex, "reset the map");
-            RpcException friend = refused(gm, "command", commands(ta, "zzdecidetestmaps reset"));
-            check(friend.status() == 403, "a friend lacks world.reset: " + friend.getMessage());
+            byEffect(h, gm, "survival-friends", owner);
+            String t = ticket(h, gm, alex, "set bob's spawn here");
+            RpcException asked = refused(gm, "command", commands(t, "spawnpoint dc-p5bob"));
+            check(asked.status() == 202 && asked.getMessage().contains("dc-p5owner"), "the owner online is asked: " + asked.getMessage());
+            // What undo brings back runs at once: a cow killed comes back while its drops lie.
+            server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(),
+                    "summon minecraft:cow " + xyz(cow) + " {NoAI:1b,Tags:[\"p5cow\"]}");
+            check(allOk(run(gm, commands(ticket(h, gm, alex, "kill the cow"), "kill @e[type=cow,tag=p5cow]"))), "a cow's kill runs without a question");
+            // The owner's own request: the owner asking is the permission.
+            check(allOk(run(gm, commands(ticket(h, gm, artem, "set bob's spawn"), "spawnpoint dc-p5bob"))), "the owner's own request runs");
+            // Also through an agent whose ceiling is below the owner (the role is capped, the requester is still the owner).
+            byEffect(h, gm, "survival-friends", owner, "[agents.gm]\nceiling = \"admin\"");
+            check(allOk(run(gm, commands(ticket(h, gm, artem, "set bob's spawn"), "spawnpoint dc-p5bob"))), "the owner's own request through an admin-ceiling agent runs");
+            byEffect(h, gm, "survival-friends", owner);
+            // No owner online: refused, saying who can allow it and that they are not online.
+            server.getPlayerList().remove(artem);
+            ua.zentix.almighty.policy.Nodes.refresh(server);
+            RpcException away = refused(gm, "command", commands(ticket(h, gm, alex, "set bob's spawn again"), "spawnpoint dc-p5bob ~ ~1 ~"));
+            check(away.status() == 403 && away.details().has("who_can_allow") && away.details().get("not_online").getAsBoolean()
+                    && away.details().get("plain").getAsString().contains("not online"), "no owner online: " + away.getMessage() + " " + away.details());
+            // Minigames lifts the row.
+            byEffect(h, gm, "minigames", owner);
+            check(allOk(run(gm, commands(ticket(h, gm, alex, "set bob's spawn"), "spawnpoint dc-p5bob"))), "minigames lifts it");
         } finally {
-            Files.deleteIfExists(file);
-            gm.effects().reread();
+            server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(), "kill @e[type=cow,tag=p5cow]");
             restore(h, gm, before);
-            remove(h, artem, alex);
+            remove(h, artem, alex, bob);
         }
         h.succeed();
     }

@@ -3,7 +3,7 @@
 version = 2
 description = "Role-play: the GM narrates, gives through quests and the story; others' things follow the story"
 above_rights = "ask_owner_now"
-reset_question = true
+owner_decides_unrestorable = true
 norms_example = "Serious medieval role-play. No magic or modern things until the story brings them. Raids on others' castles only as part of a war between houses."
 
 [roles.guest]

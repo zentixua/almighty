@@ -315,6 +315,7 @@ public final class GmRuleGameTests {
                 if (!r.has("lease") || r.get("lease").isJsonNull()) break;
                 if (!r.has("follow_up")) call(gm, "requests.done", String.format(Locale.ROOT, "{\"lease\":\"%s\"}", r.get("lease").getAsString()));
             }
+            long feedBefore = gm.feed().read(0, 4096, 0).get("next").getAsLong();
             call(gm, "rule.add", String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"wake-burst\",\"then\":[{\"wake\":\"A block was broken\"}]}",
                     Gt.BREAK_EVENT));
             for (int i = 0; i < 10; i++) {
@@ -322,6 +323,13 @@ public final class GmRuleGameTests {
                 players.add(p);
                 breaks(h, at, p);
             }
+            // E5.6: a harness that follows the feed (the chat channel) sees each wake.
+            boolean woke = false;
+            for (com.google.gson.JsonElement e : gm.feed().read(feedBefore, 4096, 0).getAsJsonArray("events")) {
+                JsonObject o = e.getAsJsonObject();
+                if (o.get("type").getAsString().equals("wake") && o.get("rule").getAsString().equals("wake-burst")) woke = true;
+            }
+            check(woke, "a wake feed event for the rule");
             JsonObject taken = call(gm, "requests.take", "{\"wait\":0}").getAsJsonObject();
             check(taken.has("lease") && taken.has("system"), "a system request for the rule: " + taken);
             String text = taken.getAsJsonArray("messages").toString();

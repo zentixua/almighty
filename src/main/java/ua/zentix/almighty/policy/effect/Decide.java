@@ -20,8 +20,10 @@ import java.util.Set;
  * role's {@code max_level} (never below the player's own op level) capped by the agent's ceiling; an unclassified mod
  * command runs only at the player's own op level (design 2.5);</li>
  * <li><b>owner limits</b>: the profile's cumulative limits (F9; passes until then);</li>
- * <li><b>map reset</b>: a {@code world.reset} effect asks an owner once (the owner too, for their own request: a
- * garbled voice line must not wipe a map), unless the profile turned the question off;</li>
+ * <li><b>undo cannot restore</b> (principle 5, E3.9, ADR-2): below the owner, an effect undo cannot bring back that lands on
+ * another player or the world ({@link Effect#unrestorable()}) asks an owner first, unless the profile lifts that row
+ * ({@code owner_decides_unrestorable = false}: minigames); never the owner's own request (the owner asking is the
+ * permission);</li>
  * <li><b>run</b>, at that level.</li>
  * </ol>
  * Owners and anyone acting within their rights are never asked anything else.
@@ -30,7 +32,7 @@ public final class Decide {
     private Decide() {}
 
     public enum Outcome {
-        RUN, REFUSE, ASK_RESET;
+        RUN, REFUSE, ASK_OWNER;
 
         public String id() {
             return name().toLowerCase(Locale.ROOT);
@@ -40,10 +42,10 @@ public final class Decide {
     /**
      * What the call runs with: the profile, the requester's role (capped by the ceiling), the kinds it holds there
      * ({@code owner}: all), that role's {@code max_level}, the player's own op level, the agent ceiling's level, the
-     * lowest level at which the command parses (0: any), and whether a reset asks.
+     * lowest level at which the command parses (0: any), and whether what undo cannot restore asks an owner first.
      */
     public record Allowance(String profile, String role, boolean owner, Set<String> kinds, int maxLevel, int opLevel, int ceilingLevel,
-                            int levelNeeded, boolean resetQuestion) {
+                            int levelNeeded, boolean ownerDecidesUnrestorable) {
 
         /** The level a classified command runs at: the role's power (or the player's own, if higher), under the ceiling. */
         public int power() {
@@ -80,7 +82,7 @@ public final class Decide {
     public static final String ALLOWANCE = "allowance";
     public static final String LEVEL = "command level";
     public static final String LIMITS = "owner limits";
-    public static final String RESET = "map reset";
+    public static final String UNRESTORABLE = "undo cannot restore";
     public static final String RUN = "run";
 
     public static Decision decide(List<Effect> effects, Allowance a) {
@@ -118,13 +120,17 @@ public final class Decide {
         }
         trace.add(LEVEL + ": runs at " + level + (mods ? " (mod command: the player's own level)" : ""));
         trace.add(LIMITS + ": pass");
-        boolean reset = false;
-        for (Effect e : effects) if (e.kinds().contains(Effect.RESET)) reset = true;
-        if (reset && a.resetQuestion()) {
-            trace.add(RESET + ": asks an owner once");
-            return new Decision(Outcome.ASK_RESET, RESET, "a map reset: an owner is asked once", Set.of(), level, trace);
+        Effect unrestorable = null;
+        if (!a.owner()) for (Effect e : effects) if (e.unrestorable()) {
+            unrestorable = e;
+            break;
         }
-        trace.add(RESET + ": " + (reset ? "the profile asks no question" : "none"));
+        if (unrestorable != null && a.ownerDecidesUnrestorable()) {
+            String why = Effect.words(unrestorable.kind()) + " that undo cannot bring back: an owner decides first";
+            trace.add(UNRESTORABLE + ": asks an owner (" + unrestorable.command() + ")");
+            return new Decision(Outcome.ASK_OWNER, UNRESTORABLE, why, Set.of(), level, trace);
+        }
+        trace.add(UNRESTORABLE + ": " + (a.owner() ? "the owner's own request" : unrestorable != null ? "the profile lifts it" : "none"));
         trace.add(RUN);
         return new Decision(Outcome.RUN, RUN, null, Set.of(), level, trace);
     }

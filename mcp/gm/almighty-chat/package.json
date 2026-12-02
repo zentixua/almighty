@@ -1,9 +1,9 @@
 {
   "name": "almighty-chat",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
-  "description": "Claude Code channel: Minecraft chat and events (Almighty mod) for the game master session",
+  "description": "Claude Code channel: wakes the game master session on what the Almighty server addressed to it",
   "bin": {
     "almighty-chat": "almighty-chat.mjs"
   },
@@ -14,7 +14,6 @@
     "node": ">=20"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.1",
-    "zod": "^4.6.5"
+    "@modelcontextprotocol/sdk": "^1.32.1"
   }
 }

@@ -7,12 +7,7 @@
       ],
       "env": {
         "ALMIGHTY_URL": "${ALMIGHTY_URL:-}",
-        "ALMIGHTY_TOKEN_FILE": "${ALMIGHTY_TOKEN_FILE:-}",
-        "GM_OWNERS": "${GM_OWNERS:-}",
-        "GM_LANG": "${GM_LANG:-}",
-        "GM_NAMES": "${GM_NAMES:-}",
-        "GM_TYPO_NAMES": "${GM_TYPO_NAMES:-}",
-        "GM_BOT_PLAYERS": "${GM_BOT_PLAYERS:-}"
+        "ALMIGHTY_TOKEN_FILE": "${ALMIGHTY_TOKEN_FILE:-}"
       }
     }
   }

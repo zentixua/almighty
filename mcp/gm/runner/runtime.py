@@ -206,6 +206,7 @@ class Runner:
                     h.running = True
                 c.current = item
                 res = await self.turn(c, item)
+                shared = res.shared
                 answered = len(item.messages)
                 while h and h.extra and not res.err and not item.handed_off:
                     # Follow-ups that came during the turn: answered in the same conversation, same lease.
@@ -214,6 +215,7 @@ class Runner:
                     h.extra = []
                     c.current = more
                     res = await self.turn(c, more)
+                    shared |= res.shared
                     item.handed_off = more.handed_off
                     if not res.err:
                         answered += len(more.messages)
@@ -227,7 +229,7 @@ class Runner:
             if mh:
                 mh.front_pending -= 1
         self.cons.counted(item.player, 2 * len(item.messages), " ".join(m.get("text", "") for m in item.messages),
-                          [p for p in self.convs if p != item.player])
+                          [p for p in self.convs if p != item.player], shared=shared)
         if item.handed_off or item.master_holds or not h:
             return
         if res.err:

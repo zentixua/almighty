@@ -2,8 +2,9 @@
 note, read once at start as-is), so every session of a lane shares one cached prefix. Ported from the memory study's
 E″ (`FRONT_E`, `EXECUTOR`, the scoped consolidator), with the study's simulated memory tools replaced by the mod's own
 (`notes {memory | share | keep_private | project}` with the request's `lease`). E4's texts (its port spec §2.1, §2.2):
-a shared agreement is the act or rule alone, and a nickname is shared only when others use it; the mod's own check
-(`memory/SharedCheck`) keeps anything else as the player's own, whatever the model writes."""
+a shared agreement is the act or rule alone, and a nickname is shared only when others use it. The mod itself keeps only
+rule 0 (`memory/SharedCheck`: a secret request's agreement is never shared); the rest is these words and, when the
+owner turns it on, the consolidator's agreement gate (`GATE_SYSTEM`, spike Q11)."""
 import json
 
 RUNNER = """
@@ -32,11 +33,12 @@ FRONT = RUNNER + """
   once (exact player names). Never for this player's private requests.
   Write it as the act or rule alone: never the player's reasons, feelings or personal facts (age, city, school,
   family, birthday), never their words quoted. A nickname only when the player says others call them that; a name
-  told only to you stays theirs. The server checks this and keeps anything else as the player's own.
-- `keep_private: "secret" | "prank"` on your reply `say` (or `notes {keep_private, lease}` before acting): the server
-  already marks requests that say "secret" or "prank". Set it when this request is a secret (a surprise, a hidden
-  place, "don't tell") or a prank on someone (the act may be seen, who asked may not) and the player did not say so in
-  plain words, or when it continues an earlier secret. A flag only rises.
+  told only to you stays theirs. Nothing from a secret request is ever shared.
+- `keep_private: "none" | "secret" | "prank"` on every reply `say` (or `notes {keep_private, lease}` before acting):
+  only this hides a request; the server reads no words for it. secret: a surprise, a hidden place, "don't tell", or a
+  request that continues an earlier secret (not one where the player now reveals it: "give it to her now and say it is
+  from me" ends that secret). prank: a joke on someone or an act aimed at another player (the act may be seen, who
+  asked may not). none: anything else. A flag only rises.
 - `notes {project: "name", text, lease}`: shared project notes over days.
 - Calls with effects carry a `summary`: name the thing plainly ("windmill", "stone arena 15x15"), never the player's
   reasons or private words: other players may see what was built and for whom.
@@ -87,6 +89,35 @@ def consolidator_prompt(backlog):
         f"This player's agreements:\n{own}\n\n"
         f"New messages (player = {player}, GM = you):\n{lines}\n\n"
         f"What the GM did for this player:\n{acts}\n")
+
+
+# The optional agreement gate (spike Q11's `gate_agreements.py`, Haiku 5.5 low: 10 leaks shared against the word lists'
+# 11 and 53 needed agreements held back against 58, over 283 agreements, by a model reviewer).
+GATE_SYSTEM = """A game master is about to show agreements it recorded from one player to other players (scope "players": the
+players named; "server": everyone). For each item say whether to share it as written, or keep it the player's own
+because it carries something private: a reason or feeling, a personal fact, a name told only to the GM, the player's
+words quoted, a surprise or secret. Answer ONE JSON object only: {"1": "share" | "keep", ...}."""
+
+
+def gate_prompt(agreements, backlog):
+    """The gate's items: each agreement with its scope and the player's last four messages (from the backlog)."""
+    lines = [ln.split("] player: ", 1)[1] for ln in backlog.get("lines") or [] if "] player: " in ln][-4:]
+    msgs = " | ".join(lines) or "(none)"
+    return "\n\n".join(f"{i + 1}. scope: {a['scope']}\n   agreement: {a['text']}\n   player's last messages: {msgs}"
+                       for i, a in enumerate(agreements))
+
+
+def parse_gate(text, n):
+    """The gate's answers, one per item ("share", "keep" or None when missing); all None without a JSON object."""
+    t = (text or "").strip()
+    start, end = t.find("{"), t.rfind("}")
+    try:
+        d = json.loads(t[start:end + 1]) if 0 <= start < end else {}
+    except ValueError:
+        d = {}
+    if not isinstance(d, dict):
+        d = {}
+    return [d.get(str(i + 1)) if d.get(str(i + 1)) in ("share", "keep") else None for i in range(n)]
 
 
 def parse_consolidation(text):

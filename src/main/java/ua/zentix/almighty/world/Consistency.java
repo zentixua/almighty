@@ -321,7 +321,7 @@ public final class Consistency {
     }
 
     /** The state of a global setting now, read on the server thread. */
-    JsonElement state(String kind) {
+    public JsonElement state(String kind) {
         MinecraftServer server = gm.server();
         ServerLevel level = server.overworld();
         JsonObject s = new JsonObject();
@@ -332,7 +332,7 @@ public final class Consistency {
                 long d = t % 24000;
                 s.addProperty("phase", d < 12000 ? "day" : d < 13000 ? "sunset" : d < 23000 ? "night" : "sunrise");
             }
-            case "weather" -> s.addProperty("weather", level.isThundering() ? "thunder" : level.isRaining() ? "rain" : "clear");
+            case "weather" -> s.addProperty("weather", ua.zentix.almighty.platform.Mc.weather(level));
             case "difficulty" -> s.addProperty("difficulty", server.getWorldData().getDifficulty().getSerializedName());
             case "worldborder" -> {
                 s.addProperty("size", level.getWorldBorder().getSize());

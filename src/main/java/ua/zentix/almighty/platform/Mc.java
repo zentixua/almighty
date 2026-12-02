@@ -45,6 +45,20 @@ public final class Mc {
         //?}
     }
 
+    /**
+     * The weather a level is set to ({@code thunder}, {@code rain}, {@code clear}): the target the weather command or
+     * cycle set, not {@code Level.isRaining}/{@code isThundering}, which follow the rain and thunder levels as they fade
+     * in over seconds (E0.12: a result right after {@code /weather thunder} said clear).
+     */
+    public static String weather(net.minecraft.server.level.ServerLevel level) {
+        //? if >=26.1 {
+        /*var w = level.getWeatherData();
+        *///?} else {
+        var w = level.getLevelData();
+        //?}
+        return w.isThundering() && w.isRaining() ? "thunder" : w.isRaining() ? "rain" : "clear";
+    }
+
     /** An advancement's shown title. */
     public static String advancementTitle(net.minecraft.advancements.DisplayInfo d) {
         //? if >=26.3 {

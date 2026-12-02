@@ -22,7 +22,7 @@ public record Caller(Agent agent, String address, UUID requester, String worker)
 
     /** The agent's name, or {@code internal}. */
     public String name() {
-        return agent == null ? "internal" : agent.name();
+        return agent == null ? Agents.RESERVED : agent.name();
     }
 
     public Caller withRequester(UUID player) {

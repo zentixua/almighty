@@ -374,4 +374,40 @@ public final class GmRequestsGameTests {
         }
         h.succeed();
     }
+
+    /**
+     * G7 (principle 6): an agreement the GM shared in a turn is undone with the change that wrote it, so the named
+     * player's next request no longer carries it; the player's own {@code /gm undo} never picks such a change (it is
+     * bookkeeping, not what the GM did for them).
+     */
+    @GameTest(template = "floor", batch = "gm_requests_share_undo", timeoutTicks = 100)
+    public static void aSharedAgreementIsUndoneWithItsChange(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = friends(h, gm);
+        ServerPlayer kostya = player(h, "g7_kostya", UUID.randomUUID()), lena = player(h, "g7_lena", UUID.randomUUID());
+        try {
+            drain(gm);
+            gmCommand(h, kostya, "Lena can use my anvil any time");
+            String lease = call(gm, "requests.take", new JsonObject()).get("lease").getAsString();
+            call(gm, "memory.share", params("{\"text\":\"g7_lena may use g7_kostya's anvil\",\"players\":[\"g7_lena\"],"
+                    + "\"lease\":\"%s\"}", lease));
+            call(gm, "requests.done", params("{\"lease\":\"%s\"}", lease));
+            var shares = gm.journal().list(5, e -> e.get("method").getAsString().equals("memory.share") && e.has("requester")
+                    && e.get("requester").getAsString().equals(kostya.getUUID().toString()));
+            check(shares.size() == 1, "the share is a change of its own: " + shares);
+            long change = shares.get(0).getAsJsonObject().get("id").getAsLong();
+            JsonObject latest = gm.journal().latestFor(kostya.getUUID());
+            check(latest == null || latest.get("id").getAsLong() != change, "/gm undo never picks a memory change: " + latest);
+            JsonObject undone = gm.dispatch().invoke(Caller.INTERNAL, "undo", params("{\"change\":%d,\"wait\":0}", change)).join().getAsJsonObject();
+            check(undone.toString().contains("\"memory\"") && undone.toString().contains("\"removed\":[\"agreement"), "the undo says what went: " + undone);
+            gmCommand(h, lena, "can I use the anvil?");
+            JsonObject t = call(gm, "requests.take", new JsonObject());
+            check(!t.get("context").getAsString().contains("g7_kostya's anvil"), "undone, Lena's request no longer carries it:\n" + t.get("context"));
+            call(gm, "requests.done", params("{\"lease\":\"%s\"}", t.get("lease").getAsString()));
+        } finally {
+            drain(gm);
+            restore(h, gm, before, kostya, lena);
+        }
+        h.succeed();
+    }
 }

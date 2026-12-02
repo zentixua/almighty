@@ -129,6 +129,8 @@ public final class GmServer {
     private final Journal journal;
     private final ua.zentix.almighty.documents.DocumentChanges documents;
     private final ua.zentix.almighty.rules.RuleUndo ruleUndo;
+    /** Memory the GM wrote in a change (agreements, observations, projects), undone by the inverse (G7). */
+    private final ua.zentix.almighty.audit.ChangeLists memoryUndo;
     /** Box holds and the global lane (VISION V22): requests never silently overwrite each other. */
     private final ua.zentix.almighty.world.Consistency consistency;
     private final Policies policies;
@@ -458,6 +460,8 @@ public final class GmServer {
         if (restored > 0) LOG.info("Almighty: {} open requests from the last run are back in the queue", restored);
         this.memory = new ua.zentix.almighty.memory.Memory(test ? null : worldAlmighty.resolve("memory"),
                 () -> policies.current().timezone());
+        this.memoryUndo = new ua.zentix.almighty.audit.ChangeLists(journal, worldAlmighty.resolve("changes"), "memory");
+        memory.undoLog(memoryUndo::record);
         dispatch.leases((caller, lease) -> {
             var b = requests.bound(lease, caller.name());
             // The request holds its tickets while open, and bound() mints one if none lives (ADR-6).
@@ -2573,7 +2577,7 @@ public final class GmServer {
                 throw RpcException.notFound("Change " + id + " cannot be read: " + e.getMessage());
             }
             // A change that wrote only documents (E4.3) or rules (E5.2) has those to put back and no block record.
-            if (r.empty() && (only != null || !documents.has(id) && !ruleUndo.has(id))) throw RpcException.conflict("Change " + id + " changed nothing that can be undone");
+            if (r.empty() && (only != null || !documents.has(id) && !ruleUndo.has(id) && !memoryUndo.has(id))) throw RpcException.conflict("Change " + id + " changed nothing that can be undone");
             rec = r;
             // Block entities it edited whose block it did not write too (E3.3): a write there holds the data before the
             // edit itself. Found here, off the server thread, by long keys (a change can hold millions of writes).
@@ -2737,6 +2741,14 @@ public final class GmServer {
                     JsonObject ruled = new JsonObject();
                     ruled.addProperty("error", e.getMessage());
                     others.add("rules", ruled);
+                }
+                // Memory it wrote (agreements, observations, projects): the inverse of each, newest first (G7).
+                try {
+                    if (memoryUndo.has(id)) others.add("memory", memory.revert(memoryUndo.read(id)));
+                } catch (java.io.IOException | RuntimeException e) {
+                    JsonObject mem = new JsonObject();
+                    mem.addProperty("error", e.getMessage());
+                    others.add("memory", mem);
                 }
             }
             // Block entities it edited without writing their block (E3.3): each back while it holds what the change left;

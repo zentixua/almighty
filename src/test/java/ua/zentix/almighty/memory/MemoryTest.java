@@ -435,4 +435,70 @@ class MemoryTest {
         st.heard(id("Zed"), "Zed", "привіт", at(93));
         assertEquals(null, st.language(id("Zed")), "no locale, no guess");
     }
+
+    /**
+     * G7 (principle 6): what memory.share, memory.project and memory.consolidate wrote in one change is taken back by
+     * that change's undo, newest first; a project written since is kept (a conflict); an agreement coming back never
+     * loses a secrecy raised while it was away.
+     */
+    @Test
+    void aChangesMemoryIsUndoneByItsInverse() throws Memory.Busy {
+        List<com.google.gson.JsonObject> log = new java.util.ArrayList<>();
+        st.undoLog(log::add);
+        java.util.function.Supplier<com.google.gson.JsonArray> change = () -> {
+            com.google.gson.JsonArray a = new com.google.gson.JsonArray();
+            log.forEach(a::add);
+            log.clear();
+            return a;
+        };
+        // A share, undone: the named player no longer hears it.
+        st.share(id("Bob"), "Bob", "Ann may use Bob's furnace", List.of("Ann"), false, false, "Bob#1", at(0));
+        var shared = change.get();
+        assertTrue(ctx("Ann", "furnace").contains("Bob's furnace"));
+        var r = st.revert(shared);
+        assertEquals(1, r.getAsJsonArray("removed").size(), r.toString());
+        assertFalse(ctx("Ann", "furnace").contains("Bob's furnace"), "the share is undone");
+        assertFalse(r.toString().contains("furnace"), "labels never carry the words");
+
+        // A consolidation that observed and dropped an agreement: the observation goes, the agreement comes back.
+        st.consolidate(id("Cid"), "Cid", List.of(), List.of(new Memory.AgreementIn("Cid's tower is his own", Memory.Scope.SELF, List.of(), false)),
+                List.of(), at(1));
+        change.get();
+        String own = st.backlog(id("Cid")).toString();
+        String agreement = own.replaceAll("(?s).*\"id\":\"(a\\d+)\".*", "$1");
+        assertTrue(agreement.startsWith("a"), own);
+        st.consolidate(id("Cid"), "Cid", List.of("likes tall towers"), List.of(), List.of(agreement), at(2));
+        var consolidated = change.get();
+        assertTrue(ctx("Cid", "tower").contains("likes tall towers"));
+        assertFalse(ctx("Cid", "tower").contains("his own"));
+        r = st.revert(consolidated);
+        assertFalse(ctx("Cid", "tower").contains("likes tall towers"), "the observation is undone: " + r);
+        assertTrue(ctx("Cid", "tower").contains("his own"), "the dropped agreement is back: " + r);
+
+        // A project: the second write undone puts the first text back; the first undone after a later write conflicts.
+        st.project("harbour", "first plan", id("Ann"), "Ann", "Ann#1", false, at(3));
+        var first = change.get();
+        st.project("harbour", "second plan", id("Ann"), "Ann", "Ann#2", false, at(4));
+        var second = change.get();
+        r = st.revert(second);
+        assertEquals("[\"project harbour\"]", r.getAsJsonArray("restored").toString(), r.toString());
+        assertTrue(search("Ann", "harbour").toString().contains("first plan"));
+        st.project("harbour", "third plan", id("Bob"), "Bob", "Bob#3", false, at(5));
+        change.get();
+        r = st.revert(first);
+        assertEquals(1, r.getAsJsonArray("conflicts").size(), r.toString());
+        assertTrue(search("Ann", "harbour").toString().contains("third plan"), "a later write is kept");
+
+        // Dropped, then the owner's request flagged secret: it comes back the owner's own secret, never shared.
+        st.share(id("Dan"), "Dan", "Eve may enter Dan's vault", List.of("Eve"), false, false, "Dan#1", at(10));
+        change.get();
+        own = st.backlog(id("Dan")).toString();
+        String vault = own.replaceAll("(?s).*\"id\":\"(a\\d+)\".*", "$1");
+        st.consolidate(id("Dan"), "Dan", List.of(), List.of(), List.of(vault), at(11));
+        var dropped = change.get();
+        st.flag(id("Dan"), "Dan#1", flags(true, false), at(12));
+        st.revert(dropped);
+        assertFalse(ctx("Eve", "vault").contains("vault"), "a secret raised while it was away holds");
+        assertTrue(ctx("Dan", "vault").contains("Dan's vault"), "the owner has it back");
+    }
 }

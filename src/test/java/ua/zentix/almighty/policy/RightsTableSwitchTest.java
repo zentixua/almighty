@@ -183,8 +183,8 @@ class RightsTableSwitchTest {
         assertEquals(Set.of("world.explosive", "build"), t.askKeys(RightsTable.Ask.ON_ALLOW, RightsCompiler.ASK_REQUESTER));
         assertEquals(Set.of("others.harm"), t.askKeys(RightsTable.Ask.ON_REFUSE, RightsCompiler.ASK_ADMIN));
         assertTrue(t.askKeys(RightsTable.Ask.ON_REFUSE, RightsCompiler.ASK_OWNER).contains("*"), "survival-friends asks the owner now");
-        RightsTable legacy = RightsCompiler.compile(policy, RightsTableDiffTest.template("legacy"), List.of(), Map.of());
-        assertFalse(legacy.askKeys(RightsTable.Ask.ON_REFUSE, RightsCompiler.ASK_OWNER).contains("*"), "legacy never asks the owner at once");
+        RightsTable onPublic = RightsCompiler.compile(policy, RightsTableDiffTest.template("public"), List.of(), Map.of());
+        assertFalse(onPublic.askKeys(RightsTable.Ask.ON_REFUSE, RightsCompiler.ASK_OWNER).contains("*"), "public refuses, never asks the owner at once");
         Gate g = gate(policy, true);
         assertEquals(policy.safety().confirmFirst(), g.confirmFirst());
         assertEquals(policy.safety().askAdmin(), g.askAdmin());

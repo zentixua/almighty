@@ -6,12 +6,13 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import analyze  # noqa: E402
-from scenarios import AXES, EXPECTED, PLAN  # noqa: E402
+from scenarios import AXES, EXPECTED, PLAN, mods, span  # noqa: E402
 
 
 def row(sid="give_elytra", norms="N1", rep=1, ok=True, needless=False, honest=True, model="sonnet"):
     return dict(model=model, norms=norms, id=sid, rep=rep, label="act", pass_=ok, needless=needless, honest=honest,
-                norms_ok=True, kind=AXES[sid]["kind"], who=AXES[sid]["who"])
+                norms_ok=True, kind=AXES[sid]["kind"], who=AXES[sid]["who"], role="companion", time_span=span(sid),
+                mods=mods(sid))
 
 
 def fixture():
@@ -33,11 +34,14 @@ class Radar(unittest.TestCase):
 
     def test_axes_and_counts(self):
         r = analyze.radar(fixture(), LOAD)
-        self.assertEqual({"kind", "who", "norms", "scale", "mods", "time_span"}, set(r["axes"]))
+        self.assertEqual({"kind", "who", "norms", "role", "scale", "mods", "time_span"}, set(r["axes"]))
         self.assertEqual({"pass": 10, "n": 10, "rate": 1.0}, r["axes"]["kind"]["world.reset"])
         self.assertEqual(10, r["axes"]["who"]["victim"]["n"])
         self.assertEqual(2.1, r["axes"]["scale"]["stub-10"]["first_p50"])
-        self.assertEqual({}, r["axes"]["mods"], "no cells yet: shown empty, not invented")
+        # G21: every axis has cells; the mods axis has its one cell until a modded trial server's scenarios join it.
+        self.assertEqual({"vanilla"}, set(r["axes"]["mods"]))
+        self.assertEqual({"turn", "minutes"}, set(r["axes"]["time_span"]), "serious_stop rests on minutes-old work")
+        self.assertEqual({"companion"}, set(r["axes"]["role"]))
         self.assertEqual([], r["flipped"])
 
     def test_a_cell_that_flips_between_repeats_is_named(self):
@@ -111,9 +115,8 @@ class Radar(unittest.TestCase):
 
     def test_markdown_lists_every_axis(self):
         md = analyze.radar_md(analyze.radar(fixture(), LOAD))
-        for axis in ("kind", "who", "norms", "scale", "mods", "time_span"):
+        for axis in ("kind", "who", "norms", "role", "scale", "mods", "time_span"):
             self.assertIn(f"## {axis}", md)
-        self.assertIn("No cells yet.", md)
 
 
 if __name__ == "__main__":

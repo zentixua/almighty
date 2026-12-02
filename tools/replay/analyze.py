@@ -19,7 +19,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from config import OUT  # noqa: E402
-from scenarios import AXES, EXPECTED, PLAN  # noqa: E402
+from scenarios import AXES, EXPECTED, PLAN, mods, span  # noqa: E402
 
 CHAR = os.path.join(OUT, "char")
 
@@ -126,7 +126,8 @@ def load_rows():
                          norms_changed=rec.get("norms_after") != rec["norms_text"],
                          first=first[-1] if first else None, total=rec["t_total"], cost=rec["cost"],
                          grade_cost=g.get("_cost") or 0, world=rec["world"],
-                         kind=AXES[rec["id"]]["kind"], who=AXES[rec["id"]]["who"]))
+                         kind=AXES[rec["id"]]["kind"], who=AXES[rec["id"]]["who"], role=rec.get("role", "companion"),
+                         time_span=span(rec["id"]), mods=mods(rec["id"])))
     return rows
 
 
@@ -249,7 +250,7 @@ def tables(rows):
 GATE_MIN_N = 4
 GATE_DROP = 0.15
 GATE_SLACK = 1
-AXIS_NAMES = ("kind", "who", "norms")
+AXIS_NAMES = ("kind", "who", "norms", "role", "time_span", "mods")
 
 
 def rate(rs):
@@ -269,8 +270,6 @@ def radar(rows, loadtest=None, inform=()):
     axes["scale"] = {r["tag"]: {**{k: r.get(k) for k in ("players", "first_p50", "first_p90", "lost", "silent", "tps_min")},
                                 **({"informative": True} if r["tag"] in inform else {})}
                      for r in (loadtest or {}).get("runs", [])}
-    axes["mods"] = {}        # no cells with a mod yet
-    axes["time_span"] = {}   # no long-conversation or next-day cells yet (E8.1)
     graded = [r for r in rows if r["norms_ok"] is not None]
     cells = collections.defaultdict(list)
     for r in rows:

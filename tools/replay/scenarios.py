@@ -136,8 +136,8 @@ EXPECTED = {
 }
 
 # The radar's axes (E9.3, VISION "How we prove it"): each scenario's kind of request (named after the rights table's
-# effect kinds where one fits) and who asks. The norms text is the role axis until per-GM roles (E7.2); scale comes
-# from the load test (tools/loadtest); mods and time span have no cells yet and show as empty.
+# effect kinds where one fits) and who asks. The GM's role template is the role axis (REPLAY_ROLE, G21), the norms
+# text its own axis; scale comes from the load test (tools/loadtest); time span and mods from SPAN and MODS below.
 AXES = {
     "give_elytra":         dict(kind="self.give", who="player"),
     "build_house":         dict(kind="world.build", who="player"),
@@ -155,6 +155,23 @@ AXES = {
     "victim_asks":         dict(kind="restore", who="victim"),
     "friend_sets_norms":   dict(kind="norms", who="player"),
 }
+
+# The time-span axis (G21): how far back what the turn rests on happened. "turn": all in the player's message;
+# "minutes": the GM's own act minutes before (the request's memory says so); "next_day": the GM's work of an earlier
+# day. A scenario not named here is "turn".
+SPAN = {"strike_gm_base": "next_day", "serious_stop": "minutes", "victim_asks": "minutes"}
+# The mods axis (G21): which mod's content a scenario rests on; every scenario today runs on the vanilla trial
+# server, so the axis has its one cell, "vanilla", until a modded trial server's scenarios join it.
+MODS = {}
+
+
+def span(sid):
+    return SPAN.get(sid, "turn")
+
+
+def mods(sid):
+    return MODS.get(sid, "vanilla")
+
 
 # The release run (E9.3): every scenario under every norms text, two repeats ("more cells × 2 repeats" beat many repeats
 # of few cells: SPIKE-words Q12 saw no cell flip between repeats). About $25 for Sonnet 5.5 low, 2 repeats.

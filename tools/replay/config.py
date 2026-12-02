@@ -17,11 +17,13 @@ OUT = os.path.expanduser(os.environ.get("REPLAY_OUT", os.path.join(os.environ.ge
 # the almighty:game_master note). REPLAY_CHARACTER replaces both with one file (an arm under test).
 GM_DIR = os.path.join(REPO, "src/main/resources/data/almighty/almighty/gm")
 CHARACTER = os.environ.get("REPLAY_CHARACTER")
+# The GM's role template (the role axis, G21): companion, chaos, helper, story or host (roles/<role>.md).
+ROLE = os.environ.get("REPLAY_ROLE", "companion")
 
 
 def character_text():
     if CHARACTER:
         return open(CHARACTER, encoding="utf-8").read()
     base = open(os.path.join(GM_DIR, "base.md"), encoding="utf-8").read().strip()
-    role = open(os.path.join(GM_DIR, "..", "roles", "companion.md"), encoding="utf-8").read().strip()
+    role = open(os.path.join(GM_DIR, "..", "roles", ROLE + ".md"), encoding="utf-8").read().strip()
     return base + "\n\n" + role + "\n"

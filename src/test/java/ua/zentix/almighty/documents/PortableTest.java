@@ -129,6 +129,7 @@ class PortableTest {
         Path w = a.resolve("world/almighty");
         put(w, "datapacks/almighty-arena.json", "{\"files\":{\"data/arena/function/load.mcfunction\":\"say hi\\n\"}}");
         put(w, "packs.json", "{\"packs\":[{\"name\":\"arena\",\"sha1\":\"" + sha + "\"}]}");
+        Files.createDirectories(w.resolve("packs"));
         Files.write(w.resolve("packs/" + sha + ".zip"), pack);
         Portable.export(a.resolve("config/almighty"), w, "online", Set.of("gm"), zip);
         assertTrue(entries(zip).containsAll(List.of("world/datapacks/almighty-arena.json", "world/packs.json", "world/packs/" + sha + ".zip")));

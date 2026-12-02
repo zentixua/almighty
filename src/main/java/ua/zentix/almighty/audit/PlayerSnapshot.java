@@ -51,7 +51,7 @@ public final class PlayerSnapshot {
     private PlayerSnapshot() {}
 
     /** Methods whose calls can touch players: their changes carry player deltas. */
-    static final Set<String> WATCHED = Set.of("command", "function", "script", "give", "undo");
+    static final Set<String> WATCHED = Set.of("command", "function", "script", "undo");
 
     /** The change whose players are being watched on this thread: nested server-thread calls of it are not watched twice. */
     private static final ThreadLocal<Journal.Change> WATCHING = new ThreadLocal<>();

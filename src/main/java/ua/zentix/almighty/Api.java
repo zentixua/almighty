@@ -260,41 +260,6 @@ public final class Api {
                 return explosions(strikes, gm.consistency().recordAround(shapes, () -> CommandRunner.function(server, a, as)));
             });
         });
-        m.put("give", a -> {
-            // Items for the requester only (plan P9): a plain item id, no components, never #almighty:never_give.
-            String item = a.string("item");
-            int count = a.integer("count", 1, 1, 64);
-            if (a.caller().agent() != null && a.caller().requester() == null) {
-                throw RpcException.badRequest("give: only for the player who asked (for: their ticket)");
-            }
-            net.minecraft.resources.ResourceLocation id = net.minecraft.resources.ResourceLocation.tryParse(item);
-            if (id == null || item.contains("[") || item.contains("{")) throw RpcException.badRequest("item: a plain item id such as minecraft:bread (no components)");
-            java.util.UUID to = a.caller().requester();
-            var giveRights = a.caller().agent() == null ? null : gm.gate().rights(a.caller(), a.raw());
-            boolean owner = giveRights == null || giveRights.effective() == ua.zentix.almighty.policy.Role.OWNER;
-            return gm.onMain(() -> {
-                var holder = server.registryAccess().lookupOrThrow(Registries.ITEM).get(net.minecraft.resources.ResourceKey.create(Registries.ITEM, id))
-                        .orElseThrow(() -> RpcException.notFound("No item " + item));
-                // E2.6: a content kind a row grants these rights (a spawn egg for builders) is not refused.
-                if (!owner) {
-                    ua.zentix.almighty.policy.ContentLimits.lifting(gm.gate().contentLifted(giveRights), () -> {
-                        ua.zentix.almighty.policy.ContentLimits.item(item, new net.minecraft.world.item.ItemStack(holder.value()));
-                        return null;
-                    });
-                }
-                int n = Math.min(count, holder.value().getDefaultMaxStackSize());
-                if (!owner && to != null) gm.gate().charge(a.caller().name(), to, new ua.zentix.almighty.policy.ContentLimits.Amounts(n, 0, 0));
-                ServerPlayer p = to == null ? null : server.getPlayerList().getPlayer(to);
-                if (p == null) throw RpcException.conflict("The player who asked is offline");
-                net.minecraft.world.item.ItemStack stack = new net.minecraft.world.item.ItemStack(holder, n);
-                if (!p.getInventory().add(stack)) ua.zentix.almighty.platform.Mc.drop(p, stack);
-                JsonObject out = new JsonObject();
-                out.addProperty("player", Mc.name(p.getGameProfile()));
-                out.addProperty("item", id.toString());
-                out.addProperty("count", n);
-                return out;
-            });
-        });
         // E6.6: resource packs on players. add {name, zip_base64 | files, players?: "all" | [names], required?, prompt?},
         // remove {name}, list. The state is a document (packs.json), so undo {change} of the call pops or pushes back.
         m.put("pack", a -> pack(gm, a));

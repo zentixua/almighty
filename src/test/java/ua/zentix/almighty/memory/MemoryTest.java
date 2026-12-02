@@ -75,7 +75,7 @@ class MemoryTest {
         act(20, "Cid", "Cid#3", "build", "build: underground stash with food", "build 40 blocks", null, false, flags(true, false));
         act(30, "Nas", "Nas#4", "command", "cobweb around Sasha's house so she thinks ghosts",
                 "/fill 10 64 10 20 70 20 minecraft:cobweb replace air", null, false, flags(false, true));
-        act(40, "Ann", "Ann#2", "give", "give: bread", "give bread", null, true, Privacy.Flags.NONE);
+        act(40, "Ann", "Ann#2", "command", "give: bread", "give bread", null, true, Privacy.Flags.NONE);
         st.project("stash", "under Cid's house, chest with food", id("Cid"), "Cid", "Cid#3", true, at(20));
         st.project("village", "shared fishing village by the lake", id("Ann"), "Ann", "Ann#1", false, at(0));
     }

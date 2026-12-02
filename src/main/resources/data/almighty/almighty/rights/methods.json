@@ -10,7 +10,6 @@
     "speak.reply": "guest",
     "speak.all": "member",
     "build": "member",
-    "give.self": "member",
     "bots": "member",
     "bots.admin": "admin",
     "bots.disguise": "owner",

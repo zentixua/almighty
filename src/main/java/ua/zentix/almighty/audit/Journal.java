@@ -591,7 +591,7 @@ public final class Journal {
     /** Bytes the listed changes take ({@link #bytesOf}: files and index entries), kept as they end and drop. */
     private long bytes;
     /** Changes dropped by age and by size since start, and those not yet in the owner's log ({@link #trim}). */
-    private long droppedAge, droppedSize, unloggedAge, unloggedSize;
+    private long droppedAge, droppedSize, droppedCount, unloggedAge, unloggedSize;
     private long droppedLogAt;
     private int pruneTicks;
 
@@ -801,6 +801,8 @@ public final class Journal {
         o.addProperty("open", open.get());
         if (droppedAge > 0) o.addProperty("dropped_by_age", droppedAge);
         if (droppedSize > 0) o.addProperty("dropped_by_size", droppedSize);
+        if (droppedCount > 0) o.addProperty("dropped_by_count", droppedCount);
+        o.addProperty("max_changes", MAX_CHANGES);
         long partial = index.values().stream().filter(e -> e.has("undo")).count();
         if (partial > 0) o.addProperty("partial", partial);
         return o;
@@ -1067,6 +1069,11 @@ public final class Journal {
         return 0;
     }
 
+    /**
+     * Changes listed at most, a safety bound beside age and bytes: restore lists, summon caps and {@code status} walk
+     * the index on the server thread, so its length stays bounded (one busy rule's minute changes: about 14 days).
+     */
+    static final int MAX_CHANGES = 20_000;
     /** Ticks between age prunes when no change ends (one minute at 20 TPS). */
     private static final int PRUNE_TICKS = 1200;
     /**
@@ -1407,20 +1414,22 @@ public final class Journal {
         if (index.isEmpty()) return;
         long now = System.currentTimeMillis();
         long newest = index.lastEntry().getKey();
-        int byAge = 0, bySize = 0;
+        int byAge = 0, bySize = 0, byCount = 0;
         for (var it = index.entrySet().iterator(); it.hasNext(); ) {
             var en = it.next();
             long id = en.getKey();
             JsonObject e = en.getValue();
             boolean old = e.has("time") && now - e.get("time").getAsLong() > maxAgeMs;
             boolean over = bytes > maxBytes;
-            if (!old && !over) break;
+            boolean many = index.size() > MAX_CHANGES;
+            if (!old && !over && !many) break;
             if (e.has("open") || id == ending || id == newest) continue;
             it.remove();
             lines.remove(id);
             bytes -= bytesOf(e);
             if (old) byAge++;
-            else bySize++;
+            else if (over) bySize++;
+            else byCount++;
             try {
                 Files.deleteIfExists(dir.resolve(id + ".bin"));
                 for (int k = 1; Files.deleteIfExists(dir.resolve(id + "." + k + ".bin")); k++) {
@@ -1430,16 +1439,18 @@ public final class Journal {
                 // Gone already.
             }
         }
-        if (byAge + bySize == 0) return;
+        if (byAge + bySize + byCount == 0) return;
         pending = true;
         droppedAge += byAge;
         droppedSize += bySize;
+        droppedCount += byCount;
+        unloggedSize += byCount;
         unloggedAge += byAge;
         unloggedSize += bySize;
         if (now - droppedLogAt >= 3_600_000L) {
             droppedLogAt = now;
             JsonObject oldest = index.isEmpty() ? null : index.firstEntry().getValue();
-            LOG.info("Almighty journal: dropped {} changes older than {} days and {} beyond {} MB; the oldest undoable change is now from {} (journal.max_days, journal.max_mb)",
+            LOG.info("Almighty journal: dropped {} changes older than {} days and {} beyond {} MB or " + MAX_CHANGES + " changes; the oldest undoable change is now from {} (journal.max_days, journal.max_mb)",
                     unloggedAge, String.format(java.util.Locale.ROOT, "%.1f", maxAgeMs / 86_400_000.0), unloggedSize, maxBytes >> 20,
                     oldest == null || !oldest.has("time") ? "now" : java.time.Instant.ofEpochMilli(oldest.get("time").getAsLong()));
             unloggedAge = 0;

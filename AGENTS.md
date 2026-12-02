@@ -581,9 +581,9 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `<world>/almighty/changes/<id>.bin` (header, block-state palette, position, state before and after, block entity
   data before), flushed every tick, so a crash mid-build leaves an undoable change (`index.json`, rebuilt from file
   headers after a crash: `interrupted`). Kept by age and bytes (E3.7, owner settings `journal.max_days` 30 and
-  `journal.max_mb` 256: change files plus index entries; no count cap, so one busy rule's minute changes no longer push
-  undo out within a day), oldest dropped first and counted (`status.gm.journal`: `bytes`, `max_bytes`, `oldest`,
-  `dropped_by_age`, `dropped_by_size`; an INFO line at most hourly; age also pruned once a minute on a quiet server;
+  `journal.max_mb` 256: change files plus index entries; a safety cap of 20 000 changes, since restore lists, summon
+  caps and `status` walk the index on the server thread, so one busy rule's minute changes keep about 14 days, not 17 h), oldest dropped first and counted (`status.gm.journal`: `bytes`, `max_bytes`, `oldest`,
+  `dropped_by_age`, `dropped_by_size`, `dropped_by_count`; an INFO line at most hourly; age also pruned once a minute on a quiet server;
   `JournalBoundsTest`); the newest change and the one ending are never dropped: one
   that alone outgrows half the byte bound or 2 million positions stops recording and is kept `truncated`, a change whose file write fails is kept `failed` (both
   `undo: partial` in the index and `changes`, `undo_partial` in the call's result and its jobs, "not fully undoable" on

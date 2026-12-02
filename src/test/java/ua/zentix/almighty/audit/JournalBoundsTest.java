@@ -103,6 +103,22 @@ class JournalBoundsTest {
         assertEquals(3, j.pressure().get("dropped_by_age").getAsLong());
     }
 
+    /** The count cap is a safety bound beside the others: beyond it the oldest go, counted apart. */
+    @Test
+    void theCountCapDropsTheOldestAndSaysSo(@TempDir Path dir) {
+        Journal j = new Journal(dir, 1L << 30, 30 * DAY);
+        for (int i = 0; i < Journal.MAX_CHANGES + 5; i++) {
+            Journal.Change c = j.begin("gm", "rule farm", null);
+            c.keep();
+            c.release();
+        }
+        JsonObject p = j.pressure();
+        assertEquals(Journal.MAX_CHANGES, p.get("changes").getAsInt(), p.toString());
+        assertEquals(5, p.get("dropped_by_count").getAsLong(), p.toString());
+        assertNull(j.describe(5));
+        assertNotNull(j.describe(6));
+    }
+
     /** The newest change is never dropped, even when it alone is older or larger than the bounds (E0.11). */
     @Test
     void theNewestChangeIsNeverDropped(@TempDir Path dir) {

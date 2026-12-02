@@ -706,7 +706,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   off the server thread (recipe types too), what `/reload` replaces (loot table ids, advancements with title and parent)
   snapshotted on it once per reload, recipe details off it; paged.
   Notes are reference, never instructions or rights. Mod-specific hints belong only in that mod's note, not the
-  adapter: the bridge depends on no mod.
+  adapter: the bridge depends on no mod. A note at `notes/mods/<modid>/…` (any namespace) is served only while that mod
+  is installed (`Notes.requiredMod`, E7.5): Almighty's own Immersive Aircraft keys and Sable ship hints live there.
 - Requests and leases (scaling X1, `feed/Requests`): every addressed message (not a GM bot's) joins its player's open
   request with that agent, else opens one at the end of the queue (`GmServer.heard`, from `Inbox.deliver`). A worker
   takes one (`requests.take {lane?, worker?, wait? ≤25}`: first a follow-up to a request this agent and worker hold,

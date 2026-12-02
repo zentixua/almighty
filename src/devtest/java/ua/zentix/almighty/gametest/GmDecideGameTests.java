@@ -600,4 +600,49 @@ public final class GmDecideGameTests {
         check(lines.stream().anyMatch(l -> l.contains("rights: ") && l.contains("allowed by profile survival-friends")),
                 "check shows the table's row: " + lines);
     }
+
+    /**
+     * E2.4: a zone keyed by an effect kind. Zone {@code spawn} denying {@code world.explosive} refuses a member's TNT
+     * summon inside it (layer {@code zone}) and lets the same summon run outside, on creative-friends where members may
+     * use explosives.
+     */
+    @GameTest(template = "floor", batch = "gm_decide_kind_zone")
+    public static void zoneDeniesExplosivesAtSpawn(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "dc-zone", UUID.randomUUID());
+        var server = h.getLevel().getServer();
+        BlockPos in = h.absolutePos(new BlockPos(2, 2, 2)), out = h.absolutePos(new BlockPos(8, 2, 8));
+        String dim = ua.zentix.almighty.world.Dims.id(h.getLevel());
+        try {
+            byEffect(h, gm, "creative-friends", UUID.randomUUID(), "[zones.spawn]\ndim = \"" + dim + "\"\nfrom = [" + (in.getX() - 2) + ", "
+                    + (in.getY() - 2) + ", " + (in.getZ() - 2) + "]\nto = [" + (in.getX() + 2) + ", " + (in.getY() + 2) + ", " + (in.getZ() + 2)
+                    + "]\ndeny = [\"world.explosive\"]\n");
+            check(gm.policies().current().zones().get("spawn").deniedKinds().equals(java.util.Set.of("world.explosive")), "the zone keys a kind");
+            // On 26.x a side-by-side test's claim source may refuse block-placing commands first; then only the refusal is checked.
+            boolean claims = gm.claims().active();
+            String t = ticket(h, gm, alex, "boom here");
+            RpcException e = refused(gm, "command", commands(t, "summon minecraft:tnt " + xyz(in) + " {fuse:400}"));
+            check(claims || e.details().has("layer") && e.details().get("layer").getAsString().equals("zone")
+                    && e.getMessage().contains("zone spawn denies explosions"), "inside spawn: refused by the zone: " + e.getMessage() + " " + e.details());
+            if (!claims) {
+                JsonElement ran = run(gm, commands(t, "summon minecraft:tnt " + xyz(out) + " {fuse:400}"));
+                check(allOk(ran), "outside spawn it runs: " + ran);
+                // A box write is judged as its box, not its corners: a fill from outside across the zone is refused
+                // where the zone denies its kind (review of E2.4).
+                gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n"
+                        + "[zones.spawn]\ndim = \"" + dim + "\"\nfrom = [" + (in.getX() - 1) + ", " + (in.getY() + 3) + ", " + (in.getZ() - 1) + "]\nto = ["
+                        + (in.getX() + 1) + ", " + (in.getY() + 4) + ", " + (in.getZ() + 1) + "]\ndeny = [\"blocks\"]\n"));
+                BlockPos a = in.offset(-4, 3, 0), b = in.offset(4, 3, 0);
+                RpcException across = refused(gm, "command", commands(t, "fill " + xyz(a) + " " + xyz(b) + " minecraft:glass"));
+                check(across.details().has("layer") && across.details().get("layer").getAsString().equals("zone"),
+                        "a fill across the zone: " + across.getMessage() + " " + across.details());
+            }
+        } finally {
+            server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(), "kill @e[type=minecraft:tnt]");
+            restore(h, gm, before);
+            remove(h, alex);
+        }
+        h.succeed();
+    }
 }

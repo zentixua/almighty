@@ -324,6 +324,21 @@ public final class RightsTable {
         }
     }
 
+    /**
+     * Every compiled row that applies to {@code s} now (its who matches, not expired), for {@code kind} and {@code *}
+     * when given, wherever it applies (E2.13, {@link RightsView}). In the table's order.
+     */
+    public List<Row> applying(Subject s, String kind, long now) {
+        List<Row> out = new ArrayList<>();
+        for (Row r : rows) {
+            if (!r.who().matches(s) || !r.live(now) || r.verifiedOnly() && !s.verified()) continue;
+            // As evaluation reads them: "*" never reaches a method (node:) kind.
+            if (kind != null && !r.kind().equals(kind) && !(r.kind().equals("*") && !kind.startsWith(NODE_PREFIX))) continue;
+            out.add(r);
+        }
+        return out;
+    }
+
     /** The questions rows of {@code kind} put to the subject at {@code p} when it runs ({@code ON_ALLOW}) or is refused. */
     public Set<String> asks(Subject s, String kind, String when, Place p, long now) {
         Set<String> out = new LinkedHashSet<>();

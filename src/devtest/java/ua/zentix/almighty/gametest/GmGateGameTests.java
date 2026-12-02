@@ -570,4 +570,35 @@ public final class GmGateGameTests {
         check(ua.zentix.almighty.policy.Node.WEB_READ.defaultRole() == ua.zentix.almighty.policy.Role.BUILDER, "the datapack's row is back");
         h.succeed();
     }
+
+    /**
+     * E2.13: /almighty rights lists, for a member, the row /almighty check names as deciding a kind (the same table,
+     * one view), with its source; the ceiling's and a builder's rows are not the member's.
+     */
+    @GameTest(template = "floor", batch = "gm_gate_rights_view")
+    public static void rightsViewMatchesCheck(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "rv-member", UUID.randomUUID());
+        try {
+            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n"));
+            ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+            String agent = ua.zentix.almighty.GmConfig.FEED_DEFAULT_AGENT.get();
+            var policy = gm.policies().current();
+            var ceiling = policy.ceiling(agent);
+            var subject = new ua.zentix.almighty.policy.rights.RightsTable.Subject(
+                    ua.zentix.almighty.policy.Role.min(ua.zentix.almighty.policy.Nodes.role(alex.getUUID()), ceiling), alex.getUUID(), true, agent, ceiling, 0);
+            String trace = gm.rights().table(gm.profile()).trace(subject, java.util.Set.of("blocks"), null, gm.rights().now()).get(0);
+            check(trace.contains("allowed by "), "check allows a member blocks: " + trace);
+            String source = trace.substring(trace.indexOf("allowed by ") + "allowed by ".length(), trace.indexOf(';'));
+            java.util.List<String> lines = gm.gate().rightsLines(subject, "blocks");
+            check(lines.stream().anyMatch(l -> l.startsWith("grant blocks") && l.endsWith("source " + source)),
+                    "the view lists check's deciding row (" + source + "): " + lines);
+            check(lines.stream().noneMatch(l -> l.contains("who builder and up") || l.contains("who admin and up")), "only the member's rows: " + lines);
+        } finally {
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(alex);
+        }
+        h.succeed();
+    }
 }

@@ -1006,6 +1006,77 @@ public final class GmServer {
         return ua.zentix.almighty.policy.effect.Effects.allowance(rights.table(profile), profile, s, needed, rights.now());
     }
 
+    /**
+     * E2.4, the {@code where} column by kind: below the owner, a zone denying a kind the command has where it acts (its
+     * named coordinates, else its source's place) refuses it (403 {@code policy}, layer {@code zone}); unasked, a kind
+     * the agent lacks is held for this call when every place of every effect with it lies wholly inside a zone whose
+     * {@code agent_may} lists it. Commands that move where they run are refused before this while a zone denies a kind
+     * ({@code Policy.Zone.guards}, {@code CommandZones}). Server thread.
+     */
+    ua.zentix.almighty.policy.effect.Decide.Allowance kindZones(ua.zentix.almighty.policy.Profiles.Profile profile,
+                                                                ua.zentix.almighty.policy.effect.Decide.Allowance a,
+                                                                ua.zentix.almighty.policy.rights.RightsTable.Subject s,
+                                                                java.util.List<ua.zentix.almighty.policy.effect.Effect> list,
+                                                                net.minecraft.commands.CommandSourceStack source) throws RpcException {
+        if (a.owner() || policies.current().zones().isEmpty()) return a;
+        var t = rights.table(profile);
+        long now = rights.now();
+        net.minecraft.world.phys.Vec3 at = source.getPosition();
+        int[] here = {(int) Math.floor(at.x), (int) Math.floor(at.y), (int) Math.floor(at.z)};
+        java.util.Set<String> held = new java.util.LinkedHashSet<>(a.kinds());
+        java.util.Map<String, Boolean> inside = new java.util.HashMap<>();
+        var dispatcher = server.getCommands().getDispatcher();
+        // The shape is read as the parse alone sees it (level 4: a level-2 summon parses), with the call's own source.
+        var parseAs = Mc.withLevel(source, 4);
+        for (var e : list) {
+            if (!e.parsed()) continue;
+            // Where it acts, as one box: what it writes (CommandZones.shape: fill/clone/place extents), else the hull of
+            // the points it names, else its source. A deny meets the box; an agent_may grant must hold all of it.
+            var shape = ua.zentix.almighty.policy.CommandZones.shape(dispatcher, parseAs, e.command());
+            int[] lo, hi;
+            if (shape != null && shape.lo() != null) {
+                lo = shape.lo();
+                hi = shape.hi();
+            } else {
+                java.util.List<int[]> pts = shape != null && !shape.points().isEmpty() ? shape.points()
+                        : !e.places().isEmpty() ? e.places() : java.util.List.of(here);
+                lo = pts.get(0).clone();
+                hi = pts.get(0).clone();
+                for (int[] p : pts) {
+                    for (int i = 0; i < 3; i++) {
+                        lo[i] = Math.min(lo[i], p[i]);
+                        hi[i] = Math.max(hi[i], p[i]);
+                    }
+                }
+            }
+            // A command that moves where it runs or forks is not known to stay in the box: never granted by a zone.
+            boolean pinned = shape != null && !shape.moved() && e.forks() <= 1;
+            var place = new ua.zentix.almighty.policy.rights.RightsTable.Place(e.dim(), lo, hi);
+            for (String k : e.kinds()) {
+                var row = t.refusedHere(s, k, place, now);
+                if (row != null) {
+                    String zone = row.where() instanceof ua.zentix.almighty.policy.rights.RightsTable.Meets m ? m.z().name() : row.source();
+                    RpcException x = new RpcException(403, "policy", "Not allowed: zone " + zone + " denies "
+                            + ua.zentix.almighty.policy.effect.Effect.words(k) + " (" + k + ") at " + lo[0] + " " + lo[1] + " " + lo[2]
+                            + (java.util.Arrays.equals(lo, hi) ? "" : " .. " + hi[0] + " " + hi[1] + " " + hi[2]));
+                    x.detail("layer", "zone");
+                    com.google.gson.JsonArray kinds = new com.google.gson.JsonArray();
+                    kinds.add(k);
+                    x.detail("kinds", kinds);
+                    x.detail("zone", zone);
+                    throw x;
+                }
+                if (s.player() == null && !held.contains(k)) {
+                    inside.merge(k, pinned && t.evaluate(s, java.util.Set.of(k), place, now).allowed(), Boolean::logicalAnd);
+                }
+            }
+        }
+        boolean more = false;
+        for (var e : inside.entrySet()) if (e.getValue() && held.add(e.getKey())) more = true;
+        return !more ? a : new ua.zentix.almighty.policy.effect.Decide.Allowance(a.profile(), a.role(), false, java.util.Set.copyOf(held),
+                a.maxLevel(), a.opLevel(), a.ceilingLevel(), a.levelNeeded(), a.resetQuestion());
+    }
+
     /** The owner's method defaults directory ({@code config/almighty/rights/}, E2.3). */
     public Path rightsDir() {
         return rightsDir;
@@ -1144,6 +1215,9 @@ public final class GmServer {
         int op = player == null ? 0 : Mc.opLevel(server, player.getGameProfile());
         var profile = profile();
         var allowance = allowance(profile, role, op, policies.current().ceiling(c.agent()), effects.levelNeeded(probe, cmds), c.player(), c.agent());
+        allowance = kindZones(profile, allowance, new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, c.player(),
+                c.player() == null || ua.zentix.almighty.policy.Identity.verified(c.player()), c.agent(), policies.current().ceiling(c.agent()), op),
+                list, ua.zentix.almighty.act.CommandRunner.sourceFor(server, level, pos, new ua.zentix.almighty.act.CommandRunner.As(0, player)));
         var d = ua.zentix.almighty.policy.effect.Decide.decide(list, allowance);
         if (d.outcome() != ua.zentix.almighty.policy.effect.Decide.Outcome.RUN) {
             boolean reset = d.outcome() == ua.zentix.almighty.policy.effect.Decide.Outcome.ASK_RESET;
@@ -1577,6 +1651,8 @@ public final class GmServer {
         int op = deciderOp >= 0 ? deciderOp : player == null ? 0 : Mc.opLevel(server, player.getGameProfile());
         var profile = profile();
         var allowance = allowance(profile, role, op, r.ceiling(), effects.levelNeeded(source, commands), requester, r.agent());
+        allowance = kindZones(profile, allowance, new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, requester,
+                requester == null || ua.zentix.almighty.policy.Identity.verified(requester), r.agent(), r.ceiling(), op), list, source);
         var d = ua.zentix.almighty.policy.effect.Decide.decide(list, allowance);
         decidedAt = server.getTickCount();
         switch (d.outcome()) {

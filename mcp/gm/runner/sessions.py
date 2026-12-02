@@ -8,6 +8,7 @@ reads or writes, no web fetch, no subagents), no settings files, no other MCP se
 (`ENABLE_TOOL_SEARCH=false`, config.model_env)."""
 import asyncio
 import dataclasses
+import json
 import os
 import time
 
@@ -54,6 +55,51 @@ def options(settings, lane, system, token, worker, env, cfg_dir, resume=None, ru
         "system_prompt": system if getattr(settings, "system_prompt", "preset") == "plain"
         else {"type": "preset", "preset": "claude_code", "append": system},
         "cwd": cfg_dir, "env": dict(env, CLAUDE_CONFIG_DIR=cfg_dir),
+    } if getattr(settings, "tools", "none") != "workshop" else workshop(settings, lane_cfg, servers, allowed, system, env, cfg_dir, resume)
+
+
+# The workshop's own tools (E8.7): files and shell, nothing that leaves through another door (web, subagents, skills).
+WORKSHOP_TOOLS = ["Bash", "BashOutput", "KillShell", "Read", "Write", "Edit", "MultiEdit", "Glob", "Grep", "TodoWrite"]
+
+
+def workshop_dir(settings, cfg_dir):
+    """A session's own work folder, outside the runner's state (where the config directories hold credentials)."""
+    return os.path.join(settings.state_dir + "-workshop", os.path.basename(cfg_dir))
+
+
+def workshop(settings, lane_cfg, servers, allowed, system, env, cfg_dir, resume):
+    """The workshop session (E8.7, spike Q9): Claude Code's file and shell tools inside its sandbox (bubblewrap) in
+    dontAsk, never bypassPermissions (spike Q9: it turns the sandbox's network allow list off). Reads and writes of the
+    runner's state (every session's config directory and credentials), the bridge token, the model credential files
+    and the owner's workshop_deny paths are denied (deny rules feed the sandbox's own denyRead/denyWrite); writes are
+    allowed only in the session's work folder; the network only to workshop_domains. The OS boundary (the hardened
+    unit: own user, private /tmp and /proc, process and memory caps, egress proxy) is the second layer: the sandbox
+    alone leaves reads open by default, passes env secrets and caps no processes."""
+    work = workshop_dir(settings, cfg_dir)
+    os.makedirs(work, exist_ok=True)
+    token_file = settings.token_file or os.environ.get("ALMIGHTY_TOKEN_FILE", "")
+    # The token's whole folder: the server's config/almighty holds every agent's token, sign-in state and the policy.
+    secret = [settings.state_dir, token_file, os.path.dirname(os.path.abspath(token_file)) if token_file else "",
+              getattr(settings, "api_key_file", ""), getattr(settings, "oauth_token_file", "")]
+    deny = []
+    for p in [x for x in secret if x] + list(getattr(settings, "workshop_deny", ())):
+        a = os.path.abspath(os.path.expanduser(p))
+        deny += [f"Read(/{a}/**)", f"Edit(/{a}/**)", f"Read(/{a})", f"Edit(/{a})"]
+    rules = {"permissions": {"deny": deny, "allow": [f"Edit(/{os.path.abspath(work)}/**)"]}}
+    return {
+        "model": lane_cfg.model, "effort": lane_cfg.effort, "tools": list(WORKSHOP_TOOLS),
+        "allowed_tools": allowed + list(WORKSHOP_TOOLS),
+        "disallowed_tools": [t for t in REFUSED if t not in WORKSHOP_TOOLS], "mcp_servers": servers, "strict_mcp_config": True,
+        "permission_mode": "dontAsk", "setting_sources": [], "resume": resume,
+        "system_prompt": system if getattr(settings, "system_prompt", "preset") == "plain"
+        else {"type": "preset", "preset": "claude_code", "append": system},
+        "sandbox": {"enabled": True, "autoAllowBashIfSandboxed": True, "allowUnsandboxedCommands": False,
+                    "network": {"allowedDomains": list(getattr(settings, "workshop_domains", ()))}},
+        "settings": json.dumps(rules),
+        # Tools never see a secret in their environment: Claude Code strips the model credential from its tool processes
+        # (CLAUDE_CODE_SUBPROCESS_ENV_SCRUB), and the bridge token's variables are not passed at all.
+        "cwd": work, "env": dict({k: v for k, v in env.items() if not k.startswith("ALMIGHTY_")}, CLAUDE_CONFIG_DIR=cfg_dir,
+                                 CLAUDE_CODE_SUBPROCESS_ENV_SCRUB="1"),
     }
 
 

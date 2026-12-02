@@ -318,7 +318,14 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   call's box and denying its node refuses it (`Gate.zone`, called by `build` with the plan's bounds, `area.prepare`,
   `bot.spawn`, and commands at their source position); unasked above the floor, `build`/`area.prepare`/`bot.spawn`
   pass the gate only with an internal marker (`Gate.ZONE_ONLY`, dropped from incoming parameters) and must lie
-  wholly inside a zone whose `agent_may` lists the node. A bot spawned below owner that stands in a zone
+  wholly inside a zone whose `agent_may` lists the node. `deny` and `agent_may` take effect kinds too (E2.4, rows of the
+  rights table keyed by kind): a command decided by effect is refused below owner where a zone denies a kind it has
+  and meets the box it acts in (what it writes, `CommandZones.shape`: a fill across the zone counts; else the hull of
+  its named coordinates, else its source; `GmServer.kindZones`, layer `zone`; rules' commands too), and unasked a kind
+  the agent lacks is held for that call when that box lies wholly inside a zone whose `agent_may` lists it and the
+  command neither moves nor forks; a zone denying or granting a kind guards like `build` (moving `execute` refused;
+  `GmDecideGameTests.zoneDeniesExplosivesAtSpawn`).
+  A bot spawned below owner that stands in a zone
   denying `bots` or `build` has its programs stopped (`Bots.zoneDenies`, checked every second while it is busy). `[quotas] build_blocks, give_items` per player per hour
   below owner (`policy/Quotas`; 429; a permission plugin's integer node `almighty.quota.build_blocks|give_items`, LuckPerms
   meta, sets one verified online player's own limit, `Nodes.quota`); F15 on profile worlds: the option
@@ -437,6 +444,11 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   difference (576 cases each) is that a kind grant to a role reaches an agent whose ceiling is that role. Cost: about
   0.6 µs per evaluation, the allowance 11–15 µs per call (once per call, not per fork;
   `GmDecideGameTests.tableDecidesAHundredForkExecute` logs it). GameTest `GmGateGameTests.dataRowsChangeMethodDefaults`.
+  One view (E2.13, `RightsView`): `/almighty rights [player <p> | role <r> | agent <a>] [kind]` (level 4) lists the
+  compiled rows that apply (`RightsTable.applying`: who matches, not expired; that kind and `*`), each with what it does,
+  who, where, how much, `source` and `until`; `status {rows: true[, kind]}` returns the same rows in `rights.rows`.
+  A permission plugin's per-player values are read at evaluation, not compiled, so `/almighty check` shows decisions
+  with them (`RightsViewTest`, `GmGateGameTests.rightsViewMatchesCheck`).
 - `policy/DenyList`: built-in deny list (from `crash_guard.py`), refused for every agent and harness: `stop`, `reload`,
   `save-off`, `save-all flush`, `forceload add`, `tick rate` > 100, `almighty …` (agents and policy are the owner's),
   far commands, builds, areas and bot spawns at Sable plot coordinates (|x| or |z| ≥ 20 000 000), bot chat commands;

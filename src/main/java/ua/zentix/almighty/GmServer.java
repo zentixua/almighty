@@ -2110,6 +2110,9 @@ public final class GmServer {
         }
         final Journal.Records rec;
         final List<Object[]> pieces;
+        // Positions skipped for a block whose mod is gone: the change is then not wholly undone and stays revertible
+        // (the owner may force it later, or revert again once the mod is back).
+        int missingSkipped;
         try {
             Journal.Records r;
             try {
@@ -2134,11 +2137,16 @@ public final class GmServer {
             // force (console or an owner command, never an agent) also reverts positions whose new block is gone (what
             // stands there now is unknown to the world), never one whose old block is gone (it cannot be written).
             boolean force = caller == null && params != null && params.has("force") && params.get("force").getAsBoolean();
+            int skipped = 0;
             for (int i = 0; i < rec.size(); i++) {
-                if (rec.before()[i] == null || (rec.after()[i] == null && !force)) continue;
+                if (rec.before()[i] == null || (rec.after()[i] == null && !force)) {
+                    skipped++;
+                    continue;
+                }
                 if (only == null || only.block(rec.dims().get(rec.dim()[i]), rec.pos()[i])) kept.add(i);
             }
-            if (kept.isEmpty() && !rec.missing().isEmpty() && rec.players().isEmpty() && rec.entities().isEmpty()) {
+            missingSkipped = skipped;
+            if (only == null && kept.isEmpty() && skipped > 0 && rec.players().isEmpty() && rec.entities().isEmpty()) {
                 throw RpcException.conflict("Change " + id + " wrote only blocks whose mod is gone: " + rec.missing());
             }
             for (int i : kept) {
@@ -2202,6 +2210,7 @@ public final class GmServer {
             journal.reverting(id, false);
             throw RpcException.conflict("Change " + id + " was already undone");
         }
+        final int skippedFinal = missingSkipped;
         CompletableFuture<JsonObject> result = onMain(() -> {
             List<Job> started = new ArrayList<>();
             try {
@@ -2224,7 +2233,7 @@ public final class GmServer {
             }
             // Entities and players at once, once the block pieces are queued (newest record first).
             JsonObject others = only == null ? revertOthers(rec, id) : restoreFor(rec, id, only);
-            boolean whole = only == null && !others.has("incomplete");
+            boolean whole = only == null && !others.has("incomplete") && skippedFinal == 0;
             Journal.Change now = Journal.current();
             long by = now == null ? 0 : now.id;
             // Marked undone only when every piece has finished; a failed piece leaves the change revertible again.
@@ -2240,11 +2249,13 @@ public final class GmServer {
             out.add("jobs", jobs);
             out.addProperty("positions", pieces.stream().mapToInt(p -> (int) p[5]).sum());
             if (only != null) out.addProperty("part_of", only.player().toString());
-            if (!rec.missing().isEmpty()) {
-                // Positions skipped because their block's mod is gone, by block name (hole 8, E0.10).
+            if (skippedFinal > 0) {
+                // Positions skipped because their block's mod is gone, by block name (hole 8, E0.10); the change stays
+                // revertible.
                 JsonObject missing = new JsonObject();
                 rec.missing().forEach(missing::addProperty);
                 out.add("missing_mod", missing);
+                out.addProperty("skipped", skippedFinal);
             }
             for (String k : others.keySet()) out.add(k, others.get(k));
             out.addProperty("note", "what changed since is left: positions as conflicts in each job, player slots and effects as conflicts per player; "

@@ -172,8 +172,9 @@ public final class BuildJob extends Job {
         BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
         for (int i = 0; i < n; i++) {
             p.set(pos[i]);
-            // No new block (its mod is gone, the owner forced the revert): any state there now is reverted.
-            s.add(p, before[i], tags[i], after[i] == null ? ANY : Block.getId(after[i]));
+            // No new block (its mod is gone, the owner forced the revert): the world loads it as air, so air is what the
+            // change left there; anything built since is a conflict as usual.
+            s.add(p, before[i], tags[i], Block.getId(after[i] == null ? net.minecraft.world.level.block.Blocks.AIR.defaultBlockState() : after[i]));
             int[] c = {p.getX(), p.getY(), p.getZ()};
             for (int a = 0; a < 3; a++) {
                 b[a] = Math.min(b[a], c[a]);
@@ -385,11 +386,7 @@ public final class BuildJob extends Job {
         return h;
     }
 
-    /** An expected state for a forced journal revert: whatever stands there. */
-    private static final int ANY = -1;
-
     private static boolean holds(BlockState now, int expected, boolean blockOnly) {
-        if (expected == ANY) return true;
         return blockOnly ? now.getBlock() == Block.stateById(expected).getBlock() : Block.getId(now) == expected;
     }
 

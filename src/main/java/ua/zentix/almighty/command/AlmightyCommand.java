@@ -81,8 +81,10 @@ public final class AlmightyCommand {
         root.then(Commands.literal("undo").then(Commands.argument("change", IntegerArgumentType.integer(1))
                 .executes(c -> undo(c.getSource(), IntegerArgumentType.getInteger(c, "change")))));
         // Hard rule 2 at incident scale (E0.10): everything an agent (or every agent: "all") did since a time.
-        root.then(Commands.literal("undo").then(owner("since").then(Commands.argument("time", StringArgumentType.word())
+        // The time is a duration (30m, 1h30m) or a time of day: 12.30, or "12:30" in quotes (a word cannot hold a colon).
+        root.then(Commands.literal("undo").then(owner("since").then(Commands.argument("time", StringArgumentType.string())
                 .executes(c -> undoSince(c.getSource(), StringArgumentType.getString(c, "time"), null, false))
+                .then(Commands.literal("force").executes(c -> undoSince(c.getSource(), StringArgumentType.getString(c, "time"), null, true)))
                 .then(Commands.argument("name", StringArgumentType.word()).suggests(AGENTS)
                         .executes(c -> undoSince(c.getSource(), StringArgumentType.getString(c, "time"), StringArgumentType.getString(c, "name"), false))
                         .then(Commands.literal("force")
@@ -363,9 +365,9 @@ public final class AlmightyCommand {
             since = System.currentTimeMillis() - back.toMillis();
         } else {
             try {
-                since = ua.zentix.almighty.policy.RoleCalls.until(time, gm.policies().current().timezone(), java.time.Instant.now()) - 86_400_000L;
+                since = ua.zentix.almighty.policy.RoleCalls.until(time.replace('.', ':'), gm.policies().current().timezone(), java.time.Instant.now()) - 86_400_000L;
             } catch (ua.zentix.almighty.bridge.RpcException e) {
-                source.sendFailure(Component.literal("Since when: a duration (30m, 1h30m, 2d) or a time of day HH:MM, not " + time));
+                source.sendFailure(Component.literal("Since when: a duration (30m, 1h30m, 2d) or a time of day (12.30, or \"12:30\" in quotes), not " + time));
                 return 0;
             }
         }

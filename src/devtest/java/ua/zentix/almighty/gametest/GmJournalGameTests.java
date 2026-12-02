@@ -437,6 +437,13 @@ public final class GmJournalGameTests {
         set(gm, a, q, "minecraft:diamond_block");
         // Someone changes the agent's block afterwards: a conflict, left as it is.
         h.getLevel().setBlockAndUpdate(q, Blocks.LAPIS_BLOCK.defaultBlockState());
+        // The owner's command parses a duration, a time of day with a dot or quoted with a colon, and force without an agent.
+        var dispatcher = h.getLevel().getServer().getCommands().getDispatcher();
+        for (String typed : new String[] {"almighty undo since 1h30m since-a", "almighty undo since 12.30 all force",
+                "almighty undo since \"12:30\" since-a", "almighty undo since 1m force"}) {
+            var parse = dispatcher.parse(typed, h.getLevel().getServer().createCommandSourceStack());
+            check(!parse.getReader().canRead() && parse.getExceptions().isEmpty() && parse.getContext().getCommand() != null, "does not parse: " + typed);
+        }
         java.util.concurrent.CompletableFuture<JsonObject> undone = gm.undoSince(since, "since-a", false);
         h.succeedWhen(() -> {
             check(undone.isDone(), "still undoing");
@@ -487,6 +494,8 @@ public final class GmJournalGameTests {
             check(r.has("missing_mod") && r.getAsJsonObject("missing_mod").get("vanishedmod:gizmo_block").getAsInt() == 1, "named: " + r);
             check(h.getLevel().getBlockState(gold).isAir(), "the other position reverted: " + h.getLevel().getBlockState(gold));
             check(h.getLevel().getBlockState(diamond).is(Blocks.DIAMOND_BLOCK), "the skipped position untouched");
+            // Partly reverted: not marked undone, so the owner can still force it or revert again once the mod is back.
+            check(!gm.journal().describe(change).has("undone_by"), "a change with skipped blocks was marked undone");
         });
     }
 }

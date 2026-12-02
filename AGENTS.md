@@ -628,8 +628,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   over 64 such pieces, as when writes alternate between far places, pieces are 128×128-block regions instead),
   all or nothing, and the change is marked undone only when every piece finished. A block whose mod is gone is never written as air: its positions
   are skipped as conflicts named in `missing_mod` and the rest reverts (E0.10, `Journal.Records.missing`); the owner's
-  force (`/almighty undo since … force`) also reverts positions whose new block is gone. `/almighty undo since <30m|HH:MM>
-  [agent|all] [force]` (level 4, `GmServer.undoSince`) reverts every change of that agent (all: every agent's, not the
+  force (`/almighty undo since … force`) also reverts positions whose new block is gone. `/almighty undo since <30m|12.30>
+  [agent|all] [force]` (level 4, `GmServer.undoSince`; a change with skipped blocks is not marked undone, so it stays revertible) reverts every change of that agent (all: every agent's, not the
   owner's own) since then, newest first, each after the one before finished, with one summary line (conflicts,
   missing_mod, failed) (`GmJournalGameTests.undoSinceRevertsOnlyThatAgentNewestFirst`, `aMissingModsBlockIsSkippedTheRestReverts`). Caveat: work the server thread runs inside a GM call (a script that loads a chunk drains queued
   tasks, player packets included) is recorded into that call's change; scripts must not load chunks (deny list).

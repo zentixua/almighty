@@ -192,7 +192,7 @@ public final class Consistency {
             Journal.Change change = Journal.current();
             Globals.Recorded before = change != null && shape != null && shape.global() != null
                     ? Globals.before(server, Globals.kind(shape.global(), shape.dim())) : null;
-            java.util.Set<String> objectives = change != null && shape != null && objectiveAdd(shape) ? Globals.objectives(server) : null;
+            java.util.Map<String, java.util.Set<String>> objectives = change != null && shape != null && adds(shape) ? Globals.added(server) : null;
             JsonArray r = run.run(i);
             if (r.size() > 0 && r.get(0) instanceof JsonObject first) {
                 if (shape != null) global(caller, params, shape, lines.get(i), first);
@@ -216,10 +216,10 @@ public final class Consistency {
         for (CommandZones.Shape s : shapes) {
             if (s == null) continue;
             if (s.global() != null) before.computeIfAbsent(Globals.kind(s.global(), s.dim()), k -> Globals.before(server, k));
-            objectives |= objectiveAdd(s);
+            objectives |= adds(s);
             unrecorded |= unrecorded(s);
         }
-        java.util.Set<String> names = objectives ? Globals.objectives(server) : null;
+        java.util.Map<String, java.util.Set<String>> names = objectives ? Globals.added(server) : null;
         JsonElement out = work.get();
         for (Globals.Recorded b : before.values()) record(server, change, null, b, null);
         record(server, change, null, null, names);
@@ -235,18 +235,25 @@ public final class Consistency {
 
     /**
      * E3.2: a global setting a line changed goes into its change (record type 9) with what restores the value before; an
-     * objective it added, as its removal; scores, teams and boss bars, which nothing records, make the change's undo
-     * partial.
+     * objective, team or boss bar it added, as its removal (G17; a team or boss bar only while it is as the line left it);
+     * scores and other team and boss bar edits, which nothing records, make the change's undo partial.
      */
     private static void record(MinecraftServer server, Journal.Change change, CommandZones.Shape shape, Globals.Recorded before,
-                               java.util.Set<String> objectives) {
+                               java.util.Map<String, java.util.Set<String>> objectives) {
         if (before != null) {
             String after = Globals.fingerprint(server, before.kind());
             if (!after.equals(before.after())) change.global(before.kind(), after, before.restore());
         }
         if (objectives != null) {
-            for (String name : Globals.objectives(server)) {
-                if (!objectives.contains(name)) change.global("objective " + name, "exists", List.of("scoreboard objectives remove " + name));
+            var now = Globals.added(server);
+            for (String name : now.get("objective")) {
+                if (!objectives.get("objective").contains(name)) change.global("objective " + name, "exists", List.of("scoreboard objectives remove " + name));
+            }
+            for (String name : now.get("team")) {
+                if (!objectives.get("team").contains(name)) change.global("team " + name, Globals.fingerprint(server, "team " + name), List.of("team remove " + name));
+            }
+            for (String id : now.get("bossbar")) {
+                if (!objectives.get("bossbar").contains(id)) change.global("bossbar " + id, Globals.fingerprint(server, "bossbar " + id), List.of("bossbar remove " + id));
             }
         }
         if (shape != null && unrecorded(shape)) change.unrecorded();
@@ -259,6 +266,15 @@ public final class Consistency {
         return at < s.literals().size() ? s.literals().get(at) : null;
     }
 
+    /** Whether a command adds an objective, a team or a boss bar (G17: each undone by removing it). */
+    private static boolean adds(CommandZones.Shape s) {
+        if (objectiveAdd(s)) return true;
+        int run = s.literals().lastIndexOf("run");
+        int at = run >= 0 ? run + 1 : 0;
+        return s.literals().size() > at + 1 && (s.literals().get(at).equals("team") || s.literals().get(at).equals("bossbar"))
+                && s.literals().get(at + 1).equals("add");
+    }
+
     private static boolean objectiveAdd(CommandZones.Shape s) {
         int run = s.literals().lastIndexOf("run");
         int at = run >= 0 ? run + 1 : 0;
@@ -266,15 +282,15 @@ public final class Consistency {
                 && s.literals().get(at + 2).equals("add");
     }
 
-    /** Scoreboard players and objective edits other than add, teams and boss bars: undo does not put them back. */
+    /** Scoreboard players and objective edits other than add, team and boss bar edits other than add: undo does not put them back. */
     private static boolean unrecorded(CommandZones.Shape s) {
         String root = root(s), next = second(s);
         if (next == null) return false;
         return switch (root) {
             case "scoreboard" -> !objectiveAdd(s) && !(next.equals("objectives") && s.literals().contains("list"))
                     && !(next.equals("players") && (s.literals().contains("get") || s.literals().contains("list")));
-            case "team" -> !next.equals("list");
-            case "bossbar" -> !next.equals("list") && !next.equals("get");
+            case "team" -> !next.equals("list") && !next.equals("add");
+            case "bossbar" -> !next.equals("list") && !next.equals("get") && !next.equals("add");
             default -> false;
         };
     }

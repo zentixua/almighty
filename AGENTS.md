@@ -821,9 +821,9 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   (`GmJournalGameTests.killedEntitiesComeBackWhileTheirDropsLie`).
   Global settings (E3.2, `world/Globals`): a `command` or `function` line the global lane parses as time, weather, a game rule,
   difficulty or the world border records (type 9) the fingerprint it left and the vanilla commands that restore the value
-  before it (commands, not the settings' Java APIs, which differ between 1.21.1 and 26.x); an objective it adds records
-  its removal; an undo runs them newest first while the setting still holds what the change left (`globals.restored`,
-  `conflicts`); score, team and boss bar edits make the change's undo partial (`unrecorded`). Rules' and scripts' commands
+  before it (commands, not the settings' Java APIs, which differ between 1.21.1 and 26.x); an objective, a team or a boss bar it
+  adds records its removal (G17: `team add` and `bossbar add` are journal in the vanilla table); an undo runs them newest first while the setting still holds what the change left (`globals.restored`,
+  `conflicts`); score edits and other team and boss bar edits make the change's undo partial (`unrecorded`). Rules' and scripts' commands
   are not recorded; a function the owner runs in one go records the settings its lines name, read around the whole run
   (`Consistency.recordAround`); the border is per dimension on 26.x (`worldborder <dim>`), its size the target it moves to
   (`GmJournalGameTests.undoRestoresGlobalSettings`, `undoRestoresAFunctionsGlobalSettings`).

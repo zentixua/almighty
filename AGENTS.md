@@ -664,8 +664,10 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   wrote nothing, `Change.keep`); an untagged explosion centred in one
   records into that change (a mod's delayed strike), and the result carries `explosions {undo, within, seconds}`,
   which the summary line states (F8a, `BriefTest`; `GmBlastGameTests.delayedStrikeInWindowUndone`). Strike
-  snapshots (F8b, `audit/StrikeShots`): the same call copies the block sections (air-only ones as a mark) and block
-  entity data of the loaded chunks within the table's `reach` (`EffectTable.Entry.reach`, default 48, at most 512)
+  snapshots (F8b, `audit/StrikeShots`): the same call, and any command whose effect-table entry names a `reach` whatever
+  its kind (E3.10: a mod's terraform as much as its nuke; no explosion window then), copies the block sections (air-only
+  ones as a mark) and block entity data of the loaded chunks within the table's `reach` (`EffectTable.Entry.reach`,
+  default 48 for an explosive one, at most 512)
   and chunks loading there in the window (the loaders' chunk-load event, before anything writes to them); a chunk
   unloading is copied as it leaves (its comparison queued for the slices) and that copy is its new baseline. When the window ends (2 ms slices at
   tick end) or before an undo (`StrikeShots.finish`; unloaded chunks are leased first; the bridge thread waits), each
@@ -676,7 +678,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   contents (no duplicate). Block entity data: 8 192 tags over all snapshots. Why not the write hook alone: Incoming 3.14.3's 1 kt ruins sent 2.9 % of 194 501
   changed positions through `LevelChunk.setBlockState`, write sections directly and swap section objects. Bounded:
   32 768 copied sections in all, 8 192 block entities per snapshot. `-Dalmighty.strike.measure=true` logs how many
-  recorded positions the hook saw (`GmBlastGameTests.strikeWithoutExplosionUndone`, `EffectTableTest.reachReadAndBounded`).
+  recorded positions the hook saw (`GmBlastGameTests.strikeWithoutExplosionUndone`, `reachKindGetsSnapshot`, `EffectTableTest.reachReadAndBounded`).
   Killed living entities (E3.4, `mixin/LivingEntityDeathMixin` on `die`): inside GM work the entity's data (health set
   to its maximum), UUID and place go into the change (record type 12) with the item drops and orbs its death spawned
   (tagged `almighty.k<change>` by `ServerLevelMixin`); an undo brings it back through vanilla's `summon` (a new UUID, no

@@ -1569,8 +1569,12 @@ public final class GmServer {
      * Feedback F8 (and F8a's answer): before a {@code command} or {@code function} call runs, its commands are read by
      * effect; each one the reader classifies {@code world.explosive} opens a strike window of the call's change around
      * every place it acts at (its source's position if it names none), so a delayed strike's untagged blasts there
-     * are journaled too ({@link Journal#strike}). Returns the explosive commands (empty: none, or no change records
-     * this call), for the result's {@code explosions} line. Server thread; never fails the call.
+     * are journaled too ({@link Journal#strike}). Any command whose effect-table entry names a {@code reach}, whatever
+     * its kind (a mod's terraform as much as its nuke, E3.10), also gets an area snapshot of that reach
+     * ({@link ua.zentix.almighty.audit.StrikeShots}): what it changes there without the write hook (sections written
+     * straight, swapped section objects) is recorded when the window closes; an explosive command without one gets the
+     * window's own reach. Returns the explosive commands (empty: none, or no change records this call), for the
+     * result's {@code explosions} line. Server thread; never fails the call.
      */
     public java.util.List<String> strikes(ua.zentix.almighty.bridge.Caller caller, String method, JsonObject params,
                                           ua.zentix.almighty.act.CommandRunner.As as) {
@@ -1583,8 +1587,14 @@ public final class GmServer {
                     new ua.zentix.almighty.bridge.Args(params, caller), as);
             java.util.List<String> out = new ArrayList<>();
             for (var e : effects.read(source, commands, caller.requester())) {
-                if (!e.kinds().contains("world.explosive")) continue;
-                out.add(e.command());
+                boolean explosive = e.kinds().contains("world.explosive");
+                // The table's reach for this command (a nuke's ruins reach far beyond a missile's crater; a mod's
+                // terraform names its own), else the window's for an explosive one; no reach and not explosive: nothing.
+                var match = e.matched() == null ? null : effects.table().lookup(java.util.List.of(e.matched().split("\\.")));
+                int named = match != null ? match.entry().reach() : 0;
+                if (!explosive && named <= 0) continue;
+                int reach = named > 0 ? named : Journal.STRIKE_REACH;
+                if (explosive) out.add(e.command());
                 // Kept even if the call itself writes nothing: a delayed strike records into it later (F8 review).
                 change.keep();
                 String dim = e.dim() != null ? e.dim() : ua.zentix.almighty.platform.Mc.id(source.getLevel().dimension()).toString();
@@ -1593,11 +1603,9 @@ public final class GmServer {
                         ? source.getLevel() : ua.zentix.almighty.world.Dims.level(server, dim);
                 java.util.List<int[]> at = new ArrayList<>(e.places().subList(0, Math.min(16, e.places().size())));
                 if (at.isEmpty()) at.add(new int[] {(int) Math.floor(source.getPosition().x), 0, (int) Math.floor(source.getPosition().z)});
-                // The table's reach for this command (a nuke's ruins reach far beyond a missile's crater), else the window's.
-                var match = e.matched() == null ? null : effects.table().lookup(java.util.List.of(e.matched().split("\\.")));
-                int reach = match != null && match.entry().reach() > 0 ? match.entry().reach() : Journal.STRIKE_REACH;
                 for (int[] p : at) {
-                    journal.strike(change.id, dim, p[0], p[2]);
+                    // Untagged explosions centred near it belong to an explosive command's change only.
+                    if (explosive) journal.strike(change.id, dim, p[0], p[2]);
                     if (level != null) strikeShots.take(change.id, level, p[0], p[2], reach);
                 }
             }

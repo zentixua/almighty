@@ -38,6 +38,13 @@ import java.util.TreeMap;
  * "journal"}}) beside the kinds by target. Every kind some entry or default marks {@code journal} is backed by a GameTest
  * that performs it and reverts it ({@code GmUndoKindGameTests.everyJournalKindHasATest}); {@code read} changes nothing.
  *
+ * <p>Conflicts are settled from kinds (E8.6, ADR-12), so a mod's or datapack's command joins by its table alone:
+ * {@code "lane": {"<kind>": true}} names the kinds whose commands change a setting the whole server shares (the global
+ * lane, {@code world/GlobalLane}); {@code "holds": {"<kind>": true}} the kinds whose commands hold the box they act in
+ * for their request ({@code world/Holds}). An entry overrides its kind's: {@code "lane": false} keeps it out (scores and
+ * teams are many settings, not one), {@code "lane": <n>} puts it in with its first {@code n} parsed nodes (literals or
+ * arguments, as typed) naming the setting ({@code gamerule <rule>}; else the root); {@code "holds": true|false}.
+ *
  * <p>Prior art: datapack JSON read through the resource manager, as tags and the mod's notes are; Brigadier's literal
  * path written dotted as FTB Ranks and Vanilla Permissions name command nodes.
  */
@@ -89,9 +96,10 @@ public final class EffectTable {
      * One path's kind: the same for any target, or by target; {@code undoable} by target overrides the kind's default
      * (empty: the default).
      */
-    public record Entry(String kind, Map<Target, String> byTarget, String size, int reach, Map<Target, Undoable> undoable) {
+    public record Entry(String kind, Map<Target, String> byTarget, String size, int reach, Map<Target, Undoable> undoable, Integer lane,
+                        Boolean holds) {
         public Entry(String kind, Map<Target, String> byTarget) {
-            this(kind, byTarget, null, 0, Map.of());
+            this(kind, byTarget, null, 0, Map.of(), null, null);
         }
 
         /** The entry's own undoable for a target; null: the kind's default. */
@@ -123,10 +131,39 @@ public final class EffectTable {
 
     private final Map<String, Entry> paths;
     private final Map<String, Undoable> kindUndoable;
+    private final Map<String, Boolean> kindLane;
+    private final Map<String, Boolean> kindHolds;
 
     EffectTable(Map<String, Entry> paths, Map<String, Undoable> kindUndoable) {
+        this(paths, kindUndoable, Map.of(), Map.of());
+    }
+
+    EffectTable(Map<String, Entry> paths, Map<String, Undoable> kindUndoable, Map<String, Boolean> kindLane, Map<String, Boolean> kindHolds) {
         this.paths = Map.copyOf(paths);
         this.kindUndoable = Map.copyOf(kindUndoable);
+        this.kindLane = Map.copyOf(kindLane);
+        this.kindHolds = Map.copyOf(kindHolds);
+    }
+
+    /** How a command (its literal path, after {@code execute … run}) takes part in settling conflicts (E8.6). */
+    public record Conflicts(int laneDepth, boolean holds, int reach) {
+        static final Conflicts NONE = new Conflicts(0, false, 0);
+    }
+
+    /**
+     * Whether the command at {@code path} changes a shared setting ({@code laneDepth}: how many of its first nodes name
+     * the setting, 0 if it is none) and whether it holds the box it acts in. Read
+     * for the kind the entry gives a command without targets: settings and blocks have none. A command no table names
+     * ({@code mods}) does neither: its own table classifies it.
+     */
+    public Conflicts conflicts(List<String> path) {
+        Match m = lookup(path);
+        if (m == null) return Conflicts.NONE;
+        Entry e = m.entry();
+        String kind = e.kind(Target.NONE);
+        int depth = e.lane() != null ? e.lane() : kindLane.getOrDefault(kind, false) ? 1 : 0;
+        boolean holds = e.holds() != null ? e.holds() : kindHolds.getOrDefault(kind, false);
+        return new Conflicts(depth, holds, e.reach());
     }
 
     /** A kind's default undoable; {@code none} when no file names it (never promise what is not tested). */
@@ -186,6 +223,7 @@ public final class EffectTable {
     public static EffectTable parse(Map<String, String> files, List<String> errors) {
         Map<String, Entry> out = new LinkedHashMap<>();
         Map<String, Undoable> kinds = new LinkedHashMap<>();
+        Map<String, Boolean> lane = new LinkedHashMap<>(), holds = new LinkedHashMap<>();
         files.forEach((name, text) -> {
             JsonObject root;
             try {
@@ -209,8 +247,10 @@ public final class EffectTable {
                     errors.add(name + ": undoable: an object of kinds");
                 }
             }
+            kindFlags(root, "lane", name, lane, errors);
+            kindFlags(root, "holds", name, holds, errors);
             if (!(root.get("commands") instanceof JsonObject commands)) {
-                if (!root.has("undoable")) errors.add(name + ": no \"commands\" object");
+                if (!root.has("undoable") && !root.has("lane") && !root.has("holds")) errors.add(name + ": no \"commands\" object");
                 return;
             }
             for (Map.Entry<String, JsonElement> c : commands.entrySet()) {
@@ -222,7 +262,38 @@ public final class EffectTable {
                 }
             }
         });
-        return new EffectTable(out, kinds);
+        return new EffectTable(out, kinds, lane, holds);
+    }
+
+    /** A top-level {@code {"<kind>": true|false}} object (lane, holds): later files override per kind. */
+    private static void kindFlags(JsonObject root, String key, String name, Map<String, Boolean> into, List<String> errors) {
+        if (!root.has(key)) return;
+        if (!(root.get(key) instanceof JsonObject o)) {
+            errors.add(name + ": " + key + ": an object of kinds");
+            return;
+        }
+        for (Map.Entry<String, JsonElement> k : o.entrySet()) {
+            try {
+                if (!(k.getValue() instanceof com.google.gson.JsonPrimitive b) || !b.isBoolean()) throw new IllegalArgumentException("true or false");
+                into.put(kind(k.getKey()), b.getAsBoolean());
+            } catch (IllegalArgumentException e) {
+                errors.add(name + ": " + key + ": " + k.getKey() + ": " + e.getMessage());
+            }
+        }
+    }
+
+    /** An entry's {@code lane}: false (never), or how many literals name the setting (1 to 8). */
+    private static Integer lane(JsonElement v) {
+        if (v instanceof com.google.gson.JsonPrimitive p) {
+            if (p.isBoolean() && !p.getAsBoolean()) return 0;
+            if (p.isNumber() && p.getAsInt() >= 1 && p.getAsInt() <= 8 && p.getAsDouble() == p.getAsInt()) return p.getAsInt();
+        }
+        throw new IllegalArgumentException("lane: false, or how many literals name the setting (1 to 8)");
+    }
+
+    private static Boolean holds(JsonElement v) {
+        if (v instanceof com.google.gson.JsonPrimitive p && p.isBoolean()) return p.getAsBoolean();
+        throw new IllegalArgumentException("holds: true or false");
     }
 
     private static Map<Target, Undoable> undoable(JsonElement v) {
@@ -251,8 +322,8 @@ public final class EffectTable {
         if (v.getAsJsonObject().has("kind")) {
             JsonObject o = v.getAsJsonObject();
             for (String k : o.keySet()) {
-                if (!k.equals("kind") && !k.equals("size") && !k.equals("reach") && !k.equals("undoable")) {
-                    throw new IllegalArgumentException("unknown key " + k + " (kind, size, reach, undoable)");
+                if (!Set.of("kind", "size", "reach", "undoable", "lane", "holds").contains(k)) {
+                    throw new IllegalArgumentException("unknown key " + k + " (kind, size, reach, undoable, lane, holds)");
                 }
             }
             if (!o.get("kind").isJsonPrimitive()) throw new IllegalArgumentException("kind: a kind");
@@ -268,13 +339,24 @@ public final class EffectTable {
                 }
                 reach = o.get("reach").getAsInt();
             }
-            return new Entry(kind(o.get("kind").getAsString()), Map.of(), size, reach, o.has("undoable") ? undoable(o.get("undoable")) : Map.of());
+            return new Entry(kind(o.get("kind").getAsString()), Map.of(), size, reach, o.has("undoable") ? undoable(o.get("undoable")) : Map.of(),
+                    o.has("lane") ? lane(o.get("lane")) : null, o.has("holds") ? holds(o.get("holds")) : null);
         }
         Map<Target, String> by = new java.util.EnumMap<>(Target.class);
         Map<Target, Undoable> undo = Map.of();
+        Integer lane = null;
+        Boolean holds = null;
         for (Map.Entry<String, JsonElement> t : v.getAsJsonObject().entrySet()) {
             if (t.getKey().equals("undoable")) {
                 undo = undoable(t.getValue());
+                continue;
+            }
+            if (t.getKey().equals("lane")) {
+                lane = lane(t.getValue());
+                continue;
+            }
+            if (t.getKey().equals("holds")) {
+                holds = holds(t.getValue());
                 continue;
             }
             Target target = target(t.getKey());
@@ -282,7 +364,7 @@ public final class EffectTable {
             by.put(target, kind(t.getValue().getAsString()));
         }
         if (by.isEmpty()) throw new IllegalArgumentException("no kinds");
-        return new Entry(null, by, null, 0, undo);
+        return new Entry(null, by, null, 0, undo, lane, holds);
     }
 
     private static String kind(String k) {

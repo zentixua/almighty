@@ -16,8 +16,9 @@ import java.util.function.LongSupplier;
  * holder, instead of silently overwriting a build its player was just told is done. Work for the same owner (the same
  * requester, or the same agent unasked) never blocks itself.
  *
- * <p>A hold is keyed by the journal change of the call that made it: a build or a command's fill, setblock or clone
- * declares its box before it runs ({@link #take}); other block work (scripts, functions, commands that move with
+ * <p>A hold is keyed by the journal change of the call that made it: a build, or a command whose kind holds in the
+ * effect tables (E8.6, ADR-12: fill, setblock, clone, a mod's block command by its table), declares its box before it
+ * runs ({@link #take}); other block work (scripts, functions, commands that move with
  * {@code execute}) is held from the box its journal change actually wrote, once it ends ({@link #ended}). So nothing
  * the journal recorded escapes, though such undeclared work is checked only against holds, not held before it runs.
  *

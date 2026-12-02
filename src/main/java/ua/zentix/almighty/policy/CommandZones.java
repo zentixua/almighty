@@ -35,11 +35,6 @@ public final class CommandZones {
     /** {@code execute} subcommands that change the source's position, dimension or entity. */
     static final Set<String> MOVES = Set.of("as", "at", "positioned", "in", "align", "anchored", "rotated", "facing", "on", "summon");
     static final Set<String> EDITS = Set.of("fill", "setblock", "clone", "place", "fillbiome", "summon", "loot");
-    /**
-     * Commands whose box holds blocks for a request (VISION V22, {@code world/Holds}): what writes block states. Not
-     * summon or loot (entities and items), nor fillbiome (biomes, which the journal does not record).
-     */
-    static final Set<String> BLOCK_EDITS = Set.of("fill", "setblock", "clone", "place");
     /** Commands that run other commands unseen (a datapack function's lines): refused while places are protected. */
     static final Set<String> UNSEEN = Set.of("function", "schedule");
     static final Set<String> WRITES = Set.of("modify", "merge", "remove", "replace", "insert", "store");
@@ -49,20 +44,34 @@ public final class CommandZones {
     /**
      * One command as vanilla's dispatcher parses it with its source: the literal path (execute's included), whether an
      * execute modifier moves where it runs, the box it edits blocks in ({@code lo}/{@code hi}, null if it edits none),
-     * every coordinate it names, and the global setting it changes ({@link #global}: null if none). Null as a whole if
-     * the command does not parse (vanilla refuses it when it runs).
+     * every coordinate it names, the global setting it changes ({@code global}: null if none) and the box it holds for
+     * its request ({@code hold}: null if none), both read from the effect tables (E8.6, ADR-12). Null as a whole if the
+     * command does not parse (vanilla refuses it when it runs).
      */
-    public record Shape(List<String> literals, boolean moved, String dim, int[] here, List<int[]> points, int[] lo, int[] hi, String global) {
+    public record Shape(List<String> literals, boolean moved, String dim, int[] here, List<int[]> points, int[] lo, int[] hi, String global,
+                        int[][] hold) {
         /**
-         * Whether the command writes blocks ({@link #BLOCK_EDITS}) in a box known before it runs: no execute modifier
-         * moves it first. The box holds for its request.
+         * Whether the command holds a box known before it runs: its kind holds ({@code "holds"} in the effect tables:
+         * blocks and explosions, a mod's command by its own table) and no execute modifier moves it first.
          */
         public boolean boxKnown() {
-            return lo != null && !moved && literals.stream().anyMatch(BLOCK_EDITS::contains);
+            return hold != null && !moved;
+        }
+
+        public int[] holdLo() {
+            return hold[0];
+        }
+
+        public int[] holdHi() {
+            return hold[1];
         }
     }
 
-    public static Shape shape(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command) {
+    /**
+     * The command's shape; {@code table} decides what it holds and whether it is a shared setting (an empty table: neither).
+     */
+    public static Shape shape(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command,
+                              ua.zentix.almighty.policy.effect.EffectTable table) {
         String text = command.startsWith("/") ? command.substring(1) : command;
         Vec3 at = source.getPosition();
         int[] here = {(int) Math.floor(at.x), (int) Math.floor(at.y), (int) Math.floor(at.z)};
@@ -70,17 +79,26 @@ public final class CommandZones {
         if (!parsed.getExceptions().isEmpty() || parsed.getReader().canRead()) return null;
         List<String> literals = new ArrayList<>();
         List<int[]> points = new ArrayList<>();
+        // The command that finally runs (after execute … run), aliases named by what they redirect to, as the effect
+        // reader names it (CommandWalk), and how many nodes it has: a setting command names the value it sets.
+        List<String> path = new ArrayList<>();
+        List<String> runText = new ArrayList<>();
         boolean inExecute = false, moved = false;
-        CommandContextBuilder<CommandSourceStack> last = parsed.getContext();
         for (CommandContextBuilder<CommandSourceStack> c = parsed.getContext(); c != null; c = c.getChild()) {
-            last = c;
             for (ParsedCommandNode<CommandSourceStack> n : c.getNodes()) {
+                runText.add(n.getRange().get(text));
                 if (!(n.getNode() instanceof LiteralCommandNode<CommandSourceStack> l)) continue;
                 String lit = l.getLiteral();
                 if (lit.equals("execute")) inExecute = true;
                 else if (lit.equals("run")) inExecute = false;
                 else if (inExecute && MOVES.contains(lit)) moved = true;
                 literals.add(lit);
+                if (l.getRedirect() == dispatcher.getRoot()) {
+                    path.clear();
+                    runText.clear();
+                } else {
+                    path.add(l.getRedirect() instanceof LiteralCommandNode<CommandSourceStack> to && !inExecute ? to.getLiteral() : lit);
+                }
             }
             for (ParsedArgument<CommandSourceStack, ?> a : c.getArguments().values()) {
                 if (a.getResult() instanceof Coordinates co) {
@@ -108,37 +126,32 @@ public final class CommandZones {
                 }
             }
         }
-        return new Shape(List.copyOf(literals), moved, Dims.id(source.getLevel()), here, points, lo, hi, global(last, text));
-    }
-
-    /** Settings the whole server shares, by the command that sets them (the global lane, VISION V22). */
-    static final Set<String> GLOBAL = Set.of("time", "weather", "gamerule", "difficulty", "worldborder");
-
-    /**
-     * The global setting the command (its last context: what {@code execute … run} runs) changes, or null: {@code time}
-     * (set, add), {@code weather}, {@code gamerule <rule>} (with a value), {@code difficulty} (with a value),
-     * {@code worldborder} (anything but get). Queries change nothing.
-     */
-    static String global(CommandContextBuilder<CommandSourceStack> c, String text) {
-        List<ParsedCommandNode<CommandSourceStack>> nodes = c.getNodes();
-        if (nodes.isEmpty() || !(nodes.get(0).getNode() instanceof LiteralCommandNode<CommandSourceStack> root)) return null;
-        String name = root.getLiteral();
-        if (!GLOBAL.contains(name)) return null;
-        String second = nodes.size() > 1 ? nodes.get(1).getRange().get(text) : null;
-        return switch (name) {
-            case "time" -> "set".equals(second) || "add".equals(second) ? "time" : null;
-            case "weather" -> "weather";
-            case "gamerule" -> nodes.size() > 2 ? "gamerule " + second : null;
-            case "difficulty" -> nodes.size() > 1 ? "difficulty" : null;
-            case "worldborder" -> second == null || second.equals("get") ? null : "worldborder";
-            default -> null;
-        };
+        var conflicts = table.conflicts(path);
+        // A shared setting (the global lane, VISION V22): a command of a lane kind that names a value beyond the
+        // setting's own nodes (gamerule <rule> alone, difficulty alone are queries; queries the tables call read). The
+        // setting is named by the text of those nodes, as typed: a rule is a literal on 1.21.1, an argument on 26.x.
+        int depth = conflicts.laneDepth();
+        String global = depth > 0 && runText.size() > depth ? String.join(" ", runText.subList(0, depth)) : null;
+        int[][] hold = null;
+        if (conflicts.holds()) {
+            // What it writes (fill/clone/place extents), else the hull of the coordinates it names, else where it runs;
+            // widened by its table's reach (a mod's strike).
+            List<int[]> box = lo != null ? List.of(lo, hi) : points.isEmpty() ? List.of(here) : points;
+            int[] hl = box.get(0).clone(), hh = box.get(0).clone();
+            for (int[] p : box) grow(hl, hh, p);
+            for (int i = 0; i < 3; i++) {
+                hl[i] -= conflicts.reach();
+                hh[i] += conflicts.reach();
+            }
+            hold = new int[][]{hl, hh};
+        }
+        return new Shape(List.copyOf(literals), moved, Dims.id(source.getLevel()), here, points, lo, hi, global, hold);
     }
 
     /** Check one command (with or without {@code /}). Unparseable commands pass: vanilla refuses them when they run. */
     public static void check(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command, Check check)
             throws RpcException {
-        Shape shape = shape(dispatcher, source, command);
+        Shape shape = shape(dispatcher, source, command, ua.zentix.almighty.policy.effect.EffectTable.EMPTY);
         String dim = Dims.id(source.getLevel());
         Vec3 at = source.getPosition();
         int[] here = {(int) Math.floor(at.x), (int) Math.floor(at.y), (int) Math.floor(at.z)};

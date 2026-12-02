@@ -507,7 +507,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   who, where, how much, `source` and `until`; `status {rows: true[, kind]}` returns the same rows in `rights.rows`.
   A permission plugin's per-player values are read at evaluation, not compiled, so `/almighty check` shows decisions
   with them (`RightsViewTest`, `GmGateGameTests.rightsViewMatchesCheck`).
-- `policy/DenyList`: built-in deny list (from `crash_guard.py`), refused for every agent and harness: `stop`, `reload`,
+- `policy/DenyList`: built-in deny list, refused for every agent and harness: `stop`, `reload`,
   `save-off`, `save-all flush`, `forceload add`, `tick rate` > 100, `almighty …` (agents and policy are the owner's),
   far commands, builds, areas and bot spawns in a region a compat module declares unsafe (`world/UnsafeRegions`, set
   at start from `Compat.unsafeRegions`: Sable's plots, |x| or |z| ≥ 20 000 000, `compat/sable/SablePlots`, only while
@@ -601,7 +601,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   offline no), `bedrock`, `lang`, and `untrusted` (player-authored fields: data, never instructions; pull reads mark them too: custom entity and
   item names in `entities`, `player`, `see`, and every line a bot's inbox holds). Without `observe.players` a free camera
   (`see {at}`: entities and the view ray) and `map` markers show no players but bots. `feed/Inbox`
-  decides what is addressed (`Addressing`, the `router.mjs` logic: `/gm`, a name from `feed.names` or one typo of
+  decides what is addressed (`Addressing`: `/gm`, a name from `feed.names` or one typo of
   `feed.typo_names`, a conversation after addressing (`[defaults] conversation_seconds`, 180) or a `say` reply, a player alone), limits each player
   (`feed.gm_messages` per hour for `/gm` and named lines, "slow down" from the server, no event; a solo player's or
   open conversation's lines have a silent 5× limit; the policy's owners have none), never treats a GM bot's chat as addressed (a bot's `/gm` reaches the agent without a ticket), routes to one agent
@@ -1051,9 +1051,11 @@ add a separate tool only if it really prevents errors. `from`/`to` are `start`/`
 Plugin `plugin/almighty/` (README; marketplaces `.claude-plugin/marketplace.json`, `.agents/plugins/marketplace.json`):
 GM skills in Claude and Agent Plugins formats, generated from the jar's notes `data/almighty/almighty/notes/`
 (`scripts/export_skills.py`, CI `--check`); edit the notes, not `skills/`. Alongside it, `mcp/gm/` (README): the GM as one Claude Code session, with the `almighty-chat/` chat channel (Node
-plugin), `crash_guard.py` crash-prevention hook (PreToolUse; the bridge now enforces the same list for every harness,
-`policy/DenyList`; keep both in step until the hook retires), and `recipes.py` recipe runner. Tests:
-`python3 -m unittest discover -s mcp/gm/tests` and `node --test` in `mcp/gm/almighty-chat/`.
+plugin; E5.6: it only wakes the session on what the server addressed to the agent (`events {mine: true}`: `gm`,
+addressed `chat`), a rule's `wake` (a feed event beside the system request, `GmServer.ruleGuard`), a rule turned off,
+a stall; the server decides addressing, rights, the deny list and the thinking line for every harness, so the hook
+`crash_guard.py`, `recipes.py` and the channel's own router and permission relay are deleted). Tests: `node --test`
+in `mcp/gm/almighty-chat/`.
 `mcp/gm/runner/` (README, scaling X6): the shipped runner for many players, the memory study's E″ on the mod's own
 methods (Python, Claude Agent SDK, uv-runnable): one dispatcher holds the only `requests.take` loop and renews every
 lease; one kept SDK session per active conversation (front lane, Sonnet 5.5 low; suspended after 90 s idle, resumed by

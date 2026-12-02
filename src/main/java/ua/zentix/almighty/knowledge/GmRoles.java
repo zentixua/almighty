@@ -69,14 +69,15 @@ public final class GmRoles {
      */
     static Notes.Note templatesNote() {
         StringBuilder body = new StringBuilder("# Role templates\n"
-                + "Who a game master is on this server comes from its role: the owner's own copy `roles/<agent>.md` in the config folder,"
+                + "Who a game master is on this server comes from its role: the owner's own copy `roles/<agent>.md` in the config folder"
+                + " (`<agent>` is your own agent name, `status` gives it as `rights.agent`),"
                 + " else the Companion. When the owner picks one of these (\"be Chaos\", \"be a calm helper\"), write that template's"
                 + " text, or the owner's edit of it, with `call file {action: \"write\", path: \"roles/<agent>.md\", text}` and their `for`"
                 + " (the owner's file: history, and `file {action: \"undo\"}` walks it back; an empty text returns to the Companion)."
                 + " It applies from the next new session.\n");
         for (String t : TEMPLATES) body.append("\n<!-- template: ").append(t).append(" -->\n").append(SHIPPED.get(t).strip()).append('\n');
         return new Notes.Note(NOTE_ID, "mod:almighty", new Frontmatter(Map.of("name", "roles",
-                "description", "Role templates (Companion, Chaos, Helper, Story, Host) and how the owner picks one: roles/<agent>.md."),
+                "description", "Role templates and how the owner picks one."),
                 body.toString()), null);
     }
 

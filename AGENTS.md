@@ -587,9 +587,10 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `/almighty undo <change>` revert in reverse write order, conflict-aware: a position goes back only if it still
   holds what the change put there; the rest are `conflicts` in the job (`BuildJob.revert`). Another agent's or
   requester's change needs `undo.any`; reverting an undo (a redo) needs the owner. `changes {limit?}` lists them;
-  receipts and audit lines carry the change id. A declarative rule's command writes go to one change per rule
-  (method `rule <name>`, its creator as agent and requester), open for up to a minute (`GmServer.RULE_CHANGE_TICKS`),
-  then revertible. Players and summons (F6): around a `command`, `function`, `script`, `give` or `undo` call on the
+  receipts and audit lines carry the change id. A rule's writes, every fire of it (a declarative rule's commands and,
+  since E3.5, a script rule's own writes, through `Guard.recorded`), go to one change per rule (method `rule <name>`,
+  its creator as agent and requester), open for up to a minute (`GmServer.RULE_CHANGE_TICKS`), then revertible
+  (`GmRuleGameTests.scriptRuleWritesAreJournaled`; about 0.1 µs per fire). Players and summons (F6): around a `command`, `function`, `script`, `give` or `undo` call on the
   server thread (`GmServer.onMain`) every online non-bot player is copied before and after (`audit/PlayerSnapshot`,
   about 8 µs per player); what changed (slots, effects, experience, game mode, place) is one delta record per
   player, and the index lists `players`. Fresh entities (`mixin/ServerLevelMixin` on `addFreshEntity`: not loaded or

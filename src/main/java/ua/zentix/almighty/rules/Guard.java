@@ -29,6 +29,15 @@ public interface Guard {
      */
     void command(Declarative.Creator c, Object event, String command, String rule) throws RpcException;
 
+    /**
+     * Runs one fire of rule {@code rule} recording into that rule's journal change (E3.5: a script rule's writes are
+     * undoable as a declarative rule's commands are; one change per creator and rule, open up to a minute). The
+     * default records nothing (no server: unit tests).
+     */
+    default <T> T recorded(Declarative.Creator c, String rule, java.util.function.Supplier<T> work) {
+        return work.get();
+    }
+
     /** Whether the creator is the owner (no TTL, no re-checks). */
     boolean owner(Declarative.Creator c);
 

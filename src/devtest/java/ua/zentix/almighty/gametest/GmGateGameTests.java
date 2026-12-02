@@ -138,6 +138,23 @@ public final class GmGateGameTests {
      * Player-written text on pull reads is marked as data (plan 4.11, P4): a named mob's name is listed in
      * untrusted. A free camera (see at) lists no players without observe.players (rights audit M4).
      */
+    /**
+     * entities counts only living entities, as {@code @e} selects them: a body with no health (a mob killed in a chunk
+     * that no longer ticks never finishes dying) is not a mob a kill missed. Promise: Observe.entities' comment.
+     */
+    @GameTest(template = "floor", batch = "gm_gate_dead")
+    public static void entitiesLeaveOutTheDead(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
+        h.spawn(Gt.PIG, new BlockPos(3, 2, 3));
+        net.minecraft.world.entity.LivingEntity dead = h.spawn(Gt.PIG, new BlockPos(4, 2, 3));
+        dead.setHealth(0f);
+        JsonObject list = gm.dispatch().invoke(GM, "entities", params("{\"center\":[%d,%d,%d],\"radius\":6,\"type\":\"minecraft:pig\"}",
+                at.getX(), at.getY(), at.getZ())).join().getAsJsonObject();
+        check(list.get("total").getAsInt() == 1, "only the living pig: " + list);
+        h.succeed();
+    }
+
     @GameTest(template = "floor", batch = "gm_gate_text")
     public static void playerTextIsMarkedAndFreeCamerasHidePlayers(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);

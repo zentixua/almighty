@@ -29,8 +29,8 @@ import java.util.stream.Collectors;
  * override ({@code data/<namespace>/almighty/profiles/<name>.toml}, the top pack wins, like notes) and the owner may
  * copy and edit ({@code config/almighty/profiles/<name>.toml}, which wins over data). A profile holds no people: no
  * UUIDs, names, tokens or coordinates; people live in {@code policy.toml}. A world picks its profile in
- * {@code <world>/almighty/world.toml} ({@code profile = "<name>"}); a world without one is {@code legacy}: version 1
- * of {@code policy.toml} decides as it always did (rule 1 of the feedback plan: nothing changes for existing installs).
+ * {@code <world>/almighty/world.toml} ({@code profile = "<name>"}); a world without one is {@link #DEFAULT} (the server
+ * writes setup's suggestion at start, {@code GmServer.setupFresh}).
  * <p>
  * What a profile decides today: the reply place the server renders ({@code [style]}) and what {@code status} names.
  * The effect kinds per role are the vocabulary the rights-by-effect decision (F5) reads; until it lands they are
@@ -44,9 +44,9 @@ public final class Profiles {
     private static final String EXT = ".toml";
     /** The shipped templates, one per kind of server. */
     public static final List<String> TEMPLATES = List.of("creative-friends", "survival-friends", "rp", "minigames", "public",
-            "skyblock", "singleplayer", "legacy");
-    /** A world without a choice: policy.toml version 1 decides, as before. */
-    public static final String LEGACY = "legacy";
+            "skyblock", "singleplayer");
+    /** A world without a choice (its world.toml missing or unreadable). */
+    public static final String DEFAULT = "survival-friends";
     /**
      * The effect kinds (design 2.2), the whole vocabulary of what a request does. {@code *} in a role means every
      * kind (singleplayer's owner).
@@ -103,7 +103,7 @@ public final class Profiles {
     /** A parsed profile. {@code source}: mod:x, datapack:x or config (the owner's copy). */
     public record Profile(String name, String source, String description, String reach, String floor, String aboveRights,
                           boolean resetQuestion, String notifyVictim, String normsExample, Map<String, RoleKinds> roles,
-                          Map<String, Integer> limits, Style style, Compat compat) {
+                          Map<String, Integer> limits, Style style) {
         /** Every kind a role holds: its own and those of the roles below it. */
         public Set<String> kinds(String role) {
             Set<String> out = new LinkedHashSet<>();
@@ -139,37 +139,7 @@ public final class Profiles {
             out.add("style", styleJson(style));
             out.addProperty("reset_question", resetQuestion);
             out.addProperty("notify_victim", notifyVictim);
-            if (!compat.equals(Compat.DEFAULT)) out.add("compat", compat.json());
             return out;
-        }
-    }
-
-    /**
-     * What {@code policy.toml} version 1 did that is not a right, kept as template data so the one decision path never
-     * asks which template it is on (ADR-4, E1.6): {@code [compat]} in a profile; the {@code legacy} template sets v1's
-     * answers, every other template the defaults.
-     * <ul>
-     * <li>{@code lag_pauses_rules}: rules made below the owner pause under the lag guard (F9; v1: they run on);</li>
-     * <li>{@code role_option}: a permission plugin's option {@code almighty.role} is the player's role (F15; v1: ignored);</li>
-     * <li>{@code host_is_owner}: a single-player host is the owner of their game (F16; v1: not);</li>
-     * <li>{@code button_teleport_level}: the level a chat button's own teleport of its clicker runs at, at least
-     * (0: the role's; v1: 2, vanilla's /tp level, as v1 ran it);</li>
-     * <li>{@code mods_level}: {@code own} (a mod command runs at most at the player's own op level) or {@code role}
-     * (at the role's level; v1).</li>
-     * </ul>
-     */
-    public record Compat(boolean lagPausesRules, boolean roleOption, boolean hostIsOwner, int buttonTeleportLevel, boolean modsAtRoleLevel) {
-        public static final Compat DEFAULT = new Compat(true, true, true, 0, false);
-        public static final Compat V1 = new Compat(false, false, false, 2, true);
-
-        JsonObject json() {
-            JsonObject o = new JsonObject();
-            o.addProperty("lag_pauses_rules", lagPausesRules);
-            o.addProperty("role_option", roleOption);
-            o.addProperty("host_is_owner", hostIsOwner);
-            o.addProperty("button_teleport_level", buttonTeleportLevel);
-            o.addProperty("mods_level", modsAtRoleLevel ? "role" : "own");
-            return o;
         }
     }
 
@@ -193,11 +163,9 @@ public final class Profiles {
         for (String key : keys(c)) if (!KEYS.contains(key)) throw new Invalid(name + ": unknown key " + key);
         Object v = c.get("version");
         if (!(v instanceof Number ver) || ver.intValue() != 2) throw new Invalid(name + ": version = 2");
-        String reach = oneOf(name, c, "reach", List.of("friends", "public", "owner", "policy"));
-        List<String> floors = new ArrayList<>(ROLES);
-        floors.add("policy");
-        String floor = oneOf(name, c, "floor", floors);
-        String above = oneOf(name, c, "above_rights", List.of("ask_owner_now", "refuse", "policy"));
+        String reach = oneOf(name, c, "reach", List.of("friends", "public", "owner"));
+        String floor = oneOf(name, c, "floor", ROLES);
+        String above = oneOf(name, c, "above_rights", List.of("ask_owner_now", "refuse"));
         String notify = oneOf(name, c, "notify_victim", List.of("never", "immediately"));
         Object reset = c.get("reset_question");
         if (!(reset instanceof Boolean resetQuestion)) throw new Invalid(name + ": reset_question = true or false");
@@ -254,34 +222,10 @@ public final class Profiles {
             if (!(at instanceof Number n) || n.intValue() < 0) throw new Invalid(name + ": style.public_fallback_at is 0 or more");
             style = new Style(Replies.valueOf(replies.toUpperCase(Locale.ROOT)), n.intValue());
         }
-        // A legacy template written before [compat] (an owner's copy, a datapack, an older export) keeps v1's answers.
-        Compat base = name.equals(LEGACY) ? Compat.V1 : Compat.DEFAULT;
-        Compat compat = base;
-        Object cp = c.get("compat");
-        if (cp != null) {
-            if (!(cp instanceof Config cc)) throw new Invalid(name + ": [compat] is a table");
-            for (String key : keys(cc)) {
-                if (!List.of("lag_pauses_rules", "role_option", "host_is_owner", "button_teleport_level", "mods_level").contains(key)) {
-                    throw new Invalid(name + ": compat: unknown key " + key);
-                }
-            }
-            Object btl = cc.getOrElse("button_teleport_level", base.buttonTeleportLevel());
-            if (!(btl instanceof Number b) || b.intValue() < 0 || b.intValue() > 4) throw new Invalid(name + ": compat.button_teleport_level is 0 to 4");
-            boolean modsRole = cc.contains("mods_level") ? oneOf(name, cc, "mods_level", List.of("own", "role")).equals("role") : base.modsAtRoleLevel();
-            compat = new Compat(flag(name, cc, "lag_pauses_rules", base.lagPausesRules()), flag(name, cc, "role_option", base.roleOption()),
-                    flag(name, cc, "host_is_owner", base.hostIsOwner()), b.intValue(), modsRole);
-        }
         String description = c.get("description") instanceof String d ? d : "";
         String example = c.get("norms_example") instanceof String e ? e : "";
         return new Profile(name, source, description, reach, floor, above, resetQuestion, notify, example, Map.copyOf(roles),
-                Map.copyOf(limits), style, compat);
-    }
-
-    private static boolean flag(String name, Config c, String key, boolean otherwise) throws Invalid {
-        Object v = c.get(key);
-        if (v == null) return otherwise;
-        if (!(v instanceof Boolean b)) throw new Invalid(name + ": compat." + key + " = true or false");
-        return b;
+                Map.copyOf(limits), style);
     }
 
     static List<String> keys(Config c) {
@@ -335,18 +279,17 @@ public final class Profiles {
         return out;
     }
 
-    /** The profile a world chose ({@code <world>/almighty/world.toml}, key {@code profile}); {@link #LEGACY} without one. */
+    /** The profile a world chose ({@code <world>/almighty/world.toml}, key {@code profile}); {@link #DEFAULT} without one. */
     public static String chosen(Path worldToml) throws Invalid {
         return Setup.world(worldToml).profile();
     }
 
-    /** A world's built-in fallback when no {@code legacy} profile can be read (a datapack removed or broke it). */
-    static final Profile LEGACY_FALLBACK = new Profile(LEGACY, "almighty", "Legacy: policy.toml version 1's rights, decided by effect",
-            "policy", "policy", "policy", false, "never", "", Map.of(
-                    "guest", new RoleKinds(Set.copyOf(KINDS), 0),
-                    "member", new RoleKinds(Set.of(), 0),
-                    "builder", new RoleKinds(Set.of(), 2),
-                    "admin", new RoleKinds(Set.of(), 3)), Map.of(), new Style(Replies.PUBLIC, 0), Compat.V1);
+    /**
+     * A world's built-in fallback when its profile cannot be read (a datapack removed or broke it): nobody but the owner
+     * may do anything until the owner fixes it, never more than a template would give.
+     */
+    static final Profile LOCKED = new Profile("locked", "almighty", "No readable profile: only the owner acts until world.toml names one",
+            "owner", "guest", "refuse", false, "never", "", Map.of(), Map.of(), new Style(Replies.PUBLIC, 0));
 
     /**
      * The profiles of one server run and the world's choice: data profiles read again when {@code /reload} replaces
@@ -361,7 +304,7 @@ public final class Profiles {
         private Map<String, Profile> data = Map.of();
         private long readAt = Long.MIN_VALUE;
         private volatile Map<String, Profile> all = Map.of();
-        private volatile Profile active = LEGACY_FALLBACK;
+        private volatile Profile active = LOCKED;
         private volatile List<String> errors = List.of();
 
         public Loaded(Path ownerDir, Path worldToml) {
@@ -402,12 +345,12 @@ public final class Profiles {
                 name = chosen(worldToml);
             } catch (Invalid e) {
                 errs.add(e.getMessage());
-                name = LEGACY;
+                name = DEFAULT;
             }
             Profile p = merged.get(name);
             if (p == null) {
-                if (!name.equals(LEGACY)) errs.add("world.toml names profile " + name + ", which no pack or config provides: legacy applies");
-                p = merged.getOrDefault(LEGACY, LEGACY_FALLBACK);
+                errs.add("world.toml names profile " + name + ", which no pack or config provides: only the owner acts until it names one");
+                p = LOCKED;
             }
             all = Map.copyOf(merged);
             active = p;
@@ -423,12 +366,12 @@ public final class Profiles {
             readAt = Long.MIN_VALUE;
         }
 
-        /** The world's own settings now (setup state, LAN question); a broken file reads as legacy, done. */
+        /** The world's own settings now (setup state, LAN question); a broken file reads as the default, done. */
         public Setup.World world() {
             try {
                 return Setup.world(worldToml);
             } catch (Invalid e) {
-                return new Setup.World(LEGACY, false, false);
+                return new Setup.World(DEFAULT, false, false);
             }
         }
 
@@ -450,7 +393,7 @@ public final class Profiles {
         }
 
         public boolean exists(String name) {
-            return all.containsKey(name) || name.equals(LEGACY);
+            return all.containsKey(name);
         }
 
         public List<String> errors() {

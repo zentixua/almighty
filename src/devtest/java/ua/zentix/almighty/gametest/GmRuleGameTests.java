@@ -468,7 +468,7 @@ public final class GmRuleGameTests {
             check(lacks.status() == 403 && lacks.details().has("kinds") && lacks.details().get("kinds").toString().contains("world.rules"),
                     "refused at add for world.rules: " + lacks.getMessage() + " " + lacks.details());
             // What the owner wants confirmed each time (confirm_first) has nobody to confirm it in a rule: refused.
-            GmDecideGameTests.byEffect(h, gm, "survival-friends", UUID.randomUUID(), "[safety]\nconfirm_first = [\"setblock\"]");
+            GmDecideGameTests.byEffect(h, gm, "survival-friends", UUID.randomUUID(), "[safety]\nconfirm_first = [\"blocks\"]");
             RpcException first = refused(gm, "rule.add", String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"gold\",\"then\":[{\"command\":"
                     + "\"setblock %d %d %d minecraft:gold_block\"}],\"for\":\"%s\"}", Gt.BREAK_EVENT, gold.getX(), gold.getY(), gold.getZ(), t));
             check(first.status() == 403 && first.getMessage().contains("confirm_first"), "confirm_first in a rule: " + first.getMessage());

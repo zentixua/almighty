@@ -70,9 +70,8 @@ public final class GmGameTests {
     }
 
     /**
-     * The profile every test runs on unless it picks another (E1.1): CI proves the by-effect path the vision keeps, not
-     * legacy. A test that needs another profile writes it and puts this one back with {@link #restoreProfile}; a test
-     * of legacy-only behaviour (askAdmin, v1's levels; deleted in E1.6) runs on {@link #legacyProfile}.
+     * The profile every test runs on unless it picks another (E1.1). A test that needs another profile writes it and
+     * puts this one back with {@link #restoreProfile}.
      */
     static final String DEFAULT_PROFILE = "survival-friends";
 
@@ -88,11 +87,6 @@ public final class GmGameTests {
     /** The world back on {@link #DEFAULT_PROFILE} (setup done), read at once. */
     static void restoreProfile(GameTestHelper h, GmServer gm) {
         useProfile(h, gm, DEFAULT_PROFILE);
-    }
-
-    /** The world on legacy (policy.toml decides): for the legacy-only tests until E1.6 deletes them. */
-    static void legacyProfile(GameTestHelper h, GmServer gm) {
-        useProfile(h, gm, ua.zentix.almighty.policy.Profiles.LEGACY);
     }
 
     /** The world on {@code profile} (world.toml, setup done), read at once. */

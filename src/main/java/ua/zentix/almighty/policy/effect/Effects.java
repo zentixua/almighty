@@ -21,13 +21,11 @@ import java.util.function.Predicate;
 /**
  * The effect reader on one server (feedback F4): the effect tables (re-read when {@code /reload} replaces the data),
  * the effects of a call's commands and the allowance a call runs with in a profile. Every world decides by effect on
- * one path (ADR-4; the shadow log beside v1's answers went with E1.6). Server thread.
+ * one path (ADR-4). Server thread.
  */
 public final class Effects {
     private static final Logger LOG = LogUtils.getLogger();
-    /** The template a world on {@code legacy} is offered (F17) and whose answers the migration's audit lines give. */
-    public static final String MIGRATION_TEMPLATE = "survival-friends";
-    /** A call with more commands than this is not read a second time (strike windows, the migration's line). */
+    /** A call with more commands than this is not read a second time (strike windows). */
     public static final int MAX_READ_COMMANDS = 100;
 
     private final MinecraftServer server;
@@ -165,8 +163,7 @@ public final class Effects {
      * The allowance from the rights table (E2.2, ADR-1): the kinds the subject holds (its rows, a permission plugin's
      * values for its player, capped by the agent's ceiling), the role's {@code max_level} or the plugin's, and whether a
      * reset asks an owner (an ask row). A role the profile gives every kind ({@code *}, singleplayer's player) acts as
-     * the owner. {@code s}'s player is null where nobody asked (the agent at its floor). What is not a right comes from
-     * the profile ({@code Profiles.Compat}).
+     * the owner. {@code s}'s player is null where nobody asked (the agent at its floor).
      */
     public static Decide.Allowance allowance(ua.zentix.almighty.policy.rights.RightsTable t, Profiles.Profile profile,
                                              ua.zentix.almighty.policy.rights.RightsTable.Subject s, int levelNeeded, long now) {
@@ -188,16 +185,9 @@ public final class Effects {
         // Whether a reset asks: the ask row the subject meets, held or not (Decide asks only once the kind is held).
         boolean reset = t.asks(s, Effect.RESET, ua.zentix.almighty.policy.rights.RightsTable.Ask.ON_ALLOW, null, now).contains("owner");
         return new Decide.Allowance(profile.name(), s.role().id(), owner, kinds, max, s.opLevel(), s.ceiling().commandLevel(), levelNeeded,
-                reset, profile.compat().modsAtRoleLevel());
+                reset);
     }
 
-    /** The template the migration offer's numbers come from: the world's, or the friends template while it is on legacy (F17). */
-    public static Profiles.Profile migrationTemplate(Profiles.Loaded profiles) {
-        Profiles.Profile active = profiles.active();
-        if (!active.name().equals(Profiles.LEGACY)) return active;
-        Profiles.Profile friends = profiles.all().get(MIGRATION_TEMPLATE);
-        return friends != null ? friends : active;
-    }
 
     /**
      * The owner's {@code [safety] confirm_first} or {@code ask_admin} entry a call's effects meet, or null (ADR-4, E1.5): an effect kind it
@@ -209,11 +199,6 @@ public final class Effects {
         for (Effect e : effects) {
             if (e.kind() != null && first.contains(e.kind())) return e.kind();
             for (String k : e.also()) if (first.contains(k)) return k;
-            if (!e.path().isEmpty() && first.contains(e.path().get(0))) return e.path().get(0);
-            // Every command the line runs as typed, an execute chain's too (execute as @s run tp …: tp).
-            JsonObject one = new JsonObject();
-            one.addProperty("commands", e.command());
-            for (String typed : Confirmations.kinds("command", one)) if (first.contains(typed)) return typed;
         }
         return null;
     }

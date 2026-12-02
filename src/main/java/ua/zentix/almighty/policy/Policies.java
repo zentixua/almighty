@@ -46,21 +46,13 @@ public final class Policies {
         return file;
     }
 
-    /**
-     * First start: write the commented template with {@code preset} if there is no file. An existing install (its
-     * token file predates this start) gets {@code private}, so a server that updates keeps its behaviour.
-     */
+    /** First start: write the commented template with {@code preset} if there is no file. */
     public void load(Policy.Preset preset) {
-        load(preset, Policy.VERSION);
-    }
-
-    /** {@code version}: the schema a missing file is written with (1 for an existing install: today's rules stay, F17). */
-    public void load(Policy.Preset preset, int version) {
         if (file == null) return;
         try {
             if (!Files.exists(file)) {
                 Files.createDirectories(file.getParent());
-                Files.writeString(file, Policy.template(preset, version), StandardCharsets.UTF_8);
+                Files.writeString(file, Policy.template(preset), StandardCharsets.UTF_8);
                 LOG.info("Almighty: wrote {} (preset {})", file, preset.id());
             }
         } catch (IOException e) {

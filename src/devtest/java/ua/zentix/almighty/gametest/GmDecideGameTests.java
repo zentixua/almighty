@@ -29,7 +29,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
 
 /**
- * Rights by effect (feedback F5): on a world whose profile is not legacy, a request within the player's rights runs at
+ * Rights by effect (feedback F5): a request within the player's rights runs at
  * once at the role's level (no [Allow]), one beyond them is refused with the missing kind, an unclassified mod command
  * runs only at the player's own level, function lines are decided one by one, and a map reset asks an owner once.
  * Each test sets the world to its profile and back to the tests' default.
@@ -151,16 +151,8 @@ public final class GmDecideGameTests {
             check(allOk(out), "read at once: " + out);
             // A block's data too (the floor is no block entity: the game says so, the call is not refused).
             check(run(gm, commands(t, "data get block " + xyz(h.absolutePos(new BlockPos(1, 1, 1))))).isJsonArray(), "data get block ran");
-            // An effect on oneself runs at the member's level 2 on survival-friends; on the legacy template a member keeps
-            // policy.toml v1's level 0, so it is refused for its level before it runs (E1.3; v1 ran it and the game refused
-            // it: 29.11's elytra "ran" and gave nothing).
+            // An effect on oneself runs at the member's level 2 on survival-friends.
             check(allOk(run(gm, commands(t, "effect give @s minecraft:speed 5"))), "by effect: level 2");
-            GmGameTests.legacyProfile(h, gm);
-            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\""));
-            String t2 = ticket(h, gm, alex, "and again");
-            RpcException old = refused(gm, "command", commands(t2, "effect give @s minecraft:speed 5"));
-            check(old.status() == 403 && old.details().has("needs_level") && old.details().get("needs_level").getAsInt() == 2,
-                    "legacy template: level 0 as in v1, refused with the level it needs: " + old.getMessage() + " " + old.details());
         } finally {
             restore(h, gm, before);
             remove(h, alex);
@@ -357,7 +349,7 @@ public final class GmDecideGameTests {
         try {
             byEffect(h, gm, "survival-friends", owner);
             gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + owner
-                    + "\"]\n[safety]\nconfirm_first = [\"time\", \"self.move\", \"blocks\"]"));
+                    + "\"]\n[safety]\nconfirm_first = [\"world.shared\", \"self.move\", \"blocks\"]"));
             String t = ticket(h, gm, alex, "make it day");
             RpcException asked = refused(gm, "command", commands(t, "time set day"));
             check(asked.status() == 202, "confirm_first asks the requester: " + asked.getMessage());
@@ -373,8 +365,8 @@ public final class GmDecideGameTests {
                 if (alex.getUUID().equals(p.requester) && p.text.contains("/fill ")) revertible = p.undo == ua.zentix.almighty.policy.Confirmations.Undo.REVERTIBLE;
             }
             check(revertible, "the fill's question says it can be undone");
-            // Not listed: runs at once.
-            check(allOk(run(gm, commands(t, "weather clear"))), "weather runs at once");
+            // Not listed: runs at once (an effect on oneself: self.state).
+            check(allOk(run(gm, commands(t, "effect give @s minecraft:speed 5"))), "an effect on oneself runs at once");
         } finally {
             restore(h, gm, before);
             remove(h, alex);

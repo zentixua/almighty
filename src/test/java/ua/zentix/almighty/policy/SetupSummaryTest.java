@@ -24,10 +24,10 @@ class SetupSummaryTest {
         Setup.World w = Setup.world("profile = \"creative-friends\" # friends can do nothing dangerous, just colours\n");
         assertEquals("creative-friends", w.profile());
         assertThrows(Profiles.Invalid.class, () -> Setup.world("profile = \"creative-friends\"\nsummary = \"nothing changes\"\n"));
-        // E1.3: the legacy template gives every kind by vanilla level; creative-friends raises members to level 2.
-        String grants = Setup.grants(Profiles.LEGACY_FALLBACK, profile("creative-friends"));
+        // From the locked fallback (no kinds, level 0), creative-friends grants members kinds and level 2.
+        String grants = Setup.grants(Profiles.LOCKED, profile("creative-friends"));
         assertTrue(grants.contains("Members' command level: 0 → 2"), grants);
-        assertFalse(grants.contains("Limit"), "limits where legacy had none only narrow: " + grants);
+        assertFalse(grants.contains("Limit"), "limits where there were none only narrow: " + grants);
         assertFalse(grants.contains("nothing dangerous") || grants.contains("colours"), grants);
         String summary = Setup.summary(profile("survival-friends"));
         assertTrue(summary.startsWith("survival-friends: ") && summary.contains("Admins: ") && summary.contains("hurt or kill others"), summary);
@@ -55,7 +55,7 @@ class SetupSummaryTest {
     void worldFileRoundTrips() throws Exception {
         Setup.World w = new Setup.World("rp", true, true);
         assertEquals(w, Setup.world(w.render()));
-        assertEquals(new Setup.World(Profiles.LEGACY, false, false), Setup.world(""));
+        assertEquals(new Setup.World(Profiles.DEFAULT, false, false), Setup.world(""));
         assertThrows(Profiles.Invalid.class, () -> Setup.world("setup = \"maybe\""));
         assertEquals("rp", Setup.world("profile = \"rp\"\nlater = 1\n", false).profile(), "a file on disk is read leniently");
     }

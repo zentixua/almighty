@@ -1284,7 +1284,8 @@ public final class GmServer {
     private ua.zentix.almighty.rules.Guard ruleGuard() {
         return new ua.zentix.almighty.rules.Guard() {
             /** E5.3: a wake is a system request of the creator's agent; a player's rule carries a ticket of the creator. */
-            public void wake(ua.zentix.almighty.rules.Declarative.Creator c, String rule, String note, String key, JsonObject fields) {
+            public void wake(ua.zentix.almighty.rules.Declarative.Creator c, String rule, String note, String key, JsonObject fields, int used,
+                             int perHour) {
                 String agent = c.agent() != null ? c.agent() : GmConfig.FEED_DEFAULT_AGENT.get();
                 // Minted only when the wake starts a new message (Requests.system): never one per fire.
                 java.util.function.Supplier<String> ticket = c.player() == null ? null : () -> {
@@ -1294,7 +1295,7 @@ public final class GmServer {
                 };
                 String event = fields == null ? "" : fields.toString();
                 String text = note + "\nEvent: " + (event.length() > 1500 ? event.substring(0, 1500) + "…" : event);
-                requests.system(rule, agent, c.agent(), c.player(), c.name(), ticket, text, key, System.currentTimeMillis());
+                requests.system(rule, agent, c.agent(), c.player(), c.name(), ticket, text, key, System.currentTimeMillis(), used, perHour);
             }
 
             /** E3.5: every fire, a script's included, writes into the rule's minute change (stability M9). */

@@ -42,7 +42,8 @@ public final class Portable {
     /** What goes: paths under each root, as regular expressions over the path with {@code /}. */
     static final Map<String, List<Pattern>> INCLUDE = Map.of(
             "config", List.of(Pattern.compile("policy\\.toml"), Pattern.compile("roles\\.json"), Pattern.compile("kind-grants\\.json"),
-                    Pattern.compile("notes/.+\\.md"), Pattern.compile("scripts/[^/]+\\.groovy"), Pattern.compile("scripts/approved\\.json"),
+                    // Scripts travel, their approvals never: the owner of the new server approves the code they run there.
+                    Pattern.compile("notes/.+\\.md"), Pattern.compile("scripts/[^/]+\\.groovy"),
                     Pattern.compile("profiles/[^/]+\\.toml"), Pattern.compile("effects/[^/]+\\.json"), Pattern.compile("roles/[^/]+\\.md")),
             "world", List.of(Pattern.compile("world\\.toml"), Pattern.compile("norms\\.md"), Pattern.compile("rules\\.json"),
                     Pattern.compile("notes/.+\\.md"), Pattern.compile("memory/.+\\.json"), Pattern.compile("mutes\\.json")));
@@ -130,7 +131,9 @@ public final class Portable {
                     + ": every owner, role and rule creator would point at someone else; not imported");
         }
         Map<String, Path> roots = Map.of("config", config, "world", world);
-        JsonArray imported = new JsonArray(), unloaded = new JsonArray();
+        JsonArray imported = new JsonArray(), unloaded = new JsonArray(), scripts = new JsonArray();
+        // Everything is read and checked first; nothing is written unless every file passes (no half-applied import).
+        List<String[]> todo = new ArrayList<>();
         for (JsonElement el : manifest.getAsJsonArray("files")) {
             JsonObject f = el.getAsJsonObject();
             String root = f.get("root").getAsString(), rel = f.get("path").getAsString();
@@ -142,17 +145,30 @@ public final class Portable {
             byte[] bytes = entries.get(root + "/" + rel);
             if (bytes == null) continue;
             String text = new String(bytes, StandardCharsets.UTF_8);
-            if (root.equals("world") && rel.equals("rules.json")) text = unknownAgents(text, agents, unloaded);
-            try {
-                DocumentStore.at(roots.get(root)).write(rel, text);
-            } catch (DocumentStore.Invalid | DocumentStore.Conflict e) {
-                throw new IOException(root + "/" + rel + ": " + e.getMessage());
+            if (root.equals("world") && rel.equals("rules.json")) {
+                try {
+                    text = unknownAgents(text, agents, unloaded);
+                } catch (RuntimeException e) {
+                    throw new Refused("world/rules.json in the export cannot be read: " + e.getMessage());
+                }
             }
-            imported.add(root + "/" + rel);
+            String why = DocumentStore.at(roots.get(root)).validate(rel, text);
+            if (why != null) throw new Refused(root + "/" + rel + " in the export is not valid here: " + why + "; nothing was imported");
+            todo.add(new String[] {root, rel, text});
+            if (root.equals("config") && rel.startsWith("scripts/")) scripts.add(rel.substring("scripts/".length(), rel.length() - ".groovy".length()));
+        }
+        for (String[] t : todo) {
+            try {
+                DocumentStore.at(roots.get(t[0])).write(t[1], t[2]);
+            } catch (DocumentStore.Invalid | DocumentStore.Conflict e) {
+                throw new IOException(t[0] + "/" + t[1] + ": " + e.getMessage());
+            }
+            imported.add(t[0] + "/" + t[1]);
         }
         JsonObject out = new JsonObject();
         out.add("imported", imported);
         out.add("unloaded_rules", unloaded);
+        out.add("scripts_to_approve", scripts);
         out.add("agents_in_export", manifest.get("agents"));
         return out;
     }
@@ -165,7 +181,8 @@ public final class Portable {
             if (!e.isJsonObject()) continue;
             JsonObject spec = e.getAsJsonObject();
             JsonElement c = spec.get("creator");
-            String agent = c != null && c.isJsonObject() && c.getAsJsonObject().has("agent") ? c.getAsJsonObject().get("agent").getAsString() : null;
+            JsonElement a = c != null && c.isJsonObject() ? c.getAsJsonObject().get("agent") : null;
+            String agent = a != null && a.isJsonPrimitive() ? a.getAsString() : null;
             if (agent != null && !agents.contains(agent)) {
                 spec.addProperty("unloaded", "its creator, agent " + agent + ", has no token on this server (imported)");
                 unloaded.add(spec.has("name") ? spec.get("name").getAsString() : "#" + unloaded.size());

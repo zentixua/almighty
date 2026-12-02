@@ -48,6 +48,8 @@ class PortableTest {
         put(config, "oauth/clients.json", "{}");
         put(config, "policy.history/000000000000001.toml", "old");
         put(config, "notes/arena.md", "The arena.");
+        put(config, "scripts/hello.groovy", "return 1");
+        put(config, "scripts/approved.json", "{\"hello\": \"abc\"}");
         put(world, "norms.md", "Be kind.\n");
         put(world, "rules.json", RULES);
         put(world, "memory/players/x.json", "{}");
@@ -62,7 +64,7 @@ class PortableTest {
         Portable.export(a.resolve("config/almighty"), a.resolve("world/almighty"), "online", Set.of("gm", "helper"), zip);
         List<String> names = entries(zip);
         for (String n : names) {
-            assertFalse(n.matches(".*(token|voice\\.key|oauth|changes/|\\.history/|requests\\.json).*"), "no secret, journal or history: " + n);
+            assertFalse(n.matches(".*(token|voice\\.key|oauth|changes/|\\.history/|requests\\.json|approved\\.json).*"), "no secret, approval, journal or history: " + n);
         }
         assertTrue(names.containsAll(List.of("config/policy.toml", "config/roles.json", "config/notes/arena.md", "world/norms.md",
                 "world/rules.json", "world/memory/players/x.json", "manifest.json")), names.toString());
@@ -76,6 +78,8 @@ class PortableTest {
         assertTrue(rules.get(1).getAsJsonObject().toString().contains(OWNER), "its creator kept by UUID");
         assertEquals("theirs", out.getAsJsonArray("unloaded_rules").get(0).getAsString());
         assertFalse(Files.exists(config.resolve("token")), "never a token");
+        assertEquals("hello", out.getAsJsonArray("scripts_to_approve").get(0).getAsString(), "imported scripts wait for this owner's approval");
+        assertFalse(Files.exists(config.resolve("scripts/approved.json")));
     }
 
     @Test
@@ -85,6 +89,16 @@ class PortableTest {
         Path config = tmp.resolve("b/config/almighty"), world = tmp.resolve("b/world/almighty");
         assertThrows(Portable.Refused.class, () -> Portable.importFrom(zip, config, world, "online", Set.of("gm")));
         assertFalse(Files.exists(config.resolve("policy.toml")));
+    }
+
+    @Test
+    void anInvalidDocumentRefusesTheWholeImport(@TempDir Path tmp) throws Exception {
+        Path a = source(tmp), zip = tmp.resolve("export.zip");
+        Files.writeString(a.resolve("world/almighty/rules.json"), "{\"rules\": 5}");
+        Portable.export(a.resolve("config/almighty"), a.resolve("world/almighty"), "online", Set.of("gm"), zip);
+        Path config = tmp.resolve("b/config/almighty");
+        assertThrows(Portable.Refused.class, () -> Portable.importFrom(zip, config, tmp.resolve("b/world/almighty"), "online", Set.of("gm")));
+        assertFalse(Files.exists(config.resolve("policy.toml")), "nothing written: not half an import");
     }
 
     @Test

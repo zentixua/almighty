@@ -115,7 +115,14 @@ class DenyListTest {
         assertNull(DenyList.reason("status", new JsonObject()));
         // E6.1: stop alone as a command call goes to the restart wrapper (decided by kind there); anywhere else it is refused.
         assertNull(DenyList.reason("command", json("{\"commands\":[\"stop\"]}")), "stop alone: the restart wrapper");
-        assertNull(DenyList.reason("command", json("{\"commands\":[\" /STOP \"]}")), "as the game trims and cases it");
+        assertNull(DenyList.reason("command", json("{\"commands\":[\"/stop\"]}")), "with its slash");
+        for (String loose : new String[]{" /STOP ", "STOP", " stop", "stop ", "$stop", "//stop", "\u0001stop"}) {
+            JsonObject p = new JsonObject();
+            com.google.gson.JsonArray cs = new com.google.gson.JsonArray();
+            cs.add(loose);
+            p.add("commands", cs);
+            assertNotNull(DenyList.reason("command", p), "only the exact line reaches the wrapper: " + loose);
+        }
         assertNotNull(DenyList.reason("command", json("{\"commands\":[\"stop\",\"say bye\"]}")), "stop beside another line");
         assertNotNull(DenyList.reason("command", json("{\"commands\":[\"execute as @a run stop\"]}")), "under execute");
         assertNotNull(DenyList.reason("function", json("{\"lines\":[\"stop\"]}")), "a function line");

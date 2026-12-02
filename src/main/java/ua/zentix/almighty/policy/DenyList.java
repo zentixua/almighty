@@ -125,9 +125,13 @@ public final class DenyList {
         return null;
     }
 
-    /** Whether a command line is vanilla's {@code stop} alone (the restart wrapper's line, E6.1). */
+    /**
+     * Whether a command line is exactly vanilla's {@code stop} (or {@code /stop}): the restart wrapper's line (E6.1).
+     * Strict on purpose: the call is decided by the effect read from this very text, and a spelling vanilla's parser
+     * does not read as {@code stop} ("STOP", " stop") would be decided as an unparsed line (review of E6.1).
+     */
     public static boolean plainStop(String command) {
-        return strip(command).equalsIgnoreCase("stop");
+        return command != null && (command.equals("stop") || command.equals("/stop"));
     }
 
     /** The reason script source is refused by the accident guard, or null: read from its Groovy parse (E2.9). */

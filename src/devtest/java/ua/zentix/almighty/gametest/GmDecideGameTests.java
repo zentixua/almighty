@@ -449,6 +449,11 @@ public final class GmDecideGameTests {
             RpcException member = refused(gm, "command", commands(ticket(h, gm, alex, "restart the server"), "stop"));
             check(member.status() == 403 && member.details().get("kinds").toString().contains("server.restart"),
                     "a member may not stop the server: " + member.getMessage() + " " + member.details());
+            // Any other spelling is not the wrapper's line: the deny list refuses it (review of E6.1).
+            for (String loose : new String[]{"STOP", " stop", "stop ", "//stop"}) {
+                RpcException e = refused(gm, "command", commands(ticket(h, gm, alex, "restart"), loose));
+                check(e.status() == 403, "\"" + loose + "\" is refused: " + e.getMessage());
+            }
             RpcException own = refused(gm, "command", commands(ticket(h, gm, artem, "restart the server"), "stop"));
             check(own.status() == 409 && own.getMessage().contains("dedicated server"), "the owner reaches the wrapper, which keeps a GameTest server up: " + own.getMessage());
             check(!ua.zentix.almighty.work.Restart.scheduled(), "nothing counts down");

@@ -209,7 +209,8 @@ public final class Api {
                 // owner's by default); the deny list lets it through only as a call of its own.
                 List<String> typed = a.strings("commands");
                 if (typed.size() == 1 && ua.zentix.almighty.policy.DenyList.plainStop(typed.get(0))) {
-                    if (r != null) gm.decide(a.caller(), r, "command", a.raw(), cmds, true);
+                    // Decided on the fixed line, never on the agent's text (kind server.restart, review of E6.1).
+                    if (r != null) gm.decide(a.caller(), r, "command", a.raw(), List.of("stop"), true);
                     return gm.stopServer();
                 }
                 // An agent's call is decided by effect here (one path, E1.6); a chat button's own tp too, as the clicker's

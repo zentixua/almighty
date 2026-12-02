@@ -151,14 +151,16 @@ public final class GmDecideGameTests {
             check(allOk(out), "read at once: " + out);
             // A block's data too (the floor is no block entity: the game says so, the call is not refused).
             check(run(gm, commands(t, "data get block " + xyz(h.absolutePos(new BlockPos(1, 1, 1))))).isJsonArray(), "data get block ran");
-            // An effect on oneself runs at the member's level 2 by effect; on legacy the member runs at level 0 and the
-            // game refuses it (29.11: the elytra "ran" and gave nothing): today's behaviour holds on legacy.
+            // An effect on oneself runs at the member's level 2 on survival-friends; on the legacy template a member keeps
+            // policy.toml v1's level 0, so it is refused for its level before it runs (E1.3; v1 ran it and the game refused
+            // it: 29.11's elytra "ran" and gave nothing).
             check(allOk(run(gm, commands(t, "effect give @s minecraft:speed 5"))), "by effect: level 2");
             GmGameTests.legacyProfile(h, gm);
             gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\""));
             String t2 = ticket(h, gm, alex, "and again");
-            JsonElement old = run(gm, commands(t2, "effect give @s minecraft:speed 5"));
-            check(!allOk(old) && old.toString().contains("needs_level"), "legacy: level 0 as before: " + old);
+            RpcException old = refused(gm, "command", commands(t2, "effect give @s minecraft:speed 5"));
+            check(old.status() == 403 && old.details().has("needs_level") && old.details().get("needs_level").getAsInt() == 2,
+                    "legacy template: level 0 as in v1, refused with the level it needs: " + old.getMessage() + " " + old.details());
         } finally {
             restore(h, gm, before);
             remove(h, alex);

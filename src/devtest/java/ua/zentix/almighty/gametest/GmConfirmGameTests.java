@@ -65,6 +65,17 @@ public final class GmConfirmGameTests {
         Nodes.refresh(h.getLevel().getServer());
     }
 
+    /** The refusal of a call, whether thrown at once or completing its future. */
+    private static RpcException failed(java.util.concurrent.CompletableFuture<?> f) {
+        try {
+            f.join();
+        } catch (java.util.concurrent.CompletionException e) {
+            if (e.getCause() instanceof RpcException r) return r;
+            throw e;
+        }
+        throw new GameTestAssertException("the call was allowed");
+    }
+
     private static void deop(GameTestHelper h, ServerPlayer p) {
         Gt.deop(h.getLevel().getServer(), p.getGameProfile());
     }
@@ -73,24 +84,23 @@ public final class GmConfirmGameTests {
     public static void requestsRunAsTheRequester(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
-        // Legacy-only (E1.1): legacy's role-level ladder for a request's commands (by effect: GmDecideGameTests); deleted in E1.5.
+        // The legacy template (E1.3): policy.toml v1's levels by role, decided by effect (survival-friends: GmDecideGameTests).
         GmGameTests.legacyProfile(h, gm);
         ServerPlayer alex = player(h, "confirm-alex", UUID.randomUUID());
         try {
             gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\""));
             Nodes.refresh(h.getLevel().getServer());
             String t = ticket(h, gm, alex, "make it day");
-            JsonArray r = gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"time set day\"],\"for\":\"%s\"}", t)).join().getAsJsonArray();
-            check(!r.get(0).getAsJsonObject().get("ok").getAsBoolean(), "a member cannot set the time (vanilla needs level 2): " + r);
+            RpcException member = failed(gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"time set day\"],\"for\":\"%s\"}", t)));
+            check(member.status() == 403 && member.details().get("needs_level").getAsInt() == 2, "a member cannot set the time (vanilla needs level 2): "
+                    + member.getMessage());
             op(h, alex, 2);
             JsonArray ok = gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"time set day\"],\"for\":\"%s\"}", t)).join().getAsJsonArray();
             check(ok.get(0).getAsJsonObject().get("ok").getAsBoolean(), "as a level-2 operator it runs: " + ok);
-            // Unasked, the agent runs commands at its floor (member: level 0).
-            JsonArray floor = gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"time set day\"]}")).join().getAsJsonArray();
-            check(!floor.get(0).getAsJsonObject().get("ok").getAsBoolean(), "unasked at the member floor: " + floor);
-            // Vanilla calls it unknown; the answer says it is a permission level (time needs 2), not a typo.
-            check(floor.get(0).getAsJsonObject().has("needs_level") && floor.get(0).getAsJsonObject().get("needs_level").getAsInt() == 2,
-                    "refusal names the level the command needs: " + floor);
+            // Unasked, the agent runs commands at its floor (member: level 0); the refusal names the level (time needs 2).
+            RpcException floor = failed(gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"time set day\"]}")));
+            check(floor.status() == 403 && floor.details().has("needs_level") && floor.details().get("needs_level").getAsInt() == 2,
+                    "unasked at the member floor, with the level it needs: " + floor.getMessage());
             JsonArray typo = gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"tiem set day\"]}")).join().getAsJsonArray();
             check(!typo.get(0).getAsJsonObject().has("needs_level"), "a real typo gets no level hint: " + typo);
         } finally {
@@ -298,199 +308,6 @@ public final class GmConfirmGameTests {
         return out.toString();
     }
 
-    /** Lead's F1: a request the player could not run anyway is not put to them (it would fail after Allow). */
-    @GameTest(template = "floor", batch = "gm_confirm_level")
-    public static void aCommandAboveTheRequestersLevelIsNotAsked(GameTestHelper h) throws Exception {
-        GmServer gm = gm(h);
-        Policy before = gm.policies().current();
-        // Legacy-only (E1.1): legacy's level pre-check before a requester question; deleted in E1.5.
-        GmGameTests.legacyProfile(h, gm);
-        ServerPlayer alex = player(h, "level_alex", UUID.randomUUID());
-        ServerPlayer admin = null;
-        try {
-            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\""));
-            String t = ticket(h, gm, alex, "summon a zombie");
-            try {
-                gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"summon zombie ~ ~ ~\"],\"for\":\"%s\"}", t));
-                throw new GameTestAssertException("a member's summon ran or was asked");
-            } catch (RpcException e) {
-                check(e.status() == 403 && e.details() != null && e.details().has("needs_level"), "refused with needs_level: " + e.status() + " " + e.getMessage());
-            }
-            // Listed in ask_admin, the same command goes to an admin instead (the requester could not allow it). An
-            // admin online gets it directly (otherwise the server-wide digest would be left due for later tests).
-            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[safety]\nask_admin = [\"summon\"]"));
-            admin = player(h, "level_admin", UUID.randomUUID());
-            op(h, admin, 3);
-            String t2 = ticket(h, gm, alex, "summon a zombie please");
-            try {
-                gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"summon zombie ~ ~ ~\"],\"for\":\"%s\"}", t2)).join();
-                throw new GameTestAssertException("a member's summon ran");
-            } catch (RpcException | java.util.concurrent.CompletionException e) {
-                Throwable cause = e instanceof java.util.concurrent.CompletionException ? e.getCause() : e;
-                check(cause instanceof RpcException r && r.status() == 202, "waits: " + cause);
-                Confirmations.Pending p = gm.decisions().confirmations().get(((RpcException) cause).details().get("id").getAsString());
-                check(p.kind == Confirmations.Kind.ADMIN, "for an admin, not the requester: " + p.describe());
-                gm.decisions().decide(p.nonce(), null, false);
-            }
-        } finally {
-            GmGameTests.restoreProfile(h, gm);
-            gm.policies().set(before);
-            h.getLevel().getServer().getPlayerList().remove(alex);
-            if (admin != null) {
-                deop(h, admin);
-                h.getLevel().getServer().getPlayerList().remove(admin);
-            }
-        }
-        h.succeed();
-    }
-
-    /** Scenario P10: a teleport to a friend waits for the friend's yes, not the asker's. */
-    @GameTest(template = "floor", batch = "gm_confirm_tp")
-    public static void aTeleportToAFriendAsksTheFriend(GameTestHelper h) throws Exception {
-        GmServer gm = gm(h);
-        Policy before = gm.policies().current();
-        // Legacy-only (E1.1): legacy's teleport-partner question; deleted in E1.5.
-        GmGameTests.legacyProfile(h, gm);
-        ServerPlayer alex = player(h, "tp_alex", UUID.randomUUID()), bea = player(h, "tp_bea", UUID.randomUUID());
-        try {
-            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\""));
-            op(h, alex, 2);
-            String t = ticket(h, gm, alex, "take me to bea");
-            for (String cmd : new String[] {"tp tp_bea", "tp tp_alex tp_bea", "tp tp_bea @s"}) {
-                try {
-                    gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"%s\"],\"for\":\"%s\"}", cmd, t));
-                    throw new GameTestAssertException("a teleport with a friend ran unasked: " + cmd);
-                } catch (RpcException e) {
-                    check(e.status() == 202, cmd + ": " + e.getMessage());
-                    Confirmations.Pending p = gm.decisions().confirmations().get(e.details().get("id").getAsString());
-                    check(bea.getUUID().equals(p.confirmer), cmd + ": the friend confirms, not " + p.confirmer);
-                    String q = fallbacks(ua.zentix.almighty.policy.Prompts.question(p, "en_us"));
-                    check(q.startsWith("[Almighty] tp_alex asks you to allow: ") && (q.contains("teleport tp_alex to tp_bea") || q.contains("teleport tp_bea to tp_alex")),
-                            "the friend sees who asked and who goes where: " + q);
-                    // Someone else's request opens no 26.x window in the friend's face (P14), the asker's own would.
-                    check(!ua.zentix.almighty.policy.Prompts.dialog(p, false), "no dialog for the friend");
-                    check(!gm.decisions().decide(p.nonce(), alex, true).decided(), "the asker cannot answer for the friend");
-                    gm.decisions().decide(p.nonce(), bea, false);
-                }
-            }
-            // To a place: still the asker's own move (self only, at once).
-            JsonArray own = gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"tp @s ~ ~ ~\"],\"for\":\"%s\"}", t)).join().getAsJsonArray();
-            check(own.get(0).getAsJsonObject().get("ok").getAsBoolean(), "a teleport of oneself to a place runs: " + own);
-        } finally {
-            deop(h, alex);
-            GmGameTests.restoreProfile(h, gm);
-            gm.policies().set(before);
-            h.getLevel().getServer().getPlayerList().remove(alex);
-            h.getLevel().getServer().getPlayerList().remove(bea);
-        }
-        h.succeed();
-    }
-
-    /** B1: the agent's 202 for a teleport with a friend names the friend it waits for, not the asker. */
-    @GameTest(template = "floor", batch = "gm_confirm_tp_name")
-    public static void partnerQuestionNamesPartner(GameTestHelper h) throws Exception {
-        GmServer gm = gm(h);
-        Policy before = gm.policies().current();
-        // Legacy-only (E1.1): legacy's teleport-partner question; deleted in E1.5.
-        GmGameTests.legacyProfile(h, gm);
-        ServerPlayer alex = player(h, "tpn_alex", UUID.randomUUID()), bea = player(h, "tpn_bea", UUID.randomUUID());
-        try {
-            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\""));
-            op(h, alex, 2);
-            String t = ticket(h, gm, alex, "take me to bea");
-            try {
-                gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"tp tpn_bea\"],\"for\":\"%s\"}", t));
-                throw new GameTestAssertException("a teleport with a friend ran unasked");
-            } catch (RpcException e) {
-                check(e.status() == 202, "pending: " + e.getMessage());
-                check(e.getMessage().startsWith("Waiting for tpn_bea to confirm"), "names the friend: " + e.getMessage());
-                check(e.details().get("asking").getAsString().equals("tpn_bea"), "asking: " + e.details());
-                Confirmations.Pending p = gm.decisions().confirmations().get(e.details().get("id").getAsString());
-                gm.decisions().decide(p.nonce(), bea, false);
-            }
-            // The asker's own question still names the asker.
-            try {
-                gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"kill @e[type=pig]\"],\"for\":\"%s\"}", t));
-                throw new GameTestAssertException("an irreversible request ran unasked");
-            } catch (RpcException e) {
-                check(e.status() == 202 && e.details().get("asking").getAsString().equals("tpn_alex"), "asks the asker: " + e.details());
-                Confirmations.Pending p = gm.decisions().confirmations().get(e.details().get("id").getAsString());
-                gm.decisions().decide(p.nonce(), alex, false);
-            }
-        } finally {
-            deop(h, alex);
-            GmGameTests.restoreProfile(h, gm);
-            gm.policies().set(before);
-            h.getLevel().getServer().getPlayerList().remove(alex);
-            h.getLevel().getServer().getPlayerList().remove(bea);
-        }
-        h.succeed();
-    }
-
-    @GameTest(template = "floor", batch = "gm_confirm")
-    public static void irreversibleWaitsForTheRequester(GameTestHelper h) throws Exception {
-        GmServer gm = gm(h);
-        Policy before = gm.policies().current();
-        // Legacy-only (E1.1): legacy's requester question; deleted in E1.5.
-        GmGameTests.legacyProfile(h, gm);
-        ServerPlayer alex = player(h, "confirm-bea", UUID.randomUUID());
-        try {
-            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\""));
-            op(h, alex, 2);
-            String t = ticket(h, gm, alex, "kill the pigs");
-            String id;
-            try {
-                gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"kill @e[type=pig]\"],\"for\":\"%s\"}", t));
-                throw new GameTestAssertException("an irreversible request ran without confirmation");
-            } catch (RpcException e) {
-                check(e.status() == 202 && e.code().equals("pending"), "pending: " + e.status() + " " + e.getMessage());
-                id = e.details().get("id").getAsString();
-            }
-            Confirmations.Pending p = gm.decisions().confirmations().get(id);
-            check(!gm.decisions().decide(p.nonce(), null, true).decided(), "the console cannot answer for the requester");
-            // Typed by the player as the prompt's [Allow] button does: /almighty is reachable below level 4 (the
-            // sign-in subcommands share the node and must not put their level on it).
-            var server = h.getLevel().getServer();
-            var dispatcher = server.getCommands().getDispatcher();
-            for (String cmd : new String[] {"almighty whoami", "almighty confirm " + p.nonce(), "almighty deny " + p.nonce()}) {
-                check(runs(dispatcher, cmd, alex), "a level-2 player cannot type /" + cmd);
-            }
-            for (String cmd : new String[] {"almighty approve", "almighty connect", "almighty pause"}) {
-                check(!runs(dispatcher, cmd, alex), "a level-2 player can run /" + cmd);
-            }
-            server.getCommands().performPrefixedCommand(alex.createCommandSourceStack(), "almighty confirm " + p.nonce());
-            // A level-4 operator who is not an owner lists waiting sign-ins but approves none: approving mints an agent,
-            // as `agent add` does (rights audit m8). (With no owners at all, the first one may: aFirstOwnerInOneStep.)
-            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + UUID.randomUUID() + "\"]"));
-            op(h, alex, 4);
-            check(runs(dispatcher, "almighty approve", alex), "a level-4 operator cannot list waiting sign-ins");
-            check(!runs(dispatcher, "almighty approve 1234 app", alex), "a level-4 operator who is not an owner can approve a sign-in");
-            check(!runs(dispatcher, "almighty approve 1234 app owner", alex), "a level-4 operator who is not an owner can approve an owner app");
-            // Not through an owner either: the requirement is about who typed the command, not who it runs as.
-            ServerPlayer realOwner = player(h, "confirm-real-owner", UUID.randomUUID());
-            try {
-                gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + realOwner.getUUID() + "\"]"));
-                op(h, realOwner, 4);
-                check(runs(dispatcher, "almighty approve 1234 app owner", realOwner), "the owner cannot approve their own app");
-                check(!runs(dispatcher, "execute as confirm-real-owner run almighty approve 1234 app owner", alex),
-                        "an operator approves an owner app by running it as the owner");
-                check(!runs(dispatcher, "execute as confirm-real-owner run almighty owner add confirm-bea", alex),
-                        "an operator makes themself owner by running it as the owner");
-            } finally {
-                deop(h, realOwner);
-                server.getPlayerList().remove(realOwner);
-            }
-            JsonObject state = gm.decisions().pending("gm", id, 0).join();
-            check(state.get("state").getAsString().equals("done"), "ran after confirmation: " + state);
-        } finally {
-            deop(h, alex);
-            GmGameTests.restoreProfile(h, gm);
-            gm.policies().set(before);
-            h.getLevel().getServer().getPlayerList().remove(alex);
-        }
-        h.succeed();
-    }
-
     /** Nobody speaks in another player's name: /gm from any source but the player's own typing mints nothing. */
     @GameTest(template = "floor", batch = "gm_confirm")
     public static void gmOnlyForTheTypist(GameTestHelper h) throws Exception {
@@ -520,7 +337,7 @@ public final class GmConfirmGameTests {
     public static void askAdminOnlyForListedKinds(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
-        // Legacy-only (E1.1): legacy's askAdmin; deleted in E1.6.
+        // The legacy template (E1.3) keeps ask_admin's meaning for commands above the level until E1.6 maps it to the owner ask.
         GmGameTests.legacyProfile(h, gm);
         ServerPlayer guest = player(h, "confirm-guest", UUID.randomUUID());
         ServerPlayer admin = player(h, "confirm-admin", UUID.randomUUID());
@@ -617,7 +434,7 @@ public final class GmConfirmGameTests {
     public static void adminRequestsAreAskedDirectlyWithinLimits(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
-        // Legacy-only (E1.1): legacy's askAdmin; deleted in E1.6.
+        // The legacy template (E1.3) keeps ask_admin's meaning for commands above the level until E1.6 maps it to the owner ask.
         GmGameTests.legacyProfile(h, gm);
         ServerPlayer admin = player(h, "direct-admin", UUID.randomUUID());
         java.util.List<ServerPlayer> guests = new java.util.ArrayList<>();

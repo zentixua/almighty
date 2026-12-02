@@ -59,7 +59,13 @@ public final class Memory {
     /** A flag also covers the same player's acts of this long before (the request and the plea come in two messages). */
     public static final long FLAG_BACK_MS = 30 * 60_000L;
     public static final int LAST_EXCHANGES = 10;
-    static final int TRANSCRIPT = 200, OBSERVATIONS = 100, AGREEMENTS = 400, OWN_AGREEMENTS = 30, LOG_SIZE = 2000, PROJECTS = 200;
+    /**
+     * Agreements are bounded per player ({@code OWN_AGREEMENTS}, their newest kept), not per server (G14: a 400 cap
+     * shared by everyone dropped older players' agreements silently as others made new ones). {@code AGREEMENTS} is only a
+     * stability bound (about a thousand players' worth); reaching it is logged, never silent.
+     */
+    static final int TRANSCRIPT = 200, OBSERVATIONS = 100, OWN_AGREEMENTS = 30, AGREEMENTS = OWN_AGREEMENTS * 1024, LOG_SIZE = 2000,
+            PROJECTS = 200;
     public static final int TEXT = 300, LINE = 600, PROJECT_TEXT = 1500;
     static final long SAVE_DELAY_MS = 2000;
     public static final String NOBODY = "no one (your own initiative)";
@@ -433,7 +439,12 @@ public final class Memory {
             agreements.remove(own.get(i));
             undo.add(agreementEntry("agreement_dropped", own.get(i)));
         }
-        while (agreements.size() > AGREEMENTS) undo.add(agreementEntry("agreement_dropped", agreements.removeFirst()));
+        int dropped = 0;
+        while (agreements.size() > AGREEMENTS) {
+            undo.add(agreementEntry("agreement_dropped", agreements.removeFirst()));
+            dropped++;
+        }
+        if (dropped > 0) LOG.warn("Almighty memory: the stability bound of {} agreements dropped the {} oldest", AGREEMENTS, dropped);
     }
 
     /**

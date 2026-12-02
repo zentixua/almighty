@@ -208,7 +208,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
 - `building/`: plan (`BuildPlan`: fill/set/layers, no world needed for unit tests) and build/undo job (`BuildJob`).
 - `view/`: top-down map (`MapView`, like a vanilla map), side/top/bottom view (`LookView`), blocks as text
   (`BlockText`), PNG without AWT (`Png`).
-- `command/AlmightyCommand`: owner command `/almighty` (permission level 4): agents, `pause [agent]`/`resume [agent]`,
+- `command/AlmightyCommand`: owner command `/almighty` (permission level 4): agents, `pause [agent]`/`resume [agent]`, `stop [agent]`, `cancel <job|all>`,
   `log [agent|player] [count]`.
 - `audit/`: `Audit` writes one JSON line per call with effects and per refusal (`Dispatch` listener) to
   `logs/almighty/audit-<date>.jsonl` on its own thread (never the server thread), keeps the last 1000 in memory
@@ -216,13 +216,18 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   are not logged. GameTest keeps it in memory. A plain writer instead of a log4j2 appender: configuring an appender
   changes the server's global logging, which panels and other mods own. Parameters are clipped to 4 KB on the calling
   thread (`Dispatch.clipped`); the writer uses a `FileOutputStream` (interrupts cannot close it), stops on an end
-  marker, and reopens after an IO error. `Pause`: a paused agent (or all) gets 423 for calls with effects except
+  marker, and reopens after an IO error. `Pause` (kept in `config/almighty/pause.json` across restarts, E0.9; in memory in GameTest; an unreadable file
+  pauses every agent): a paused agent (or all) gets 423 for calls with effects except
   `cancel`, `area.release`, `rule.remove`, `bot.remove` (cleanup); its builds and undos freeze in the queue
   (`Job.effects`, `Jobs.paused`; views and area preparation go on), its bots stop and get no new programs
   (`Bot.controller`); `pause` of all also skips rules with a script and every rule an agent made (an owner-floor
   agent's too; only the console's and internal rules run on). The console, internal callers and the owner's commands
   (`/almighty undo`) are never paused (`Pause.paused`; the agent name `internal` is reserved, `Agents.RESERVED`), so the
   owner's undo runs during a pause of all (E0.8, `PauseTest`, `GmAuditGameTests.ownersUndoRunsDuringPauseOfAll`).
+  `/almighty stop [agent]` (E0.9, `GmServer.stop`): pause, cancel that agent's jobs (every agent's: all but `internal`),
+  which closes their changes so `/almighty undo` reverts them, stop its bots and turn its rules off (`Rules.turnOffAgents`);
+  `resume` lifts the pause only. `/almighty cancel <job|all>` ends any job, or every job, now
+  (`PauseTest.pauseSurvivesAReload`, `GmAuditGameTests.stopEndsJobsRulesAndBots`).
   `Dispatch.current()` is the caller of the running call; `GmServer.onMain` carries it to the server thread, so jobs
   (`Job.agent`) and bot programs know which agent acts; the future completes inside the caller's scope, so
   continuations on the server thread act as the same caller.

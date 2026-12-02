@@ -121,7 +121,7 @@ public final class GmServer {
     private final ua.zentix.almighty.feed.Status status;
     private final ua.zentix.almighty.feed.Receipts receipts = new ua.zentix.almighty.feed.Receipts(System::currentTimeMillis);
     private final ua.zentix.almighty.feed.Mutes mutes;
-    private final Pause pause = new Pause();
+    private final Pause pause;
     private final ua.zentix.almighty.policy.Quotas quotas = new ua.zentix.almighty.policy.Quotas(System::currentTimeMillis);
     private final ua.zentix.almighty.bridge.CallRate callRate = new ua.zentix.almighty.bridge.CallRate(System::currentTimeMillis);
     private final ua.zentix.almighty.policy.Roles roles;
@@ -152,6 +152,9 @@ public final class GmServer {
     private long usedThisTick;
 
     private GmServer(MinecraftServer server) {
+        // The owner's pause survives a restart (E0.9); GameTest keeps it in memory, so a failed run never pauses the next.
+        this.pause = new Pause(server instanceof net.minecraft.gametest.framework.GameTestServer || GmServer.configDir == null ? null
+                : GmServer.configDir.resolve("pause.json"));
         this.server = server;
         this.jobs = new Jobs(feed, GmServer::jobNanos);
         this.areas = new Areas(GmConfig.MAX_CHUNKS.get());
@@ -2376,6 +2379,34 @@ public final class GmServer {
             }
         }
         return stopped;
+    }
+
+    /**
+     * {@code /almighty stop [agent]} (hard rule 2, E0.9): pause that agent (or, null, every agent; kept across restarts),
+     * cancel its jobs (every agent's: all but the owner's own, {@code internal}), which closes their changes so
+     * {@code /almighty undo} can revert them, stop its bots and turn its rules off. {@code resume} lifts the pause only.
+     * Server thread.
+     */
+    public JsonObject stop(String agent) {
+        JsonObject out = new JsonObject();
+        out.addProperty("bots_stopped", pause(agent));
+        out.addProperty("jobs_cancelled", cancelJobs(agent, false));
+        out.add("rules_off", rules.turnOffAgents(agent, "stopped by the owner (/almighty stop)"));
+        return out;
+    }
+
+    /**
+     * Cancel waiting and running jobs: {@code agent}'s, or with null every agent's ({@code everything}: the owner's own
+     * too). A cancelled job ends at once and releases its change. Returns how many. Server thread.
+     */
+    public int cancelJobs(String agent, boolean everything) {
+        int n = 0;
+        for (ua.zentix.almighty.work.Job job : jobs.active()) {
+            boolean match = agent != null ? agent.equals(job.agent())
+                    : everything || !job.agent().equals(ua.zentix.almighty.bridge.Caller.INTERNAL.name());
+            if (match && jobs.cancel(job.id())) n++;
+        }
+        return n;
     }
 
     public ua.zentix.almighty.feed.Status status() {

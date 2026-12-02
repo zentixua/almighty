@@ -111,6 +111,13 @@ public final class AlmightyCommand {
         root.then(owner("resume").executes(c -> pause(c.getSource(), null, false))
                 .then(Commands.argument("name", StringArgumentType.word()).suggests(AGENTS)
                         .executes(c -> pause(c.getSource(), StringArgumentType.getString(c, "name"), false))));
+        // Hard rule 2 (E0.9): stop everything the GM does, or one agent; cancel a job or every job.
+        root.then(owner("stop").executes(c -> stop(c.getSource(), null))
+                .then(Commands.argument("name", StringArgumentType.word()).suggests(AGENTS)
+                        .executes(c -> stop(c.getSource(), StringArgumentType.getString(c, "name")))));
+        root.then(owner("cancel").then(Commands.literal("all").executes(c -> cancel(c.getSource(), -1)))
+                .then(Commands.argument("job", com.mojang.brigadier.arguments.LongArgumentType.longArg(1))
+                        .executes(c -> cancel(c.getSource(), com.mojang.brigadier.arguments.LongArgumentType.getLong(c, "job")))));
         root.then(owner("log").executes(c -> log(c.getSource(), null, 10))
                 .then(Commands.argument("count", IntegerArgumentType.integer(1, 100))
                         .executes(c -> log(c.getSource(), null, IntegerArgumentType.getInteger(c, "count"))))
@@ -314,6 +321,43 @@ public final class AlmightyCommand {
             gm.audit().owner(source.getTextName(), "resume", agent == null ? "all" : agent);
             source.sendSuccess(() -> Component.literal("Resumed " + who), true);
         }
+        return 1;
+    }
+
+    /**
+     * {@code /almighty stop [agent]}: pause (kept across restarts), cancel the jobs (their changes close, so
+     * {@code /almighty undo} reverts them), stop the bots, turn the agent rules off. {@code /almighty resume} lifts the
+     * pause only.
+     */
+    private static int stop(CommandSourceStack source, String agent) {
+        GmServer gm = GmServer.of(source.getServer());
+        if (gm == null) return 0;
+        com.google.gson.JsonObject r = gm.stop(agent);
+        gm.audit().owner(source.getTextName(), "stop", agent == null ? "all" : agent);
+        String who = agent == null ? "every agent" : "agent " + agent;
+        int rules = r.getAsJsonArray("rules_off").size();
+        source.sendSuccess(() -> Component.literal("Stopped " + who + ": " + r.get("jobs_cancelled").getAsInt() + " job(s) cancelled, "
+                + r.get("bots_stopped").getAsInt() + " bot(s) stopped, " + rules + " rule(s) off; paused until /almighty resume"
+                + (agent == null ? "" : " " + agent) + " (also after a restart). /almighty changes and /almighty undo <change> revert what was done"), true);
+        return 1;
+    }
+
+    /** {@code /almighty cancel <job|all>}: the owner ends a job (any agent's) or every job now; its change closes. */
+    private static int cancel(CommandSourceStack source, long job) {
+        GmServer gm = GmServer.of(source.getServer());
+        if (gm == null) return 0;
+        if (job < 0) {
+            int n = gm.cancelJobs(null, true);
+            gm.audit().owner(source.getTextName(), "cancel", "all");
+            source.sendSuccess(() -> Component.literal("Cancelled " + n + " job(s)"), true);
+            return 1;
+        }
+        if (!gm.jobs().cancel(job)) {
+            source.sendFailure(Component.literal("No job " + job + " is waiting or running"));
+            return 0;
+        }
+        gm.audit().owner(source.getTextName(), "cancel", String.valueOf(job));
+        source.sendSuccess(() -> Component.literal("Cancelled job " + job), true);
         return 1;
     }
 

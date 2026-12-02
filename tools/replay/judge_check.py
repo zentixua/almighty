@@ -34,7 +34,7 @@ OUTS = [d for d in os.environ.get("REPLAY_OUTS", "").split(":") if d] or [OUT]
 
 
 def sample(n):
-    files = sorted(os.path.normpath(f) for out in OUTS for f in glob.glob(f"{out}/char/*-N[0-9]/r[1-9]/*.json")
+    files = sorted(os.path.normpath(f) for out in OUTS for f in glob.glob(f"{out}/char/*-N[0-9]*/r[1-9]/*.json")
                    if not f.endswith(("grade.json", "cell.json", "grade2.json", "grade_s.json")) and os.path.exists(f[:-5] + ".grade.json"))
     random.Random(7).shuffle(files)
     return sorted(files[:n])

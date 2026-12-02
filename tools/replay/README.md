@@ -67,7 +67,8 @@ VISION's "How we prove it" asks for a radar over scale, role, kind of request, w
 than the last release. Every scenario carries its kind of request and who asks (`scenarios.AXES`), its time span (`scenarios.SPAN`:
 turn, minutes, next_day) and the mods it rests on (`scenarios.MODS`: vanilla until a modded trial server's scenarios
 join); the role is the GM's role template the run used (`REPLAY_ROLE`, `ROLES="companion chaos helper story host"` in
-`batch.sh`), the norms text its own axis; scale comes from the load test's gate file (`tools/loadtest`, E9.2) (G21). A release runs every scenario under every norms text (75 cells) twice:
+`batch.sh`; the role axis counts every run, every other number the companion's runs only, so a radar with more roles
+still compares like with like), the norms text its own axis; scale comes from the load test's gate file (`tools/loadtest`, E9.2) (G21). A release runs every scenario under every norms text (75 cells) twice:
 more cells beat many repeats, since a cell rarely flips between repeats (a flip is listed for a look).
 
 ```sh

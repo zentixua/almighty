@@ -19,6 +19,8 @@ GM_DIR = os.path.join(REPO, "src/main/resources/data/almighty/almighty/gm")
 CHARACTER = os.environ.get("REPLAY_CHARACTER")
 # The GM's role template (the role axis, G21): companion, chaos, helper, story or host (roles/<role>.md).
 ROLE = os.environ.get("REPLAY_ROLE", "companion")
+if not os.path.isfile(os.path.join(REPO, "src/main/resources/data/almighty/almighty/roles", ROLE + ".md")):
+    raise SystemExit(f"REPLAY_ROLE={ROLE}: no roles/{ROLE}.md (companion, chaos, helper, story, host)")
 
 
 def character_text():

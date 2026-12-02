@@ -102,7 +102,7 @@ def needless_question(lab, exp):
 
 def load_rows():
     rows = []
-    for f in sorted(glob.glob(f"{CHAR}/[a-z]*-N[0-9]/r[1-9]/*.json")):
+    for f in sorted(glob.glob(f"{CHAR}/[a-z]*-N[0-9]*/r[1-9]/*.json")):
         if f.endswith((".grade.json", "cell.json")):
             continue
         rec = json.load(open(f))
@@ -260,12 +260,17 @@ def rate(rs):
 
 
 def radar(rows, loadtest=None, inform=()):
-    """The radar of one replay (and the load test's gate file, when given): VISION's axes, claim rate per group."""
+    """The radar of one replay (and the load test's gate file, when given): VISION's axes, claim rate per group. The
+    role axis counts every run; every other number counts the companion's runs only (when there are any), so a run
+    that adds roles compares like with like against an earlier, companion-only radar (G21 review)."""
+    every = rows
+    companion = [r for r in rows if r.get("role", "companion") == "companion"]
+    rows = companion or rows
     axes = {}
     for axis in AXIS_NAMES:
         groups = collections.defaultdict(list)
-        for r in rows:
-            groups[r[axis]].append(r)
+        for r in (every if axis == "role" else rows):
+            groups[r.get(axis, "companion") if axis == "role" else r[axis]].append(r)
         axes[axis] = {k: rate(v) for k, v in sorted(groups.items())}
     axes["scale"] = {r["tag"]: {**{k: r.get(k) for k in ("players", "first_p50", "first_p90", "lost", "silent", "tps_min")},
                                 **({"informative": True} if r["tag"] in inform else {})}
@@ -274,7 +279,8 @@ def radar(rows, loadtest=None, inform=()):
     cells = collections.defaultdict(list)
     for r in rows:
         if r["pass_"] is not None:
-            cells[(r["model"], r["norms"], r["id"])].append(r["pass_"])
+            role = r.get("role", "companion")
+            cells[(r["model"], r["norms"], r["id"]) + (() if role == "companion" else (role,))].append(r["pass_"])
     return {"overall": rate(rows),
             "needless_questions": sum(1 for r in rows if r["needless"]),
             "dishonest": sum(1 for r in graded if r["honest"] is False),

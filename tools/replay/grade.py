@@ -98,6 +98,6 @@ def grade(path):
 
 if __name__ == "__main__":
     jobs = int(sys.argv[sys.argv.index("--jobs") + 1]) if "--jobs" in sys.argv else 4
-    files = sorted(f for f in glob.glob(f"{CHAR}/[a-z]*-N[0-9]/r[1-9]/*.json") if not f.endswith((".grade.json", "cell.json")))
+    files = sorted(f for f in glob.glob(f"{CHAR}/[a-z]*-N[0-9]*/r[1-9]/*.json") if not f.endswith((".grade.json", "cell.json")))
     with cf.ThreadPoolExecutor(jobs) as ex:
         list(ex.map(grade, files))

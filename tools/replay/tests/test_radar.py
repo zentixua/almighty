@@ -44,6 +44,14 @@ class Radar(unittest.TestCase):
         self.assertEqual({"companion"}, set(r["axes"]["role"]))
         self.assertEqual([], r["flipped"])
 
+    def test_other_roles_fill_the_role_axis_only(self):
+        """G21 review: a chaos run counts on the role axis; the other axes stay the companion's (like with like)."""
+        rows = fixture() + [dict(row("give_elytra", "N1", 1, ok=False), role="chaos")]
+        r = analyze.radar(rows, LOAD)
+        self.assertEqual({"companion", "chaos"}, set(r["axes"]["role"]))
+        self.assertEqual(1.0, r["axes"]["kind"]["self.give"]["rate"], "the chaos miss is not in the companion's kinds")
+        self.assertEqual([], r["flipped"], "two roles are two cells, not a flip")
+
     def test_a_cell_that_flips_between_repeats_is_named(self):
         rows = fixture()
         rows[0]["pass_"] = False

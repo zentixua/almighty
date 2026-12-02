@@ -468,9 +468,16 @@ public final class Rules {
             }
             lastRun = tick;
             running = true;
+            // Every fire records into the rule's journal change (E3.5): a script's writes are undoable too.
+            Declarative.Creator creator = spec.creator();
+            String label = spec.name() != null ? spec.name() : "#" + id;
             try {
                 if (spec.decl() != null) {
-                    act(event, fields != null ? fields : Json.fields(event), tick);
+                    JsonObject f = fields != null ? fields : Json.fields(event);
+                    guard.recorded(creator, label, () -> {
+                        act(event, f, tick);
+                        return null;
+                    });
                 } else if (spec.script() == null) {
                     emit(Json.fields(event));
                 } else {
@@ -479,7 +486,8 @@ public final class Rules {
                     Set<Bot> outer = Bot.driving(driven);
                     Scripts.Result r;
                     try {
-                        r = Scripts.run(spec.script(), Map.of("event", event, "server", server, "gm", api, "state", state, "rule", id));
+                        r = guard.recorded(creator, label,
+                                () -> Scripts.run(spec.script(), Map.of("event", event, "server", server, "gm", api, "state", state, "rule", id)));
                     } finally {
                         Bot.driving(outer);
                         // If disabled mid-run (feed overflow), also stop bots the script began controlling afterward.

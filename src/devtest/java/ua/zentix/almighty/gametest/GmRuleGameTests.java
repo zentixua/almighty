@@ -125,6 +125,54 @@ public final class GmRuleGameTests {
         });
     }
 
+    /**
+     * E3.5: a script rule's own writes (a direct block write, not a command) go to the rule's journal change as a
+     * declarative rule's commands do: changes lists rule <name> and undo {change} reverts them.
+     */
+    @GameTest(template = "floor", batch = "gm_rules_script_journal", timeoutTicks = 200)
+    public static void scriptRuleWritesAreJournaled(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer p = player(h, "rule-script-journal", UUID.randomUUID());
+        BlockPos at = h.absolutePos(new BlockPos(3, 2, 3)), mark = h.absolutePos(new BlockPos(6, 2, 6));
+        long[] change = new long[1];
+        try {
+            JsonObject spec = new JsonObject();
+            spec.addProperty("event", Gt.BREAK_EVENT);
+            spec.addProperty("name", "script-journal");
+            spec.addProperty("script", String.format(Locale.ROOT,
+                    "event.level.setBlock(new BlockPos(%d, %d, %d), Blocks.GOLD_BLOCK.defaultBlockState(), 3)",
+                    mark.getX(), mark.getY(), mark.getZ()));
+            call(gm, "rule.add", spec.toString());
+            breaks(h, at, p);
+            check(h.getLevel().getBlockState(mark).is(Blocks.GOLD_BLOCK), "the rule's script wrote");
+            // The recording cost per fire (E3.5's PR figure): entering and leaving a change around an empty fire.
+            ua.zentix.almighty.audit.Journal.Change bench = gm.journal().begin("gm", "bench", null);
+            int n = 200_000;
+            long t0 = System.nanoTime();
+            for (int i = 0; i < n; i++) ua.zentix.almighty.audit.Journal.with(bench, () -> null);
+            System.out.println("E3.5 recording cost per fire: " + (System.nanoTime() - t0) / n + " ns (Journal.with around an empty fire)");
+            bench.release();
+            gm.closeRuleChanges();
+            JsonObject newest = gm.journal().list(5).asList().stream().map(e -> e.getAsJsonObject())
+                    .filter(o -> o.get("method").getAsString().startsWith("rule ")).findFirst().orElseThrow();
+            check(newest.get("method").getAsString().equals("rule script-journal") && newest.get("positions").getAsLong() >= 1,
+                    "the script's write is a change of its rule: " + newest);
+            change[0] = newest.get("id").getAsLong();
+            call(gm, "undo", String.format(Locale.ROOT, "{\"change\":%d,\"wait\":0}", change[0]));
+        } finally {
+            try {
+                call(gm, "rule.remove", "{\"name\":\"script-journal\"}");
+            } catch (Exception ignored) {
+                // Not added.
+            }
+            h.getLevel().getServer().getPlayerList().remove(p);
+        }
+        h.succeedWhen(() -> {
+            check(h.getLevel().getBlockState(mark).isAir(), "reverted: " + h.getLevel().getBlockState(mark));
+            check(gm.journal().describe(change[0]).has("undone_by"), "marked undone");
+        });
+    }
+
     /** Final audit M1: below owner, a rule that writes event fields to the feed (they carry players' places) needs observe.players. */
     @GameTest(template = "floor", batch = "gm_rules_fields")
     public static void fieldRulesNeedObservePlayers(GameTestHelper h) throws Exception {

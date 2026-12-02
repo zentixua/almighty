@@ -1264,6 +1264,11 @@ public final class GmServer {
 
     private ua.zentix.almighty.rules.Guard ruleGuard() {
         return new ua.zentix.almighty.rules.Guard() {
+            /** E3.5: every fire, a script's included, writes into the rule's minute change (stability M9). */
+            public <T> T recorded(ua.zentix.almighty.rules.Declarative.Creator c, String rule, java.util.function.Supplier<T> work) {
+                return Journal.with(ruleChange(c, rule), work::get);
+            }
+
             public boolean owner(ua.zentix.almighty.rules.Declarative.Creator c) {
                 return c.agent() == null || gate.role(c.agent(), c.player()) == ua.zentix.almighty.policy.Role.OWNER;
             }

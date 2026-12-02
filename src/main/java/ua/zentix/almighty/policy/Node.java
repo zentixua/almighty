@@ -34,6 +34,9 @@ public enum Node {
     ENGINE("engine", "scripts and rules with scripts (code in the server JVM)"),
     // E2.3 (AUDIT P6.2): allowing the agent's own policy and role changes is its own right, apart from writing code.
     POLICY_APPROVE("policy.approve", "allow the game master's own changes to Almighty's policy and roles"),
+    // E6.6: resource packs on players (what everyone sees and hears); a required one disconnects a player who declines.
+    PACKS("packs", "put resource packs on players (optional ones: a player may decline)"),
+    PACKS_REQUIRED("packs.required", "put required resource packs on players (declining one disconnects them)"),
     // A player's own right, not an agent's: the client part's voice to the game master (the owner's speech minutes).
     VOICE("voice", "speak to the game master by voice (the owner's speech-to-text minutes)");
 

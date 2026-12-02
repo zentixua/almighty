@@ -69,7 +69,8 @@ public final class DocumentChanges implements DocumentStore.Listener {
             JsonObject p = e.getAsJsonObject();
             String path = p.get("path").getAsString();
             boolean worldDoc = Path.of(p.get("root").getAsString()).toAbsolutePath().normalize().equals(world);
-            if (!(worldDoc && (path.startsWith("notes/") || path.equals("rules.json")))) return path;
+            // packs.json (E6.6): an undo pops or pushes packs back, under the usual undo rules.
+            if (!(worldDoc && (path.startsWith("notes/") || path.equals("rules.json") || path.equals("packs.json")))) return path;
         }
         return null;
     }

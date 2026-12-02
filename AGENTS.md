@@ -833,6 +833,21 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   and creators would point at others), writes each file through the store (the replaced text keeps history), marks
   rules of an agent without a token here `unloaded` (`Rules.load` keeps them, removable by name), reloads the policy
   and asks for a restart for rules and memory (`PortableTest`).
+- Resource packs (E6.6, `packs/`; the one mechanism E6 adds: vanilla pushes and pops a pack but has no command for it):
+  `pack {action: add|remove|list}`; the state "active for whom" is the world document `packs.json` (`Packs`, through
+  the document store: history, and the call's change points at it, so `undo {change}` puts the earlier text back and
+  the reloader pops what is no longer active and pushes what is; `DocumentChanges.ownerOnly` lets the usual undo rules
+  restore it); pack files are content-addressed and immutable, `<world>/almighty/packs/<sha1>.zip` (a zip, or built from
+  `files` with no timestamps, so the same files make the same SHA-1; `pack.mcmeta` at the root). Vanilla re-sends
+  nothing on reconnect, so a joining player gets every pack active for them again (`FeedListeners.onLogin`); bots get
+  none. Rows: `almighty.packs` (admin), `almighty.packs.required` (owner: declining a required pack disconnects).
+  Hosting (`PackHost`, `docs/design/resource-pack-hosting.md`): on a dedicated server the game port also answers
+  `GET|HEAD /pack/<sha1>.zip` (a sniffer first in each accepted connection, added to the listening channels' pipelines
+  after start, no mixin; other HTTP paths are handed on unchanged for another mod's host; a request head of 8 KB within
+  10 s, 30 s without write progress closes a download, 4 downloads per address and 64 in all, else 503); a push names
+  the host and port from the player's own handshake, or `[packs] public_url` (proxies, Minecraft-only tunnels, a CDN);
+  `[packs] host = false` leaves the game port alone. Without either the push is skipped (`unreachable`). Tests:
+  `PackHostTest`, GameTest `GmPacksGameTests`. Bedrock (Geyser) packs are the owner's `.mcpack`, not covered.
 - `knowledge/`: what the agent learns about this server, one method `notes`. `Notes`: notes from mods and
   datapacks (`data/<namespace>/almighty/notes/<name>.md` in the server's current data, refreshed after `/reload`,
   id `<namespace>:<name>`; a datapack overrides a mod note at the same path, an empty file removes it), the
@@ -932,7 +947,7 @@ one note, or `{entries, total, next_offset?, notes}`; `audit {limit?, agent?, me
 `requests.limit {reached?, reason (workers|budget), lane?}`,
 `memory.search {query, limit?}`, `memory.keep_private {kind}`, `memory.project {name, text}`,
 `memory.share {text, players? | everyone?}`, `memory.consolidate {player, observations?, agreements?, drop?, upto?}`,
-`memory.backlog {player?}`. Any call may carry `for` (the ticket of the
+`memory.backlog {player?}`, `pack {action: add|remove|list, name, files | zip_base64, players?, required?, prompt?}`. Any call may carry `for` (the ticket of the
 player's message it answers) or `lease` (the request a worker holds) and, on `/rpc`, a top-level idempotency `key`.
 
 All accept `dimension` (Overworld by default); long operations accept `wait` (default 30 s, up to 50): if the job

@@ -178,6 +178,13 @@ public final class Gate implements Dispatch.Check {
         return e != null && !e.isJsonNull();
     }
 
+    /** A flag parameter, read conservatively: present and anything but {@code false} counts as set. */
+    static boolean bool(JsonObject p, String key) {
+        if (!has(p, key)) return false;
+        JsonElement e = p.get(key);
+        return !(e.isJsonPrimitive() && e.getAsJsonPrimitive().isBoolean() && !e.getAsBoolean());
+    }
+
     /** A string parameter, or null if absent; 400 if it is not a string (never a 500 from a malformed call). */
     static String str(JsonObject p, String key) throws RpcException {
         if (!has(p, key)) return null;
@@ -231,6 +238,11 @@ public final class Gate implements Dispatch.Check {
             case "audit" -> Node.AUDIT;
             case "give" -> Node.GIVE_SELF;
             case "file", "role" -> Node.POLICY;
+            // E6.6: listing packs is a look; a required pack (declining disconnects) is its own, the owner's by default.
+            case "pack" -> {
+                String action = str(p, "action");
+                yield "list".equals(action) ? Node.OBSERVE_WORLD : bool(p, "required") ? Node.PACKS_REQUIRED : Node.PACKS;
+            }
             default -> null;
         };
     }

@@ -44,6 +44,8 @@ public final class FeedListeners {
         if (gm != null && gm.bots().of(p) == null && gm.policies().current().safety().privacyNotice()) privacyNotice(p);
         // F17: an owner joining a world still on today's rules gets one line with numbers from the audit.
         if (gm != null && gm.bots().of(p) == null) gm.offerMigration(p);
+        // E6.6: vanilla re-sends no resource pack on reconnect: the packs active for this player go again.
+        if (gm != null) gm.packs().joined(p);
         // A single-player world opened to LAN: the first guest makes the agent ask the host once (F16).
         if (gm != null && !Mc.server(p).isDedicatedServer()) {
             com.mojang.authlib.GameProfile host = Mc.server(p).getSingleplayerProfile();
@@ -77,6 +79,7 @@ public final class FeedListeners {
         ua.zentix.almighty.ui.UiChannel.left(p);
         GmServer gm = GmServer.of(Mc.server(p));
         if (gm != null) gm.inbox().left(p);
+        if (gm != null) gm.packs().left(p);
     }
 
     public static void onDeath(ServerPlayer p, DamageSource source) {

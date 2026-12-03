@@ -165,8 +165,8 @@ public final class EffectReader {
                                         entityTargets[0]++;
                                         // G95: where it acts on an entity is a place of the command (claims, zones).
                                         if (places.size() < MAX_TARGET_PLACES) {
-                                            BlockPos at = e.blockPosition();
-                                            places.add(new int[]{at.getX(), at.getY(), at.getZ()});
+                                            BlockPos where = e.blockPosition();
+                                            places.add(new int[]{where.getX(), where.getY(), where.getZ()});
                                         }
                                     }
                                 }

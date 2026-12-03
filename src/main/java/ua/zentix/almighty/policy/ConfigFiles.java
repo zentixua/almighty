@@ -380,7 +380,12 @@ public final class ConfigFiles {
                     throw new RpcException(403, "policy", SETTINGS + " holds the owner's defaults: written only when the owner asks (or a role holding "
                             + Node.FILE_SETTINGS.key() + ")");
                 }
-                String text = ua.zentix.almighty.documents.Settings.withMachineKeys(a.string("text"), current.isEmpty() ? null : current);
+                String text;
+                try {
+                    text = ua.zentix.almighty.documents.Settings.applied(a.string("text"), current.isEmpty() ? null : current);
+                } catch (RuntimeException e) {
+                    throw RpcException.badRequest(SETTINGS + " refused, the current one stays: not TOML: " + e.getMessage());
+                }
                 String why = ua.zentix.almighty.documents.Settings.error(text,
                         ua.zentix.almighty.voice.VoiceConfig.with(ua.zentix.almighty.GmConfig.ALL));
                 if (why != null) throw RpcException.badRequest(SETTINGS + " refused, the current one stays: " + why);
@@ -389,7 +394,7 @@ public final class ConfigFiles {
             }
             case "undo" -> {
                 if (!owner(a)) throw new RpcException(403, "policy", SETTINGS + " is walked back only when the owner asks");
-                store.undo(ua.zentix.almighty.documents.Settings.FILE);
+                if (store.undo(ua.zentix.almighty.documents.Settings.FILE) == null) throw RpcException.notFound("No earlier " + SETTINGS + " to go back to");
                 return done(SETTINGS, "undo", "the text before the last write is back");
             }
             default -> throw RpcException.badRequest("action: read, write or undo");

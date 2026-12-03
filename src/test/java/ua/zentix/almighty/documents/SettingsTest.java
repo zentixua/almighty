@@ -21,11 +21,13 @@ class SettingsTest {
     }
 
     @Test
-    void theMachinesKeysKeepTheirValues() {
-        String now = "[bridge]\nhost = \"127.0.0.1\"\nport = 25650\n[scripts]\nenabled = true\nwakes_per_hour = 20\n";
-        String asked = "[bridge]\nhost = \"0.0.0.0\"\nport = 1\n[scripts]\nenabled = false\nwakes_per_hour = 60\n";
-        String merged = Settings.withMachineKeys(asked, now);
+    void aShortWriteChangesOnlyWhatItNamesAndKeepsTheMachinesKeys() {
+        String now = "[bridge]\nhost = \"127.0.0.1\"\nport = 25650\ncall_threads = 16\n[scripts]\nenabled = true\nwakes_per_hour = 20\n[journal]\nmax_mb = 4096\n";
+        String asked = "[bridge]\nhost = \"0.0.0.0\"\n[scripts]\nenabled = false\nwakes_per_hour = 60\n";
+        String merged = Settings.applied(asked, now);
         assertTrue(merged.contains("127.0.0.1") && merged.contains("25650") && merged.contains("wakes_per_hour = 60"), merged);
+        assertTrue(merged.contains("max_mb = 4096") && merged.contains("call_threads = 16"), "settings the text left out stay: " + merged);
         assertFalse(merged.contains("0.0.0.0") || merged.contains("enabled = false"), merged);
+        assertTrue(Settings.error("[journal]\nmax_days = 90.0\n", VoiceConfig.with(GmConfig.ALL)).contains("whole number"));
     }
 }

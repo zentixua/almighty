@@ -46,9 +46,28 @@ public final class Settings {
         return errs.isEmpty() ? null : String.join("; ", errs);
     }
 
-    /** {@code text} with the file's current values for the machine's own keys ({@code current}: the file now, or null). */
-    public static String withMachineKeys(String text, String current) {
-        return Portable.merged(text, current);
+    /**
+     * The file after a write in words: the keys {@code text} names set on the current file ({@code current}, or null),
+     * every other key, its comments and the machine's own keys ({@link Portable#MACHINE_KEYS}) kept as they are. A short
+     * text ("[scripts] wakes_per_hour = 60") changes that one setting, never resets the rest to defaults.
+     */
+    public static String applied(String text, String current) {
+        var asked = new com.electronwill.nightconfig.toml.TomlParser().parse(text);
+        com.electronwill.nightconfig.core.CommentedConfig now = current == null || current.isBlank()
+                ? com.electronwill.nightconfig.core.CommentedConfig.inMemory()
+                : new com.electronwill.nightconfig.toml.TomlParser().parse(current);
+        for (Map.Entry<String, Object> section : asked.valueMap().entrySet()) {
+            if (!(section.getValue() instanceof com.electronwill.nightconfig.core.Config inner)) {
+                now.set(List.of(section.getKey()), section.getValue());
+                continue;
+            }
+            for (Map.Entry<String, Object> e : inner.valueMap().entrySet()) {
+                List<String> key = List.of(section.getKey(), e.getKey());
+                if (Portable.MACHINE_KEYS.contains(key)) continue;
+                now.set(key, e.getValue());
+            }
+        }
+        return new com.electronwill.nightconfig.toml.TomlWriter().writeToString(now);
     }
 
     private static Setting<?> find(List<Setting<?>> declared, String section, String key) {
@@ -60,8 +79,8 @@ public final class Settings {
         return switch (s.kind()) {
             case BOOLEAN -> v instanceof Boolean ? null : "true or false";
             case STRING -> v instanceof String ? null : "a string";
-            case INT -> v instanceof Number n && n.doubleValue() == Math.rint(n.doubleValue())
-                    ? inRange(n, s) : "a whole number";
+            // An integer as TOML writes it (a 90.0 would be reset to its default by the loader's integer value).
+            case INT -> v instanceof Integer || v instanceof Long ? inRange((Number) v, s) : "a whole number";
             case DOUBLE -> v instanceof Number n ? inRange(n, s) : "a number";
             case STRING_LIST -> v instanceof List<?> l && l.stream().allMatch(x -> x instanceof String && (s.element() == null || s.element().test(x)))
                     ? null : "a list of strings";

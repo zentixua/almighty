@@ -354,6 +354,12 @@ public final class Packs {
         }
     }
 
+    /** A language file and a font definition at any depth (overlays included), G93. */
+    private static final java.util.regex.Pattern LANG = java.util.regex.Pattern.compile("(^|/)assets/[^/]+/lang/[^/]+\\.json$"),
+            FONT = java.util.regex.Pattern.compile("(^|/)assets/[^/]+/font/");
+    /** The most a language file is read for the check (a zip bomb never inflates past it). */
+    static final int MAX_LANG = 4 << 20;
+
     /**
      * G92: whether a pack's language files define one of the server's own keys ({@code almighty.*}): a client takes a
      * resource pack's translation before the server's fallback, so such a pack rewrites prompts, facts and notices.
@@ -362,10 +368,15 @@ public final class Packs {
         try (ZipInputStream in = new ZipInputStream(new ByteArrayInputStream(zip))) {
             for (ZipEntry e; (e = in.getNextEntry()) != null; ) {
                 String n = e.getName();
-                if (!n.startsWith("assets/") || !n.contains("/lang/") || !n.endsWith(".json")) continue;
+                // At any depth (an overlay directory is a pack inside the pack, G93). A font can redraw any character, so
+                // the server's lines with it: a font file counts as redefining them.
+                if (FONT.matcher(n).find()) return true;
+                if (!LANG.matcher(n).find()) continue;
+                byte[] text = in.readNBytes(MAX_LANG + 1);
+                if (text.length > MAX_LANG) return true;   // too large to read here: not let through below the owner
                 JsonElement lang;
                 try {
-                    lang = com.google.gson.JsonParser.parseString(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+                    lang = com.google.gson.JsonParser.parseString(new String(text, java.nio.charset.StandardCharsets.UTF_8));
                 } catch (RuntimeException bad) {
                     return true;   // unreadable here, read by the client somehow: not let through below the owner
                 }

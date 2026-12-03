@@ -667,7 +667,19 @@ public final class Bots {
      */
     public static String marker() {
         String m = GmConfig.BOTS_MARKER.get();
-        return m == null || m.isBlank() ? "[bot]" : m;
+        return m == null || m.isBlank() || !visibleMarker(m) ? "[bot]" : m;
+    }
+
+    /**
+     * G96: a marker players can read and never take for the server or a GM: at most 24 characters, a letter or digit,
+     * no formatting, control or invisible characters, never spelling the server's marker or the mod's name.
+     */
+    public static boolean visibleMarker(String m) {
+        if (m.length() > 24 || m.indexOf('§') >= 0 || m.codePoints().noneMatch(Character::isLetterOrDigit)) return false;
+        if (m.codePoints().anyMatch(c -> Character.isISOControl(c) || Character.getType(c) == Character.FORMAT
+                || Character.getType(c) == Character.PRIVATE_USE || Character.getType(c) == Character.UNASSIGNED)) return false;
+        String folded = m.toLowerCase(java.util.Locale.ROOT);
+        return !folded.contains("almighty") && !folded.contains("алмайти");
     }
 
     /**

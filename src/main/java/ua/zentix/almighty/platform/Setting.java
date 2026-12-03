@@ -93,6 +93,11 @@ public final class Setting<T> {
             return add(new Setting<>(Kind.STRING, section, key, def, null, null, null, null, List.of(comment)));
         }
 
+        /** A string setting whose values {@code valid} accepts (checked where the file is written in words; readers fall back). */
+        public Setting<String> string(String key, String def, Predicate<Object> valid, String... comment) {
+            return add(new Setting<>(Kind.STRING, section, key, def, null, null, valid, null, List.of(comment)));
+        }
+
         public Setting<Integer> integer(String key, int def, int min, int max, String... comment) {
             return add(new Setting<>(Kind.INT, section, key, def, min, max, null, null, List.of(comment)));
         }

@@ -78,7 +78,7 @@ public final class Settings {
     private static String wrong(Setting<?> s, Object v) {
         return switch (s.kind()) {
             case BOOLEAN -> v instanceof Boolean ? null : "true or false";
-            case STRING -> v instanceof String ? null : "a string";
+            case STRING -> !(v instanceof String) ? "a string" : s.element() != null && !s.element().test(v) ? "not an accepted value" : null;
             // An integer as TOML writes it (a 90.0 would be reset to its default by the loader's integer value).
             case INT -> v instanceof Integer || v instanceof Long ? inRange((Number) v, s) : "a whole number";
             case DOUBLE -> v instanceof Number n ? inRange(n, s) : "a number";

@@ -161,7 +161,14 @@ public final class EffectReader {
                                 for (Entity e : s.findEntities(src)) {
                                     whom(e, requester, isBot, others, seen);
                                     if (e instanceof net.minecraft.server.level.ServerPlayer) playerTarget[0] = true;
-                                    else entityTargets[0]++;
+                                    else {
+                                        entityTargets[0]++;
+                                        // G95: where it acts on an entity is a place of the command (claims, zones).
+                                        if (places.size() < MAX_TARGET_PLACES) {
+                                            BlockPos at = e.blockPosition();
+                                            places.add(new int[]{at.getX(), at.getY(), at.getZ()});
+                                        }
+                                    }
                                 }
                             } catch (CommandSyntaxException ex) {
                                 // A selector the source may not use matches nothing when it runs either.
@@ -172,7 +179,7 @@ public final class EffectReader {
                     } else if (v instanceof Coordinates c && !at.sources().isEmpty()) {
                         BlockPos p = c.getBlockPos(at.sources().get(0));
                         places.add(new int[]{p.getX(), p.getY(), p.getZ()});
-                        if (p.getY() < Mc.minBuildHeight(at.sources().get(0).getLevel())) belowWorld[0] = true;
+                        if (deadly(at.sources().get(0).getLevel(), p)) belowWorld[0] = true;
                     } else if (v instanceof String) {
                         // A plain, quoted or greedy string: a mod's own player argument the parse cannot see.
                         unknown[0] = true;
@@ -224,7 +231,9 @@ public final class EffectReader {
             int amplifier = effect[2] instanceof Integer n ? n : 0;
             // Strong ones (level III and up: levitation 255 kills) are harm whatever their length.
             boolean harm = infinite[0] || seconds > PRANK_SECONDS || amplifier >= 2 || HARM_EFFECTS.contains(id)
-                    || HARM_ABOVE_ONE.contains(id) && amplifier >= 1;
+                    || HARM_ABOVE_ONE.contains(id) && amplifier >= 1
+                    // G94: levitation long enough to lift someone to a deadly fall (about a block a second per level).
+                    || id.equals("minecraft:levitation") && (amplifier + 1) * seconds >= LETHAL_LIFT;
             kind = harm ? "others.harm" : "others.prank";
         }
         // G74: moving another player below the world's floor kills them and loses what they carry: harm undo cannot
@@ -258,6 +267,37 @@ public final class EffectReader {
         if (match != null && !kind.equals(match.entry().kind(target))) u = EffectTable.Undoable.min(u, table.undoable(kind));
         if (unrecorded && u == EffectTable.Undoable.JOURNAL) u = EffectTable.Undoable.PARTIAL;
         return u;
+    }
+
+    /** At most this many entity targets' places per command (the rest are judged by those). */
+    static final int MAX_TARGET_PLACES = 256;
+
+    /** Blocks of levitation lift (level × seconds) that make a deadly fall (G94). */
+    static final int LETHAL_LIFT = 20;
+    /** A fall from this high is deadly without armour (G94). */
+    static final int LETHAL_FALL = 20;
+
+    /**
+     * G74, G94: whether being put at {@code p} kills: below the world's floor; inside lava, fire or a solid block (feet or
+     * head); or with no block to stand on within {@link #LETHAL_FALL} below. Read only through loaded chunks
+     * ({@code getChunkNow}); a place in an unloaded chunk is not judged deadly.
+     */
+    static boolean deadly(net.minecraft.server.level.ServerLevel level, BlockPos p) {
+        if (p.getY() < Mc.minBuildHeight(level)) return true;
+        var chunk = level.getChunkSource().getChunkNow(p.getX() >> 4, p.getZ() >> 4);
+        if (chunk == null) return false;
+        for (BlockPos at : new BlockPos[] {p, p.above()}) {
+            var state = chunk.getBlockState(at);
+            if (state.getFluidState().is(net.minecraft.tags.FluidTags.LAVA) || state.getBlock() instanceof net.minecraft.world.level.block.BaseFireBlock
+                    || state.isSuffocating(level, at)) return true;
+        }
+        for (int dy = 1; dy <= LETHAL_FALL; dy++) {
+            BlockPos below = p.below(dy);
+            if (below.getY() < Mc.minBuildHeight(level)) return true;
+            var state = chunk.getBlockState(below);
+            if (!state.isAir() || !state.getFluidState().isEmpty()) return false;
+        }
+        return true;
     }
 
     /**

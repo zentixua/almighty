@@ -388,7 +388,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `policy/Roles`); `/almighty owner add|remove <player>` (level 4) edits `owners` in place, validated
   (`policy/PolicyFile`). `Nodes.handler` stands in for a permission handler in GameTest (the LuckPerms path).
   Claims (`world/Claims`, `compat/opac/OpacClaims`, `compat/ftbchunks/FtbChunksClaims`, `compat/cpa/CommonProtectionClaims` on Fabric through
-  Patbox's Common Protection API (any protection mod registered with it), compile only, loaded only when installed): below owner a build, a command's block edits and a rule's commands run only on chunks the requester (or
+  Patbox's Common Protection API (any protection mod registered with it), compile only, loaded only when installed): below owner a build, a command's block edits (and, G95, the places a command summons, kills, explodes, takes or harms at: its entity targets' places, `GmServer.CLAIM_KINDS`) and a rule's commands run only on chunks the requester (or
   creator) may build in (unasked: unclaimed only; with claims, `execute` moves are refused as with guarding zones),
   checked on the server thread through each mod's own read-only API. Others' claims are a liftable default (G30,
   `GmServer.claimRefusal`): the content kind `others.claims`, which no default row grants; a row naming it lifts it at
@@ -402,7 +402,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   made for someone else (agent or requester) needs `undo.any`, and undoing an undo (a redo, which replays block
   data) needs the owner; creative/spectator/unmarked/skinned bots and `payload` need `bots.admin` (step 5); a bot that looks like a
   player (unmarked, or a known player's name or skin) also needs `bots.disguise` (E10.2, principle 7: owner by default,
-  checked in `Bots.check` on the server thread; `GmBotGameTests.disguiseIsARowSeenAtJoin`); a blank `[bots] marker` is the default `[bot]`, never an unlabelled server, G60, `Bots.marker`; a marked bot
+  checked in `Bots.check` on the server thread; `GmBotGameTests.disguiseIsARowSeenAtJoin`); a blank `[bots] marker` is the default `[bot]`, never an unlabelled server, G60, `Bots.marker`; a marker must be readable and never the server's (G96, `Bots.visibleMarker`, a string setting's own validator, checked where `settings.toml` is written and when read); a marked bot
   wears it over its head as the prefix of the scoreboard team `almighty_bots`, G76, put back once a second if a command empties the prefix or moves the bot, G90). A lifted default that
   concerns players (the disguise, `speak.clicks` and `undoable.none` rows lifted below the owner, whatever their source;
   `observe.players`/`undo.any` below the mod's default and a permission plugin's lifts to players online, G55;

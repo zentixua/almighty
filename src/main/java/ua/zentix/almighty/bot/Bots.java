@@ -520,6 +520,16 @@ public final class Bots {
             why = gm.consistency().heldAgainst(ua.zentix.almighty.world.Holds.owner(requester, agent), dim, pos);
         }
         if (why == null) why = gm.claimRefusal(gm.gate().subject(agent, requester), requester, level, at[0], at[2], at[0], at[2]);
+        // G124: what the act places or sets off is charged as a command placing it is (the hourly block quota, the
+        // owner's blocks and explosives limits; all or nothing), so a bot is never a way around how much.
+        boolean explosive = "world.explosive".equals(kind);
+        if (why == null && (act == Act.PLACE || explosive)) {
+            try {
+                gm.gate().charge(agent, requester, new ua.zentix.almighty.policy.ContentLimits.Amounts(0, act == Act.PLACE ? 1 : 0, 0), explosive ? 1 : 0, 0);
+            } catch (ua.zentix.almighty.bridge.RpcException e) {
+                why = e.getMessage();
+            }
+        }
         if (why != null) refused(bot, act.name().toLowerCase(java.util.Locale.ROOT) + " at " + at[0] + " " + at[1] + " " + at[2], why, requester);
         return why;
     }

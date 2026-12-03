@@ -830,6 +830,7 @@ public final class AlmightyCommand {
                             ua.zentix.almighty.work.Job job = gm.jobs().get(j.getAsLong());
                             if (job != null) jobs.add(job);
                         }
+                        tellLeft(source, lang, List.of(started.getAsJsonObject()), jobs);
                         java.util.concurrent.CompletableFuture.allOf(jobs.stream().map(ua.zentix.almighty.work.Job::done)
                                 .toArray(java.util.concurrent.CompletableFuture[]::new)).thenRun(() -> server.execute(() -> {
                             for (ua.zentix.almighty.work.Job job : jobs) {
@@ -849,6 +850,28 @@ public final class AlmightyCommand {
         }
         gm.audit().owner(source.getTextName(), "undo", "changes " + todo);
         return 1;
+    }
+
+    /**
+     * G123: once a revert's pieces end, the player who asked is told in one line what stayed as it was (changed since:
+     * a block built over, drops someone took) and what it could not reach (unloaded, offline, not recorded), from the
+     * revert's own report; nothing when everything came back.
+     */
+    private static void tellLeft(CommandSourceStack source, String lang, List<com.google.gson.JsonObject> results, List<ua.zentix.almighty.work.Job> jobs) {
+        java.util.concurrent.CompletableFuture.allOf(jobs.stream().map(ua.zentix.almighty.work.Job::done)
+                .toArray(java.util.concurrent.CompletableFuture[]::new)).thenRun(() -> source.getServer().execute(() -> {
+            List<com.google.gson.JsonObject> ds = new java.util.ArrayList<>();
+            for (ua.zentix.almighty.work.Job j : jobs) ds.add(j.describe());
+            long kept = 0, missed = 0;
+            for (com.google.gson.JsonObject r : results) {
+                long[] l = ua.zentix.almighty.audit.RevertReport.left(ua.zentix.almighty.audit.RevertReport.of(r, ds, null));
+                kept += l[0];
+                missed += l[1];
+            }
+            if (kept + missed == 0) return;
+            long k = kept, m = missed;
+            source.sendSuccess(() -> ua.zentix.almighty.policy.Prompts.line("almighty.undo.left", lang, String.valueOf(k), String.valueOf(m)), false);
+        }));
     }
 
     private static int undo(CommandSourceStack source, int id) {
@@ -915,15 +938,19 @@ public final class AlmightyCommand {
             }
             source.sendSuccess(() -> ua.zentix.almighty.policy.Prompts.line("almighty.undo.started", lang), false);
             // Its pieces run over later ticks: a piece that fails (a timeout) is told when it ends.
+            List<ua.zentix.almighty.work.Job> jobs = new java.util.ArrayList<>();
             for (com.google.gson.JsonElement j : started.getAsJsonObject().getAsJsonArray("jobs")) {
                 ua.zentix.almighty.work.Job job = gm.jobs().get(j.getAsLong());
-                if (job != null) job.done().thenAccept(d -> source.getServer().execute(() -> {
+                if (job == null) continue;
+                jobs.add(job);
+                job.done().thenAccept(d -> source.getServer().execute(() -> {
                     if (job.state() != ua.zentix.almighty.work.Job.State.DONE) {
                         source.sendFailure(undoFailure("almighty.undo.partial", lang, source,
                                 "#" + job.id() + ", " + job.state().id() + (d.has("error") ? ": " + d.get("error").getAsString() : "")));
                     }
                 }));
             }
+            tellLeft(source, lang, List.of(started.getAsJsonObject()), jobs);
         }));
         gm.audit().owner(source.getTextName(), "undo", "change " + id);
         return 1;

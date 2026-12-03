@@ -234,6 +234,17 @@ public final class PackKinds {
             if (match != null) {
                 if (match.entry().kind() != null) kinds.add(match.entry().kind());
                 kinds.addAll(match.entry().byTarget().values());
+                // G121: a line undo cannot restore when it lands on someone else or the world (for any target it may
+                // meet when it runs), or one that explodes (a pack's function repeats without bound, past any window
+                // limit), is principle 5's: the row undoable.none, which the owner decides.
+                for (var t : ua.zentix.almighty.policy.effect.EffectTable.Target.values()) {
+                    String k = match.entry().kind(t);
+                    if (k == null) continue;
+                    boolean world = k.startsWith("others.") || k.startsWith("world.") || k.equals("blocks");
+                    if (k.equals("world.explosive") || world && table.undoable(match, t, k) == ua.zentix.almighty.policy.effect.EffectTable.Undoable.NONE) {
+                        kinds.add(Effect.UNRESTORABLE);
+                    }
+                }
             }
         }
     }

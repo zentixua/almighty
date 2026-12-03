@@ -2197,6 +2197,11 @@ public final class GmServer {
                 throw ua.zentix.almighty.policy.ContentLimits.refusal(k, verb + ": it holds " + k + ", which no right of " + role.id() + " here lifts");
             }
         }
+        // G121: what undo cannot restore (or explodes without bound) is the owner's first, as a command's would be.
+        if (kinds.contains(ua.zentix.almighty.policy.effect.Effect.UNRESTORABLE)) {
+            String why = gate.unrestorableRefusal(r.agent(), r.ticket() == null ? null : r.ticket().player(), "others.harm");
+            if (why != null) throw new RpcException(403, "policy", verb + ": a function in it does what " + why);
+        }
         java.util.List<String> effectKinds = new ArrayList<>();
         for (String k : kinds) if (ua.zentix.almighty.policy.Profiles.KINDS.contains(k)) effectKinds.add(k);
         if (effectKinds.isEmpty()) return;
@@ -2499,10 +2504,23 @@ public final class GmServer {
             // somewhere is not (claim mods let people in).
             if (claimed) {
                 for (var e : effects.read(source, java.util.List.of(t), requester)) {
-                    if (java.util.Collections.disjoint(e.kinds(), CLAIM_KINDS)) continue;
-                    // Its own places (where it summons, sets off) in the dimension it runs in, its targets where they stand.
-                    java.util.List<ua.zentix.almighty.policy.effect.Effect.At> at = new java.util.ArrayList<>(e.targetPlaces());
-                    for (int[] p : e.places()) at.add(new ua.zentix.almighty.policy.effect.Effect.At(e.dim(), p[0], p[1], p[2]));
+                    java.util.List<ua.zentix.almighty.policy.effect.Effect.At> at = new java.util.ArrayList<>();
+                    if (java.util.Collections.disjoint(e.kinds(), CLAIM_KINDS)) {
+                        // G122: a command that only reads still meets the claim where it names a container (data get
+                        // block, execute if items block): what someone keeps in a claimed chest is theirs to show.
+                        net.minecraft.server.level.ServerLevel level = ua.zentix.almighty.world.Dims.level(server, e.dim());
+                        for (int[] p : e.places()) {
+                            var chunk = level.getChunkSource().getChunkNow(p[0] >> 4, p[2] >> 4);
+                            if (chunk != null && chunk.getBlockEntity(new net.minecraft.core.BlockPos(p[0], p[1], p[2])) instanceof net.minecraft.world.Container) {
+                                at.add(new ua.zentix.almighty.policy.effect.Effect.At(e.dim(), p[0], p[1], p[2]));
+                            }
+                        }
+                        if (at.isEmpty()) continue;
+                    } else {
+                        // Its own places (where it summons, sets off) in the dimension it runs in, its targets where they stand.
+                        at.addAll(e.targetPlaces());
+                        for (int[] p : e.places()) at.add(new ua.zentix.almighty.policy.effect.Effect.At(e.dim(), p[0], p[1], p[2]));
+                    }
                     for (var p : at) {
                         String refusal = claimRefusal(subject, requester, ua.zentix.almighty.world.Dims.level(server, p.dim()), p.x(), p.z(), p.x(), p.z());
                         if (refusal != null) throw ua.zentix.almighty.policy.ContentLimits.refusal(ua.zentix.almighty.policy.ContentLimits.CLAIMS, "Not run: " + refusal);

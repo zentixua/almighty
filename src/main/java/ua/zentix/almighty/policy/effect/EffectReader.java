@@ -182,6 +182,23 @@ public final class EffectReader {
                             EffectTable.Match fn = table.lookup(List.of("function"));
                             if (fn != null) stored.add(new Stored(fn, EffectTable.Target.NONE));
                         }
+                        // G122: an execute condition on an entity (if|unless entity, items entity, data entity) reads
+                        // it as data get entity does: another player's whereabouts or things are others.observe.
+                        if (v instanceof EntitySelector s && into == null && "entity".equals(at.last())
+                                && (lits.contains("if") || lits.contains("unless"))) {
+                            boolean[] readSeen = new boolean[4];
+                            for (CommandSourceStack src : at.sources()) {
+                                try {
+                                    for (Entity e : s.findEntities(src)) whom(e, requester, isBot, others, readSeen);
+                                } catch (CommandSyntaxException ex) {
+                                    // A selector the source may not use matches nothing when it runs either.
+                                }
+                            }
+                            EffectTable.Match read = table.lookup(List.of("data", "get", "entity"));
+                            if (read != null) {
+                                for (EffectTable.Target t : EffectTable.Target.values()) if (readSeen[t.ordinal()]) stored.add(new Stored(read, t));
+                            }
+                        }
                         if (v instanceof EntitySelector s && "entity".equals(into)) {
                             boolean[] storeSeen = new boolean[4];
                             for (CommandSourceStack src : at.sources()) {

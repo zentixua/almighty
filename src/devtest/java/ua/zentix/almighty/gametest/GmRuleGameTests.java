@@ -336,6 +336,8 @@ public final class GmRuleGameTests {
             check(kinds.contains("summon.never_summon"), "a wither from a function: " + c);
             // Whoever is online when it is written, a selector over players may hit others when it runs (review of E6.4).
             check(kinds.contains("others.harm"), "kill @a matching nobody now still harms others later: " + c);
+            // G121: what undo cannot restore in a pack is principle 5's, decided by the owner's row as a command's is.
+            check(kinds.contains("undoable.none"), "a kill of others in a pack is the owner's first: " + c);
             check(c.getAsJsonObject("files").get("data/e64/recipe/cb.json").toString().contains("items.never_give"), "per file: " + c);
             check(c.getAsJsonObject("runs").get("tick").toString().contains("e64:tick"), "runs every tick: " + c);
             JsonObject read = new JsonObject();

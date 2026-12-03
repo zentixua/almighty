@@ -60,4 +60,13 @@ class RevertReportTest {
         assertEquals(json("{\"globals\": 1}"), r.get("restored"));
         assertTrue(r.getAsJsonObject("missed").isEmpty() && !r.has("pending"));
     }
+
+    /** G123: what a finished revert left, summed for the player's one line; nothing when everything came back. */
+    @org.junit.jupiter.api.Test
+    void leftSumsKeptAndMissed() {
+        com.google.gson.JsonObject r = com.google.gson.JsonParser.parseString(
+                "{\"kept\":{\"blocks\":2,\"killed\":3},\"missed\":{\"players_offline\":1,\"unrecorded\":\"truncated\"}}").getAsJsonObject();
+        org.junit.jupiter.api.Assertions.assertArrayEquals(new long[] {5, 2}, RevertReport.left(r));
+        org.junit.jupiter.api.Assertions.assertArrayEquals(new long[] {0, 0}, RevertReport.left(new com.google.gson.JsonObject()));
+    }
 }

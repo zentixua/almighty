@@ -67,7 +67,7 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   `server.op` (G100: in no template, as `server.restart`), a world border set, grown less or moved so another player
   stands outside it as `others.harm` (G110), lava, fire or a solid block written where another player's feet or head
   are as `others.harm` (G114; clone and build too, G117; an absolute destination in an unloaded chunk is not known safe, G116), lowering another player's experience as
-  `others.take` (G77), a reading another player's data (`data get entity`) as `others.observe` (G78: admins in every template, as `observe.players`),
+  `others.take` (G77), a reading another player's data (`data get entity`, and G122 an `execute if|unless entity|items entity|data entity` condition on them; a read naming a container in someone's claim meets the claim) as `others.observe` (G78: admins in every template, as `observe.players`),
   a harmful effect on another player as `others.prank` (≤ 30 s, not instant damage, wither or poison above I) or
   `others.harm`, the content limit that refuses it (an entry's `caps`, G101: an argument's maximum over the forks,
   below the owner; `particle` `count` 10 000, its kind by who sees it), and `undoable` (E3.8, ADR-2: `journal|partial|none`, what an

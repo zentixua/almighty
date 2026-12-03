@@ -33,7 +33,8 @@ and, for the seam, [core.md](../../docs/architecture/core.md) ("Common core and 
 - 26.x (found by the GameTests): a player's own command source is not the player (`ServerPlayer.commandSource()`):
   "typed by the player" checks use `Mc.typedBy`. The server ignores a player's input, attacks and use and keeps them
   invulnerable until the client reports its level loaded: bots send `ServerboundPlayerLoadedPacket` once their chunks
-  are ready (`Bot.reportLoaded`; until then its programs wait), mock players call `markClientLoaded()`. Player data is loaded in the configuration
+  are ready (`Bot.reportLoaded`; until then its programs wait), mock players pass the same packet to
+  `connection.handleAcceptPlayerLoad`. Player data is loaded in the configuration
   phase, which bots skip: `Bots.place` loads it itself (`Platform.playerLoaded` fires the loader's event). Ticket
   types are registry entries: ours (`Areas.TICKET`, loading only, not saved, no timeout) is registered by the
   loader. Boats are per-wood entities (`driven_by_rider` lists ids as optional entries). Unit tests of 26.x nodes run

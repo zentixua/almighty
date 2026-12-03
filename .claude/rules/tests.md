@@ -29,5 +29,6 @@ report and adding a test class: the `gametest` skill.
 - Platform: the GameTest structure block is below the `almighty:floor` template; `absolutePos` counts from it, so floor
   stone is at y=1 and standing height at 2.
 - Mock players are an anonymous `ServerPlayer` subclass (`GmGameTests.player`); they need all mod channels
-  (`Platform.configureMockConnection`). On 26.x they call `markClientLoaded()`.
+  (`Platform.configureMockConnection`). On 26.x they report their level loaded as a client would
+  (`connection.handleAcceptPlayerLoad(new ServerboundPlayerLoadedPacket())`).
 - Every effect kind marked `journal` needs a GameTest that performs and reverts it, marked `@UndoCase`.

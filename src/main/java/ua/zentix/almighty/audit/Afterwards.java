@@ -15,8 +15,9 @@ import java.util.ArrayDeque;
  * crater and the burnt planks like a build; so does an untagged blast inside a strike window the change opened (a
  * mod's delayed strike). While such a blast or fire tick records (or any blast inside a GM call),
  * it drops no items or experience ({@code mixin/ServerLevelMixin}): as GM builds drop nothing, so an undo that puts a
- * chest back full cannot duplicate its contents. Server thread; the hooks are {@code mixin/ExplosionMixin} and
- * {@code mixin/FireBlockMixin}.
+ * chest back full cannot duplicate its contents. Lava a change poured is tracked as its fire is (G54): its flow and
+ * the fire its random tick lights record into the change. Server thread; the hooks are {@code mixin/ExplosionMixin},
+ * {@code mixin/FireBlockMixin} and {@code mixin/LavaFluidMixin}.
  */
 public final class Afterwards {
     private Afterwards() {}
@@ -65,20 +66,31 @@ public final class Afterwards {
         Journal.Change ext = null;
         if (Journal.current() == null) {
             GmServer gm = GmServer.of(level.getServer());
-            if (gm != null) {
-                Long id = gm.journal().fireAt(Mc.id(level.dimension()).toString(), pos.asLong());
+            if (gm != null && gm.journal().anyLit()) {
+                Long id = gm.journal().litAt(level, pos.asLong());
                 if (id != null) ext = gm.journal().extend(id);
             }
         }
         push(ext);
     }
 
-    /** The fire tick at {@code pos} ended: forget the position if it no longer burns. */
+    /**
+     * Lava at {@code pos} ticks (its flow, or the random tick that lights fire nearby; G54): if a GM change poured it,
+     * the lava it spreads and the fire it lights record into that change, and are known in turn.
+     */
+    public static void lava(ServerLevel level, BlockPos pos) {
+        fire(level, pos);
+    }
+
+    /** The fire or lava tick at {@code pos} ended: forget the position if it no longer burns or holds lava. */
     public static void fireEnded(ServerLevel level, BlockPos pos) {
         end();
         GmServer gm = GmServer.of(level.getServer());
-        if (gm != null && !(level.getBlockState(pos).getBlock() instanceof net.minecraft.world.level.block.BaseFireBlock)) {
-            gm.journal().out(Mc.id(level.dimension()).toString(), pos.asLong());
+        // The map first, the world only for a known position: lava ticks everywhere (review of #458).
+        if (gm != null && gm.journal().anyLit() && gm.journal().litAt(level, pos.asLong()) != null
+                && !(level.getBlockState(pos).getBlock() instanceof net.minecraft.world.level.block.BaseFireBlock)
+                && !level.getFluidState(pos).is(net.minecraft.tags.FluidTags.LAVA)) {
+            gm.journal().out(level, pos.asLong());
         }
     }
 

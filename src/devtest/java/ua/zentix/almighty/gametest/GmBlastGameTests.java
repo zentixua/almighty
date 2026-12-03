@@ -350,4 +350,57 @@ public final class GmBlastGameTests {
                 })
                 .thenSucceed();
     }
+
+    /**
+     * G54: lava the GM pours lights fire on its random tick, and that fire burns planks: the lava, the fire it lit and
+     * the burnt planks are all in the change, so one undo takes the lava and the fire away and puts the planks back.
+     */
+    @GameTest(template = "floor", batch = "gm_blast_lava", timeoutTicks = 600)
+    public static void fireLitByGmLavaUndone(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerLevel level = h.getLevel();
+        BlockPos lava = h.absolutePos(new BlockPos(4, 2, 4));
+        List<BlockPos> planks = new ArrayList<>();
+        for (int x = -2; x <= 2; x++) {
+            for (int z = -2; z <= 2; z++) {
+                if (x == 0 && z == 0) continue;
+                BlockPos p = lava.offset(x, 0, z);
+                level.setBlockAndUpdate(p, Blocks.OAK_PLANKS.defaultBlockState());
+                planks.add(p);
+            }
+        }
+        long id = command(gm, String.format(Locale.ROOT, "setblock %d %d %d minecraft:lava", lava.getX(), lava.getY(), lava.getZ()));
+        Gt.fireTick(level, true);
+        BlockPos lo = lava.offset(-3, 0, -3), hi = lava.offset(3, 3, 3);
+        h.startSequence()
+                .thenWaitUntil(() -> {
+                    // The lava's random ticks a few minutes of game time would bring, then the fire's own ticks.
+                    for (int i = 0; i < 20; i++) level.getFluidState(lava).randomTick(level, lava, level.getRandom());
+                    for (int i = 0; i < 20; i++) {
+                        for (BlockPos p : BlockPos.betweenClosed(lo, hi)) {
+                            var st = level.getBlockState(p);
+                            if (st.getBlock() instanceof BaseFireBlock) st.tick(level, p.immutable(), level.getRandom());
+                        }
+                    }
+                    long burnt = planks.stream().filter(p -> !level.getBlockState(p).is(Blocks.OAK_PLANKS)).count();
+                    check(burnt >= 1, "planks burnt so far: " + burnt);
+                })
+                .thenExecute(() -> {
+                    Gt.fireTick(level, false);
+                    try {
+                        JsonObject r = gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"wait\":0}", id)).join().getAsJsonObject();
+                        check(r.get("positions").getAsInt() > 2, "the lava's fire and what it burnt are in the change: " + r);
+                    } catch (Exception e) {
+                        throw new GameTestAssertException(e.toString());
+                    }
+                })
+                .thenWaitUntil(() -> {
+                    check(level.getBlockState(lava).isAir(), "the lava is gone: " + level.getBlockState(lava));
+                    for (BlockPos p : planks) check(level.getBlockState(p).is(Blocks.OAK_PLANKS), "planks back at " + p + ": " + level.getBlockState(p));
+                    for (BlockPos p : BlockPos.betweenClosed(lo, hi)) {
+                        check(!(level.getBlockState(p).getBlock() instanceof BaseFireBlock), "no fire left at " + p);
+                    }
+                })
+                .thenSucceed();
+    }
 }

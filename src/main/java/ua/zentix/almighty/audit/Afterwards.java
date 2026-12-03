@@ -67,7 +67,7 @@ public final class Afterwards {
         if (Journal.current() == null) {
             GmServer gm = GmServer.of(level.getServer());
             if (gm != null && gm.journal().anyLit()) {
-                Long id = gm.journal().litAt(Mc.id(level.dimension()).toString(), pos.asLong());
+                Long id = gm.journal().litAt(level, pos.asLong());
                 if (id != null) ext = gm.journal().extend(id);
             }
         }
@@ -86,9 +86,11 @@ public final class Afterwards {
     public static void fireEnded(ServerLevel level, BlockPos pos) {
         end();
         GmServer gm = GmServer.of(level.getServer());
-        if (gm != null && gm.journal().anyLit() && !(level.getBlockState(pos).getBlock() instanceof net.minecraft.world.level.block.BaseFireBlock)
+        // The map first, the world only for a known position: lava ticks everywhere (review of #458).
+        if (gm != null && gm.journal().anyLit() && gm.journal().litAt(level, pos.asLong()) != null
+                && !(level.getBlockState(pos).getBlock() instanceof net.minecraft.world.level.block.BaseFireBlock)
                 && !level.getFluidState(pos).is(net.minecraft.tags.FluidTags.LAVA)) {
-            gm.journal().out(Mc.id(level.dimension()).toString(), pos.asLong());
+            gm.journal().out(level, pos.asLong());
         }
     }
 

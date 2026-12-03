@@ -227,6 +227,10 @@ public final class Journal {
         private boolean unrecorded;
         /** Entities its commands targeted, kept before their first touch (G53, {@link EntitySnapshots}); bounded. */
         private final Map<UUID, EntitySnapshots.Snap> snaps = new LinkedHashMap<>();
+        /** Kept entities a command touched since its bracket last ended: their state after is read when it ends. */
+        private final java.util.Set<UUID> touched = new java.util.LinkedHashSet<>();
+        /** Entities it recorded as moved or rewritten (a later record of the same one counts once). */
+        private final java.util.Set<UUID> movedIds = new java.util.HashSet<>();
         private long snapBytes;
         /** Entities it left moved or rewritten (the index's {@code moved}). */
         private int moved;
@@ -287,7 +291,11 @@ public final class Journal {
          * {@link EntitySnapshots#MAX_BYTES} its undo is partial.
          */
         void entityBefore(net.minecraft.world.entity.Entity e) {
-            if (closed || failed || snaps.containsKey(e.getUUID())) return;
+            if (closed || failed) return;
+            if (snaps.containsKey(e.getUUID())) {
+                touched.add(e.getUUID());
+                return;
+            }
             if (snaps.size() >= EntitySnapshots.MAX_PER_CHANGE || snapBytes >= EntitySnapshots.MAX_BYTES) {
                 unrecorded = true;
                 return;
@@ -317,18 +325,31 @@ public final class Journal {
                 NbtIo.write(data, out);
                 snapBytes += out.size() - start;
                 snaps.put(e.getUUID(), new EntitySnapshots.Snap(where, e.getX(), e.getY(), e.getZ(), e.getYRot(), e.getXRot(), EntitySnapshots.print(data)));
+                touched.add(e.getUUID());
                 idle = 0;
             } catch (IOException x) {
                 failed(x);
             }
         }
 
-        /** Where each entity it kept stands and what it holds at its end, when that differs from before (type 16, G53). */
-        private void afterEntities() {
+        /**
+         * Where each entity a command touched stands and what it holds when that command's bracket ends, when that differs
+         * from before (type 16, G53; a later record for the same entity replaces an earlier one when read). Read at the
+         * command's end, never at the change's: a rule's or pack's change stays open a minute, and what an entity does by
+         * itself meanwhile (walks, picks up loot, trades) is not the change's (review of #458).
+         */
+        void afterEntities() {
             Function<UUID, net.minecraft.world.entity.Entity> find = EntitySnapshots.finder;
-            if (snaps.isEmpty() || find == null || out == null) return;
-            for (var s : snaps.entrySet()) {
-                EntitySnapshots.Snap b = s.getValue();
+            if (touched.isEmpty() || find == null || out == null) {
+                touched.clear();
+                return;
+            }
+            List<UUID> now = new ArrayList<>(touched);
+            touched.clear();
+            for (UUID who : now) {
+                EntitySnapshots.Snap b = snaps.get(who);
+                if (b == null) continue;
+                var s = Map.entry(who, b);
                 net.minecraft.world.entity.Entity e;
                 int print;
                 String where;
@@ -357,7 +378,7 @@ public final class Journal {
                     out.writeDouble(e.getZ());
                     out.writeInt(print);
                     count++;
-                    moved++;
+                    if (movedIds.add(who)) moved++;
                 } catch (IOException x) {
                     failed(x);
                     return;
@@ -1156,6 +1177,12 @@ public final class Journal {
      * these entities as its targets. Inside GM work, a command that may change them keeps each non-player one once per
      * change before it runs (G53, {@link EntitySnapshots}); otherwise one volatile read.
      */
+    /** The outermost command bracket on this thread ended: the change recording here reads what it touched (G53). */
+    static void entitiesTouchedEnded() {
+        Change c = CURRENT.get();
+        if (c != null && !c.closed) c.afterEntities();
+    }
+
     public static void targeted(List<? extends net.minecraft.world.entity.Entity> entities) {
         if (!recording() || entities.isEmpty()) return;
         for (net.minecraft.world.entity.Entity e : entities) targeted(e);
@@ -1527,10 +1554,9 @@ public final class Journal {
      */
     public synchronized Change extend(long id) {
         Change ext = extensions.get(id);
-        if (ext != null && !ext.closed) {
-            ext.idle = 0;
-            return ext;
-        }
+        // Only a write keeps it open (each record resets idle): a GM lava pool random-ticks without writing, and an
+        // afterwards-change held open by that would keep every journal hook off its fast path (review of #458).
+        if (ext != null && !ext.closed) return ext;
         // Still running (a build of the call goes on): its own file takes the writes.
         for (Change a : active) if (a.id == id && !a.afterwards && !a.closed) return a;
         JsonObject e = index.get(id);
@@ -1560,7 +1586,9 @@ public final class Journal {
                 c.refs = 1;
                 c.release();
             }
-            fires.values().removeIf(v -> v == id);
+            for (var m : fires.values()) m.values().removeIf(v -> v == id);
+            fires.values().removeIf(java.util.Map::isEmpty);
+            litCount = fires.values().stream().mapToInt(java.util.Map::size).sum();
             strikes.removeIf(st -> st.id() == id);
         } else {
             reverting.remove(id);
@@ -1568,33 +1596,51 @@ public final class Journal {
     }
 
     /**
-     * Fire lit and lava poured by a change (F8, G54): dimension + position → change id; bounded, the oldest forgotten
-     * first.
+     * Fire lit and lava poured by a change (F8, G54): per dimension, position → change id; bounded ({@link #MAX_LIT} in
+     * all, the oldest of a dimension forgotten first). Keyed by long positions per dimension, never by strings: the lava
+     * hooks ask on every lava tick in the world once any GM lava exists (review of #458).
      */
-    private final java.util.LinkedHashMap<String, Long> fires = new java.util.LinkedHashMap<>() {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<String, Long> eldest) {
-            return size() > 65_536;
-        }
-    };
+    private final Map<String, it.unimi.dsi.fastutil.longs.Long2LongLinkedOpenHashMap> fires = new java.util.HashMap<>();
+    private volatile int litCount;
+    static final int MAX_LIT = 65_536;
+    /** Dimension names by their key (interned by the game), so a lookup builds no string. */
+    private final Map<Object, String> dimNames = new java.util.concurrent.ConcurrentHashMap<>();
 
     synchronized void lit(String dim, long pos, long id) {
-        if (!reverting.contains(id)) fires.put(dim + "/" + pos, id);
+        if (reverting.contains(id)) return;
+        var m = fires.computeIfAbsent(dim, d -> new it.unimi.dsi.fastutil.longs.Long2LongLinkedOpenHashMap());
+        if (!m.containsKey(pos)) litCount++;
+        m.put(pos, id);
+        if (litCount > MAX_LIT) {
+            m.removeFirstLong();
+            litCount--;
+        }
+    }
+
+    private String dimName(net.minecraft.server.level.ServerLevel level) {
+        return dimNames.computeIfAbsent(level.dimension(), k -> Mc.id(level.dimension()).toString());
     }
 
     /** The change that lit the fire or poured the lava at this position, or null (server thread). */
-    public synchronized Long litAt(String dim, long pos) {
-        return fires.isEmpty() ? null : fires.get(dim + "/" + pos);
+    public synchronized Long litAt(net.minecraft.server.level.ServerLevel level, long pos) {
+        if (litCount == 0) return null;
+        var m = fires.get(dimName(level));
+        if (m == null || !m.containsKey(pos)) return null;
+        return m.get(pos);
     }
 
     /** Whether any change's fire or lava is known (the lava hooks' fast path: lava ticks everywhere in the Nether). */
     public boolean anyLit() {
-        return !fires.isEmpty();
+        return litCount > 0;
     }
 
     /** The fire or lava at this position is gone (its tick ended without it there). */
-    public synchronized void out(String dim, long pos) {
-        fires.remove(dim + "/" + pos);
+    public synchronized void out(net.minecraft.server.level.ServerLevel level, long pos) {
+        var m = fires.get(dimName(level));
+        if (m != null && m.containsKey(pos)) {
+            m.remove(pos);
+            litCount--;
+        }
     }
 
     /**
@@ -1982,6 +2028,7 @@ public final class Journal {
                             if (d >= fileDims.size()) throw new IOException("change " + id + " is corrupt");
                             Object[] b = kept.get(who);
                             if (b != null) {
+                                moved.removeIf(m -> m.uuid().equals(who));
                                 moved.add(new EntitySnapshots.Moved((String) b[0], who, (double) b[1], (double) b[2], (double) b[3], (float) b[4],
                                         (float) b[5], (CompoundTag) b[6], dims.get(fileDims.get(d)), ax, ay, az, print));
                             }

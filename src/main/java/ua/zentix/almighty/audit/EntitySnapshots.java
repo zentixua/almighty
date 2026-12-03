@@ -84,8 +84,11 @@ public final class EntitySnapshots {
     private static final ThreadLocal<ArrayDeque<Boolean>> TOUCHING = ThreadLocal.withInitial(ArrayDeque::new);
 
     static boolean touching() {
+        // Only inside a command's bracket (performCommand, a GM function run): a selector resolved elsewhere (a GM
+        // datapack's tick function, a script's own Java) is no command of the change, and its state after could not be
+        // read at its end (review of #458).
         Boolean top = TOUCHING.get().peek();
-        return top == null || top;
+        return top != null && top;
     }
 
     /** A command starts ({@code Commands.performCommand}): only inside GM work is its path read. */
@@ -102,9 +105,21 @@ public final class EntitySnapshots {
         TOUCHING.get().push(t);
     }
 
-    /** The command ended. */
+    /** The command ended: once the outermost bracket closes, what it touched is read as it stands now. */
     public static void commandEnded() {
-        TOUCHING.get().poll();
+        ArrayDeque<Boolean> stack = TOUCHING.get();
+        stack.poll();
+        if (stack.isEmpty()) Journal.entitiesTouchedEnded();
+    }
+
+    /** Run a GM function as one command bracket: its lines' targets are kept, and read after when it ends. */
+    public static <T, E extends Exception> T bracket(ua.zentix.almighty.bridge.Dispatch.ThrowingSupplier<T, E> work) throws E {
+        TOUCHING.get().push(true);
+        try {
+            return work.get();
+        } finally {
+            commandEnded();
+        }
     }
 
     /** Run the mod's own reading of a command (its parse walk, a count of targets): what it resolves is not touched. */

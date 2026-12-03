@@ -375,7 +375,8 @@ public final class Requests {
 
     /** Every message of the request was answered: nothing is left for a holder to do. */
     private static boolean answeredAll(Request r) {
-        return r.answered >= r.messages.size();
+        // A request handed to another lane (the master's) holds work beyond the answered lines: the note (review of G49).
+        return DEFAULT_LANE.equals(r.lane) && r.answered >= r.messages.size();
     }
 
     /** A queued request whose every message was answered, never closed by {@code requests.done}: closed, untold. */

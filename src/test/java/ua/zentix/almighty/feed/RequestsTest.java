@@ -228,6 +228,18 @@ class RequestsTest {
         assertNull(rq.openFor(id("p0"), "gm"));
     }
 
+    /** Review of G49: a request handed to the master was answered by the front ("on it"), yet its work is the note. */
+    @Test
+    void aHandedOffRequestIsNeverClosedAsAnswered() throws Exception {
+        say(rq, "Ann", "build me a castle");
+        String lease = take(null).get("lease").getAsString();
+        assertEquals(1, rq.answered("t-build me a castle", List.of()), "the front said it is on it");
+        rq.handoff(lease, "gm", "master", "castle by the river");
+        clock.addAndGet(Requests.IDLE_MS + 1);
+        rq.tick(clock.get());
+        assertTrue(rq.drops().stream().anyMatch(d -> d.player().equals(id("Ann"))), "never closed untold: an idle master request is a told drop");
+    }
+
     /** ADR-6: a leased request is never dropped by the idle sweep; only its lease ending puts it back. */
     @Test
     void aLeasedRequestSurvivesTheIdleSweep() throws Exception {

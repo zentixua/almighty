@@ -362,8 +362,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `Bots.useKind`: lighting TNT `world.explosive`, a bucket or fire `blocks`), and damage a bot deals by any means (its arrow,
   potion, lit TNT) is decided as its blow on that target at the loaders' damage events (`Bots.damageRefusal`: NeoForge
   `LivingIncomingDamageEvent`, Fabric `ALLOW_DAMAGE`; G110: so is damage by whatever a GM change summoned, its mobs,
-  their arrows, its TNT, decided as that change's requester's blow, `GmServer.summonedDamageRefusal`, and, G114, lava or fire with no entity
-  behind it where a GM change poured or lit it, `Journal.litAt`); a block use that
+  their arrows, its TNT, decided as that change's requester's blow, `GmServer.summonedDamageRefusal`); a block use that
   explodes (a bed where beds do not work, an anchor where anchors do not, `Mc.explodesWhenUsed`) and hitting an
   `#almighty:explosive` entity are `world.explosive`, axes, hoes, shovels and bone meal `blocks` (G111); a refusal's inbox line names who can allow it and the player the bot works
   for hears it once a minute (G64, `almighty.bot.refused`; `GmBotGameTests.aBotsItemUseAndDamageAreDecided`). `[quotas] build_blocks, give_items` per player per hour

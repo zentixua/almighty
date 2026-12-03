@@ -74,23 +74,8 @@ public final class Almighty {
         boolean bot = source.getEntity() instanceof net.minecraft.server.level.ServerPlayer;
         long change = bot ? 0 : Math.max(ua.zentix.almighty.audit.Afterwards.changeOf(source.getEntity()),
                 ua.zentix.almighty.audit.Afterwards.changeOf(source.getDirectEntity()));
-        GmServer gm = null;
-        // G114: lava or fire with no entity behind it, where a GM change poured or lit it (the journal knows), is that
-        // change's blow too.
-        if (!bot && change == 0 && source.getEntity() == null && source.getDirectEntity() == null) {
-            gm = GmServer.of(l.getServer());
-            if (gm != null && gm.journal().anyLit()) {
-                for (net.minecraft.core.BlockPos p : new net.minecraft.core.BlockPos[] {victim.blockPosition(), victim.blockPosition().above()}) {
-                    Long lit = gm.journal().litAt(l, p.asLong());
-                    if (lit != null) {
-                        change = lit;
-                        break;
-                    }
-                }
-            }
-        }
         if (!bot && change == 0) return false;
-        if (gm == null) gm = GmServer.of(l.getServer());
+        GmServer gm = GmServer.of(l.getServer());
         if (gm == null) return false;
         return bot ? gm.bots().damageRefusal(victim, source) != null : gm.summonedDamageRefusal(victim, change) != null;
     }

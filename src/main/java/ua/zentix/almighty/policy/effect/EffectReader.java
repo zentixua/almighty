@@ -105,6 +105,8 @@ public final class EffectReader {
         boolean[] negative = {false};
         // G114: the block a setblock or fill writes (lava, fire or stone where someone stands kills them).
         net.minecraft.world.level.block.state.BlockState[] placed = {null};
+        // A fill's replace filter: only positions it matches are written.
+        Object[] filter = {null};
         // G110: a border command's distance as written (signed: add -100 shrinks).
         double[] distance = {Double.NaN};
         CommandWalk.Walked w;
@@ -155,6 +157,7 @@ public final class EffectReader {
                     // A negative size never offsets another strike's.
                     if (v instanceof Number n && !at.inExecute() && name.equals("distance")) distance[0] = n.doubleValue();
                     if (v instanceof net.minecraft.commands.arguments.blocks.BlockInput b && !at.inExecute()) placed[0] = b.getState();
+                    if (name.equals("filter") && !at.inExecute()) filter[0] = v;
                     if (v instanceof Number n && !at.inExecute()) numbers.merge(name, Math.max(0, n.doubleValue()) * Math.max(1, at.sources().size()), Double::sum);
                     if (at.inExecute()) {
                         // G102, G106: execute store result|success <entity|score|storage|bossbar> <its target>: a write
@@ -354,11 +357,23 @@ public final class EffectReader {
                 lo[k] = Math.min(lo[k], p[k]);
                 hi[k] = Math.max(hi[k], p[k]);
             }
-            for (var p : w.sources().get(0).getLevel().players()) {
+            // What the fill's mode writes (review of #528): keep only where air is, hollow and outline only their shell,
+            // replace with a filter only what it matches; a plain fill, destroy and setblock every position.
+            String mode = path.size() > 1 ? path.get(path.size() - 1) : "";
+            net.minecraft.server.level.ServerLevel level = w.sources().get(0).getLevel();
+            for (var p : level.players()) {
                 if (p.getUUID().equals(requester) || isBot.test(Mc.name(p.getGameProfile()))) continue;
                 BlockPos feet = p.blockPosition();
                 for (BlockPos q : new BlockPos[] {feet, feet.above()}) {
-                    if (q.getX() >= lo[0] && q.getX() <= hi[0] && q.getY() >= lo[1] && q.getY() <= hi[1] && q.getZ() >= lo[2] && q.getZ() <= hi[2]) {
+                    boolean in = q.getX() >= lo[0] && q.getX() <= hi[0] && q.getY() >= lo[1] && q.getY() <= hi[1] && q.getZ() >= lo[2] && q.getZ() <= hi[2];
+                    boolean shell = q.getX() == lo[0] || q.getX() == hi[0] || q.getY() == lo[1] || q.getY() == hi[1] || q.getZ() == lo[2] || q.getZ() == hi[2];
+                    if (in && (mode.equals("hollow") || mode.equals("outline"))) in = shell;
+                    if (in && mode.equals("keep")) in = level.getBlockState(q).isAir();
+                    if (in && filter[0] instanceof java.util.function.Predicate<?> f) {
+                        @SuppressWarnings("unchecked") var test = (java.util.function.Predicate<net.minecraft.world.level.block.state.pattern.BlockInWorld>) f;
+                        in = test.test(new net.minecraft.world.level.block.state.pattern.BlockInWorld(level, q, true));
+                    }
+                    if (in) {
                         kind = "others.harm";
                         others.put(p.getUUID(), Mc.name(p.getGameProfile()));
                         target = EffectTable.Target.OTHERS;

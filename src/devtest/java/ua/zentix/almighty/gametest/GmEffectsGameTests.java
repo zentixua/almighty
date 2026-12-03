@@ -285,6 +285,11 @@ public final class GmEffectsGameTests {
             // G114: lava written where Bob stands kills him; the same block six blocks off is building.
             check(read(gm, alex, "setblock " + xyz(bob.blockPosition()) + " minecraft:lava").kind().equals("others.harm"), "lava on Bob");
             check(read(gm, alex, "setblock " + xyz(bob.blockPosition().east(6)) + " minecraft:lava").kind().equals("blocks"), "lava beside Bob");
+            // Review of #528: only what a fill writes counts: a hollow room around Bob, a grass-only replace over him.
+            BlockPos b0 = bob.blockPosition().offset(-2, -1, -2), b1 = bob.blockPosition().offset(2, 3, 2);
+            check(read(gm, alex, "fill " + xyz(b0) + " " + xyz(b1) + " minecraft:stone hollow").kind().equals("blocks"), "a room around Bob");
+            check(read(gm, alex, "fill " + xyz(b0) + " " + xyz(b1) + " minecraft:stone replace minecraft:grass_block").kind().equals("blocks"), "grass replaced around Bob");
+            check(read(gm, alex, "fill " + xyz(b0) + " " + xyz(b1) + " minecraft:stone").kind().equals("others.harm"), "Bob filled in");
             // G110: what a member's change summoned (a zombie with its tag) may not hurt Bob, nor anyone's beside Alex.
             ua.zentix.almighty.audit.Journal.Change c = gm.journal().begin("gm", "test", alex.getUUID());
             c.keep();

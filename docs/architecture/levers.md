@@ -46,7 +46,8 @@ The levers that act on the server as a whole.
   decoded by `ItemStack.CODEC` and read by `ContentLimits.item` (a loot function writing components or data is
   `items.custom`), each function line read by the effect reader and by `ContentLimits.command` at the owner's level
   with every content kind named (each found kind lifted and the line read again), a macro line `content.unchecked`,
-  and the `#minecraft:tick`/`#minecraft:load` tags it joins (`runs`). Independent of who is online: a function line takes every
+  and the `#minecraft:tick`/`#minecraft:load` tags it joins and advancement reward functions (`runs`: `tick`, `load`,
+  `reward`). A function runs as whoever calls it, so `@s` in a function line may be a player. Independent of who is online: a function line takes every
   kind its table entry names for any target (a `kill @a` written with nobody on is still `others.harm`). Classified once
   per document text (cached by its hash, so an agent's read never re-runs it), at most 2048 function lines and 50 ms of
   the server thread, the rest `content.unchecked` with `cut_short`; a file it cannot read answers `classified.error`. `file` write and read answer `classified {kinds,

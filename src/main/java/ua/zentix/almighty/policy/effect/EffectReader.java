@@ -460,8 +460,8 @@ public final class EffectReader {
     private static final java.lang.reflect.Field SELECTOR_TYPE = ua.zentix.almighty.platform.Reflect.field(EntitySelector.class, "type");
 
     /**
-     * G121: whether a selector may match a player, whoever is online: not {@code @s} (an execute's own selector says
-     * whom it runs as), and not one limited to a non-player entity type ({@code @e[type=item]}). Read from the parsed
+     * G121: whether a selector may match a player, whoever is online: any but one limited to a non-player entity type
+     * ({@code @e[type=item]}); {@code @s} may (a pack's function runs as whoever calls it). Read from the parsed
      * selector (its type test has no getter: {@code Reflect}); unknown means it may.
      */
     static boolean mayHitPlayers(EntitySelector s) {

@@ -308,6 +308,16 @@ class RunDefaultsTest(unittest.TestCase):
         self.assertEqual(lab.restore_commands(res), ["gamerule doDaylightCycle true", "gamerule doWeatherCycle false"])
         self.assertEqual(lab.restore_commands(None), [])
 
+    def test_rules_by_the_servers_game_version(self):
+        self.assertEqual(lab.rules_for("1.21.1"), lab.RULES)
+        self.assertEqual(lab.rules_for(None), lab.RULES)
+        self.assertEqual(lab.rules_for("26.1.2"), ("advance_time", "advance_weather", "spawn_mobs"))
+        back, setup, _ = lab.rule_setup(None, False, lab.rules_for("26.1.2"))
+        self.assertIn("gamerule spawn_mobs false", setup)
+        self.assertFalse(any("doMobSpawning" in c for c in setup))
+        res = [{"ok": True, "result": 1}, {"ok": True, "result": 1}, {"ok": True, "result": 0}]
+        self.assertEqual(lab.restore_commands(res, lab.RULES_26)[2], "gamerule spawn_mobs false")
+
 
 if __name__ == "__main__":
     unittest.main()

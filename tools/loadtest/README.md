@@ -11,19 +11,23 @@ cd tools/loadtest && npm ci && cd ../..        # mineflayer for the bots
 python3 tools/loadtest/loadtest.py prepare --server ~/lt-server \
     --jar versions/1.21.1-neoforge/build/libs/almighty-<version>+1.21.1-neoforge.jar \
     --install-from <a NeoForge 1.21.1 server directory>      # or --installer neoforge-<version>-installer.jar
+# or a Fabric node: Fabric's server launcher and the node's Fabric API are downloaded; run.sh starts --java (Java 25)
+python3 tools/loadtest/loadtest.py prepare --server ~/lt-fabric --loader fabric --mc 26.1.2 \
+    --jar versions/26.1.2-fabric/build/libs/almighty-<version>+26.1.2-fabric.jar --java <jdk 25>/bin/java
 python3 tools/loadtest/loadtest.py run --server ~/lt-server --players 10 --tag stub-10 --model stub
 python3 tools/loadtest/loadtest.py run --server ~/lt-server --players 10 --tag real-10 --model real   # paid
 python3 tools/loadtest/analyze.py ~/loadtest-runs/real-10 ~/loadtest-runs/real-50 --md table.md
 python3 -m unittest discover -s tools/loadtest/tests                                                 # the analysis
 ```
 
-Needs Python 3.11+, `uv` (the runner's own dependencies), Node 18+ and Java 21. `--model real` needs what the
+Needs Python 3.11+, `uv` (the runner's own dependencies), Node 18+ and Java 21 (Java 25 for a 26.x node). `--model real` needs what the
 runner needs: model credentials as Claude Code takes them (`ANTHROPIC_API_KEY`, or `CLAUDE_CODE_OAUTH_TOKEN` from
 `claude setup-token`; the runner's README, "Credentials").
 
 ## What a run does
 
-`prepare` makes a server directory: NeoForge's libraries, the jar, a flat offline-mode world on port 25665, the
+`prepare` makes a server directory: NeoForge's libraries (or, with `--loader fabric`, Fabric's launcher and the
+node's Fabric API from `versions/<mc>-fabric/gradle.properties`, checked against Modrinth's SHA-512), the jar, a flat offline-mode world on port 25665, the
 bridge on 25690, `policy.toml` (preset friends, identity offline: the bots count as verified members) and
 `world.toml` (profile `survival-friends`, setup done: the shipped defaults for a friends' server, no setup questions).
 Two agents beside the runner's `gm`: `driver` (owner floor: setup commands, world snapshots) and `observer` (guest
@@ -99,7 +103,10 @@ request, left one in silence, did not send one, answered a message twice (G41: f
 answered under two leases or a late reply the server took; `kills` and the server's `late_refused` are shown), when a
 kill run killed nothing, when the stub's own record disagrees with the analysis or is missing,
 when a run measured nothing (no request, no TPS sample), when TPS fell below 18, or, against the last release's same run, when the first reply's p90 grew past 1.5× plus a second or
-TPS fell by more than one (`analyze.gate`, `tests/test_analyze.py`). The 100-player run is reported but does not gate yet (`--inform stub-100`). The session pool is the runner's default
+TPS fell by more than one (`analyze.gate`, `tests/test_analyze.py`). The same job also runs stub 10 and 50 on the
+26.1.2 Fabric node (`stub-10-fabric`, `stub-50-fabric`, G43: the release ships every node's jar; mineflayer 4.39 speaks
+26.1's protocol, 775, which 26.1.2 keeps; `prepare` writes the version the bots speak; 26.x renamed the game rules a run turns off to `advance_time`, `advance_weather` and `spawn_mobs`, `lab.rules_for`, and a setup command that fails stops a local run), gated by the same rules; a
+run the last release's gate file does not hold is gated absolutely, never against nothing. The 100-player run is reported but does not gate yet (`--inform stub-100`). The session pool is the runner's default
 since E8.3, but on a shared 4-core host E8.3's 100-player runs were stopped by vanilla's watchdog: the rig's snapshot
 scripts (about 1 s each, inside their deadline) ran one per tick back to back, and the watchdog counts how far the
 server is behind its tick schedule, not one tick (BUG-329; queued calls now wait out such an overrun, `work/Pacer`).

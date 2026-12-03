@@ -270,15 +270,37 @@ public final class Roles {
 
     /**
      * Give {@code player} {@code role} ({@code null} clears) for {@code duration} (null: until cleared), by a granter of
-     * {@code granterRole}. Returns null, or why not.
+     * {@code granterRole} ({@code granter}: that player, null for the console or an owner's approval). Returns null, or why not.
      */
-    public synchronized String set(UUID player, String name, Role role, Duration duration, Role granterRole, String by) {
-        return setUntil(player, name, role, duration == null ? 0 : clockMillis.getAsLong() + duration.toMillis(), granterRole, by);
+    public synchronized String set(UUID player, String name, Role role, Duration duration, Role granterRole, UUID granter, String by) {
+        return setUntil(player, name, role, duration == null ? 0 : clockMillis.getAsLong() + duration.toMillis(), granterRole, granter, by);
     }
 
-    /** As {@link #set}, ending at {@code until} (milliseconds since the epoch; 0: until cleared). */
+    /**
+     * G112: the granter whose own grant here bounds what they give, or null: only when that grant is what makes them
+     * {@code granterRole} (an op-level or plugin admin's role outlasts any grant, and so may theirs).
+     */
+    public static UUID boundBy(UUID granter, Role granterRole) {
+        return granter == null || Nodes.roleWithoutGrant(granter).compareTo(granterRole) >= 0 ? null : granter;
+    }
+
+    /** As {@link #set} by a granter with no grant of their own here (the console, tests). */
+    public synchronized String set(UUID player, String name, Role role, Duration duration, Role granterRole, String by) {
+        return set(player, name, role, duration, granterRole, null, by);
+    }
+
+    /**
+     * As {@link #set}, ending at {@code until} (milliseconds since the epoch; 0: until cleared). G112: a granter whose
+     * own role is a time-bound grant here gives nothing that outlasts it (principle 3: nobody grants more than they hold).
+     */
     public synchronized String setUntil(UUID player, String name, Role role, long until, Role granterRole, String by) {
+        return setUntil(player, name, role, until, granterRole, null, by);
+    }
+
+    public synchronized String setUntil(UUID player, String name, Role role, long until, Role granterRole, UUID granter, String by) {
         if (role == Role.OWNER) return "owners are listed in policy.toml (owners), never granted";
+        Grant own = granter == null ? null : grant(granter);
+        if (role != null && own != null && own.until() > 0 && own.role() == granterRole) until = until == 0 ? own.until() : Math.min(until, own.until());
         Grant old = grant(player);
         if (old != null && !granterRole.atLeast(Role.OWNER) && old.role().compareTo(granterRole) >= 0) {
             return name + " is " + old.role().id() + ": only someone above that can change it";

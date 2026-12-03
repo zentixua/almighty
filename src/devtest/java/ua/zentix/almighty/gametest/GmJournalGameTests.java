@@ -981,4 +981,45 @@ public final class GmJournalGameTests {
             h.getLevel().setBlockAndUpdate(at, Blocks.AIR.defaultBlockState());
         });
     }
+
+    /**
+     * G108: a command's setblock … destroy drops the chest and its contents. Undo puts a chest back only while every
+     * drop of its break still lies (taking them back), never beside drops someone picked up: no duplicate.
+     */
+    @GameTest(template = "floor", batch = "gm_journal_destroy", timeoutTicks = 200)
+    public static void aDestroyedChestComesBackOnlyWithItsDrops(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        BlockPos taken = h.absolutePos(new BlockPos(2, 2, 2)), lying = h.absolutePos(new BlockPos(7, 2, 7));
+        for (BlockPos p : new BlockPos[] {taken, lying}) {
+            h.getLevel().setBlockAndUpdate(p, Blocks.CHEST.defaultBlockState());
+            ((net.minecraft.world.level.block.entity.ChestBlockEntity) h.getLevel().getBlockEntity(p))
+                    .setItem(0, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.DIAMOND, 4));
+        }
+        GmGameTests.call(h, "command", params("{\"commands\":[\"setblock %d %d %d minecraft:air destroy\",\"setblock %d %d %d minecraft:air destroy\"]}",
+                taken.getX(), taken.getY(), taken.getZ(), lying.getX(), lying.getY(), lying.getZ())).get(1, java.util.concurrent.TimeUnit.SECONDS);
+        long change = newest(gm);
+        java.util.function.Function<BlockPos, java.util.List<net.minecraft.world.entity.item.ItemEntity>> drops = p -> h.getLevel().getEntitiesOfClass(
+                net.minecraft.world.entity.item.ItemEntity.class, new net.minecraft.world.phys.AABB(p).inflate(2));
+        check(drops.apply(taken).size() >= 2 && drops.apply(lying).size() >= 2, "the chests and diamonds dropped");
+        // Picked up by a player (gone from the ground): that chest must stay broken.
+        drops.apply(taken).forEach(net.minecraft.world.entity.Entity::discard);
+        java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CompletableFuture<com.google.gson.JsonElement>> reverted = new java.util.concurrent.atomic.AtomicReference<>();
+        h.runAfterDelay(2, () -> {
+            try {
+                reverted.set(gm.revert(change, null, new JsonObject(), 0));
+            } catch (RpcException e) {
+                throw new GameTestAssertException("revert: " + e);
+            }
+        });
+        h.succeedWhen(() -> {
+            check(reverted.get() != null && reverted.get().isDone(), "not started");
+            var jobs = reverted.get().join().getAsJsonObject().getAsJsonArray("jobs");
+            for (var j : jobs) check(gm.jobs().get(j.getAsLong()).state().finished(), "the revert still runs");
+            check(h.getLevel().getBlockState(taken).isAir(), "a chest came back beside its picked-up drops");
+            check(h.getLevel().getBlockEntity(lying) instanceof net.minecraft.world.level.block.entity.ChestBlockEntity c
+                    && c.getItem(0).is(net.minecraft.world.item.Items.DIAMOND), "the chest whose drops lay comes back full");
+            check(drops.apply(lying).isEmpty(), "its drops were taken back");
+            h.getLevel().setBlockAndUpdate(lying, Blocks.AIR.defaultBlockState());
+        });
+    }
 }

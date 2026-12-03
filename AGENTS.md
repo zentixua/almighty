@@ -448,8 +448,11 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `ExplosionRadius`/`ExplosionPower` as the size, `EffectReader.explosiveNbt`), a
   move of another player to a deadly place (G74, G94: below the floor, into lava, fire or a wall, a fall of 20 blocks;
   the teleport's destination only, read through `getChunkNow`) as `others.harm`, the places of the non-player
-  entities it targets (`targetPlaces`, G95: the claims they stand in, per dimension), the entity an `execute store … entity`
-  writes into as a `data modify entity` target (G102), every fork's destination and an entity destination's place for a
+  entities it targets (`targetPlaces`, G95: the claims they stand in, per dimension), what an `execute store result|success` writes
+  into as the command that writes there (G102, G106: `data modify entity` on that entity, `scoreboard players set`, `data
+  modify storage`, `bossbar set`; only the store's own first argument, `EffectReader.storeInto`), a function an `execute
+  if|unless function` runs as `function` (G107), whoever an `execute as` makes run a command as acted on (G109: `say`,
+  `me`, `teammsg` as another player `others.prank`, `trigger` `others.take`), every fork's destination and an entity destination's place for a
   fall (G105), making someone an operator as
   `server.op` (G100: in no template, as `server.restart`), lowering another player's experience as
   `others.take` (G77), a reading another player's data (`data get entity`) as `others.observe` (G78: admins in every template, as `observe.players`),
@@ -804,7 +807,9 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   item or orb still lying untouched is discarded, one picked up comes out of that bot's inventory or experience, all or
   nothing per position); a container a bot's change emptied or filled comes back only as the bot gives back what it took (all or
   nothing) and gets back what it put in, else stays (G73, `GmServer.restoreEdit`,
-  `GmBotGameTests.aBotsChestWithdrawalIsUndoneWithoutDuplicates`); drops someone else has, or a break without a complete record, keep it mined (`mined_kept` in
+  `GmBotGameTests.aBotsChestWithdrawalIsUndoneWithoutDuplicates`); a command's
+  `setblock|fill … destroy` inside GM work opens the same frame (G108, `mixin/LevelMixin` on `destroyBlock`,
+  `Journal.destroying`), so a container comes back only with its drops taken back; drops someone else has, or a break without a complete record, keep it mined (`mined_kept` in
   the piece: putting it back would make it twice) (`GmBotGameTests.aMinedBlockWhoseDropIsGoneStaysMined`); `/gm undo` skips an open bot change as it does an open rule change, and `/almighty stop`
   closes the agent's open changes (`GmBotGameTests.aBotsWorkIsUndone`). Players and summons (F6): around a `command`, `function`, `script` or `undo` call on the
   server thread (`GmServer.onMain`) every online non-bot player is copied before and after (`audit/PlayerSnapshot`,
@@ -894,7 +899,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   command's own source entity, `mixin/CommandSourceStackMixin` on `getEntityOrException`) is kept once per change
   before the command runs, place, rotation and full data (record type 15), unless the command's path is a read or chat
   in the effect tables (`mixin/PerformCommandMixin` brackets `Commands.performCommand`; the mod's own parse walks and
-  target counts are `EntitySnapshots.quiet`) or the change summoned it; at the change's end what differs is recorded
+  target counts are `EntitySnapshots.quiet`) or the change summoned it (an `execute store` writes, G102); at the change's end what differs is recorded
   (type 16: place and a fingerprint of its data without what ticks by itself). Undo (`EntitySnapshots.restore`, newest
   first) puts it back only while it is still what the change left (same dimension, within 16 blocks, same
   fingerprint; else `moved.kept`): moved only through vanilla's `tp`, rewritten by discarding it and summoning its

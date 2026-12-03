@@ -392,8 +392,9 @@ public final class ContentLimits {
                     try {
                         Tag inline = Mc.parseCompound(raw);
                         components.add(asJson(inline));
-                        // G104: a loot function written inline is read as a pack's loot is (enchantments past their
-                        // maximum, components, set_item's item).
+                        // G104: a loot function written inline is read as a pack's loot is: any function writing what
+                        // a plain item does not carry (enchantments, components, potions …) is items.custom, and
+                        // set_item's item is checked as an item; names and lore stay plain.
                         for (String kind : ua.zentix.almighty.packs.PackKinds.lootKinds(server, asJson(inline))) {
                             refuse(kind, raw + ": an inline loot function that writes what survival items do not carry");
                         }

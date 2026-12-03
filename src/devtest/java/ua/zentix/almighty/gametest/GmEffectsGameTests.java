@@ -115,6 +115,12 @@ public final class GmEffectsGameTests {
             check(read(gm, alex, flame + "2147483647 force fx-bob3").refusal() != null, "a count that freezes Bob's client");
             check(read(gm, alex, "effect give fx-bob3 minecraft:levitation 30 0").kind().equals("others.harm"), "30 s of levitation");
             check(read(gm, alex, "effect give fx-bob3 minecraft:levitation 5 0").kind().equals("others.prank"), "5 s of levitation");
+            // G109: what an execute makes another player run acts on them (speaking as Bob, spending his trigger).
+            check(read(gm, alex, "execute as fx-bob3 run say hi").kind().equals("others.prank"), "speaking as Bob");
+            check(read(gm, alex, "say hi").kind().equals("chat.all"), "speaking as oneself");
+            check(read(gm, alex, "execute as fx-bob3 run trigger fx_shop set 5").kind().equals("others.take"), "Bob's trigger");
+            // G107: a function an execute condition runs is the function command (mods).
+            check(read(gm, alex, "execute if function minecraft:fx_none").kinds().contains("mods"), "execute if function");
             check(read(gm, alex, "experience set fx-bob3 0 levels").kind().equals("others.take"), "Bob's levels set to 0");
             check(read(gm, alex, "experience add fx-bob3 -5 levels").kind().equals("others.take"), "Bob loses 5 levels");
             check(read(gm, alex, "experience add fx-bob3 5 levels").kind().equals("others.give"), "Bob gets 5 levels");
@@ -250,6 +256,13 @@ public final class GmEffectsGameTests {
             // G102: storing a read's result into Bob's wolf writes the wolf: taking from Bob, whatever runs after run.
             Effect stored = read(gm, alex, "execute store result entity " + select.replace("]", ",limit=1]") + " Health float 0 run time query gametime");
             check(stored.kind().equals("others.take") && stored.others().containsKey(bob.getUUID()), "a store into Bob's wolf: " + stored.json());
+            // Review of #519: an if entity selector under a store is counted, not written; G106: the store into a
+            // score or storage is the write it is (scoreboard players set, data modify storage), whatever runs after run.
+            Effect counted = read(gm, alex, "execute store result score @s n if entity " + select);
+            check(counted.kind().equals("world.rules") && counted.others().isEmpty(), "counting Bob's wolf into a score: " + counted.json());
+            Effect counting = read(gm, alex, "execute if entity " + select);
+            check(counting.kind().equals("read") && counting.others().isEmpty(), "counting Bob's wolf: " + counting.json());
+            check(read(gm, alex, "execute store result storage almighty_test:s v int 1 run time query gametime").kind().equals("world.rules"), "a store into storage");
             // G105: an entity destination standing high in the air is a fall for whoever is moved there.
             Effect toWolf = read(gm, alex, "tp fx-bob9 " + select.replace("]", ",limit=1]"));
             check(toWolf.kind().equals("others.move"), "Bob to a wolf on the floor: " + toWolf.json());

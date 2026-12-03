@@ -91,7 +91,7 @@ public final class EffectReader {
         List<String> segments = new ArrayList<>();
         java.util.Set<String> also = new java.util.LinkedHashSet<>();
         // G102: kinds of what an execute store writes into (an entity's data), beside the command's own kind.
-        java.util.Set<String> stored = new java.util.LinkedHashSet<>();
+        List<Stored> stored = new ArrayList<>();
         // Numeric arguments by name, summed over forks (a table's size argument, F9), and mobs summoned with AI.
         Map<String, Double> numbers = new java.util.HashMap<>();
         long[] live = {0};
@@ -151,9 +151,29 @@ public final class EffectReader {
                     // A negative size never offsets another strike's.
                     if (v instanceof Number n && !at.inExecute()) numbers.merge(name, Math.max(0, n.doubleValue()) * Math.max(1, at.sources().size()), Double::sum);
                     if (at.inExecute()) {
-                        // G102: execute store … entity <target>: a write into that entity's data whatever runs after
-                        // run, read as data modify entity on it (its owner, its place, its claim).
-                        if (v instanceof EntitySelector s && "entity".equals(at.last()) && at.literals().contains("store")) {
+                        // G102, G106: execute store result|success <entity|score|storage|bossbar> <its target>: a write
+                        // there whatever runs after run, read as the command that writes it (data modify entity on that
+                        // entity, with its owner, place and claim; scoreboard players set; data modify storage; bossbar
+                        // set). Only the store's own first argument (an if entity's selector is a read).
+                        String into = storeInto(name, at.literals());
+                        if (into != null && !into.equals("entity")) {
+                            List<String> path = switch (into) {
+                                case "score" -> List.of("scoreboard", "players", "set");
+                                case "storage" -> List.of("data", "modify", "storage");
+                                default -> List.of("bossbar", "set");
+                            };
+                            EffectTable.Match store = table.lookup(path);
+                            if (store != null) stored.add(new Stored(store, EffectTable.Target.NONE));
+                        }
+                        // G107: execute if|unless function <f> runs that function as its condition: read as the
+                        // function command it is (mods: never above the player's own level).
+                        List<String> lits = at.literals();
+                        if ("function".equals(at.last()) && lits.size() >= 2
+                                && (lits.get(lits.size() - 2).equals("if") || lits.get(lits.size() - 2).equals("unless"))) {
+                            EffectTable.Match fn = table.lookup(List.of("function"));
+                            if (fn != null) stored.add(new Stored(fn, EffectTable.Target.NONE));
+                        }
+                        if (v instanceof EntitySelector s && "entity".equals(into)) {
                             boolean[] storeSeen = new boolean[4];
                             for (CommandSourceStack src : at.sources()) {
                                 try {
@@ -170,7 +190,7 @@ public final class EffectReader {
                             }
                             EffectTable.Match store = table.lookup(List.of("data", "modify", "entity"));
                             if (store != null) {
-                                for (EffectTable.Target t : EffectTable.Target.values()) if (storeSeen[t.ordinal()]) stored.add(store.entry().kind(t));
+                                for (EffectTable.Target t : EffectTable.Target.values()) if (storeSeen[t.ordinal()]) stored.add(new Stored(store, t));
                             }
                         }
                         return;
@@ -247,9 +267,13 @@ public final class EffectReader {
             return new Effect(text, refusal != null, List.of(firstWord(text)), null, Effect.MODS, java.util.Set.of(), EffectTable.Target.NONE,
                     Map.of(), false, dim, List.of(), amounts, 0, 1, refusal);
         }
-        if (!targeted[0]) {
-            // No target argument: the command acts on whoever runs it (kill, clear, gamemode creative): each fork's entity.
-            for (CommandSourceStack src : w.sources()) if (src.getEntity() != null) whom(src.getEntity(), requester, isBot, others, seen);
+        // No target argument: the command acts on whoever runs it (kill, clear, gamemode creative): each fork's entity.
+        // G109: and whoever an execute made run it is acted on too, target arguments or not: execute as Bob run say …
+        // speaks as Bob, … run trigger spends Bob's score.
+        Entity origin = source.getEntity();
+        for (CommandSourceStack src : w.sources()) {
+            Entity e = src.getEntity();
+            if (e != null && (!targeted[0] || e != origin)) whom(e, requester, isBot, others, seen);
         }
         EffectTable.Target target = EffectTable.Target.NONE;
         for (EffectTable.Target t : EffectTable.Target.values()) if (seen[t.ordinal()]) target = t;
@@ -300,8 +324,12 @@ public final class EffectReader {
             }
         }
         // A store's write counts as the command's when it weighs more (a read stored into someone's pet is taking from
-        // them); otherwise beside it.
-        for (String k : stored) {
+        // them); otherwise beside it. What undo restores is the least of the command's and each store's own.
+        String runKind = kind;
+        EffectTable.Undoable storedUndo = EffectTable.Undoable.JOURNAL;
+        for (Stored st : stored) {
+            String k = st.match().entry().kind(st.target());
+            storedUndo = EffectTable.Undoable.min(storedUndo, table.undoable(st.match(), st.target(), k));
             if (kind.equals(Effect.READ) || kind.startsWith("chat.")) {
                 also.add(kind);
                 kind = k;
@@ -313,8 +341,10 @@ public final class EffectReader {
         size = Math.max(size, nbtSize[0]);
         return new Effect(text, true, List.copyOf(path), match == null ? null : match.prefix(), kind, java.util.Set.copyOf(also), target,
                 Map.copyOf(others), unknown[0], dim, List.copyOf(places), amounts, explosives[0], w.sources().size(), refusal, size,
-                Math.max(0, live[0]), undoable(table, match, target, kind,
-                entityTargets[0] > ua.zentix.almighty.audit.EntitySnapshots.MAX_PER_CHANGE || oddSlot[0] && playerTarget[0] && path.contains("entity")).id(),
+                Math.max(0, live[0]), (stored.isEmpty() ? undoable(table, match, target, kind,
+                entityTargets[0] > ua.zentix.almighty.audit.EntitySnapshots.MAX_PER_CHANGE || oddSlot[0] && playerTarget[0] && path.contains("entity"))
+                : EffectTable.Undoable.min(storedUndo, undoable(table, match, target, runKind,
+                entityTargets[0] > ua.zentix.almighty.audit.EntitySnapshots.MAX_PER_CHANGE || oddSlot[0] && playerTarget[0] && path.contains("entity")))).id(),
                 List.copyOf(targetPlaces));
     }
 
@@ -323,6 +353,26 @@ public final class EffectReader {
      * effect, a summoned explosive) no more than the raised kind's default; and journal becomes partial when the command
      * reaches what the journal does not record ({@code unrecorded}).
      */
+    /** A write an execute store makes: the table entry of the command that would write it, and whom. */
+    private record Stored(EffectTable.Match match, EffectTable.Target target) {}
+
+    /**
+     * G102, G106: what an {@code execute store result|success} writes into, when {@code name} is that store's own first
+     * argument ({@code target} for entity and storage, {@code targets} for score, {@code id} for bossbar), else null.
+     */
+    static String storeInto(String name, List<String> literals) {
+        int k = literals.size();
+        if (k < 3 || !literals.get(k - 3).equals("store") || !(literals.get(k - 2).equals("result") || literals.get(k - 2).equals("success"))) return null;
+        String into = literals.get(k - 1);
+        String first = switch (into) {
+            case "entity", "storage" -> "target";
+            case "score" -> "targets";
+            case "bossbar" -> "id";
+            default -> null;
+        };
+        return name.equals(first) ? into : null;
+    }
+
     static EffectTable.Undoable undoable(EffectTable table, EffectTable.Match match, EffectTable.Target target, String kind, boolean unrecorded) {
         EffectTable.Undoable u = table.undoable(match, target, kind);
         if (match != null && !kind.equals(match.entry().kind(target))) u = EffectTable.Undoable.min(u, table.undoable(kind));

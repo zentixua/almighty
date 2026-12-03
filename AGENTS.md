@@ -72,7 +72,7 @@ Task → branch → code → build and tests → PR → CI → one review round 
 - **Test invariants.** Anything expressible as a check (no synchronous chunk loads, no bot ticks without ready
   chunks, rules disabled on budget overrun) needs a unit test or GameTest, and every test supports a promise
   in a comment, tool description or README; what cannot be tested says so beside it.
-- **One review round** by a model that did not write the code, from the diff and the surrounding code, not the PR
+- **One review round** by a model that did not write the code (in Claude Code: the `reviewer` subagent), from the diff and the surrounding code, not the PR
   body. Only serious errors block (wrong behavior, crashes, a blown tick budget); the author fixes the rest.
 - **Manual checks only where CI cannot reach** (the nested Groovy jar: the `trial-server` skill). Cover an escaped bug
   with a test or a rule, not another manual step.
@@ -89,7 +89,8 @@ uv run mcp/almighty.py call status       # one bridge call
 
 One source in `src/`, one Stonecutter node per game version and loader in `versions/`; the committed source is written
 for `1.21.1-neoforge`. Gradle runs on Java 25. CI checks every PR on every node; the required check is "Сборка и
-тесты". Python tools have their own unit tests (`python3 -m unittest discover -s <dir>/tests`).
+тесты". Python tools have their own unit tests (`python3 -m unittest discover -s <dir>/tests`); generated
+files are checked with `python3 scripts/export_skills.py --check`, `gen_tools_md.py --check` and `store.py --check`.
 
 ## Hard invariants
 
@@ -132,5 +133,6 @@ release gates: [versions-and-loaders](docs/architecture/versions-and-loaders.md)
   here.
 - Before planning or changing bot or vision behavior (compat drivers and tests included), read
   [docs/agent-bots.md](docs/agent-bots.md) in full.
-- **`.claude/skills/`**: procedures: `release`, `store-pages`, `trial-server`, `gametest`.
+- **`.claude/skills/`**: procedures: `release`, `store-pages`, `trial-server`, `gametest`; `.claude/agents/reviewer.md`:
+  the review round.
 - Player and owner docs: `docs/guide/` (en + ru); the developer overview: [docs/developers.md](docs/developers.md).

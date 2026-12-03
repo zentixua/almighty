@@ -672,7 +672,9 @@ public final class GmServer {
         List<Long> changes = new ArrayList<>();
         for (var c : done.calls()) {
             JsonObject meta = c.change() > 0 ? journal.describe(c.change()) : null;
-            if (meta != null && !meta.has("open") && !meta.has("undone_by")) {
+            // G85: an undo call of the request is no member: its target already is not (undone), and reverting it would
+            // redo the target (a redo is the owner's).
+            if (meta != null && !meta.has("open") && !meta.has("undone_by") && !"undo".equals(meta.has("method") ? meta.get("method").getAsString() : null)) {
                 undoable = c.change();
                 changes.addFirst(c.change());
             }
@@ -2391,7 +2393,15 @@ public final class GmServer {
         // opens a new one), so their writes so far are reverted, not skipped; what is still open after that (a running
         // job or call) is named.
         closeRuleChanges(true);
+        // G82 review: an undo whose target was made in the window cancels out with it (the target is undone, so it is
+        // skipped): reverting the undo alone would redo the target. An undo of older work, or of work outside the
+        // agents concerned, is the GM's work like any other and is reverted.
+        java.util.Set<Long> cancelling = new java.util.HashSet<>();
+        for (JsonElement e : journal.list(UNDO_SINCE_MAX, x -> x.get("time").getAsLong() >= since && x.has("undone_by"))) {
+            cancelling.add(e.getAsJsonObject().get("undone_by").getAsLong());
+        }
         java.util.function.Predicate<JsonObject> concerned = e -> e.get("time").getAsLong() >= since && !e.has("undone_by")
+                && !cancelling.contains(e.get("id").getAsLong())
                 && (agent != null ? e.get("agent").getAsString().equals(agent)
                         // every agent: not the owner's own in-process changes, but the GM's datapacks' functions (E6.3)
                         : !e.get("agent").getAsString().equals(ua.zentix.almighty.bridge.Caller.INTERNAL.name())

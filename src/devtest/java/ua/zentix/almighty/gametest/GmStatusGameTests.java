@@ -100,6 +100,58 @@ public final class GmStatusGameTests {
     }
 
     /**
+     * G85: build, undo it and build again in one request: the receipt's group holds the builds still standing, never
+     * the undo call, so [Undo] and /gm undo revert the request (an undo in the group would be refused as not the
+     * player's own, or redo the first build).
+     */
+    @GameTest(template = "floor", batch = "gm_status_undo_in_request", timeoutTicks = 3000, skyAccess = true)
+    public static void aRequestWithAnUndoIsUndoneWhole(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "status-undo", UUID.randomUUID());
+        gm.policies().set(owners(alex.getUUID()));
+        ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+        String ticket = ticket(h, gm, alex, "a gold block, no, a diamond one");
+        int sent = gm.receiptsSent();
+        long[] ids = new long[3];
+        JsonElement first = gm.dispatch().invoke(GM, "build", params("{\"ops\":[{\"op\":\"set\",\"pos\":%s,\"block\":\"minecraft:gold_block\"}],\"wait\":0,\"for\":\"%s\"}",
+                at(h, 4, 2, 4), ticket)).join();
+        ids[0] = first.getAsJsonObject().get("change").getAsLong();
+        h.startSequence()
+                .thenWaitUntil(() -> h.assertBlockPresent(net.minecraft.world.level.block.Blocks.GOLD_BLOCK, new BlockPos(4, 2, 4)))
+                .thenExecute(() -> {
+                    try {
+                        gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"wait\":0,\"for\":\"%s\"}", ids[0], ticket)).join();
+                    } catch (Exception e) {
+                        throw new GameTestAssertException("undo: " + e);
+                    }
+                })
+                .thenWaitUntil(() -> h.assertBlockPresent(net.minecraft.world.level.block.Blocks.AIR, new BlockPos(4, 2, 4)))
+                .thenExecute(() -> {
+                    try {
+                        ids[2] = gm.dispatch().invoke(GM, "build", params("{\"ops\":[{\"op\":\"set\",\"pos\":%s,\"block\":\"minecraft:diamond_block\"}],\"wait\":0,\"for\":\"%s\"}",
+                                at(h, 6, 2, 4), ticket)).join().getAsJsonObject().get("change").getAsLong();
+                    } catch (Exception e) {
+                        throw new GameTestAssertException("second build: " + e);
+                    }
+                })
+                .thenWaitUntil(() -> check(gm.receiptsSent() > sent, "no receipt yet"))
+                .thenExecute(() -> {
+                    check(gm.requestChanges(ids[2]).equals(java.util.List.of(ids[2])), "the group is the standing build alone: " + gm.requestChanges(ids[2]));
+                    h.getLevel().getServer().getCommands().performPrefixedCommand(alex.createCommandSourceStack(), "gm undo");
+                })
+                .thenWaitUntil(() -> {
+                    h.assertBlockPresent(net.minecraft.world.level.block.Blocks.AIR, new BlockPos(6, 2, 4));
+                    h.assertBlockPresent(net.minecraft.world.level.block.Blocks.AIR, new BlockPos(4, 2, 4));
+                })
+                .thenExecute(() -> {
+                    gm.policies().set(before);
+                    h.getLevel().getServer().getPlayerList().remove(alex);
+                })
+                .thenSucceed();
+    }
+
+    /**
      * A build made for Alex shows a progress bar to Alex alone; two builds and a reply for one request give one
      * receipt, and only after the jobs have finished; the bar goes when the work ends.
      */

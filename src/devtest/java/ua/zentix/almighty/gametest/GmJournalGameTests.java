@@ -526,6 +526,31 @@ public final class GmJournalGameTests {
     }
 
     /**
+     * G82 review: an agent's build and its own undo of it, both in the window, cancel out: undo since leaves the place
+     * empty (reverting the undo alone would redo the build).
+     */
+    @GameTest(template = "floor", batch = "gm_journal_since_pair", timeoutTicks = 4000)
+    public static void undoSinceLeavesABuildAndItsUndoCancelled(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Caller a = new Caller(SINCE.get("since-a"), "test");
+        BlockPos p = h.absolutePos(new BlockPos(6, 2, 6));
+        long since = System.currentTimeMillis() - 1;
+        set(gm, a, p, "minecraft:gold_block");
+        long built = gm.journal().list(1, e -> e.get("agent").getAsString().equals("since-a")).get(0).getAsJsonObject().get("id").getAsLong();
+        gm.dispatch().invoke(a, "undo", params("{\"change\":%d,\"wait\":0}", built)).get(1, java.util.concurrent.TimeUnit.SECONDS);
+        java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CompletableFuture<JsonObject>> undone = new java.util.concurrent.atomic.AtomicReference<>();
+        h.startSequence()
+                .thenWaitUntil(() -> check(h.getLevel().getBlockState(p).isAir(), "the agent's own undo took its block"))
+                .thenExecute(() -> undone.set(gm.undoSince(since, "since-a", false)))
+                .thenWaitUntil(() -> {
+                    check(undone.get().isDone(), "still undoing");
+                    check(undone.get().join().getAsJsonArray("changes").isEmpty(), "the pair cancels out: " + undone.get().join());
+                    check(h.getLevel().getBlockState(p).isAir(), "the build is not redone: " + h.getLevel().getBlockState(p));
+                })
+                .thenSucceed();
+    }
+
+    /**
      * G4 (#372): undo since closes the open minute-changes first (a bot's here; rules' and GM datapacks' alike), so what
      * they wrote so far is reverted, not silently skipped.
      */

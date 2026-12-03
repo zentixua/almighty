@@ -16,7 +16,7 @@ should do.
    and resource packs. Code written for a specific mod only opens a lever onto that mod's content (driving its vehicle,
    reading its state). It never encodes a behaviour or a scenario.
 2. **Boundaries.** One rights table: who asks, what, over whom, where, how much, and whether it can be undone. Plus
-   the journal and undo. This is code, enforced on the server; no text can get around it.
+   undo of the GM's own work. This is code, enforced on the server; no text can get around it.
 3. **Base.** One instruction for every GM and every world: within rights, act at once; do not nag, re-ask or invent
    bans; do not deceive about real things (rights, what was done, what undo can restore, costs, its own nature when
    asked in earnest). Fiction inside an agreed role is not deception. The base outranks everything below it.
@@ -32,13 +32,14 @@ should do.
    lever only when nothing else works or it prevents errors.
 2. **No hard-wired bans.** Every limit (bot labels, others' property, explosions, lag tolerance, restarts) is a default
    in the rights table, and the owner lifts it in words or in the config. Only two things are hard-wired: the server
-   does not crash or corrupt the world, and the owner can always stop the GM and undo its work.
+   does not crash or corrupt the world, and the owner can always stop the GM and undo what its own operations changed.
 3. **Rights come from who speaks.** The code verifies identity; nobody grants more than they hold; the GM never widens
    its own rights or anyone else's. What the code cannot verify counts as a guest.
 4. **Within rights, at once.** Rights are granted once, up front. Above them, the GM says in one line who can allow it
    or offers what fits.
-5. **Undo is the safety net, not questions.** That is why the GM behaves like a normal person, not a nag; a needless
-   question is a bug. What undo cannot restore is decided by the owner by default.
+5. **Undo is the safety net, not questions.** Undo reverts exactly what the GM's own operations changed and keeps what
+   people did since; consequences that spread on their own are not undone. An action whose result undo cannot restore
+   needs the owner's yes by default.
 6. **Everything is files and words.** Settings, roles, rights and everything the GM creates change in words at any
    time, keep their history, can be undone and moved to another server. Who may change what is decided by the same
    rights table.

@@ -43,7 +43,7 @@ public final class Chat {
     }
 
     /** Whether {@code name} is the requester's own (by their ticket) and they are offline: only then a line waits for them. */
-    private static boolean requesterNamed(MinecraftServer server, Args args, String name) {
+    private static boolean requesterNamed(MinecraftServer server, Args args, String name) throws RpcException {
         java.util.UUID requester = args.caller().requester();
         if (requester == null || server.getPlayerList().getPlayer(requester) != null || !(GmServer.of(server) instanceof GmServer gm)) return false;
         String ticket = args.string("for", null);

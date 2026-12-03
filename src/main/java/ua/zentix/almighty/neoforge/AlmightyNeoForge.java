@@ -128,7 +128,7 @@ public final class AlmightyNeoForge {
         });
         // G62: what a GM bot shot, threw or lit hurts someone: decided as its own blow on them would be.
         bus.addListener(EventPriority.HIGHEST, (net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent e) -> {
-            if (Almighty.botDamageRefused(e.getEntity(), e.getSource())) e.setCanceled(true);
+            if (Almighty.gmDamageRefused(e.getEntity(), e.getSource())) e.setCanceled(true);
         });
         bus.addListener(EventPriority.HIGHEST, (net.neoforged.neoforge.event.entity.player.AttackEntityEvent e) -> {
             if (Almighty.botActRefused(e.getEntity(), ua.zentix.almighty.bot.Bots.Act.ATTACK, e.getEntity().level(), e.getTarget().blockPosition(), e.getTarget())) e.setCanceled(true);

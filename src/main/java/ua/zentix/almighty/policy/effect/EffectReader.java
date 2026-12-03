@@ -103,6 +103,12 @@ public final class EffectReader {
         // G74: a place below the world's floor (a move there is a death in the void); G77: a negative amount.
         boolean[] belowWorld = {false};
         boolean[] negative = {false};
+        // G114: the block a setblock or fill writes (lava, fire or stone where someone stands kills them).
+        net.minecraft.world.level.block.state.BlockState[] placed = {null};
+        // A fill's replace filter: only positions it matches are written.
+        Object[] filter = {null};
+        // G110: a border command's distance as written (signed: add -100 shrinks).
+        double[] distance = {Double.NaN};
         CommandWalk.Walked w;
         try {
             w = CommandWalk.walk(dispatcher, CommandWalk.full(source), text, new CommandWalk.Visitor() {
@@ -149,6 +155,9 @@ public final class EffectReader {
                         summoned[0] = null;
                     }
                     // A negative size never offsets another strike's.
+                    if (v instanceof Number n && !at.inExecute() && name.equals("distance")) distance[0] = n.doubleValue();
+                    if (v instanceof net.minecraft.commands.arguments.blocks.BlockInput b && !at.inExecute()) placed[0] = b.getState();
+                    if (name.equals("filter") && !at.inExecute()) filter[0] = v;
                     if (v instanceof Number n && !at.inExecute()) numbers.merge(name, Math.max(0, n.doubleValue()) * Math.max(1, at.sources().size()), Double::sum);
                     if (at.inExecute()) {
                         // G102, G106: execute store result|success <entity|score|storage|bossbar> <its target>: a write
@@ -316,6 +325,61 @@ public final class EffectReader {
         if (match != null && target == EffectTable.Target.OTHERS && belowWorld[0]
                 && (match.prefix().startsWith("teleport") || match.prefix().startsWith("spreadplayers") || match.prefix().startsWith("ride"))) {
             kind = "others.harm";
+        }
+        // G110: a world border set, grown less or moved so another player stands outside it kills them by degrees, harm
+        // undo cannot bring back. Only the border command shrinks the world around players, so it is read here.
+        if (match != null && path.size() > 1 && path.get(0).equals("worldborder")
+                && (path.get(1).equals("set") || path.get(1).equals("add") || path.get(1).equals("center")) && !w.sources().isEmpty()) {
+            net.minecraft.server.level.ServerLevel level = w.sources().get(0).getLevel();
+            var border = level.getWorldBorder();
+            double size = border.getSize(), cx = border.getCenterX(), cz = border.getCenterZ();
+            if (path.get(1).equals("set") && !Double.isNaN(distance[0])) size = distance[0];
+            if (path.get(1).equals("add") && !Double.isNaN(distance[0])) size += distance[0];
+            if (path.get(1).equals("center") && !places.isEmpty()) {
+                cx = places.get(places.size() - 1)[0] + 0.5;
+                cz = places.get(places.size() - 1)[2] + 0.5;
+            }
+            for (var p : level.players()) {
+                if (p.getUUID().equals(requester) || isBot.test(Mc.name(p.getGameProfile()))) continue;
+                if (Math.abs(p.getX() - cx) > size / 2 || Math.abs(p.getZ() - cz) > size / 2) {
+                    kind = "others.harm";
+                    others.put(p.getUUID(), Mc.name(p.getGameProfile()));
+                    target = EffectTable.Target.OTHERS;
+                }
+            }
+        }
+        // G114: a write that puts lava, fire or a solid block where another player's feet or head are (execute at Bob run
+        // fill ~-1 ~ ~-1 ~1 ~1 ~1 lava) kills them as surely as moving them there (G74): harm undo cannot bring back.
+        if (placed[0] != null && !places.isEmpty() && !w.sources().isEmpty() && (placed[0].getFluidState().is(net.minecraft.tags.FluidTags.LAVA)
+                || placed[0].getBlock() instanceof net.minecraft.world.level.block.BaseFireBlock || placed[0].isSuffocating(w.sources().get(0).getLevel(), BlockPos.ZERO))) {
+            int[] lo = places.get(0).clone(), hi = places.get(0).clone();
+            for (int[] p : places) for (int k = 0; k < 3; k++) {
+                lo[k] = Math.min(lo[k], p[k]);
+                hi[k] = Math.max(hi[k], p[k]);
+            }
+            // What the fill's mode writes (review of #528): keep only where air is, hollow and outline only their shell,
+            // replace with a filter only what it matches; a plain fill, destroy and setblock every position.
+            String mode = path.size() > 1 ? path.get(path.size() - 1) : "";
+            net.minecraft.server.level.ServerLevel level = w.sources().get(0).getLevel();
+            for (var p : level.players()) {
+                if (p.getUUID().equals(requester) || isBot.test(Mc.name(p.getGameProfile()))) continue;
+                BlockPos feet = p.blockPosition();
+                for (BlockPos q : new BlockPos[] {feet, feet.above()}) {
+                    boolean in = q.getX() >= lo[0] && q.getX() <= hi[0] && q.getY() >= lo[1] && q.getY() <= hi[1] && q.getZ() >= lo[2] && q.getZ() <= hi[2];
+                    boolean shell = q.getX() == lo[0] || q.getX() == hi[0] || q.getY() == lo[1] || q.getY() == hi[1] || q.getZ() == lo[2] || q.getZ() == hi[2];
+                    if (in && (mode.equals("hollow") || mode.equals("outline"))) in = shell;
+                    if (in && mode.equals("keep")) in = level.getBlockState(q).isAir();
+                    if (in && filter[0] instanceof java.util.function.Predicate<?> f) {
+                        @SuppressWarnings("unchecked") var test = (java.util.function.Predicate<net.minecraft.world.level.block.state.pattern.BlockInWorld>) f;
+                        in = test.test(new net.minecraft.world.level.block.state.pattern.BlockInWorld(level, q, true));
+                    }
+                    if (in) {
+                        kind = "others.harm";
+                        others.put(p.getUUID(), Mc.name(p.getGameProfile()));
+                        target = EffectTable.Target.OTHERS;
+                    }
+                }
+            }
         }
         // G77: lowering another player's experience takes from them (set to any value, or add a negative amount).
         if (match != null && target == EffectTable.Target.OTHERS && kind.equals("others.give")

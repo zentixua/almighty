@@ -244,6 +244,18 @@ public final class Nodes {
 
     /** A player's role on the ladder (the default answer when no permission plugin decides). */
     public static Role role(UUID id) {
+        return role(id, true);
+    }
+
+    /**
+     * G112: the role {@code id} holds without their own {@code roles.json} grant (owner, plugin, preset, op level): a
+     * time-bound grant bounds what they give only when that grant is what makes their role.
+     */
+    public static Role roleWithoutGrant(UUID id) {
+        return role(id, false);
+    }
+
+    private static Role role(UUID id, boolean withGrant) {
         if (id.equals(host)) return Role.OWNER;
         Policy p = policy.get();
         boolean verified = Identity.verified(id);
@@ -252,7 +264,7 @@ public final class Nodes {
         Role explicit = verified ? explicitRole(id) : null;
         if (explicit != null) return Role.min(explicit, Role.ADMIN);
         Role best = verified ? p.preset().playerRole() : Role.GUEST;
-        Role extra = granted.apply(id);
+        Role extra = withGrant ? granted.apply(id) : null;
         if (extra != null && verified && extra.compareTo(best) > 0) best = Role.min(extra, Role.ADMIN);
         Integer level = verified ? ops.get(id) : null;
         if (level != null) {

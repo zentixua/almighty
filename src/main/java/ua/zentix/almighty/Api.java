@@ -1526,6 +1526,14 @@ public final class Api {
                 }
                 boolean required = a.bool("required", false);
                 String prompt = a.string("prompt", null);
+                // G115: the pack screen's prompt is shown as the server's own; below the owner it may not speak as it
+                // (the marker, a GM's name as a speaker), as say may not.
+                if (prompt != null && a.caller().agent() != null
+                        && gm.gate().rights(a.caller(), a.raw()).effective() != ua.zentix.almighty.policy.Role.OWNER
+                        && (ua.zentix.almighty.policy.Forgery.prefix(prompt) || ua.zentix.almighty.policy.Forgery.speaker(prompt))) {
+                    throw new RpcException(403, "policy", "prompt: below the owner it may not speak as the server or a game master ("
+                            + ua.zentix.almighty.act.Chat.RESERVED + ", a game master's name as a speaker)");
+                }
                 JsonElement who = a.raw().get("players");
                 java.util.List<String> names;
                 if (who == null || who.isJsonNull()) {

@@ -53,7 +53,7 @@ The levers that act on the server as a whole.
   files, runs}`, and `/almighty check pack <name>` shows it (`GmRuleGameTests.aGmDatapackIsClassifiedWhenWritten`).
 
 - Resource packs (E6.6, `packs/`; the one mechanism E6 adds: vanilla pushes and pops a pack but has no command for it):
-  `pack {action: add|remove|list}`; the state "active for whom" is the world document `packs.json` (`Packs`, through
+  `pack {action: add|remove|list}` (below the owner its `prompt` may not speak as the server or a GM, G115); the state "active for whom" is the world document `packs.json` (`Packs`, through
   the document store: history, and the call's change points at it, so `undo {change}` puts the earlier text back and
   the reloader pops what is no longer active and pushes what is; `DocumentChanges.ownerOnly` lets the usual undo rules
   restore it); pack files are content-addressed and immutable, `<world>/almighty/packs/<sha1>.zip` (a zip, or built from

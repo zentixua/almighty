@@ -64,7 +64,9 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   if|unless function` runs as `function` (G107), another player an `execute as` makes run a command as acted on (G109,
   G113: an entry's `as_others` kind; `say`, `me`, `teammsg`, `msg` as another player `others.prank`, `trigger` `others.take`), every fork's destination and an entity destination's place for a
   fall (G105), making someone an operator as
-  `server.op` (G100: in no template, as `server.restart`), lowering another player's experience as
+  `server.op` (G100: in no template, as `server.restart`), a world border set, grown less or moved so another player
+  stands outside it as `others.harm` (G110), lava, fire or a solid block written where another player's feet or head
+  are as `others.harm` (G114), lowering another player's experience as
   `others.take` (G77), a reading another player's data (`data get entity`) as `others.observe` (G78: admins in every template, as `observe.players`),
   a harmful effect on another player as `others.prank` (≤ 30 s, not instant damage, wither or poison above I) or
   `others.harm`, the content limit that refuses it (an entry's `caps`, G101: an argument's maximum over the forks,

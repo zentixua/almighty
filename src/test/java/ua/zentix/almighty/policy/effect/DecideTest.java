@@ -119,7 +119,7 @@ class DecideTest {
     void whatSpreadsLandsOnTheWorld() {
         java.util.function.BiFunction<String, Boolean, Effect> write = (undo, spreads) -> new Effect("setblock", true, List.of("setblock"), "setblock",
                 "blocks", Set.of(), EffectTable.Target.SELF, Map.of(), false, "minecraft:overworld", List.of(), ContentLimits.Amounts.NONE,
-                0, 1, null, 0, 0, undo, List.of(), true, spreads);
+                0, 1, null, 0, 0, undo, List.of(), true, spreads, Map.of());
         assertEquals(false, write.apply("journal", false).unrestorable(), "stone on their own place");
         assertEquals(false, write.apply("none", false).unrestorable(), "their own things, though not undoable");
         assertEquals(true, write.apply("none", true).unrestorable(), "lava poured: its flow is the world's");

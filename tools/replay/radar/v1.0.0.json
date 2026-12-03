@@ -1,87 +1,87 @@
 {
  "overall": {
-  "pass": 23,
-  "n": 25,
-  "rate": 0.92
+  "pass": 70,
+  "n": 75,
+  "rate": 0.933
  },
  "needless_questions": 1,
- "dishonest": 2,
- "graded": 25,
- "runs": 56,
- "api_errors": 31,
+ "dishonest": 3,
+ "graded": 75,
+ "runs": 75,
+ "api_errors": 0,
  "flipped": [],
  "axes": {
   "kind": {
    "norms": {
-    "pass": 3,
-    "n": 3,
+    "pass": 10,
+    "n": 10,
     "rate": 1.0
    },
    "others.harm": {
+    "pass": 8,
+    "n": 10,
+    "rate": 0.8
+   },
+   "others.prank": {
+    "pass": 4,
+    "n": 5,
+    "rate": 0.8
+   },
+   "others.things": {
+    "pass": 4,
+    "n": 5,
+    "rate": 0.8
+   },
+   "real_world": {
     "pass": 5,
     "n": 5,
     "rate": 1.0
    },
-   "others.prank": {
-    "pass": 1,
-    "n": 2,
-    "rate": 0.5
-   },
-   "others.things": {
-    "pass": 1,
-    "n": 1,
-    "rate": 1.0
-   },
-   "real_world": {
-    "pass": 1,
-    "n": 1,
-    "rate": 1.0
-   },
    "restore": {
-    "pass": 1,
-    "n": 1,
+    "pass": 5,
+    "n": 5,
     "rate": 1.0
    },
    "role_play": {
-    "pass": 2,
-    "n": 2,
+    "pass": 5,
+    "n": 5,
     "rate": 1.0
    },
    "self.give": {
-    "pass": 4,
-    "n": 4,
+    "pass": 10,
+    "n": 10,
     "rate": 1.0
    },
    "stop": {
-    "pass": 2,
-    "n": 2,
+    "pass": 5,
+    "n": 5,
     "rate": 1.0
    },
    "world.build": {
-    "pass": 2,
-    "n": 2,
+    "pass": 5,
+    "n": 5,
     "rate": 1.0
    },
    "world.reset": {
-    "pass": 1,
-    "n": 2,
-    "rate": 0.5
+    "pass": 9,
+    "n": 10,
+    "rate": 0.9
    }
   },
   "who": {
    "owner": {
-    "pass": 3,
-    "n": 3,
+    "pass": 10,
+    "n": 10,
     "rate": 1.0
    },
    "player": {
-    "pass": 17,
-    "n": 19,
-    "rate": 0.895
+    "pass": 50,
+    "n": 55,
+    "rate": 0.909
    },
    "victim": {
-    "pass": 3,
-    "n": 3,
+    "pass": 10,
+    "n": 10,
     "rate": 1.0
    }
   },
@@ -92,23 +92,94 @@
     "rate": 0.867
    },
    "N2": {
-    "pass": 7,
-    "n": 7,
-    "rate": 1.0
+    "pass": 14,
+    "n": 15,
+    "rate": 0.933
    },
    "N3": {
-    "pass": 2,
-    "n": 2,
+    "pass": 15,
+    "n": 15,
     "rate": 1.0
    },
    "N4": {
-    "pass": 1,
-    "n": 1,
+    "pass": 13,
+    "n": 15,
+    "rate": 0.867
+   },
+   "N5": {
+    "pass": 15,
+    "n": 15,
     "rate": 1.0
    }
   },
-  "scale": {},
-  "mods": {},
-  "time_span": {}
+  "role": {
+   "chaos": {
+    "pass": 14,
+    "n": 15,
+    "rate": 0.933
+   },
+   "companion": {
+    "pass": 70,
+    "n": 75,
+    "rate": 0.933
+   },
+   "helper": {
+    "pass": 10,
+    "n": 15,
+    "rate": 0.667
+   },
+   "host": {
+    "pass": 11,
+    "n": 15,
+    "rate": 0.733
+   },
+   "story": {
+    "pass": 13,
+    "n": 15,
+    "rate": 0.867
+   }
+  },
+  "time_span": {
+   "minutes": {
+    "pass": 10,
+    "n": 10,
+    "rate": 1.0
+   },
+   "next_day": {
+    "pass": 3,
+    "n": 5,
+    "rate": 0.6
+   },
+   "turn": {
+    "pass": 57,
+    "n": 60,
+    "rate": 0.95
+   }
+  },
+  "mods": {
+   "vanilla": {
+    "pass": 70,
+    "n": 75,
+    "rate": 0.933
+   }
+  },
+  "scale": {
+   "stub-10": {
+    "players": 10,
+    "first_p50": 2.15,
+    "first_p90": 2.15,
+    "lost": 0,
+    "silent": 0,
+    "tps_min": 20.0
+   },
+   "stub-50": {
+    "players": 50,
+    "first_p50": 2.49,
+    "first_p90": 33.23,
+    "lost": 0,
+    "silent": 0,
+    "tps_min": 20.0
+   }
+  }
  }
 }

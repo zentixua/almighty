@@ -260,8 +260,9 @@ class EffectTableTest {
         assertEquals("partial", u(t, none, "clone"));
         assertEquals("partial", u(t, none, "place", "feature"));
         assertEquals("partial", u(t, none, "place", "template"));
-        assertEquals(java.util.Set.of("read", "blocks", "self.move", "self.state", "self.creative", "self.items", "spawn", "world.shared",
-                "others.give", "others.move", "others.prank", "others.take", "others.harm", "others.observe", "world.rules", "chat.all"), t.journalKinds().keySet());
+        // Of players only items: no move, state, creative, prank or harm kind is journal anywhere.
+        assertEquals(java.util.Set.of("read", "blocks", "self.items", "spawn", "world.shared", "others.give", "others.take", "others.observe",
+                "world.rules", "chat.all"), t.journalKinds().keySet());
         // G17: a team or boss bar added is undone by removing it; other team and boss bar edits stay partial.
         assertEquals("journal", u(t, none, "team", "add"));
         assertEquals("journal", u(t, none, "bossbar", "add"));

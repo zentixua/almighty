@@ -465,7 +465,8 @@ public final class GmConsistencyGameTests {
      * E8.6 (ADR-12): conflicts are settled from effect kinds, so a datapack's commands join by their table entries
      * (the devtest's {@code effects/gametest.json}): its season command, of kind {@code world.shared} (in the tables'
      * {@code lane}), enters the lane keyed by its root, and Bob's later season over Alex's is an override; its paint command, of
-     * kind {@code blocks} (in the tables' {@code holds}), holds its place, so Bob's fill there is busy.
+     * kind {@code blocks} (in the tables' {@code holds}) with a {@code box} naming its place, is recorded at the command
+     * and holds that place, so Bob's fill there is busy (a block command without a box is not recorded and holds nothing).
      */
     @GameTest(template = "floor", batch = "gm_consistency_data_kinds", timeoutTicks = 400, skyAccess = true)
     public static void dataKindsJoinTheLaneAndHold(GameTestHelper h) throws Exception {

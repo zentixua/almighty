@@ -21,6 +21,7 @@ import java.util.Map;
 
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
+import static ua.zentix.almighty.gametest.GmGameTests.within;
 
 /**
  * The change journal (plan step 8): block writes of any GM call — a command, a script — are recorded on disk as
@@ -574,7 +575,7 @@ public final class GmJournalGameTests {
         BlockPos p = h.absolutePos(new BlockPos(4, 2, 4));
         long since = System.currentTimeMillis() - 1;
         var change = gm.ruleChange(new ua.zentix.almighty.rules.Declarative.Creator("since-c", null, null), "since-rule");
-        ua.zentix.almighty.audit.Journal.with(change, () -> h.getLevel().setBlockAndUpdate(p, Blocks.GOLD_BLOCK.defaultBlockState()));
+        within(h, change, "setblock " + p.getX() + " " + p.getY() + " " + p.getZ() + " minecraft:gold_block");
         check(gm.journal().describe(change.id) instanceof JsonObject d && d.has("open"), "the rule's change is open");
         java.util.concurrent.CompletableFuture<JsonObject> undone = gm.undoSince(since, "since-c", false);
         h.succeedWhen(() -> {
@@ -647,16 +648,14 @@ public final class GmJournalGameTests {
             for (int k = 0; k < 2; k++) {
                 int row = 4 + 2 * k;
                 Journal.Change newer = j.begin("gm", "command", null);
-                Journal.with(newer, () -> {
-                    for (int x = 0; x < 4; x++) h.getLevel().setBlockAndUpdate(base.offset(x, 0, row), Blocks.DIRT.defaultBlockState());
-                    return null;
-                });
+                BlockPos from = base.offset(0, 0, row), to = base.offset(3, 0, row);
+                within(h, newer, "fill " + from.getX() + " " + from.getY() + " " + from.getZ() + " " + to.getX() + " " + to.getY() + " " + to.getZ()
+                        + " minecraft:dirt");
                 newer.release();
             }
-            Journal.with(big, () -> {
-                for (int x = 0; x < 10; x++) h.getLevel().setBlockAndUpdate(base.offset(x, 0, 0), Blocks.STONE.defaultBlockState());
-                return null;
-            });
+            BlockPos to = base.offset(9, 0, 0);
+            within(h, big, "fill " + base.getX() + " " + base.getY() + " " + base.getZ() + " " + to.getX() + " " + to.getY() + " " + to.getZ()
+                    + " minecraft:stone");
             check("truncated".equals(big.partial()), "over the budget: " + big.partial());
             big.release();
             JsonObject meta = j.describe(big.id);
@@ -666,10 +665,8 @@ public final class GmJournalGameTests {
             Journal.Change broken = j.begin("gm", "command", null);
             // Its file cannot be opened (a directory stands where it goes): the write fails.
             java.nio.file.Files.createDirectories(dir.resolve(broken.id + ".bin"));
-            Journal.with(broken, () -> {
-                h.getLevel().setBlockAndUpdate(base.offset(0, 0, 2), Blocks.GOLD_BLOCK.defaultBlockState());
-                return null;
-            });
+            BlockPos gold = base.offset(0, 0, 2);
+            within(h, broken, "setblock " + gold.getX() + " " + gold.getY() + " " + gold.getZ() + " minecraft:gold_block");
             check("failed".equals(broken.partial()), "an IO failure: " + broken.partial());
             broken.release();
             JsonObject failed = j.describe(broken.id);

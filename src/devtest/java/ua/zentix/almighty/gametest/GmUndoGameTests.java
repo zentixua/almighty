@@ -154,7 +154,8 @@ public final class GmUndoGameTests {
      * Only items are the GM's to give back: one change that teleports a player, gives them an effect and diamonds is
      * undone as far as the diamonds; the player stays where they were sent with the effect, and the change says it is
      * partial (their commands are undoable none). Below the owner, a member's teleport of another player asks the owner
-     * (undoable.none landing on others, Effect.unrestorable), and nothing moves; their own teleport runs at once.
+     * (undoable.none landing on others, Effect.unrestorable), and nothing moves; their own teleport and a visit to
+     * another player (tp @s Bob, Effect.visit) run at once.
      */
     @GameTest(template = "floor", batch = "gm_undo_players", timeoutTicks = 200)
     public static void onlyItemsComeBackAndMovingOthersAsksTheOwner(GameTestHelper h) throws Exception {
@@ -186,6 +187,9 @@ public final class GmUndoGameTests {
             check(GmDecideGameTests.allOk(GmDecideGameTests.run(gm, GmDecideGameTests.commands(GmDecideGameTests.ticket(h, gm, alex, "take me back"),
                     String.format(Locale.ROOT, "tp @s %d %d %d", from.getX(), from.getY(), from.getZ())))) && alex.blockPosition().equals(from),
                     "their own teleport runs at once: " + alex.blockPosition());
+            // Going to Bob (Bob only the destination) is a visit: it changes nothing of his, so it does not ask either.
+            check(GmDecideGameTests.allOk(GmDecideGameTests.run(gm, GmDecideGameTests.commands(GmDecideGameTests.ticket(h, gm, alex, "take me to bob"),
+                    "tp @s f6bob"))) && alex.blockPosition().equals(bob.blockPosition()), "a visit runs at once: " + alex.blockPosition());
         } finally {
             GmDecideGameTests.restore(h, gm, before);
             leave(h, alex, artem, bob);

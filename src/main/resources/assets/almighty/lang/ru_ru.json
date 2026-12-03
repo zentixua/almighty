@@ -264,7 +264,7 @@
   "almighty.restore.hours": "%s ч назад",
   "almighty.restore.for": "по просьбе %s",
   "almighty.restore.unasked": "{name} сам",
-  "almighty.restore.why.you": "ваш инвентарь, эффекты или место",
+  "almighty.restore.why.you": "предметы, которые вам дали или у вас забрали",
   "almighty.restore.why.claim": "ваш приват",
   "almighty.restore.why.build": "ваши постройки",
   "almighty.restore.why.nearby": "существа рядом с вами",

@@ -124,4 +124,17 @@ class DecideTest {
         assertEquals(false, write.apply("none", false).unrestorable(), "their own things, though not undoable");
         assertEquals(true, write.apply("none", true).unrestorable(), "lava poured: its flow is the world's");
     }
+
+    /**
+     * Principle 5 after the WorldEdit-style undo: moving another player is not undoable and asks the owner; going to
+     * them (tp @s Bob: a visit, Bob only named as the destination) changes nothing of theirs and does not.
+     */
+    @Test
+    void aVisitDoesNotLandOnTheOneVisited() {
+        java.util.function.Function<Boolean, Effect> tp = visit -> new Effect("tp", true, List.of("teleport"), "teleport", "others.move", Set.of(),
+                EffectTable.Target.OTHERS, Map.of(java.util.UUID.randomUUID(), "Bob"), false, "minecraft:overworld", List.of(),
+                ContentLimits.Amounts.NONE, 0, 1, null, 0, 0, "none", List.of(), true, false, Map.of(), visit);
+        assertEquals(true, tp.apply(false).unrestorable(), "Bob moved: the owner decides");
+        assertEquals(false, tp.apply(true).unrestorable(), "a visit to Bob: within the kind");
+    }
 }

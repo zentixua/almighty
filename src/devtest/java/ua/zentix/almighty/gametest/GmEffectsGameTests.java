@@ -247,6 +247,16 @@ public final class GmEffectsGameTests {
             ((net.minecraft.world.entity.TamableAnimal) wolves.get(0)).tame(bob);
             Effect owned = read(gm, alex, "kill " + select);
             check(owned.kind().equals("others.harm") && owned.others().containsKey(bob.getUUID()), "Bob's wolf: " + owned.json());
+            // G102: storing a read's result into Bob's wolf writes the wolf: taking from Bob, whatever runs after run.
+            Effect stored = read(gm, alex, "execute store result entity " + select.replace("]", ",limit=1]") + " Health float 0 run time query gametime");
+            check(stored.kind().equals("others.take") && stored.others().containsKey(bob.getUUID()), "a store into Bob's wolf: " + stored.json());
+            // G105: an entity destination standing high in the air is a fall for whoever is moved there.
+            Effect toWolf = read(gm, alex, "tp fx-bob9 " + select.replace("]", ",limit=1]"));
+            check(toWolf.kind().equals("others.move"), "Bob to a wolf on the floor: " + toWolf.json());
+            wolves.get(0).teleportTo(at.getX() + 0.5, at.getY() + 40, at.getZ() + 0.5);
+            String high = "@e[type=minecraft:wolf,x=" + at.getX() + ",y=" + (at.getY() + 40) + ",z=" + at.getZ() + ",distance=..3,limit=1]";
+            check(read(gm, alex, "tp fx-bob9 " + high).kind().equals("others.harm"), "Bob to a wolf high in the air");
+            wolves.get(0).teleportTo(at.getX() + 0.5, at.getY(), at.getZ() + 0.5);
             Effect mine = read(gm, bob, "kill " + select);
             check(mine.target() == EffectTable.Target.SELF, "Bob's own wolf for Bob: " + mine.json());
             wolves.get(0).discard();

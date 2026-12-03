@@ -428,7 +428,9 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   command-block and spawner minecarts), NBT values (passenger and item ids, item components, block-entity and spawner
   data, never-built block states; passengers count as summons, item counts as items); `data merge|modify block`,
   `execute store … block`, an entity's item data (`Item`, `Items`, `Offers` …), `place`, `clone` of a source holding a
-  block entity or never-built block, `loot … loot|fish` and `execute on passengers` need the owner. `CommandWalk`
+  block entity or never-built block, `loot` from any source and `item … from` (G103: a roll or a copy is no item
+  argument to check), and `execute on passengers` need the owner; an inline `item modify` function is read as a pack's
+  loot is (G104, `PackKinds.lootKinds`). `CommandWalk`
   walks the parse with each `execute` fork's own source (`as|at <selector>` resolved per step, at most 65 536 forks),
   shared with the effect reader. The gate refuses such a request before any question (`Gate.contentCheck`).
   Quotas (`build_blocks`, `give_items`, `summons` = 300) are charged by `Gate.charge` whatever the path (`build`,
@@ -446,7 +448,9 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `ExplosionRadius`/`ExplosionPower` as the size, `EffectReader.explosiveNbt`), a
   move of another player to a deadly place (G74, G94: below the floor, into lava, fire or a wall, a fall of 20 blocks;
   the teleport's destination only, read through `getChunkNow`) as `others.harm`, the places of the non-player
-  entities it targets (`targetPlaces`, G95: the claims they stand in, per dimension), making someone an operator as
+  entities it targets (`targetPlaces`, G95: the claims they stand in, per dimension), the entity an `execute store … entity`
+  writes into as a `data modify entity` target (G102), every fork's destination and an entity destination's place for a
+  fall (G105), making someone an operator as
   `server.op` (G100: in no template, as `server.restart`), lowering another player's experience as
   `others.take` (G77), a reading another player's data (`data get entity`) as `others.observe` (G78: admins in every template, as `observe.players`),
   a harmful effect on another player as `others.prank` (≤ 30 s, not instant damage, wither or poison above I) or

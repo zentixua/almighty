@@ -90,6 +90,8 @@ public final class EffectReader {
         boolean[] oddSlot = {false};
         List<String> segments = new ArrayList<>();
         java.util.Set<String> also = new java.util.LinkedHashSet<>();
+        // G102: kinds of what an execute store writes into (an entity's data), beside the command's own kind.
+        java.util.Set<String> stored = new java.util.LinkedHashSet<>();
         // Numeric arguments by name, summed over forks (a table's size argument, F9), and mobs summoned with AI.
         Map<String, Double> numbers = new java.util.HashMap<>();
         long[] live = {0};
@@ -148,7 +150,31 @@ public final class EffectReader {
                     }
                     // A negative size never offsets another strike's.
                     if (v instanceof Number n && !at.inExecute()) numbers.merge(name, Math.max(0, n.doubleValue()) * Math.max(1, at.sources().size()), Double::sum);
-                    if (at.inExecute()) return;
+                    if (at.inExecute()) {
+                        // G102: execute store … entity <target>: a write into that entity's data whatever runs after
+                        // run, read as data modify entity on it (its owner, its place, its claim).
+                        if (v instanceof EntitySelector s && "entity".equals(at.last()) && at.literals().contains("store")) {
+                            boolean[] storeSeen = new boolean[4];
+                            for (CommandSourceStack src : at.sources()) {
+                                try {
+                                    for (Entity e : s.findEntities(src)) {
+                                        whom(e, requester, isBot, others, storeSeen);
+                                        if (!(e instanceof net.minecraft.server.level.ServerPlayer) && targetPlaces.size() < MAX_TARGET_PLACES) {
+                                            BlockPos where = e.blockPosition();
+                                            targetPlaces.add(new Effect.At(Dims.id((net.minecraft.server.level.ServerLevel) e.level()), where.getX(), where.getY(), where.getZ()));
+                                        }
+                                    }
+                                } catch (CommandSyntaxException ex) {
+                                    // A selector the source may not use matches nothing when it runs either.
+                                }
+                            }
+                            EffectTable.Match store = table.lookup(List.of("data", "modify", "entity"));
+                            if (store != null) {
+                                for (EffectTable.Target t : EffectTable.Target.values()) if (storeSeen[t.ordinal()]) stored.add(store.entry().kind(t));
+                            }
+                        }
+                        return;
+                    }
                     if (v instanceof net.minecraft.world.level.GameType mode) {
                         // gamemode creative|spectator: the mode is an argument, not a literal; the table names it.
                         segments.add(mode.getName());
@@ -160,6 +186,10 @@ public final class EffectReader {
                         for (CommandSourceStack src : at.sources()) {
                             try {
                                 for (Entity e : s.findEntities(src)) {
+                                    // G105: an entity as the destination (tp Bob <a strider in lava>, ride Bob mount <it>)
+                                    // is where the target lands (and still whom the move is about).
+                                    if ((name.equals("destination") || name.equals("vehicle"))
+                                            && deadly((net.minecraft.server.level.ServerLevel) e.level(), e.blockPosition())) belowWorld[0] = true;
                                     whom(e, requester, isBot, others, seen);
                                     if (e instanceof net.minecraft.server.level.ServerPlayer) playerTarget[0] = true;
                                     else {
@@ -180,8 +210,16 @@ public final class EffectReader {
                     } else if (v instanceof Coordinates c && !name.equals("rotation") && !at.sources().isEmpty()) {
                         BlockPos p = c.getBlockPos(at.sources().get(0));
                         places.add(new int[]{p.getX(), p.getY(), p.getZ()});
-                        // A teleport's destination only (vanilla names it location; a rotation is no place).
-                        if (name.equals("location") && deadly(at.sources().get(0).getLevel(), p)) belowWorld[0] = true;
+                        // A teleport's destination only (vanilla names it location; a rotation is no place), for every
+                        // fork: the target ends up at the last one's (G105).
+                        if (name.equals("location")) {
+                            // At most MAX_TARGET_PLACES forks are looked at (the last always): a bound on reads per call.
+                            List<CommandSourceStack> forks = at.sources();
+                            int n = forks.size();
+                            for (int i = Math.max(0, n - MAX_TARGET_PLACES); i < n && !belowWorld[0]; i++) {
+                                if (deadly(forks.get(i).getLevel(), c.getBlockPos(forks.get(i)))) belowWorld[0] = true;
+                            }
+                        }
                     } else if (v instanceof String) {
                         // A plain, quoted or greedy string: a mod's own player argument the parse cannot see.
                         unknown[0] = true;
@@ -242,7 +280,7 @@ public final class EffectReader {
         // G74: moving another player below the world's floor kills them and loses what they carry: harm undo cannot
         // bring back, whatever the table says of a move.
         if (match != null && target == EffectTable.Target.OTHERS && belowWorld[0]
-                && (match.prefix().startsWith("teleport") || match.prefix().startsWith("spreadplayers"))) {
+                && (match.prefix().startsWith("teleport") || match.prefix().startsWith("spreadplayers") || match.prefix().startsWith("ride"))) {
             kind = "others.harm";
         }
         // G77: lowering another player's experience takes from them (set to any value, or add a negative amount).
@@ -260,6 +298,14 @@ public final class EffectReader {
                     break;
                 }
             }
+        }
+        // A store's write counts as the command's when it weighs more (a read stored into someone's pet is taking from
+        // them); otherwise beside it.
+        for (String k : stored) {
+            if (kind.equals(Effect.READ) || kind.startsWith("chat.")) {
+                also.add(kind);
+                kind = k;
+            } else also.add(k);
         }
         also.remove(kind);
         double size = 0;

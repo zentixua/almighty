@@ -179,6 +179,9 @@ public final class GmUndoGameTests {
             check(alex.blockPosition().equals(to) && alex.hasEffect(MobEffects.GLOWING), "place and effect stay: " + alex.blockPosition() + " " + r);
 
             GmDecideGameTests.byEffect(h, gm, "survival-friends", owner);
+            // Bob stands on the test floor: a visit to a place that kills (the world spawn in the air on 26.x) is harm.
+            BlockPos safe = h.absolutePos(new BlockPos(4, 2, 4));
+            Mc.teleport(bob, h.getLevel(), safe.getX() + 0.5, safe.getY(), safe.getZ() + 0.5, 0, 0);
             BlockPos bobAt = bob.blockPosition();
             ua.zentix.almighty.bridge.RpcException asked = GmDecideGameTests.refused(gm, "command",
                     GmDecideGameTests.commands(GmDecideGameTests.ticket(h, gm, alex, "bring bob to me"), "tp f6bob f6tp"));

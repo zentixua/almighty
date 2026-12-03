@@ -75,7 +75,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   `clear`, `item replace|modify entity`, `loot give|replace entity`, `enchant`). Below the owner, teleporting,
   pranking, giving effects to or changing the game mode of another player asks the owner (`Effect.unrestorable`,
   `GmUndoGameTests.onlyItemsComeBackAndMovingOthersAsksTheOwner`); one's own teleport or effect does not, nor does
-  a visit (`tp @s Bob`: Bob is only the destination, `Effect.visit`; a bot mounting someone's horse likewise). Fresh entities (`mixin/ServerLevelMixin` on `addFreshEntity`: not loaded or
+  a visit (`tp @s Bob`: Bob is only the destination, `Effect.visit`; a bot mounting someone's horse empty-handed likewise; any other use of someone's entity, a lead, bucket, name tag or shears, asks the owner below the owner). Fresh entities (`mixin/ServerLevelMixin` on `addFreshEntity`: not loaded or
   re-dimensioned ones; not players, item drops, experience) get the tag `almighty.c<change>` and a record with a
   fingerprint of what they hold (`Journal.held`: every `/item` slot through `Entity.getSlot`). Undo
   (`GmServer.revertOthers`; entities once, `entities_undone`; each player once, `restored`) discards loaded tagged

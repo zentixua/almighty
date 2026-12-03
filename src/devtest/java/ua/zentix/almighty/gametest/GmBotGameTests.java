@@ -457,6 +457,17 @@ public final class GmBotGameTests {
                     "an unnamed mob is play");
             check(gm.bots().refusal(bot.player(), ua.zentix.almighty.bot.Bots.Act.USE_ENTITY, h.getLevel(), plain.blockPosition(), plain) == null,
                     "riding an unnamed mob is play");
+            // With others.move held: mounting someone's mob empty-handed is a visit, but a lead (or a bucket, shears, a
+            // name tag) may take or change it for good, which undo cannot bring back: below the owner, the owner decides.
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"admin\"\n"
+                    + "floor = \"builder\"\n"));
+            bot.player().setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, net.minecraft.world.item.ItemStack.EMPTY);
+            check(gm.bots().refusal(bot.player(), ua.zentix.almighty.bot.Bots.Act.USE_ENTITY, h.getLevel(), named.blockPosition(), named) == null,
+                    "mounting someone's mob empty-handed is a visit");
+            bot.player().setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.LEAD));
+            String lead = gm.bots().refusal(bot.player(), ua.zentix.almighty.bot.Bots.Act.USE_ENTITY, h.getLevel(), named.blockPosition(), named);
+            check(lead != null && lead.toLowerCase(java.util.Locale.ROOT).contains("owner"), "a lead on someone's mob asks the owner: " + lead);
+            bot.player().setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, net.minecraft.world.item.ItemStack.EMPTY);
         } finally {
             gm.policies().set(before);
             leave(h, "GmTestG33");

@@ -68,6 +68,14 @@ public final class PolicyEdits {
             for (Map.Entry<String, Set<String>> z : inWas.entrySet()) {
                 if (!inNow.getOrDefault(z.getKey(), Set.of()).containsAll(z.getValue())) out.add("agent " + a + " refuses less in zone " + z.getKey() + " (deny_in)");
             }
+            // G72: the address book decides whose chat reaches which agent (and mints its speaker's ticket): a name or
+            // typo name added, or a display name changed, widens what the agent hears or who it speaks as.
+            List<String> nWas = ro == null ? List.of() : ro.names(), nNow = rn == null ? List.of() : rn.names();
+            List<String> tWas = ro == null ? List.of() : ro.typoNames(), tNow = rn == null ? List.of() : rn.typoNames();
+            if (!nWas.containsAll(nNow) || !tWas.containsAll(tNow)) out.add("agent " + a + " answers to more names (names, typo_names)");
+            if (!java.util.Objects.equals(ro == null ? null : ro.displayName(), rn == null ? null : rn.displayName())) {
+                out.add("agent " + a + " display name changed");
+            }
             Map<Role, Set<String>> gWas = ro == null ? Map.of() : ro.grant(), gNow = rn == null ? Map.of() : rn.grant();
             for (Map.Entry<Role, Set<String>> g : gNow.entrySet()) {
                 for (String k : g.getValue()) {

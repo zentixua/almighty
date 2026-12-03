@@ -1209,9 +1209,10 @@ public final class Journal {
     public static void killedUnrecorded(net.minecraft.world.entity.Entity entity) {
         if (!recording()) return;
         Change c = CURRENT.get();
-        // A target the change kept whole before its command (G53) comes back from that copy (G89): recorded. Not one
-        // holding items (a chest minecart, a chest boat): its removal spills them, and its copy would make them twice.
-        boolean holds = entity instanceof net.minecraft.world.Container box && !box.isEmpty();
+        // A target the change kept whole before its command (G53) comes back from that copy (G89): recorded. Never a
+        // container (a chest or hopper minecart, a chest boat): its removal spills what it holds before this hook runs,
+        // and its copy would make every item twice (review of #502).
+        boolean holds = entity instanceof net.minecraft.world.Container;
         if (c != null && (holds || !c.keeps(entity.getUUID()))) c.unrecorded();
     }
 

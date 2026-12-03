@@ -16,10 +16,7 @@ should do.
    and resource packs. Code written for a specific mod only opens a lever onto that mod's content (driving its vehicle,
    reading its state). It never encodes a behaviour or a scenario.
 2. **Boundaries.** One rights table: who asks, what, over whom, where, how much, and whether it can be undone. Plus
-   undo of the GM's own work: each of its operations records what it changed, and undo puts exactly that back without
-   overwriting what people did since. Consequences the game produces on its own (fire, flowing water, explosions,
-   deaths) are not recorded; they count as irreversible. This is code, enforced on the server; no text can get around
-   it.
+   undo of the GM's own work. This is code, enforced on the server; no text can get around it.
 3. **Base.** One instruction for every GM and every world: within rights, act at once; do not nag, re-ask or invent
    bans; do not deceive about real things (rights, what was done, what undo can restore, costs, its own nature when
    asked in earnest). Fiction inside an agreed role is not deception. The base outranks everything below it.
@@ -42,8 +39,7 @@ should do.
    or offers what fits.
 5. **Undo is the safety net, not questions.** Undo reverts exactly what the GM's own operations changed and keeps what
    people did since; consequences that spread on their own are not undone. An action whose result undo cannot restore
-   needs the owner's yes by default. That is why the GM behaves like a normal person, not a nag; a needless question is
-   a bug. Undo is like WorldEdit's, not a time machine.
+   needs the owner's yes by default.
 6. **Everything is files and words.** Settings, roles, rights and everything the GM creates change in words at any
    time, keep their history, can be undone and moved to another server. Who may change what is decided by the same
    rights table.
@@ -85,8 +81,6 @@ release; "handles N" is a measured figure in the README, not a promise.
 ## How we prove it
 
 - What code holds (rights, undo, stability, bot labels, no lost requests) is guaranteed by tests in CI.
-- Done means: every promise is pinned by a test, a live game check passes, and a fresh audit finds nothing a player or
-  owner would actually hit. Smaller findings become issues, not another audit round.
 - AI quality is measured, not promised: a radar chart over scale, role, kind of request, who asks, mods and time span,
   with repeated runs, a judge checked against people, and the gate "no worse than the last release".
 - The main signal is live games.

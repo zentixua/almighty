@@ -168,6 +168,10 @@ public final class GmBotGameTests {
         ServerPlayer p = bot.player();
         check(p.getTabListDisplayName() != null && p.getTabListDisplayName().getString().equals("[bot] GmTestWalker"), "tab: " + p.getTabListDisplayName());
         check(p.getDisplayName().getString().contains("[bot]"), "chat name: " + p.getDisplayName().getString());
+        // G76: the nametag over its head carries the marker too (the team prefix clients draw), never twice in chat.
+        check(p.getTeam() != null && p.getTeam().getName().equals("almighty_bots")
+                && ((net.minecraft.world.scores.PlayerTeam) p.getTeam()).getPlayerPrefix().getString().equals("[bot] "), "nametag team: " + p.getTeam());
+        check(p.getDisplayName().getString().indexOf("[bot]") == p.getDisplayName().getString().lastIndexOf("[bot]"), "marked once: " + p.getDisplayName().getString());
         check(p.getUUID().equals(Bots.uuid("GmTestWalker")) && !p.getUUID().equals(UUIDUtil.createOfflinePlayerUUID("GmTestWalker")), "bot UUID: " + p.getUUID());
         Vec3 start = p.position();
         CompletableFuture<JsonElement> walk = act(h, "GmTestWalker", "[{\"hold\":[\"forward\",\"sprint\"]},{\"wait\":20},{\"release\":\"all\"}]");
@@ -561,6 +565,53 @@ public final class GmBotGameTests {
                     check(dirt(h, bot) == 1, "the dirt is kept: " + dirt(h, bot));
                 })
                 .thenExecute(() -> leave(h, "GmTestPillar"))
+                .thenSucceed();
+    }
+
+    /**
+     * G73: what a bot took out of a chest goes back into the chest on undo only as it leaves the bot: diamonds the bot
+     * still holds go back (and leave the bot), emeralds it gave away leave their chest empty, never made twice.
+     */
+    @GameTest(template = "floor", batch = "gm_bot_undo_chest", timeoutTicks = 400)
+    public static void aBotsChestWithdrawalIsUndoneWithoutDuplicates(GameTestHelper h) throws Exception {
+        Bot bot = spawn(h, "GmTestChest", 10.5, 10.5, ",\"gamemode\":\"survival\"");
+        ua.zentix.almighty.GmServer gm = gm(h);
+        BlockPos a = new BlockPos(12, GROUND, 10), b = new BlockPos(12, GROUND, 12);
+        h.setBlock(a, Blocks.CHEST);
+        h.setBlock(b, Blocks.CHEST);
+        var chestA = (net.minecraft.world.Container) h.getLevel().getBlockEntity(h.absolutePos(a));
+        var chestB = (net.minecraft.world.Container) h.getLevel().getBlockEntity(h.absolutePos(b));
+        chestA.setItem(0, new ItemStack(Items.DIAMOND, 64));
+        chestB.setItem(0, new ItemStack(Items.EMERALD, 64));
+        var inv = bot.player().getInventory();
+        ua.zentix.almighty.audit.Journal.with(gm.botChange("GmTestChest", "gm", null), () -> {
+            inv.add(chestA.removeItem(0, 64));
+            inv.add(chestB.removeItem(0, 64));
+            return true;
+        });
+        // The emeralds go to someone else (not part of the change).
+        for (int i = 0; i < inv.getContainerSize(); i++) if (inv.getItem(i).is(Items.EMERALD)) inv.setItem(i, ItemStack.EMPTY);
+        check(inv.countItem(Items.DIAMOND) == 64 && inv.countItem(Items.EMERALD) == 0, "the bot holds the diamonds only");
+        gm.closeRuleChanges();
+        JsonObject change = gm.journal().list(1000, c -> c.get("method").getAsString().equals("bot GmTestChest")).get(0).getAsJsonObject();
+        AtomicReference<CompletableFuture<JsonElement>> undo = new AtomicReference<>(gm.revert(change.get("id").getAsLong(), null, new JsonObject(), 0));
+        h.startSequence()
+                .thenWaitUntil(() -> {
+                    check(undo.get().isDone(), "the undo has not started");
+                    JsonObject done = undo.get().join().getAsJsonObject();
+                    if (done.get("jobs") instanceof com.google.gson.JsonArray jobs) {
+                        for (JsonElement j : jobs) {
+                            var job = gm.jobs().get(j.getAsLong());
+                            check(job != null && job.state().finished(), "the undo's pieces are running");
+                        }
+                    }
+                    var nowA = (net.minecraft.world.Container) h.getLevel().getBlockEntity(h.absolutePos(a));
+                    var nowB = (net.minecraft.world.Container) h.getLevel().getBlockEntity(h.absolutePos(b));
+                    check(nowA.countItem(Items.DIAMOND) == 64 && inv.countItem(Items.DIAMOND) == 0, "diamonds back in the chest, out of the bot: chest "
+                            + nowA.countItem(Items.DIAMOND) + ", bot " + inv.countItem(Items.DIAMOND));
+                    check(nowB.countItem(Items.EMERALD) == 0, "the emeralds the bot gave away are not made again: " + nowB.countItem(Items.EMERALD));
+                })
+                .thenExecute(() -> leave(h, "GmTestChest"))
                 .thenSucceed();
     }
 

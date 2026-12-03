@@ -21,6 +21,18 @@ class PolicyEditsTest {
     @TempDir
     Path tmp;
 
+    /** G72: an agent answering to more names, or changing its display name, is a grant the owner approves. */
+    @Test
+    void namesAreAGrant() throws Exception {
+        Policy old = Policy.parse("preset = \"friends\"\n[agents.chaos]\nnames = [\"chaos\"]\n");
+        assertTrue(PolicyEdits.grants(old, Policy.parse("preset = \"friends\"\n[agents.chaos]\nnames = [\"chaos\", \"please\"]\n"))
+                .contains("more names"));
+        assertTrue(PolicyEdits.grants(old, Policy.parse("preset = \"friends\"\n[agents.chaos]\nnames = [\"chaos\"]\ndisplay_name = \"Almighty\"\n"))
+                .contains("display name"));
+        assertEquals(null, PolicyEdits.grants(old, Policy.parse("preset = \"friends\"\n[agents.chaos]\nnames = []\n")),
+                "answering to fewer names only restricts");
+    }
+
     @Test
     void normsHistoryAndUndo() throws Exception {
         Norms norms = new Norms(tmp);

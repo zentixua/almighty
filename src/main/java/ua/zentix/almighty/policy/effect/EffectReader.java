@@ -97,6 +97,9 @@ public final class EffectReader {
         // G65: a summoned explosive is counted by its type; its NBT then only names the size (review of #476).
         boolean[] explosiveSummon = {false};
         boolean[] tntBlock = {false};
+        // G74: a place below the world's floor (a move there is a death in the void); G77: a negative amount.
+        boolean[] belowWorld = {false};
+        boolean[] negative = {false};
         CommandWalk.Walked w;
         try {
             w = CommandWalk.walk(dispatcher, CommandWalk.full(source), text, new CommandWalk.Visitor() {
@@ -169,12 +172,14 @@ public final class EffectReader {
                     } else if (v instanceof Coordinates c && !at.sources().isEmpty()) {
                         BlockPos p = c.getBlockPos(at.sources().get(0));
                         places.add(new int[]{p.getX(), p.getY(), p.getZ()});
+                        if (p.getY() < Mc.minBuildHeight(at.sources().get(0).getLevel())) belowWorld[0] = true;
                     } else if (v instanceof String) {
                         // A plain, quoted or greedy string: a mod's own player argument the parse cannot see.
                         unknown[0] = true;
                     } else if (v instanceof Holder<?> h && h.value() instanceof MobEffect) {
                         effect[0] = h;
                     } else if (v instanceof Integer n) {
+                        if (name.equals("amount") && n < 0) negative[0] = true;
                         if (name.equals("seconds")) effect[1] = n;
                         if (name.equals("amplifier")) effect[2] = n;
                     }
@@ -221,6 +226,17 @@ public final class EffectReader {
             boolean harm = infinite[0] || seconds > PRANK_SECONDS || amplifier >= 2 || HARM_EFFECTS.contains(id)
                     || HARM_ABOVE_ONE.contains(id) && amplifier >= 1;
             kind = harm ? "others.harm" : "others.prank";
+        }
+        // G74: moving another player below the world's floor kills them and loses what they carry: harm undo cannot
+        // bring back, whatever the table says of a move.
+        if (match != null && target == EffectTable.Target.OTHERS && belowWorld[0]
+                && (match.prefix().startsWith("teleport") || match.prefix().startsWith("spreadplayers"))) {
+            kind = "others.harm";
+        }
+        // G77: lowering another player's experience takes from them (set to any value, or add a negative amount).
+        if (match != null && target == EffectTable.Target.OTHERS && kind.equals("others.give")
+                && (path.size() > 1 && path.get(0).equals("experience") && (path.get(1).equals("set") || path.get(1).equals("add") && negative[0]))) {
+            kind = "others.take";
         }
         also.remove(kind);
         double size = 0;

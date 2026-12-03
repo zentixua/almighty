@@ -186,6 +186,21 @@ public final class GmGateGameTests {
             String entities = seen.get("entities").toString();
             check(entities.contains("minecraft:pig") && !entities.contains("text-watched"), "a guest-floor free camera: " + entities);
             check(!seen.toString().contains("text-watched"), "nor on its view ray: " + seen.get("aim_far"));
+            // G71: the feed gives a guest-floor agent no other player's place (their logout spot is their base).
+            long after = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+            JsonObject left = new JsonObject();
+            left.addProperty("uuid", watched.getUUID().toString());
+            left.addProperty("name", "text-watched");
+            left.addProperty("dimension", "minecraft:overworld");
+            left.addProperty("x", 123);
+            left.addProperty("y", 64);
+            left.addProperty("z", -456);
+            gm.feed().add("leave", left);
+            JsonObject page = gm.dispatch().invoke(GM, "events", params("{\"after\":%d}", after)).join().getAsJsonObject();
+            String feed = page.get("events").toString();
+            JsonObject leave = null;
+            for (var ev : page.getAsJsonArray("events")) if (ev.getAsJsonObject().has("name") && ev.getAsJsonObject().get("name").getAsString().equals("text-watched")) leave = ev.getAsJsonObject();
+            check(leave != null && !leave.has("x") && !leave.has("z") && !leave.has("dimension") && leave.has("place_hidden"), "no place in the feed: " + feed);
         } finally {
             gm.policies().set(before);
             pig.discard();

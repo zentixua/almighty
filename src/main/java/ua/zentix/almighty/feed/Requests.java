@@ -402,6 +402,39 @@ public final class Requests {
     }
 
     /** The drops since the last call, each once, to tell their players (ADR-6: no request vanishes silently). */
+    /**
+     * G69, G75: drops whose player was offline, the newest reason per player, told at their next join; saved with the
+     * open requests (a restart in between loses none) and bounded by the owner's {@code feed.max_open_requests}.
+     */
+    private final java.util.LinkedHashMap<UUID, String> untold = new java.util.LinkedHashMap<>();
+
+    /** Keep a drop for a player who is offline now. */
+    public void untold(UUID player, String reason) {
+        lock.lock();
+        try {
+            untold.remove(player);
+            untold.put(player, reason);
+            while (untold.size() > maxOpen) untold.remove(untold.keySet().iterator().next());
+            dirty = true;
+        } finally {
+            lock.unlock();
+        }
+        saveSoon();
+    }
+
+    /** The drop this player missed while offline, once, or null. */
+    public String missed(UUID player) {
+        lock.lock();
+        try {
+            String r = untold.remove(player);
+            if (r != null) dirty = true;
+            return r;
+        } finally {
+            lock.unlock();
+            saveSoon();
+        }
+    }
+
     public List<Drop> drops() {
         lock.lock();
         try {
@@ -1207,6 +1240,9 @@ public final class Requests {
             }
             JsonObject root = new JsonObject();
             root.add("requests", a);
+            JsonObject u = new JsonObject();
+            untold.forEach((k, v) -> u.addProperty(k.toString(), v));
+            if (!untold.isEmpty()) root.add("untold", u);
             text = root.toString();
         } finally {
             lock.unlock();
@@ -1262,6 +1298,9 @@ public final class Requests {
                 o.getAsJsonArray("notes").forEach(n -> r.notes.add(n.getAsString()));
                 open.put(r.id, r);
                 nextOrder = Math.max(nextOrder, r.order + 1);
+            }
+            if (root.get("untold") instanceof JsonObject u) {
+                for (var e : u.entrySet()) untold.put(UUID.fromString(e.getKey()), e.getValue().getAsString());
             }
             return open.size();
         } catch (IOException | RuntimeException e) {

@@ -284,6 +284,8 @@ public final class Bots {
         names.add(key(spec.name()));
         byUuid.put(Mc.id(profile), bot);
         ProfileCache.Snapshot cache = ProfileCache.snapshot(Mc.profileCache(server), spec.name(), Mc.id(profile));
+        // Before login too (G76): the join line and the name the loader caches at login already see the team's marker.
+        labelOverHead(bot, spec.name());
         try {
             server.getPlayerList().placeNewPlayer(bot.connection(), player, cookie);
             //? if >=26.1 {
@@ -629,6 +631,7 @@ public final class Bots {
     }
 
     private boolean forget(Bot bot) {
+        unlabel(bot.name);
         byUuid.remove(bot.uuid);
         boolean removed = byName.remove(key(bot.name), bot);
         if (removed) names.remove(key(bot.name));
@@ -665,6 +668,35 @@ public final class Bots {
         return m == null || m.isBlank() ? "[bot]" : m;
     }
 
+    /**
+     * The scoreboard team whose prefix is the marker (G76): clients draw a player's floating nametag from its profile
+     * name and team, never from the server's display name, so a marked bot wears the marker over its head only through
+     * a team (vanilla's own way to decorate a nametag). A bot already in a team of the owner's keeps it.
+     */
+    static final String TEAM = "almighty_bots";
+
+    private void labelOverHead(Bot bot, String name) {
+        if (!bot.marked) return;
+        var board = gm.server().getScoreboard();
+        if (board.getPlayersTeam(name) != null) return;
+        var team = board.getPlayerTeam(TEAM);
+        if (team == null) team = board.addPlayerTeam(TEAM);
+        team.setPlayerPrefix(Component.literal(marker() + " ").withStyle(ChatFormatting.GRAY));
+        board.addPlayerToTeam(name, team);
+    }
+
+    void unlabel(String name) {
+        var board = gm.server().getScoreboard();
+        var team = board.getPlayerTeam(TEAM);
+        if (team != null && board.getPlayersTeam(name) == team) board.removePlayerFromTeam(name, team);
+    }
+
+    /** Whether the marker team labels this player already (its prefix shows in chat names too). */
+    private static boolean labelled(net.minecraft.world.entity.player.Player player) {
+        var team = Mc.server((ServerPlayer) player).getScoreboard().getPlayersTeam(player.getScoreboardName());
+        return team != null && team.getName().equals(TEAM);
+    }
+
     /** Tab line: marker before the name; null leaves the line as it is. */
     public static Component tabName(net.minecraft.world.entity.player.Player player, Component current) {
         Bot bot = botOf(player);
@@ -675,7 +707,8 @@ public final class Bots {
     /** Name in chat and server messages (join, death), with a marker; null leaves it as it is. */
     public static Component displayName(net.minecraft.world.entity.player.Player player, Component current) {
         Bot bot = botOf(player);
-        if (bot == null || !bot.marked) return null;
+        // The marker team's prefix already marks the name in chat (G76): never twice.
+        if (bot == null || !bot.marked || labelled(player)) return null;
         return marked(current);
     }
 
@@ -685,6 +718,8 @@ public final class Bots {
         if (gm == null || gm.bots().of(player) != null) return;
         Bot bot = gm.bots().find(Mc.name(player.getGameProfile()));
         if (bot != null) gm.bots().remove(bot, "gave the name up to player " + Mc.name(player.getGameProfile()));
+        // A real player never wears the bot marker (a name left in the team by a crash, G76 review).
+        gm.bots().unlabel(player.getScoreboardName());
     }
 
     /**

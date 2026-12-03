@@ -98,6 +98,12 @@ public final class GmEffectsGameTests {
             check(read(gm, alex, "give fx-bob3 minecraft:bread").kind().equals("others.give"), "give Bob");
             check(read(gm, alex, "kill fx-bob3").kind().equals("others.harm"), "kill Bob");
             check(read(gm, alex, "clear fx-bob3").kind().equals("others.take"), "clear Bob");
+            // G74: Bob into the void is harm undo cannot bring back; G77: lowering his experience takes from him.
+            Effect drop = read(gm, alex, "tp fx-bob3 0 -200 0");
+            check(drop.kind().equals("others.harm") && "none".equals(drop.undoable()), "tp Bob below the world: " + drop.json());
+            check(read(gm, alex, "experience set fx-bob3 0 levels").kind().equals("others.take"), "Bob's levels set to 0");
+            check(read(gm, alex, "experience add fx-bob3 -5 levels").kind().equals("others.take"), "Bob loses 5 levels");
+            check(read(gm, alex, "experience add fx-bob3 5 levels").kind().equals("others.give"), "Bob gets 5 levels");
             // A harmful effect on Bob: a short one is a prank, a long or damaging one is harm.
             check(read(gm, alex, "effect give fx-bob3 minecraft:slowness 10").kind().equals("others.prank"), "10 s of slowness");
             check(read(gm, alex, "effect give fx-bob3 minecraft:wither 60 1").kind().equals("others.harm"), "a minute of wither II");

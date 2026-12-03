@@ -7,7 +7,7 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   spawners, barrier, light, bedrock, portals, end portal frame, reinforced deepslate); items for the
   requester are `command give @s` with their ticket (E2.16: the `give` method and its node `give.self` are deleted),
   never one in `#almighty:never_give` nor a spawn egg (any `SpawnEggItem`), within 128 items per player per hour
-  (`policy/Quotas`); `undo` of a build
+  (`policy/rights/Usage`); `undo` of a build
   made for someone else (agent or requester) needs `undo.any`, and undoing an undo (a redo, which replays block
   data) needs the owner; creative/spectator/unmarked/skinned bots and `payload` need `bots.admin` (step 5); a bot that looks like a
   player (unmarked, or a known player's name or skin) also needs `bots.disguise` (E10.2, principle 7: owner by default,
@@ -44,7 +44,7 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   shared with the effect reader. The gate refuses such a request before any question (`Gate.contentCheck`).
   Quotas (`build_blocks`, `give_items`, `summons` = 300) are charged by `Gate.charge` whatever the path (`build`,
   `setblock`/`fill`/`clone`, `give`/`item replace`, `summon`), times the entities an `execute as|at` runs it for,
-  all or nothing (`Quotas.chargeAll`), and only for a command its own source can run (by effect: the source at the decided level,
+  all or nothing (`Usage.charge`; whether a call fits is the row's, `RightsTable.HowMuch.fits`), and only for a command its own source can run (by effect: the source at the decided level,
   `GmServer.decide`; `GmDecideGameTests.memberQuotasChargedByEffect`).
 
 - Effects (feedback F4, `policy/effect/`; deciding since F5 on a world with a profile): every command call is read into `Effect`s from

@@ -122,7 +122,7 @@ public final class GmServer {
     private final ua.zentix.almighty.feed.Receipts receipts = new ua.zentix.almighty.feed.Receipts(System::currentTimeMillis);
     private final ua.zentix.almighty.feed.Mutes mutes;
     private final Pause pause;
-    private final ua.zentix.almighty.policy.Quotas quotas = new ua.zentix.almighty.policy.Quotas(System::currentTimeMillis);
+    private final ua.zentix.almighty.policy.rights.Usage usage = new ua.zentix.almighty.policy.rights.Usage(System::currentTimeMillis);
     private final ua.zentix.almighty.bridge.CallRate callRate = new ua.zentix.almighty.bridge.CallRate(System::currentTimeMillis);
     private final ua.zentix.almighty.policy.Roles roles;
     private final ua.zentix.almighty.world.Claims claims = ua.zentix.almighty.compat.Compat.claims();
@@ -270,7 +270,7 @@ public final class GmServer {
         audit.zone(() -> policies.current().timezone());
         // Bot names from a thread-safe set the bots keep (the gate runs on bridge threads).
         this.gate = new Gate(policies, tickets, Nodes::holds, bots::isBotName);
-        gate.quotas(quotas);
+        gate.usage(usage);
         // F5: every world decides by effect, one path, from its profile.
         // F15: a kind node's default (what a permission plugin falls back to) is the world's profile at the player's role.
         Nodes.kindDefault(this::profileHolds);
@@ -969,7 +969,7 @@ public final class GmServer {
             Nodes.refresh(server);
             ua.zentix.almighty.policy.rights.MethodDefaults.refresh(server.getResourceManager(), rightsDir, System.currentTimeMillis());
         }
-        if (server.getTickCount() % 72_000 == 0) quotas.prune();
+        if (server.getTickCount() % 72_000 == 0) usage.prune();
     }
 
     /** The GM budget per tick; a quarter of it while the lag guard holds, so builds and views slow down but go on. */
@@ -1178,10 +1178,6 @@ public final class GmServer {
 
     public ua.zentix.almighty.policy.Roles roles() {
         return roles;
-    }
-
-    public ua.zentix.almighty.policy.Quotas quotas() {
-        return quotas;
     }
 
     public ua.zentix.almighty.packs.Packs packs() {

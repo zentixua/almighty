@@ -80,34 +80,37 @@ class LadderTest {
         }
     }
 
+    private static ua.zentix.almighty.policy.rights.Usage.Need need(String counter, long amount, long perHour) {
+        return new ua.zentix.almighty.policy.rights.Usage.Need(
+                new ua.zentix.almighty.policy.rights.RightsTable.HowMuch("rate", counter, perHour, ua.zentix.almighty.policy.rights.RightsCompiler.HOUR), amount);
+    }
+
     @Test
-    void hourlyQuota() throws Exception {
-        Quotas q = new Quotas(now::get);
+    void hourlyQuota() {
+        var q = new ua.zentix.almighty.policy.rights.Usage(now::get);
         UUID a = UUID.randomUUID();
-        q.charge(a.toString(), "build.blocks", 8, 10);
-        assertEquals(429, assertThrows(ua.zentix.almighty.bridge.RpcException.class, () -> q.charge(a.toString(), "build.blocks", 3, 10)).status());
-        q.charge(UUID.randomUUID().toString(), "build.blocks", 10, 10);
-        q.charge("agent:gm", "build.blocks", 10, 10);
-        assertEquals(429, assertThrows(ua.zentix.almighty.bridge.RpcException.class, () -> q.charge("agent:gm", "build.blocks", 1, 10)).status(),
-                "the agent's own builds have a budget too");
+        assertNull(q.charge(a.toString(), java.util.List.of(need("build.blocks", 8, 10))));
+        assertNotNull(q.charge(a.toString(), java.util.List.of(need("build.blocks", 3, 10))));
+        assertNull(q.charge(UUID.randomUUID().toString(), java.util.List.of(need("build.blocks", 10, 10))));
+        assertNull(q.charge("agent:gm", java.util.List.of(need("build.blocks", 10, 10))));
+        assertNotNull(q.charge("agent:gm", java.util.List.of(need("build.blocks", 1, 10))), "the agent's own builds have a budget too");
         q.prune();
-        assertEquals(429, assertThrows(ua.zentix.almighty.bridge.RpcException.class, () -> q.charge(a.toString(), "build.blocks", 3, 10)).status(), "prune keeps live windows");
-        now.addAndGet(Quotas.HOUR_MS);
-        q.charge(a.toString(), "build.blocks", 10, 10);
+        assertNotNull(q.charge(a.toString(), java.util.List.of(need("build.blocks", 3, 10))), "prune keeps live windows");
+        now.addAndGet(ua.zentix.almighty.policy.rights.RightsCompiler.HOUR);
+        assertNull(q.charge(a.toString(), java.util.List.of(need("build.blocks", 10, 10))));
     }
 
     /** Feedback F2: a command that gives and summons is charged all or nothing, so a refusal takes nothing. */
     @Test
-    void chargeAllIsAllOrNothing() throws Exception {
-        Quotas q = new Quotas(now::get);
-        q.chargeAll("p", java.util.List.of(new Quotas.Charge("give.items", 5, 10), new Quotas.Charge("summons", 2, 3)));
-        var over = assertThrows(ua.zentix.almighty.bridge.RpcException.class,
-                () -> q.chargeAll("p", java.util.List.of(new Quotas.Charge("give.items", 5, 10), new Quotas.Charge("summons", 2, 3))));
-        assertEquals(429, over.status());
-        assertTrue(over.getMessage().contains("summons"), over.getMessage());
+    void chargeAllIsAllOrNothing() {
+        var q = new ua.zentix.almighty.policy.rights.Usage(now::get);
+        assertNull(q.charge("p", java.util.List.of(need("give.items", 5, 10), need("summons", 2, 3))));
+        var over = q.charge("p", java.util.List.of(need("give.items", 5, 10), need("summons", 2, 3)));
+        assertNotNull(over);
+        assertEquals("summons", over.row().counter());
         // The refused call took no items: 5 more still fit.
-        q.chargeAll("p", java.util.List.of(new Quotas.Charge("give.items", 5, 10), new Quotas.Charge("summons", 0, 3)));
-        assertEquals(429, assertThrows(ua.zentix.almighty.bridge.RpcException.class, () -> q.charge("p", "give.items", 1, 10)).status());
+        assertNull(q.charge("p", java.util.List.of(need("give.items", 5, 10), need("summons", 0, 3))));
+        assertNotNull(q.charge("p", java.util.List.of(need("give.items", 1, 10))));
     }
 
     @Test

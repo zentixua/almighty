@@ -296,7 +296,10 @@ public final class Rules {
         int maxRules = ua.zentix.almighty.policy.Policy.Defaults.live().maxRules();
         if (old == null && rules.size() >= maxRules) {
             if (spec.script() != null) spec.script().close();
-            throw RpcException.conflict("Already " + maxRules + " rules: remove unused ones (rule.remove)");
+            // An owner default (policy.toml [defaults] max_rules): a 429 limit, so the refusal names who can raise it (G56).
+            throw new RpcException(429, "limit", "Already " + maxRules + " rules on the server ([defaults] max_rules): remove unused ones (rule.remove)")
+                    .detail("limit", new com.google.gson.JsonPrimitive(maxRules))
+                    .detail("used", new com.google.gson.JsonPrimitive(rules.size()));
         }
         Rule rule = new Rule(next, spec);
         try {

@@ -264,7 +264,9 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   In-process calls (`Caller.INTERNAL`: GameTest, the server) are not gated. Preset `private` with `gm` at ceiling
   owner is today's behaviour; unlisted agents default to ceiling admin. `/almighty whoami` (anyone) shows UUID,
   verification and role, and what concerns the player in the rights table (E10.1, principle 7; `RightsView.concerning`,
-  `Gate.concerning`): every grant of a kind others may use on them (`others.*`), every click grant lifted for them, each
+  `Gate.concerning`): every grant of a kind others may use on them (`others.*`; `observe.players` and `undo.any` lowered
+  below the mod's default, G55), what a permission plugin gives the players online that concerns others (`Nodes.pluginLifts`:
+  an explicit `almighty.kind.others.*` or a protecting node, read per player online, never compiled), every click grant lifted for them, each
   with who it is for and its `source`, and the claim they stand in (theirs or someone else's)
   (`GmGateGameTests.whoamiShowsWhatOthersMayDoToYou`).
 - Origins and confirmations (step 6): `command`/`function` run as `GmServer.commandAs(rights)`: in-process level 4;
@@ -369,7 +371,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   policy; larger ones are a grant in `PolicyEdits`): `script_ms_below_owner` 50, `rule_budget_ms_below_owner` 2.5,
   `rule_ttl_days_below_owner` 7, `max_rules` 100, `max_areas_per_agent` 16, `conversation_seconds` 180,
   `admin_asks_per_hour` 20, `admin_ask_minutes` 10, `direct_asks_per_admin` 3, `owner_asks_per_hour` 6,
-  `digest_minutes` 10, and the lag guard's `lag_margin_ms` 0, `lag_hold_seconds` 10, `lag_pauses_rules` true (G3; the budget cut
+  `digest_minutes` 10, and the lag guard's `lag_margin_ms` 0, `lag_hold_seconds` 10, `lag_pauses_rules` true, `norms_max_chars` 1000, `max_world_notes` 500 (G56; the budget cut
   stays the stability part, `LagGuardTest.theOwnersMarginAndHold`) (`PolicyTest.defaultsParse`, `AddressingTest.conversationWindowIsTheOwnersDefault`,
   `ConfirmationsTest.adminAskLimitsAreTheOwnersDefaults`); stability caps stay constants, listed in
   docs/guide/configuration.md. Role ladder without a plugin: `/almighty role <player> <role|clear>
@@ -393,6 +395,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   player (unmarked, or a known player's name or skin) also needs `bots.disguise` (E10.2, principle 7: owner by default,
   checked in `Bots.check` on the server thread; `GmBotGameTests.disguiseIsARowSeenAtJoin`). A lifted default that
   concerns players (the disguise, `speak.clicks` and `undoable.none` rows lifted below the owner, whatever their source;
+  `observe.players`/`undo.any` below the mod's default and a permission plugin's lifts to players online, G55;
   an `others.*` grant that is not a shipped profile's own: the owner's copy's rows say `profile <name> (owner's copy)`,
   G35; minigames' lifted `owner_decides_unrestorable` is a grant row of `undoable.none`, read by nothing that decides) is told to each
   joining player, not bots (`FeedListeners.liftedLine`, `RightsView.liftedForJoin`; `/almighty whoami` lists it with its
@@ -599,7 +602,9 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `#almighty:explosive`, or one per fork of a table's `world.explosive` command), `explosive_size` (the argument an
   effect table names, `{"kind": …, "size": "<argument>"}`), `blocks`, `summons`; over → 429 `limit` with `limit`,
   `used`, `needs`, `window_minutes`, `who_can_allow` (the owners) and `plain`, never a question; so does every 429 of an
-  owner default, `quota` and `areas` too (G34, `Dispatch.ownerDefault`, `DispatchTest.everyPolicyRefusalSaysWhoCanAllowIt`). Live caps
+  owner default, `quota`, `areas`, `max_rules` and `max_world_notes` (429 `limit`), `rate`, `jobs` and the admin asks' `ask_limit` too
+  (G34, G56; a player's 3 waiting questions, 20 per agent and 1000 in all are stability caps marked `hard`: "No right on this server
+  allows it") (`Dispatch.ownerDefault`, `DispatchTest.everyPolicyRefusalSaysWhoCanAllowIt`). Live caps
   (`GmServer.liveCaps`, at decision time when a call or a rule's filled command summons living entities, by default
   attributes, armor stands aside): `live_mobs` per requester (`Journal.summonTags`) and `live_mobs_area` per 4×4
   chunks around each command's own place and dimension (any GM summon tag), over loaded mobs with AI (scanned once
@@ -917,7 +922,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   (after the other notes, so it never pushes them out of the instructions' cap; it says how the owner's pick is
   written, G8). Never in the system prompt (one cached prefix for
   every GM): `requests.take` returns it as `role` (trusted, beside the untrusted `context`) and the runner sends it first
-  in a new session (it falls back to `almighty:game_master` on a mod without `almighty:base`). House norms (`knowledge/Norms`): `<world>/almighty/norms.md`, at most 1,000 characters, served as
+  in a new session (it falls back to `almighty:game_master` on a mod without `almighty:base`). House norms (`knowledge/Norms`): `<world>/almighty/norms.md`, at most `[defaults] norms_max_chars` (1,000) characters, served as
   note `server:norms`, in `status.norms` and as `norms` beside every `events` page holding an addressed message (the
   per-request digest, plan M4); written only by an owner origin (`notes {id: "server:norms", text}` with the owner's
   ticket, `file` path `norms.md`, the console), with history in `norms.history/` and `file {action: "undo", path:
@@ -955,7 +960,10 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   (`GmServer.role`, `policy/RoleCalls`; node `policy`): the console at once; a request with that player's rights
   (admin or owner, roles below their own); the agent's own initiative applies only clearing or narrowing an existing
   grant (a role no higher, ending no later; owners told), since a stored grant outlives op levels and presets;
-  anything else waits for an `almighty.policy.approve` holder, bound to the player's UUID. The name lookup runs on the bridge thread. Friction follows origin: the owner (the console, an internal caller, or a request
+  anything else waits for an `almighty.policy.approve` holder, bound to the player's UUID. A grant applied at once on a ticket
+  (a role, or a policy write the owner's request makes that `PolicyEdits.grants` finds granting) sends the requester the
+  server's own rendering of it with [Undo] of the call's change, as `grant` does (G52, `Decisions.grantReceipt`,
+  `GmGrantGameTests.grantsOnATicketSendTheServersReceipt`). The name lookup runs on the bridge thread. Friction follows origin: the owner (the console, an internal caller, or a request
   whose player is an owner) applies at once; a player's request is refused (403); the agent's own initiative, on
   any preset (private too, where its floor is owner), applies at once only if `PolicyEdits.grants` finds nothing
   (preset more open or leaving private, identity verifying more people, owners added or removed, ceilings or

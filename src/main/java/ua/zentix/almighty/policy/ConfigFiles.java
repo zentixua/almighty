@@ -61,6 +61,9 @@ public final class ConfigFiles {
 
         /** Tell the owners a change the agent made on its own (restricting, so it applied at once; plan 4.10 receipt). */
         default void told(String text) {}
+
+        /** G52: the receipt of a grant the owner's request applied at once: the server's words, with [Undo]. */
+        default void receipt(java.util.UUID to, String words, String by) {}
     }
 
     /** The policy text a granting proposal was made against (set by the server at ask time, never by the agent). */
@@ -264,6 +267,11 @@ public final class ConfigFiles {
             @Override
             public void told(String text) {
                 decisions.tellOwners(text);
+            }
+
+            @Override
+            public void receipt(java.util.UUID to, String words, String by) {
+                decisions.grantReceipt(List.of(to), words, by);
             }
 
             @Override
@@ -665,7 +673,14 @@ public final class ConfigFiles {
             if (Confirmations.running() != null && a.raw().has(BASE) && !a.raw().get(BASE).getAsString().equals(base)) {
                 throw RpcException.conflict("policy.toml changed after this was proposed: not applied; the agent proposes it again against the current file");
             }
+            // G52: the owner's request applies a grant at once; what it grants, as the server reads the two files (never
+            // the agent's summary), goes to them with [Undo], as grant's receipt.
+            String ownerGrants = owner && a.caller().agent() != null && a.caller().requester() != null ? PolicyEdits.grants(old, neu) : null;
             apply(p, text, a.raw().has("undo_of") ? a.raw().get("undo_of").getAsString() : null);
+            if (ownerGrants != null) {
+                asker.receipt(a.caller().requester(), "policy.toml (sha256 " + sha(text) + ") grants " + ownerGrants,
+                        gate.rights(a.caller(), a.raw()).ticket().name() + "'s words via " + a.caller().name());
+            }
             if (!owner && !approved) {
                 asker.told("The agent " + a.caller().name() + " changed policy.toml " + (a.caller().requester() != null
                         ? "at a request holding " + Node.FILE_POLICY.key() : "on its own") + " (only restricting; sha256 " + sha(text)

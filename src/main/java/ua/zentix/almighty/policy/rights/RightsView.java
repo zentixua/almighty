@@ -46,17 +46,27 @@ public final class RightsView {
             ua.zentix.almighty.policy.effect.Effect.UNRESTORABLE);
 
     /**
+     * Method nodes that protect players (G55): seeing where they are and what they see, and undoing what was made for
+     * them. Lowered below the mod's own default (the owner's rights files, a click grant), they concern every player.
+     */
+    public static final List<ua.zentix.almighty.policy.Node> PROTECTING = List.of(ua.zentix.almighty.policy.Node.OBSERVE_PLAYERS,
+            ua.zentix.almighty.policy.Node.UNDO_ANY);
+
+    /**
      * What concerns one player (E10.1, principle 7: a lifted default is seen by the players it affects): every grant of
      * a kind others may use on them ({@code others.*}), whoever it is for, the disguise row, {@code speak.clicks} and
-     * {@code undoable.none} lifted below the owner (E10.2: a bot may look like a player; G35), and every grant lifted
-     * for this player's own subject by a click grant ({@code grant by …}); each as {class, kind, who, source}. Rows in
-     * the table's order.
+     * {@code undoable.none} lifted below the owner (E10.2: a bot may look like a player; G35), a {@link #PROTECTING} node
+     * granted below its mod default (G55), and every grant lifted for this player's own subject by a click grant
+     * ({@code grant by …}); each as {class, kind, who, source}. Rows in the table's order. A permission plugin's values
+     * are not rows: {@code Nodes.pluginLifts} adds them.
      */
     public static List<String[]> concerning(RightsTable t, RightsTable.Subject s, long now) {
         List<String[]> out = new ArrayList<>();
         for (RightsTable.Row r : t.rows()) {
             if (r.grant() != RightsTable.Grant.ALLOW || r.until() != 0 && now >= r.until()) continue;
+            ua.zentix.almighty.policy.Node protecting = protecting(r);
             if (r.kind().startsWith("others.")) out.add(new String[]{"others", r.kind(), who(r.who()), r.source()});
+            else if (protecting != null) out.add(new String[]{"others", protecting.id(), who(r.who()), r.source()});
             else if (r.kind().equals(DISGUISE) && lifted(r)) out.add(new String[]{"others", "bots.disguise", who(r.who()), r.source()});
             else if (ALWAYS_TOLD.contains(r.kind()) && lifted(r)) out.add(new String[]{"others", r.kind(), who(r.who()), r.source()});
             else if (r.source().startsWith("grant by ") && r.who().matches(s)) out.add(new String[]{"lifted", r.kind(), who(r.who()), r.source()});
@@ -67,18 +77,40 @@ public final class RightsView {
     /**
      * The rows a joining player is told of (E10.2, principle 7: "a lifted default can be seen by the players it
      * affects"): of {@link #concerning}, the disguise, {@code speak.clicks} and {@code undoable.none} rows lifted below
-     * the owner, and grants of {@code others.*} that are not a shipped profile's own defaults (the owner's copy of a
-     * profile, a click grant, a zone's {@code agent_may}, a plugin's value; G35); each as {kind, who, source}. Empty
-     * when every default holds.
+     * the owner, {@code observe.players} and {@code undo.any} lowered below the mod's default (G55: a rights file or a
+     * click grant), and grants of {@code others.*} that are not a shipped profile's own defaults (the owner's copy of a
+     * profile, a click grant, a zone's {@code agent_may}; G35); each as {kind, who, source}. A permission plugin's
+     * {@code others.*} kinds and protecting nodes given to players online are added by {@code Gate.liftedForJoin}
+     * ({@code Nodes.pluginLifts}, G55). Empty when every default holds.
      */
     public static List<String[]> liftedForJoin(RightsTable t, RightsTable.Subject s, long now) {
+        return toldAtJoin(concerning(t, s, now));
+    }
+
+    /** Of {@code concerning} rows ({class, kind, who, source}), those told at join, as {kind, who, source}. */
+    public static List<String[]> toldAtJoin(List<String[]> concerning) {
         List<String[]> out = new ArrayList<>();
-        for (String[] r : concerning(t, s, now)) {
+        for (String[] r : concerning) {
             if (!r[0].equals("others")) continue;
             boolean shipped = r[3].startsWith("profile ") && !r[3].endsWith(RightsCompiler.OWNER_COPY);
             if (r[1].equals("bots.disguise") || ALWAYS_TOLD.contains(r[1]) || !shipped) out.add(new String[]{r[1], r[2], r[3]});
         }
         return out;
+    }
+
+    /**
+     * The {@link #PROTECTING} node an allowing row grants below the mod's own default (G55), or null: the row's
+     * {@code who} reaches a role below the mod's default (a rights file lowering it, a click grant), a single player or
+     * an agent. The owner's row is no lift.
+     */
+    private static ua.zentix.almighty.policy.Node protecting(RightsTable.Row r) {
+        for (ua.zentix.almighty.policy.Node n : PROTECTING) {
+            if (!r.kind().equals(RightsCompiler.node(n))) continue;
+            ua.zentix.almighty.policy.Role mod = MethodDefaults.builtIn(n);
+            if (r.who() instanceof RightsTable.AtLeast a) return a.role().atLeast(mod) ? null : n;
+            return lifted(r) ? n : null;
+        }
+        return null;
     }
 
     /** A grant below the owner: who it reaches is not the owner alone (the owner holds every row anyway). */

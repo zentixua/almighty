@@ -45,7 +45,7 @@ class PolicyEditsTest {
         try (var undone = Files.list(tmp.resolve("norms.history").resolve("undone"))) {
             assertEquals(2, undone.count(), "what was undone is kept");
         }
-        RpcException tooLong = assertThrows(RpcException.class, () -> norms.write("x".repeat(Norms.MAX_CHARS + 1), true));
+        RpcException tooLong = assertThrows(RpcException.class, () -> norms.write("x".repeat(Norms.maxChars() + 1), true));
         assertEquals(400, tooLong.status());
         for (int i = 0; i < 60; i++) norms.write("version " + i, true);
         assertTrue(norms.saved().size() <= 50, "history is bounded: " + norms.saved().size());

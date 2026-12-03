@@ -429,4 +429,63 @@ public final class GmGrantGameTests {
         }
         h.succeed();
     }
+
+    /**
+     * G52 (principle 3, layer 2): a granting policy.toml write and a granting role call made with the owner's ticket
+     * apply at once, and the owner gets the server's own rendering of what they grant with [Undo] (as grant's receipt);
+     * the undo of each call's change takes the grant back; a restricting write sends no receipt.
+     */
+    @GameTest(template = "floor", batch = "gm_grant_receipts", timeoutTicks = 200)
+    public static void grantsOnATicketSendTheServersReceipt(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy policy = gm.policies().current();
+        UUID ownerId = UUID.randomUUID();
+        java.util.List<String> heard = new java.util.concurrent.CopyOnWriteArrayList<>();
+        ServerPlayer owner = player(h, "rcpt-owner", ownerId, c -> heard.add(c.getString()));
+        ServerPlayer friend = player(h, "rcpt-friend", UUID.randomUUID());
+        String toml = setUp(h, gm, "survival-friends", ownerId, "friends");
+        Path file = gm.files().dir().resolve("policy.toml");
+        String fileBefore = Files.isRegularFile(file) ? Files.readString(file) : null;
+        String base = "preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + ownerId + "\"]\n";
+        try {
+            // A restricting write first (smaller quotas): applied, no receipt.
+            String t = ticket(h, gm, owner, "fewer blocks per hour, please");
+            gm.dispatch().invoke(GM, "file", params("{\"action\":\"write\",\"path\":\"policy.toml\",\"text\":%s,\"for\":\"%s\"}",
+                    new com.google.gson.JsonPrimitive(base + "[quotas]\nbuild_blocks = 10\n"), t)).join();
+            check(gm.policies().current().limits().buildBlocks() == 10, "the restricting write applied");
+            check(heard.stream().noneMatch(l -> l.contains("Granted from your words")), "no receipt for a restriction: " + heard);
+            // A granting write (larger quotas): applied at once, the receipt is the server's reading of the two files.
+            String t2 = ticket(h, gm, owner, "let people build a lot more");
+            JsonObject wrote = gm.dispatch().invoke(GM, "file", params("{\"action\":\"write\",\"path\":\"policy.toml\",\"text\":%s,\"for\":\"%s\"}",
+                    new com.google.gson.JsonPrimitive(base + "[quotas]\nbuild_blocks = 99999\n"), t2)).join().getAsJsonObject();
+            check(gm.policies().current().limits().buildBlocks() == 99999, "applied at once from the owner's request: " + wrote);
+            String receipt = heard.stream().filter(l -> l.contains("Granted from your words") && l.contains("policy.toml")).findFirst().orElse(null);
+            check(receipt != null && receipt.contains("larger quotas") && receipt.contains("rcpt-owner's words via gm"),
+                    "the server's own rendering: " + heard);
+            check(receipt.contains("Undo"), "with [Undo]: " + receipt);
+            long change = gm.journal().list(5).asList().stream().map(JsonElement::getAsJsonObject)
+                    .filter(o -> o.get("method").getAsString().equals("file")).findFirst().orElseThrow().get("id").getAsLong();
+            gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"for\":\"%s\"}", change, t2)).join();
+            check(gm.policies().current().limits().buildBlocks() == 10, "[Undo] takes the grant back: " + gm.policies().current().limits().buildBlocks());
+            // A granting role on the owner's ticket: the receipt names the role, the player and the end.
+            heard.clear();
+            String t3 = ticket(h, gm, owner, "make rcpt-friend a builder for an hour");
+            JsonObject role = gm.dispatch().invoke(GM, "role", params("{\"player\":\"rcpt-friend\",\"role\":\"builder\",\"duration\":\"1h\",\"for\":\"%s\"}", t3))
+                    .join().getAsJsonObject();
+            check(Nodes.role(friend.getUUID()) == Role.BUILDER, "applied at once: " + role);
+            String said = heard.stream().filter(l -> l.contains("Granted from your words")).findFirst().orElse(null);
+            check(said != null && said.contains("the builder role for rcpt-friend, until") && said.contains("Undo"), "the role's receipt: " + heard);
+            long roleChange = gm.journal().list(5).asList().stream().map(JsonElement::getAsJsonObject)
+                    .filter(o -> o.get("method").getAsString().equals("role")).findFirst().orElseThrow().get("id").getAsLong();
+            gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"for\":\"%s\"}", roleChange, t3)).join();
+            Nodes.refresh(h.getLevel().getServer());
+            check(Nodes.role(friend.getUUID()) == Role.MEMBER, "[Undo] takes the role back: " + Nodes.role(friend.getUUID()));
+        } finally {
+            gm.roles().setUntil(friend.getUUID(), "rcpt-friend", null, 0, Role.OWNER, "test");
+            if (fileBefore == null) Files.deleteIfExists(file);
+            else Files.writeString(file, fileBefore);
+            tearDown(h, gm, toml, policy, owner, friend);
+        }
+        h.succeed();
+    }
 }

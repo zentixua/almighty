@@ -72,7 +72,8 @@ public final class Api {
      * profile decides what commands may do; the preset is the agents' trust floor.
      */
     private static JsonObject withProfile(GmServer gm, JsonObject rights) {
-        rights.addProperty("profile", gm.profile().name());
+        // The cached profile (a volatile, never null): take runs on a bridge thread, and gm.profile() refreshes on the server thread.
+        rights.addProperty("profile", gm.profiles().active().name());
         return rights;
     }
     private static final Logger LOG = LogUtils.getLogger();

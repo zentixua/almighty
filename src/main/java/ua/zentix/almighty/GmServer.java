@@ -1464,7 +1464,10 @@ public final class GmServer {
         java.util.List<String> cmds = java.util.List.of(command);
         net.minecraft.commands.CommandSourceStack probe = ua.zentix.almighty.act.CommandRunner.sourceFor(server, level, pos,
                 new ua.zentix.almighty.act.CommandRunner.As(0, player));
-        var list = effects.read(probe, cmds, c.player());
+        var list = new java.util.ArrayList<>(effects.read(probe, cmds, c.player()));
+        // G126: a rule's change never records players, so what it does to another player undo cannot bring back.
+        list.replaceAll(e -> e.target() == ua.zentix.almighty.policy.effect.EffectTable.Target.OTHERS && e.kind() != null
+                && e.kind().startsWith("others.") && !e.kind().equals("others.observe") ? e.withUndoable("none") : e);
         // A rule's fill runs in one go each fire, as a command call's: the same volume bound, from the parse (E2.10).
         ua.zentix.almighty.act.CommandVolume.check(ua.zentix.almighty.act.CommandVolume.of(list));
         // The owner's [safety] confirm_first: nobody is there to confirm when a rule fires.
@@ -2199,7 +2202,8 @@ public final class GmServer {
         }
         // G121: what undo cannot restore (or explodes without bound) is the owner's first, as a command's would be.
         if (kinds.contains(ua.zentix.almighty.policy.effect.Effect.UNRESTORABLE)) {
-            String why = gate.unrestorableRefusal(r.agent(), r.ticket() == null ? null : r.ticket().player(), "others.harm");
+            String named = kinds.stream().filter(k -> k.startsWith("others.") || k.startsWith("world.")).findFirst().orElse("world.rules");
+            String why = gate.unrestorableRefusal(r.agent(), r.ticket() == null ? null : r.ticket().player(), named);
             if (why != null) throw new RpcException(403, "policy", verb + ": a function in it does what " + why);
         }
         java.util.List<String> effectKinds = new ArrayList<>();
@@ -2507,7 +2511,8 @@ public final class GmServer {
                     java.util.List<ua.zentix.almighty.policy.effect.Effect.At> at = new java.util.ArrayList<>();
                     if (java.util.Collections.disjoint(e.kinds(), CLAIM_KINDS)) {
                         // G122: a command that only reads still meets the claim where it names a container (data get
-                        // block, execute if items block): what someone keeps in a claimed chest is theirs to show.
+                        // block; an execute condition's place is not among its places): what someone keeps in a claimed
+                        // chest is theirs to show.
                         net.minecraft.server.level.ServerLevel level = ua.zentix.almighty.world.Dims.level(server, e.dim());
                         for (int[] p : e.places()) {
                             var chunk = level.getChunkSource().getChunkNow(p[0] >> 4, p[2] >> 4);

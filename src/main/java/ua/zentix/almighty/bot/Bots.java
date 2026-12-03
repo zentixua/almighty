@@ -522,8 +522,11 @@ public final class Bots {
         if (why == null) why = gm.claimRefusal(gm.gate().subject(agent, requester), requester, level, at[0], at[2], at[0], at[2]);
         // G124: what the act places or sets off is charged as a command placing it is (the hourly block quota, the
         // owner's blocks and explosives limits; all or nothing), so a bot is never a way around how much.
-        boolean explosive = "world.explosive".equals(kind);
-        if (why == null && (act == Act.PLACE || explosive)) {
+        // An explosion is charged once, when it is set off (lighting TNT, hitting a crystal, a bed or anchor that blows):
+        // placing TNT or a crystal is a block or an item, not yet a blast (review of #542). The owner is never charged.
+        boolean explosive = "world.explosive".equals(kind) && act != Act.PLACE
+                && !(act == Act.USE_BLOCK && player.getMainHandItem().getItem() == net.minecraft.world.item.Items.END_CRYSTAL);
+        if (why == null && (act == Act.PLACE || explosive) && gm.gate().role(agent, requester) != ua.zentix.almighty.policy.Role.OWNER) {
             try {
                 gm.gate().charge(agent, requester, new ua.zentix.almighty.policy.ContentLimits.Amounts(0, act == Act.PLACE ? 1 : 0, 0), explosive ? 1 : 0, 0);
             } catch (ua.zentix.almighty.bridge.RpcException e) {

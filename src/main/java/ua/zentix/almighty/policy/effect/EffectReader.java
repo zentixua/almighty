@@ -79,6 +79,7 @@ public final class EffectReader {
         boolean[] unknown = {false};
         List<int[]> places = new ArrayList<>();
         List<Effect.At> targetPlaces = new ArrayList<>();
+        boolean[] hitsPlayers = {false};
         long[] explosives = {0};
         Object[] effect = {null, null, null}; // MobEffect holder, seconds, amplifier
         boolean[] infinite = {false};
@@ -119,6 +120,7 @@ public final class EffectReader {
 
                 @Override
                 public void argument(String name, Object v, StringRange range, CommandWalk.Step at) {
+                    if (v instanceof EntitySelector sel && mayHitPlayers(sel) || v instanceof GameProfileArgument.Result) hitsPlayers[0] = true;
                     if (v instanceof Holder<?> h && h.value() instanceof EntityType<?>) {
                         @SuppressWarnings("unchecked") Holder<EntityType<?>> type = (Holder<EntityType<?>>) h;
                         if (type.is(EXPLOSIVE)) explosives[0] += at.sources().size();
@@ -452,7 +454,27 @@ public final class EffectReader {
                 entityTargets[0] > ua.zentix.almighty.audit.EntitySnapshots.MAX_PER_CHANGE || oddSlot[0] && playerTarget[0] && path.contains("entity"))
                 : EffectTable.Undoable.min(storedUndo, undoable(table, match, target, runKind,
                 entityTargets[0] > ua.zentix.almighty.audit.EntitySnapshots.MAX_PER_CHANGE || oddSlot[0] && playerTarget[0] && path.contains("entity")))).id(),
-                List.copyOf(targetPlaces));
+                List.copyOf(targetPlaces), hitsPlayers[0]);
+    }
+
+    private static final java.lang.reflect.Field SELECTOR_TYPE = ua.zentix.almighty.platform.Reflect.field(EntitySelector.class, "type");
+
+    /**
+     * G121: whether a selector may match a player, whoever is online: not {@code @s} (an execute's own selector says
+     * whom it runs as), and not one limited to a non-player entity type ({@code @e[type=item]}). Read from the parsed
+     * selector (its type test has no getter: {@code Reflect}); unknown means it may.
+     */
+    static boolean mayHitPlayers(EntitySelector s) {
+        if (s.isSelfSelector()) return false;
+        if (!s.includesEntities()) return true;
+        try {
+            if (SELECTOR_TYPE != null && SELECTOR_TYPE.get(s) instanceof EntityType<?> type) {
+                return net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(type).getPath().equals("player");
+            }
+        } catch (IllegalAccessException e) {
+            return true;
+        }
+        return true;
     }
 
     /** G114: a block that kills whoever stands in it: lava, fire, or one that suffocates. */

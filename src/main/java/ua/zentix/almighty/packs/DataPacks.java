@@ -144,6 +144,16 @@ public final class DataPacks {
                         + "); worldgen and other start-up data are the owner's own datapack";
             }
             if (!(f.getValue().isJsonPrimitive() && f.getValue().getAsJsonPrimitive().isString())) return path + ": the file's text";
+            // G125: a function's lines meet the deny list as a function call's do, for every writer, the owner too: a
+            // pack's stop, forceload or crash-sized game rule would run at every start, where no undo reaches.
+            if (seg.length > 3 && seg[2].equals("function") && path.endsWith(".mcfunction")) {
+                for (String line : ua.zentix.almighty.policy.DenyList.logicalLines(List.of(f.getValue().getAsString().split("\n", -1)))) {
+                    String t = line.strip();
+                    if (t.isEmpty() || t.startsWith("#")) continue;
+                    String why = ua.zentix.almighty.policy.DenyList.command(t.startsWith("$") ? t.substring(1) : t);
+                    if (why != null) return path + ": " + why;
+                }
+            }
             bytes += f.getValue().getAsString().getBytes(StandardCharsets.UTF_8).length;
         }
         if (bytes > MAX_BYTES) return "a pack holds at most 1 MB of text";

@@ -66,8 +66,17 @@ public final class PackKinds {
             String folder = seg[2];
             if (folder.equals("recipe") || folder.equals("recipes")) {
                 recipe(server, text, kinds);
-            } else if (folder.equals("loot_table") || folder.equals("loot_tables")) {
+            } else if (folder.equals("loot_table") || folder.equals("loot_tables") || folder.equals("item_modifier") || folder.equals("item_modifiers")) {
+                // G127: an item modifier is loot functions, read as a loot table's are.
                 loot(server, json(text), kinds, 0);
+            } else if (folder.equals("advancement") || folder.equals("advancements")) {
+                // G127: an advancement's rewards are given to whoever earns it: a loot table's roll, experience to
+                // players (any player, whoever is online when it is written).
+                if (json(text) instanceof JsonObject o && o.get("rewards") instanceof JsonObject r) {
+                    if (r.get("loot") instanceof JsonArray l && !l.isEmpty()) kinds.add(ContentLimits.LOOT);
+                    if (r.get("experience") instanceof JsonElement x && x.isJsonPrimitive() && x.getAsDouble() > 0) kinds.add("others.give");
+                    if (r.get("recipes") instanceof JsonArray rs && !rs.isEmpty()) kinds.add("others.give");
+                }
             } else if ((folder.equals("function") || folder.equals("functions")) && path.endsWith(".mcfunction")) {
                 function(server, effects, source, text, kinds, budget);
             } else if (folder.equals("tags") && seg[1].equals("minecraft") && (seg[3].startsWith("function/") || seg[3].startsWith("functions/"))) {
@@ -237,14 +246,12 @@ public final class PackKinds {
                 // G121: a line undo cannot restore when it lands on someone else or the world (for any target it may
                 // meet when it runs), or one that explodes (a pack's function repeats without bound, past any window
                 // limit), is principle 5's: the row undoable.none, which the owner decides.
-                for (var t : ua.zentix.almighty.policy.effect.EffectTable.Target.values()) {
-                    String k = match.entry().kind(t);
-                    if (k == null) continue;
-                    boolean world = k.startsWith("others.") || k.startsWith("world.") || k.equals("blocks");
-                    if (k.equals("world.explosive") || world && table.undoable(match, t, k) == ua.zentix.almighty.policy.effect.EffectTable.Undoable.NONE) {
-                        kinds.add(Effect.UNRESTORABLE);
-                    }
-                }
+                // Others only where a selector of the line may match players (review of #542: tag @s, kill @e[type=item]
+                // and an advancement for @s stay the runner's own), as a command call is decided.
+                String others = match.entry().kind(ua.zentix.almighty.policy.effect.EffectTable.Target.OTHERS);
+                // G126: a pack's change never records players, so whatever it does to another player is unrestorable.
+                boolean onOthers = e.mayHitPlayers() && others != null && others.startsWith("others.") && !others.equals("others.observe");
+                if (onOthers || e.unrestorable() || e.kinds().contains("world.explosive")) kinds.add(Effect.UNRESTORABLE);
             }
         }
     }

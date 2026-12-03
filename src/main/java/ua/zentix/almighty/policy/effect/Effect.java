@@ -19,13 +19,24 @@ import java.util.UUID;
  * @param matched  the table path that decided the kind; null for an unclassified (mod) command
  * @param undoable what an undo of its change can bring back (E3.8, the table's {@code journal|partial|none}); null when
  *                 not read from a table
+ * @param mayHitPlayers whether a selector in it (its execute's too) may match players, whoever is online now (G121: a
+ *                 pack's line runs later, for whoever is there)
  * @param targetPlaces where the non-player entities it acts on stand (G95: the claims they are in); never a place of
  *                 the command itself, so zones' boxes, strike windows and area caps leave them out
  */
 public record Effect(String command, boolean parsed, List<String> path, String matched, String kind, java.util.Set<String> also,
                      EffectTable.Target target, Map<UUID, String> others, boolean unknownTargets, String dim, List<int[]> places,
                      ContentLimits.Amounts amounts, long explosives, int forks, String refusal, double size, long liveSummons,
-                     String undoable, List<At> targetPlaces) {
+                     String undoable, List<At> targetPlaces, boolean mayHitPlayers) {
+    /** Without whether a selector may match players (tests, simple callers): it may. */
+    public Effect(String command, boolean parsed, List<String> path, String matched, String kind, java.util.Set<String> also,
+                  EffectTable.Target target, Map<UUID, String> others, boolean unknownTargets, String dim, List<int[]> places,
+                  ContentLimits.Amounts amounts, long explosives, int forks, String refusal, double size, long liveSummons,
+                  String undoable, List<At> targetPlaces) {
+        this(command, parsed, path, matched, kind, also, target, others, unknownTargets, dim, places, amounts, explosives, forks, refusal,
+                size, liveSummons, undoable, targetPlaces, true);
+    }
+
     /** A place in a dimension: where a targeted entity stands. */
     public record At(String dim, int x, int y, int z) {}
 
@@ -43,6 +54,15 @@ public record Effect(String command, boolean parsed, List<String> path, String m
                   ContentLimits.Amounts amounts, long explosives, int forks, String refusal) {
         this(command, parsed, path, matched, kind, also, target, others, unknownTargets, dim, places, amounts, explosives, forks, refusal,
                 0, amounts.summons(), null);
+    }
+
+    /**
+     * G126: as read, but with what an undo of it brings back set: a rule's or pack's change never records players (their
+     * snapshot is taken only around a bridge call), so what it does to another player is none.
+     */
+    public Effect withUndoable(String u) {
+        return new Effect(command, parsed, path, matched, kind, also, target, others, unknownTargets, dim, places, amounts, explosives, forks,
+                refusal, size, liveSummons, u, targetPlaces, mayHitPlayers);
     }
 
     /**

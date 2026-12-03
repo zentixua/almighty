@@ -386,6 +386,10 @@ public final class ContentLimits {
                     @SuppressWarnings("unchecked") Holder<EntityType<?>> type = (Holder<EntityType<?>>) h;
                     entity(type);
                     taken[2] += at.sources().size();
+                } else if (v instanceof Holder.Reference<?> ref && name.equals("modifier")) {
+                    // G127: an item modifier named by id (a datapack's, a GM pack's) is loot functions no item argument
+                    // shows: what it writes cannot be read here, so below the owner it is unchecked.
+                    refuse(UNCHECKED, raw + ": a named item modifier writes what cannot be checked first: needs the owner");
                 } else if (v instanceof Holder<?> h && !(h instanceof Holder.Reference<?>)) {
                     // An inline value (item modify's loot function, a predicate, written as SNBT in the command): read with
                     // the game's SNBT parser and checked for the text it carries (set_written_book_pages, set_name, set_lore).

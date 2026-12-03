@@ -40,7 +40,7 @@ for the player's confirmation, and what is above their rights is refused or goes
 list ([Permissions](permissions.md)).
 
 **What if it breaks something?**
-Every block it writes is journaled: the player who asked gets an `[Undo]` button, and you can undo any change with
+Every block its builds and block commands write is journaled: the player who asked gets an `[Undo]` button, and you can undo any change with
 `/almighty undo <change>`. `/almighty pause` at once stops every agent's builds, bots, rules
 with scripts and rules made below the owner ([Safety](security.md#undo-audit-and-the-red-button)).
 

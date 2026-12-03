@@ -167,7 +167,7 @@ public final class GmUndoKindGameTests {
             expected.put("give e38not minecraft:diamond", "journal");
             expected.put("effect give e38not minecraft:wither 60 2", "none");
             expected.put("worldborder damage amount 5", "none");
-            expected.put("worldborder set 1000", "journal");
+            expected.put("worldborder set 59999000", "journal"); // no player outside it, whatever other tests have online
             for (var e : expected.entrySet()) {
                 Effect read = gm.effects().read(source, List.of(e.getKey()), null).get(0);
                 check(e.getValue().equals(read.undoable()), e.getKey() + " → " + read.plain() + ", expected undo: " + e.getValue());

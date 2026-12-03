@@ -199,6 +199,15 @@ public final class GmGameTests {
         if (!ok) throw new GameTestAssertException(message);
     }
 
+    /**
+     * Runs commands as the server at the level's origin inside {@code change}, the way a GM call does: the journal
+     * records what the commands record at the operation (a test's own {@code setBlock} is not recorded).
+     */
+    static void within(GameTestHelper h, ua.zentix.almighty.audit.Journal.Change change, String... commands) {
+        ua.zentix.almighty.audit.Journal.with(change, () -> ua.zentix.almighty.act.CommandRunner.run(h.getLevel().getServer(), h.getLevel(),
+                net.minecraft.world.phys.Vec3.ZERO, null, java.util.List.of(commands), true));
+    }
+
     /** Make the box chunks and neighbor ring full immediately: background loading cannot keep up with GameTest ticks. */
     private static void loadNow(GameTestHelper h, int x1, int z1, int x2, int z2) {
         BlockPos a = h.absolutePos(new BlockPos(x1, 0, z1)), b = h.absolutePos(new BlockPos(x2, 0, z2));

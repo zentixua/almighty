@@ -740,6 +740,10 @@ public final class Rules {
                                     Declarative.key(fields), fields, wakeBudget.used(now), perHour);
                         }
                         case "script" -> {
+                            // Its own Java edits are not recorded (undo reverts what the GM's own operations recorded:
+                            // its commands are): the rule's change is partial.
+                            ua.zentix.almighty.audit.Journal.Change ran = ua.zentix.almighty.audit.Journal.current();
+                            if (ran != null) ran.scripted();
                             // A failed run is the rule's error (its line, a timeout); the actions after it do not run.
                             if (!script(event, tick)) return;
                         }

@@ -38,6 +38,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
+import static ua.zentix.almighty.gametest.GmGameTests.within;
 
 /**
  * "What was done to me" (feedback F7): the victim lists the changes that touched them, their things, their builds or
@@ -206,7 +207,7 @@ public final class GmRestoreGameTests {
         try {
             // Bob's own request built here (a change with him as requester).
             Journal.Change own = gm.journal().begin("gm", "command", bob.id());
-            Journal.with(own, () -> level.setBlockAndUpdate(built, Blocks.OAK_PLANKS.defaultBlockState()));
+            within(h, own, "setblock " + xyz(built) + " minecraft:oak_planks");
             own.release();
             ids[0] = newest(gm);
             ids[1] = command(gm, null, "setblock " + xyz(built) + " minecraft:pink_wool", "give f7bob minecraft:poisonous_potato 3",
@@ -256,15 +257,10 @@ public final class GmRestoreGameTests {
         long[] id = new long[1];
         try {
             Journal.Change own = gm.journal().begin("gm", "command", bob.id());
-            Journal.with(own, () -> level.setBlockAndUpdate(bobs, Blocks.OAK_PLANKS.defaultBlockState()));
+            within(h, own, "setblock " + xyz(bobs) + " minecraft:oak_planks");
             own.release();
             Journal.Change c = gm.journal().begin("gm", "command", carol.id());
-            Journal.with(c, () -> {
-                level.setBlockAndUpdate(hers, Blocks.GOLD_BLOCK.defaultBlockState());
-                level.getServer().getCommands().performPrefixedCommand(level.getServer().createCommandSourceStack().withSuppressedOutput(),
-                        "summon minecraft:pig " + xyz(hers.above()));
-                return true;
-            });
+            within(h, c, "setblock " + xyz(hers) + " minecraft:gold_block", "summon minecraft:pig " + xyz(hers.above()));
             c.release();
             id[0] = newest(gm);
             // Bob claims that chunk only now.

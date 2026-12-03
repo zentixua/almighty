@@ -79,8 +79,9 @@ unit runs as its own user with the server's files out of reach.
 
 ## Undo, audit and the red button
 
-- **Change journal.** Every block the game master writes is recorded on disk with what was there before, so a change
-  can be undone even after a crash. An undo puts back only positions that still hold what the change put there;
+- **Change journal.** Undo reverts exactly what the game master's own operations recorded, at the operation itself:
+  the blocks its builds and block commands (`fill`, `setblock`, `clone`, block data and loot) write, with what was
+  there before, recorded on disk so a change can be undone even after a crash. An undo puts back only positions that still hold what the change put there;
   anything changed since stays. A change also records the items it gave online players or took from them (their
   inventory slots) and the mobs and other entities it summoned, tagged `almighty.c<change>`: an undo takes a gift back
   (only the gift's own count, if more of the item came since), gives taken items back and removes the summoned
@@ -92,15 +93,19 @@ unit runs as its own user with the server's files out of reach.
   fluids are not undone: what summoned TNT or a mod's strike blows up, what fire burns and what lava or water floods
   stay after an undo (the block the command itself placed is undone). So below the owner, a command, a build or a
   game master's bot that sets off explosives (summoned TNT, a mod's strike that a data table marks explosive), sets
-  fire or pours a fluid needs the owner's yes first (minigame and single-player profiles lift this). `clone` and
-  `place` are undone only in part: what flows or burns out of what they copied or generated stays. Sand and gravel
+  fire or pours a fluid needs the owner's yes first (minigame and single-player profiles lift this). `clone` is
+  undone only in part: what flows or burns out of what it copied stays. `place` is not recorded: an undo leaves what it
+  generated (said as "not fully undoable"). What a script changes through its own code rather than a command, and what
+  a game master's datapack's functions do on the tick, are not recorded either: such a change says it is not fully
+  undoable, and below the owner a datapack whose functions change anything needs the owner's yes. Sand and gravel
   are ordinary building: an undo takes back the block it placed, and where one has fallen to stays as it is.
   `setblock` and `fill` in `destroy` mode are not undone: the broken blocks drop their loot for anyone to pick up (where
   they break another player's blocks, below the owner they need the owner's yes first). A game master's bot acts as a player does: what it mines, builds or
   takes out of a chest is not in the change journal and no undo takes it back (hitting another player, lighting
   explosives, setting fire or pouring a fluid needs the owner's yes first, as above). Dropped items, the ender chest
-  and players who died in the call are not recorded. A build or undo that breaks an attached block (a door half,
-  a torch, a lantern hanging from a removed ceiling) drops no item; rails and redstone wire that pop off still do.
+  and players who died in the call are not recorded. An attached block (a door half, a torch) that a build, an undo or a
+  recorded block command breaks drops no item only where undo puts it back; anywhere else (a lantern someone hung under a
+  ceiling an undo removes) it drops as usual, so nothing is lost and nothing is doubled.
 - **Receipts.** After a request with an effect, the player who asked gets a line in chat, such as
   `[Almighty] Done for you: “snow over your base” [Undo]` (what ran is on hover). Clicking `[Undo]` answers
   "Undoing change 2. Blocks changed since then stay as they are."; a second click says the change is already undone.

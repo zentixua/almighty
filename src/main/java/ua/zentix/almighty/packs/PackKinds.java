@@ -247,15 +247,18 @@ public final class PackKinds {
             if (match != null) {
                 if (match.entry().kind() != null) kinds.add(match.entry().kind());
                 kinds.addAll(match.entry().byTarget().values());
-                // G121: a line undo cannot restore when it lands on someone else or the world (for any target it may
-                // meet when it runs), or one that explodes (a pack's function repeats without bound, past any window
-                // limit), is principle 5's: the row undoable.none, which the owner decides.
-                // Others only where a selector of the line may match players: kill @e[type=item] stays the runner's
-                // own; @s may be a player, since a function runs as whoever calls it (execute as @a, a reward).
-                String others = match.entry().kind(ua.zentix.almighty.policy.effect.EffectTable.Target.OTHERS);
-                // G126: a pack's change never records players, so whatever it does to another player is unrestorable.
-                boolean onOthers = e.mayHitPlayers() && others != null && others.startsWith("others.") && !others.equals("others.observe");
-                if (onOthers || e.unrestorable() || e.kinds().contains("world.explosive")) kinds.add(Effect.UNRESTORABLE);
+            }
+            // D4: what a pack's functions do is never recorded by the journal (they run on the tick, not as the GM's own
+            // operation), so a line that changes anything, for any target it may meet when it runs, is principle 5's:
+            // the row undoable.none, which the owner decides. Only reads and chat are not.
+            java.util.Set<String> its = new java.util.HashSet<>(e.kinds());
+            if (e.kind() != null) its.add(e.kind());
+            if (match != null) {
+                if (match.entry().kind() != null) its.add(match.entry().kind());
+                its.addAll(match.entry().byTarget().values());
+            }
+            if (its.stream().anyMatch(k -> !ua.zentix.almighty.policy.effect.EffectTable.readLike(k) && !k.equals(Effect.UNRESTORABLE))) {
+                kinds.add(Effect.UNRESTORABLE);
             }
         }
     }

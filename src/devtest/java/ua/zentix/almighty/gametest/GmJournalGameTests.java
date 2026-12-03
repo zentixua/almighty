@@ -21,6 +21,7 @@ import java.util.Map;
 
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
+import static ua.zentix.almighty.gametest.GmGameTests.within;
 
 /**
  * The change journal (plan step 8): block writes of any GM call — a command, a script — are recorded on disk as
@@ -147,22 +148,35 @@ public final class GmJournalGameTests {
         });
     }
 
+    /**
+     * A script's commands are recorded, each at the command, and undone; its own Java write is not (undo reverts what the
+     * GM's own operations recorded): the result and the index say the change is partial, and that block stays.
+     */
     @GameTest(template = "floor", batch = "gm_journal_2", timeoutTicks = 200)
     public static void scriptWritesAreRecorded(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
-        BlockPos p = h.absolutePos(new BlockPos(5, 2, 5));
-        JsonObject r = gm.dispatch().invoke(GM, "script", params("{\"code\":\"gm.level(\\\"minecraft:overworld\\\").setBlockAndUpdate(new BlockPos(%d, %d, %d), Blocks.DIAMOND_BLOCK.defaultBlockState()); 1\"}",
-                p.getX(), p.getY(), p.getZ())).join().getAsJsonObject();
-        check(r.get("ok").getAsBoolean() && h.getLevel().getBlockState(p).is(Blocks.DIAMOND_BLOCK), "script ran: " + r);
+        BlockPos p = h.absolutePos(new BlockPos(5, 2, 5)), q = h.absolutePos(new BlockPos(6, 2, 5));
+        JsonObject r = gm.dispatch().invoke(GM, "script", params("{\"code\":\"gm.command('setblock %d %d %d minecraft:gold_block'); "
+                        + "gm.level(\\\"minecraft:overworld\\\").setBlockAndUpdate(new BlockPos(%d, %d, %d), Blocks.DIAMOND_BLOCK.defaultBlockState()); 1\"}",
+                q.getX(), q.getY(), q.getZ(), p.getX(), p.getY(), p.getZ())).join().getAsJsonObject();
+        check(r.get("ok").getAsBoolean() && h.getLevel().getBlockState(p).is(Blocks.DIAMOND_BLOCK) && h.getLevel().getBlockState(q).is(Blocks.GOLD_BLOCK),
+                "script ran: " + r);
+        check(r.has("undo_partial") && r.get("undo_partial").getAsString().contains("script"), "the result says its own edits are not undone: " + r);
         long id = newest(gm);
-        check(gm.journal().describe(id).get("method").getAsString().equals("script"), "the script's write is a change");
+        JsonObject d = gm.journal().describe(id);
+        check(d.get("method").getAsString().equals("script") && d.get("positions").getAsLong() == 1 && d.has("script"),
+                "only the command's write is recorded, and the change says why it is partial: " + d);
         gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"wait\":0}", id));
-        h.succeedWhen(() -> check(h.getLevel().getBlockState(p).isAir(), "reverted"));
+        h.succeedWhen(() -> {
+            check(h.getLevel().getBlockState(q).isAir(), "the command's write reverted");
+            check(h.getLevel().getBlockState(p).is(Blocks.DIAMOND_BLOCK), "the script's own write stays");
+            h.getLevel().setBlockAndUpdate(p, Blocks.AIR.defaultBlockState());
+        });
     }
 
     /**
      * G51: a script's {@code gm.command} that changes a global setting (here the time) is not recorded by the lane, so
-     * its change is partial: the call's result and the index say so; a script writing blocks alone stays whole.
+     * its change is marked unrecorded: the call's result and the index say so; a script writing blocks alone is not.
      */
     @GameTest(template = "floor", batch = "gm_journal_script_global", timeoutTicks = 200)
     public static void aScriptsGlobalSettingLeavesItsChangePartial(GameTestHelper h) throws Exception {
@@ -170,8 +184,8 @@ public final class GmJournalGameTests {
         BlockPos p = h.absolutePos(new BlockPos(5, 2, 5)), q = h.absolutePos(new BlockPos(6, 2, 5));
         JsonObject whole = gm.dispatch().invoke(GM, "script", params("{\"code\":\"gm.command('setblock %d %d %d minecraft:stone'); 1\"}",
                 q.getX(), q.getY(), q.getZ())).join().getAsJsonObject();
-        check(h.getLevel().getBlockState(q).is(Blocks.STONE) && !whole.has("undo_partial"), "blocks alone: whole: " + whole);
-        check(!gm.journal().describe(newest(gm)).has("unrecorded"), "blocks alone: no unrecorded mark");
+        check(h.getLevel().getBlockState(q).is(Blocks.STONE), "blocks alone: " + whole);
+        check(!gm.journal().describe(newest(gm)).has("unrecorded"), "blocks alone: no unrecorded mark (only the script's own mark)");
         JsonObject r = gm.dispatch().invoke(GM, "script", params("{\"code\":\"gm.command('setblock %d %d %d minecraft:stone'); gm.command('time set noon'); 1\"}",
                 p.getX(), p.getY(), p.getZ())).join().getAsJsonObject();
         check(h.getLevel().getBlockState(p).is(Blocks.STONE), "script ran: " + r);
@@ -368,24 +382,47 @@ public final class GmJournalGameTests {
     }
 
     /**
-     * Lead's N9: a lantern hanging from a ceiling an undo removes breaks without dropping an item (as a door's other
-     * half does, F4): attached blocks never become free items on undo.
+     * Lead's N9 within what undo records: a lantern hanging from a ceiling an undo removes, hung there by someone else and
+     * so not in the change, comes off as an item: nothing records it, so nothing would bring it back beside its drop.
      */
     @GameTest(template = "floor", batch = "gm_journal_hanging", timeoutTicks = 300)
-    public static void aHangingLanternDropsNothingOnUndo(GameTestHelper h) throws Exception {
+    public static void aHangingLanternNotInTheChangeDropsOnUndo(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         BlockPos ceiling = h.absolutePos(new BlockPos(4, 5, 4)), lantern = ceiling.below();
         gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"setblock %d %d %d minecraft:stone\"]}",
                 ceiling.getX(), ceiling.getY(), ceiling.getZ())).join();
         long id = newest(gm);
-        // Hung there later, by someone else: not part of the change, so the undo leaves it and only removes the ceiling.
         h.getLevel().setBlockAndUpdate(lantern, Blocks.LANTERN.defaultBlockState().setValue(net.minecraft.world.level.block.LanternBlock.HANGING, true));
         gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"wait\":0}", id));
         net.minecraft.world.phys.AABB box = new net.minecraft.world.phys.AABB(lantern).inflate(3);
         h.succeedWhen(() -> {
             check(gm.journal().describe(id).has("undone_by") && h.getLevel().getBlockState(ceiling).isAir(), "the ceiling is undone");
             check(!h.getLevel().getBlockState(lantern).is(Blocks.LANTERN), "the lantern lost its ceiling");
-            check(h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, box).isEmpty(), "no lantern item dropped");
+            check(h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, box).stream()
+                    .anyMatch(i -> i.getItem().is(net.minecraft.world.item.Items.LANTERN)), "the lantern is the player's item again");
+        });
+    }
+
+    /**
+     * Lead's N9: a torch a recorded command's own box holds, broken by that command's knock-on update, drops nothing,
+     * and the undo brings back the torch with its block: never both an item and a block.
+     */
+    @GameTest(template = "floor", batch = "gm_journal_hanging", timeoutTicks = 300)
+    public static void aTorchInTheBoxDropsNothingAndComesBack(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        BlockPos base = h.absolutePos(new BlockPos(4, 2, 4)), torch = base.above();
+        h.getLevel().setBlockAndUpdate(base, Blocks.STONE.defaultBlockState());
+        h.getLevel().setBlockAndUpdate(torch, Blocks.TORCH.defaultBlockState());
+        gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"fill %d %d %d %d %d %d minecraft:air\"]}",
+                base.getX(), base.getY(), base.getZ(), torch.getX(), torch.getY(), torch.getZ())).join();
+        long id = newest(gm);
+        net.minecraft.world.phys.AABB box = new net.minecraft.world.phys.AABB(torch).inflate(3);
+        check(!h.getLevel().getBlockState(torch).is(Blocks.TORCH), "the torch lost its block");
+        check(h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, box).isEmpty(), "no torch item dropped");
+        gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"wait\":0}", id));
+        h.succeedWhen(() -> {
+            check(h.getLevel().getBlockState(base).is(Blocks.STONE) && h.getLevel().getBlockState(torch).is(Blocks.TORCH), "both come back");
+            check(h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, box).isEmpty(), "still no torch item");
         });
     }
 
@@ -561,7 +598,7 @@ public final class GmJournalGameTests {
         BlockPos p = h.absolutePos(new BlockPos(4, 2, 4));
         long since = System.currentTimeMillis() - 1;
         var change = gm.ruleChange(new ua.zentix.almighty.rules.Declarative.Creator("since-c", null, null), "since-rule");
-        ua.zentix.almighty.audit.Journal.with(change, () -> h.getLevel().setBlockAndUpdate(p, Blocks.GOLD_BLOCK.defaultBlockState()));
+        within(h, change, "setblock " + p.getX() + " " + p.getY() + " " + p.getZ() + " minecraft:gold_block");
         check(gm.journal().describe(change.id) instanceof JsonObject d && d.has("open"), "the rule's change is open");
         java.util.concurrent.CompletableFuture<JsonObject> undone = gm.undoSince(since, "since-c", false);
         h.succeedWhen(() -> {
@@ -634,16 +671,14 @@ public final class GmJournalGameTests {
             for (int k = 0; k < 2; k++) {
                 int row = 4 + 2 * k;
                 Journal.Change newer = j.begin("gm", "command", null);
-                Journal.with(newer, () -> {
-                    for (int x = 0; x < 4; x++) h.getLevel().setBlockAndUpdate(base.offset(x, 0, row), Blocks.DIRT.defaultBlockState());
-                    return null;
-                });
+                BlockPos from = base.offset(0, 0, row), to = base.offset(3, 0, row);
+                within(h, newer, "fill " + from.getX() + " " + from.getY() + " " + from.getZ() + " " + to.getX() + " " + to.getY() + " " + to.getZ()
+                        + " minecraft:dirt");
                 newer.release();
             }
-            Journal.with(big, () -> {
-                for (int x = 0; x < 10; x++) h.getLevel().setBlockAndUpdate(base.offset(x, 0, 0), Blocks.STONE.defaultBlockState());
-                return null;
-            });
+            BlockPos to = base.offset(9, 0, 0);
+            within(h, big, "fill " + base.getX() + " " + base.getY() + " " + base.getZ() + " " + to.getX() + " " + to.getY() + " " + to.getZ()
+                    + " minecraft:stone");
             check("truncated".equals(big.partial()), "over the budget: " + big.partial());
             big.release();
             JsonObject meta = j.describe(big.id);
@@ -653,10 +688,8 @@ public final class GmJournalGameTests {
             Journal.Change broken = j.begin("gm", "command", null);
             // Its file cannot be opened (a directory stands where it goes): the write fails.
             java.nio.file.Files.createDirectories(dir.resolve(broken.id + ".bin"));
-            Journal.with(broken, () -> {
-                h.getLevel().setBlockAndUpdate(base.offset(0, 0, 2), Blocks.GOLD_BLOCK.defaultBlockState());
-                return null;
-            });
+            BlockPos gold = base.offset(0, 0, 2);
+            within(h, broken, "setblock " + gold.getX() + " " + gold.getY() + " " + gold.getZ() + " minecraft:gold_block");
             check("failed".equals(broken.partial()), "an IO failure: " + broken.partial());
             broken.release();
             JsonObject failed = j.describe(broken.id);
@@ -814,28 +847,34 @@ public final class GmJournalGameTests {
     }
 
     /**
-     * E3.3 (ADR-3): a chest's slot (`item replace block`) and its name (`data merge block`) edited by a command are
-     * recorded before the edit and undone by replacing the block entity, so the name the change added does not survive a
-     * merge. Also times the hook on a hopper's setItem outside and inside a change (the PR's cost figure).
+     * E3.3 (ADR-3): a chest's slot ({@code item replace block}), its name ({@code data merge block}) and a barrel's loot
+     * ({@code loot insert}) edited by commands are recorded by the command's box copy (its table entry names the block)
+     * and undone by replacing the block entity, so the name the change added does not survive a merge; a chest changed
+     * since is a conflict and nothing is duplicated.
      */
     @GameTest(template = "floor", batch = "gm_journal_block_entities")
     public static void blockEntityEditsAreUndone(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
-        BlockPos at = h.absolutePos(new BlockPos(4, 2, 4));
+        BlockPos at = h.absolutePos(new BlockPos(4, 2, 4)), barrelAt = h.absolutePos(new BlockPos(6, 2, 4));
         h.getLevel().setBlockAndUpdate(at, Blocks.CHEST.defaultBlockState());
+        h.getLevel().setBlockAndUpdate(barrelAt, Blocks.BARREL.defaultBlockState());
         var chest = (net.minecraft.world.level.block.entity.ChestBlockEntity) h.getLevel().getBlockEntity(at);
         chest.setItem(0, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.DIAMOND, 4));
         GmGameTests.call(h, "command", params("{\"commands\":[\"item replace block %d %d %d container.0 with minecraft:emerald 5\","
-                + "\"data merge block %d %d %d {CustomName:'\\\"Box\\\"'}\"]}", at.getX(), at.getY(), at.getZ(), at.getX(), at.getY(), at.getZ()))
+                + "\"data merge block %d %d %d {CustomName:'\\\"Box\\\"'}\",\"loot insert %d %d %d loot minecraft:chests/simple_dungeon\"]}",
+                at.getX(), at.getY(), at.getZ(), at.getX(), at.getY(), at.getZ(), barrelAt.getX(), barrelAt.getY(), barrelAt.getZ()))
                 .get(1, java.util.concurrent.TimeUnit.SECONDS);
         var edited = (net.minecraft.world.level.block.entity.ChestBlockEntity) h.getLevel().getBlockEntity(at);
-        check(edited.getItem(0).is(net.minecraft.world.item.Items.EMERALD) && edited.getCustomName() != null, "edited: " + edited.getItem(0) + " " + edited.getCustomName());
+        var barrel = (net.minecraft.world.level.block.entity.BarrelBlockEntity) h.getLevel().getBlockEntity(barrelAt);
+        check(edited.getItem(0).is(net.minecraft.world.item.Items.EMERALD) && edited.getCustomName() != null && !barrel.isEmpty(),
+                "edited: " + edited.getItem(0) + " " + edited.getCustomName() + ", barrel empty " + barrel.isEmpty());
         long change = newest(gm);
         JsonObject result = gm.revert(change, null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
         var back = (net.minecraft.world.level.block.entity.ChestBlockEntity) h.getLevel().getBlockEntity(at);
-        check(result.getAsJsonObject("block_entities").get("restored").getAsInt() == 1, "restored: " + result);
+        check(result.getAsJsonObject("block_entities").get("restored").getAsInt() == 2, "restored: " + result);
         check(back.getItem(0).is(net.minecraft.world.item.Items.DIAMOND) && back.getItem(0).getCount() == 4, "contents: " + back.getItem(0));
         check(back.getCustomName() == null, "the name the change added survived: " + back.getCustomName());
+        check(((net.minecraft.world.level.block.entity.BarrelBlockEntity) h.getLevel().getBlockEntity(barrelAt)).isEmpty(), "the loot is taken back");
         // Taken out since (a player, a hopper): the undo must not put the diamonds back beside them (no duplicate).
         GmGameTests.call(h, "command", params("{\"commands\":[\"item replace block %d %d %d container.0 with minecraft:emerald 5\"]}",
                 at.getX(), at.getY(), at.getZ())).get(1, java.util.concurrent.TimeUnit.SECONDS);
@@ -845,31 +884,7 @@ public final class GmJournalGameTests {
         check(refused.getAsJsonObject("block_entities").get("conflicts").getAsInt() == 1, "a changed chest is a conflict: " + refused);
         check(((net.minecraft.world.level.block.entity.ChestBlockEntity) h.getLevel().getBlockEntity(at)).getItem(0).isEmpty(),
                 "the diamonds came back beside the taken emeralds");
-        // The hook's cost on a hopper (a hopper farm calls setItem all the time): outside GM work, and inside a change.
-        BlockPos hopperAt = h.absolutePos(new BlockPos(6, 2, 6));
-        h.getLevel().setBlockAndUpdate(hopperAt, Blocks.HOPPER.defaultBlockState());
-        var hopper = (net.minecraft.world.level.block.entity.HopperBlockEntity) h.getLevel().getBlockEntity(hopperAt);
-        var stack = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STONE);
-        int n = 200_000;
-        for (int k = 0; k < 20_000; k++) hopper.setItem(0, stack);
-        long t0 = System.nanoTime();
-        for (int k = 0; k < n; k++) hopper.setItem(0, stack);
-        long outside = System.nanoTime() - t0;
-        Journal.Change c = gm.journal().begin("gm", "test", null);
-        long inside;
-        try {
-            t0 = System.nanoTime();
-            Journal.with(c, () -> {
-                for (int k = 0; k < n; k++) hopper.setItem(0, stack);
-                return null;
-            });
-            inside = System.nanoTime() - t0;
-        } finally {
-            c.release();
-        }
-        com.mojang.logging.LogUtils.getLogger().info("Almighty E3.3 hook cost: hopper setItem {} ns outside GM work, {} ns inside a change (per call, {} calls)",
-                String.format(java.util.Locale.ROOT, "%.0f", (double) outside / n), String.format(java.util.Locale.ROOT, "%.0f", (double) inside / n), n);
-        h.getLevel().setBlockAndUpdate(hopperAt, Blocks.AIR.defaultBlockState());
+        h.getLevel().setBlockAndUpdate(barrelAt, Blocks.AIR.defaultBlockState());
         h.getLevel().setBlockAndUpdate(at, Blocks.AIR.defaultBlockState());
         h.succeed();
     }
@@ -912,9 +927,9 @@ public final class GmJournalGameTests {
 
     /**
      * {@code setblock|fill … destroy} is not undoable (undo reverts only what the GM's own operations recorded): the block
-     * drops its loot, which anyone may pick up, so its break is never recorded (mixin/LevelMixin steps out of the change)
-     * and the undo never puts a chest back full while its diamonds lie on the ground. The call's change is partial, and
-     * its other writes still revert.
+     * drops its loot, which anyone may pick up, so its break is never recorded (its table entry reads {@code undoable:
+     * none}: no box copy) and the undo never puts a chest back full while its diamonds lie on the ground. The call's
+     * change is partial, and its other writes still revert.
      */
     @GameTest(template = "floor", batch = "gm_journal_destroy", timeoutTicks = 200)
     public static void aDestroyedChestIsNotUndoneAndDuplicatesNothing(GameTestHelper h) throws Exception {
@@ -962,8 +977,8 @@ public final class GmJournalGameTests {
 
     /**
      * Explosions are not undoable: an end crystal a GM command damages blows up a full chest inside the call, and the
-     * blast's writes are not recorded (mixin/ExplosionMixin steps out of the change), so the undo never puts the chest
-     * back full while its diamonds lie on the ground: no item is duplicated.
+     * blast's writes are not recorded (no operation records them: {@code damage} is {@code undoable: none}, no box copy),
+     * so the undo never puts the chest back full while its diamonds lie on the ground: no item is duplicated.
      */
     @GameTest(template = "floor", batch = "gm_journal_blast", timeoutTicks = 200)
     public static void aBlastInsideACallIsNotUndoneAndDuplicatesNothing(GameTestHelper h) throws Exception {

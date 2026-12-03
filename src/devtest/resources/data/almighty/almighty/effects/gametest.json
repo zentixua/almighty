@@ -1,7 +1,7 @@
 {
-  "_comment": "GameTest only. E8.6: a datapack's global setting enters the lane and its block command holds its place (GmConsistencyGameTests.dataKindsJoinTheLaneAndHold).",
+  "_comment": "GameTest only. E8.6: a datapack's global setting enters the lane and its block command, whose box names the place it writes, is recorded and holds its place (GmConsistencyGameTests.dataKindsJoinTheLaneAndHold).",
   "commands": {
     "gmtestseason": "world.shared",
-    "gmtestpaint": "blocks"
+    "gmtestpaint": {"kind": "blocks", "box": ["at", "at"]}
   }
 }

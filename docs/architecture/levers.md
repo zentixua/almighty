@@ -30,16 +30,16 @@ The levers that act on the server as a whole.
   {"data/<ns>/…": text}}`, at most 512 files and 1 MB; its history lives there, outside the pack, where vanilla would
   load it); the reloader writes it out to `<world>/datapacks/almighty-<name>/` with the running version's
   `pack.mcmeta` and, while the pack is enabled, reloads off the tick (E6.2), a removed pack disabled first. Writing
-  needs `almighty.packs.write` and, below the owner, the kinds the pack defines decided with the writer's rights (G91, `GmServer.decideKinds`: content kinds unless lifted, effect kinds by the allowance; `content.unchecked` refused; G121: a line undo cannot restore or an explosion is the row `undoable.none`, the owner's first; G125: function lines meet the deny list for every writer; G127: item modifiers and advancements' rewards are classified) (owner by default: a pack's functions run every tick at level 2; a request holding the
+  needs `almighty.packs.write` and, below the owner, the kinds the pack defines decided with the writer's rights (G91, `GmServer.decideKinds`: content kinds unless lifted, effect kinds by the allowance; `content.unchecked` refused; G121: a line that changes anything is the row `undoable.none`, the owner's first, since a pack's functions are never recorded; G125: function lines meet the deny list for every writer; G127: item modifiers and advancements' rewards are classified) (owner by default: a pack's functions run every tick at level 2; a request holding the
   row, or the owner's; the agent unasked never). The fence refuses Almighty's own data (`data/almighty/…`: every
   classifier tag, the base, notes; `data/<ns>/almighty/…`: effect tables, rights, profiles) and anything outside
   `data/`, and holds only what vanilla's reload replaces live (G99, `DataPacks.LIVE`: functions, recipes, loot tables,
   advancements, predicates, item modifiers, tags of static registries): start-up data (worldgen, dimension types)
   would act only at the next start, where a bad one stops the server. Enabling is the reload lever's `datapack enable "file/almighty-<name>"`; a pack written but not enabled is put on the
   world's disabled list, since vanilla enables a world pack in neither list by itself at start and on `/reload` (G11). The call's change points at the
-  document, so `undo {change}` takes the pack away (or back). What its functions write on the tick records into one
-  change per pack and minute (method `pack <name>`, `mixin/ServerFunctionManagerMixin` around vanilla's
-  `ServerFunctionManager.execute`: no loader event wraps a function call). `/almighty stop` (all) disables every GM pack
+  document, so `undo {change}` takes the pack away (or back). What its functions do on the tick is not recorded (undo
+  reverts what the GM's own operations recorded; a pack's function is vanilla's work on the tick), so every line that
+  changes anything reads `undoable.none` (`PackKinds`: any line that is not a read or chat), which the owner decides below the owner. `/almighty stop` (all) disables every GM pack
   (`GmRuleGameTests.aGmDatapackIsTheOwnersFencedAndUndone`).
   What a pack defines is classified from its document (E6.4, ADR-8, `packs/PackKinds`; on the server thread through
   `DataPacks.classifier`), so the kinds exist before anyone lifts the pack row: recipe results and loot item entries

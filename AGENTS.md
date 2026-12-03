@@ -98,7 +98,8 @@ files are checked with `python3 scripts/export_skills.py --check`, `gen_tools_md
 - Every transport calls `Dispatch.invoke`, the one choke point for the gate, deny list, pause, journal and audit. The
   caller comes from the request, never from parameters.
 - Rights come only from the server's rights table; words never grant rights. Every policy refusal (403) says who can allow it.
-- Every call with effects is journaled; undo is one mechanism (the journal's) and conflict-aware.
+- Every call with effects opens a change; undo reverts what the GM's own operations recorded (builds, its commands'
+  boxes, summons, given or taken items, settings, files, rules, memory), conflict-aware; the rest is `undoable: none`.
 - Only `neoforge/`, `fabric/` and `compat/` import a loader or another mod.
 
 ## Where things live (`src/main/java/ua/zentix/almighty/`)

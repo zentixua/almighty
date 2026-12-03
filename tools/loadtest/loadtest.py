@@ -537,7 +537,7 @@ class Run:
         cfg = self.runner_config()
         if self.a.model == "stub":
             argv = ["uv", "run", "--quiet", os.path.join(HERE, "stub.py"), "--config", cfg,
-                    "--truth", os.path.join(self.dir, "truth.jsonl")]
+                    "--truth", os.path.join(self.dir, "truth.jsonl"), "--kill-every", str(self.a.kill_every)]
         else:
             argv = ["uv", "run", "--quiet", os.path.join(REPO, "mcp", "gm", "runner", "runner.py"), "--config", cfg]
         logf = os.path.join(self.dir, "runner.log")
@@ -862,6 +862,8 @@ def parser():
     r.add_argument("--out", default="~/loadtest-runs")
     r.add_argument("--model", choices=("stub", "real"), default="stub")
     r.add_argument("--budget-per-hour", type=float, default=0.0)
+    r.add_argument("--kill-every", type=int, default=0,
+                   help="stub: kill every Nth front turn mid-request so its lease is lost and another turn answers (G41)")
     r.add_argument("--runner-set", action="append", help="one more runner.toml line, e.g. max_live = 24")
     r.add_argument("--server-cpus", help="pin the server (default 0-1; with --external: not pinned unless given)")
     r.add_argument("--gm-cpus", default="2-3")

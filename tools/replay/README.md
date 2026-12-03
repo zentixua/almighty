@@ -82,6 +82,10 @@ scaled to this radar's graded runs by more than one plus two standard deviations
 over 1.5× plus a second) or lost a request (`analyze.gate`, `tests/test_radar.py`). A load run named with `--inform`
 (stub-100, as in the load test's own gate) is shown but never gates. Runs the model API refused are not graded and
 leave holes, which is why small groups and single slips do not gate. Commit `radar/v<version>.json` and `.md` with the release.
+The release workflow (`.github/workflows/build.yml`, job "Радар") then gates offline, with no model and no replay: it
+fails when `radar/v<version>.json` is missing, and runs `analyze.py --check radar/v<version>.json --compare <last
+release's tag>` (`--check` reads the committed radar instead of the replay's output; the first release only needs its
+own) (G42, `tests/test_radar.py`).
 
 ## Judge check (E9.4)
 

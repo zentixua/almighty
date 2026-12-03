@@ -1,27 +1,67 @@
-"""The stub reads the request the runner writes: its marker is the runner's own text, and the JSON is found after a new
-session's guide and role (the stub once read a fixed second line and failed every turn of a new session)."""
-import json
+"""The stub's kill mode (G41): which turns die, and that a dead worker's lease calls never reach the server.
+
+  python3 -m unittest discover -s tools/loadtest/tests"""
+import asyncio
 import os
 import sys
 import unittest
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.dirname(HERE))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 import stub  # noqa: E402
 
-RUNTIME = os.path.join(HERE, "..", "..", "..", "mcp", "gm", "runner", "runtime.py")
+
+class Reading(unittest.TestCase):
+    def test_the_stub_reads_the_request_the_runner_writes(self):
+        """The runner's own turn text (a new session: the mod's guide and the role come first, E7.2/E7.4)."""
+        sys.path.insert(0, os.path.join(stub.HERE, "..", "..", "mcp", "gm", "runner", "tests"))
+        import config
+        import fakes
+        import runtime
+        from budget import Budget
+        from consolidator import Consolidator
+        from sessions import Starts
+        s = config.Settings(worker="runner")
+        bridge, clock = fakes.FakeBridge(), fakes.Clock()
+        factory = fakes.FakeFactory(Starts(s.max_starts))
+        budget = Budget(s.budget_per_hour, clock=clock)
+        r = runtime.Runner(s, bridge, factory, budget, Consolidator(s, bridge, factory, budget, log=lambda m: None),
+                           "CHARACTER\n", log=lambda m: None, clock=clock)
+        r.guide = "How to work a request.\nSecond line."
+        r.refresh_character("CHARACTER\n")
+        item = runtime.Item(lease="l1", request="r1", player="Ann", role="## Your role\nCompanion",
+                            messages=[{"text": "hi", "time": 5}])
+        d = stub.request_json(r.message(runtime.Conversation("Ann"), item, True))
+        self.assertEqual(("Ann", "l1", [5]), (d["player"], d["lease"], stub.msgs(d)))
 
 
-class StubTest(unittest.TestCase):
-    def test_marker_is_the_runners(self):
-        src = open(RUNTIME, encoding="utf-8").read()
-        self.assertIn(json.dumps(stub.MARK)[1:-1], src)  # the source spells the newline as \n
+class Kill(unittest.TestCase):
+    def test_every_nth_turn_dies_alternating_before_and_after_its_say(self):
+        self.assertEqual([None, None, None, "after", None, None, None, "before", None, None, None, "after"],
+                         [stub.should_kill(n, 4) for n in range(1, 13)])
+        self.assertEqual({None}, {stub.should_kill(n, 0) for n in range(1, 20)}, "0: no kills")
 
-    def test_json_after_guide_and_role(self):
-        d = {"player": "p_01", "lease": "L", "messages": [{"text": "hi"}]}
-        text = "\n\n".join(["How to work a request\nline two", "# Role\nCompanion",
-                            stub.MARK + json.dumps(d), "Answer the player as your instructions say, then end your turn."])
-        self.assertEqual(stub.request_json(text), d)
+    def test_a_killed_lease_is_cut_off_from_the_server(self):
+        sent = []
+
+        class Fake:
+            async def call(self, method, params=None, timeout=70.0):
+                sent.append((method, (params or {}).get("lease")))
+                return {}
+
+        Fake.call = stub.cut_off(Fake.call)
+        stub.KILLED.add("dead")
+        try:
+            run = asyncio.run
+            for method in stub.LEASE_CALLS:
+                with self.assertRaises(ConnectionError):
+                    run(Fake().call(method, {"lease": "dead"}))
+                run(Fake().call(method, {"lease": "live"}))
+            run(Fake().call("say", {"lease": "dead", "text": "late"}))
+        finally:
+            stub.KILLED.discard("dead")
+        self.assertEqual([(m, "live") for m in stub.LEASE_CALLS] + [("say", "dead")], sent,
+                         "only its heartbeats, seen, done and handoff are lost; its late say still goes out")
 
 
 if __name__ == "__main__":

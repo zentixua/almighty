@@ -42,7 +42,6 @@ class Item:
     norms: dict | None = None
     rights: dict | None = None
     language: str | None = None
-    ticket: str | None = None
     notes: list = dataclasses.field(default_factory=list)
     private: str | None = None
     system: bool = False           # a rule's wake (E5.3/E5.5): no player asked; its text is data from the game
@@ -154,7 +153,7 @@ class Runner:
         base = min(int(r.get("answered") or 0), len(messages)) if lane != "master" else 0
         item = Item(lease=r["lease"], request=r["request"], player=r["player"], lane=lane,
                     messages=messages[base:], context=r.get("context"), role=r.get("role"), norms=r.get("norms"),
-                    rights=r.get("rights"), language=r.get("language"), ticket=r.get("ticket"),
+                    rights=r.get("rights"), language=r.get("language"),
                     notes=r.get("notes") or [], private=r.get("private"), system=bool(r.get("system")),
                     creator_name=r.get("creator_name"))
         if base and not item.messages:
@@ -184,7 +183,7 @@ class Runner:
             h.front_pending += 1
             self.enqueue(Item(lease=lease, request=h.item.request, player=h.item.player, messages=list(messages), role=h.item.role,
                               system=h.item.system,
-                              language=h.item.language, ticket=h.item.ticket, master_holds=True))
+                              language=h.item.language, master_holds=True))
             return
         if h.running:
             h.extra.extend(messages)
@@ -252,7 +251,7 @@ class Runner:
                     # Follow-ups that came during the turn: answered in the same conversation, same lease.
                     more = Item(lease=item.lease, request=item.request, player=item.player, messages=h.extra, role=item.role,
                                 system=item.system,
-                                language=item.language, ticket=item.ticket)
+                                language=item.language)
                     h.extra = []
                     c.current = more
                     res = await self.turn(c, more)
@@ -553,7 +552,7 @@ class Runner:
     def message(self, c, item, fresh):
         """The turn's text: the request as JSON (player text is data), the reply language, the norms when they
         changed for this session, and the memory: the whole context for a new session, else what changed."""
-        d = {"player": item.player, "lease": item.lease, "ticket": item.ticket,
+        d = {"player": item.player, "lease": item.lease,
              "messages": [{k: m[k] for k in ("text", "time", "via", "input", "pos", "dimension") if k in m} for m in item.messages]}
         if item.private:
             d["private"] = item.private

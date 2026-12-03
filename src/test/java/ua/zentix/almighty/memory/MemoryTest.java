@@ -281,6 +281,27 @@ class MemoryTest {
         assertTrue(dig.indexOf("Last messages") < dig.indexOf("Server log"), "the fixed order");
     }
 
+    /** G38: what the memory keeps is the owner's setting, read at each write; a server-wide trim is counted, never silent. */
+    @Test
+    void sizesAreTheOwnersAndTrimsAreCounted() {
+        st.sizes(() -> new Memory.Sizes(4, 100, 2, 100, 10));
+        for (int i = 1; i <= 6; i++) {
+            st.heard(id("Zed"), "Zed", "question " + i, at(100 + i));
+            st.said(id("Zed"), "Zed", "answer " + i, at(100 + i));
+        }
+        String dig = ctx("Zed", "");
+        assertFalse(dig.contains("question 4\n"), "two exchanges only: " + dig);
+        assertTrue(dig.contains("question 5\n") && dig.contains("answer 6"), dig);
+        assertFalse(search("Zed", "question").contains("question 4"), "the transcript keeps four lines");
+        int before = st.describe().get("log").getAsInt();
+        for (int i = 0; i < 150 - before; i++) act(200 + i, "Ann", "Ann#9", "build: hut " + i);
+        assertEquals(100, st.describe().get("log").getAsInt(), "the action log keeps the owner's size");
+        assertEquals(50, st.describe().getAsJsonObject("dropped").get("log").getAsLong(), "and says how many went");
+        for (int i = 0; i < 12; i++) st.project("p" + i, "plan " + i, id("Ann"), "Ann", "Ann#9", false, at(300 + i));
+        assertEquals(10, st.describe().get("projects").getAsInt());
+        assertTrue(st.dropped("projects") >= 2, "projects dropped are counted");
+    }
+
     @Test
     void oneWriterPerPlayer() {
         st.writing.add(id("Zed"));

@@ -194,6 +194,55 @@ public final class GmInboxGameTests {
         h.succeed();
     }
 
+    /**
+     * G37, never silent: a line of an open conversation that does not reach the agent (over the conversation limit,
+     * below the agent's floor) or reaches a paused agent is told to the player as a /gm line is; a solo player's
+     * unaddressed chat over its limit stays quiet (it was not meant for the GM).
+     */
+    @GameTest(template = "floor", batch = "gm_inbox_conversation", timeoutTicks = 400)
+    public static void aConversationLineIsNeverSilent(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer a = player(h, "conv-a", UUID.randomUUID());
+        ServerPlayer b = player(h, "conv-b", UUID.randomUUID());
+        Policy before = open(gm);
+        java.util.Set<String> kept = gm.pause().agents();
+        String name = ua.zentix.almighty.GmConfig.name();
+        try {
+            // Paused: a conversation line is answered by the server's "paused", as /gm is.
+            gm.inbox().chat(a, base(a, name + ", hi"), name + ", hi");
+            gm.pause().pause(null);
+            gm.inbox().chat(a, base(a, "still there?"), "still there?");
+            check(gm.inbox().toldAt(a.getUUID(), "almighty.gm.paused") > 0, "the player was told the game master is paused");
+            GmGameTests.endPauseOfAll(gm, kept);
+            // Over the conversation's own limit: a gm_dropped with input "conversation" and the time to try again.
+            long after = end(gm);
+            int limit = ua.zentix.almighty.GmConfig.FEED_GM_MESSAGES.get() * 5;
+            // "still there?" counted one line of the limit already: the last of these is the one over it.
+            for (int i = 0; i < limit; i++) gm.inbox().chat(a, base(a, "line " + i), "line " + i);
+            List<JsonObject> drops = of(gm, after, "conv-a").stream().filter(e -> e.get("type").getAsString().equals("gm_dropped")
+                    && e.get("reason").getAsString().equals(Inbox.LIMIT)).toList();
+            check(drops.size() == 1 && drops.get(0).get("input").getAsString().equals("conversation")
+                    && drops.get(0).get("retry_minutes").getAsLong() == 60, "one limit drop of the conversation: " + drops);
+            check(gm.inbox().toldAt(a.getUUID(), "almighty.gm.slow_down_for") > 0, "the player was told to slow down");
+            // Below the agent's floor: an open conversation's line stays quiet (the GM's own line opens conversations
+            // with players it does not hear, who then chat with others); naming the GM is told "not heard".
+            gm.inbox().chat(b, base(b, name + ", hello"), name + ", hello");
+            gm.policies().set(Policy.parse("preset = \"private\"\nidentity = \"proxy\""));
+            after = end(gm);
+            gm.inbox().chat(b, base(b, "and the plan?"), "and the plan?");
+            List<JsonObject> bs = of(gm, after, "conv-b");
+            check(bs.stream().noneMatch(e -> e.get("type").getAsString().equals("gm_dropped")), "a conversation line is not nagged: " + bs);
+            gm.inbox().chat(b, base(b, name + ", the plan?"), name + ", the plan?");
+            check(gm.inbox().toldAt(b.getUUID(), "almighty.gm.not_heard") > 0, "naming the GM is told why");
+        } finally {
+            GmGameTests.endPauseOfAll(gm, kept);
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(a);
+            h.getLevel().getServer().getPlayerList().remove(b);
+        }
+        h.succeed();
+    }
+
     @GameTest(template = "floor", batch = "gm_inbox")
     public static void floodStopsBeforeTheAgent(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);

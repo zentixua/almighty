@@ -155,8 +155,10 @@ public final class Inbox {
             via = null;
         } else if ((via == Addressing.Via.ALONE || via == Addressing.Via.CONVERSATION) && limited(player)
                 && !addressing.allowImplicit(player.getUUID(), GmConfig.FEED_GM_MESSAGES.get() * 5)) {
-            // Ordinary chat of a solo player or an open conversation: over its own, larger limit it quietly stops
-            // reaching the GM; the player is never told off for chatting.
+            // Over its own, larger limit an implicit line stops reaching the GM. In an open conversation the player is
+            // talking to the GM, so they are told (G37: never silent; throttled as /gm's). A solo player's chat was not
+            // meant for the GM (it reaches it unasked), so it stops quietly: never told off for chatting.
+            if (via == Addressing.Via.CONVERSATION) drop(player, LIMIT, "conversation");
             via = null;
         }
         String to = defaultAgent();
@@ -173,7 +175,9 @@ public final class Inbox {
             }
         }
         if (via != null && !heard(player, to)) {
-            // Named, the player clearly meant the GM: told once (throttled), not left in silence (P19).
+            // Named, the player clearly meant the GM: told (throttled), not left in silence (P19). A conversation line
+            // stays quiet here: the GM's own line to a player it does not hear (a rule's welcome) opens one, and the
+            // player then chats with others, not with it (review of G37). A solo player's chat stays quiet too.
             if (via == Addressing.Via.NAME) drop(player, NOT_HEARD, "chat");
             via = null;
         }
@@ -227,16 +231,9 @@ public final class Inbox {
             return;
         }
         Agents known = agents.get();
-        // Away replies only for messages the player clearly meant for the GM (/gm or its name).
-        if (via != Addressing.Via.GM && via != Addressing.Via.NAME) {
-            // An open conversation: the player is talking to the GM, so they see it heard them (not a solo player's
-            // every line, which reaches the GM unasked).
-            // Only while the agent is there to answer (not paused, present), as for /gm and named lines: an away
-            // agent's conversation shows nothing rather than "thinking" for minutes.
-            boolean paused = ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm && gm.pause().paused(agentName);
-            if (via == Addressing.Via.CONVERSATION && !bot && !paused && present(known, agentName)) status(s -> s.heard(player));
-            return;
-        }
+        // A solo player's every line reaches the GM unasked: no "thinking", away or paused line for chatting. /gm, its
+        // name and an open conversation (the player is talking to the GM) are told as one (G37).
+        if (via == Addressing.Via.ALONE) return;
         // Paused by the owner (lead's F8): the agent cannot answer; the player hears it now, not silence.
         if (ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm && gm.pause().paused(agentName)) {
             tell(player, "almighty.gm.paused");
@@ -247,8 +244,7 @@ public final class Inbox {
             if (!bot) status(s -> s.heard(player));
             return;
         }
-        Agent agent = known.get(agentName);
-        if (agent == null || !agent.present(PRESENT_MS)) {
+        if (!present(known, agentName)) {
             away(player);
             return;
         }
@@ -305,7 +301,10 @@ public final class Inbox {
      */
     void drop(ServerPlayer player, String reason, String input) {
         long retry = switch (reason) {
-            case LIMIT -> addressing.retryIn(player.getUUID(), GmConfig.FEED_GM_MESSAGES.get());
+            // A conversation line counts against its own, larger limit (G37).
+            case LIMIT -> "conversation".equals(input)
+                    ? addressing.retryInImplicit(player.getUUID(), GmConfig.FEED_GM_MESSAGES.get() * 5)
+                    : addressing.retryIn(player.getUUID(), GmConfig.FEED_GM_MESSAGES.get());
             default -> -1;
         };
         long minutes = retry <= 0 ? -1 : Math.max(1, (retry + 59_999) / 60_000);

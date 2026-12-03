@@ -112,7 +112,6 @@ public final class GmStatusGameTests {
         gm.policies().set(owners(alex.getUUID()));
         ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
         String ticket = ticket(h, gm, alex, "a gold block, no, a diamond one");
-        int sent = gm.receiptsSent();
         long[] ids = new long[3];
         JsonElement first = gm.dispatch().invoke(GM, "build", params("{\"ops\":[{\"op\":\"set\",\"pos\":%s,\"block\":\"minecraft:gold_block\"}],\"wait\":0,\"for\":\"%s\"}",
                 at(h, 4, 2, 4), ticket)).join();
@@ -135,7 +134,15 @@ public final class GmStatusGameTests {
                         throw new GameTestAssertException("second build: " + e);
                     }
                 })
-                .thenWaitUntil(() -> check(gm.receiptsSent() > sent, "no receipt yet"))
+                .thenWaitUntil(() -> h.assertBlockPresent(net.minecraft.world.level.block.Blocks.DIAMOND_BLOCK, new BlockPos(6, 2, 4)))
+                .thenExecute(() -> {
+                    // The agent's closing reply is the receipt (design 4.3): the request's group is formed now.
+                    try {
+                        gm.dispatch().invoke(GM, "say", params("{\"text\":\"done\",\"to\":[\"status-undo\"],\"for\":\"%s\",\"done\":true}", ticket)).join();
+                    } catch (Exception e) {
+                        throw new GameTestAssertException("reply: " + e);
+                    }
+                })
                 .thenExecute(() -> {
                     check(gm.requestChanges(ids[2]).equals(java.util.List.of(ids[2])), "the group is the standing build alone: " + gm.requestChanges(ids[2]));
                     h.getLevel().getServer().getCommands().performPrefixedCommand(alex.createCommandSourceStack(), "gm undo");

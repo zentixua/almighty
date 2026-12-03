@@ -614,7 +614,7 @@ public final class GmServer {
         for (var d : requests.drops()) {
             var p = server.getPlayerList().getPlayer(d.player());
             if (p != null) inbox.notice(p, "almighty.request.dropped." + d.reason());
-            else if (untoldDrops.size() < Requests.MAX_OPEN || untoldDrops.containsKey(d.player())) untoldDrops.put(d.player(), d.reason());
+            else if (untoldDrops.size() < ua.zentix.almighty.feed.Requests.MAX_OPEN || untoldDrops.containsKey(d.player())) untoldDrops.put(d.player(), d.reason());
         }
     }
 

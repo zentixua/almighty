@@ -52,7 +52,7 @@ public final class Requests {
     public static final long IDLE_MS = 60 * 60_000L;
     public static final String DEFAULT_LANE = "talk";
     /** The default ceiling of open requests (E8.5: the owner's {@code feed.max_open_requests}). */
-    static final int MAX_OPEN = 512;
+    public static final int MAX_OPEN = 512;
     public static final int MAX_MESSAGES = 50;
     static final int TEXT = 2000;
     /** The owner's ceilings ({@link #ceilings}); the defaults until set. */

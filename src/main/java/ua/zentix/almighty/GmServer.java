@@ -2705,13 +2705,51 @@ public final class GmServer {
      * as a block write's revert never empties a container filled since. 1 restored, 0 a conflict, -1 its chunk is not
      * loaded. Server thread.
      */
-    private int restoreEdit(Journal.Edited e) {
+    private int restoreEdit(long id, Journal.Edited e) {
         net.minecraft.server.level.ServerLevel level = ua.zentix.almighty.audit.PlayerSnapshot.level(server, e.dim());
         net.minecraft.core.BlockPos pos = net.minecraft.core.BlockPos.of(e.pos());
         if (level == null || level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) == null) return -1;
         net.minecraft.world.level.block.entity.BlockEntity be = level.getBlockEntity(pos);
         if (be == null || e.after() == null || !be.saveWithFullMetadata(level.registryAccess()).equals(e.after())) return 0;
-        return Mc.replaceBlockEntity(level, pos, e.before()) ? 1 : 0;
+        JsonObject meta = journal.describe(id);
+        String method = meta == null || !meta.has("method") ? "" : meta.get("method").getAsString();
+        if (!method.startsWith("bot ") || !(be instanceof net.minecraft.world.Container)) return Mc.replaceBlockEntity(level, pos, e.before()) ? 1 : 0;
+        // G73: a bot's change moved items between this container and the bot. The container goes back only when the
+        // bot gives back what it took out (all or nothing, as a mined block's drops, G12), and what it put in goes back
+        // to the bot; otherwise the container stays as it is (kept): putting the items back while the bot keeps them
+        // would make them twice.
+        ua.zentix.almighty.bot.Bot bot = bots.find(method.substring(4));
+        net.minecraft.server.level.ServerPlayer player = bot == null ? null : bot.player();
+        if (player == null) return 0;
+        java.util.List<net.minecraft.world.item.ItemStack> now = stacks((net.minecraft.world.Container) be);
+        if (!Mc.replaceBlockEntity(level, pos, e.before())) return 0;
+        net.minecraft.world.level.block.entity.BlockEntity was = level.getBlockEntity(pos);
+        java.util.List<net.minecraft.world.item.ItemStack> then = was instanceof net.minecraft.world.Container c ? stacks(c) : java.util.List.of();
+        Map<Integer, Integer> taken = new java.util.HashMap<>(), put = new java.util.HashMap<>();
+        for (var st : then) taken.merge(net.minecraft.world.item.ItemStack.hashItemAndComponents(st), st.getCount(), Integer::sum);
+        for (var st : now) taken.merge(net.minecraft.world.item.ItemStack.hashItemAndComponents(st), -st.getCount(), Integer::sum);
+        for (var n : taken.entrySet()) if (n.getValue() < 0) put.put(n.getKey(), -n.getValue());
+        taken.values().removeIf(v -> v <= 0);
+        if (!taken.isEmpty() && !holds(player.getInventory(), taken)) {
+            Mc.replaceBlockEntity(level, pos, e.after());
+            return 0;
+        }
+        if (!taken.isEmpty()) take(player.getInventory(), taken);
+        for (var st : now) {
+            int h = net.minecraft.world.item.ItemStack.hashItemAndComponents(st), want = put.getOrDefault(h, 0);
+            if (want <= 0) continue;
+            int n = Math.min(want, st.getCount());
+            player.getInventory().placeItemBackInInventory(st.copyWithCount(n));
+            put.put(h, want - n);
+        }
+        return 1;
+    }
+
+    /** Copies of a container's non-empty stacks. */
+    private static java.util.List<net.minecraft.world.item.ItemStack> stacks(net.minecraft.world.Container c) {
+        java.util.List<net.minecraft.world.item.ItemStack> out = new ArrayList<>();
+        for (int i = 0; i < c.getContainerSize(); i++) if (!c.getItem(i).isEmpty()) out.add(c.getItem(i).copy());
+        return out;
     }
 
     /** Changes whose revert is running: a second revert of one is refused until the first ends. */
@@ -3049,7 +3087,7 @@ public final class GmServer {
             int editsPut = 0, editsConflict = 0, editsUnloaded = 0;
             if (only == null) {
                 for (Journal.Edited e : edits) {
-                    switch (restoreEdit(e)) {
+                    switch (restoreEdit(id, e)) {
                         case 1 -> editsPut++;
                         case 0 -> editsConflict++;
                         default -> editsUnloaded++;

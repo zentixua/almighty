@@ -124,15 +124,45 @@ public final class CommandWalk {
         }
     }
 
-    /** The literals of the command that finally runs in a parse ({@link Walked#path}), without resolving anything. */
-    public static List<String> path(CommandDispatcher<CommandSourceStack> dispatcher, ParseResults<CommandSourceStack> parsed) {
+    /** One part of a parse read without resolving anything ({@link #read}): nothing runs, no selector is matched. */
+    public interface Reader {
+        /** A literal (aliases named by their target); {@code restarts}: the command that runs begins after it. */
+        default void literal(String literal, boolean inExecute, boolean restarts) {}
+
+        /** An argument as vanilla parsed it; {@code range} indexes the parsed text ({@code parsed.getReader().getString()}). */
+        default void argument(String name, Object value, StringRange range, boolean inExecute) {}
+    }
+
+    /**
+     * Read a parse part by part in order, resolving nothing: for checks that hold whoever runs the command and wherever
+     * (the deny list, the forgery guard), cheap enough for every GM command at run time.
+     */
+    public static void read(CommandDispatcher<CommandSourceStack> dispatcher, ParseResults<CommandSourceStack> parsed, Reader r) {
         Literals lits = new Literals();
         for (CommandContextBuilder<CommandSourceStack> c = parsed.getContext(); c != null; c = c.getChild()) {
             for (ParsedCommandNode<CommandSourceStack> n : c.getNodes()) {
-                if (n.getNode() instanceof LiteralCommandNode<CommandSourceStack> l) lits.add(dispatcher, l);
+                if (n.getNode() instanceof LiteralCommandNode<CommandSourceStack> l) {
+                    String lit = lits.add(dispatcher, l);
+                    r.literal(lit, lits.inExecute, l.getRedirect() == dispatcher.getRoot());
+                    continue;
+                }
+                ParsedArgument<CommandSourceStack, ?> a = c.getArguments().get(n.getNode().getName());
+                if (a != null) r.argument(n.getNode().getName(), a.getResult(), n.getRange(), lits.inExecute);
             }
         }
-        return lits.list.subList(lits.start, lits.list.size());
+    }
+
+    /** The literals of the command that finally runs in a parse ({@link Walked#path}), without resolving anything. */
+    public static List<String> path(CommandDispatcher<CommandSourceStack> dispatcher, ParseResults<CommandSourceStack> parsed) {
+        List<String> out = new ArrayList<>();
+        read(dispatcher, parsed, new Reader() {
+            @Override
+            public void literal(String literal, boolean inExecute, boolean restarts) {
+                out.add(literal);
+                if (restarts) out.clear();
+            }
+        });
+        return out;
     }
 
     /**
@@ -140,16 +170,14 @@ public final class CommandWalk {
      * write into an entity, block, score or storage, whatever the command after {@code run} is (G102).
      */
     public static boolean stores(CommandDispatcher<CommandSourceStack> dispatcher, ParseResults<CommandSourceStack> parsed) {
-        Literals lits = new Literals();
-        for (CommandContextBuilder<CommandSourceStack> c = parsed.getContext(); c != null; c = c.getChild()) {
-            for (ParsedCommandNode<CommandSourceStack> n : c.getNodes()) {
-                if (n.getNode() instanceof LiteralCommandNode<CommandSourceStack> l) {
-                    lits.add(dispatcher, l);
-                    if (lits.inExecute && l.getLiteral().equals("store")) return true;
-                }
+        boolean[] stores = {false};
+        read(dispatcher, parsed, new Reader() {
+            @Override
+            public void literal(String literal, boolean inExecute, boolean restarts) {
+                if (inExecute && literal.equals("store")) stores[0] = true;
             }
-        }
-        return false;
+        });
+        return stores[0];
     }
 
     private static Walked walkParsed(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command, Visitor v)

@@ -237,7 +237,7 @@ public final class GmRuleGameTests {
             }
             // G125: a function line the deny list refuses (stop, forceload, a crash-sized game rule) is refused in a pack too,
             // whoever writes it.
-            for (String line : new String[] {"stop", "forceload add 0 0", "gamerule randomTickSpeed 100000"}) {
+            for (String line : new String[] {"stop", "forceload add 0 0", "gamerule " + Gt.RULES[1] + " 100000"}) {
                 fenced.addProperty("text", "{\"files\":{\"data/e63/function/load.mcfunction\":\"" + line + "\"}}");
                 RpcException denied = assertRefused(() -> gm.dispatch().invoke(ua.zentix.almighty.bridge.Caller.INTERNAL, "file", fenced).join());
                 check(denied.status() == 400, "a pack's " + line + ": " + denied.getMessage());

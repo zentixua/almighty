@@ -18,8 +18,8 @@ export and import).
 
 - Widen the general mechanism (a row, a kind, an effect-table entry) instead of a special case in code.
 - Read commands, components, NBT and scripts with their real parser (Brigadier walk, `ComponentSerialization`,
-  `TagParser`, the Groovy AST), never with regular expressions over text; `DenyList`'s command entries and
-  `Forgery`'s letters check are known exceptions, not models.
+  `TagParser`, the Groovy AST), never with regular expressions over text. Checks that hold whoever runs a command
+  (the deny list, the forgery guard) read it with `CommandWalk.read`, which resolves nothing.
 - Every 403 `policy` says who can allow it and a plain line (`Gate.explain`, `DispatchTest.everyPolicyRefusalSaysWhoCanAllowIt`).
 - The gate never reads server lists off the server thread: bot names, ops and online players are snapshots.
 - A policy edit an agent makes on its own that grants anything is friction (`PolicyEdits.grants`); words never grant rights.

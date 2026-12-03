@@ -48,7 +48,7 @@ public final class Chat {
         if (requester == null || server.getPlayerList().getPlayer(requester) != null || !(GmServer.of(server) instanceof GmServer gm)) return false;
         String ticket = args.string("for", null);
         var t = ticket == null ? null : gm.tickets().peek(ticket);
-        return t != null && requester.equals(t.player()) && name.equalsIgnoreCase(t.name());
+        return t != null && requester.equals(t.player()) && ua.zentix.almighty.policy.Nodes.isSelf(requester, t.name(), name);
     }
 
     /** A reply for a requester who left: kept for their next join (G87); the result says so. */
@@ -78,7 +78,7 @@ public final class Chat {
         } else if (args.has("to")) {
             List<String> missing = new ArrayList<>();
             for (String name : args.strings("to")) {
-                ServerPlayer p = server.getPlayerList().getPlayerByName(name);
+                ServerPlayer p = ua.zentix.almighty.platform.Mc.playerByName(server, name);
                 if (p == null) missing.add(name);
                 else to.add(p);
             }

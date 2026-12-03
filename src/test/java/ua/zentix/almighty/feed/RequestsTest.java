@@ -300,6 +300,45 @@ class RequestsTest {
         assertNotEquals(a.get("request").getAsString(), say(two, "Cid", "x"), "new ids after a restart do not collide");
     }
 
+    /**
+     * G129: a call with effects under a lease is kept with the request: a holder that hands it back (or a runner that
+     * restarts) leaves the next take told it acted, so it checks before doing it again; a done that leaves follow-ups
+     * open starts them fresh.
+     */
+    @Test
+    void anActedRequestSaysSoAcrossARestart(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("requests.json");
+        Requests one = new Requests(clock::get, file);
+        say(one, "Ann", "a tower");
+        JsonObject a = one.take("gm", null, null, 0, (x, p) -> true);
+        assertFalse(a.has("acted"));
+        one.acted(a.get("lease").getAsString());
+        one.handoff(a.get("lease").getAsString(), "gm", "talk", null);
+        one.save(true);
+        Requests two = new Requests(clock::get, file);
+        two.load((player, name, agent, created, verified, named) -> "t");
+        JsonObject b = two.take("gm", null, null, 0, (x, p) -> true);
+        assertTrue(b.get("acted").getAsBoolean(), "the restarted runner learns it acted: " + b);
+        say(two, "Ann", "and a moat");
+        two.done(b.get("lease").getAsString(), "gm", 1);
+        JsonObject c = two.take("gm", null, null, 0, (x, p) -> true);
+        assertFalse(c.has("acted"), "the follow-up is a new ask: " + c);
+    }
+
+    /** G131: an answer is written within moments, not at the tick's next save: a crash right after never answers twice. */
+    @Test
+    void anAnswerIsSavedAtOnce(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("requests.json");
+        Requests one = new Requests(clock::get, file);
+        say(one, "Ann", "a tower");
+        JsonObject a = one.take("gm", null, null, 0, (x, p) -> true);
+        assertTrue(one.answered(a.get("ticket").getAsString(), List.of()) >= 1);
+        long until = System.currentTimeMillis() + 5_000;
+        while (System.currentTimeMillis() < until && !(Files.exists(file) && Files.readString(file).contains("\"answered\""))) Thread.sleep(20);
+        assertTrue(Files.readString(file).contains("\"answered\""), "written without the tick's save");
+        one.close();
+    }
+
     /** G75: a drop kept for an offline player survives a restart and is told once. */
     @Test
     void anUntoldDropSurvivesARestart(@TempDir Path dir) throws Exception {
@@ -317,8 +356,11 @@ class RequestsTest {
         reply.addProperty("text", "Your house is ready");
         for (int i = 0; i < 10; i++) two.untold(bob, reply);
         List<JsonObject> kept = two.missed(bob);
-        assertEquals(8, kept.size(), "the newest eight");
-        assertEquals("Your house is ready", kept.get(0).get("text").getAsString());
+        assertEquals(8, kept.size(), "eight lines, the owner's feed.kept_lines");
+        // G132: never cut silently: the first line counts what went (10 replies, 7 kept).
+        assertEquals(Requests.CUT, kept.get(0).get("key").getAsString());
+        assertEquals(3, kept.get(0).getAsJsonArray("args").get(0).getAsInt(), "three replies cut");
+        assertEquals("Your house is ready", kept.get(1).get("text").getAsString());
     }
 
     /** G69: downtime never counts toward a restored request's idle hour; its clock starts again at the load. */

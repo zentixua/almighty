@@ -1388,8 +1388,8 @@ public final class GmBotGameTests {
             gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"friends\"\n"));
             ua.zentix.almighty.policy.Nodes.refresh(server);
             joiner = GmGameTests.player(h, "GmTestJoiner", UUID.randomUUID());
-            check(ua.zentix.almighty.feed.FeedListeners.liftedLine(gm, joiner) == null
-                    || !ua.zentix.almighty.feed.FeedListeners.liftedLine(gm, joiner).getString().contains("look like players"),
+            check(ua.zentix.almighty.feed.LiftedNotices.line(gm, joiner) == null
+                    || !ua.zentix.almighty.feed.LiftedNotices.line(gm, joiner).getString().contains("look like players"),
                     "no disguise line while the default holds");
             check(refusedAs(gm, agent, "{\"name\":\"GmTestFriend\"}"), "bot took a whitelisted player name");
             check(refusedAs(gm, agent, "{\"name\":\"GmTestGhost\",\"marker\":false}"), "bot logged in unmarked");
@@ -1402,7 +1402,7 @@ public final class GmBotGameTests {
             java.nio.file.Files.createDirectories(file.getParent());
             java.nio.file.Files.writeString(file, "{\"defaults\": {\"bots.disguise\": \"member\"}}");
             ua.zentix.almighty.policy.rights.MethodDefaults.load(server.getResourceManager(), gm.rightsDir());
-            net.minecraft.network.chat.Component line = ua.zentix.almighty.feed.FeedListeners.liftedLine(gm, joiner);
+            net.minecraft.network.chat.Component line = ua.zentix.almighty.feed.LiftedNotices.line(gm, joiner);
             check(line != null && line.getString().contains("bots that look like players (member and up)"), "joining players are told: " + line);
             JsonObject r = now(gm.dispatch().invoke(agent, "bot.spawn", params("{\"name\":\"GmTestFriend\",\"pos\":%s,\"yaw\":-90}",
                     vec(h, 10.5, GROUND, 10.5)))).getAsJsonObject();

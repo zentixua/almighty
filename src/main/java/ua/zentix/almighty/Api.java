@@ -1116,7 +1116,7 @@ public final class Api {
                 eye = new Vec3(at[0], at[1], at[2]);
             } else {
                 if (name != null) {
-                    viewer = server.getPlayerList().getPlayerByName(name);
+                    viewer = Mc.playerByName(server, name);
                     if (viewer == null) throw RpcException.notFound("Not online: " + name);
                 } else {
                     UUID id;
@@ -1583,7 +1583,7 @@ public final class Api {
                     ids = gm.onMain(() -> {
                         java.util.Set<java.util.UUID> out = new java.util.LinkedHashSet<>();
                         for (String n : wanted) {
-                            ServerPlayer p = gm.server().getPlayerList().getPlayerByName(n);
+                            ServerPlayer p = Mc.playerByName(gm.server(), n);
                             if (p == null) throw RpcException.notFound("No player " + n + " online");
                             out.add(p.getUUID());
                         }

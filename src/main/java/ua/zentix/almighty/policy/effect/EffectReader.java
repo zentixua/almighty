@@ -586,7 +586,7 @@ public final class EffectReader {
             return;
         }
         String name = token.strip();
-        ServerPlayer online = server.getPlayerList().getPlayerByName(name);
+        ServerPlayer online = Mc.playerByName(server, name);
         if (online != null) whom(online, requester, isBot, others, seen);
         else player(UUID.nameUUIDFromBytes(("name:" + name.toLowerCase(java.util.Locale.ROOT)).getBytes(java.nio.charset.StandardCharsets.UTF_8)),
                 name, requester, others, seen);

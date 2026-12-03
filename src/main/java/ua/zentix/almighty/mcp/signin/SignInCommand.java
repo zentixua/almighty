@@ -167,7 +167,7 @@ public final class SignInCommand {
                 }
                 became = Mc.name(Mc.typedBy(source).getGameProfile());
             } else if (player != null) {
-                net.minecraft.server.level.ServerPlayer online = source.getServer().getPlayerList().getPlayerByName(player);
+                net.minecraft.server.level.ServerPlayer online = Mc.playerByName(source.getServer(), player);
                 com.mojang.authlib.GameProfile profile = online != null ? online.getGameProfile() : Mc.cachedProfile(source.getServer(), player);
                 if (profile == null) {
                     source.sendFailure(Component.literal("No player " + player + " (they must have joined this server)"));

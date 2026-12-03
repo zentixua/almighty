@@ -69,7 +69,7 @@ public final class ScriptApi {
 
     /** Online player by name; null if absent. */
     public ServerPlayer player(String name) {
-        return server.getPlayerList().getPlayerByName(name);
+        return Mc.playerByName(server, name);
     }
 
     /**

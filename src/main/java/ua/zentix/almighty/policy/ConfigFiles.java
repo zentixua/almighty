@@ -311,6 +311,8 @@ public final class ConfigFiles {
                         + "), which grants " + grants;
                 Confirmations.Pending pending = decisions.confirmations().ask(Confirmations.Kind.ADMIN, a.caller(), "file", a.raw(),
                         null, Node.POLICY_APPROVE, null, "the agent", display);
+                // G128: a policy edit that grants (owners, presets, ceilings) is the owner's file: only an owner approves it.
+                pending.needed = Role.OWNER;
                 if (pending.count() == 1) decisions.prompt(pending);
                 return Confirmations.waiting(pending, "the owner (it grants " + grants + ")");
             } catch (RpcException e) {

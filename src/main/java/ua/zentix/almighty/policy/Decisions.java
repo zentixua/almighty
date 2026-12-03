@@ -120,7 +120,8 @@ public final class Decisions {
         return all;
     }
 
-    private static boolean mayDecide(UUID id, Confirmations.Pending p) {
+    /** Whether this player may decide an admin request: verified, holding its node and approve, and its role (G128). */
+    public static boolean mayDecide(UUID id, Confirmations.Pending p) {
         return Identity.verified(id) && Nodes.holds(id, p.node) && (p.node == Node.POLICY_APPROVE || Nodes.holds(id, Node.APPROVE))
                 && (p.needed == null || Nodes.role(id).atLeast(p.needed));
     }

@@ -68,6 +68,26 @@ public final class Mc {
         //?}
     }
 
+    /** G133: the online player of this name: an exact match, else the only one matching in another case; null if none or several. */
+    public static ServerPlayer playerByName(MinecraftServer server, String name) {
+        return playerByName(server.getPlayerList().getPlayers(), name);
+    }
+
+    public static ServerPlayer playerByName(java.util.Collection<ServerPlayer> players, String name) {
+        if (name == null) return null;
+        ServerPlayer folded = null;
+        int foldedCount = 0;
+        for (ServerPlayer p : players) {
+            String n = name(p.getGameProfile());
+            if (n.equals(name)) return p;
+            if (n.equalsIgnoreCase(name)) {
+                folded = p;
+                foldedCount++;
+            }
+        }
+        return foldedCount == 1 ? folded : null;
+    }
+
     public static String name(GameProfile profile) {
         //? if >=26.1 {
         /*return profile.name();

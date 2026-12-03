@@ -108,9 +108,9 @@ public final class Declarative {
         }
     }
 
-    /** Whether a say speaks to everyone: anything but a chat line to the creator player themself (case-insensitive). */
+    /** Whether a say speaks to everyone: anything but a chat line to the creator player themself (G133: by who it reaches). */
     public static boolean speaksToAll(String to, String style, Creator c) {
-        return to == null || !style.equals("chat") || c.name() == null || !to.equalsIgnoreCase(c.name());
+        return to == null || !style.equals("chat") || c.name() == null || !ua.zentix.almighty.policy.Nodes.isSelf(c.player(), c.name(), to);
     }
 
     /** Whether events of this type have a place in the world (a block's, or an entity's): cancels can be zone-limited. */

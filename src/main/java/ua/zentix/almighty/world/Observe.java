@@ -109,7 +109,7 @@ public final class Observe {
 
     public static JsonElement player(MinecraftServer server, Args args) throws RpcException {
         String name = args.string("name");
-        ServerPlayer p = server.getPlayerList().getPlayerByName(name);
+        ServerPlayer p = Mc.playerByName(server, name);
         if (p == null) throw RpcException.notFound("Not online: " + name);
         return details(server, p);
     }

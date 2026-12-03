@@ -146,6 +146,16 @@ public final class Dispatch {
 
     private volatile Leases leases;
 
+    /**
+     * G129: a call with effects ran under this lease: its request's work may stand half done if the holder fails, so
+     * the server keeps that with the request (a restarted runner learns it from {@code requests.take}).
+     */
+    private volatile java.util.function.Consumer<String> leaseActed = lease -> { };
+
+    public void leaseActed(java.util.function.Consumer<String> c) {
+        this.leaseActed = c;
+    }
+
     public void leases(Leases l) {
         this.leases = l;
     }
@@ -330,6 +340,9 @@ public final class Dispatch {
             // A refused lease is a refusal like any other: audited.
             tell(agentCaller, name, given, listeners.isEmpty() ? "" : clipped(given, MAX_PARAMS_TEXT), null, e, start, 0);
             throw e;
+        }
+        if (given.get("lease") instanceof com.google.gson.JsonPrimitive lease && !LEASE_SUBJECT.contains(name) && !readOnly.test(name, p)) {
+            leaseActed.accept(lease.getAsString());
         }
         Caller caller = agentCaller.agent() != null && agentCaller.requester() == null && p.has("for")
                 ? agentCaller.withRequester(requester.of(agentCaller, p)) : agentCaller;

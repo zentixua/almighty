@@ -122,10 +122,26 @@ public final class Nodes {
         return false;
     }
 
-    /** The UUID of an online player by name (from the snapshot; any thread), or null. */
+    /** The UUID of an online player by name (from the snapshot; any thread), or null; as {@link Mc#playerByName}. */
     public static UUID onlineId(String name) {
-        for (ServerPlayer p : online.values()) if (Mc.name(p.getGameProfile()).equalsIgnoreCase(name)) return p.getUUID();
-        return null;
+        ServerPlayer p = Mc.playerByName(online.values(), name);
+        return p == null ? null : p.getUUID();
+    }
+
+    /**
+     * G133: whether {@code name} means this player alone: every online player the game matches it to (names match in
+     * any case, and offline-mode servers may hold case twins) is them; with none online, their own name in any case.
+     * Any thread (the snapshot).
+     */
+    public static boolean isSelf(UUID player, String playerName, String name) {
+        if (name == null || player == null) return false;
+        boolean any = false;
+        for (ServerPlayer p : online.values()) {
+            if (!Mc.name(p.getGameProfile()).equalsIgnoreCase(name)) continue;
+            if (!p.getUUID().equals(player)) return false;
+            any = true;
+        }
+        return any || name.equalsIgnoreCase(playerName);
     }
 
     /** Extra roles (the ladder of step 9: {@code /almighty role}); none yet. */

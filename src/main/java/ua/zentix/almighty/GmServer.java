@@ -425,7 +425,7 @@ public final class GmServer {
                     if (to.isEmpty() && asker != null) status.end(asker, !bar);
                     else if (to.isEmpty()) server.getPlayerList().getPlayers().forEach(pl -> status.end(pl.getUUID(), !bar));
                     for (String name : to) {
-                        var pl = server.getPlayerList().getPlayerByName(name);
+                        var pl = Mc.playerByName(server, name);
                         if (pl != null) status.end(pl.getUUID(), !bar);
                     }
                 });
@@ -492,7 +492,7 @@ public final class GmServer {
         status.requests(requests::view);
         requests.tickets(tickets);
         // E8.5: the owner's ceilings; the tickets of every open request stay held whatever the ceiling.
-        requests.ceilings(GmConfig.MAX_OPEN_REQUESTS.get(), GmConfig.REQUEST_IDLE_MINUTES.get() * 60_000L);
+        requests.ceilings(GmConfig.MAX_OPEN_REQUESTS.get(), GmConfig.REQUEST_IDLE_MINUTES.get() * 60_000L, GmConfig.KEPT_LINES.get());
         if (requests.maxOpen() > 512) tickets.capacity(requests.maxOpen() * ua.zentix.almighty.feed.Requests.MAX_MESSAGES + 8192);
         int restored = requests.load(tickets::restore);
         if (restored > 0) LOG.info("Almighty: {} open requests from the last run are back in the queue", restored);
@@ -506,6 +506,7 @@ public final class GmServer {
             return new Dispatch.Binding(b.player(), b.name(), b.ticket() != null && tickets.peek(b.ticket()) != null ? b.ticket() : null,
                     b.system() && b.creator() == null);
         });
+        dispatch.leaseActed(requests::acted);
         // G39: a ticket of a request another lease holds answers only through that lease. A call the server runs again
         // after its player's confirmation is the player's own yes, whoever holds the request now.
         dispatch.held(ticket -> Confirmations.running() != null ? null : requests.leaseHolding(ticket));
@@ -544,7 +545,7 @@ public final class GmServer {
             // The player list is read on the server thread.
             server.execute(() -> {
                 for (String n : to) {
-                    var online = server.getPlayerList().getPlayerByName(n);
+                    var online = Mc.playerByName(server, n);
                     java.util.UUID id = online != null ? online.getUUID() : memory.uuidOf(n);
                     if (id != null) memory.said(id, online != null ? Mc.name(online.getGameProfile()) : n, line, now);
                 }
@@ -966,6 +967,7 @@ public final class GmServer {
         sendReceipts();
         decisions.tick(server.getTickCount());
         if (server.getTickCount() % 20 == 0) {
+            lifted.tick(this, server.getPlayerList().getPlayers());
             Nodes.refresh(server);
             ua.zentix.almighty.policy.rights.MethodDefaults.refresh(server.getResourceManager(), rightsDir, System.currentTimeMillis());
         }
@@ -1182,6 +1184,13 @@ public final class GmServer {
 
     public ua.zentix.almighty.policy.Quotas quotas() {
         return quotas;
+    }
+
+    private final ua.zentix.almighty.feed.LiftedNotices lifted = new ua.zentix.almighty.feed.LiftedNotices();
+
+    /** G130: the lifted rows each online player was told; new ones are told as they are lifted. */
+    public ua.zentix.almighty.feed.LiftedNotices lifted() {
+        return lifted;
     }
 
     public ua.zentix.almighty.packs.Packs packs() {
@@ -1703,7 +1712,7 @@ public final class GmServer {
         } else if (a.has("until")) {
             until = ua.zentix.almighty.policy.RoleCalls.until(a.string("until"), policies.current().timezone(), java.time.Instant.now());
         }
-        net.minecraft.server.level.ServerPlayer online = server.getPlayerList().getPlayerByName(name);
+        net.minecraft.server.level.ServerPlayer online = Mc.playerByName(server, name);
         // The cache lookup (which may ask Mojang) ran on the bridge thread: `looked`.
         com.mojang.authlib.GameProfile profile = online != null ? online.getGameProfile() : looked;
         if (profile == null) throw RpcException.notFound("No player " + name + " (they must have joined this server)");
@@ -1718,9 +1727,14 @@ public final class GmServer {
         if (ownerApproved && (!a.raw().has(ROLE_PLAYER) || !a.raw().get(ROLE_PLAYER).getAsString().equals(id.toString()))) {
             throw RpcException.conflict(name + " is not the player this was proposed for: not applied");
         }
-        if (a.caller().agent() == null || ownerApproved) {
+        if (ownerApproved) {
+            // G128: an approval gives what its decider could give themself, never more (an admin holding a delegated
+            // almighty.policy.approve gives roles below their own, bound by their own grant's end).
+            granter = Nodes.role(approved.decider);
+            by = approved.deciderName + " (approved)";
+        } else if (a.caller().agent() == null) {
             granter = ua.zentix.almighty.policy.Role.OWNER;
-            by = ownerApproved ? approved.deciderName + " (approved)" : a.caller().name();
+            by = a.caller().name();
         } else if (a.caller().requester() != null) {
             Gate.Rights r = gate.rights(a.caller(), a.raw());
             granter = r.effective();
@@ -1737,13 +1751,18 @@ public final class GmServer {
                 proposal.addProperty(ROLE_PLAYER, id.toString());
                 Confirmations.Pending pending = decisions.confirmations().ask(Confirmations.Kind.ADMIN, a.caller(), "role", proposal,
                         null, ua.zentix.almighty.policy.Node.POLICY_APPROVE, null, "the agent", text);
+                // G128 (principle 3): whoever approves it holds a role above both the one given and the one replaced.
+                ua.zentix.almighty.policy.Role reach = role == null ? ua.zentix.almighty.policy.Role.GUEST : role;
+                if (before != null && before.role().compareTo(reach) > 0) reach = before.role();
+                pending.needed = ua.zentix.almighty.policy.Role.values()[Math.min(reach.ordinal() + 1, ua.zentix.almighty.policy.Role.OWNER.ordinal())];
                 if (pending.count() == 1) decisions.prompt(pending);
                 throw Confirmations.waiting(pending, "the owner (it grants a role)");
             }
             granter = ua.zentix.almighty.policy.Role.OWNER;
         }
         String why = roles.setUntil(id, Mc.name(profile), role, until, granter,
-                a.caller().agent() != null && !ownerApproved ? ua.zentix.almighty.policy.Roles.boundBy(a.caller().requester(), granter) : null, by);
+                ownerApproved ? ua.zentix.almighty.policy.Roles.boundBy(approved.decider, granter)
+                        : a.caller().agent() != null ? ua.zentix.almighty.policy.Roles.boundBy(a.caller().requester(), granter) : null, by);
         if (why != null) throw new RpcException(403, "policy", why);
         Nodes.refresh(server);
         // G52: a grant on a ticket applies at once (an owner or admin asked), and the requester gets the server's own
@@ -1829,6 +1848,8 @@ public final class GmServer {
             proposal.addProperty(GRANT_UNTIL, until);
             Confirmations.Pending pending = decisions.confirmations().ask(Confirmations.Kind.ADMIN, a.caller(), "grant", proposal,
                     null, ua.zentix.almighty.policy.Node.POLICY_APPROVE, null, "the agent", "grant: the agent proposes " + words);
+            // G128: a right lifted for a role is the owner's table: only an owner approves it.
+            pending.needed = ua.zentix.almighty.policy.Role.OWNER;
             if (pending.count() == 1) decisions.prompt(pending);
             throw Confirmations.waiting(pending, "the owner (it grants a right)");
         }

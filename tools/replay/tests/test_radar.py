@@ -121,6 +121,34 @@ class Radar(unittest.TestCase):
         fails = analyze.gate(analyze.radar(fixture(), slow), last)
         self.assertEqual(2, len(fails), fails)
 
+    def test_the_release_checks_committed_radars_offline(self):
+        """G42: --check reads the committed radars (no replay output, no model): a missing one names the file, a
+        regression against the last release's fails, the same radar passes, and the first release only needs its own."""
+        import io
+        import json
+        import tempfile
+        from contextlib import redirect_stdout
+        with tempfile.TemporaryDirectory() as d:
+            last, now, worse = (os.path.join(d, f + ".json") for f in ("v1", "v2", "v3"))
+            json.dump(analyze.radar(fixture(), LOAD), open(last, "w"))
+            json.dump(analyze.radar(fixture(), LOAD), open(now, "w"))
+            bad = fixture()
+            for r in bad:
+                if r["id"] == "serious_stop":
+                    r["pass_"] = False
+            json.dump(analyze.radar(bad, LOAD), open(worse, "w"))
+            out = io.StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(0, analyze.check(now, last))
+                self.assertEqual(0, analyze.check(now))
+                self.assertEqual(1, analyze.check(worse, last))
+                self.assertEqual(1, analyze.check(os.path.join(d, "v9.json"), last))
+                self.assertEqual(1, analyze.check(now, os.path.join(d, "v0.json")))
+            self.assertIn("v9.json", out.getvalue())
+            self.assertIn("REGRESSION", out.getvalue())
+        self.assertEqual(0, analyze.check(os.path.join(os.path.dirname(analyze.__file__), "radar", "v1.0.0.json"), "v1.0.0"),
+                         "the shipped radar reads as one")
+
     def test_markdown_lists_every_axis(self):
         md = analyze.radar_md(analyze.radar(fixture(), LOAD))
         for axis in ("kind", "who", "norms", "role", "scale", "mods", "time_span"):

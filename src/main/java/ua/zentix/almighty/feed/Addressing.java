@@ -97,7 +97,16 @@ public final class Addressing {
 
     /** How long until {@link #allow} would let this player's next message through (ms); 0 if it would now. */
     public long retryIn(UUID player, int perHour) {
-        Deque<Long> times = sent.get(player);
+        return retryIn(sent, player, perHour);
+    }
+
+    /** How long until {@link #allowImplicit} would let this player's next implicit line through (ms); 0 if it would now. */
+    public long retryInImplicit(UUID player, int perHour) {
+        return retryIn(implicit, player, perHour);
+    }
+
+    private long retryIn(Map<UUID, Deque<Long>> table, UUID player, int perHour) {
+        Deque<Long> times = table.get(player);
         long now = clockMillis.getAsLong();
         if (times == null || times.size() < perHour || times.isEmpty()) return 0;
         // The oldest messages in the window leave it one by one: the one that frees a place is size - perHour from the front.

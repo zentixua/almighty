@@ -7,6 +7,7 @@ import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.memory.Privacy;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -257,6 +258,26 @@ class RequestsTest {
         assertEquals("new-Ann", a.get("ticket").getAsString());
         assertEquals("Bob", two.take("gm", null, null, 0, (x, p) -> true).get("player").getAsString());
         assertNotEquals(a.get("request").getAsString(), say(two, "Cid", "x"), "new ids after a restart do not collide");
+    }
+
+    /**
+     * G40: opening a request or adding a message schedules the write (within {@link Requests#SAVE_COALESCE_MS}, off the
+     * caller's thread), so a crash right after loses neither; a burst of messages shares the write.
+     */
+    @Test
+    void aNewRequestIsWrittenWithoutWaitingForTheTick(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("requests.json");
+        Requests rq = new Requests(clock::get, file);
+        say(rq, "Ann", "a tower");
+        say(rq, "Ann", "make it taller");
+        long deadline = System.nanoTime() + 5_000_000_000L;
+        while (!(Files.exists(file) && Files.readString(file).contains("make it taller")) && System.nanoTime() < deadline) Thread.sleep(20);
+        String text = Files.readString(file);
+        assertTrue(text.contains("a tower") && text.contains("make it taller"), "written with no tick and no stop: " + text);
+        // What a crash leaves is what a restart reads.
+        Requests after = new Requests(clock::get, file);
+        assertEquals(1, after.load((player, name, agent, created, verified, named) -> "t-" + created));
+        rq.close();
     }
 
     /** An act finishing after done (a build) still belongs to its request, with its flags, for 30 minutes. */

@@ -175,6 +175,58 @@ class DispatchTest {
         }
     }
 
+    /**
+     * G39, never two answers: a turn whose lease ended cannot answer by ticket ({@code for}) once another worker holds
+     * the request; while the request is queued the ticket still answers (other harnesses work by ticket), and the
+     * holder's own lease and the requests methods are untouched. Wires the real Requests as GmServer does.
+     */
+    @Test
+    void aTicketOfARequestAnotherLeaseHoldsIsRefused() throws Exception {
+        AtomicLong now = new AtomicLong(1_000_000);
+        ua.zentix.almighty.policy.Tickets tickets = new ua.zentix.almighty.policy.Tickets(now::get);
+        ua.zentix.almighty.feed.Requests rq = new ua.zentix.almighty.feed.Requests(now::get, null);
+        rq.tickets(tickets);
+        java.util.UUID ann = java.util.UUID.randomUUID();
+        String id = ua.zentix.almighty.policy.Tickets.newId();
+        tickets.mint(id, ann, "Ann", "gm", 1, true);
+        rq.message(ann, "Ann", "gm", new ua.zentix.almighty.feed.Requests.Message(id, "build me a hut", now.get(), "gm", null,
+                "minecraft:overworld", new int[] {0, 64, 0}), true, false);
+        Dispatch d = new Dispatch(Map.of("say", a -> CompletableFuture.completedFuture(a.raw()),
+                "requests.heartbeat", a -> CompletableFuture.completedFuture(a.raw())), List.of(), (m, p) -> false, now::get);
+        d.requester((caller, params) -> {
+            try {
+                return tickets.check(params.get("for").getAsString(), caller.name()).player();
+            } catch (RpcException e) {
+                return null;
+            }
+        });
+        d.leases((caller, lease) -> {
+            var b = rq.bound(lease, caller.name());
+            return new Dispatch.Binding(b.player(), b.name(), b.ticket());
+        });
+        d.held(rq::leaseHolding);
+        String say = "{\"text\":\"done\",\"for\":\"" + id + "\"}";
+        // Queued: nobody holds it, the ticket answers.
+        d.invoke(gm, "say", json(say)).get();
+        String first = rq.take("gm", null, "w1", 0, (a, p) -> true).get("lease").getAsString();
+        d.invoke(gm, "say", json("{\"text\":\"done\",\"for\":\"" + id + "\",\"lease\":\"" + first + "\"}")).get();
+        // w1's turn stalls past its lease; w2 takes the request again.
+        now.addAndGet(ua.zentix.almighty.feed.Requests.LEASE_MS + 1);
+        String second = rq.take("gm", null, "w2", 0, (a, p) -> true).get("lease").getAsString();
+        RpcException late = assertThrows(RpcException.class, () -> d.invoke(gm, "say", json(say)));
+        assertEquals(409, late.status(), "the lost turn's answer by ticket alone");
+        assertEquals("lease", late.code());
+        RpcException stale = assertThrows(RpcException.class,
+                () -> d.invoke(gm, "say", json("{\"text\":\"done\",\"for\":\"" + id + "\",\"lease\":\"" + first + "\"}")));
+        assertEquals(409, stale.status(), "the lost turn's old lease beside the ticket");
+        d.invoke(gm, "say", json("{\"text\":\"done\",\"for\":\"" + id + "\",\"lease\":\"" + second + "\"}")).get();
+        d.invoke(gm, "say", json("{\"text\":\"done\",\"lease\":\"" + second + "\"}")).get();
+        d.invoke(Caller.INTERNAL, "say", json(say)).get();
+        d.invoke(gm, "requests.heartbeat", json("{\"lease\":\"" + first + "\",\"for\":\"" + id + "\"}")).get();
+        rq.done(second, "gm");
+        d.invoke(gm, "say", json(say)).get();
+    }
+
     /** E0.11: a call whose change is not fully undoable says so in its result (on a copy: results can be shared). */
     @Test
     void aPartlyRecordedChangeIsSaidInTheResult() throws Exception {

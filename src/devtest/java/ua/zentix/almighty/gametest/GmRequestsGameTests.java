@@ -110,6 +110,13 @@ public final class GmRequestsGameTests {
             } catch (RpcException e) {
                 check(e.status() == 409 && e.code().equals("lease"), "refused as an ended lease: " + e.getMessage());
             }
+            // G39: nor by the request's ticket alone, while worker b holds the request.
+            try {
+                gm.dispatch().invoke(GM, "say", params("{\"text\":\"On it!\",\"to\":[\"x1-ann\"],\"for\":\"%s\"}", a.get("ticket").getAsString()));
+                throw new GameTestAssertException("the dead worker's late reply by ticket ran");
+            } catch (RpcException e) {
+                check(e.status() == 409 && e.code().equals("lease"), "refused: another lease holds it: " + e.getMessage());
+            }
             call(gm, "say", params("{\"text\":\"On it!\",\"to\":[\"x1-ann\"],\"lease\":\"%s\"}", live));
             check(call(gm, "requests.done", params("{\"lease\":\"%s\"}", live)).get("closed").getAsBoolean(), "closed");
             String ctx = gm.memory().context(ann.getUUID(), "x1-ann", "lighthouse", null, null);

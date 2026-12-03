@@ -139,16 +139,37 @@ public final class Dispatch {
         this.leases = l;
     }
 
+    /**
+     * The lease holding the open request one of whose messages carries a ticket (G39), or null: queued, closed, or
+     * not a request's ticket (a chat button's), or a call the server runs again after a player's confirmation.
+     */
+    @FunctionalInterface
+    public interface Held {
+        String lease(String ticket);
+    }
+
+    private volatile Held held = t -> null;
+
+    public void held(Held h) {
+        this.held = h;
+    }
+
     /** Methods that act on the lease itself: the lease is their subject, not a binding. */
     static final Set<String> LEASE_SUBJECT = Set.of("requests.take", "requests.heartbeat", "requests.handoff", "requests.done");
 
     /**
      * A call carrying {@code lease} acts only as that request's player (scaling X2): {@code for} is derived from the
      * lease (the request's newest ticket); a {@code for} naming another player's message is 400
-     * {@code wrong_requester}; an ended lease is refused, so a worker whose lease ran out cannot answer twice.
+     * {@code wrong_requester}; an ended lease is refused, so a worker whose lease ran out cannot answer twice. A call
+     * whose {@code for} is a message of a request another lease holds now is 409 {@code lease} too (G39): a turn that
+     * lost its lease cannot answer by ticket beside the worker that took the request again.
      */
     private JsonObject bindLease(Caller caller, String method, JsonObject p) throws RpcException {
-        if (caller.agent() == null || !p.has("lease") || p.get("lease").isJsonNull() || LEASE_SUBJECT.contains(method)) return p;
+        if (caller.agent() == null || LEASE_SUBJECT.contains(method)) return p;
+        if (!p.has("lease") || p.get("lease").isJsonNull()) {
+            heldElsewhere(p, null);
+            return p;
+        }
         if (!p.get("lease").isJsonPrimitive() || !p.get("lease").getAsJsonPrimitive().isString()) {
             throw RpcException.badRequest("lease: the lease string requests.take gave");
         }
@@ -165,6 +186,7 @@ public final class Dispatch {
                 throw new RpcException(400, "wrong_requester", "for is not a message of " + b.name()
                         + ", whose request this lease holds: a lease acts only for its own player");
             }
+            heldElsewhere(p, p.get("lease").getAsString());
             return bound;
         }
         if (b.ticket() == null && b.system()) return bound;   // a wake of the agent's own rule: the agent acts unasked
@@ -173,6 +195,16 @@ public final class Dispatch {
         }
         bound.addProperty("for", b.ticket());
         return bound;
+    }
+
+    /** G39: {@code for} names a message of a request a lease other than {@code own} holds now → 409 {@code lease}. */
+    private void heldElsewhere(JsonObject p, String own) throws RpcException {
+        if (!p.has("for") || !p.get("for").isJsonPrimitive() || !p.get("for").getAsJsonPrimitive().isString()) return;
+        String holder = held.lease(p.get("for").getAsString());
+        if (holder != null && !holder.equals(own)) {
+            throw new RpcException(409, "lease", "Another worker holds this player's request now (this turn's lease ended"
+                    + " or it never held it): it answers them; stop here");
+        }
     }
 
     /** A check on every call before it runs; throws to refuse. */

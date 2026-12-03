@@ -283,6 +283,13 @@ public final class Requests {
      * are open and every one is leased (the message is then dropped, and told, as a capacity drop).
      */
     public String message(UUID player, String name, String agent, Message m, boolean verified, boolean named) {
+        String id = add(player, name, agent, m, verified, named);
+        // G40: a request lives in the mod until answered, crash or not: written within moments, off this thread.
+        if (id != null) saveSoon();
+        return id;
+    }
+
+    private String add(UUID player, String name, String agent, Message m, boolean verified, boolean named) {
         lock.lock();
         try {
             Request r = find(player, agent);
@@ -417,6 +424,18 @@ public final class Requests {
         lock.lock();
         try {
             for (Request r : open.values()) for (Message m : r.messages) if (ticket.equals(m.ticket())) return r.id;
+            return null;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** The lease holding the open request one of whose messages carries {@code ticket}, or null (queued, or none). */
+    public String leaseHolding(String ticket) {
+        lock.lock();
+        try {
+            expire(clock.getAsLong());
+            for (Request r : open.values()) for (Message m : r.messages) if (ticket.equals(m.ticket())) return r.lease;
             return null;
         } finally {
             lock.unlock();
@@ -1049,38 +1068,57 @@ public final class Requests {
 
     // ---- restart ------------------------------------------------------------------------------------------------
 
-    private java.util.concurrent.ExecutorService writer;
+    private java.util.concurrent.ScheduledThreadPoolExecutor writer;
+    /** Guards {@link #writer} only: {@link #save} holds this object's monitor while it writes, which no caller waits on. */
+    private final Object writerLock = new Object();
     private final java.util.concurrent.atomic.AtomicBoolean writeQueued = new java.util.concurrent.atomic.AtomicBoolean();
+    /** How long a scheduled write waits, so a burst of messages shares one write (G40: the crash window). */
+    static final long SAVE_COALESCE_MS = 200;
 
-    /** Write the open requests on a thread of their own if they changed (called from the tick; never writes on it). */
+    /**
+     * Write the open requests on a thread of their own if they changed, within {@link #SAVE_COALESCE_MS} (any thread;
+     * never writes on the caller's, never waits for a write). Called when a request opens or takes a message (G40: a
+     * crash loses at most that window, not the 5 s between the tick's saves) and from the tick for everything else.
+     */
     public void saveSoon() {
         if (file == null || !writeQueued.compareAndSet(false, true)) return;
-        synchronized (this) {
+        synchronized (writerLock) {
             if (writer == null) {
-                writer = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                writer = new java.util.concurrent.ScheduledThreadPoolExecutor(1, r -> {
                     Thread t = new Thread(r, "Almighty requests");
                     t.setDaemon(true);
                     return t;
                 });
             }
-            writer.execute(() -> {
-                writeQueued.set(false);
-                save(false);
-            });
+            try {
+                writer.schedule(() -> {
+                    writeQueued.set(false);
+                    save(false);
+                }, SAVE_COALESCE_MS, TimeUnit.MILLISECONDS);
+            } catch (java.util.concurrent.RejectedExecutionException closing) {
+                writeQueued.set(false);   // the server is stopping: close() writes everything
+            }
         }
     }
 
     /** Server stop: write now (whatever changed) and end the writer thread. */
     public void close() {
-        synchronized (this) {
-            if (writer != null) writer.shutdown();
+        java.util.concurrent.ScheduledThreadPoolExecutor w;
+        synchronized (writerLock) {
+            w = writer;
+            writer = null;
+        }
+        if (w != null) {
+            // A write still waiting is cancelled: the final save below writes everything.
+            w.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
+            w.shutdown();
             try {
-                if (writer != null) writer.awaitTermination(5, TimeUnit.SECONDS);
+                w.awaitTermination(5, TimeUnit.SECONDS);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
-            writer = null;
         }
+        writeQueued.set(false);
         save(true);
     }
 

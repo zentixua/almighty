@@ -292,8 +292,8 @@ public final class GmUndoGameTests {
     }
 
     /**
-     * Cost of watching players' inventory slots (the only part of a player recorded): 20 players with 36 full stacks
-     * each, watched around one call that changes nothing.
+     * Cost of an item command's capture (the only part of a player recorded, PlayerSnapshot): 20 targeted players with
+     * 36 full stacks each, captured around one command that changes nothing.
      * Logged for the PR; bounded loosely here (CI machines vary).
      */
     @GameTest(template = "floor", batch = "gm_undo_cost", timeoutTicks = 100)
@@ -311,7 +311,7 @@ public final class GmUndoGameTests {
             try {
                 for (int run = 0; run < 20; run++) {
                     long t0 = System.nanoTime();
-                    PlayerSnapshot.around(h.getLevel().getServer(), c, () -> 0);
+                    PlayerSnapshot.around(h.getLevel().getServer(), c, ps, () -> 0);
                     best = Math.min(best, System.nanoTime() - t0);
                 }
             } finally {
@@ -319,12 +319,157 @@ public final class GmUndoGameTests {
             }
             check(c.count() == 0, "nothing changed, nothing recorded");
             double perPlayerUs = best / 1000.0 / ps.size();
-            LogUtils.getLogger().info("Almighty F6: watching {} players around one call took {} us ({} us per player)", ps.size(),
+            LogUtils.getLogger().info("Almighty F6: capturing {} players around one item command took {} us ({} us per player)", ps.size(),
                     String.format(Locale.ROOT, "%.0f", best / 1000.0), String.format(Locale.ROOT, "%.1f", perPlayerUs));
-            check(perPlayerUs < 500, "watching costs " + perPlayerUs + " us per player");
+            check(perPlayerUs < 500, "capturing costs " + perPlayerUs + " us per player");
         } finally {
             leave(h, ps.toArray(ServerPlayer[]::new));
         }
+        h.succeed();
+    }
+
+    /** Run {@code then} once every job of an undo's result finished. */
+    private static void whenReverted(GameTestHelper h, GmServer gm, JsonObject undone, Runnable then) {
+        h.succeedWhen(() -> {
+            for (var j : undone.getAsJsonArray("jobs")) {
+                check(gm.jobs().get(j.getAsLong()).state().finished(), "the revert still runs");
+            }
+            then.run();
+        });
+    }
+
+    /**
+     * {@code clone} records its destination (the table's third box element) and, in move mode, its source: the undo puts
+     * the copied box back as it was and the moved block back where it stood.
+     */
+    @GameTest(template = "floor", batch = "gm_undo_clone", timeoutTicks = 200)
+    public static void cloneUndoRestoresDestinationAndMovedSource(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        BlockPos a = h.absolutePos(new BlockPos(1, 2, 1)), to = h.absolutePos(new BlockPos(4, 2, 1)), moved = h.absolutePos(new BlockPos(1, 2, 4));
+        h.getLevel().setBlockAndUpdate(a, net.minecraft.world.level.block.Blocks.GOLD_BLOCK.defaultBlockState());
+        h.getLevel().setBlockAndUpdate(to, net.minecraft.world.level.block.Blocks.STONE.defaultBlockState());
+        long id = command(gm, String.format(Locale.ROOT, "clone %d %d %d %d %d %d %d %d %d", a.getX(), a.getY(), a.getZ(), a.getX(), a.getY(), a.getZ(),
+                to.getX(), to.getY(), to.getZ()), String.format(Locale.ROOT, "clone %d %d %d %d %d %d %d %d %d replace move", a.getX(), a.getY(), a.getZ(),
+                a.getX(), a.getY(), a.getZ(), moved.getX(), moved.getY(), moved.getZ()));
+        check(h.getLevel().getBlockState(to).is(net.minecraft.world.level.block.Blocks.GOLD_BLOCK) && h.getLevel().getBlockState(a).isAir()
+                && h.getLevel().getBlockState(moved).is(net.minecraft.world.level.block.Blocks.GOLD_BLOCK), "cloned and moved");
+        check(gm.journal().describe(id).get("positions").getAsLong() == 3, "three writes recorded: " + gm.journal().describe(id));
+        JsonObject r = undo(gm, id);
+        whenReverted(h, gm, r, () -> {
+            check(h.getLevel().getBlockState(to).is(net.minecraft.world.level.block.Blocks.STONE), "the destination is stone again");
+            check(h.getLevel().getBlockState(a).is(net.minecraft.world.level.block.Blocks.GOLD_BLOCK), "the moved block is back");
+            check(h.getLevel().getBlockState(moved).isAir(), "its new place is empty again");
+            h.getLevel().setBlockAndUpdate(a, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState());
+            h.getLevel().setBlockAndUpdate(to, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState());
+        });
+    }
+
+    /**
+     * A {@code setblock} over a full chest: the box copy keeps the chest's data from before the write (on 1.21.1 the
+     * command empties it first; 26.x does not drop it), so the undo brings the chest back full, and nothing dropped.
+     */
+    @UndoCase(kind = "blocks", command = "setblock ~ ~ ~ minecraft:stone")
+    @GameTest(template = "floor", batch = "gm_undo_full_chest", timeoutTicks = 200)
+    public static void setblockOverAFullChestBringsItBackFull(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
+        h.getLevel().setBlockAndUpdate(at, net.minecraft.world.level.block.Blocks.CHEST.defaultBlockState());
+        ((net.minecraft.world.level.block.entity.ChestBlockEntity) h.getLevel().getBlockEntity(at)).setItem(0, new ItemStack(Items.DIAMOND, 4));
+        long id = command(gm, String.format(Locale.ROOT, "setblock %d %d %d minecraft:stone", at.getX(), at.getY(), at.getZ()));
+        check(h.getLevel().getBlockState(at).is(net.minecraft.world.level.block.Blocks.STONE), "written");
+        AABB area = new AABB(at).inflate(4);
+        check(h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, area).isEmpty(), "nothing dropped");
+        JsonObject r = undo(gm, id);
+        whenReverted(h, gm, r, () -> {
+            check(h.getLevel().getBlockEntity(at) instanceof net.minecraft.world.level.block.entity.ChestBlockEntity c
+                    && c.getItem(0).is(Items.DIAMOND) && c.getItem(0).getCount() == 4, "the chest is back full");
+            check(h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, area).isEmpty(), "no diamond lies beside it");
+            h.getLevel().setBlockAndUpdate(at, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState());
+        });
+    }
+
+    /**
+     * A summon under {@code execute as … at @s} runs once per fork: each fork's spawn place is watched (the table's
+     * {@code at}), so every entity it made carries the change's tag and the undo removes them all.
+     */
+    @UndoCase(kind = "spawn", command = "summon minecraft:pig ~ ~ ~ {NoAI:1b}")
+    @GameTest(template = "floor", batch = "gm_undo_summon_forks", timeoutTicks = 100)
+    public static void summonUnderExecuteAsAtIsUndoneForEveryFork(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer a = player(h, "u5fork-a", UUID.randomUUID()), b = player(h, "u5fork-b", UUID.randomUUID());
+        try {
+            BlockPos pa = h.absolutePos(new BlockPos(1, 2, 1)), pb = h.absolutePos(new BlockPos(7, 2, 7));
+            a.setPos(pa.getX() + 0.5, pa.getY(), pa.getZ() + 0.5);
+            b.setPos(pb.getX() + 0.5, pb.getY(), pb.getZ() + 0.5);
+            a.addTag("u5fork");
+            b.addTag("u5fork");
+            long id = command(gm, "execute as @a[tag=u5fork] at @s run summon minecraft:pig ~ ~ ~ {NoAI:1b,Tags:[\"u5pig\"]}");
+            String tag = Journal.summonTag(id);
+            AABB box = new AABB(h.absolutePos(new BlockPos(0, 0, 0))).inflate(16);
+            check(h.getLevel().getEntities((Entity) null, box, e -> Mc.tags(e).contains("u5pig") && Mc.tags(e).contains(tag)).size() == 2,
+                    "both forks' pigs carry the tag: " + gm.journal().describe(id));
+            JsonObject r = undo(gm, id);
+            check(r.getAsJsonObject("entities").get("removed").getAsInt() == 2, "both removed: " + r);
+            check(h.getLevel().getEntities((Entity) null, box, e -> Mc.tags(e).contains("u5pig") && !e.isRemoved()).isEmpty(), "none left");
+        } finally {
+            leave(h, a, b);
+        }
+        h.succeed();
+    }
+
+    /** {@code execute store … block} writes after its command, where no record follows it: the change says it is partial. */
+    @GameTest(template = "floor", batch = "gm_undo_store", timeoutTicks = 100)
+    public static void executeStoreBlockLeavesTheChangePartial(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        BlockPos chest = h.absolutePos(new BlockPos(3, 2, 3)), mark = h.absolutePos(new BlockPos(5, 2, 5));
+        h.getLevel().setBlockAndUpdate(chest, net.minecraft.world.level.block.Blocks.CHEST.defaultBlockState());
+        com.google.gson.JsonArray cmds = new com.google.gson.JsonArray();
+        cmds.add(String.format(Locale.ROOT, "setblock %d %d %d minecraft:stone", mark.getX(), mark.getY(), mark.getZ()));
+        cmds.add(String.format(Locale.ROOT, "execute store result block %d %d %d LootTableSeed long 1 run seed", chest.getX(), chest.getY(), chest.getZ()));
+        JsonObject call = new JsonObject();
+        call.add("commands", cmds);
+        gm.dispatch().invoke(GM, "command", call).join();
+        long id = newest(gm);
+        JsonObject d = gm.journal().describe(id);
+        check(d.has("unrecorded") && "partial".equals(d.get("undo").getAsString()), "partial: " + d);
+        h.getLevel().setBlockAndUpdate(chest, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState());
+        h.getLevel().setBlockAndUpdate(mark, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState());
+        h.succeed();
+    }
+
+    /**
+     * The box copy's cost (the journal's record of a block command, CommandRecord): a 64 × 32 × 64 box (131 072
+     * positions, the call's volume bound) copied before a command and compared after it. The fill replaces only bedrock
+     * (none there; vanilla refuses a fill that size anyway), so it writes nothing and the time measured is the copy's. Logged for the PR; bounded loosely here.
+     */
+    @GameTest(template = "floor", batch = "gm_undo_box_cost", timeoutTicks = 200)
+    public static void boxCopyCost(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        BlockPos lo = h.absolutePos(new BlockPos(0, 1, 0));
+        for (int cx = (lo.getX() >> 4); cx <= ((lo.getX() + 63) >> 4); cx++) {
+            for (int cz = (lo.getZ() >> 4); cz <= ((lo.getZ() + 63) >> 4); cz++) h.getLevel().getChunk(cx, cz);
+        }
+        String fill = String.format(Locale.ROOT, "fill %d %d %d %d %d %d minecraft:air replace minecraft:bedrock", lo.getX(), lo.getY(), lo.getZ(), lo.getX() + 63, lo.getY() + 31, lo.getZ() + 63);
+        var server = h.getLevel().getServer();
+        var vec = net.minecraft.world.phys.Vec3.atCenterOf(lo);
+        long plain = Long.MAX_VALUE, recorded = Long.MAX_VALUE;
+        for (int run = 0; run < 5; run++) {
+            long t0 = System.nanoTime();
+            ua.zentix.almighty.act.CommandRunner.run(server, h.getLevel(), vec, null, List.of(fill), true);
+            plain = Math.min(plain, System.nanoTime() - t0);
+            Journal.Change c = gm.journal().begin("gm", "test", null);
+            try {
+                t0 = System.nanoTime();
+                Journal.with(c, () -> ua.zentix.almighty.act.CommandRunner.run(server, h.getLevel(), vec, null, List.of(fill), true));
+                recorded = Math.min(recorded, System.nanoTime() - t0);
+            } finally {
+                c.release();
+            }
+        }
+        double ms = (recorded - plain) / 1e6;
+        LogUtils.getLogger().info("Almighty journal: copying a box of 131072 positions before and after a command took {} ms (the command alone {} ms)",
+                String.format(Locale.ROOT, "%.2f", ms), String.format(Locale.ROOT, "%.2f", plain / 1e6));
+        check(ms < 1000, "the box copy costs " + ms + " ms");
         h.succeed();
     }
 }

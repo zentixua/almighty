@@ -153,6 +153,61 @@ class EffectTableTest {
     }
 
     /**
+     * Undo reverts what the GM's own operations recorded, at the operation (audit/CommandRecord): every shipped entry
+     * that says journal for some target names how it is recorded (a box, a spawn place, an item kind for players, or a
+     * setting the global lane records), never "journal" with nothing to record it.
+     */
+    @Test
+    void everyJournalEntryHasARecorder() throws IOException {
+        EffectTable vanilla = vanilla();
+        java.util.Set<String> journal = new java.util.TreeSet<>();
+        vanilla.journalKinds().values().forEach(journal::addAll);
+        journal.remove("default");
+        assertTrue(journal.size() > 10, journal.toString());
+        for (String path : journal) {
+            EffectTable.Recorded how = vanilla.recorded(vanilla.lookup(List.of(path.split("\\."))));
+            assertTrue(how != EffectTable.Recorded.UNRECORDED, path + " says journal but names no recorder");
+        }
+        Map<String, EffectTable.Recorded> expected = Map.of("summon", EffectTable.Recorded.AT, "clone", EffectTable.Recorded.BOX,
+                "data.merge.block", EffectTable.Recorded.BOX, "loot.insert", EffectTable.Recorded.BOX, "give", EffectTable.Recorded.ITEMS,
+                "time.set", EffectTable.Recorded.SETTINGS, "kill", EffectTable.Recorded.PARTIAL, "fill.destroy", EffectTable.Recorded.PARTIAL,
+                "say", EffectTable.Recorded.NOTHING, "place", EffectTable.Recorded.PARTIAL);
+        expected.forEach((path, how) -> assertEquals(how, vanilla.recorded(vanilla.lookup(List.of(path.split("\\.")))), path));
+        assertEquals(EffectTable.Recorded.PARTIAL, vanilla.recorded(null), "an unclassified (mod) command");
+        // The block-entity edits name the block they edit, by each game version's argument name.
+        assertEquals(List.of("targetPos|target", "targetPos|target"), vanilla.lookup(List.of("data", "merge", "block")).entry().box());
+        assertEquals(List.of("begin", "end", "destination"), vanilla.lookup(List.of("clone")).entry().box());
+    }
+
+    /** {@code at}, a box's destination corner and alternative argument names parse, and an override keeps them. */
+    @Test
+    void atDestinationAndAlternativesAreData() {
+        List<String> errors = new ArrayList<>();
+        Map<String, String> files = new LinkedHashMap<>();
+        files.put("a.json", "{\"commands\": {\"m.spawn\": {\"kind\": \"spawn\", \"undoable\": \"journal\", \"at\": \"where\"},"
+                + " \"m.copy\": {\"kind\": \"blocks\", \"box\": [\"a\", \"b\", \"to\"]}, \"m.alt\": {\"kind\": \"blocks\", \"box\": [\"x|y\", \"x|y\"]},"
+                + " \"m.four\": {\"kind\": \"blocks\", \"box\": [\"a\", \"b\", \"c\", \"d\"]}, \"m.blank\": {\"kind\": \"spawn\", \"at\": \"a||b\"}}}");
+        files.put("b.json", "{\"commands\": {\"m.spawn\": {\"kind\": \"spawn\", \"undoable\": \"partial\"}}}");
+        EffectTable t = EffectTable.parse(files, errors);
+        assertEquals("where", t.lookup(List.of("m", "spawn")).entry().at(), "an override keeps the spawn place");
+        assertEquals(EffectTable.Recorded.AT, t.recorded(t.lookup(List.of("m", "spawn"))));
+        assertEquals(List.of("a", "b", "to"), t.lookup(List.of("m", "copy")).entry().box());
+        assertEquals("y", EffectTable.Entry.argument("x|y", java.util.Set.of("y", "z")));
+        assertNull(EffectTable.Entry.argument("x|y", java.util.Set.of("z")));
+        assertNull(t.lookup(List.of("m", "four")), "four corners are refused");
+        assertNull(t.lookup(List.of("m", "blank")), "a blank alternative is refused");
+        assertEquals(2, errors.size(), errors.toString());
+    }
+
+    private static EffectTable vanilla() throws IOException {
+        String text;
+        try (InputStream in = EffectTableTest.class.getResourceAsStream("/data/minecraft/almighty/effects/vanilla.json")) {
+            text = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        return EffectTable.parse(Map.of("vanilla.json", text), new ArrayList<>());
+    }
+
+    /**
      * E3.8 (ADR-2): undoable is data. A kind's default comes from the top-level object (a later file overrides it per
      * kind; an unnamed kind is none), an entry overrides it as one value or by target, and a kind the reader raises
      * (a harmful effect) keeps the entry's own value.

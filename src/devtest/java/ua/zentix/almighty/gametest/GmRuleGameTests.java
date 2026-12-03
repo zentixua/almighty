@@ -601,7 +601,7 @@ public final class GmRuleGameTests {
     }
 
     /**
-     * Pausing one agent stops its rules, not only its builds (AGENTS.md "Pause"); and a rule without a script on
+     * Pausing one agent stops its rules, not only its builds (docs/architecture/journal.md, "Pause"); and a rule without a script on
      * command events never puts a player's private message into the feed (the feed's own filter, FeedListeners).
      */
     @GameTest(template = "floor", batch = "gm_rules_pause")

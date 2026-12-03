@@ -1,0 +1,69 @@
+# Server levers: reload, restart, datapacks, resource packs
+
+The levers that act on the server as a whole.
+
+- Reload lever (E6.2, spike Q2, `act/Reloads`): vanilla's `reload` and `datapack enable|disable` hold the server thread
+  for the whole reload (`reloadResources` ends in `managedBlock` there: 0.45–2.5 s bare, 9 s once on a modpack). A GM
+  command line that is one of them (read from vanilla's parse, `Reloads.asked`) is run by `CommandRunner` through the
+  wrapper instead: vanilla's reload started from its own thread (the tick waits only for the steps vanilla schedules on
+  it, 67–426 ms measured), one at a time, coalesced (what arrives while one runs shares the next), deferred while the
+  lag guard is on (2 minutes at most); the line answers `reload: started` and the run ends in a `reload` feed event
+  (`ok`, `applied_ms`, `packs`, `errors`). Behind `execute … run` or in a function they would run vanilla's way, so
+  `DenyList` refuses them there; kinds stay `server.admin` (vanilla table). Rules survive (the bus is untouched)
+  (`GmRuleGameTests.reloadRunsOffTheTickAndRulesSurvive`, `DenyListTest`).
+
+- Restart wrapper (E6.1, ADR-8, `work/Restart`): an agent's `command` call whose only line is `stop` is decided as any
+  command (kind `server.restart`, in no template: the owner's, liftable by an owner's profile copy; never given by a
+  click) and then runs `GmServer.stopServer`, not vanilla's `stop` at once: a translated countdown line to every player
+  (`[restart] countdown_seconds`, 10), vanilla's `halt(false)` (saves and fires the stopping events, so rules, requests
+  and the journal close as at any stop), and with `[restart] supervised` a non-daemon thread that joins the server
+  thread and exits with `[restart] exit_code` (75; `System.exit` on the server thread deadlocks against its shutdown
+  hook). The result says whether the server comes back by itself (`supervised`, `plain`); who restarts a process is
+  invisible from inside it, so the lever never pretends a restart. Only on a dedicated server (409 on GameTest and
+  single-player); one at a time. `stop` anywhere else (a function line, under `execute`, beside another line, a script,
+  a rule, a bot) stays on the deny list. Trial: 41–67 ms from halt to exit, restarted by a shell loop and a systemd
+  unit with `Restart=on-failure`; unsupervised it exits 0 and stays down (`GmDecideGameTests.stopIsTheOwnersThroughTheWrapper`,
+  `DenyListTest.bridgeCalls`).
+
+- GM datapacks (E6.3, ADR-8, `packs/DataPacks`): `file {path: "datapacks/<name>"}` reads and writes a pack as one
+  document of the world's store, `<world>/almighty/datapacks/almighty-<name>.json` (`{"description"?, "files":
+  {"data/<ns>/…": text}}`, at most 512 files and 1 MB; its history lives there, outside the pack, where vanilla would
+  load it); the reloader writes it out to `<world>/datapacks/almighty-<name>/` with the running version's
+  `pack.mcmeta` and, while the pack is enabled, reloads off the tick (E6.2), a removed pack disabled first. Writing
+  needs `almighty.packs.write` and, below the owner, the kinds the pack defines decided with the writer's rights (G91, `GmServer.decideKinds`: content kinds unless lifted, effect kinds by the allowance; `content.unchecked` refused) (owner by default: a pack's functions run every tick at level 2; a request holding the
+  row, or the owner's; the agent unasked never). The fence refuses Almighty's own data (`data/almighty/…`: every
+  classifier tag, the base, notes; `data/<ns>/almighty/…`: effect tables, rights, profiles) and anything outside
+  `data/`, and holds only what vanilla's reload replaces live (G99, `DataPacks.LIVE`: functions, recipes, loot tables,
+  advancements, predicates, item modifiers, tags of static registries): start-up data (worldgen, dimension types)
+  would act only at the next start, where a bad one stops the server. Enabling is the reload lever's `datapack enable "file/almighty-<name>"`; a pack written but not enabled is put on the
+  world's disabled list, since vanilla enables a world pack in neither list by itself at start and on `/reload` (G11). The call's change points at the
+  document, so `undo {change}` takes the pack away (or back). What its functions write on the tick records into one
+  change per pack and minute (method `pack <name>`, `mixin/ServerFunctionManagerMixin` around vanilla's
+  `ServerFunctionManager.execute`: no loader event wraps a function call). `/almighty stop` (all) disables every GM pack
+  (`GmRuleGameTests.aGmDatapackIsTheOwnersFencedAndUndone`).
+  What a pack defines is classified from its document (E6.4, ADR-8, `packs/PackKinds`; on the server thread through
+  `DataPacks.classifier`), so the kinds exist before anyone lifts the pack row: recipe results and loot item entries
+  decoded by `ItemStack.CODEC` and read by `ContentLimits.item` (a loot function writing components or data is
+  `items.custom`), each function line read by the effect reader and by `ContentLimits.command` at the owner's level
+  with every content kind named (each found kind lifted and the line read again), a macro line `content.unchecked`,
+  and the `#minecraft:tick`/`#minecraft:load` tags it joins (`runs`). Independent of who is online: a function line takes every
+  kind its table entry names for any target (a `kill @a` written with nobody on is still `others.harm`). Classified once
+  per document text (cached by its hash, so an agent's read never re-runs it), at most 2048 function lines and 50 ms of
+  the server thread, the rest `content.unchecked` with `cut_short`; a file it cannot read answers `classified.error`. `file` write and read answer `classified {kinds,
+  files, runs}`, and `/almighty check pack <name>` shows it (`GmRuleGameTests.aGmDatapackIsClassifiedWhenWritten`).
+
+- Resource packs (E6.6, `packs/`; the one mechanism E6 adds: vanilla pushes and pops a pack but has no command for it):
+  `pack {action: add|remove|list}` (below the owner its `prompt` may not speak as the server or a GM, G115); the state "active for whom" is the world document `packs.json` (`Packs`, through
+  the document store: history, and the call's change points at it, so `undo {change}` puts the earlier text back and
+  the reloader pops what is no longer active and pushes what is; `DocumentChanges.ownerOnly` lets the usual undo rules
+  restore it); pack files are content-addressed and immutable, `<world>/almighty/packs/<sha1>.zip` (a zip, or built from
+  `files` with no timestamps, so the same files make the same SHA-1; `pack.mcmeta` at the root). Vanilla re-sends
+  nothing on reconnect, so a joining player gets every pack active for them again (`FeedListeners.onLogin`); bots get
+  none. Rows: `almighty.packs` (admin), `almighty.packs.required` (owner: declining a required pack disconnects).
+  Hosting (`PackHost`, `docs/design/resource-pack-hosting.md`): on a dedicated server the game port also answers
+  `GET|HEAD /pack/<sha1>.zip` (a sniffer first in each accepted connection, added to the listening channels' pipelines
+  after start, no mixin; other HTTP paths are handed on unchanged for another mod's host; a request head of 8 KB within
+  10 s, 30 s without write progress closes a download, 4 downloads per address and 64 in all, else 503); a push names
+  the host and port from the player's own handshake, or `[packs] public_url` (proxies, Minecraft-only tunnels, a CDN);
+  `[packs] host = false` leaves the game port alone. Without either the push is skipped (`unreachable`). Tests:
+  `PackHostTest`, GameTest `GmPacksGameTests`. Bedrock (Geyser) packs are the owner's `.mcpack`, not covered.

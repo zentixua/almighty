@@ -1,0 +1,37 @@
+---
+paths:
+  - "src/main/java/ua/zentix/almighty/script/**"
+  - "src/main/java/ua/zentix/almighty/rules/**"
+  - "src/main/java/ua/zentix/almighty/neoforge/EventTypes.java"
+  - "src/main/java/ua/zentix/almighty/fabric/FabricEvents.java"
+  - "src/main/resources/data/almighty/almighty/notes/scripts_and_rules.md"
+---
+
+# Scripts and rules
+
+Details: [scripts-and-rules.md](../../docs/architecture/scripts-and-rules.md).
+
+## Pitfalls
+
+- Groovy 4 ships as a nested jar (`jarJar`; dedicated NeoForge servers load it into the game layer, exposing game
+  and mod classes). Gradle runs use `additionalRuntimeClasspath` (nested jars are not read there). Each script has
+  its own `GroovyClassLoader` over the mod's loader; call `Compiled.close` after the last run, or classes never unload.
+- Script deadline: `@ConditionalInterrupt` with `Scripts.expired()`, checked at loop, method and closure entry
+  (except static methods; the transform leaves them alone, as does `@TimedInterrupt`). The deadline is `ThreadLocal`,
+  present only while `Scripts.run` executes on that thread. Nested runs (a rule triggered by a script command) have
+  their own deadline, then restore the outer one. `@TimedInterrupt` measures from instance creation and is unsuitable:
+  `DistanceManager.purgeStaleTickets` calls a closure given to the game as a ticket comparator (`TicketType.create`)
+  after its deadline: `UndeclaredThrowableException` in `Ticket.compareTo`, "Exception ticking world". The deadline
+  cannot interrupt Java code called by a script (waiting, `level.getChunk`).
+- Script calls must finish within the script. Never give script closures or objects to the game (tickets,
+  comparators, bus listeners, deferred tasks): later game calls run without a deadline (an infinite loop trips the
+  tick watchdog), errors crash the tick, and the script loader never unloads. This cannot be reliably prohibited
+  (a closure coerces to any Java interface), so it is a rule in the `script` tool description and the `scripts_and_rules` note; use rules (`rule.add`) for
+  reactions. Scripts must not load chunks (custom `TicketType`, `level.getChunk`); prepare distant locations with
+  `area.prepare` (mods loading their own areas do not need this).
+- The first script run links Groovy calls: 5–80 ms (GameTest). Rules therefore omit the first run from timing and
+  average over 20 ticks: timing is wall-clock; a GC pause inside a run would otherwise disable rules.
+- FML scan data (`EventTypes`): `module-info` (present in many mod jars) has no parent, so `ClassData.parent()` is
+  null. Without a null check, every `rule.add` crashes (absent in the cloud with only the GM mod, present on a modpack server).
+- Rules attach to the loader's static bus (`NeoForge.EVENT_BUS` through `GameEvents`): remove them in `GmServer.stop` (the bus outlives singleplayer
+  worlds). Reentry into the same rule (its script triggers the same event) does not run it again.

@@ -1,0 +1,228 @@
+# Permission gate and rights table
+
+Who may do what: the gate, origins and confirmations, presets, zones, roles, quotas, claims, the owner's answer, grants and the rights table.
+
+- `policy/` gate (step 5): `config/almighty/policy.toml` (`Policy`, `Policies`: written with comments on first start,
+  `/almighty reload`, a bad file keeps the last good policy with the exact error; at startup, with no last good one,
+  `Policy.lockdown()`: public, no owners): `preset` (private | friends |
+  public), `owners` (UUIDs), `identity`, `[agents.<name>]` `ceiling`/`floor`. `Node`: capabilities `almighty.<id>`
+  registered with the NeoForge permission API (`Nodes`; LuckPerms decides when installed; on the server thread an offline player's answer from a non-default
+  handler is asked in the background and cached 30 s (`policy/OfflineAnswers`; a policy or role change makes it stale,
+  a known "no" holds until the new answer, unknown → ladder); bridge threads ask the handler directly; default resolver = role
+  ladder `Role`: policy owners (verified) → owner, op level ≥ 3 → admin, 2 → builder, verified → member on friends
+  and guest otherwise, unverified → guest whatever a plugin says). `Gate` (a `Dispatch` check after the deny list
+  and pause): every method maps to a node (`Gate.node`, parameters refine it: `see` a player, `rule.add` with
+  script, creative bots, payloads, `notes` with text); none → refused. Rights: no `for` → the agent's trust floor
+  (private: = ceiling; friends: member; public: guest; or `floor`); `for: <ticket>` → that player's rights, capped
+  by the ceiling (a ticket only narrows). `say` needs `speak.all` unless it is a chat/actionbar reply to the ticket's
+  player alone; `entities` needs `observe.players` unless it asks for a non-player type; `undo`/`cancel` of another
+  agent's job need `undo.any` (`Gate.require`); driving or removing another agent's bot needs `bots.admin` (`Bots.mine`),
+  releasing another agent's prepared area `undo.any`, and a build's or bot's lease is never released by `area.release`.
+  Below owner, `say` components keep only `open_url`, `copy_to_clipboard`
+  and `change_page` clicks (JSON-level, translation arguments included; `show_dialog`, `custom` go too) unless a row lifts
+  `speak.clicks` for the speaker (G36: markup's run and suggest clicks too; `GmLimitsGameTests.sayKeepsClicksWhereSpeakClicksIsLifted`), and may not contain `[Almighty]`. Parameters are read
+  null-safe (null = absent, as `Args`) and a malformed one is 400. The gate never reads server lists off the server
+  thread: bot names (`Bots.isBotName`), ops and online players (`Nodes.refresh`, once a second) are snapshots.
+  `Identity`: in `auto`/`mojang` nothing is verified when `online-mode=false` (use `proxy` behind Velocity).
+  Refusal 403 `policy` with `node` and `allowed`; `status` gives `rights` (with `for`: that request's) and `connection` (plan 9.1, `policy/ConnectionCheck`: preset,
+  owners, identity, online mode, permission handler, claim mods, Bedrock, TLS, and `problems`, each with its plain fix). `command`/`function` need owner until step 6 runs them as the requester.
+  In-process calls (`Caller.INTERNAL`: GameTest, the server) are not gated. Preset `private` with `gm` at ceiling
+  owner is today's behaviour; unlisted agents default to ceiling admin. `/almighty whoami` (anyone) shows UUID,
+  verification and role, and what concerns the player in the rights table (E10.1, principle 7; `RightsView.concerning`,
+  `Gate.concerning`): every grant of a kind others may use on them (`others.*`; `observe.players` and `undo.any` lowered
+  below the mod's default, G55), what a permission plugin gives the players online that concerns others (`Nodes.pluginLifts`:
+  an explicit `almighty.kind.others.*` or a protecting node of `RightsView.PROTECTING`, `bots.disguise` included (G83), read per player online, never compiled), every click grant lifted for them, each
+  with who it is for and its `source`, and the claim they stand in (theirs or someone else's)
+  (`GmGateGameTests.whoamiShowsWhatOthersMayDoToYou`).
+
+- Origins and confirmations (step 6): `command`/`function` run as `GmServer.commandAs(rights)`: in-process level 4;
+  unasked at the floor's level (`Role.commandLevel`: owner 4, admin 3, builder 2, else 0); for a request as that
+  player's own source (`withSource` keeps output captured and the feed quiet) at max(op level, role level) capped by
+  the ceiling; the requester must be online. So node `command` is guest and vanilla's `requires` decide; a command that fails only for its level gets
+  `needs_level` and a `hint` in its result (`CommandRunner.levelNeeded`: the lowest level at which it parses).
+  `Caller.requester` (from a valid `for`, set in `Dispatch`) travels with the call: jobs record `requester`, and a
+  receipt ("[Almighty] Done for you: … [Undo]") reaches that player once per request (`feed/Receipts`: when every job
+  its calls started has finished and no change of it is still open, after 5 s without a call or at once after the
+  agent's reply with that ticket; bookkeeping such as `say`, `area.*`, `notes`, `pending`, `events`, `cancel` never
+  makes one; a failed or stopped job's call is left out), with a soft sound; its [Undo] (and `/gm undo`) reverts every
+  undoable change of that request, newest first, each after the one before finished (`GmServer.requestChanges`; the group is kept in the journal's index (`group`),
+  so [Undo] still reverts the whole request after a restart; the request's own `undo` calls are no members, G85: the newest change holds the list, members name it in
+  `group_of`, E3.11); `/almighty undo
+  <job>` works for that player or level 4, answering in their language, once (N7, N8). `policy/Confirmations` + `Decisions` + `Prompts`: the one requester
+  question (ADR-4, E1.5; the default questions, `SAFE`/`SELF_ONLY`, the teleport partner and the level pre-check are
+  deleted) is the owner's `[safety] confirm_first`: effect kinds or methods (a command name is a parse error naming
+  `/almighty check`, PURGE-345); a command call meeting it is asked where it is decided
+  (`GmServer.confirmFirst`, `Effects.confirmFirst` over the effects read: a kind or a kind beside it), a function only for its first line (a later one 409), a rule's command refused,
+  other methods in the gate (`Gate.ownersConfirm`); never an owner's request or an unasked call (`ConfirmFirstTest`,
+  `GmDecideGameTests.ownersConfirmFirstStillAsks`). Function macros are expanded in the prompt. → 202 `pending` with an id; the server asks
+  that player in a sentence (`policy/Prompts`): the agent's optional `summary` (any call; `policy/Summary`: one
+  line of at most 80 characters, no formatting, brackets or quotes, dropped when it spells the mod's name or its own
+  labels in either language) in quotes, marked as the agent's words, then always the server's own facts
+  (`policy/Facts`: the action in plain words and its target, from the parsed call; under `execute` the chain is shown,
+  not resolved), `[Allow]`/`[Deny]`/`[Details]` (the line ends there for clients that click; the typed `/almighty confirm|deny|show
+  <nonce>`, 8 hex characters, five unknown ones in 10 minutes lock that player's lookups, and the exact call written
+  out only without clicks: Bedrock, the console); the exact call on hover and behind `show`; the requester's question
+  ends with "You can undo it." for a `build` or a command whose every effect is `blocks` (no `destroy`, no `execute
+  store`; set by `GmServer.confirmFirst`), nothing otherwise (`Confirmations.undo`; E3.8 makes it data per kind); on 26.x also a vanilla confirmation dialog with the same
+  buttons and the exact call, `Mc.confirmDialog`, except for Bedrock players; never clipped: a call too long to show
+  is refused). Outcomes name the call the same way; a receipt shows the summary alone ("Done for you: <summary>
+  [Undo]", lead's note) with the facts and exact call on hover, or the facts when there is no summary (`FactsTest`, `SummaryTest`,
+  `GmConfirmGameTests.aQuestionShowsTheServersFactsBesideTheSummary`); only that player may answer; at most 3 waiting per player (no cap per agent, G81);
+  2 minutes. A request above the player's rights (or the agent's own call above its floor, for methods; limited per agent
+  the same way) whose kind is in `[safety] ask_admin` → 202 for an admin; the owners online are told every admin decision (for
+  commands: when the player's own source cannot parse it; the decider needs `almighty.approve` and the call's own node): merged with an
+  identical waiting one, 1 per player per 10 minutes, 20 per hour; put straight to the deciders online as a chat
+  question with the facts and the exact call (`Decisions.direct`: at most 3 per admin and 1 per requester or agent
+  every 10 minutes, never for a merged repeat; an admin joining later finds it in the inbox), the rest in one digest line at most every 10 minutes and
+  `/almighty inbox`; it runs as the requester with the admin's rights for that one call (`Pending.decider`; no
+  ticket is minted). Owners' requests apply at once. Below owner, commands may not carry
+  clicks that act as whoever clicks, dialogs, or `[Almighty]` (forged prompts via tellraw, signs, books). Two halves
+  (E2.10): `policy/ComponentCheck` reads every component the game's parse gives the command (`ContentLimits.command`:
+  `Component` arguments, an item's components, NBT and its strings of component JSON, a mod's JSON string argument),
+  re-encoded canonical by `ComponentSerialization`: a click other than `open_url`/`copy_to_clipboard`/`change_page`
+  and the `dialog` command are the content kind `speak.clicks` (refused by default, liftable by name, E2.6); parts that
+  show the world's own text (a `selector` that can match non-players, `nbt`, `keybind`), translation format codes and
+  shown text spelling the marker or the GM's name as a speaker are hard. `policy/Forgery` keeps the hard text half:
+  the marker in the command's folded letters after undoing every escape (`\u`, `\U`, `\x`, `\N{}`), the speaker
+  shape, vanilla say under the marker's name (`ComponentCheckTest`, `GmLimitsGameTests.forgedTextIsReadOnTheParse`);
+  function continuation lines are joined and lines trimmed as the game trims them
+  (`DenyList.logicalLines`, which the deny list reads too); an agent's function `args` must be a JSON object. `/gm` and
+  `/almighty confirm|deny` accept only the player's own typing (`source.source == player`); `/gm` is on the deny
+  list for GM commands (a GM bot's own `/gm` chat is allowed); `/almighty …` stays out of the feed. The agent
+  polls `pending {id, wait?}`; every state change is a `confirmation` feed event. Refusals never shut a player
+  out: they count as friction only (E2.8 deleted the `/gm` cool-down; `GmInboxGameTests.refusalsNeverCoolGmDown`).
+
+- Presets, zones, roles, quotas, claims (step 9): a fresh install writes `policy.toml` with `preset = "friends"`
+  (decision D1); GameTest gets `private` (its world is on a profile, see [testing](testing.md)). `[zones.<name>] dim, from, to, deny, agent_may` (`Policy.Zone`): below owner, a zone meeting a
+  call's box and denying its node refuses it (`Gate.zone`, called by `build` with the plan's bounds, `area.prepare`,
+  `bot.spawn`, and commands at their source position); unasked above the floor, `build`/`area.prepare`/`bot.spawn`
+  pass the gate only with an internal marker (`Gate.ZONE_ONLY`, dropped from incoming parameters) and must lie
+  wholly inside a zone whose `agent_may` lists the node. Below the owner `build` is also decided by kind as a fill is
+  (G66, `GmServer.decideBuild`: `blocks` over the plan's box, `world.explosive` and the `explosives` limit for TNT in
+  the plan, through the allowance and kind zones; a zone-granted build keeps only the kind zones' denies; a bot
+  placing TNT is `world.explosive`, `Bots.explosivePlacement`; `GmDecideGameTests.buildsAndPlacedExplosivesAreDecidedByKind`). `deny` and `agent_may` take effect kinds too (E2.4, rows of the
+  rights table keyed by kind): a command decided by effect is refused below owner where a zone denies a kind it has
+  and meets the box it acts in (what it writes, `CommandZones.shape`: a fill across the zone counts; else the hull of
+  its named coordinates, else its source; `GmServer.kindZones`, layer `zone`; rules' commands too), and unasked a kind
+  the agent lacks is held for that call when that box lies wholly inside a zone whose `agent_may` lists it and the
+  command neither moves nor forks; a zone denying or granting a kind guards like `build` (moving `execute` refused;
+  `GmDecideGameTests.zoneDeniesExplosivesAtSpawn`).
+  A GM bot's world acts are the second decision point
+  (E2.12, ADR-15): its block break and place, block and entity use and attacks are decided at the loaders' interaction
+  events (NeoForge `BreakEvent`/`BreakBlockEvent`, `EntityPlaceEvent`, `RightClickBlock` and `RightClickItem` (cancelled with `FAIL`, so the held item is not used
+  instead), `EntityInteract`,
+  `AttackEntityEvent` at `HIGHEST`; Fabric's `PlayerBlockBreakEvents.BEFORE`, `UseBlockCallback` (a block in hand also decided as a placement where it lands),
+  `UseItemCallback`,
+  `AttackEntityCallback`, `UseEntityCallback`) with the driving subject's rights: the running program's requester under
+  its agent's ceiling, else the agent unasked at its floor (the console's and in-process programs act as the owner): the
+  kind (`blocks` for break and place; hitting or using an entity that is someone's, read by `EffectReader.whose` as a
+  command's targets are (another non-bot player, their pet or vehicle, a named mob), is what the tables give `damage`
+  and `ride` on others: `others.harm`, `others.move`; G33, `GmBotGameTests.aBotReadsWhoseAMobIs`) at that place in the rights
+  table, zones denying `bots` (every act) or `build` (block and item acts), and the claims the requester may build in (unasked: unclaimed only; `others.claims`) (`Bots.refusal`,
+  `Gate.actorRefusal`); hitting another player, harm undo cannot bring back, also meets principle 5's row: below the
+  owner (the requester's own role) it is refused unless the profile lifts `owner_decides_unrestorable`, since the event
+  cannot wait for an answer (G5, `Gate.unrestorableRefusal`, `GmBotGameTests.aBotsHitOnAPlayerAsksTheOwnerFirst`); a refused act is cancelled and the bot's inbox gets a `refused` line saying why (one per
+  refusal, not per repeat of a held key)
+  (`GmBotGameTests.botActsAreDecidedAtWorldEvents`; about 2–3 µs per event). Item use takes its kind from the item in hand (G62,
+  `Bots.useKind`: lighting TNT `world.explosive`, a bucket or fire `blocks`), and damage a bot deals by any means (its arrow,
+  potion, lit TNT) is decided as its blow on that target at the loaders' damage events (`Bots.damageRefusal`: NeoForge
+  `LivingIncomingDamageEvent`, Fabric `ALLOW_DAMAGE`; G110: so is damage by whatever a GM change summoned, its mobs,
+  their arrows, its TNT, decided as that change's requester's blow, `GmServer.summonedDamageRefusal`); a block use that
+  explodes (a bed where beds do not work, an anchor where anchors do not, `Mc.explodesWhenUsed`) and hitting an
+  `#almighty:explosive` entity are `world.explosive`, axes, hoes, shovels and bone meal `blocks` (G111); a refusal's inbox line names who can allow it and the player the bot works
+  for hears it once a minute (G64, `almighty.bot.refused`; `GmBotGameTests.aBotsItemUseAndDamageAreDecided`). `[quotas] build_blocks, give_items` per player per hour
+  below owner (`policy/Quotas`; 429; a permission plugin's integer node `almighty.quota.build_blocks|give_items`, LuckPerms
+  meta, sets one verified online player's own limit, `Nodes.quota`); F15 on profile worlds: the option
+  `almighty.role` (meta; never owner, never for an unverified player, `Nodes.role`), `almighty.max_level` (0–3,
+  `Nodes.maxLevel`) and a node per effect kind `almighty.kind.<kind>` (`Nodes.KIND_NODES`; default resolver = the
+  world's profile at the player's role, so an unset node is the profile's answer; Fabric: an explicit TriState only)
+  feed `Effects.allowance(…, player)`: precedence deny list > content limits > explicit handler value > `roles.json`
+  grant > profile default, all under the agent's ceiling; `status.connection.permission_setup` gives placeholder
+  `lp group <group> …` lines and `problems` names FTB Ranks (`NodesTest`, `GmLadderGameTests.handlerDecidesKind`); a grant scoped by the dynamic context
+  `almighty:zone=<zone>` (NeoForge's permission API; Fabric's has no contexts) lets a request beyond the player's rights
+  run wholly inside that zone (`Gate.ZONE_GRANT`, set by the gate only, checked in `Gate.zone`); per worker of an agent `calls_per_minute` (1200, any agent, `bridge/CallRate`; 429), under the agent's
+  `agent_calls_per_minute` (unset: 20× that), standing feed polls (`Api.standingPoll`: `events` with `wait` whose `after` is the newest event, `Feed.caughtUp`) not counted and
+  `bot_minutes` (240 an hour for bots spawned below owner: spawn refused, a running bot removed). Below owner a
+  script runs at most 50 ms. Product numbers are owner defaults (E2.8,
+  principle 2): `policy.toml [defaults]` (`Policy.Defaults`, read live through `Policy.Defaults.live()`, set with the
+  policy; larger ones are a grant in `PolicyEdits`): `script_ms_below_owner` 50, `rule_budget_ms_below_owner` 2.5,
+  `rule_ttl_days_below_owner` 7, `max_rules` 100, `max_areas_per_agent` 16, `conversation_seconds` 180,
+  `admin_asks_per_hour` 20, `admin_ask_minutes` 10, `direct_asks_per_admin` 3, `owner_asks_per_hour` 6,
+  `digest_minutes` 10, and the lag guard's `lag_margin_ms` 0, `lag_hold_seconds` 10, `lag_pauses_rules` true, `norms_max_chars` 1000, `max_world_notes` 500 (G56; the budget cut
+  stays the stability part, `LagGuardTest.theOwnersMarginAndHold`) (`PolicyTest.defaultsParse`, `AddressingTest.conversationWindowIsTheOwnersDefault`,
+  `ConfirmationsTest.adminAskLimitsAreTheOwnersDefaults`); stability caps stay constants, listed in
+  docs/guide/configuration.md. Role ladder without a plugin: `/almighty role <player> <role|clear>
+  [duration]` (admins and the console, only below their own role, never past the granter's own time-bound role, G112; never owner; `config/almighty/roles.json`,
+  `policy/Roles`); `/almighty owner add|remove <player>` (level 4) edits `owners` in place, validated
+  (`policy/PolicyFile`). `Nodes.handler` stands in for a permission handler in GameTest (the LuckPerms path).
+  Claims (`world/Claims`, `compat/opac/OpacClaims`, `compat/ftbchunks/FtbChunksClaims`, `compat/cpa/CommonProtectionClaims` on Fabric through
+  Patbox's Common Protection API (any protection mod registered with it), compile only, loaded only when installed): below owner a build, a command's block edits (and, G95, the places a command summons, kills, explodes, takes or harms at: its entity targets' places, `GmServer.CLAIM_KINDS`) and a rule's commands run only on chunks the requester (or
+  creator) may build in (unasked: unclaimed only; with claims, `execute` moves are refused as with guarding zones),
+  checked on the server thread through each mod's own read-only API. Others' claims are a liftable default (G30,
+  `GmServer.claimRefusal`): the content kind `others.claims`, which no default row grants; a row naming it lifts it at
+  every check (build, commands, rules, bots), and the refusal names it (`GmLimitsGameTests.claimsAreALiftableKind`).
+
+- Words propose rows (E2.14, L4 "words never grant rights"): `grant {kind, role, until|duration|always}`
+  (`GmServer.grant`, node `policy`) writes one time-bound row into `kind-grants.json` (the same rows as the owner's
+  clicked grants: `until`, `by` as the row's source; never `Roles.NEVER_GRANTED`, never guests or owners). From the
+  console, an in-process call or the owner's own request it applies at once and the owner always gets a server-rendered
+  receipt of the row with [Undo] (`almighty.grant.receipt`; the call's journal change restores the file); from any
+  other origin it waits for the owner's click on the server's summary (`almighty.policy.approve`)
+  (`GmGrantGameTests.ownersWordsProposeATimeBoundRow`).
+
+- The owner's one-line answer (feedback F10, `Gate.ownerAsk`): on a profile whose `above_rights` is `ask_owner_now`
+  (never public profiles or a public preset, single-player), a verified player's request beyond their rights
+  (a node refusal in `Gate.check`, or the allowance layer in `GmServer.decide`) goes at once to the owners online and
+  the admins online who hold the right, its role and `approve` (`Nodes.onlineDeciders`), as one line
+  (`Prompts.adminQuestion`): [Allow] runs it once with the decider's role and level as the asker's own source
+  (`Pending.decider`; by effect, `GmServer.decide` swaps the asker back in); [Members, tonight|always] (owners only,
+  `/almighty grant <nonce> tonight|always`) also give the right to the requester's role (`Roles.grantKind` for a node
+  up to a builder's, `Roles.grantEffect` for effect kinds a role up to a builder holds in the profile, never
+  `Roles.NEVER_GRANTED`; never to guests; until 06:00 in the policy's time zone or until `/almighty grants clear`;
+  `config/almighty/kind-grants.json`, keys node ids or `effect:<kind>`, a hand edit cannot add more), and the grant is
+  written only when the ask's own decision counted; [Deny] quiets that right from that player until 06:00
+  (`Confirmations.quiet`). The ladder reads node grants in `Nodes.roleHolds` (a permission plugin's value wins,
+  unverified names never get them); `Effects.allowance` adds effect grants. Limits: the admin asks' (1 per player per
+  10 minutes, 20 an hour, merged) and 6 lines per decider an hour (`[defaults] owner_asks_per_hour`). The agent gets
+  the 403 with `asked`, `asking`, `id`. With nobody online who could allow it (E2.7, ADR-2) the ask is no wait for
+  nobody: the 403 has `asked: false`, `not_online`, `inbox`, `id`, `request_closed` and `plain` saying so; the ask waits
+  in the inbox and digest; the server tells the player (`almighty.ask.not_online`), ends their status line and closes
+  their request unless a worker holds it (`Gate.NotOnline`, `Requests.closeQueued`). The ask column (E2.7): `[safety]
+  confirm_first` (`requester`, on allow), `ask_admin` (`admin`, on refuse) and the profile's `above_rights =
+  "ask_owner_now"` (`owner_now`, `*`, on refuse) are rows of the rights table, and their readers take them from it
+  (`Gate.confirmFirst`, `askAdmin`, `asksOwnerNow`, `RightsTable.askKeys`). Tests: `RolesTest`, GameTest
+  `GmGrantGameTests` (`noDeciderOnlineSaysSoAndWaitsInTheInbox`), `RightsTableSwitchTest.asksAreRowsOfTheAskColumn`.
+
+- `policy/rights/` (E2.1, ADR-1; E2.2: the one evaluator; E2.3: method defaults are data): `RightsTable`, one table of
+  rows `who × kind × where × how_much × grant × ask × source × until` with one precedence (owner short-circuit on the
+  ceiling-capped role, most specific `where`, refusal beats grant, no grant = refused, ceiling cap; an unclassified mod
+  command is never refused by kind and a profile's `*` never reaches a method node, hard rules), indexed by kind, its
+  `trace` built only when asked; `RightsCompiler` builds it from the sources (method defaults, policy zones and quotas,
+  the profile, kind grants, each agent's own rows), each row naming its `source`. E2.11 (layer 4, several GMs):
+  `[agents.<name>] deny = [kinds or nodes]` (refused through that agent below the owner), `[agents.<name>.grant]
+  <role> = [kinds]` (given through it to that role and up, content kinds too) and `[agents.<name>.deny_in] <zone> =
+  [kinds]` are rows whose `who` is `RightsTable.ForAgent`; the ceiling cap keeps the agent, so its rows bound its
+  ceiling too; an agent's own policy edit that refuses less or gives more is a grant, and so is answering to more
+  names or typo names or a new display name (G72, `PolicyEditsTest.namesAreAGrant`) (`PolicyEdits`;
+  `RightsTableSwitchTest.agentRowsArePerGm`, `GmDecideGameTests.agentRowsDecidePerGm`). A permission plugin is a `RightsTable.Live` source read per
+  player at evaluation (`Nodes.live`: node answers as `Nodes.holds`, `almighty.kind.<kind>`, `almighty:zone` grants,
+  quotas, `max_level`), the most specific `who`. Method defaults (`MethodDefaults`, `Node.defaultRole`): the mod's
+  `data/almighty/almighty/rights/methods.json` (`{"defaults": {"<node>": "<role>"}}`, read from the class path, every
+  node), then datapacks' `data/<ns>/almighty/rights/*.json`, then the owner's `config/almighty/rights/*.json` (later
+  wins; only the owner's files lower a node whose mod default is admin or owner; a click grant's bound stays the mod's default),
+  read again after `/reload` or an edit (every 2 s), named errors logged; `policy.approve` (owner) decides the agent's
+  own policy and role changes, apart from `engine`. `LiveTable` is the server's table, rebuilt when `Policies.CHANGES`
+  (policy, roles, grants, defaults), the policy or the profile changes; the gate (`Gate.holds`, `zone`,
+  `zoneDenies`, `charge`; a `Gate` without the server's table compiles the policy alone), the allowance by effect
+  (`GmServer.allowance` → `Effects.allowance` over the table: kinds, `max_level`, the reset ask row; `Decide` reads it)
+  and `/almighty check` (`rights:` lines, the deciding row per kind) use it. `RightsTableDiffTest` is the zero-diff gate
+  over 1.29 million cases against a frozen copy of the decisions before the table (`BeforeTable`): a compiled table and
+  the gate wired to the live table (120 000 calls), whole allowances (13 440) and quota charges; the one intended
+  difference (576 cases each) is that a kind grant to a role reaches an agent whose ceiling is that role. Cost: about
+  0.6 µs per evaluation, the allowance 11–15 µs per call (once per call, not per fork;
+  `GmDecideGameTests.tableDecidesAHundredForkExecute` logs it). GameTest `GmGateGameTests.dataRowsChangeMethodDefaults`.
+  One view (E2.13, `RightsView`): `/almighty rights [player <p> | role <r> | agent <a>] [kind]` (level 4) lists the
+  compiled rows that apply (`RightsTable.applying`: who matches, not expired; that kind and `*`), each with what it does,
+  who, where, how much, `source` and `until`; `status {rows: true[, kind]}` returns the same rows in `rights.rows`.
+  A permission plugin's per-player values are read at evaluation, not compiled, so `/almighty check` shows decisions
+  with them (`RightsViewTest`, `GmGateGameTests.rightsViewMatchesCheck`).

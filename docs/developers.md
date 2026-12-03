@@ -19,8 +19,9 @@ agents about their content: [For mod and datapack authors](guide/for-mod-authors
 | `mcp/gm/` | Optional Claude Code kit: a chat channel that wakes the session when a player writes |
 | `plugin/almighty/` | The Almighty plugin (game master skills) for Claude Code, Codex, Cursor and VS Code |
 
-[AGENTS.md](../AGENTS.md) is the full developer guide: architecture, threading and the tick budget, every bridge
-method with its parameters, the permission gate, and the known pitfalls of each Minecraft version and loader.
+[AGENTS.md](../AGENTS.md) holds the contributor rules; [architecture/](architecture/) is the full developer guide:
+threading and the tick budget, every bridge method with its parameters, the permission gate; `.claude/rules/` lists the
+known pitfalls of each area, Minecraft version and loader.
 [Bots and vision](agent-bots.md) covers the bot players. Building and testing: [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ## The bridge
@@ -39,7 +40,7 @@ serves:
   `{"ok": false, "error": {"code": …, "message": …}}`. A top-level `"key"` (up to 128 characters) makes a call with
   effects idempotent for 10 minutes. A call made for a player carries `for` in its params, the ticket from that
   player's addressed event; it then runs with that player's rights. The methods are listed in
-  [AGENTS.md](../AGENTS.md#methods).
+  [Bridge, MCP and sign-in](architecture/bridge-and-mcp.md#methods).
 
 Every call, from any transport, passes the same checks: the deny list, pause, the permission gate, and the audit log.
 Per agent, `policy.toml` can limit where its token is accepted (`[agents.<name>] allow_from`: 403 `not_allowed_from`)

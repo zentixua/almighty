@@ -1,0 +1,45 @@
+# Bots, mod compatibility, client part and voice
+
+Player bots, compat modules, and the optional client part with push-to-talk voice. Bots in depth: [Bots and vision](../agent-bots.md).
+
+- `bot/`: player bots (`Bots`: login, logout, markers, name protection; `Bot`: connection, packet reception, inbox,
+  hearing; `BotPlayer`: bot player class; `Controls`: client keyboard and mouse; `Vehicles`: the bot's vehicle;
+  `VehicleDriver`: mod vehicle driver; `Steps`/`Program`: `bot.act` steps; `Eye`: vision without an image).
+  `view/EyeView`: first-person image; `world/Rays`: rays through ready chunks. Bots know nothing about other mods;
+  the mod id is not in bot data (UUID: `AgentBot:<name>`).
+
+- `compat/`: mod compatibility only for what common paths (client packets, player input, tags, notes) cannot do.
+  `Compat` selects modules using `ModList`; a mod's module is `compat/<mod>`, the mod is `compileOnly`, and the module
+  class loads only when the mod is installed. Modules: `immersiveaircraft/ImmersiveAircraftDriver` drives IA aircraft
+  (the pilot's client drives them with its own code); `sable/SableShips` exposes Sable ships (`world/Ship`,
+  `world/Ships`: position, rotation, velocity, plot, block entities) through sable-companion, Sable's public library
+  (MIT, shipped by Sable itself; `compileOnly` here). Do not touch Sable internals: no API guarantees, and some classes
+  do not load on a dedicated server (signatures with `ClientLevel`; Groovy cannot see them either; scripts access
+  ships only through `gm.ship`).
+
+- Optional client part and voice (`ui/`, `voice/`, `client/`): the same jar on a client adds push-to-talk voice to
+  the GM. Channel `almighty:ui` (`ui/UiProtocol`: one JSON payload type, loader version frozen at "1", our own
+  `hello`/`ui_version` for compatibility; registered optional both ways by `neoforge/NeoForgeUi`, `fabric/FabricUi`);
+  the server only answers, and only players whose connection has the channel (`UiChannel.reaches`, never bots).
+  `voice/Voice`: `voice.token` → node `almighty.voice` (member; `Node.playerOnly`, never an agent right), quotas
+  (`VoiceQuota`: each token reserves up to 60 s, settled by the client's `voice.used` for that utterance `n`, at least
+  15 s, which bounds an under-reporting client to about 4× its quota; `[voice]` in
+  `almighty-common.toml`, declared in `VoiceConfig`), then an ElevenLabs single-use token minted off the server
+  thread (model: `[voice] model`, `auto` = `ScribeModels.NEWEST_KNOWN`, scribe_v3_live, since `/v1/models` lists no
+  speech-to-text models; a realtime Scribe model it ever lists wins, checked once a day off-thread); commits: the provider's (`ScribeModels.commitStrategy`: `turn_prediction` on scribe_v3_live and newer, `vad` before,
+  1.0 s of silence), never `manual` (one growing segment is re-decoded on mic noise and its words keep flipping); the
+  client's final commit flushes the tail (padded with 0.3 s of silence: a commit of under 0.3 s of uncommitted audio is
+  `commit_throttled` and closes the session) and is followed by a 0.5 s silent marker commit; the provider answers each
+  commit in order, so after the stop non-empty commits are appended and the first empty one ends the wait
+  (`VoiceSession`, bounded by 6 s; closing our side early drops the answers) (`ElevenLabs`, `max_session_duration_seconds` = the reservation). The key: console `/almighty voice key`
+  (`VoiceCommand`) or `config/almighty/voice.key` (600), held as `Secret` (redacted). A spoken `ask` goes through
+  `voice/AskBridge` to `GmCommand.submit` (the `/gm` path), its `gm` event marked `input: "voice"`. Owner's log (INFO, `Almighty voice:`): one line per finished
+  utterance from the client's `voice.used` (`first_partial_ms`, `outcome`, `text_length`: clamped, known words only,
+  only for an issued token; `Voice.usageLine`) and one per refused token (`Voice.refusalLine`); never audio, text,
+  tokens or the key (`VoiceLogTest`). Client classes
+  (`client/`, `neoforge/AlmightyNeoForgeClient`, `fabric/AlmightyFabricClient`) load only from the client entry
+  points; server code reaches the client only through `UiChannel.client`. `client/voice/VoiceSession` is the plain
+  state machine; `Microphone` (javax.sound, own thread) and `ScribeStream` (java.net.http WebSocket) feed it through
+  a queue drained on the client tick; `client/StatusLine` is the HUD line above the action bar (any source).
+  `tools/voice_smoke.sh` checks the provider end to end with a key. Tests: `UiProtocolTest`, `VoiceQuotaTest`,
+  `ElevenLabsTest`, `ScribeTest`, `VoiceSessionTest`; GameTest `GmVoiceGameTests`.

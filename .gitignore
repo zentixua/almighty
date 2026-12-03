@@ -11,3 +11,8 @@ node_modules/
 .env.*
 !.env.example
 /config/almighty/token
+
+# Claude Code personal files.
+.claude/settings.local.json
+.claude/worktrees/
+CLAUDE.local.md

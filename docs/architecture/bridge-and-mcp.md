@@ -1,0 +1,83 @@
+# Bridge, MCP and sign-in
+
+The HTTP bridge, its lanes and agents, TLS, keyless OAuth sign-in and the MCP endpoint.
+
+- `mcp/`: the MCP endpoint (`McpEndpoint`), both protocol eras (`McpProtocol`), tool definitions and routing (`Tools`).
+
+- `mcp/signin/`: keyless sign-in, the mod as a minimal OAuth 2.1 server on the bridge port (`/.well-known/*`,
+  `/oauth/register|authorize|status|token`): PKCE S256, public clients, DCR and Client ID Metadata Documents (Codex
+  `https://chatgpt.com/oauth/codex/client.json`, Claude Code `https://claude.ai/oauth/claude-code-client-metadata`;
+  `ClientMetadata` fetches HTTPS only, no private addresses, 16 KB, 5 s), RFC 9207 `iss`, refresh rotation. Consent:
+  the login page shows a 4-digit code; the owner types `/almighty approve <code> [name]` (console or a verified
+  policy owner, as `agent add`; while policy.toml lists no owner, a verified level-4 operator typing it becomes the first
+  owner, `SignInCommand.claimFirstOwner`; the console may add `owner <player>` to make that player an owner too); notices never show the code; at most 16 waiting, 2 per address and 2 per client. An approved client becomes an ordinary agent (its access token is the
+  agent's token, `config/almighty/agents/<name>.token`); sign-in only ever rotates agents it created. State:
+  `config/almighty/oauth/` (clients, hashed refresh tokens). `/almighty connect`: address, per-product lines and
+  secret-free links (`mcp/Connect`). The issuer is `bridge.public_url` or the request's loopback/bridge host.
+  `/almighty approve <code> <name> owner` (`OwnerApp`): the owner's own app, `[agents.<name>] ceiling = "owner"` added
+  to `policy.toml` (validated, then `Policies.reload`); without it the gate's default ceiling applies (`admin`), except
+  at first setup: while `policy.toml` lists no owner and no owner app but `gm` (`SignInCommand.firstApp`), the plain
+  `/almighty approve <code>` (the console, or the first owner typing it) grants the owner ceiling and says so
+  (`SignInCommand.rights`; an agent the file lists keeps its ceiling), so the page's own command makes the app hear
+  players (lead's N1); later plain approvals keep the default.
+
+- TLS (`bridge/Tls`): with `bridge.tls_cert` + `bridge.tls_key` (owner's PEM chain and PKCS#8 key, JDK only) the bridge
+  is HTTPS only; sign-in and `/almighty connect` then use https. A non-loopback bind without TLS is refused (plan 7.2,
+  `Tls.plainRefusal`: the bridge does not start, the log names the fix) unless the owner sets
+  `bridge.allow_plain_http_off_loopback = true` (a container's private address). No self-signed generation (the JDK
+  has no public certificate builder): owners put a reverse proxy or tunnel in front, or bring a certificate.
+  `bridge.integrated` starts the bridge on single-player/LAN worlds, loopback only.
+
+- `bridge/`: Java's own HTTP (`com.sun.net.httpserver`): `POST /rpc` `{"method", "params"}` → `{"ok": true, "result"}`
+  or `{"ok": false, "error": {code, message}}`. Threads: a 4-thread accept pool checks the request and hands it to one
+  of three bounded pools (`bridge/Lanes`, `Api.LANES`; VISION V21, E1): calls (8 threads; every pool's threads and queue are owner defaults in `[bridge]`, E8.5), waits for jobs and answers
+  (64: `build`, `map`, `look`, `see`, `undo`, `area.prepare`, `bot.act`, `bot.spawn`, `job`, `pending`, `web.read`)
+  and parked polls (128: `events`, `requests.take`), so standing polls never starve a build's wait (`BridgeTest.pollersCannotStarveJobWaits`);
+  threads start on demand; a full queue (64; feed polls 128, so an event re-sending every standing poll at once fits) → 503 `busy`; jobs waiting or running are bounded per worker (32, `Jobs.MAX_PER_WORKER`) and per agent (256); `status` has `bridge` (`Bridge.saturation`: per pool
+  busy, queued, and 503/504/429 since start); at stop, queued requests are answered 503 `stopping` without running
+  (stop runs on the server thread). A client names its worker with `X-Almighty-Worker` (on `/mcp` also `?worker=`;
+  `Caller.worker`, 1–64 of `[A-Za-z0-9._:-]`, else 400): it only keys the call rate.
+  Agents (`Agents`): one bearer token per agent; `gm` is `config/almighty/token`, others
+  `config/almighty/agents/<name>.token` (32 bytes in hex, permissions 600; never logged or printed), compared in
+  constant time; `/almighty agent add|remove`, `revoke` (rotate), `reload`, `agents` (presence). A present `Origin`
+  header must be in `bridge.allowed_origins` (403; browsers, DNS rebinding); 5 failed authentications in a minute lock
+  the address out (429) for 5 s, doubling to 5 min. `Caller` (agent, address) comes from the request, never from
+  parameters; every transport calls `Dispatch.invoke` (the one choke point for the gate, deny list and audit); other
+  endpoints mount with `Bridge.context` and authenticate with `Bridge.authenticate`. The bridge waits 60 s for a
+  method's response (stalled server thread → 504).
+
+## Methods
+
+`status`, `players`, `player {name}`, `entities {center+radius | from/to, type, limit}`,
+`command {commands, pos?, dimension?}`, `function {lines, args?, pos?}`, `say {text | component, to?, style}`,
+`map {center+size | from/to [x,z], below?, marks?, image?}`, `look {from, to, look, image?}`, `blocks {from, to, properties?}`,
+`build {ops, override?}`, `undo {job}`, `jobs`, `job {id, wait?}`, `cancel {id}`, `area.prepare {from, to [x,z], ttl_seconds?, wait?}`,
+`area.release {id}`, `areas`, `events {after?, wait? ≤25, limit?}`,
+`script {code | name, args?, timeout_ms? ≤10000}` → `{ok, value | error+line, output, ms}`,
+`rule.add {event, script? | when?+then?, name?, every?, limit?, priority?, canceled?, budget_ms?, persist?, ttl_hours?}`, `rule.remove {id | name}`,
+`rules`, `event.types {query, limit?}`, `bots`, `bot {name, after?}`,
+`bot.spawn {name, pos?, dimension?, yaw?, pitch?, gamemode?, skin? (account name | {value, signature}), marker?, auto_respawn?}`,
+`bot.remove {name}`, `bot.act {name, actions, replace? (the same requester's programs only, G88), wait?}`,
+`see {name | uuid | at+yaw+pitch, image? (yes), width?, height?, fov?, distance?, radius?, sounds_ticks?}`,
+`ships {name?, center+radius?}` (Sable ships; 503 without Sable),
+`notes {id? | query?+kind?+offset?+limit? | id: "world:<name>"+text}` → index `{notes: [{id, source, description}], catalog}`,
+one note, or `{entries, total, next_offset?, notes}`; `audit {limit?, agent?, method?}`, `pending {id, wait?}`,
+`changes {limit?}`, `undo {change}`, `file {action: list|read|write|undo, path?, text?}`,
+`role {player, role (guest|member|builder|admin|clear), duration? | until? ("HH:MM", the policy's timezone)}`,
+`grant {kind, role (member|builder|admin), until? ("HH:MM" | "tonight") | duration? | always?}`,
+`requests.take {lane?, worker?, wait?}`, `requests.heartbeat {lease, seen?}`, `requests.done {lease, seen?}`, `requests.handoff {lease, lane, note?}`,
+`requests.limit {reached?, reason (workers|budget|model_limit|tps|capacity), lane?, spend? {last_hour_usd, budget_per_hour_usd?}}`
+(G19: the runner says the model's last-hour cost each minute; `status.requests.spend` per agent, summed over live workers,
+so the GM quotes it, never guesses), `requests.done {…, failed?}`,
+`memory.search {query, limit?}`, `memory.keep_private {kind}`, `memory.project {name, text}`,
+`memory.share {text, players? | everyone?}`, `memory.consolidate {player, observations?, agreements?, drop?, upto?}`,
+`memory.backlog {player?}`, `pack {action: add|remove|list, name, files | zip_base64, players?, required?, prompt?}`. Any call may carry `for` (the ticket of the
+player's message it answers) or `lease` (the request a worker holds) and, on `/rpc`, a top-level idempotency `key`.
+
+All accept `dimension` (Overworld by default); long operations accept `wait` (default 30 s, up to 50): if the job
+has not finished, return its description and continue with `job`. A snapshot image is returned once (`png_base64`);
+the job then releases it. The 14 MCP tools (`assets/almighty/mcp/tools.json`, routed by `mcp/Tools`) follow Artem's principle, "few levers, each reaching
+all the way down": `status` (+ player), `entities`, `command` (commands or function lines), `say`, `script`, `rule`
+(add/remove/list/types), `events`, `view` (map/look/blocks/eye), `build` (+ undo), `area`, `job` (+ cancel), `bot`
+(spawn/remove/list/state/act), `notes`, `call` (any method). Before adding something, consider a script or rule;
+add a separate tool only if it really prevents errors. `from`/`to` are `start`/`end` there.

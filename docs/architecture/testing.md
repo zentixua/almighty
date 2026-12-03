@@ -1,0 +1,86 @@
+# Checks: what each test suite covers
+
+The unit tests and GameTests behind the promises in the other architecture pages. How to run and write them: the `gametest` skill and `.claude/rules/tests.md`.
+
+- Ladder: `LadderTest` (roles below one's own, durations, expiry, owner never granted; zones and quotas parse with
+  named mistakes; hourly quota; the fresh-install template is friends); GameTest `GmLadderGameTests` (a zone denies
+  building; an arena lets a guest-floor agent build inside only; the marker cannot be forged; a granted role, the
+  block quota, a permission handler and a claim source decide a guest's request).
+- Journal: GameTest `GmJournalGameTests` (a command's fill recorded with before/after on disk; revert leaves a
+  position changed since; a script's write recorded and reverted; mid-build the change is on disk and a journal
+  reopened on the directory lists it as interrupted and reads it; redstone wire beside a redstone block reverts with
+  no conflict; one command writing 400 blocks apart reverts both places).
+- Content limits: GameTest `GmLimitsGameTests` (command block, jigsaw and a sign with data refused below owner, a
+  plain sign built, the owner builds a command block; bread given to the requester, `never_give`, components and
+  no requester refused; a creative bot at the member floor refused; F2: `memberSetblockSpawnerRefused`,
+  `memberSummonWitherRefused` (refused before a question), `commandGiveWithComponentsRefused` (a fully enchanted
+  pickaxe still given), `bundleOfNeverGiveRefused`, `commandGiveChargesGiveQuota`, `commandFillChargesBlockQuota`,
+  `commandSummonChargesSummonQuota`); `LadderTest.chargeAllIsAllOrNothing`.
+- Confirmations: `ConfirmationsTest` (what is irreversible for others, only the requester decides, first answer,
+  expiry, admin merge and limits); GameTest `GmConfirmGameTests` (a request's command runs at the player's level,
+  unasked at the floor's; an irreversible request waits for its requester; ask_admin only for listed kinds, then
+  with the admin's rights).
+- Gate: `PolicyTest` (template = today's behaviour, floors, UUID owners, named mistakes, bad file keeps the last
+  good one), `GateTest` (every method has a node, private allows all, no ticket never exceeds the floor, tickets
+  narrow to the requester and the ceiling, parameter-dependent nodes); GameTest `GmGateGameTests` (live method
+  table, friends floor, owner and offline tickets from real `/gm` messages, `status` rights).
+- Audit and pause: `AuditTest` (effects and refusals recorded, reads not, JSON lines, pruning, bounds);
+  GameTest `GmAuditGameTests` (a paused agent reads but cannot act, its build freezes and finishes after resume,
+  another agent goes on, the build is audited with its job).
+- Who asked: `AddressingTest` (router fixtures), `TicketsTest`, `IdentityTest`, `FeedTest.agentSeesOnlyItsOwnMessages`;
+  GameTest `GmInboxGameTests` (identity and ticket on `/gm`, routing, chat addressing and conversation, flood limit).
+- Player status: `ReceiptsTest` (no Done while a job runs, one receipt for a request's calls, an open change holds it,
+  failed work is not done, bookkeeping), `MutesTest`, `InboxPresenceTest`; GameTest `GmStatusGameTests` (the thinking line, a bar for the
+  requester alone that goes with the job, one receipt only after the jobs, `/gm undo` reverting both builds of the request, `/gm stop` cancels only that player's
+  build, the echo before the paused notice).
+- Deny list: `DenyListTest` (one case per entry and near misses), `DispatchTest` (checks first, idempotency),
+  `LagGuardTest`; GameTest `GmSafetyGameTests` (choke point, a script's run-time `gm.command`, compile guard, queued
+  world calls). `GmGameTests.call` goes through `Dispatch`; `direct` bypasses it for tests of the layers below.
+- Unit tests (`src/test`): loopback HTTP bridge (per-agent callers, origin rule, lockout, long polls do not starve
+  calls, full pool → 503), agents (add, revoke, remove, reload), failed-auth backoff, token, feed, PNG (read by a
+  standard decoder), build plan, macro parameters, event list, notes (`NotesTest`: real packs, datapack override,
+  provenance; `CatalogTest`: secret keys), script deadline (`ScriptsTest`: closure and object after execution, interrupting a run,
+  nested execution), bot movement packets (`MovePacketsTest`).
+- Bot and vision GameTest: `GmBotGameTests`: sprinting, mining and building, chest, chat and whisper (14 messages
+  without a spam kick), death and respawn (same class), Nether, vehicles (horse gallops and jumps; boat reaches
+  client speed 0.3993 per tick after 60 ticks and turns; Immersive Aircraft biplane: throttle, takeoff roll, brake,
+  dismount with an IA key; airborne dismount twice and again in another aircraft; IA airship 500 blocks outside
+  the platform, pilot boards remotely like `ride`, bot stays seated each tick, its chunks follow the airship,
+  the world ticks it), bot mod packets (IA dismount bytes, unknown packet, trailing byte), distant login (no
+  immediate chunk load, bot waits), vision (wall, mob in front and behind, image), name/skin protection, "dead man's
+  switch" (timed key; a rule controlling the bot disables itself → bot stops). Tests load the distant login
+  location and airship path themselves (`level.getChunk`): background loading cannot keep up with GameTest ticks;
+  loaded is not kept, so during the flight the test loads again any chunk within 2 of the airship that unloaded (a
+  reload from disk runs in wall time; no GM lease: other tests count GM tickets and release all areas).
+  Remove the bot at test end. Platform: GameTest structure block is below the template; `absolutePos` counts from
+  it, so floor stone is at y=1 and standing height at 2.
+- Script/rule GameTest: `GmScriptGameTests`; remove rules in `finally` (the server shares the bus). GameTest does
+  not check the nested Groovy jar: after build changes, use a dedicated NeoForge server from the installer
+  (`java -jar neoforge-<version>-installer.jar --installServer`, directory under `run/`), put the node's `versions/<node>/build/libs` jar
+  in `mods/`, set `server-ip=127.0.0.1`, call `script` through `mcp/almighty.py call`.
+- GameTest runs include Immersive Aircraft and Sable where the node has their build (`devtestRuntimeOnly` from
+  Modrinth Maven, using the `devtest` set; Sable compile types also use sable-companion from maven.ryanhcode.dev):
+  Sable on 1.21.1 only, Immersive Aircraft on 1.21.1 and 26.1.2 (both loaders), neither on 26.3 (its four tests are
+  `//? if ia`). Mods send custom packets on player login, so test mock players need all mod channels
+  (`Platform.configureMockConnection`: NeoForge's `NetworkRegistry.configureMockConnection`; nothing on Fabric), like bots.
+- Sable ship GameTest: `GmSableGameTests`: assemble with `sable assemble area`, a lease on its plot places no
+  tickets, building there refuses immediately, releasing the lease leaves the live ship's chunk level unchanged;
+  remove the ship with a lease active, then lease nearby again without a generation crash. Autopilot ship:
+  assembled in midair, it falls; Sable velocity is blocks per second (per-tick movement × 20), find a barrel on the
+  plot by type, plot ↔ world; when spinning, velocity, angular velocity and velocity at a point to the side match
+  Sable's body (`getVelocity` takes a plot point).
+- GameTest (`src/devtest`, `almighty:floor` template from `scripts/gen_test_structures.py`): one batch per test
+  (job clock and GM tickets are shared server-wide). The test world decides by effect on `survival-friends`
+  (`GmGameTests.DEFAULT_PROFILE`, written by the first `gm(h)`; E1.1); a test that needs another profile sets it with
+  `GmGameTests.useProfile` and puts the default back with `restoreProfile`. Hold the job clock (`GmServer.testClock(ticks)`, 1 ms per
+  reading on top of real time, never backwards) for per-tick slices without wall-clock timing, and release it at the
+  end; a hold also ends by itself at its end tick, so a failed test never leaves it on for later tests, and tests
+  running side by side (26.x) never restore each other's clock (`testClockHoldEndsByItself`). A GameTest tick is not
+  50 ms: never assume async work (a pool thread, a timer) finishes within N ticks; `wait: 0` answers in the call's
+  own tick on the server thread (`GmServer.await`, `waitZeroAnswersAtOnce`); tests load build chunks immediately (`level.getChunk`). A snapshot
+  response (and its `job` response) is completed off the server thread (`thenApplyAsync`, PNG): GameTest runs
+  through the tick timeout before it finishes (CI: 200 ticks in 0.3 s). Await job completion by ticks, the response
+  with timed `get`.
+- Trial server: `./gradlew :1.21.1-neoforge:runServer` (directory `run/1.21.1-neoforge/server`, `eula.txt`,
+  `server.properties` with `server-ip=127.0.0.1`), then
+  `ALMIGHTY_TOKEN_FILE=run/1.21.1-neoforge/server/config/almighty/token uv run mcp/almighty.py call status`.

@@ -11,6 +11,8 @@ skills from files.
 | `bots` | bot steps, vehicles, mod packets, timed keys for autopilots, a bot's eyes |
 | `scripts-and-rules` | Groovy variables, what never to hand to the game, rule budgets |
 | `learning-mods` | the live catalog, trying safely, writing down what worked |
+| `requests` | working through players' requests with a lease: replies, agreements, memory, privacy |
+| `setup` | setting a server up by conversation: the owner's two sentences, a profile, house norms |
 
 Install by asking your agent, or yourself:
 
@@ -35,4 +37,5 @@ The directory holds both formats: `plugin.json` (Agent Plugins 1.0, read by Code
 `.claude-plugin/marketplace.json` and `.agents/plugins/marketplace.json`.
 
 `skills/` is generated: edit the notes in `src/main/resources/data/almighty/almighty/notes/` and run
-`python3 scripts/export_skills.py` (CI fails when they differ).
+`python3 scripts/export_skills.py` (CI fails when they differ). `evals/` checks with `claude plugin eval .` (from this
+directory) that natural questions reach the right skill.

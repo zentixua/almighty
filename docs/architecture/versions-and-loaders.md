@@ -1,0 +1,57 @@
+# Versions, loaders, CI and release
+
+The Stonecutter build, per-node differences, the GameTest wiring per loader, CI and the release gates (the step-by-step release is the `release` skill).
+
+```sh
+./gradlew build                          # every node: compile (-Xlint:all, no warnings) and run unit tests
+./gradlew :1.21.1-neoforge:build         # one node (versions/<node>)
+./gradlew runGameTestServer              # GameTest: headless server, only this mod (run/<node>/gametest)
+./gradlew :1.21.1-neoforge:runServer     # trial dedicated server with the bridge (run/<node>/server)
+uv run mcp/almighty.py call status       # one bridge call (address and token at the top of the script)
+```
+
+Versions and loaders (Stonecutter 0.10, `settings.gradle`, `stonecutter.gradle`): one source in `src/`, one node per
+game version and loader in `versions/<version>-<loader>/gradle.properties` (Minecraft, loader, Java, Groovy and
+compat versions), built by `build.<loader>.gradle`. Code that differs by version sits in Stonecutter conditions
+(`//? if >=26.1 {` … `//?} else {` … `//?}`); the loader is a constant (`//? if neoforge`). The committed source is
+written for `vcsVersion` (`1.21.1-neoforge`); switch the active node with Stonecutter's `Set active project to …`
+tasks and switch back to `vcsVersion` before committing (`"Reset active project"`). Gradle runs on Java 25 (Stonecutter
+0.10 needs it, Gradle 9.9); nodes compile with their own toolchain. Jars: `almighty-<mod_version>+<version>-<loader>.jar`.
+
+Game-version differences live in `platform/Mc` (vanilla across versions: profiles, permission sets, heights,
+spawn, NBT, chunk positions, text events, interaction results, registries), in plain renames in `stonecutter.gradle`
+(`ResourceLocation`→`Identifier` …; only renames whose new name never appears in the 1.21.1 source, as a replacement
+also runs in reverse) and in a few local conditions (tickets in `world/Areas`, bot packets, `BuildJob` placement).
+Compat modules exist per node: `compat_<mod>` in the node's properties sets the constant (`//? if ia`) and Stonecutter
+leaves `compat/<mod>/` out where the mod has no build. GameTests: on 26.x the same test classes are registered by
+`gametest/v26/GmTestRegistry` (Stonecutter points the 1.21.1 annotation imports at look-alikes there; one
+`TEST_FUNCTION` and one `FunctionGameTestInstance` per method, one empty environment per batch, the origin moved one
+block down so `absolutePos` means what it means on 1.21.1); the loader hands them over: `v26/NeoForgeTests`
+(registry events) or, on Fabric, the test mod `almighty_gametest` (`src/fabric/devtest/fabric.mod.json`, devtest
+source set; `gametest/fabric/FabricTests` registers functions at init and batches and instances where Fabric API
+registers its own, `FabricGameTestMixin`). Version and loader differences of test setup are in `gametest/Gt`: rule
+event names (Fabric: Fabric API callbacks), the break event, entity type constants (26.3: `EntityTypes`). Fabric
+has no cancellable entity-join callback, so the script test's guard cancels a zombie's damage there
+(`ServerLivingEntityEvents.ALLOW_DAMAGE`) instead of its arrival; a server-wide cancel without a place is a game
+message there (chat carries its player). Tests of a mod without a build for the node sit in its compat constant
+(`//? if ia`). New test classes go into the registrar's list. Fabric unit tests bootstrap the game first
+(`fabric/GameBootstrap`, a JUnit launcher listener registered from `src/fabric/test`). Fabric's GameTest run
+(`runGameTestServer` → Loom's `runGametest`) writes `run/<node>/gametest/logs/latest.log` and `report.xml` and exits
+with the number of failed tests, as NeoForge's.
+
+CI (GitHub Actions) checks every PR and push to `main`: GM toolkit once, then build, unit tests and GameTest for every
+node in parallel (`versions/*`); each node's jar is the `almighty-<node>` artifact; the required check is "Сборка и
+тесты", which waits for all of them. Release: bump `mod_version` (`gradle.properties`) and both `plugin/almighty` manifests (CI checks), write `docs/releases/<version>.md`, merge
+into `main` and manually run `build` on `main` with `release=true`; the workflow runs the load test gate (stub 10/50/100 on
+a real 1.21.1 NeoForge server and 10/50 on the 26.1.2 Fabric node, 100 reported but not gating until a 100-player run passes on the release host, `tools/loadtest/README.md` "Release"; nothing lost or silent, TPS held, no worse than the last release's
+`loadtest.json`, no message answered twice: a stub-10 run kills every 4th turn mid-request, G41), the radar gate (job
+"Радар", G42: `tools/replay/radar/v<version>.json` must be committed and `tools/replay/analyze.py --check … --compare
+v<last>` pass, offline) and releases `v<version>` with every node's jar, the gate file and the load table in the notes; one
+real-model run is a manual step whose row goes into `docs/releases/<version>.md`.
+open-skies-friends picks the jar up by itself (its `update` workflow, every 3 hours; run it manually to get it at once).
+Immersive Aircraft and Sable are pinned there: change them in an open-skies-friends PR together with the pins here.
+Modrinth and CurseForge pages use the manually triggered `publish` workflow: `draft` (hidden Modrinth draft),
+`submit`, `release`; one file per release jar (the `plan` job: Java and optional mods from the node's
+`gradle.properties`); fields: `docs/store/modrinth.json`;
+procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/description.md` and `description.ru.md`
+(English, then Russian) by `scripts/store.py`; CI `--check` also checks the summary, categories and every store image.

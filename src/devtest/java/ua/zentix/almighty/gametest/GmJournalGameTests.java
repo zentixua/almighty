@@ -193,8 +193,8 @@ public final class GmJournalGameTests {
         com.google.gson.JsonElement plain = gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"setblock %d %d %d minecraft:stone\",\"say done\"]}",
                 q.getX(), q.getY(), q.getZ())).join();
         check(!gm.journal().describe(newest(gm)).has("unrestorable"), "blocks and chat: whole: " + plain);
-        com.google.gson.JsonElement r = gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"setblock %d %d %d minecraft:stone\",\"fillbiome %d %d %d %d %d %d minecraft:desert\"]}",
-                p.getX(), p.getY(), p.getZ(), p.getX(), p.getY(), p.getZ(), p.getX(), p.getY(), p.getZ())).join();
+        com.google.gson.JsonElement r = gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"setblock %d %d %d minecraft:stone\",\"fillbiome %d %d %d %d %d %d minecraft:mushroom_fields\"]}",
+                p.getX(), p.getY(), p.getZ(), p.getX() - 4, p.getY() - 4, p.getZ() - 4, p.getX() + 4, p.getY() + 4, p.getZ() + 4)).join();
         JsonObject d = gm.journal().describe(newest(gm));
         check(d.has("unrestorable") && "partial".equals(d.has("undo") ? d.get("undo").getAsString() : null), "the change is partial: " + d + " / " + r);
         h.succeed();

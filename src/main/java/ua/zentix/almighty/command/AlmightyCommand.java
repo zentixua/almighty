@@ -985,7 +985,8 @@ public final class AlmightyCommand {
                 return 0;
             }
         }
-        String why = gm.roles().set(Mc.id(profile), Mc.name(profile), role, d, granter, by);
+        String why = gm.roles().set(Mc.id(profile), Mc.name(profile), role, d, granter,
+                source.getEntity() instanceof net.minecraft.server.level.ServerPlayer p ? p.getUUID() : null, by);
         if (why != null) {
             source.sendFailure(Component.literal(why));
             return 0;

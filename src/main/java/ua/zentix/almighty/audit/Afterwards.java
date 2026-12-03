@@ -33,7 +33,8 @@ public final class Afterwards {
     }
 
     /** The change id in an entity's tags, or 0. */
-    static long changeOf(Entity e) {
+    public static long changeOf(Entity e) {
+        if (e == null) return 0;
         for (String t : Mc.tags(e)) {
             if (!t.startsWith("almighty.c")) continue;
             try {

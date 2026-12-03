@@ -361,7 +361,10 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   (`GmBotGameTests.botActsAreDecidedAtWorldEvents`; about 2–3 µs per event). Item use takes its kind from the item in hand (G62,
   `Bots.useKind`: lighting TNT `world.explosive`, a bucket or fire `blocks`), and damage a bot deals by any means (its arrow,
   potion, lit TNT) is decided as its blow on that target at the loaders' damage events (`Bots.damageRefusal`: NeoForge
-  `LivingIncomingDamageEvent`, Fabric `ALLOW_DAMAGE`); a refusal's inbox line names who can allow it and the player the bot works
+  `LivingIncomingDamageEvent`, Fabric `ALLOW_DAMAGE`; G110: so is damage by whatever a GM change summoned, its mobs,
+  their arrows, its TNT, decided as that change's requester's blow, `GmServer.summonedDamageRefusal`); a block use that
+  explodes (a bed where beds do not work, an anchor where anchors do not, `Mc.explodesWhenUsed`) and hitting an
+  `#almighty:explosive` entity are `world.explosive`, axes, hoes, shovels and bone meal `blocks` (G111); a refusal's inbox line names who can allow it and the player the bot works
   for hears it once a minute (G64, `almighty.bot.refused`; `GmBotGameTests.aBotsItemUseAndDamageAreDecided`). `[quotas] build_blocks, give_items` per player per hour
   below owner (`policy/Quotas`; 429; a permission plugin's integer node `almighty.quota.build_blocks|give_items`, LuckPerms
   meta, sets one verified online player's own limit, `Nodes.quota`); F15 on profile worlds: the option
@@ -384,7 +387,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   stays the stability part, `LagGuardTest.theOwnersMarginAndHold`) (`PolicyTest.defaultsParse`, `AddressingTest.conversationWindowIsTheOwnersDefault`,
   `ConfirmationsTest.adminAskLimitsAreTheOwnersDefaults`); stability caps stay constants, listed in
   docs/guide/configuration.md. Role ladder without a plugin: `/almighty role <player> <role|clear>
-  [duration]` (admins and the console, only below their own role; never owner; `config/almighty/roles.json`,
+  [duration]` (admins and the console, only below their own role, never past the granter's own time-bound role, G112; never owner; `config/almighty/roles.json`,
   `policy/Roles`); `/almighty owner add|remove <player>` (level 4) edits `owners` in place, validated
   (`policy/PolicyFile`). `Nodes.handler` stands in for a permission handler in GameTest (the LuckPerms path).
   Claims (`world/Claims`, `compat/opac/OpacClaims`, `compat/ftbchunks/FtbChunksClaims`, `compat/cpa/CommonProtectionClaims` on Fabric through
@@ -454,7 +457,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   if|unless function` runs as `function` (G107), another player an `execute as` makes run a command as acted on (G109,
   G113: an entry's `as_others` kind; `say`, `me`, `teammsg`, `msg` as another player `others.prank`, `trigger` `others.take`), every fork's destination and an entity destination's place for a
   fall (G105), making someone an operator as
-  `server.op` (G100: in no template, as `server.restart`), lowering another player's experience as
+  `server.op` (G100: in no template, as `server.restart`), a world border set, grown less or moved so another player
+  stands outside it as `others.harm` (G110), lowering another player's experience as
   `others.take` (G77), a reading another player's data (`data get entity`) as `others.observe` (G78: admins in every template, as `observe.players`),
   a harmful effect on another player as `others.prank` (≤ 30 s, not instant damage, wither or poison above I) or
   `others.harm`, the content limit that refuses it (an entry's `caps`, G101: an argument's maximum over the forks,

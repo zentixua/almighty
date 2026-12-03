@@ -1096,6 +1096,27 @@ public final class GmServer {
         return rules;
     }
 
+    /**
+     * G110: damage by what change {@code change} summoned (its mob, their arrow, its TNT) on {@code victim}, decided
+     * as that change's requester's blow: on another player or what is theirs it is others.harm through the rights table,
+     * and harm undo cannot bring back is the owner's first (principle 5; the event cannot wait, so below the owner it is
+     * refused unless the profile lifts it). Null to let it through. Server thread.
+     */
+    public String summonedDamageRefusal(net.minecraft.world.entity.LivingEntity victim, long change) {
+        JsonObject meta = journal.describe(change);
+        if (meta == null || !meta.has("agent")) return null;
+        String agent = meta.get("agent").getAsString();
+        if (ua.zentix.almighty.bridge.Agents.RESERVED.equals(agent)) return null;
+        java.util.UUID requester = meta.has("requester") ? java.util.UUID.fromString(meta.get("requester").getAsString()) : null;
+        if (ua.zentix.almighty.policy.effect.EffectReader.whose(victim, requester, bots::isBotName)
+                != ua.zentix.almighty.policy.effect.EffectTable.Target.OTHERS) return null;
+        String dim = ua.zentix.almighty.world.Dims.id((net.minecraft.server.level.ServerLevel) victim.level());
+        net.minecraft.core.BlockPos p = victim.blockPosition();
+        String why = gate.actorRefusal(agent, requester, "others.harm", ua.zentix.almighty.policy.Node.COMMAND, dim, new int[]{p.getX(), p.getY(), p.getZ()});
+        if (why == null) why = gate.unrestorableRefusal(agent, requester, "others.harm");
+        return why;
+    }
+
     public Bots bots() {
         return bots;
     }
@@ -1696,7 +1717,8 @@ public final class GmServer {
             }
             granter = ua.zentix.almighty.policy.Role.OWNER;
         }
-        String why = roles.setUntil(id, Mc.name(profile), role, until, granter, by);
+        String why = roles.setUntil(id, Mc.name(profile), role, until, granter,
+                a.caller().agent() != null && !ownerApproved ? a.caller().requester() : null, by);
         if (why != null) throw new RpcException(403, "policy", why);
         Nodes.refresh(server);
         // G52: a grant on a ticket applies at once (an owner or admin asked), and the requester gets the server's own

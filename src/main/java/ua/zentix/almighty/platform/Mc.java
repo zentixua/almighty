@@ -798,4 +798,28 @@ public final class Mc {
         return new net.minecraft.server.level.ServerBossEvent(name, color, overlay);
         //?}
     }
+
+    /**
+     * G111: whether using this block here explodes: a bed where beds do not work, a respawn anchor where anchors do
+     * not (the Nether's beds, the Overworld's anchors). 1.21.1 reads the dimension type, 26.x its environment attributes.
+     */
+    public static boolean explodesWhenUsed(net.minecraft.server.level.ServerLevel level, net.minecraft.core.BlockPos pos,
+                                           net.minecraft.world.level.block.state.BlockState state) {
+        boolean bed = state.getBlock() instanceof net.minecraft.world.level.block.BedBlock;
+        boolean anchor = state.getBlock() instanceof net.minecraft.world.level.block.RespawnAnchorBlock;
+        if (!bed && !anchor) return false;
+        //? if >=26.3 {
+        /*if (bed) {
+            var rule = level.environmentAttributes().getValue(net.minecraft.world.attribute.EnvironmentAttributes.BED_RULE, pos);
+            return rule.destroyOnUse() || rule.destroyOnLeave();
+        }
+        return !level.environmentAttributes().getValue(net.minecraft.world.attribute.EnvironmentAttributes.RESPAWN_ANCHOR_WORKS, pos);
+        *///?} else if >=26.1 {
+        /*if (bed) return level.environmentAttributes().getValue(net.minecraft.world.attribute.EnvironmentAttributes.BED_RULE, pos).explodes();
+        return !level.environmentAttributes().getValue(net.minecraft.world.attribute.EnvironmentAttributes.RESPAWN_ANCHOR_WORKS, pos);
+        *///?} else {
+        if (bed) return !level.dimensionType().bedWorks();
+        return !level.dimensionType().respawnAnchorWorks();
+        //?}
+    }
 }

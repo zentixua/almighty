@@ -64,11 +64,20 @@ public final class Almighty {
         return gm != null && gm.bots().refusal(p, act, l, pos, target) != null;
     }
 
-    /** G62: damage a GM bot deals (its blow, arrow, potion or lit TNT) that the rights table refuses; false for anyone else's. */
-    public static boolean botDamageRefused(net.minecraft.world.entity.LivingEntity victim, net.minecraft.world.damagesource.DamageSource source) {
-        if (!(source.getEntity() instanceof net.minecraft.server.level.ServerPlayer) || !(victim.level() instanceof net.minecraft.server.level.ServerLevel l)) return false;
+    /**
+     * Damage the GM deals that the rights table refuses; false for anyone else's: a GM bot's (its blow, arrow, potion or
+     * lit TNT, G62) and, G110, whatever a GM change summoned (its mobs, their arrows, its TNT and other blasts: the
+     * entity carries the change's tag), decided as that change's requester's blow.
+     */
+    public static boolean gmDamageRefused(net.minecraft.world.entity.LivingEntity victim, net.minecraft.world.damagesource.DamageSource source) {
+        if (!(victim.level() instanceof net.minecraft.server.level.ServerLevel l)) return false;
+        boolean bot = source.getEntity() instanceof net.minecraft.server.level.ServerPlayer;
+        long change = bot ? 0 : Math.max(ua.zentix.almighty.audit.Afterwards.changeOf(source.getEntity()),
+                ua.zentix.almighty.audit.Afterwards.changeOf(source.getDirectEntity()));
+        if (!bot && change == 0) return false;
         GmServer gm = GmServer.of(l.getServer());
-        return gm != null && gm.bots().damageRefusal(victim, source) != null;
+        if (gm == null) return false;
+        return bot ? gm.bots().damageRefusal(victim, source) != null : gm.summonedDamageRefusal(victim, change) != null;
     }
 
     /** A player used the block at {@code pos} (the loader's event): a container's copy is stale (F8b). */

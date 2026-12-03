@@ -489,12 +489,16 @@ public final class Bots {
             // G33: whose the target is, read as the effect reader reads a command's targets: another player, their pet
             // or vehicle, or a named mob is someone's. Hitting it is what `damage` does to others (others.harm), using it
             // (mounting someone's horse) what `ride` does (others.move); mobs, bots and the requester's own are play.
-            case ATTACK, USE_ENTITY -> target != null && ua.zentix.almighty.policy.effect.EffectReader.whose(target, requester, this::isBotName)
+            // G111: hitting what explodes (an end crystal, #almighty:explosive) is setting it off.
+            case ATTACK, USE_ENTITY -> act == Act.ATTACK && target != null && net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.wrapAsHolder(target.getType()).is(ua.zentix.almighty.policy.effect.EffectReader.EXPLOSIVE)
+                    ? "world.explosive"
+                    : target != null && ua.zentix.almighty.policy.effect.EffectReader.whose(target, requester, this::isBotName)
                     == ua.zentix.almighty.policy.effect.EffectTable.Target.OTHERS ? othersKind(act == Act.ATTACK ? "damage" : "ride") : null;
             // G62: using an item is decided by what it does: lighting TNT (flint and steel, a fire charge on it) is an
             // explosion; pouring, setting fire and the like change blocks; eating, drawing a bow and the rest are play
             // (a projectile's hit on someone is decided where it lands, damageRefusal).
-            case USE_ITEM, USE_BLOCK -> useKind(player.getMainHandItem(), level.getBlockState(pos));
+            case USE_ITEM, USE_BLOCK -> act == Act.USE_BLOCK && Mc.explodesWhenUsed(level, pos, level.getBlockState(pos))
+                    ? "world.explosive" : useKind(player.getMainHandItem(), level.getBlockState(pos));
         };
         String dim = ua.zentix.almighty.world.Dims.id(level);
         int[] at = {pos.getX(), pos.getY(), pos.getZ()};
@@ -528,14 +532,17 @@ public final class Bots {
 
     /**
      * G62: what using the held item on a block does, as a kind: lighting TNT is {@code world.explosive}; a bucket, fire
-     * or a block-changing tool is {@code blocks}; anything else (food, a bow being drawn) null, play.
+     * or a block-changing tool (G111: axes strip, hoes till, shovels make paths, bone meal grows) is {@code blocks};
+     * anything else (food, a bow being drawn) null, play. A bed or anchor that explodes is decided by the block
+     * ({@link Mc#explodesWhenUsed}).
      */
-    static String useKind(net.minecraft.world.item.ItemStack held, net.minecraft.world.level.block.state.BlockState on) {
+    public static String useKind(net.minecraft.world.item.ItemStack held, net.minecraft.world.level.block.state.BlockState on) {
         var item = held.getItem();
         boolean lighter = item == net.minecraft.world.item.Items.FLINT_AND_STEEL || item == net.minecraft.world.item.Items.FIRE_CHARGE;
         if (lighter && on.getBlock() instanceof net.minecraft.world.level.block.TntBlock) return "world.explosive";
         if (item == net.minecraft.world.item.Items.END_CRYSTAL || item == net.minecraft.world.item.Items.TNT_MINECART) return "world.explosive";
-        if (lighter || item instanceof net.minecraft.world.item.BucketItem) return "blocks";
+        if (lighter || item instanceof net.minecraft.world.item.BucketItem || item == net.minecraft.world.item.Items.BONE_MEAL
+                || held.is(net.minecraft.tags.ItemTags.AXES) || held.is(net.minecraft.tags.ItemTags.HOES) || held.is(net.minecraft.tags.ItemTags.SHOVELS)) return "blocks";
         return null;
     }
 

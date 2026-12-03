@@ -103,6 +103,8 @@ public final class EffectReader {
         // G74: a place below the world's floor (a move there is a death in the void); G77: a negative amount.
         boolean[] belowWorld = {false};
         boolean[] negative = {false};
+        // G110: a border command's distance as written (signed: add -100 shrinks).
+        double[] distance = {Double.NaN};
         CommandWalk.Walked w;
         try {
             w = CommandWalk.walk(dispatcher, CommandWalk.full(source), text, new CommandWalk.Visitor() {
@@ -149,6 +151,7 @@ public final class EffectReader {
                         summoned[0] = null;
                     }
                     // A negative size never offsets another strike's.
+                    if (v instanceof Number n && !at.inExecute() && name.equals("distance")) distance[0] = n.doubleValue();
                     if (v instanceof Number n && !at.inExecute()) numbers.merge(name, Math.max(0, n.doubleValue()) * Math.max(1, at.sources().size()), Double::sum);
                     if (at.inExecute()) {
                         // G102, G106: execute store result|success <entity|score|storage|bossbar> <its target>: a write
@@ -316,6 +319,28 @@ public final class EffectReader {
         if (match != null && target == EffectTable.Target.OTHERS && belowWorld[0]
                 && (match.prefix().startsWith("teleport") || match.prefix().startsWith("spreadplayers") || match.prefix().startsWith("ride"))) {
             kind = "others.harm";
+        }
+        // G110: a world border set, grown less or moved so another player stands outside it kills them by degrees, harm
+        // undo cannot bring back. Only the border command shrinks the world around players, so it is read here.
+        if (match != null && path.size() > 1 && path.get(0).equals("worldborder")
+                && (path.get(1).equals("set") || path.get(1).equals("add") || path.get(1).equals("center")) && !w.sources().isEmpty()) {
+            net.minecraft.server.level.ServerLevel level = w.sources().get(0).getLevel();
+            var border = level.getWorldBorder();
+            double size = border.getSize(), cx = border.getCenterX(), cz = border.getCenterZ();
+            if (path.get(1).equals("set") && !Double.isNaN(distance[0])) size = distance[0];
+            if (path.get(1).equals("add") && !Double.isNaN(distance[0])) size += distance[0];
+            if (path.get(1).equals("center") && !places.isEmpty()) {
+                cx = places.get(places.size() - 1)[0] + 0.5;
+                cz = places.get(places.size() - 1)[2] + 0.5;
+            }
+            for (var p : level.players()) {
+                if (p.getUUID().equals(requester) || isBot.test(Mc.name(p.getGameProfile()))) continue;
+                if (Math.abs(p.getX() - cx) > size / 2 || Math.abs(p.getZ() - cz) > size / 2) {
+                    kind = "others.harm";
+                    others.put(p.getUUID(), Mc.name(p.getGameProfile()));
+                    target = EffectTable.Target.OTHERS;
+                }
+            }
         }
         // G77: lowering another player's experience takes from them (set to any value, or add a negative amount).
         if (match != null && target == EffectTable.Target.OTHERS && kind.equals("others.give")

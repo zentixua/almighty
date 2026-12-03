@@ -275,6 +275,24 @@ public final class GmEffectsGameTests {
             String high = "@e[type=minecraft:wolf,x=" + at.getX() + ",y=" + (at.getY() + 40) + ",z=" + at.getZ() + ",distance=..3,limit=1]";
             check(read(gm, alex, "tp fx-bob9 " + high).kind().equals("others.harm"), "Bob to a wolf high in the air");
             wolves.get(0).teleportTo(at.getX() + 0.5, at.getY(), at.getZ() + 0.5);
+            // G110: a border shrunk so Bob stands outside it kills him by degrees; the world's own size does not.
+            Effect border = read(gm, alex, "worldborder set 10");
+            check(border.kind().equals("others.harm") && border.others().containsKey(bob.getUUID()), "a border around Bob: " + border.json());
+            check(read(gm, alex, "worldborder set 59999968").kind().equals("world.rules"), "the world's full size");
+            // G110: what a member's change summoned (a zombie with its tag) may not hurt Bob, nor anyone's beside Alex.
+            ua.zentix.almighty.audit.Journal.Change c = gm.journal().begin("gm", "test", alex.getUUID());
+            c.keep();
+            long id = c.id;
+            c.release();
+            server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(),
+                    "summon minecraft:zombie " + xyz(at.east(3)) + " {NoAI:1b,Tags:[\"" + ua.zentix.almighty.audit.Journal.summonTag(id) + "\",\"fx110\"]}");
+            var zombies = h.getLevel().getEntities((net.minecraft.world.entity.Entity) null, new net.minecraft.world.phys.AABB(at.east(3)).inflate(2),
+                    x -> Mc.tags(x).contains("fx110"));
+            check(zombies.size() == 1, "one zombie");
+            var bite = h.getLevel().damageSources().mobAttack((net.minecraft.world.entity.LivingEntity) zombies.get(0));
+            check(ua.zentix.almighty.Almighty.gmDamageRefused(bob, bite), "the member's zombie bites Bob");
+            check(!ua.zentix.almighty.Almighty.gmDamageRefused(alex, bite), "the member's own zombie may bite the member");
+            zombies.get(0).discard();
             Effect mine = read(gm, bob, "kill " + select);
             check(mine.target() == EffectTable.Target.SELF, "Bob's own wolf for Bob: " + mine.json());
             wolves.get(0).discard();
@@ -282,6 +300,30 @@ public final class GmEffectsGameTests {
             server.getPlayerList().remove(alex);
             server.getPlayerList().remove(bob);
         }
+        h.succeed();
+    }
+
+    /**
+     * G111: a bot's block use is decided by what it does: a bed in the Nether or an anchor in the Overworld explodes
+     * (world.explosive), axes, hoes, shovels and bone meal change blocks; a bed in the Overworld is play.
+     */
+    @GameTest(template = "floor", batch = "gm_effects_bot_use")
+    public static void aBotsBlockUseIsDecidedByWhatItDoes(GameTestHelper h) {
+        var server = h.getLevel().getServer();
+        BlockPos at = h.absolutePos(new BlockPos(2, 2, 2));
+        // Any bed (26.3 keeps beds' constants elsewhere): the block registry's first.
+        var bed = net.minecraft.core.registries.BuiltInRegistries.BLOCK.stream()
+                .filter(b -> b instanceof net.minecraft.world.level.block.BedBlock).findFirst().orElseThrow().defaultBlockState();
+        var anchor = net.minecraft.world.level.block.Blocks.RESPAWN_ANCHOR.defaultBlockState();
+        check(!Mc.explodesWhenUsed(h.getLevel(), at, bed), "a bed in the Overworld is a bed");
+        check(Mc.explodesWhenUsed(h.getLevel(), at, anchor), "an anchor in the Overworld explodes");
+        check(Mc.explodesWhenUsed(server.getLevel(net.minecraft.world.level.Level.NETHER), at, bed), "a bed in the Nether explodes");
+        var log = net.minecraft.world.level.block.Blocks.OAK_LOG.defaultBlockState();
+        for (var tool : new net.minecraft.world.item.Item[] {net.minecraft.world.item.Items.IRON_AXE, net.minecraft.world.item.Items.IRON_HOE,
+                net.minecraft.world.item.Items.IRON_SHOVEL, net.minecraft.world.item.Items.BONE_MEAL}) {
+            check("blocks".equals(ua.zentix.almighty.bot.Bots.useKind(new net.minecraft.world.item.ItemStack(tool), log)), "changes blocks: " + tool);
+        }
+        check(ua.zentix.almighty.bot.Bots.useKind(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.BREAD), log) == null, "bread is play");
         h.succeed();
     }
 }

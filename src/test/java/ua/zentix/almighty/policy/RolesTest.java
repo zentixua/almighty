@@ -56,6 +56,22 @@ class RolesTest {
     }
 
     /** The ladder reads the grants: a member holds a granted right by default, the floor too (F10). */
+    /** G112: an admin whose own role ends at some time gives roles that end then at the latest. */
+    @Test
+    void aGrantNeverOutlastsTheGrantersOwn(@TempDir Path dir) {
+        Roles roles = new Roles(dir.resolve("roles.json"), now::get);
+        java.util.UUID bob = java.util.UUID.randomUUID(), carol = java.util.UUID.randomUUID(), dave = java.util.UUID.randomUUID();
+        assertNull(roles.set(bob, "Bob", Role.ADMIN, java.time.Duration.ofHours(2), Role.OWNER, "Artem"));
+        long bobEnds = roles.grant(bob).until();
+        assertNull(roles.set(carol, "Carol", Role.BUILDER, null, Role.ADMIN, bob, "Bob"));
+        org.junit.jupiter.api.Assertions.assertEquals(bobEnds, roles.grant(carol).until(), "no end becomes Bob's end");
+        assertNull(roles.set(dave, "Dave", Role.BUILDER, java.time.Duration.ofMinutes(30), Role.ADMIN, bob, "Bob"));
+        assertTrue(roles.grant(dave).until() < bobEnds, "a shorter one stays shorter");
+        // The console (no granter) and an owner without a grant here give what they say.
+        assertNull(roles.set(carol, "Carol", Role.BUILDER, null, Role.OWNER, null, "console"));
+        org.junit.jupiter.api.Assertions.assertEquals(0, roles.grant(carol).until());
+    }
+
     @Test
     void theLadderHoldsGrantedRights(@TempDir Path dir) {
         Roles roles = new Roles(dir.resolve("roles.json"), now::get);

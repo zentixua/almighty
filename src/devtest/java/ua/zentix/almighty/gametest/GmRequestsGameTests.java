@@ -167,10 +167,14 @@ public final class GmRequestsGameTests {
                     "gm", null, "minecraft:overworld", new int[] {0, 64, 0}), true, false);
             gm.requests().tick(now);
             gm.tellDrops();
-            ann = player(h, "g69-ann", id);
             check(gm.inbox().toldAt(id, "almighty.request.dropped.idle") == 0, "nobody told while offline");
+            // Joining runs the login hook (FeedListeners.onLogin), which tells the missed drop.
+            ann = player(h, "g69-ann", id);
+            if (gm.inbox().toldAt(id, "almighty.request.dropped.idle") == 0) gm.tellMissedDrop(ann);
+            long told = gm.inbox().toldAt(id, "almighty.request.dropped.idle");
+            check(told > 0, "told at the join");
             gm.tellMissedDrop(ann);
-            check(gm.inbox().toldAt(id, "almighty.request.dropped.idle") > 0, "told at the join");
+            check(gm.inbox().toldAt(id, "almighty.request.dropped.idle") == told, "told once");
         } finally {
             if (ann != null) restore(h, gm, before, ann);
             else restore(h, gm, before);

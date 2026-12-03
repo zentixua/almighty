@@ -35,7 +35,12 @@ class DeclarativeTest {
                 JsonParser.parseString("[\"cancel\", {\"say\":\"no, {player.name}\", \"to\":\"{player.name}\"}, {\"command\":\"tp {player.name} 0 64 0\"}]"));
         assertEquals(3, d.then().size());
         assertTrue(d.cancels() && d.commands());
-        assertTrue(d.fillsFields(), "G78: a say or command filled from the event reports it, as emit does");
+        assertFalse(d.fillsFields(), "G78: names only, and a line to the event's own player, report no place");
+        assertTrue(Declarative.parse(null, JsonParser.parseString("[{\"say\":\"{player.name} is at {player.pos}\"}]")).fillsFields(),
+                "a place told to the creator is observing");
+        assertTrue(Declarative.parse(null, JsonParser.parseString("[{\"command\":\"setblock {pos.0} {pos.1} {pos.2} stone\"}]")).fillsFields(),
+                "a command filled with a place");
+        assertFalse(Declarative.parse(null, JsonParser.parseString("[{\"say\":\"welcome {player.name}\"}]")).fillsFields(), "a greeting by name");
         assertFalse(Declarative.parse(null, JsonParser.parseString("[{\"say\":\"welcome!\"}]")).fillsFields(), "plain words report nothing");
         Declarative.Creator steve = new Declarative.Creator("gm", java.util.UUID.randomUUID(), "Steve");
         assertTrue(d.saysToAll(steve), "a templated name may be anyone: speaking to all");

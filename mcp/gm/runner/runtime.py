@@ -114,6 +114,7 @@ class Runner:
         self.limit_said = None         # the limit last reported to the server
         self.spend_said = None         # when the last hour's spend was last told to the server (G19)
         self.failures = {}             # request -> times its attempts all failed
+        self.acted = set()             # G80: requests an attempt acted in before it failed (across hand-backs)
         self.stats = {"turns": 0, "failed_attempts": 0, "rescued": 0, "handoffs": 0, "master": 0, "suspended": 0,
                       "resumed": 0, "new_sessions": 0, "lost_leases": 0, "budget_holds": 0, "cap_waits": 0}
         self.freed = asyncio.Event()
@@ -316,6 +317,7 @@ class Runner:
         return True
 
     async def done(self, lease, h):
+        self.acted.discard(h.item.request)
         """Close with the count of messages answered: one that came while this call was on its way (a take or a
         heartbeat delivered it after the last turn) stays open on the server and comes back through take."""
         self.held.pop(lease, None)
@@ -328,7 +330,7 @@ class Runner:
         res = TurnResult(err="no attempt")
         # G80: an earlier holder's lease was lost, or an earlier attempt here acted before it failed: its work may
         # stand half done in the world, so the next attempt checks first instead of doing it again.
-        acted = bool(item.attempts)
+        acted = bool(item.attempts) or item.request in self.acted
         for attempt in range(ATTEMPTS):
             t0, started, fresh, spawned = self.clock(), None, None, None
             try:
@@ -358,6 +360,8 @@ class Runner:
                 break   # a turn that handed off is never retried: the lease went with the handoff
             self.stats["failed_attempts"] += 1
             acted = acted or res.tools > 0
+            if acted:
+                self.acted.add(item.request)
             self.log(f"front {c.player} attempt {attempt + 1}: {res.err}")
             if res.model_limit:
                 await self.model_limited()

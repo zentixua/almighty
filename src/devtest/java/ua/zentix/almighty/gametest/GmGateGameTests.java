@@ -198,7 +198,9 @@ public final class GmGateGameTests {
             gm.feed().add("leave", left);
             JsonObject page = gm.dispatch().invoke(GM, "events", params("{\"after\":%d}", after)).join().getAsJsonObject();
             String feed = page.get("events").toString();
-            check(feed.contains("text-watched") && !feed.contains("-456") && feed.contains("place_hidden"), "no place in the feed: " + feed);
+            JsonObject leave = null;
+            for (var ev : page.getAsJsonArray("events")) if (ev.getAsJsonObject().has("name") && ev.getAsJsonObject().get("name").getAsString().equals("text-watched")) leave = ev.getAsJsonObject();
+            check(leave != null && !leave.has("x") && !leave.has("z") && !leave.has("dimension") && leave.has("place_hidden"), "no place in the feed: " + feed);
         } finally {
             gm.policies().set(before);
             pig.discard();

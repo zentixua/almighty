@@ -169,7 +169,17 @@ class PolicyTest {
         assertFalse(lag.lagPausesRules());
         assertTrue(lag.wider(Policy.Defaults.DEFAULT), "a laxer lag guard is wider");
         assertTrue(Policy.parse("[defaults]\nlag_pauses_rules = false").numbers().wider(Policy.Defaults.DEFAULT), "rules running through lag is wider");
+        // G56: the norms' length and the world notes are owner defaults; more is a grant, less narrows.
+        Policy.Defaults caps = Policy.parse("[defaults]\nnorms_max_chars = 2000\nmax_world_notes = 50").numbers();
+        assertEquals(2000, caps.normsMaxChars());
+        assertEquals(50, caps.maxWorldNotes());
+        assertEquals(1000, Policy.Defaults.DEFAULT.normsMaxChars());
+        assertEquals(500, Policy.Defaults.DEFAULT.maxWorldNotes());
+        assertTrue(Policy.parse("[defaults]\nnorms_max_chars = 2000").numbers().wider(Policy.Defaults.DEFAULT), "longer norms are wider");
+        assertTrue(Policy.parse("[defaults]\nmax_world_notes = 600").numbers().wider(Policy.Defaults.DEFAULT), "more notes are wider");
+        assertFalse(Policy.parse("[defaults]\nmax_world_notes = 50\nnorms_max_chars = 500").numbers().wider(Policy.Defaults.DEFAULT), "fewer narrow");
         for (String[] bad : new String[][]{{"[defaults]\nscript_ms_below_owner = 20000", "script_ms_below_owner"},
+                {"[defaults]\nnorms_max_chars = 50", "norms_max_chars"}, {"[defaults]\nmax_world_notes = 0", "max_world_notes"},
                 {"[defaults]\nmax_rules = 1.5", "max_rules"}, {"[defaults]\nrule_budget_ms_below_owner = \"x\"", "rule_budget_ms_below_owner"},
                 {"[defaults]\ncooldown = 3", "unknown key cooldown"}, {"[defaults]\nlag_pauses_rules = 1", "lag_pauses_rules"}, {"defaults = 3", "a table [defaults]"}}) {
             Policy.Invalid e = assertThrows(Policy.Invalid.class, () -> Policy.parse(bad[0]), bad[0]);

@@ -40,15 +40,18 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
      * @param lagMarginMs             the lag guard trips this many ms above the target tick length (G3)
      * @param lagHoldSeconds          how long the average stays past it before the guard changes
      * @param lagPausesRules          whether rules made below the owner pause (and their bots stop) while it is on
+     * @param normsMaxChars           the house norms' length, characters (they go beside every addressed events page)
+     * @param maxWorldNotes           world notes the agents may keep ({@code <world>/almighty/notes/})
      */
     public record Defaults(int scriptMsBelowOwner, double ruleBudgetMsBelowOwner, int ruleTtlDaysBelowOwner, int maxRules,
                            int maxAreasPerAgent, int conversationSeconds, int adminAsksPerHour, int adminAskMinutes,
                            int directAsksPerAdmin, int ownerAsksPerHour, int digestMinutes, double lagMarginMs, int lagHoldSeconds,
-                           boolean lagPausesRules) {
-        public static final Defaults DEFAULT = new Defaults(50, 2.5, 7, 100, 16, 180, 20, 10, 3, 6, 10, 0, 10, true);
+                           boolean lagPausesRules, int normsMaxChars, int maxWorldNotes) {
+        public static final Defaults DEFAULT = new Defaults(50, 2.5, 7, 100, 16, 180, 20, 10, 3, 6, 10, 0, 10, true, 1000, 500);
         static final Set<String> KEYS = Set.of("script_ms_below_owner", "rule_budget_ms_below_owner", "rule_ttl_days_below_owner",
                 "max_rules", "max_areas_per_agent", "conversation_seconds", "admin_asks_per_hour", "admin_ask_minutes",
-                "direct_asks_per_admin", "owner_asks_per_hour", "digest_minutes", "lag_margin_ms", "lag_hold_seconds", "lag_pauses_rules");
+                "direct_asks_per_admin", "owner_asks_per_hour", "digest_minutes", "lag_margin_ms", "lag_hold_seconds", "lag_pauses_rules",
+                "norms_max_chars", "max_world_notes");
 
         private static volatile Defaults live = DEFAULT;
 
@@ -69,7 +72,9 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                     || adminAskMinutes < old.adminAskMinutes || directAsksPerAdmin > old.directAsksPerAdmin
                     || ownerAsksPerHour > old.ownerAsksPerHour || digestMinutes < old.digestMinutes
                     // A lag guard that trips later or never pauses rules lets rules made below the owner run on.
-                    || lagMarginMs > old.lagMarginMs || lagHoldSeconds > old.lagHoldSeconds || (!lagPausesRules && old.lagPausesRules);
+                    || lagMarginMs > old.lagMarginMs || lagHoldSeconds > old.lagHoldSeconds || (!lagPausesRules && old.lagPausesRules)
+                    // Longer norms and more world notes: more of the agent's context and the world's disk (G56).
+                    || normsMaxChars > old.normsMaxChars || maxWorldNotes > old.maxWorldNotes;
         }
 
         public long conversationMs() {
@@ -522,7 +527,9 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                     bounded(t.get("digest_minutes"), "defaults.digest_minutes", d.digestMinutes(), 1, 1440, errors),
                     decimal(t.get("lag_margin_ms"), "defaults.lag_margin_ms", d.lagMarginMs(), 0, 1000, errors),
                     bounded(t.get("lag_hold_seconds"), "defaults.lag_hold_seconds", d.lagHoldSeconds(), 1, 600, errors),
-                    flag(t.get("lag_pauses_rules"), "defaults.lag_pauses_rules", d.lagPausesRules(), errors));
+                    flag(t.get("lag_pauses_rules"), "defaults.lag_pauses_rules", d.lagPausesRules(), errors),
+                    bounded(t.get("norms_max_chars"), "defaults.norms_max_chars", d.normsMaxChars(), 100, 8000, errors),
+                    bounded(t.get("max_world_notes"), "defaults.max_world_notes", d.maxWorldNotes(), 1, 10_000, errors));
         } else if (df != null) {
             errors.add("defaults: a table [defaults]");
         }
@@ -763,6 +770,9 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                 # lag_margin_ms = 0
                 # lag_hold_seconds = 10
                 # lag_pauses_rules = true
+                # The house norms' length (characters) and the world notes the agents may keep.
+                # norms_max_chars = 1000
+                # max_world_notes = 500
 
                 # Zones: boxes where some rights are denied below owner, or where the agent may act on its own.
                 # deny: build, area, bots (bots.admin too), command, or an effect kind (world.explosive, blocks, spawn ...).

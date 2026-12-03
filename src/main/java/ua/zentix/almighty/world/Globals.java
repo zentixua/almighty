@@ -133,7 +133,7 @@ public final class Globals {
 
     /** Run {@code g}'s restoring commands as the GM; true if every one ran. */
     public static boolean restore(MinecraftServer server, Recorded g) {
-        JsonArray r = CommandRunner.runAs(server, level(server, g.kind()), Vec3.ZERO, restoring(server, g), CommandRunner.As.GM);
+        JsonArray r = CommandRunner.runInternal(server, level(server, g.kind()), Vec3.ZERO, restoring(server, g));
         for (var e : r) if (!(e instanceof JsonObject o) || !o.get("ok").getAsBoolean()) return false;
         return true;
     }
@@ -192,7 +192,7 @@ public final class Globals {
 
     /** A game rule's value through vanilla's own query (its result is the value; a boolean as 1 or 0); null if none. */
     private static Integer query(MinecraftServer server, String rule) {
-        JsonArray r = CommandRunner.runAs(server, server.overworld(), Vec3.ZERO, List.of("gamerule " + rule), CommandRunner.As.GM);
+        JsonArray r = CommandRunner.runInternal(server, server.overworld(), Vec3.ZERO, List.of("gamerule " + rule));
         if (r.size() == 0 || !(r.get(0) instanceof JsonObject o) || !o.get("ok").getAsBoolean() || !o.has("result")) return null;
         return o.get("result").getAsInt();
     }

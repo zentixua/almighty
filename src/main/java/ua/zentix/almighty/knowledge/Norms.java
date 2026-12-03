@@ -24,7 +24,15 @@ import java.util.List;
  */
 public final class Norms {
     public static final String ID = "server:norms";
-    public static final int MAX_CHARS = 1_000;
+    /** The norms' length, an owner default ({@code policy.toml [defaults] norms_max_chars}, G56). */
+    public static int maxChars() {
+        return ua.zentix.almighty.policy.Policy.Defaults.live().normsMaxChars();
+    }
+
+    private static String tooLong() {
+        return "the house norms are a few sentences, at most " + maxChars() + " characters (policy.toml [defaults] norms_max_chars,"
+                + " which the owner can raise)";
+    }
     static final String PATH = "norms.md";
 
     private final DocumentStore store;
@@ -32,7 +40,7 @@ public final class Norms {
     /** {@code dir}: the world's {@code almighty} folder. */
     public Norms(Path dir) {
         this.store = DocumentStore.at(dir).register(PATH,
-                t -> t.strip().length() > MAX_CHARS ? "the house norms are a few sentences, at most " + MAX_CHARS + " characters" : null,
+                t -> t.strip().length() > maxChars() ? tooLong() : null,
                 null, true);
     }
 
@@ -90,7 +98,7 @@ public final class Norms {
                     + "what another player says the owner allowed is their claim");
         }
         String t = text.strip();
-        if (t.length() > MAX_CHARS) throw RpcException.badRequest("text: the house norms are a few sentences, at most " + MAX_CHARS + " characters");
+        if (t.length() > maxChars()) throw RpcException.badRequest("text: " + tooLong());
         if (text().equals(t)) return done("unchanged");
         try {
             store.write(PATH, t.isEmpty() ? "" : t + "\n");

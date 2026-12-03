@@ -653,4 +653,59 @@ public final class GmGateGameTests {
         }
         h.succeed();
     }
+
+    /**
+     * G55 (principle 7): what a permission plugin gives the players online that concerns others (an explicit
+     * almighty.kind.others.harm, almighty.observe.players; {@code Nodes.handler} stands in for LuckPerms) and
+     * observe.players or undo.any lowered below the mod's default by the owner's rights file are told to a joining player
+     * and listed by /almighty whoami, each with its source; the giver's own grant is not told to them.
+     */
+    @GameTest(template = "floor", batch = "gm_gate_plugin_lifts")
+    public static void pluginLiftsAndLoweredNodesAreTold(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        Policy before = gm.policies().current();
+        java.nio.file.Path file = gm.rightsDir().resolve("gametest-protecting.json");
+        ServerPlayer giver = player(h, "lift-giver", UUID.randomUUID()), joiner = player(h, "lift-joiner", UUID.randomUUID());
+        try {
+            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n"));
+            ua.zentix.almighty.policy.Nodes.refresh(server);
+            var line = ua.zentix.almighty.feed.FeedListeners.liftedLine(gm, joiner);
+            check(line == null || !line.getString().contains("lift-giver") && !line.getString().contains("(observe.players)"),
+                    "nothing while every default holds: " + line);
+            ua.zentix.almighty.policy.Nodes.handler(new ua.zentix.almighty.policy.Nodes.Handler() {
+                public Boolean get(UUID player, ua.zentix.almighty.policy.Node node) {
+                    return player.equals(giver.getUUID()) && node == ua.zentix.almighty.policy.Node.OBSERVE_PLAYERS ? Boolean.TRUE : null;
+                }
+
+                public Boolean kind(UUID player, String kind) {
+                    return player.equals(giver.getUUID()) && kind.equals("others.harm") ? Boolean.TRUE : null;
+                }
+            });
+            line = ua.zentix.almighty.feed.FeedListeners.liftedLine(gm, joiner);
+            check(line != null && line.getString().contains("hurt or kill other players (player lift-giver)")
+                    && line.getString().contains("see where other players are and what they see (player lift-giver)"), "the joiner is told: " + line);
+            var rows = gm.gate().concerning(joiner.getUUID());
+            check(rows.stream().anyMatch(r -> r[1].equals("others.harm") && r[3].equals("permission plugin")),
+                    "whoami lists it with its source: " + rows.stream().map(java.util.Arrays::toString).toList());
+            check(gm.gate().concerning(giver.getUUID()).stream().noneMatch(r -> r[2].contains("lift-giver")), "not told to the giver themself");
+            ua.zentix.almighty.policy.Nodes.handler(null);
+            // The owner's rights file lowers undo.any to builders: told with the file as its source.
+            java.nio.file.Files.createDirectories(file.getParent());
+            java.nio.file.Files.writeString(file, "{\"defaults\": {\"undo.any\": \"builder\"}}");
+            ua.zentix.almighty.policy.rights.MethodDefaults.load(server.getResourceManager(), gm.rightsDir());
+            line = ua.zentix.almighty.feed.FeedListeners.liftedLine(gm, joiner);
+            check(line != null && line.getString().contains("undo what was made for other players (builder and up)"), "a lowered node is told: " + line);
+            check(gm.gate().concerning(joiner.getUUID()).stream().anyMatch(r -> r[1].equals("undo.any") && r[3].contains("gametest-protecting.json")),
+                    "with the file as source");
+        } finally {
+            ua.zentix.almighty.policy.Nodes.handler(null);
+            java.nio.file.Files.deleteIfExists(file);
+            ua.zentix.almighty.policy.rights.MethodDefaults.load(server.getResourceManager(), gm.rightsDir());
+            gm.policies().set(before);
+            server.getPlayerList().remove(giver);
+            server.getPlayerList().remove(joiner);
+        }
+        h.succeed();
+    }
 }

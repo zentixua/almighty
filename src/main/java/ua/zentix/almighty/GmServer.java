@@ -329,6 +329,8 @@ public final class GmServer {
         // G13: a guarded change's command whose box meets another owner's hold does not run (scripts, rules below owner).
         ua.zentix.almighty.act.CommandRunner.holdCheck((c, source, command) -> consistency == null ? null
                 : consistency.heldAgainst(ua.zentix.almighty.world.Holds.owner(c.requester, c.agent), source, command));
+        // G51: a script's or rule's command that changes a global setting leaves its change partly undoable, said so.
+        ua.zentix.almighty.act.CommandRunner.globalCheck((source, command) -> consistency != null && consistency.unrecordedGlobal(source, command));
         // Principle 4 (G18): every policy refusal names who can allow it, in plain words.
         dispatch.explain((caller, e) -> ua.zentix.almighty.policy.Gate.explain(e,
                 ua.zentix.almighty.policy.Nodes.deciders(ua.zentix.almighty.policy.Role.OWNER, caller.requester())));
@@ -1626,6 +1628,15 @@ public final class GmServer {
         String why = roles.setUntil(id, Mc.name(profile), role, until, granter, by);
         if (why != null) throw new RpcException(403, "policy", why);
         Nodes.refresh(server);
+        // G52: a grant on a ticket applies at once (an owner or admin asked), and the requester gets the server's own
+        // rendering of it with [Undo], as grant's receipt: the GM's reading of their words, which others' text could steer.
+        if (a.caller().agent() != null && a.caller().requester() != null && !ownerApproved
+                && ua.zentix.almighty.policy.RoleCalls.grants(before, role, until)) {
+            String words = "the " + roleName + " role for " + Mc.name(profile) + (until == 0 ? ", always" : ", until "
+                    + java.time.Instant.ofEpochMilli(until).atZone(policies.current().timezone()).toLocalDateTime().withSecond(0).withNano(0)
+                    .toString().replace('T', ' '));
+            decisions.grantReceipt(List.of(a.caller().requester()), words, by);
+        }
         if (a.caller().agent() != null && a.caller().requester() == null && !ownerApproved) {
             decisions.tellOwners("The agent " + a.caller().name() + " changed " + Mc.name(profile) + "'s role on its own (only restricting): "
                     + roleName + ". Change back: /almighty role " + Mc.name(profile) + " " + (before == null ? "clear" : before.role().id()));
@@ -1708,16 +1719,7 @@ public final class GmServer {
         Nodes.refresh(server);
         // The receipt: the server's own rendering of the row, with [Undo] (the call's journal change restores the file).
         Journal.Change change = Journal.current();
-        java.util.Set<java.util.UUID> to = new java.util.LinkedHashSet<>();
-        if (ownersRequest) to.add(a.caller().requester());
-        else to.addAll(policies.current().owners());
-        for (java.util.UUID id : to) {
-            net.minecraft.server.level.ServerPlayer p = server.getPlayerList().getPlayer(id);
-            if (p == null) continue;
-            String lang = ua.zentix.almighty.feed.GmMessages.language(p);
-            net.minecraft.network.chat.Component line = ua.zentix.almighty.policy.Prompts.line("almighty.grant.receipt", lang, words, by);
-            p.sendSystemMessage(change == null ? line : line.copy().append(ua.zentix.almighty.policy.Prompts.undoButton(change.id, lang)));
-        }
+        decisions.grantReceipt(ownersRequest ? List.of(a.caller().requester()) : policies.current().owners(), words, by);
         LOG.info("Almighty: granted {} (by {})", words, by);
         JsonObject out = new JsonObject();
         out.addProperty("kind", kind);
@@ -2584,8 +2586,8 @@ public final class GmServer {
             for (String key : DEATH_KEYS) tag.remove(key);
             tag.remove("id");
             String summon = String.format(java.util.Locale.ROOT, "summon %s %.4f %.4f %.4f %s", type, k.x(), k.y(), k.z(), tag);
-            JsonArray r = ua.zentix.almighty.act.CommandRunner.runAs(server, level, new net.minecraft.world.phys.Vec3(k.x(), k.y(), k.z()),
-                    List.of(summon), ua.zentix.almighty.act.CommandRunner.As.GM);
+            JsonArray r = ua.zentix.almighty.act.CommandRunner.runInternal(server, level, new net.minecraft.world.phys.Vec3(k.x(), k.y(), k.z()),
+                    List.of(summon));
             // The loot goes only once the entity stands again: a summon that fails leaves both as they are.
             if (r.size() > 0 && r.get(0) instanceof JsonObject o && o.get("ok").getAsBoolean()) {
                 loot.forEach(net.minecraft.world.entity.Entity::discard);

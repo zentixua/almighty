@@ -451,6 +451,39 @@ class Stateless(Base):
         self.assertIn("Last messages with this player", self.factory.turn_texts[-1][1], "each request starts from the mod's context")
         self.assertGreaterEqual(r.describe()["pool_waits"], 1)
 
+    async def test_a_full_pool_holds_take_and_reports_capacity(self):
+        """G48: stateless, every pool process spoken for (requests taken whose turn has not started count): no new take,
+        the server hears `capacity`; cleared once a process is free."""
+        asyncio.sleep = self._sleep
+        r = await self.pooled(2, max_live=8)
+        self.factory.turn_delay = 0.2
+        r.accept(fakes.take("A", "la"))
+        r.accept(fakes.take("B", "lb"))
+        self.assertIsNone(await r.dispatch_once(wait=0), "two held for two processes: no third take")
+        self.assertEqual([], self.bridge.of("requests.take"))
+        self.assertEqual([{"reached": True, "reason": "capacity"}], self.bridge.of("requests.limit"))
+        for _ in range(400):
+            await self._sleep(0.01)
+            if len(self.bridge.of("requests.done")) == 2:
+                break
+        self.assertEqual(2, len(self.bridge.of("requests.done")))
+        await r.dispatch_once(wait=0)
+        self.assertEqual({"reached": False}, self.bridge.of("requests.limit")[-1], "cleared once a process is free")
+        self.assertEqual(1, len(self.bridge.of("requests.take")))
+
+    async def test_one_free_process_takes(self):
+        asyncio.sleep = self._sleep
+        r = await self.pooled(2, max_live=8)
+        self.factory.turn_delay = 0.2
+        r.accept(fakes.take("A", "la"))
+        await r.dispatch_once(wait=0)
+        self.assertEqual(1, len(self.bridge.of("requests.take")), "one process still free: taken")
+        self.assertNotIn({"reached": True, "reason": "capacity"}, self.bridge.of("requests.limit"))
+        for _ in range(400):
+            await self._sleep(0.01)
+            if len(self.bridge.of("requests.done")) == 1:
+                break
+
     async def test_masters_and_consolidations_share_max_live_with_the_pool(self):
         asyncio.sleep = self._sleep
         r = await self.pooled(2, max_live=3)

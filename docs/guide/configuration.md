@@ -32,8 +32,9 @@ mistake keeps the current settings, and the log names the key.
 | `feed.default_agent` | `"gm"` | The agent that receives messages addressed to the game master while it runs (made a call in the last minute). Otherwise they go to the owner's own app (an agent with ceiling `owner`) that runs; `/gm @<agent> <text>` picks another. |
 | `feed.away_seconds` | `30` | If the agent has not read a message after this many seconds, the server tells the player the game master is away (the message is kept). |
 | `feed.max_open_requests` | `512` | Players' requests open at once. Past it the oldest waiting one is dropped and its player told; if all are being answered, the new message is. |
-| `feed.request_idle_minutes` | `60` | A waiting request nobody took, with no new message for this long, is dropped and its player told. |
+| `feed.request_idle_minutes` | `60` | A waiting request nobody took, with no new message for this long, is dropped and its player told. A request whose every message was already answered closes quietly instead (also when room is needed for a new one). |
 | `memory.transcript`, `memory.observations` | `200`, `100` | Per player: lines kept of their talk with the game master, and what it learned about them. The newest are kept. |
+| `memory.agreements_per_player` | `30` | Per player: agreements kept (permissions, promises, rules about their things). The newest are kept; when one more pushes the oldest out, `status` counts it, the server log says so (at most hourly), and the game master's call that wrote it names the agreement that went. |
 | `memory.exchanges` | `10` | Recent exchanges given to the game master word for word with each request: more means better recall and more tokens. |
 | `memory.log`, `memory.projects` | `2000`, `200` | For all players together: what the game master did, and shared project notes. The oldest go first, `status` counts them, and the server log says so (at most hourly). |
 | `consistency.hold_seconds` | `60` | The game master's block work for one player's request holds its place while it runs and this many seconds after: another player's request there is refused as busy and the game master tells that player whose work is there, so two requests never silently overwrite each other. One player's own requests never block each other. 0: off. |
@@ -71,13 +72,15 @@ game master proposes the change, so it waits for you.
 | `lag_margin_ms` | `0` | The lag guard turns on when the average tick runs this many ms longer than its target (50 ms at 20 ticks a second). A modpack server that always runs a little slow can raise it. |
 | `lag_hold_seconds` | `10` | How long the average must stay over (or back under) that line before the guard turns on (or off). |
 | `lag_pauses_rules` | `true` | While the guard is on, rules made below the owner pause and the bots they drive stop. The game master's own work is always cut to a quarter while it is on. |
+| `norms_max_chars` | `1000` | The house norms' length in characters. The game master reads them beside every message addressed to it, so longer norms cost more of its attention. |
+| `max_world_notes` | `500` | World notes the agents may keep (`world:<name>`). |
 
 ## Stability caps
 
 These protect the server from crashing or stalling and are not settings: a script never runs past 10 s (the tick
 watchdog), the game master keeps at most `work.max_chunks` chunks loaded and releases at most 64 a tick, one `fill` or
 `clone` call reaches at most 131 072 positions, a function runs at most its line cap, a rule turns itself off past its
-time budget, 10 errors in a row or 200 feed lines in a second, and the deny list (`forceload add`, far
+time budget, 10 errors in a row or 200 feed lines in a second, a player has at most 3 questions waiting (20 per agent, 1000 in all), and the deny list (`forceload add`, far
 coordinates) holds for every agent; `stop` only goes through the countdown and stays yours unless you lift it.
 
 ## Files Almighty keeps

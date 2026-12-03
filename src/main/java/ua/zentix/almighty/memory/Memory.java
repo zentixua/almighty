@@ -61,11 +61,12 @@ public final class Memory {
     /** A flag also covers the same player's acts of this long before (the request and the plea come in two messages). */
     public static final long FLAG_BACK_MS = 30 * 60_000L;
     /**
-     * Agreements are bounded per player ({@code OWN_AGREEMENTS}, their newest kept), not per server (G14: a 400 cap
-     * shared by everyone dropped older players' agreements silently as others made new ones). {@code AGREEMENTS} is only a
-     * stability bound (about a thousand players' worth); reaching it is logged, never silent.
+     * Agreements are bounded per player (the owner's {@code [memory] agreements_per_player}, their newest kept), not per
+     * server (G14: a 400 cap shared by everyone dropped older players' agreements silently as others made new ones).
+     * {@code AGREEMENTS} is only a stability bound (about a thousand players' worth at the default 30); reaching it is
+     * logged, never silent. Either eviction is logged at most hourly and named in the writing call's result (G50).
      */
-    static final int OWN_AGREEMENTS = 30, AGREEMENTS = OWN_AGREEMENTS * 1024;
+    static final int AGREEMENTS = 30 * 1024;
 
     /**
      * What the memory keeps (G38): the owner's {@code [memory]} settings, read at each write, so a changed setting
@@ -73,10 +74,10 @@ public final class Memory {
      * last exchanges; server-wide: the action log and projects, whose trimming the server log reports at most hourly.
      * The settings' maxima are the stability bounds.
      */
-    public record Sizes(int transcript, int observations, int exchanges, int log, int projects) {
+    public record Sizes(int transcript, int observations, int exchanges, int log, int projects, int agreements) {
         public static Sizes config() {
             return new Sizes(GmConfig.MEMORY_TRANSCRIPT.get(), GmConfig.MEMORY_OBSERVATIONS.get(), GmConfig.MEMORY_EXCHANGES.get(),
-                    GmConfig.MEMORY_LOG.get(), GmConfig.MEMORY_PROJECTS.get());
+                    GmConfig.MEMORY_LOG.get(), GmConfig.MEMORY_PROJECTS.get(), GmConfig.MEMORY_AGREEMENTS.get());
         }
     }
 
@@ -357,6 +358,7 @@ public final class Memory {
             JsonArray added = new JsonArray(), keptOwn = new JsonArray();
             List<JsonObject> undo = new ArrayList<>();
             int dropped = 0, kept = 0;
+            List<String> evicted;
             synchronized (lock) {
                 Person p = person(player, name);
                 p.consolidated = Math.max(p.consolidated, upto);
@@ -409,7 +411,7 @@ public final class Memory {
                         keptOwn.add(k);
                     }
                 }
-                trim(player, undo);
+                evicted = trim(player, undo);
                 // Observations live in the player's own file: shared.json is rewritten only when agreements changed.
                 if (undo.stream().anyMatch(e -> e.get("op").getAsString().startsWith("agreement"))) dirtyShared = true;
             }
@@ -421,6 +423,7 @@ public final class Memory {
             out.add("agreements", added);
             if (!keptOwn.isEmpty()) out.add("kept", keptOwn);
             if (dropped > 0) out.addProperty("dropped", dropped);
+            if (!evicted.isEmpty()) out.add("evicted", evictedJson(evicted));
             if (secretTurn) out.addProperty("secret", true);
             return out;
         } finally {
@@ -468,7 +471,7 @@ public final class Memory {
     private final Map<String, Long> droppedSince = new LinkedHashMap<>();
 
     /**
-     * A server-wide bound dropped {@code dropped} of the oldest {@code what}: counted for {@code status} and said in the
+     * A bound dropped {@code dropped} of the oldest {@code what}: counted for {@code status} and said in the
      * server log at most hourly per bound (lock held).
      */
     private void trimmed(String what, String setting, int bound, int dropped) {
@@ -494,19 +497,36 @@ public final class Memory {
         }
     }
 
-    /** Each player keeps their newest agreements, the memory its newest in all; what goes is listed for the undo. */
-    private void trim(UUID player, List<JsonObject> undo) {
+    /**
+     * Each player keeps their newest agreements, the memory its newest in all; what goes is listed for the undo, said
+     * in the server log at most hourly, and returned (its ids) for the call's result (G50).
+     */
+    private List<String> trim(UUID player, List<JsonObject> undo) {
+        List<String> evicted = new ArrayList<>();
+        int bound = sizes.get().agreements();
         List<Agreement> own = agreements.stream().filter(x -> player.equals(x.owner)).toList();
-        for (int i = 0; i < own.size() - OWN_AGREEMENTS; i++) {
+        for (int i = 0; i < own.size() - bound; i++) {
             agreements.remove(own.get(i));
             undo.add(agreementEntry("agreement_dropped", own.get(i)));
+            evicted.add(own.get(i).id);
         }
+        trimmed("agreements_per_player", "memory.agreements_per_player", bound, evicted.size());
         int dropped = 0;
         while (agreements.size() > AGREEMENTS) {
-            undo.add(agreementEntry("agreement_dropped", agreements.removeFirst()));
+            Agreement gone = agreements.removeFirst();
+            undo.add(agreementEntry("agreement_dropped", gone));
+            evicted.add(gone.id);
             dropped++;
         }
         trimmed("agreements", null, AGREEMENTS, dropped);
+        return evicted;
+    }
+
+    /** The evicted agreements' ids, for a result. */
+    private static JsonArray evictedJson(List<String> ids) {
+        JsonArray a = new JsonArray();
+        ids.forEach(a::add);
+        return a;
     }
 
     /**
@@ -838,8 +858,11 @@ public final class Memory {
         return common >= 0.7 * Math.max(1, Math.min(a.size(), b.size()));
     }
 
-    /** What {@link #share} stored: {@code kept} the reason it stays the requester's own (not shared), else null. */
-    public record Shared(Agreement agreement, String kept) {}
+    /**
+     * What {@link #share} stored: {@code kept} the reason it stays the requester's own (not shared), else null;
+     * {@code evicted} the ids of the oldest agreements this one pushed out of the bounds (G50), else empty.
+     */
+    public record Shared(Agreement agreement, String kept, List<String> evicted) {}
 
     /**
      * An agreement the GM records during a turn ({@code memory.share}, the study's {@code remember_for}): this player's
@@ -863,6 +886,7 @@ public final class Memory {
         Agreement made;
         SharedCheck.Result checked;
         List<JsonObject> undo = new ArrayList<>();
+        List<String> evicted;
         synchronized (lock) {
             Person p = person(owner, ownerName);
             List<String> names = players.stream().map(x -> x.toLowerCase(Locale.ROOT)).filter(x -> !x.equalsIgnoreCase(p.name)).distinct().sorted().toList();
@@ -871,19 +895,19 @@ public final class Memory {
             String kept = checked.kept() ? checked.why() : null;
             String key = checked.text().toLowerCase(Locale.ROOT);
             for (Agreement x : agreements) {
-                if (owner.equals(x.owner) && x.text.strip().toLowerCase(Locale.ROOT).equals(key)) return new Shared(x, kept);
+                if (owner.equals(x.owner) && x.text.strip().toLowerCase(Locale.ROOT).equals(key)) return new Shared(x, kept, List.of());
             }
             made = new Agreement("a" + nextAgreement++, owner, p.name, checked.text(), checked.scope(),
                     checked.scope() == Scope.PLAYERS ? names : List.of(), now, secret, request);
             agreements.add(made);
             undo.add(agreementEntry("agreement_added", made));
-            trim(owner, undo);
+            evicted = trim(owner, undo);
             dirtyShared = true;
         }
         recordUndo(undo);
         if (checked.why() != null) logCheck(made, asked, checked);
         changed();
-        return new Shared(made, checked.kept() ? checked.why() : null);
+        return new Shared(made, checked.kept() ? checked.why() : null, evicted);
     }
 
     /** The owner's log: what the check did, never the agreement's text (it may hold a player's private words). */

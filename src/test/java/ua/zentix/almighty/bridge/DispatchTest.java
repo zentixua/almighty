@@ -281,9 +281,17 @@ class DispatchTest {
                     throw new RpcException(429, "quota", "Over the hourly quota build.blocks");
                 },
                 "areas", a -> CompletableFuture.failedFuture(new RpcException(429, "areas", "Agent gm holds 16 prepared areas")),
+                // G56: the calls per minute, the jobs per worker and the admin asks are owner defaults too; a cap marked
+                // hard (a player's waiting questions) says no right raises it.
                 "busy", a -> {
                     throw new RpcException(429, "rate", "slow down");
-                }),
+                },
+                "jobs", a -> {
+                    throw new RpcException(429, "jobs", "Agent gm has 32 jobs waiting or running");
+                },
+                "asks", a -> CompletableFuture.failedFuture(a.has("cap")
+                        ? new RpcException(429, "ask_limit", "Too many questions waiting").detail("hard", new JsonPrimitive(true))
+                        : new RpcException(429, "ask_limit", "The admins are busy"))),
                 List.of((caller, method, params) -> {
                     if (params.has("claim")) throw new RpcException(403, "policy", "a claimed chunk");
                 }), (m, p) -> false, clock::get);
@@ -296,7 +304,10 @@ class DispatchTest {
         seen.add((RpcException) later.getCause());
         seen.add(assertThrows(RpcException.class, () -> d.invoke(gm, "quota", json("{}"))));
         seen.add((RpcException) assertThrows(java.util.concurrent.ExecutionException.class, () -> d.invoke(gm, "areas", json("{}")).get()).getCause());
-        assertEquals(5, seen.size());
+        seen.add(assertThrows(RpcException.class, () -> d.invoke(gm, "busy", json("{}"))));
+        seen.add(assertThrows(RpcException.class, () -> d.invoke(gm, "jobs", json("{}"))));
+        seen.add((RpcException) assertThrows(java.util.concurrent.ExecutionException.class, () -> d.invoke(gm, "asks", json("{}")).get()).getCause());
+        assertEquals(8, seen.size());
         for (RpcException e : seen) {
             assertEquals("[\"Artem\"]", e.details().get("who_can_allow").toString(), e.getMessage());
             assertTrue(e.details().get("plain").getAsString().endsWith("Artem can allow it."), e.details().toString());
@@ -310,7 +321,7 @@ class DispatchTest {
         assertTrue(((RpcException) hard.getCause()).details().get("plain").getAsString().endsWith("No right on this server allows it."));
         RpcException other = assertThrows(RpcException.class, () -> dispatch.invoke(gm, "count", json("{\"forbidden\":1}")));
         assertTrue(other.details() == null || !other.details().has("plain"), "only policy refusals are explained");
-        RpcException rate = assertThrows(RpcException.class, () -> d.invoke(gm, "busy", json("{}")));
-        assertTrue(rate.details() == null || !rate.details().has("plain"), "a stability 429 is not an owner default");
-    }
+        RpcException cap = (RpcException) assertThrows(java.util.concurrent.ExecutionException.class, () -> d.invoke(gm, "asks", json("{\"cap\":1}")).get()).getCause();
+        assertEquals("[]", cap.details().get("who_can_allow").toString(), "a stability cap names nobody");
+        assertTrue(cap.details().get("plain").getAsString().endsWith("No right on this server allows it."));    }
 }

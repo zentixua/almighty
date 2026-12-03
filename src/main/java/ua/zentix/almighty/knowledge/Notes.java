@@ -52,7 +52,6 @@ public final class Notes {
     /** Windows device names: a file named so would be a device on a Windows server. */
     private static final Pattern RESERVED = Pattern.compile("(^|/)(con|prn|aux|nul|com[0-9]|lpt[0-9])(/|$)");
     public static final int MAX_NOTE_CHARS = 32_000;
-    public static final int MAX_WORLD_NOTES = 500;
     /** Frontmatter keys only the server writes: the agent's text cannot set them. */
     static final List<String> PROVENANCE = List.of("author", "requester", "confirmed", "updated");
 
@@ -267,8 +266,13 @@ public final class Notes {
                 out.addProperty("removed", existed);
                 return out;
             }
-            if (!Files.exists(file) && files(worldDir).size() >= MAX_WORLD_NOTES) {
-                throw RpcException.conflict("The world already has " + MAX_WORLD_NOTES + " notes: merge or remove some first");
+            // An owner default (policy.toml [defaults] max_world_notes): a 429 limit, so the refusal names who can raise it (G56).
+            int max = ua.zentix.almighty.policy.Policy.Defaults.live().maxWorldNotes();
+            int have = Files.exists(file) ? 0 : files(worldDir).size();
+            if (have >= max) {
+                throw new RpcException(429, "limit", "The world already has " + have + " notes ([defaults] max_world_notes " + max
+                        + "): merge or remove some first").detail("limit", new com.google.gson.JsonPrimitive(max))
+                        .detail("used", new com.google.gson.JsonPrimitive(have));
             }
             Frontmatter given = Frontmatter.parse(text);
             Map<String, String> fields = new LinkedHashMap<>();

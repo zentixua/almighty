@@ -181,7 +181,7 @@ public final class Decisions {
             event(p);
             // Lead's F1 and F3: a command that ran but failed (ok: false) is a failure; a success already got its
             // receipt ("Done for you", with [Undo]), so no second "Done" line.
-            if (e != null || failed(v)) tell(p.requester, "almighty.outcome.failed", p);
+            if ((e != null && !waitsAgain(e)) || failed(v)) tell(p.requester, "almighty.outcome.failed", p);
         }));
         // "Allowed", never "Done": the receipt says done when it is (P21: the click is answered at once).
         return new Answer(Prompts.outcome("almighty.outcome.allowed", p, lang), log, true);
@@ -236,6 +236,18 @@ public final class Decisions {
         return new Answer(Prompts.line(key, lang), log, false);
     }
 
+    /**
+     * Whether the allowed call's run only opened the next question (202 {@code pending}: the offline-identity second
+     * check of a granting profile, G47). That is no failure: the next question is the outcome, and the line "It did not
+     * work" between the two clicks told the owner otherwise (live proof, 03.12).
+     */
+    static boolean waitsAgain(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof ua.zentix.almighty.bridge.RpcException r && r.status() == 202) return true;
+        }
+        return false;
+    }
+
     /** Whether a call's result reports a failed command ({@code ok: false} in a command list). */
     public static boolean failed(Object result) {
         if (result instanceof com.google.gson.JsonArray list) {
@@ -256,6 +268,26 @@ public final class Decisions {
     public void tellOwners(String text) {
         server.execute(() -> {
             for (UUID owner : owners.get()) tell(owner, text);
+        });
+    }
+
+    /**
+     * The receipt of a grant applied at once from someone's words (E2.14 {@code grant}; G52: a granting policy write or
+     * role on a ticket): the server's own rendering of what it grants ({@code words}, never the agent's summary) and by
+     * whom, with [Undo] of the call's journal change (which restores the file), to each of {@code to} online. Any thread:
+     * the change is read here, the lines go out on the server thread.
+     */
+    public void grantReceipt(java.util.Collection<UUID> to, String words, String by) {
+        ua.zentix.almighty.audit.Journal.Change change = ua.zentix.almighty.audit.Journal.current();
+        java.util.List<UUID> players = java.util.List.copyOf(new java.util.LinkedHashSet<>(to));
+        server.execute(() -> {
+            for (UUID id : players) {
+                ServerPlayer p = id == null ? null : server.getPlayerList().getPlayer(id);
+                if (p == null) continue;
+                String lang = ua.zentix.almighty.feed.GmMessages.language(p);
+                Component line = Prompts.line("almighty.grant.receipt", lang, words, by);
+                p.sendSystemMessage(change == null ? line : line.copy().append(Prompts.undoButton(change.id, lang)));
+            }
         });
     }
 

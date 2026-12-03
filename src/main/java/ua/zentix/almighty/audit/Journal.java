@@ -150,6 +150,35 @@ public final class Journal {
         }
     }
 
+    /** The changes recording before each open blast on this thread ({@link #blastStarts}); a sentinel for none. */
+    private static final ThreadLocal<ArrayDeque<Object>> BLASTS = ThreadLocal.withInitial(ArrayDeque::new);
+    private static final Object NO_CHANGE = new Object();
+
+    /**
+     * An explosion starts destroying blocks ({@code mixin/ExplosionMixin}): explosions are not undoable, so what it
+     * writes is never recorded, even inside a GM call (an end crystal a command damages): the change steps out until
+     * {@link #blastEnds}. Recorded, its chest would come back full while the blast's drops lie on the ground.
+     */
+    public static void blastStarts() {
+        Change previous = CURRENT.get();
+        BLASTS.get().push(previous == null ? NO_CHANGE : previous);
+        if (previous != null) CURRENT.remove();
+    }
+
+    /**
+     * Tick end, server thread: frames a blast that threw past its RETURN hook left are dropped (its call's own
+     * {@link #with} has put its change back by then; a blast never spans ticks).
+     */
+    public static void unwindBlasts() {
+        BLASTS.get().clear();
+    }
+
+    /** The explosion ended: the change recording before it records again. */
+    public static void blastEnds() {
+        Object previous = BLASTS.get().poll();
+        if (previous instanceof Change c) CURRENT.set(c);
+    }
+
     /** Run with {@code change} recording on this thread (null: nothing recorded), restoring the previous one. */
     public static <T, E extends Exception> T with(Change change, ua.zentix.almighty.bridge.Dispatch.ThrowingSupplier<T, E> work) throws E {
         Change previous = CURRENT.get();

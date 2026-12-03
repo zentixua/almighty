@@ -91,12 +91,20 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   asking and telling nobody, never marking the change undone; items it took from them come back only with what it
   gave others (`PlayerSnapshot.restore` with a victim; those slots are `taken` and skipped by a later undo). An
   agent's `undo {change, for}` with the victim's ticket and no `undo.any` falls back to that part (`part_of`).
-  Explosions, fire, spreading fluids and falling blocks are not undoable: undo reverts only what the GM's own
-  operations recorded, and a blast, a fire's spread, a fluid's flow or a block's fall happens on later ticks, outside
-  any change. The effect tables say so (`world.explosive` defaults to `undoable: none`; the effect reader makes any
-  command that summons or places an explosive, or places fire or a fluid, `none`; a falling block is ordinary building and stays undoable, where it lands is kept), so below the owner
-  such a command asks the owner (the `undoable.none` row, principle 5). What the command itself wrote (the TNT or lava
-  block) is recorded as any write; what spreads from it is not.
+  Explosions, fire and spreading fluids are not undoable: undo reverts only what the GM's own operations recorded,
+  and a blast, a fire's spread or a fluid's flow happens on later ticks, outside any change. The effect tables say so
+  (`world.explosive` defaults to `undoable: none`; the effect reader makes any command that summons or places an
+  explosive, or places fire or a fluid, `none`, `Effect.spreads`), so below the owner such a command asks the owner
+  (the `undoable.none` row, principle 5); a `build` placing fire, a fluid or an explosive is refused below the owner
+  until an owner decides (`gate.unrestorableRefusal`) and its change is marked partial. `clone` and `place` are
+  `partial`: their own writes come back, what flows or burns out of what they copied or generated does not; they do
+  not ask. What the command itself wrote (the TNT or lava block) is recorded as any write; what spreads from it is not.
+  A blast inside a GM call (a command damaging an end crystal) is never recorded: `mixin/ExplosionMixin` steps the
+  change out while the explosion destroys blocks (`Journal.blastStarts/blastEnds`), so an undo cannot put a chest
+  back full beside its drops (`GmJournalGameTests.aBlastInsideACallIsNotUndoneAndDuplicatesNothing`; PR 5b, which
+  deletes the write hook, revisits it). A falling block is ordinary building: undoable, and where it lands is kept
+  (a conflict, never a duplicate; `fallenSandIsKeptAndNothingDuplicated`). A GM bot that lights or places an
+  explosive, sets fire or empties a full bucket meets the same row at its act (`Bots.useSpreads`).
   Killed living entities (E3.4, `mixin/LivingEntityDeathMixin` on `die`): inside GM work the entity's data (health set
   to its maximum), UUID and place go into the change (record type 12) with the item drops and orbs its death spawned
   (tagged `almighty.k<change>` by `ServerLevelMixin`); an undo brings it back through vanilla's `summon` (a new UUID, no

@@ -950,6 +950,7 @@ public final class GmServer {
         usedThisTick += System.nanoTime() - jobsStart;
         areas.tick(server.getTickCount());
         closeRuleChanges(false);
+        Journal.unwindBlasts();
         // The owner's journal bounds, read again as the config file changes (E3.7).
         if (server.getTickCount() % 20 == 0) journal.limits(journalBytes(), journalAge());
         journal.flush();

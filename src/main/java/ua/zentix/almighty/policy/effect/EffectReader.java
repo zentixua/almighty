@@ -552,7 +552,7 @@ public final class EffectReader {
      * Whether a placed block changes the world on later ticks by itself: fire spreads, a fluid flows (a source or a
      * waterlogged block).
      */
-    static boolean spreads(net.minecraft.world.level.block.state.BlockState state) {
+    public static boolean spreads(net.minecraft.world.level.block.state.BlockState state) {
         return state.getBlock() instanceof net.minecraft.world.level.block.BaseFireBlock || !state.getFluidState().isEmpty();
     }
 

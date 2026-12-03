@@ -224,6 +224,10 @@ class EffectTableTest {
         assertEquals("partial", t.undoable(Effect.MODS).id());
         // Undo reverts only what the GM's own operations recorded: a blast is the game's later work, never undone.
         assertEquals("none", t.undoable("world.explosive").id());
+        // Their own writes come back; what flows or burns out of what they copied or generated does not.
+        assertEquals("partial", u(t, none, "clone"));
+        assertEquals("partial", u(t, none, "place", "feature"));
+        assertEquals("partial", u(t, none, "place", "template"));
         assertEquals(java.util.Set.of("read", "blocks", "self.move", "self.state", "self.creative", "self.items", "spawn", "world.shared",
                 "others.give", "others.move", "others.prank", "others.take", "others.harm", "others.observe", "world.rules", "chat.all"), t.journalKinds().keySet());
         // G17: a team or boss bar added is undone by removing it; other team and boss bar edits stay partial.

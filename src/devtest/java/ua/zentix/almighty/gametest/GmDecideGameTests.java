@@ -406,7 +406,8 @@ public final class GmDecideGameTests {
 
     /**
      * Principle 5 (E3.9, ADR-2): a member's act undo cannot restore on another player (a spawn point set for them) asks
-     * the owner online, once, and nothing runs; so does lava they pour (its flow is not undoable); the owner's own request runs; a cow killed (back while its drops lie)
+     * the owner online, once, and nothing runs; so does lava they pour (its flow is not undoable), and a build placing
+     * lava is refused until an owner decides; the owner's own request runs; a cow killed (back while its drops lie)
      * runs without a question; with no owner online it is refused, saying who can allow it and that they are not online;
      * minigames lifts the row.
      */
@@ -428,6 +429,11 @@ public final class GmDecideGameTests {
             // Lava a member pours flows on later ticks, outside the change: undo cannot take it back, so the owner is asked.
             RpcException lava = refused(gm, "command", commands(ticket(h, gm, alex, "pour lava"), "setblock " + xyz(cow.west(2)) + " minecraft:lava"));
             check(lava.status() == 202 && lava.getMessage().contains("dc-p5owner"), "poured lava asks the owner: " + lava.getMessage());
+            // A build placing lava is the same act: an owner decides first (the event of a job cannot wait, so it is refused, saying so).
+            if (!gm.claims().active()) {
+                RpcException built = refused(gm, "build", build(ticket(h, gm, alex, "a lava pool"), cow.west(3), "minecraft:lava"));
+                check(built.status() == 403 && built.getMessage().contains("an owner decides first"), "a lava build asks the owner: " + built.getMessage());
+            }
             // What undo brings back runs at once: a cow killed comes back while its drops lie.
             server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(),
                     "summon minecraft:cow " + xyz(cow) + " {NoAI:1b,Tags:[\"p5cow\"]}");

@@ -1407,12 +1407,16 @@ public final class Api {
         java.util.Set<String> explosive = new java.util.HashSet<>();
         // G117: block specs that kill whoever stands in them (lava, fire, a solid block), checked against players below.
         java.util.Set<String> smothering = new java.util.HashSet<>();
+        // Block specs that spread on their own (fire, a fluid source or waterlogged block; EffectReader.spreads): undo
+        // cannot take back what they burn or flood, as a command placing them.
+        java.util.Set<String> spreading = new java.util.HashSet<>();
         BuildPlan<BlockInput> plan = ua.zentix.almighty.policy.ContentLimits.lifting(limited ? gm.gate().contentLifted(buildRights) : k -> false,
                 () -> BuildPlan.parse(a.array("ops"), s -> {
                     try {
                         BlockStateParser.BlockResult r = BlockStateParser.parseForBlock(blocks, s, true);
                         if (r.blockState().is(ua.zentix.almighty.policy.effect.EffectReader.EXPLOSIVE_BLOCK)) explosive.add(s);
                         if (ua.zentix.almighty.policy.effect.EffectReader.kills(r.blockState(), level, net.minecraft.core.BlockPos.ZERO)) smothering.add(s);
+                        if (ua.zentix.almighty.policy.effect.EffectReader.spreads(r.blockState())) spreading.add(s);
                         if (limited) {
                             var held = ua.zentix.almighty.policy.ContentLimits.block(server, s, r.blockState(), r.nbt());
                             if (!held.equals(ua.zentix.almighty.policy.ContentLimits.Amounts.NONE)) carried.put(s, held);
@@ -1478,6 +1482,18 @@ public final class Api {
                 }
                 // G66: decided by kind (blocks; world.explosive for TNT, G65) where it builds, as a command's fill is.
                 gm.decideBuild(buildRights, a.raw(), level, new int[]{b[0], b[1], b[2]}, new int[]{b[3], b[4], b[5]}, explosiveBlocks);
+                // Principle 5: fire, a fluid or an explosive it places spreads, flows or explodes on later ticks, which
+                // undo cannot take back (a command placing them asks the same row, Effect.spreads): an owner decides first.
+                if (!spreading.isEmpty() || explosiveBlocks > 0) {
+                    String why = gm.gate().unrestorableRefusal(buildRights.agent(), requester,
+                            explosiveBlocks > 0 ? "world.explosive" : "blocks");
+                    if (why != null) throw new RpcException(403, "policy", "Not built: it places what " + why);
+                }
+            }
+            // Its own blocks come back on undo; what they burn, flood or blow up does not: the receipt says so.
+            if (!spreading.isEmpty() || !explosive.isEmpty()) {
+                ua.zentix.almighty.audit.Journal.Change c = ua.zentix.almighty.audit.Journal.current();
+                if (c != null) c.unrestorable();
             }
             // Box hold (VISION V22): another request's running or recent work in this box refuses it as busy.
             gm.consistency().claim(a.caller(), a.raw(), !limited, List.of(new ua.zentix.almighty.world.Consistency.Box("build",

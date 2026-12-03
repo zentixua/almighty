@@ -1022,4 +1022,89 @@ public final class GmJournalGameTests {
             h.getLevel().setBlockAndUpdate(lying, Blocks.AIR.defaultBlockState());
         });
     }
+
+    /**
+     * Explosions are not undoable: an end crystal a GM command damages blows up a full chest inside the call, and the
+     * blast's writes are not recorded (mixin/ExplosionMixin steps out of the change), so the undo never puts the chest
+     * back full while its diamonds lie on the ground: no item is duplicated.
+     */
+    @GameTest(template = "floor", batch = "gm_journal_blast", timeoutTicks = 200)
+    public static void aBlastInsideACallIsNotUndoneAndDuplicatesNothing(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        BlockPos chest = h.absolutePos(new BlockPos(4, 2, 4)), crystal = h.absolutePos(new BlockPos(5, 2, 4)),
+                marker = h.absolutePos(new BlockPos(0, 2, 0));
+        h.getLevel().setBlockAndUpdate(chest, Blocks.CHEST.defaultBlockState());
+        ((net.minecraft.world.level.block.entity.ChestBlockEntity) h.getLevel().getBlockEntity(chest))
+                .setItem(0, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.DIAMOND, 4));
+        server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(), String.format(java.util.Locale.ROOT,
+                "summon minecraft:end_crystal %d %d %d {Tags:[\"gm-blast\"],ShowBottom:0b}", crystal.getX(), crystal.getY(), crystal.getZ()));
+        // The call writes a marker of its own (so it is a change with records), then sets the crystal off.
+        int crystals = h.getLevel().getEntities((net.minecraft.world.entity.Entity) null, new net.minecraft.world.phys.AABB(crystal).inflate(2),
+                e -> ua.zentix.almighty.platform.Mc.tags(e).contains("gm-blast")).size();
+        var ran = GmGameTests.call(h, "command", params("{\"commands\":[\"setblock %d %d %d minecraft:stone\",\"damage @e[type=minecraft:end_crystal,tag=gm-blast,limit=1] 1\"]}",
+                marker.getX(), marker.getY(), marker.getZ())).get(1, java.util.concurrent.TimeUnit.SECONDS);
+        long change = newest(gm);
+        check(!h.getLevel().getBlockState(chest).is(Blocks.CHEST), "the blast took the chest (" + crystals + " crystal): " + ran);
+        var area = new net.minecraft.world.phys.AABB(chest).inflate(12);
+        java.util.function.IntSupplier diamonds = () -> {
+            int n = 0;
+            for (var e : h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, area)) {
+                if (e.getItem().is(net.minecraft.world.item.Items.DIAMOND)) n += e.getItem().getCount();
+            }
+            if (h.getLevel().getBlockEntity(chest) instanceof net.minecraft.world.level.block.entity.ChestBlockEntity c) {
+                for (int i = 0; i < c.getContainerSize(); i++) if (c.getItem(i).is(net.minecraft.world.item.Items.DIAMOND)) n += c.getItem(i).getCount();
+            }
+            return n;
+        };
+        java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CompletableFuture<com.google.gson.JsonElement>> reverted = new java.util.concurrent.atomic.AtomicReference<>();
+        h.runAfterDelay(2, () -> {
+            try {
+                reverted.set(gm.revert(change, null, new JsonObject(), 0));
+            } catch (RpcException e) {
+                throw new GameTestAssertException("revert: " + e);
+            }
+        });
+        h.succeedWhen(() -> {
+            check(reverted.get() != null && reverted.get().isDone(), "not started");
+            for (var j : reverted.get().join().getAsJsonObject().getAsJsonArray("jobs")) check(gm.jobs().get(j.getAsLong()).state().finished(), "the revert still runs");
+            check(!h.getLevel().getBlockState(chest).is(Blocks.CHEST), "the blast is not undone: no chest came back");
+            check(diamonds.getAsInt() <= 4, "no diamond duplicated: " + diamonds.getAsInt());
+            for (var e : h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, area)) e.discard();
+        });
+    }
+
+    /**
+     * A falling block is ordinary building: sand a command places in the air falls on a later tick, outside the call.
+     * The undo takes back what the command wrote while it still stands there; the sand where it landed is kept (a
+     * conflict), never duplicated.
+     */
+    @GameTest(template = "floor", batch = "gm_journal_falling", timeoutTicks = 200)
+    public static void fallenSandIsKeptAndNothingDuplicated(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        BlockPos high = h.absolutePos(new BlockPos(4, 6, 4)), landed = h.absolutePos(new BlockPos(4, 2, 4));
+        GmGameTests.call(h, "command", params("{\"commands\":[\"setblock %d %d %d minecraft:sand\"]}", high.getX(), high.getY(), high.getZ()))
+                .get(1, java.util.concurrent.TimeUnit.SECONDS);
+        long change = newest(gm);
+        java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CompletableFuture<com.google.gson.JsonElement>> reverted = new java.util.concurrent.atomic.AtomicReference<>();
+        h.succeedWhen(() -> {
+            if (reverted.get() == null) {
+                check(h.getLevel().getBlockState(landed).is(Blocks.SAND), "the sand has not landed yet");
+                try {
+                    reverted.set(gm.revert(change, null, new JsonObject(), 0));
+                } catch (RpcException e) {
+                    throw new GameTestAssertException("revert: " + e);
+                }
+                check(false, "reverting");
+            }
+            check(reverted.get().isDone(), "not started");
+            for (var j : reverted.get().join().getAsJsonObject().getAsJsonArray("jobs")) check(gm.jobs().get(j.getAsLong()).state().finished(), "the revert still runs");
+            check(h.getLevel().getBlockState(landed).is(Blocks.SAND), "the landed sand is kept");
+            check(h.getLevel().getBlockState(high).isAir(), "no sand put back where it was placed");
+            int sand = h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, new net.minecraft.world.phys.AABB(landed).inflate(4),
+                    e -> e.getItem().is(net.minecraft.world.item.Items.SAND)).size();
+            check(sand == 0, "no sand dropped as an item: " + sand);
+            h.getLevel().setBlockAndUpdate(landed, Blocks.AIR.defaultBlockState());
+        });
+    }
 }

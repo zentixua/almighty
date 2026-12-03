@@ -344,7 +344,8 @@ public final class GmEffectsGameTests {
 
     /**
      * G111: a bot's block use is decided by what it does: a bed in the Nether or an anchor in the Overworld explodes
-     * (world.explosive), axes, hoes, shovels and bone meal change blocks; a bed in the Overworld is play.
+     * (world.explosive), axes, hoes, shovels and bone meal change blocks; a bed in the Overworld is play; fire set and a
+     * fluid poured spread on their own (Bots.useSpreads), so the owner decides them first.
      */
     @GameTest(template = "floor", batch = "gm_effects_bot_use")
     public static void aBotsBlockUseIsDecidedByWhatItDoes(GameTestHelper h) {
@@ -363,6 +364,16 @@ public final class GmEffectsGameTests {
             check("blocks".equals(ua.zentix.almighty.bot.Bots.useKind(new net.minecraft.world.item.ItemStack(tool), log)), "changes blocks: " + tool);
         }
         check(ua.zentix.almighty.bot.Bots.useKind(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.BREAD), log) == null, "bread is play");
+        // Fire set and a fluid poured spread on their own, as a command placing them: the owner's row decides first.
+        for (var spreads : new net.minecraft.world.item.Item[] {net.minecraft.world.item.Items.FLINT_AND_STEEL, net.minecraft.world.item.Items.FIRE_CHARGE,
+                net.minecraft.world.item.Items.LAVA_BUCKET, net.minecraft.world.item.Items.WATER_BUCKET}) {
+            var held = new net.minecraft.world.item.ItemStack(spreads);
+            check("blocks".equals(ua.zentix.almighty.bot.Bots.useKind(held, log)) && ua.zentix.almighty.bot.Bots.useSpreads(held), "spreads: " + spreads);
+        }
+        for (var plain : new net.minecraft.world.item.Item[] {net.minecraft.world.item.Items.BUCKET, net.minecraft.world.item.Items.IRON_AXE,
+                net.minecraft.world.item.Items.BONE_MEAL}) {
+            check(!ua.zentix.almighty.bot.Bots.useSpreads(new net.minecraft.world.item.ItemStack(plain)), "does not spread: " + plain);
+        }
         h.succeed();
     }
 }

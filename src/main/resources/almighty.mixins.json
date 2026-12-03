@@ -10,6 +10,7 @@
     "ContainerEditMixin",
     "EntityKillMixin",
     "EntitySelectorMixin",
+    "ExplosionMixin",
     "FurnaceEditMixin",
     "HopperEditMixin",
     "LevelChunkMixin",

@@ -128,7 +128,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   cannot wait for an answer (G5, `Gate.unrestorableRefusal`, `GmBotGameTests.aBotsHitOnAPlayerAsksTheOwnerFirst`); a refused act is cancelled and the bot's inbox gets a `refused` line saying why (one per
   refusal, not per repeat of a held key)
   (`GmBotGameTests.botActsAreDecidedAtWorldEvents`; about 2–3 µs per event). Item use takes its kind from the item in hand (G62,
-  `Bots.useKind`: lighting TNT `world.explosive`, a bucket or fire `blocks`), and damage a bot deals by any means (its arrow,
+  `Bots.useKind`: lighting TNT `world.explosive`, a bucket or fire `blocks`; any `world.explosive` act, fire set and a full bucket emptied, `Bots.useSpreads`, spread on their own and meet the `undoable.none` row as a command's would), and damage a bot deals by any means (its arrow,
   potion, lit TNT) is decided as its blow on that target at the loaders' damage events (`Bots.damageRefusal`: NeoForge
   `LivingIncomingDamageEvent`, Fabric `ALLOW_DAMAGE`; G110: so is damage by whatever a GM change summoned, its mobs,
   their arrows, its TNT, decided as that change's requester's blow, `GmServer.summonedDamageRefusal`; G124: a bot's placement and explosive use charge the same quotas and limits a command's would, `Bots.refusal`; G118: also a mob a change acted on in the last 2 minutes and what a summoned mob made, `GmServer.attributed`; an untagged blast is nobody's); a block use that

@@ -60,8 +60,7 @@ public final class Almighty {
                 ua.zentix.almighty.audit.Journal.changeOf(source.getDirectEntity()));
         GmServer gm = null;
         if (!bot && change == 0 && !(victim instanceof net.minecraft.server.level.ServerPlayer && source.getEntity() == victim)) {
-            // G118: what a change set on players without summoning it: a mob it moved or rewrote (its entity
-            // snapshots), what a mob it summoned made (a vex's owner, an arrow's shooter).
+            // G118: what a mob a change summoned made (a vex's owner, an arrow's shooter).
             gm = GmServer.of(l.getServer());
             if (gm != null) change = gm.attributed(victim, source);
         }

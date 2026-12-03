@@ -105,15 +105,16 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   deletes the write hook, revisits it). A falling block is ordinary building: undoable, and where it lands is kept
   (a conflict, never a duplicate; `fallenSandIsKeptAndNothingDuplicated`). A GM bot that lights or places an
   explosive, sets fire or empties a full bucket meets the same row at its act (`Bots.useSpreads`).
-  Killed living entities (E3.4, `mixin/LivingEntityDeathMixin` on `die`): inside GM work the entity's data (health set
-  to its maximum), UUID and place go into the change (record type 12) with the item drops and orbs its death spawned
-  (tagged `almighty.k<change>` by `ServerLevelMixin`); an undo brings it back through vanilla's `summon` (a new UUID, no
-  riders) only while every item it dropped is still there holding exactly what it dropped, taking them back once it
-  stands, else it stays dead (`killed.kept`: someone has the loot); deaths nest (a stack per thread); one the change
-  itself summoned is not recorded; a death a mod cancels is not recorded; an
-  unloaded chunk leaves the change revertible; players are never recorded (their death drops their inventory); a
-  non-living entity killed (`EntityKillMixin`: an item, a minecart) makes the undo partial unless the change kept it whole before its command (G53): such a target is recorded as removed and an undo summons it again under its own UUID while nothing stands in its place (G89, `GmJournalGameTests.aKilledArmourStandComesBack`)
-  (`GmJournalGameTests.killedEntitiesComeBackWhileTheirDropsLie`).
+  Entities the GM kills, moves or rewrites are not recorded and do not come back (undo reverts only what the GM's own
+  operations recorded): `kill`, `damage`, `tp`, `spreadplayers`, `rotate`, `data … entity`, `attribute`, `effect`,
+  `enchant`, `item|loot replace entity` and `tag` of entities read `undoable: none`; whatever the table says, a command
+  that changes any target that is not an online player (a pet, a named mob, a vehicle, a GM bot: `EffectReader`'s
+  `entityChanged`, leaving out where a teleport lands, a ride's vehicle, a damage's attacker and an item or loot
+  source) reads `none`, since only players are snapshotted. Below the owner a mob's kill or move still runs without
+  asking (`Effect.unrestorable`: entities are not others' things nor the world); another player's pet or a named mob
+  (target `others`) asks the owner (`GmUndoKindGameTests.movedAndRewrittenMobsStayAsTheyAre`). A command call that ran one marks its change partial (`effects`, below). What the change
+  summoned is still removed by its undo (its tag), and what it summoned hurts as its requester's blow (G110, G118:
+  the summoner of a vex, an arrow's shooter; a mob the GM only moved or angered is not attributed).
   Global settings (E3.2, `world/Globals`): a `command` or `function` line the global lane parses as time, weather, a game rule,
   difficulty or the world border records (type 9) the fingerprint it left and the vanilla commands that restore the value
   before it (commands, not the settings' Java APIs, which differ between 1.21.1 and 26.x); an objective, a team or a boss bar it
@@ -134,21 +135,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   since is duplicated or lost; a block the change also wrote keeps the pre-edit data in its write's record; an edit in an
   unloaded chunk leaves the change revertible; a `setChanged` no hook covered (a mod's container, an item handler) makes
   the undo partial (`unrecorded`). About 30–160 ns per hopper `setItem` outside GM work, 140–410 ns inside a change
-  (`GmJournalGameTests.blockEntityEditsAreUndone`). Moved or rewritten entities (G53, `audit/EntitySnapshots`): every
-  loaded non-player entity a command resolves as a target (`mixin/EntitySelectorMixin` on `findEntities`, and a
-  command's own source entity, `mixin/CommandSourceStackMixin` on `getEntityOrException`) is kept once per change
-  before the command runs, place, rotation and full data (record type 15), unless the command's path is a read or chat
-  in the effect tables (`mixin/PerformCommandMixin` brackets `Commands.performCommand`; the mod's own parse walks and
-  target counts are `EntitySnapshots.quiet`) or the change summoned it (an `execute store` writes, G102); at the change's end what differs is recorded
-  (type 16: place and a fingerprint of its data without what ticks by itself). Undo (`EntitySnapshots.restore`, newest
-  first) puts it back only while it is still what the change left (same dimension, within 16 blocks, same
-  fingerprint; else `moved.kept`): moved only through vanilla's `tp`, rewritten by discarding it and summoning its
-  saved self under its own UUID (loading data into a live entity merges: a name, tag, effect or modifier added since
-  would stay), riders and vehicle put back, kept in the undo's own change first. Bounds: 256 entities and 4 MB of their
-  data per change (beyond: `unrecorded`, and the effect reader says `partial` for a command targeting more); cost one
-  entity save at first touch and one at the end (tens of µs each). So `tp`, `spreadplayers`, `rotate`,
-  `data … entity`, `attribute`, `effect`, `enchant`, `item|loot replace entity` and `tag` of entities are `journal`;
-  a player's tags and attributes stay `none` (`GmUndoKindGameTests.movedAndRewrittenEntitiesComeBack`). Not
+  (`GmJournalGameTests.blockEntityEditsAreUndone`). Not
   recorded: a script's own Java edits of an entity, the ender chest. Writes are recorded at the start of `setBlockState` (true order; a block that
   rewrites itself while placed, such as redstone wire, reverts exactly). The index is saved at most every 5 s
   (tick end), one line per change, each serialized again only when touched, written by its own thread (50 000 changes:

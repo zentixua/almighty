@@ -343,21 +343,6 @@ public final class Mc {
         //?}
     }
 
-    /** An entity's full data with its id and passengers, as {@code /summon} takes it (E3.4). */
-    public static net.minecraft.nbt.CompoundTag saveEntity(Entity entity) {
-        //? if >=26.1 {
-        /*try (var reporter = new net.minecraft.util.ProblemReporter.ScopedCollector(entity.problemPath(), com.mojang.logging.LogUtils.getLogger())) {
-            var out = net.minecraft.world.level.storage.TagValueOutput.createWithContext(reporter, entity.registryAccess());
-            entity.saveAsPassenger(out);
-            return out.buildResult();
-        }
-        *///?} else {
-        net.minecraft.nbt.CompoundTag tag = new net.minecraft.nbt.CompoundTag();
-        entity.saveAsPassenger(tag);
-        return tag;
-        //?}
-    }
-
     /** Seat {@code rider} on {@code vehicle} whatever either would allow (as {@code /ride}, forced). */
     public static void ride(Entity rider, Entity vehicle) {
         //? if >=26.1 {

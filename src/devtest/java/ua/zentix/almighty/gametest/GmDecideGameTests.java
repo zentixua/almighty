@@ -407,7 +407,7 @@ public final class GmDecideGameTests {
     /**
      * Principle 5 (E3.9, ADR-2): a member's act undo cannot restore on another player (a spawn point set for them) asks
      * the owner online, once, and nothing runs; so does lava they pour (its flow is not undoable), and a build placing
-     * lava is refused until an owner decides; the owner's own request runs; a cow killed (back while its drops lie)
+     * lava is refused until an owner decides; the owner's own request runs; a cow killed (not brought back, but no one's)
      * runs without a question; with no owner online it is refused, saying who can allow it and that they are not online;
      * minigames lifts the row.
      */
@@ -434,7 +434,7 @@ public final class GmDecideGameTests {
                 RpcException built = refused(gm, "build", build(ticket(h, gm, alex, "a lava pool"), cow.west(3), "minecraft:lava"));
                 check(built.status() == 403 && built.getMessage().contains("an owner decides first"), "a lava build asks the owner: " + built.getMessage());
             }
-            // What undo brings back runs at once: a cow killed comes back while its drops lie.
+            // A mob of the world's runs at once: a cow killed is not brought back (undoable none), but it is no one's.
             server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(),
                     "summon minecraft:cow " + xyz(cow) + " {NoAI:1b,Tags:[\"p5cow\"]}");
             check(allOk(run(gm, commands(ticket(h, gm, alex, "kill the cow"), "kill @e[type=cow,tag=p5cow]"))), "a cow's kill runs without a question");
@@ -489,37 +489,6 @@ public final class GmDecideGameTests {
         } finally {
             restore(h, gm, before);
             remove(h, artem, alex);
-        }
-        h.succeed();
-    }
-
-    /**
-     * G118: a mob a member's request moved acts for that request for two minutes: its bite on another player is that
-     * request's blow (others.harm, which a member lacks), its bite on the requester is theirs to take.
-     */
-    @GameTest(template = "floor", batch = "gm_decide_moved_mob")
-    public static void aMobARequestMovedBitesAsItsBlow(GameTestHelper h) throws Exception {
-        GmServer gm = gm(h);
-        Policy before = gm.policies().current();
-        ServerPlayer alex = player(h, "dc-mob-alex", UUID.randomUUID());
-        ServerPlayer bob = player(h, "dc-mob-bob", UUID.randomUUID());
-        BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
-        var server = h.getLevel().getServer();
-        try {
-            byEffect(h, gm, "survival-friends", UUID.randomUUID());
-            server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(),
-                    "summon minecraft:zombie " + xyz(at) + " {NoAI:1b,Tags:[\"dc118\"]}");
-            var zombies = h.getLevel().getEntities((net.minecraft.world.entity.Entity) null, new net.minecraft.world.phys.AABB(at).inflate(2),
-                    x -> Mc.tags(x).contains("dc118"));
-            check(zombies.size() == 1, "one zombie");
-            run(gm, commands(ticket(h, gm, alex, "move the zombie"), "tp @e[tag=dc118,limit=1] " + xyz(at.east(2))));
-            var bite = h.getLevel().damageSources().mobAttack((net.minecraft.world.entity.LivingEntity) zombies.get(0));
-            check(ua.zentix.almighty.Almighty.gmDamageRefused(bob, bite), "the moved zombie bites Bob");
-            check(!ua.zentix.almighty.Almighty.gmDamageRefused(alex, bite), "it may bite Alex, who asked");
-            zombies.get(0).discard();
-        } finally {
-            restore(h, gm, before);
-            remove(h, alex, bob);
         }
         h.succeed();
     }

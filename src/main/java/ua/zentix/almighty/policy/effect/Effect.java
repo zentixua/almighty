@@ -107,7 +107,7 @@ public record Effect(String command, boolean parsed, List<String> path, String m
      * another player or the world itself: targets another player (or what they own), or a world kind (blocks,
      * {@code world.*}, server administration, code) with no entity target, or what spreads on its own ({@link #spreads}: a
      * blast, fire, a fluid, a falling block reach past the requester's own things). Not the requester's own things, not
-     * other entities (a killed cow comes back while its drops lie), not chat.
+     * other entities (a killed or moved mob is the GM's own play with the world's mobs), not chat.
      */
     public boolean unrestorable() {
         if (!parsed || !"none".equals(undoable) || kind == null) return false;

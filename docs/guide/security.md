@@ -84,16 +84,16 @@ unit runs as its own user with the server's files out of reach.
   anything changed since stays. A change also records what it did to online players (inventory slots, effects,
   experience, game mode, where they stood) and the mobs and other entities it summoned, tagged `almighty.c<change>`:
   an undo takes a gift back (only the gift's own count, if more of the item came since), returns a teleported player,
-  clears given effects and removes the summoned entities that are loaded. Mobs and other entities a command moved or rewrote (`tp`, `spreadplayers`,
-  `data merge entity`, `attribute`, `effect`, `item replace entity`, `tag`) go back to where and what they were,
-  unless they changed or wandered more than 16 blocks since. Explosions, fire and spreading
+  clears given effects and removes the summoned entities that are loaded. Mobs and other entities a command killed,
+  moved or rewrote (`kill`, `tp`, `spreadplayers`, `data merge entity`, `attribute`, `effect`, `item replace entity`,
+  `tag`) are not put back: an undo leaves them as they are now. Explosions, fire and spreading
   fluids are not undone: what summoned TNT or a mod's strike blows up, what fire burns and what lava or water floods
   stay after an undo (the block the command itself placed is undone). So below the owner, a command, a build or a
   game master's bot that sets off explosives (summoned TNT, a mod's strike that a data table marks explosive), sets
   fire or pours a fluid needs the owner's yes first (minigame and single-player profiles lift this). `clone` and
   `place` are undone only in part: what flows or burns out of what they copied or generated stays. Sand and gravel
-  are ordinary building: an undo takes back the block it placed, and where one has fallen to stays as it is. Dropped items, the ender chest, entities a
-  script moves through Java rather than a command, and players who died in the call are not recorded. A build or undo that breaks an attached block (a door half,
+  are ordinary building: an undo takes back the block it placed, and where one has fallen to stays as it is. Dropped items, the ender chest
+  and players who died in the call are not recorded. A build or undo that breaks an attached block (a door half,
   a torch, a lantern hanging from a removed ceiling) drops no item; rails and redstone wire that pop off still do.
 - **Receipts.** After a request with an effect, the player who asked gets a line in chat, such as
   `[Almighty] Done for you: “snow over your base” [Undo]` (what ran is on hover). Clicking `[Undo]` answers

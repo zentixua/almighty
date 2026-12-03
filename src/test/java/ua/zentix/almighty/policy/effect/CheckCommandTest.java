@@ -102,8 +102,8 @@ class CheckCommandTest {
                 new Decide.Allowance("survival-friends", "owner", true, Set.of(), 4, 4, 4, 0, true)).outcome(), "never the owner's own request");
         assertEquals(Decide.Outcome.RUN, Decide.decide(List.of(spawnpoint),
                 new Decide.Allowance("minigames", "member", false, MEMBER, 2, 0, 3, 0, false)).outcome(), "a profile lifts it");
-        assertEquals(Decide.Outcome.RUN, Decide.decide(List.of(undoable("kill @e[type=cow]", "spawn", EffectTable.Target.ENTITIES, "partial")),
-                member(0)).outcome(), "a killed cow comes back while its drops lie");
+        assertEquals(Decide.Outcome.RUN, Decide.decide(List.of(undoable("kill @e[type=cow]", "spawn", EffectTable.Target.ENTITIES, "none")),
+                member(0)).outcome(), "a cow killed is not brought back, and the world's mobs are no one's: it runs");
         assertEquals(Decide.Outcome.RUN, Decide.decide(List.of(undoable("time set night", "world.shared", EffectTable.Target.NONE, "journal")),
                 member(0)).outcome(), "time is journaled");
         assertEquals(Decide.Outcome.RUN, Decide.decide(List.of(undoable("spawnpoint", "self.move", EffectTable.Target.SELF, "none")),

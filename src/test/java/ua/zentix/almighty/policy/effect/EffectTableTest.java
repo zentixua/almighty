@@ -202,17 +202,21 @@ class EffectTableTest {
         assertEquals("journal", u(t, self, "setblock"));
         assertEquals("none", u(t, none, "fillbiome"));
         assertEquals("journal", u(t, none, "summon"));
-        assertEquals("journal", u(t, ent, "kill"), "G89: a killed or removed entity comes back from its record");
+        // Undo reverts only what the GM's own operations recorded: no entity's before is kept, so a mob killed, moved or
+        // rewritten stays as the change left it.
+        assertEquals("none", u(t, ent, "kill"), "a killed or removed entity does not come back");
         assertEquals("none", u(t, others, "kill"), "a player's death is not recorded");
         assertEquals("journal", u(t, others, "gamemode"));
         assertEquals("journal", u(t, others, "teleport"));
-        // G53: entities a command moves or rewrites are kept whole before it runs; players' tags and attributes are not.
         for (String[] p : List.of(new String[] {"teleport"}, new String[] {"spreadplayers"}, new String[] {"rotate"},
                 new String[] {"data", "merge", "entity"}, new String[] {"data", "modify", "entity"}, new String[] {"data", "remove", "entity"},
                 new String[] {"attribute"}, new String[] {"effect", "give"}, new String[] {"effect", "clear"}, new String[] {"tag"},
-                new String[] {"item", "replace", "entity"}, new String[] {"loot", "replace", "entity"}, new String[] {"enchant"})) {
-            assertEquals("journal", u(t, ent, p), "entities: " + String.join(" ", p));
+                new String[] {"item", "replace", "entity"}, new String[] {"item", "modify", "entity"}, new String[] {"loot", "replace", "entity"},
+                new String[] {"enchant"}, new String[] {"damage"})) {
+            assertEquals("none", u(t, ent, p), "entities: " + String.join(" ", p));
         }
+        // Another player's pet is theirs and is not put back either.
+        assertEquals("none", u(t, others, "data", "merge", "entity"));
         assertEquals("none", u(t, others, "attribute"), "a player's attributes are not recorded");
         assertEquals("none", u(t, others, "tag"), "a player's tags are not recorded");
         assertEquals("journal", u(t, none, "gamerule"));

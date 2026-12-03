@@ -100,8 +100,7 @@ public final class CommandWalk {
      */
     public static Walked walk(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command, Visitor v)
             throws RpcException {
-        // A reading, not a run: the entities its selectors resolve are not the journal's to keep (G53).
-        return ua.zentix.almighty.audit.EntitySnapshots.quiet(() -> walkParsed(dispatcher, source, command, v));
+        return walkParsed(dispatcher, source, command, v);
     }
 
     /** The literals of a parse in order: aliases named by the command they redirect to, and where the command that runs starts. */
@@ -163,21 +162,6 @@ public final class CommandWalk {
             }
         });
         return out;
-    }
-
-    /**
-     * Whether an {@code execute} in the parse stores its result somewhere ({@code execute store result|success …}): a
-     * write into an entity, block, score or storage, whatever the command after {@code run} is (G102).
-     */
-    public static boolean stores(CommandDispatcher<CommandSourceStack> dispatcher, ParseResults<CommandSourceStack> parsed) {
-        boolean[] stores = {false};
-        read(dispatcher, parsed, new Reader() {
-            @Override
-            public void literal(String literal, boolean inExecute, boolean restarts) {
-                if (inExecute && literal.equals("store")) stores[0] = true;
-            }
-        });
-        return stores[0];
     }
 
     private static Walked walkParsed(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command, Visitor v)

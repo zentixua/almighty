@@ -203,27 +203,6 @@ public final class GmServer {
                 return be == null ? null : be.saveWithFullMetadata(level.registryAccess());
             };
         });
-        // G53: the entities a change's commands target are found again by UUID at its end and at undo (server thread);
-        // a command whose path the effect tables call a read or chat keeps none of them.
-        ua.zentix.almighty.audit.EntitySnapshots.finder(uuid -> {
-            for (net.minecraft.server.level.ServerLevel l : server.getAllLevels()) {
-                net.minecraft.world.entity.Entity e = l.getEntity(uuid);
-                if (e != null) return e;
-            }
-            return null;
-        });
-        ua.zentix.almighty.audit.EntitySnapshots.touches(parsed -> {
-            var dispatcher = server.getCommands().getDispatcher();
-            // G102: an execute that stores into an entity writes it, whatever runs after run.
-            if (ua.zentix.almighty.policy.CommandWalk.stores(dispatcher, parsed)) return true;
-            var match = effects.cached().lookup(ua.zentix.almighty.policy.CommandWalk.path(dispatcher, parsed));
-            if (match == null) return true;
-            for (var t : ua.zentix.almighty.policy.effect.EffectTable.Target.values()) {
-                String k = match.entry().kind(t);
-                if (!k.equals(ua.zentix.almighty.policy.effect.Effect.READ) && !k.startsWith("chat.")) return true;
-            }
-            return false;
-        });
         rules.declareDocument();
         // Document writes become file pointers of the change that made them (E4.3): undo {change} restores files too.
         this.documents = new ua.zentix.almighty.documents.DocumentChanges(journal,
@@ -1097,21 +1076,20 @@ public final class GmServer {
     }
 
     /**
-     * G118: the change behind damage whose source carries no change tag, or 0: a mob a change acted on within the last two
-     * minutes ({@link Journal#actedOn}), the owner of what hit (a summoned evoker's vex, a tagged skeleton's arrow). An
-     * untagged blast is nobody's: explosions are not attributed by place. Only for victims that are someone's (others'
-     * players and pets): a mob's fight with a mob costs nothing more. Server thread.
+     * G118: the change behind damage whose source carries no change tag, or 0: the change that summoned the owner of what
+     * hit (a summoned evoker's vex, a summoned skeleton's arrow). A mob the GM only moved, rewrote or angered is not its
+     * blow: undo reverts only what the GM's own operations recorded, and so does attribution. An untagged blast is
+     * nobody's. Only for victims that are someone's (others' players and pets): a mob's fight with a mob costs nothing
+     * more. Server thread.
      */
     long attributed(net.minecraft.world.entity.LivingEntity victim, net.minecraft.world.damagesource.DamageSource source) {
         if (!(victim instanceof net.minecraft.server.level.ServerPlayer) && !(victim instanceof net.minecraft.world.entity.OwnableEntity)) return 0;
         for (net.minecraft.world.entity.Entity e : new net.minecraft.world.entity.Entity[] {source.getEntity(), source.getDirectEntity()}) {
             if (e == null || e instanceof net.minecraft.server.level.ServerPlayer) continue;
-            long id = journal.actedOn(e.getUUID());
-            if (id > 0) return id;
             net.minecraft.world.entity.Entity owner = e instanceof net.minecraft.world.entity.OwnableEntity o ? o.getOwner()
                     : e instanceof net.minecraft.world.entity.TraceableEntity t ? t.getOwner() : null;
             if (owner != null && !(owner instanceof net.minecraft.server.level.ServerPlayer)) {
-                id = Math.max(Journal.changeOf(owner), journal.actedOn(owner.getUUID()));
+                long id = Journal.changeOf(owner);
                 if (id > 0) return id;
             }
         }
@@ -2627,13 +2605,6 @@ public final class GmServer {
     }
 
     /**
-     * Keys of a killed entity's data that a restore leaves out: it comes back standing and still (whole: its saved health is
-     * its maximum), under a new UUID, without its riders (E3.4).
-     */
-    private static final java.util.List<String> DEATH_KEYS = java.util.List.of("Pos", "Motion", "DeathTime", "HurtTime",
-            "HurtByTimestamp", "FallDistance", "fall_distance", "Fire", "Air", "UUID", "Passengers");
-
-    /**
      * G12: the drops of a change's bot breaks, taken back as its revert pieces reach each mined position, just before the
      * block is written (server thread). All or nothing per position, every break there at once (a position mined,
      * built and mined again), decided once: an item or orb still lying untouched is discarded; one picked up comes out
@@ -2763,74 +2734,6 @@ public final class GmServer {
             left.put(h, want - n);
         }
         inv.setChanged();
-    }
-
-    /**
-     * Bring back living entities a change killed (E3.4, REVIEW I11), newest death first: only while every item its death
-     * dropped is still there (then those items, and its orbs still there, are taken back), else it stays dead
-     * ({@code kept}: someone has the loot, and the entity back would duplicate it). Restored through vanilla's
-     * {@code summon} with its saved data under a new UUID, without its riders (they are still alive; loading an entity has a
-     * different API on every node, the command does not). Server thread.
-     */
-    private JsonObject revertKills(List<Journal.Killed> killed) {
-        int restored = 0, kept = 0, unloaded = 0, alive = 0, failed = 0;
-        for (int i = killed.size() - 1; i >= 0; i--) {
-            Journal.Killed k = killed.get(i);
-            net.minecraft.server.level.ServerLevel level = ua.zentix.almighty.audit.PlayerSnapshot.level(server, k.dim());
-            int cx = net.minecraft.util.Mth.floor(k.x()) >> 4, cz = net.minecraft.util.Mth.floor(k.z()) >> 4;
-            if (level == null || level.getChunkSource().getChunkNow(cx, cz) == null) {
-                unloaded++;
-                continue;
-            }
-            net.minecraft.world.entity.Entity now = level.getEntity(k.uuid());
-            if (now != null && !now.isRemoved() && !(now instanceof net.minecraft.world.entity.LivingEntity l && l.isDeadOrDying())) {
-                alive++;
-                continue;
-            }
-            List<net.minecraft.world.entity.Entity> loot = new ArrayList<>();
-            boolean all = true;
-            for (int d = 0; d < k.drops().size(); d++) {
-                net.minecraft.world.entity.Entity drop = level.getEntity(k.drops().get(d));
-                // Still there and holding exactly what the death dropped: picked up in part, or merged with others since,
-                // it differs, and bringing the entity back would double what was taken (or take what was added).
-                if (drop == null || drop.isRemoved() || Journal.dropHeld(drop) != k.dropped().get(d)) all = false;
-                else loot.add(drop);
-            }
-            if (!all) {
-                kept++;
-                continue;
-            }
-            for (java.util.UUID u : k.orbs()) {
-                net.minecraft.world.entity.Entity o = level.getEntity(u);
-                if (o != null && !o.isRemoved()) loot.add(o);
-            }
-            net.minecraft.nbt.CompoundTag tag = k.entity().copy();
-            String type = Mc.string(tag, "id");
-            if (type.isEmpty()) {
-                failed++;
-                continue;
-            }
-            for (String key : DEATH_KEYS) tag.remove(key);
-            tag.remove("id");
-            String summon = String.format(java.util.Locale.ROOT, "summon %s %.4f %.4f %.4f %s", type, k.x(), k.y(), k.z(), tag);
-            JsonArray r = ua.zentix.almighty.act.CommandRunner.runInternal(server, level, new net.minecraft.world.phys.Vec3(k.x(), k.y(), k.z()),
-                    List.of(summon));
-            // The loot goes only once the entity stands again: a summon that fails leaves both as they are.
-            if (r.size() > 0 && r.get(0) instanceof JsonObject o && o.get("ok").getAsBoolean()) {
-                loot.forEach(net.minecraft.world.entity.Entity::discard);
-                if (now != null && !now.isRemoved()) now.discard();
-                restored++;
-            } else {
-                failed++;
-            }
-        }
-        JsonObject out = new JsonObject();
-        out.addProperty("restored", restored);
-        if (kept > 0) out.addProperty("kept", kept);
-        if (alive > 0) out.addProperty("alive", alive);
-        if (unloaded > 0) out.addProperty("unloaded", unloaded);
-        if (failed > 0) out.addProperty("failed", failed);
-        return out;
     }
 
     /**
@@ -3074,8 +2977,7 @@ public final class GmServer {
             }
             missingSkipped = skipped;
             minedLeft = minedKept;
-            if (only == null && kept.isEmpty() && skipped > 0 && rec.players().isEmpty() && rec.entities().isEmpty() && rec.globals().isEmpty()
-                    && rec.killed().isEmpty() && rec.moved().isEmpty()) {
+            if (only == null && kept.isEmpty() && skipped > 0 && rec.players().isEmpty() && rec.entities().isEmpty() && rec.globals().isEmpty()) {
                 throw RpcException.conflict("Change " + id + " wrote only blocks whose mod is gone: " + rec.missing());
             }
             for (int i : kept) {
@@ -3164,11 +3066,6 @@ public final class GmServer {
             }
             // Entities and players at once, once the block pieces are queued (newest record first).
             JsonObject others = only == null ? revertOthers(rec, id) : restoreFor(rec, id, only);
-            // Living entities it killed (E3.4): back while every item their death dropped is still there.
-            JsonObject kills = only == null && !rec.killed().isEmpty() ? revertKills(rec.killed()) : null;
-            if (kills != null) others.add("killed", kills);
-            // Entities its commands moved or rewrote (G53): back while each is still what the change left.
-            if (only == null && !rec.moved().isEmpty()) others.add("moved", ua.zentix.almighty.audit.EntitySnapshots.restore(server, rec.moved(), id, journal));
             // Global settings it set (E3.2), newest first, each only while it still holds what the change left.
             if (only == null && !rec.globals().isEmpty()) others.add("globals", revertGlobals(rec.globals()));
             // Documents it wrote, newest first, each only while it still holds what the change left (E4.3).
@@ -3218,8 +3115,7 @@ public final class GmServer {
                     others.add("block_entities", be);
                 }
             }
-            boolean whole = only == null && !others.has("incomplete") && skippedFinal == 0 && editsUnloaded == 0
-                    && (kills == null || !kills.has("unloaded"));
+            boolean whole = only == null && !others.has("incomplete") && skippedFinal == 0 && editsUnloaded == 0;
             Journal.Change now = Journal.current();
             long by = now == null ? 0 : now.id;
             // Marked undone only when every piece has finished; a failed piece leaves the change revertible again.

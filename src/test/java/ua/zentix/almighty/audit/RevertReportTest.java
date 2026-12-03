@@ -21,7 +21,6 @@ class RevertReportTest {
         JsonObject result = json("""
                 {"change": 7, "positions": 10, "skipped": 2,
                  "entities": {"removed": 3, "kept": 1, "missing": 1},
-                 "killed": {"restored": 2, "kept": 1, "alive": 1, "unloaded": 1},
                  "players": [{"player": "a", "restored": 4, "conflicts": 1}, {"player": "b", "offline": true, "restored": 0}],
                  "incomplete": ["b"],
                  "globals": {"restored": ["time", "weather"], "conflicts": ["gamerule"]},
@@ -29,11 +28,11 @@ class RevertReportTest {
         JsonObject r = RevertReport.of(result, List.of(json("{\"state\": \"done\", \"done\": 10, \"changed\": 7, \"unchanged\": 1, \"conflicts\": 2}")),
                 "unrecorded");
         assertEquals(json("""
-                {"blocks": 8, "summoned_removed": 3, "killed": 2, "player_parts": 4, "globals": 2, "block_entities": 1}"""), r.get("restored"));
+                {"blocks": 8, "summoned_removed": 3, "player_parts": 4, "globals": 2, "block_entities": 1}"""), r.get("restored"));
         assertEquals(json("""
-                {"blocks": 2, "summoned": 1, "killed": 1, "killed_alive": 1, "player_parts": 1, "globals": 1, "block_entities": 2}"""), r.get("kept"));
+                {"blocks": 2, "summoned": 1, "player_parts": 1, "globals": 1, "block_entities": 2}"""), r.get("kept"));
         assertEquals(json("""
-                {"blocks_of_missing_mods": 2, "summoned": 1, "killed": 1, "players_offline": 1, "block_entities": 3, "unrecorded": "unrecorded"}"""),
+                {"blocks_of_missing_mods": 2, "summoned": 1, "players_offline": 1, "block_entities": 3, "unrecorded": "unrecorded"}"""),
                 r.get("missed"));
         assertFalse(r.has("pending"));
     }
@@ -65,7 +64,7 @@ class RevertReportTest {
     @org.junit.jupiter.api.Test
     void leftSumsKeptAndMissed() {
         com.google.gson.JsonObject r = com.google.gson.JsonParser.parseString(
-                "{\"kept\":{\"blocks\":2,\"killed\":3},\"missed\":{\"players_offline\":1,\"unrecorded\":\"truncated\"}}").getAsJsonObject();
+                "{\"kept\":{\"blocks\":2,\"summoned\":3},\"missed\":{\"players_offline\":1,\"unrecorded\":\"truncated\"}}").getAsJsonObject();
         org.junit.jupiter.api.Assertions.assertArrayEquals(new long[] {5, 2}, RevertReport.left(r));
         org.junit.jupiter.api.Assertions.assertArrayEquals(new long[] {0, 0}, RevertReport.left(new com.google.gson.JsonObject()));
     }

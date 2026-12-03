@@ -593,8 +593,7 @@ public final class ContentLimits {
         long n = 0;
         for (CommandSourceStack src : sources) {
             try {
-                // A count, not a run: what it resolves is not the journal's to keep (G53).
-                n += ua.zentix.almighty.audit.EntitySnapshots.quiet(() -> s.findEntities(src)).size();
+                n += s.findEntities(src).size();
             } catch (CommandSyntaxException e) {
                 // A selector the source may not use matches nothing when it runs either.
             }

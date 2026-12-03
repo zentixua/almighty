@@ -8,7 +8,7 @@ import java.util.List;
 
 /**
  * What one revert actually did (E3.8, ADR-2): {@code restored} (put back), {@code kept} (left as it is because it changed
- * since: a conflict, a player's later items, a summoned entity a player dressed, a killed mob whose drops were taken)
+ * since: a conflict, a player's later items, a summoned entity a player dressed)
  * and {@code missed} (not reached now or never recorded: an unloaded chunk, an offline player, a block whose mod is
  * gone, what the journal does not record), each by part, from the revert result's own fields and its block jobs. The
  * kind's {@code undoable} says what an undo can restore; this says what this one did, since coverage also depends on the
@@ -18,7 +18,7 @@ public final class RevertReport {
     private RevertReport() {}
 
     /**
-     * @param result   the revert's result ({@code entities}, {@code killed}, {@code moved}, {@code players}, {@code globals},
+     * @param result   the revert's result ({@code entities}, {@code players}, {@code globals},
      *                 {@code block_entities}, {@code skipped}, {@code incomplete}, {@code positions})
      * @param jobs     its block jobs' descriptions, in any order
      * @param partial  the journal's reason the change is only partly recorded ({@code truncated}, {@code unrecorded},
@@ -48,17 +48,6 @@ public final class RevertReport {
         add(restored, "summoned_removed", num(e, "removed"));
         add(kept, "summoned", num(e, "kept"));
         add(missed, "summoned", num(e, "missing"));
-        JsonObject k = obj(result, "killed");
-        add(restored, "killed", num(k, "restored"));
-        add(kept, "killed", num(k, "kept"));
-        // One that stands already (brought back before): left as it is.
-        add(kept, "killed_alive", num(k, "alive"));
-        add(missed, "killed", num(k, "unloaded") + num(k, "failed"));
-        // Entities it moved or rewrote (G53): kept when moved or changed since.
-        JsonObject mv = obj(result, "moved");
-        add(restored, "entities_moved", num(mv, "restored"));
-        add(kept, "entities_moved", num(mv, "kept"));
-        add(missed, "entities_moved", num(mv, "missing") + num(mv, "failed"));
         if (result.get("players") instanceof JsonArray players) {
             long back = 0, conflicts = 0;
             for (JsonElement p : players) {

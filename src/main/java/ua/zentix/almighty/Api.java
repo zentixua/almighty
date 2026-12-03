@@ -235,9 +235,7 @@ public final class Api {
                     var shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, decided.as()), lines,
                             r.effective() == ua.zentix.almighty.policy.Role.OWNER);
                     gm.gate().charge(a.caller().name(), a.caller().requester(), decided.takes(), decided.explosions(), decided.size());
-                    // F8: the strike window opens before the lines run (strikes is evaluated first).
-                    return explosions(gm.strikes(a.caller(), "command", a.raw(), decided.as()),
-                            undoable(decided.effects(), commandsRecorded(gm, a, decided.as(), shapes, lines)));
+                    return undoable(decided.effects(), commandsRecorded(gm, a, decided.as(), shapes, lines));
                 }
                 // In-process (the console, the server, GameTest): level 4, nothing decided or charged.
                 CommandRunner.As as = gm.commandAs(null);
@@ -246,7 +244,7 @@ public final class Api {
                 // record global settings in the order they ran.
                 List<String> lines = a.strings("commands");
                 var shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, as), lines, true);
-                return explosions(gm.strikes(a.caller(), "command", a.raw(), as), commandsRecorded(gm, a, as, shapes, lines));
+                return commandsRecorded(gm, a, as, shapes, lines);
             }).thenCompose(out -> settles ? gm.consistency().settle(a.caller(), out) : CompletableFuture.completedFuture(out));
         });
         m.put("function", a -> {
@@ -257,9 +255,7 @@ public final class Api {
             boolean settles = !server.isSameThread();
             if (r != null) {
                 // Line by line, so each line's global setting reaches the lane (VISION V22) and the result settles.
-                // F8: the window opens before the lines run (a line may strike at once); a refused function keeps an
-                // empty change with a window, which records only blasts there.
-                return gm.onMain(() -> explosions(gm.strikes(a.caller(), "function", a.raw(), gm.commandAs(r)), functionByEffect(gm, a, r)))
+                return gm.onMain(() -> functionByEffect(gm, a, r))
                         .thenCompose(out -> settles ? gm.consistency().settle(a.caller(), out) : CompletableFuture.completedFuture(out));
             }
             return gm.onMain(() -> {
@@ -269,8 +265,7 @@ public final class Api {
                 // Box holds (VISION V22): lines whose edit box is known before they run (no macro, no moving execute).
                 var shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, as), a.strings("lines"), true);
                 // E3.2: the global settings its lines change go into its change.
-                var strikes = gm.strikes(a.caller(), "function", a.raw(), as);
-                return explosions(strikes, gm.consistency().recordAround(shapes, () -> CommandRunner.function(server, a, as)));
+                return gm.consistency().recordAround(shapes, () -> CommandRunner.function(server, a, as));
             });
         });
         // E6.6: resource packs on players. add {name, zip_base64 | files, players?: "all" | [names], required?, prompt?},
@@ -1266,33 +1261,6 @@ public final class Api {
     }
 
     /**
-     * F5 (design 2.4): a function by effect. The owner's runs as a real function at level 4. Below the owner its lines
-     * (macros filled in, continuations joined) run as a sequence of commands, each decided by effect at its turn in
-     * this one task, since a line's targets depend on the lines before it. A refusal of the first line is the call's
-     * (403); a later refused line stops the rest, and the call answers with what ran ({@code ok: false},
-     * {@code stopped}: the line, its refusal and {@code ran_lines}), so the requester's receipt and [Undo] cover the
-     * lines that ran and a retry under the same key does not run them again. A map reset asks before any line runs:
-     * one after earlier lines is refused (a yes would run them twice). Lost below the owner: {@code return run} across
-     * lines.
-     */
-    /**
-     * F8a: beside each explosive command of a {@code command} result (or on a {@code function} result), what undo
-     * covers: its strike is journaled within the window.
-     */
-    private static JsonElement explosions(java.util.List<String> explosive, JsonElement out) {
-        if (explosive.isEmpty()) return out;
-        if (out instanceof JsonObject o) o.add("explosions", GmServer.explosions());
-        else if (out instanceof com.google.gson.JsonArray list) {
-            for (JsonElement e : list) {
-                if (e instanceof JsonObject o && o.has("command") && explosive.contains(o.get("command").getAsString().strip())) {
-                    o.add("explosions", GmServer.explosions());
-                }
-            }
-        }
-        return out;
-    }
-
-    /**
      * E3.8 (ADR-2): each command's result says what an undo of its change can bring back, its effect's table value
      * ({@code journal|partial|none}); a result that is not one per command (the owner's function) gets the weakest.
      */
@@ -1349,6 +1317,16 @@ public final class Api {
         return t.startsWith("/") ? t.substring(1) : t;
     }
 
+    /**
+     * F5 (design 2.4): a function by effect. The owner's runs as a real function at level 4. Below the owner its lines
+     * (macros filled in, continuations joined) run as a sequence of commands, each decided by effect at its turn in
+     * this one task, since a line's targets depend on the lines before it. A refusal of the first line is the call's
+     * (403); a later refused line stops the rest, and the call answers with what ran ({@code ok: false},
+     * {@code stopped}: the line, its refusal and {@code ran_lines}), so the requester's receipt and [Undo] cover the
+     * lines that ran and a retry under the same key does not run them again. A map reset asks before any line runs:
+     * one after earlier lines is refused (a yes would run them twice). Lost below the owner: {@code return run} across
+     * lines.
+     */
     private static JsonElement functionByEffect(GmServer gm, Args a, ua.zentix.almighty.policy.Gate.Rights r) throws RpcException {
         MinecraftServer server = gm.server();
         java.util.List<String> lines = new ArrayList<>();

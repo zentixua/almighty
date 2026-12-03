@@ -1022,33 +1022,4 @@ public final class GmJournalGameTests {
             h.getLevel().setBlockAndUpdate(lying, Blocks.AIR.defaultBlockState());
         });
     }
-
-    /**
-     * G119: sand a command places in the air falls on a later tick, outside the call: its fall and landing record into
-     * the change, so the undo takes it away where it landed and leaves nothing where it was placed.
-     */
-    @GameTest(template = "floor", batch = "gm_journal_falling", timeoutTicks = 200)
-    public static void aFallingBlockIsUndoneWhereItLanded(GameTestHelper h) throws Exception {
-        GmServer gm = gm(h);
-        BlockPos high = h.absolutePos(new BlockPos(4, 6, 4)), landed = h.absolutePos(new BlockPos(4, 2, 4));
-        GmGameTests.call(h, "command", params("{\"commands\":[\"setblock %d %d %d minecraft:sand\"]}", high.getX(), high.getY(), high.getZ()))
-                .get(1, java.util.concurrent.TimeUnit.SECONDS);
-        long change = newest(gm);
-        java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CompletableFuture<com.google.gson.JsonElement>> reverted = new java.util.concurrent.atomic.AtomicReference<>();
-        h.succeedWhen(() -> {
-            if (reverted.get() == null) {
-                check(h.getLevel().getBlockState(landed).is(Blocks.SAND), "the sand has not landed yet");
-                try {
-                    reverted.set(gm.revert(change, null, new JsonObject(), 0));
-                } catch (RpcException e) {
-                    throw new GameTestAssertException("revert: " + e);
-                }
-                check(false, "reverting");
-            }
-            check(reverted.get().isDone(), "not started");
-            for (var j : reverted.get().join().getAsJsonObject().getAsJsonArray("jobs")) check(gm.jobs().get(j.getAsLong()).state().finished(), "the revert still runs");
-            check(h.getLevel().getBlockState(landed).isAir(), "the landed sand stays");
-            check(h.getLevel().getBlockState(high).isAir(), "sand came back where it was placed");
-        });
-    }
 }

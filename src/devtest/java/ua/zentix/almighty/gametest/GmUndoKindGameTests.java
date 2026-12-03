@@ -53,8 +53,7 @@ public final class GmUndoKindGameTests {
     private static final Caller GM = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
 
     /** The test classes whose methods may carry {@link UndoCase}. */
-    private static final List<Class<?>> CLASSES = List.of(GmUndoKindGameTests.class, GmUndoGameTests.class, GmJournalGameTests.class,
-            GmBlastGameTests.class);
+    private static final List<Class<?>> CLASSES = List.of(GmUndoKindGameTests.class, GmUndoGameTests.class, GmJournalGameTests.class);
 
     private static void check(boolean ok, String what) {
         if (!ok) throw new GameTestAssertException(what);

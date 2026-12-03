@@ -101,6 +101,9 @@ public final class EffectReader {
         // G65: a summoned explosive is counted by its type; its NBT then only names the size (review of #476).
         boolean[] explosiveSummon = {false};
         boolean[] tntBlock = {false};
+        // Fire, a fluid or a falling block it places: what spreads, flows or falls on later ticks is no write of the
+        // command's own, so undo cannot take it back.
+        boolean[] spreads = {false};
         // G74: a place below the world's floor (a move there is a death in the void); G77: a negative amount.
         boolean[] belowWorld = {false};
         boolean[] negative = {false};
@@ -159,6 +162,7 @@ public final class EffectReader {
                     // A negative size never offsets another strike's.
                     if (v instanceof Number n && !at.inExecute() && name.equals("distance")) distance[0] = n.doubleValue();
                     if (v instanceof net.minecraft.commands.arguments.blocks.BlockInput b && !at.inExecute()) placed[0] = b.getState();
+                    if (v instanceof net.minecraft.commands.arguments.blocks.BlockInput b && spreads(b.getState())) spreads[0] = true;
                     if (name.equals("filter") && !at.inExecute()) filter[0] = v;
                     if (v instanceof Number n && !at.inExecute()) numbers.merge(name, Math.max(0, n.doubleValue()) * Math.max(1, at.sources().size()), Double::sum);
                     if (at.inExecute()) {
@@ -449,13 +453,19 @@ public final class EffectReader {
         double size = 0;
         if (match != null && match.entry().size() != null) size = numbers.getOrDefault(match.entry().size(), 0.0);
         size = Math.max(size, nbtSize[0]);
-        return new Effect(text, true, List.copyOf(path), match == null ? null : match.prefix(), kind, java.util.Set.copyOf(also), target,
-                Map.copyOf(others), unknown[0], dim, List.copyOf(places), amounts, explosives[0], w.sources().size(), refusal, size,
-                Math.max(0, live[0]), (stored.isEmpty() ? undoable(table, match, target, kind,
+        EffectTable.Undoable undo = stored.isEmpty() ? undoable(table, match, target, kind,
                 entityTargets[0] > ua.zentix.almighty.audit.EntitySnapshots.MAX_PER_CHANGE || oddSlot[0] && playerTarget[0] && path.contains("entity"))
                 : EffectTable.Undoable.min(storedUndo, undoable(table, match, target, runKind,
-                entityTargets[0] > ua.zentix.almighty.audit.EntitySnapshots.MAX_PER_CHANGE || oddSlot[0] && playerTarget[0] && path.contains("entity")))).id(),
-                List.copyOf(targetPlaces), hitsPlayers[0]);
+                entityTargets[0] > ua.zentix.almighty.audit.EntitySnapshots.MAX_PER_CHANGE || oddSlot[0] && playerTarget[0] && path.contains("entity")));
+        // Undo reverts only what the GM's own operations recorded: an explosive it summons or places, or a strike (its
+        // blast), and fire, a fluid or a falling block it places (their spread, flow or fall), change the world on later
+        // ticks outside its change. Not undoable, whatever the kind, and it lands on the world whoever runs it: below
+        // the owner that asks the owner (undoable.none, Effect.unrestorable).
+        boolean spreading = explosives[0] > 0 || spreads[0] || kind.equals("world.explosive") || also.contains("world.explosive");
+        if (spreading) undo = EffectTable.Undoable.NONE;
+        return new Effect(text, true, List.copyOf(path), match == null ? null : match.prefix(), kind, java.util.Set.copyOf(also), target,
+                Map.copyOf(others), unknown[0], dim, List.copyOf(places), amounts, explosives[0], w.sources().size(), refusal, size,
+                Math.max(0, live[0]), undo.id(), List.copyOf(targetPlaces), hitsPlayers[0], spreading);
     }
 
     private static final java.lang.reflect.Field SELECTOR_TYPE = ua.zentix.almighty.platform.Reflect.field(EntitySelector.class, "type");
@@ -535,6 +545,15 @@ public final class EffectReader {
         if (match != null && !kind.equals(match.entry().kind(target))) u = EffectTable.Undoable.min(u, table.undoable(kind));
         if (unrecorded && u == EffectTable.Undoable.JOURNAL) u = EffectTable.Undoable.PARTIAL;
         return u;
+    }
+
+    /**
+     * Whether a placed block changes the world on later ticks by itself: fire spreads, a fluid flows (a source or a
+     * waterlogged block), a falling block (sand, gravel, concrete powder, an anvil) falls.
+     */
+    static boolean spreads(net.minecraft.world.level.block.state.BlockState state) {
+        return state.getBlock() instanceof net.minecraft.world.level.block.BaseFireBlock || !state.getFluidState().isEmpty()
+                || state.getBlock() instanceof net.minecraft.world.level.block.FallingBlock;
     }
 
     /** At most this many entity targets' places per command (the rest are judged by those). */

@@ -287,7 +287,6 @@ public final class Journal {
                 }
                 for (int h : k.dropped) out.writeInt(h);
                 count++;
-                idle = 0;
             } catch (IOException e) {
                 failed(e);
             }
@@ -335,7 +334,6 @@ public final class Journal {
                 snaps.put(e.getUUID(), new EntitySnapshots.Snap(where, e.getX(), e.getY(), e.getZ(), e.getYRot(), e.getXRot(), EntitySnapshots.print(data)));
                 touched.add(e.getUUID());
                 acted(e.getUUID(), id);
-                idle = 0;
             } catch (IOException x) {
                 failed(x);
             }
@@ -436,7 +434,6 @@ public final class Journal {
                 out.writeByte(restore.size());
                 for (String r : restore) out.writeUTF(r);
                 count++;
-                idle = 0;
             } catch (IOException e) {
                 failed(e);
             }
@@ -467,7 +464,6 @@ public final class Journal {
                 out.writeLong(pos.asLong());
                 NbtIo.write(before, out);
                 count++;
-                idle = 0;
             } catch (IOException e) {
                 failed(e);
             }
@@ -521,30 +517,21 @@ public final class Journal {
         private final Map<Long, String> clearedDims = new java.util.HashMap<>();
         /** Where it wrote: dimension → {lo, hi} of every position it recorded (box holds, world/Holds). */
         private final Map<String, int[][]> bounds = new LinkedHashMap<>();
-        /** What a closed change's sources did afterwards (an explosion, fire): appended in a file of its own (F8). */
-        public final boolean afterwards;
-        /** Flushes since this afterwards-change last recorded or was entered ({@link #flush} closes idle ones). */
-        private int idle;
-        /** Kept in the index though it wrote nothing: it opened a strike window ({@link #strike}). */
+        /** Kept in the index though it wrote no record: what it did is listed beside it (documents, actions). */
         private boolean keep;
 
-        /** Keep this change though its call writes nothing (a strike window points at it). */
+        /** Keep this change though its call writes no record (its documents or actions are listed beside it). */
         public void keep() {
             keep = true;
         }
 
         Change(long id, String agent, String method, UUID requester) {
-            this(id, agent, method, requester, dir.resolve(id + ".bin"), false);
-        }
-
-        Change(long id, String agent, String method, UUID requester, Path file, boolean afterwards) {
             this.id = id;
             this.agent = agent;
             this.method = method;
             this.requester = requester;
             this.time = System.currentTimeMillis();
-            this.file = file;
-            this.afterwards = afterwards;
+            this.file = dir.resolve(id + ".bin");
         }
 
         public long count() {
@@ -754,18 +741,6 @@ public final class Journal {
                 if (tagBefore != null) NbtIo.write(tagBefore, out);
                 touched(d, pos.getX() >> 4, pos.getZ() >> 4);
                 if (writtenCount < WRITTEN_MAX && written.computeIfAbsent(d, k -> new it.unimi.dsi.fastutil.longs.LongOpenHashSet()).add(pos.asLong())) writtenCount++;
-                // Fire this change lit, and any fluid it poured: their spreading, burning, what the flow washes away and
-                // the fire lava lights belong to the change too (F8, G54, G67).
-                if (after.getBlock() instanceof net.minecraft.world.level.block.BaseFireBlock
-                        || after.getFluidState().is(net.minecraft.tags.FluidTags.LAVA)) {
-                    lit(dim, pos.asLong(), id);
-                } else if (!after.getFluidState().isEmpty() || after.getBlock() instanceof net.minecraft.world.level.block.FallingBlock) {
-                    // G119: a falling block (sand, gravel, concrete powder) falls on a later tick, as a fluid flows.
-                    wet(dim, pos.asLong(), id);
-                }
-                // A strike snapshot of this change skips what the change recorded itself (F8b).
-                if (!tracked.isEmpty()) track(id, pos.asLong());
-                idle = 0;
                 count++;
                 blocks++;
                 grow(dim, pos);
@@ -941,6 +916,20 @@ public final class Journal {
     /** The scoreboard tag of entities summoned by change {@code id}. */
     public static String summonTag(long id) {
         return "almighty.c" + id;
+    }
+
+    /** The change id in an entity's tags ({@link #summonTag}), or 0 (G110: what a change summoned and its blows). */
+    public static long changeOf(net.minecraft.world.entity.Entity e) {
+        if (e == null) return 0;
+        for (String t : Mc.tags(e)) {
+            if (!t.startsWith("almighty.c")) continue;
+            try {
+                return Long.parseLong(t.substring("almighty.c".length()));
+            } catch (NumberFormatException ignored) {
+                // Someone else's tag that only looks like ours.
+            }
+        }
+        return 0;
     }
 
     /**
@@ -1272,7 +1261,7 @@ public final class Journal {
     /** Keep {@code e} in the change recording on this thread, whatever command runs (an undo's replacement, G53). */
     static void snapshot(net.minecraft.world.entity.Entity e) {
         Change c = CURRENT.get();
-        if (c == null || c.closed || c.afterwards || e instanceof net.minecraft.server.level.ServerPlayer || e.isRemoved()
+        if (c == null || c.closed || e instanceof net.minecraft.server.level.ServerPlayer || e.isRemoved()
                 || !(e.level() instanceof net.minecraft.server.level.ServerLevel)) {
             return;
         }
@@ -1314,7 +1303,6 @@ public final class Journal {
                 continue;
             }
             long b = fileBytes(dir.resolve(en.getKey() + ".bin")) + e.toString().length();
-            for (int k = 1; Files.isRegularFile(dir.resolve(en.getKey() + "." + k + ".bin")); k++) b += fileBytes(dir.resolve(en.getKey() + "." + k + ".bin"));
             grow(e, b);
             dirty = true;
         }
@@ -1353,8 +1341,7 @@ public final class Journal {
 
     void ended(Change c) {
         Ended listener = onEnd;
-        // An afterwards-change (F8: a blast's or fire's later writes) is no work of a request: it holds nothing.
-        if (listener != null && !c.afterwards) {
+        if (listener != null) {
             try {
                 listener.ended(c, c.bounds());
             } catch (RuntimeException ex) {
@@ -1366,43 +1353,8 @@ public final class Journal {
 
     private synchronized void endedInIndex(Change c) {
         active.remove(c);
-        if (c.afterwards && extensions.get(c.id) == c) extensions.remove(c.id);
         JsonObject e = index.get(c.id);
-        if (e == null) {
-            // Trimmed away while its afterwards still wrote: that file goes too (F8 review).
-            if (c.afterwards) {
-                try {
-                    Files.deleteIfExists(c.file);
-                } catch (IOException ignored) {
-                    // Gone already.
-                }
-            }
-            return;
-        }
-        if (c.afterwards) {
-            if (c.count == 0) {
-                try {
-                    Files.deleteIfExists(c.file);
-                } catch (IOException ignored) {
-                    // Nothing in it anyway.
-                }
-                return;
-            }
-            // Added to the change it continues: undo reads its file after the change's own.
-            e.addProperty("positions", (e.has("positions") ? e.get("positions").getAsLong() : 0) + c.blocks);
-            if (c.entities > 0) e.addProperty("entities", (e.has("entities") ? e.get("entities").getAsLong() : 0) + c.entities);
-            e.addProperty("afterwards", e.has("afterwards") ? e.get("afterwards").getAsInt() + 1 : 1);
-            flagPartial(e, c);
-            // Who the blast or fire touched counts as the change's (F7's victim list and restore read these).
-            JsonArray more = area(c);
-            if (more != null) e.add("area", mergeAreas(e.has("area") ? e.getAsJsonArray("area") : new JsonArray(), more));
-            union(e, "near", c.near);
-            union(e, "players", c.players);
-            grow(e, fileBytes(c.file));
-            trim(c.id);
-            touch(c.id);
-            return;
-        }
+        if (e == null) return;
         if (c.count == 0 && !c.keep && !c.failed) {
             // Nothing written: nothing on disk either (the index never saved it as open with records). Entities kept
             // before a command that left them as they were (G53) are all its file holds.
@@ -1420,7 +1372,7 @@ public final class Journal {
         // A change whose first write already failed recorded nothing, yet its call wrote: it stays listed as failed
         // (E0.11: an undo lost without a word is the one thing the journal must not do).
         if (c.count == 0 && !c.failed) {
-            // A strike window points at it: its (empty) file must exist, as later files are read after it.
+            // Kept though it recorded nothing (its documents or actions are listed beside it): an empty file reads as no records.
             try {
                 c.open();
                 c.out.close();
@@ -1500,7 +1452,7 @@ public final class Journal {
             records += count(e);
             if (e.has("time") && (oldest == 0 || e.get("time").getAsLong() < oldest)) oldest = e.get("time").getAsLong();
         }
-        for (Change c : active) if (!c.afterwards) records += c.count;
+        for (Change c : active) records += c.count;
         o.addProperty("bytes", bytes);
         o.addProperty("max_bytes", maxBytes);
         o.addProperty("used_percent", Math.round(100.0 * bytes / maxBytes));
@@ -1547,206 +1499,20 @@ public final class Journal {
         return area;
     }
 
-    /** Two {@code area} lists of one change merged per dimension: chunks while they stay few, else their box. */
-    static JsonArray mergeAreas(JsonArray have, JsonArray more) {
-        Map<String, JsonObject> by = new LinkedHashMap<>();
-        for (JsonArray list : List.of(have, more)) {
-            for (var el : list) {
-                JsonObject a = el.getAsJsonObject();
-                String dim = a.get("dim").getAsString();
-                JsonObject m = by.get(dim);
-                if (m == null) {
-                    by.put(dim, a.deepCopy());
-                    continue;
-                }
-                if (m.has("chunks") && a.has("chunks")) {
-                    java.util.TreeSet<Long> cs = new java.util.TreeSet<>(), claimed = new java.util.TreeSet<>();
-                    for (JsonObject x : List.of(m, a)) {
-                        x.getAsJsonArray("chunks").forEach(k -> cs.add(k.getAsLong()));
-                        if (x.has("claimed")) x.getAsJsonArray("claimed").forEach(k -> claimed.add(k.getAsLong()));
-                    }
-                    if (cs.size() <= AREA_CHUNKS) {
-                        JsonArray ca = new JsonArray(), cl = new JsonArray();
-                        cs.forEach(ca::add);
-                        claimed.forEach(cl::add);
-                        m.add("chunks", ca);
-                        if (!cl.isEmpty()) m.add("claimed", cl);
-                        continue;
-                    }
-                }
-                int[] b1 = box(m), b2 = box(a);
-                JsonArray box = new JsonArray();
-                box.add(Math.min(b1[0], b2[0]));
-                box.add(Math.min(b1[1], b2[1]));
-                box.add(Math.max(b1[2], b2[2]));
-                box.add(Math.max(b1[3], b2[3]));
-                JsonObject n = new JsonObject();
-                n.addProperty("dim", dim);
-                n.add("box", box);
-                by.put(dim, n);
-            }
-        }
-        JsonArray out = new JsonArray();
-        by.values().forEach(out::add);
-        return out;
-    }
-
-    /** An area entry's chunk box {min x, min z, max x, max z}. */
-    private static int[] box(JsonObject a) {
-        if (a.has("box")) {
-            JsonArray b = a.getAsJsonArray("box");
-            return new int[] {b.get(0).getAsInt(), b.get(1).getAsInt(), b.get(2).getAsInt(), b.get(3).getAsInt()};
-        }
-        int[] b = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
-        for (var k : a.getAsJsonArray("chunks")) {
-            // Vanilla's packing (Mc.chunkKey): x in the low 32 bits, z in the high.
-            int x = (int) k.getAsLong(), z = (int) (k.getAsLong() >>> 32);
-            b[0] = Math.min(b[0], x);
-            b[1] = Math.min(b[1], z);
-            b[2] = Math.max(b[2], x);
-            b[3] = Math.max(b[3], z);
-        }
-        return b;
-    }
-
-    private static void union(JsonObject e, String key, java.util.Collection<UUID> more) {
-        if (more.isEmpty()) return;
-        java.util.LinkedHashSet<String> all = new java.util.LinkedHashSet<>();
-        if (e.has(key)) e.getAsJsonArray(key).forEach(u -> all.add(u.getAsString()));
-        more.forEach(u -> all.add(u.toString()));
-        JsonArray a = new JsonArray();
-        all.forEach(a::add);
-        e.add(key, a);
-    }
-
-    /** Open afterwards-changes by change id (F8). */
-    private final Map<Long, Change> extensions = new java.util.HashMap<>();
-    /** Ticks an afterwards-change stays open without a write (then the next blast opens a new file). */
-    static final int EXTENSION_IDLE_TICKS = 100;
-
     /**
-     * The change that records what change {@code id}'s sources do after the call ended (TNT it primed exploding, fire
-     * it lit spreading): the same id, agent and requester, written to {@code <id>.<k>.bin} beside the change's own file
-     * and read after it by {@link #read}, so an undo reverts it with the rest. Null if the change is gone, undone, or
-     * being reverted. Server thread.
+     * G118: entities a change's commands acted on (moved, rewrote: its entity snapshots), for {@link #ACTED_MS} after:
+     * what they do to players then (a zombie teleported onto Bob biting him) is that change's blow. Bounded, the oldest
+     * forgotten first ({@link #MAX_ACTED}).
      */
-    public synchronized Change extend(long id) {
-        Change ext = extensions.get(id);
-        // Only a write keeps it open (each record resets idle): a GM lava pool random-ticks without writing, and an
-        // afterwards-change held open by that would keep every journal hook off its fast path (review of #458).
-        if (ext != null && !ext.closed) return ext;
-        // Still running (a build of the call goes on): its own file takes the writes.
-        for (Change a : active) if (a.id == id && !a.afterwards && !a.closed) return a;
-        JsonObject e = index.get(id);
-        if (e == null || e.has("undone_by") || e.has("open") || reverting.contains(id)) return null;
-        int k = 1;
-        while (Files.isRegularFile(dir.resolve(id + "." + k + ".bin"))) k++;
-        UUID requester = e.has("requester") ? UUID.fromString(e.get("requester").getAsString()) : null;
-        Change c = new Change(id, e.get("agent").getAsString(), e.get("method").getAsString(), requester, dir.resolve(id + "." + k + ".bin"), true);
-        extensions.put(id, c);
-        active.add(c);
-        open.incrementAndGet();
-        return c;
-    }
-
-    /** Changes being reverted: their sources record nothing more (their fire stops being theirs). */
-    private final java.util.Set<Long> reverting = new java.util.HashSet<>();
-
-    /**
-     * A revert of change {@code id} starts ({@code true}; server thread: its afterwards-file is closed, so the revert
-     * reads every write so far) or ends: what its sources do meanwhile is not recorded.
-     */
-    public synchronized void reverting(long id, boolean on) {
-        if (on) {
-            reverting.add(id);
-            Change c = extensions.remove(id);
-            if (c != null) {
-                c.refs = 1;
-                c.release();
-            }
-            for (var m : fires.values()) m.values().removeIf(v -> v == id);
-            fires.values().removeIf(java.util.Map::isEmpty);
-            litCount = fires.values().stream().mapToInt(java.util.Map::size).sum();
-            for (var e : wets.entrySet()) {
-                var u = wetUntil.get(e.getKey());
-                var it = e.getValue().long2LongEntrySet().fastIterator();
-                while (it.hasNext()) {
-                    var en = it.next();
-                    if (en.getLongValue() == id) {
-                        u.remove(en.getLongKey());
-                        it.remove();
-                    }
-                }
-            }
-            wetCount = wets.values().stream().mapToInt(java.util.Map::size).sum();
-            strikes.removeIf(st -> st.id() == id);
-        } else {
-            reverting.remove(id);
-        }
-    }
-
-    /**
-     * Fire lit and lava poured by a change (F8, G54): per dimension, position → change id; bounded ({@link #MAX_LIT} in
-     * all, the oldest of a dimension forgotten first). Keyed by long positions per dimension, never by strings: the lava
-     * hooks ask on every lava tick in the world once any GM lava exists (review of #458).
-     */
-    private final Map<String, it.unimi.dsi.fastutil.longs.Long2LongLinkedOpenHashMap> fires = new java.util.HashMap<>();
-    private volatile int litCount;
-    static final int MAX_LIT = 65_536;
-    /** Dimension names by their key (interned by the game), so a lookup builds no string. */
-    private final Map<Object, String> dimNames = new java.util.concurrent.ConcurrentHashMap<>();
-
-    synchronized void lit(String dim, long pos, long id) {
-        if (reverting.contains(id)) return;
-        var m = fires.computeIfAbsent(dim, d -> new it.unimi.dsi.fastutil.longs.Long2LongLinkedOpenHashMap());
-        if (!m.containsKey(pos)) litCount++;
-        m.put(pos, id);
-        if (litCount > MAX_LIT) {
-            m.removeFirstLong();
-            litCount--;
-        }
-    }
-
-    /**
-     * Water and other fluids a change poured (G67): their flow is the change's only for {@link #WET_MS} after it was
-     * written, never for weeks (a still source or a waterlogged block never ticks out, and water's flow later, as a
-     * player digs beside a GM fountain, must not swallow that player's drops); bounded on their own ({@link #MAX_WET}),
-     * so a flood never pushes lava or fire out of {@link #fires} (review of #476). Insertion order is expiry order.
-     */
-    private final Map<String, it.unimi.dsi.fastutil.longs.Long2LongLinkedOpenHashMap> wets = new java.util.HashMap<>();
-    private final Map<String, it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap> wetUntil = new java.util.HashMap<>();
-    private volatile int wetCount;
-    private volatile long wetOldest = Long.MAX_VALUE;
-    static final int MAX_WET = 16_384;
-    static final long WET_MS = 120_000;
-
-    synchronized void wet(String dim, long pos, long id) {
-        if (reverting.contains(id)) return;
-        var m = wets.computeIfAbsent(dim, d -> new it.unimi.dsi.fastutil.longs.Long2LongLinkedOpenHashMap());
-        var u = wetUntil.computeIfAbsent(dim, d -> new it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap());
-        long until = System.currentTimeMillis() + WET_MS;
-        if (!m.containsKey(pos)) wetCount++;
-        m.putAndMoveToLast(pos, id);
-        u.put(pos, until);
-        wetOldest = Math.min(wetOldest, until);
-        if (wetCount > MAX_WET) {
-            u.remove(m.firstLongKey());
-            m.removeFirstLong();
-            wetCount--;
-        }
-    }
-
-    /**
-     * G118: entities a change's commands acted on (moved, rewrote: its entity snapshots), for {@link #WET_MS} after: what
-     * they do to players then (a zombie teleported onto Bob biting him) is that change's blow. Bounded as fluids are.
-     */
+    static final long ACTED_MS = 120_000;
+    static final int MAX_ACTED = 16_384;
     private final java.util.LinkedHashMap<UUID, long[]> acted = new java.util.LinkedHashMap<>();
     private volatile boolean anyActed;
 
     synchronized void acted(UUID uuid, long id) {
         acted.remove(uuid);
-        acted.put(uuid, new long[]{id, System.currentTimeMillis() + WET_MS});
-        if (acted.size() > MAX_WET) acted.remove(acted.keySet().iterator().next());
+        acted.put(uuid, new long[]{id, System.currentTimeMillis() + ACTED_MS});
+        if (acted.size() > MAX_ACTED) acted.remove(acted.keySet().iterator().next());
         anyActed = true;
     }
 
@@ -1761,148 +1527,6 @@ public final class Journal {
             long[] v = acted.get(uuid);
             return v == null ? 0 : v[0];
         }
-    }
-
-    /** Forget fluids past their window (oldest first in each dimension). */
-    private synchronized void dryOut(long now) {
-        long oldest = Long.MAX_VALUE;
-        for (var e : wets.entrySet()) {
-            var m = e.getValue();
-            var u = wetUntil.get(e.getKey());
-            while (!m.isEmpty() && u.get(m.firstLongKey()) <= now) {
-                u.remove(m.firstLongKey());
-                m.removeFirstLong();
-                wetCount--;
-            }
-            if (!m.isEmpty()) oldest = Math.min(oldest, u.get(m.firstLongKey()));
-        }
-        wetOldest = oldest;
-    }
-
-    private String dimName(net.minecraft.server.level.ServerLevel level) {
-        return dimNames.computeIfAbsent(level.dimension(), k -> Mc.id(level.dimension()).toString());
-    }
-
-    /** The change that lit the fire or poured the lava at this position, or null (server thread). */
-    public synchronized Long litAt(net.minecraft.server.level.ServerLevel level, long pos) {
-        if (litCount > 0) {
-            var m = fires.get(dimName(level));
-            if (m != null && m.containsKey(pos)) return m.get(pos);
-        }
-        if (wetCount > 0) {
-            long now = System.currentTimeMillis();
-            if (now >= wetOldest) dryOut(now);
-            var w = wets.get(dimName(level));
-            if (w != null && w.containsKey(pos) && wetUntil.get(dimName(level)).get(pos) > now) return w.get(pos);
-        }
-        return null;
-    }
-
-    /** Whether any change's fire or lava is known (the lava hooks' fast path: lava ticks everywhere in the Nether). */
-    public boolean anyLit() {
-        if (wetCount > 0 && System.currentTimeMillis() >= wetOldest) dryOut(System.currentTimeMillis());
-        return litCount > 0 || wetCount > 0;
-    }
-
-    /** The fire or lava at this position is gone (its tick ended without it there). */
-    public synchronized void out(net.minecraft.server.level.ServerLevel level, long pos) {
-        var m = fires.get(dimName(level));
-        if (m != null && m.containsKey(pos)) {
-            m.remove(pos);
-            litCount--;
-        }
-        var w = wets.get(dimName(level));
-        if (w != null && w.containsKey(pos)) {
-            w.remove(pos);
-            wetUntil.get(dimName(level)).remove(pos);
-            wetCount--;
-        }
-    }
-
-    /**
-     * Strike windows (feedback F8): a GM call whose commands the effect reader classifies {@code world.explosive}
-     * (a summoned explosive, a mod strike a table names) opens a window around each place it acts at; an explosion
-     * whose source carries no change tag (a mod's delayed strike, a projectile its own tick spawns) and whose centre
-     * lies in an open window records into that change, as a tagged one does. Horizontal reach and lifetime are bounded
-     * ({@link #STRIKE_REACH}, {@link #STRIKE_TICKS}); so is the number of windows, the oldest dropped first. Within
-     * a window any untagged blast counts as the strike's, a player's own TNT too: its crater then comes back with
-     * the strike's undo (conflict-aware, so nothing built since is overwritten).
-     */
-    public static final int STRIKE_REACH = 48;
-
-    /**
-     * Positions each change with a strike snapshot recorded through the write hook ({@link StrikeShots}): its diff
-     * skips them, so one destroyed block is never two records (a revert would then count the second as a conflict).
-     * Bounded per change; beyond it the diff may record a position twice, which a revert reports as a conflict only.
-     */
-    private final Map<Long, it.unimi.dsi.fastutil.longs.LongOpenHashSet> tracked = new java.util.concurrent.ConcurrentHashMap<>();
-    static final int MAX_TRACKED = 1 << 20;
-
-    /** Start tracking change {@code id}'s recorded positions (a snapshot of it was taken). */
-    public void trackPositions(long id) {
-        tracked.computeIfAbsent(id, k -> new it.unimi.dsi.fastutil.longs.LongOpenHashSet());
-    }
-
-    private void track(long id, long pos) {
-        var set = tracked.get(id);
-        if (set != null && set.size() < MAX_TRACKED) set.add(pos);
-        // Any change's write while a snapshot is open: never another strike's to take (F8b review).
-        synchronized (anyRecorded) {
-            if (anyRecorded.size() < MAX_TRACKED) anyRecorded.add(pos);
-        }
-    }
-
-    /** Positions any change recorded through the hook while some strike snapshot was open (F8b). */
-    private final it.unimi.dsi.fastutil.longs.LongOpenHashSet anyRecorded = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
-
-    /** Whether any change recorded {@code pos} while a snapshot was open. */
-    public boolean recordedByAny(long pos) {
-        synchronized (anyRecorded) {
-            return anyRecorded.contains(pos);
-        }
-    }
-
-    /** No snapshot is open any more: forget. */
-    public void clearRecordedByAny() {
-        synchronized (anyRecorded) {
-            anyRecorded.clear();
-        }
-    }
-
-    /** What change {@code id} recorded itself so far (empty if untracked); tracking goes on. */
-    public it.unimi.dsi.fastutil.longs.LongSet tracked(long id) {
-        var set = tracked.get(id);
-        return set == null ? it.unimi.dsi.fastutil.longs.LongSets.EMPTY_SET : set;
-    }
-
-    /** What change {@code id} recorded itself (empty if untracked); tracking ends. */
-    public it.unimi.dsi.fastutil.longs.LongOpenHashSet takeTracked(long id) {
-        var set = tracked.remove(id);
-        return set == null ? new it.unimi.dsi.fastutil.longs.LongOpenHashSet() : set;
-    }
-    public static final int STRIKE_TICKS = 2400;
-    static final int MAX_STRIKES = 256;
-
-    private record Strike(long id, String dim, int x, int z, long until) {}
-
-    private final ArrayDeque<Strike> strikes = new ArrayDeque<>();
-    private long ticks;
-
-    /** Opens a strike window for change {@code id} around {@code (x, z)} in {@code dim} (server thread). */
-    public synchronized void strike(long id, String dim, int x, int z) {
-        if (reverting.contains(id)) return;
-        while (strikes.size() >= MAX_STRIKES) strikes.pollFirst();
-        strikes.addLast(new Strike(id, dim, x, z, ticks + STRIKE_TICKS));
-    }
-
-    /** The newest change whose strike window holds this point, or 0 (server thread). */
-    public synchronized long strikeAt(String dim, double x, double z) {
-        for (var it = strikes.descendingIterator(); it.hasNext(); ) {
-            Strike s = it.next();
-            if (s.until() < ticks || !s.dim().equals(dim)) continue;
-            if (Math.abs(x - (s.x() + 0.5)) <= STRIKE_REACH && Math.abs(z - (s.z() + 0.5)) <= STRIKE_REACH) return s.id();
-        }
-        return 0;
     }
 
     /**
@@ -1940,16 +1564,7 @@ public final class Journal {
 
     /** Tick end: flush what was recorded this tick; save the index at most every 5 seconds. */
     public synchronized void flush() {
-        ticks++;
-        while (!strikes.isEmpty() && strikes.peekFirst().until() < ticks) strikes.pollFirst();
         for (Change c : active) c.flush();
-        // Afterwards-changes idle for a while close (their file stays; a later blast opens the next one).
-        for (Change c : new ArrayList<>(extensions.values())) {
-            if (++c.idle > EXTENSION_IDLE_TICKS && CURRENT.get() != c) {
-                c.refs = 1;
-                c.release();
-            }
-        }
         // The age bound holds on a quiet server too (pruning otherwise runs as changes end).
         if (++pruneTicks >= PRUNE_TICKS) {
             pruneTicks = 0;
@@ -2172,11 +1787,7 @@ public final class Journal {
         List<Edited> edits = new ArrayList<>();
         List<EntitySnapshots.Moved> moved = new ArrayList<>();
         Map<UUID, Object[]> kept = new java.util.HashMap<>();
-        // The change's own file, then what happened afterwards ({@link #extend}: explosions, fire), each file with
-        // its own palette and dimensions.
-        for (int k = 0; ; k++) {
-        Path f = dir.resolve(k == 0 ? id + ".bin" : id + "." + k + ".bin");
-        if (k > 0 && !Files.isRegularFile(f)) break;
+        Path f = dir.resolve(id + ".bin");
         List<BlockState> palette = new ArrayList<>();
         List<String> paletteNames = new ArrayList<>();
         List<Integer> fileDims = new ArrayList<>();
@@ -2348,7 +1959,6 @@ public final class Journal {
                 }
             }
         }
-        }
         return new Records(dims, dim, pos, before, after, tag, n, players, entities, missing, contents, edits, globals, killed, mined, List.copyOf(breaks),
                 List.copyOf(moved));
     }
@@ -2390,9 +2000,6 @@ public final class Journal {
             else byCount++;
             try {
                 Files.deleteIfExists(dir.resolve(id + ".bin"));
-                for (int k = 1; Files.deleteIfExists(dir.resolve(id + "." + k + ".bin")); k++) {
-                    // Its later explosions and fire too.
-                }
             } catch (IOException ignored) {
                 // Gone already.
             }

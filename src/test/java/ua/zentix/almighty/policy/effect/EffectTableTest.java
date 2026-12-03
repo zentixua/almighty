@@ -83,7 +83,7 @@ class EffectTableTest {
         assertEquals("server.admin", t.lookup(List.of("deop")).entry().kind(EffectTable.Target.OTHERS));
     }
 
-    /** A strike's reach (F8b) is read from the table, bounded, and absent by default. */
+    /** A command's reach (how far a mod's strike changes blocks: its held box widens by it) is read, bounded, absent by default. */
     @org.junit.jupiter.api.Test
     void reachReadAndBounded() {
         java.util.List<String> errors = new java.util.ArrayList<>();
@@ -222,8 +222,8 @@ class EffectTableTest {
         assertEquals("none", u(t, none, "say"));
         assertEquals("none", u(t, others, "advancement"));
         assertEquals("partial", t.undoable(Effect.MODS).id());
-        // An explosion's blocks come back, its harm to players does not: partial, so receipts never promise all of it.
-        assertEquals("partial", t.undoable("world.explosive").id());
+        // Undo reverts only what the GM's own operations recorded: a blast is the game's later work, never undone.
+        assertEquals("none", t.undoable("world.explosive").id());
         assertEquals(java.util.Set.of("read", "blocks", "self.move", "self.state", "self.creative", "self.items", "spawn", "world.shared",
                 "others.give", "others.move", "others.prank", "others.take", "others.harm", "others.observe", "world.rules", "chat.all"), t.journalKinds().keySet());
         // G17: a team or boss bar added is undone by removing it; other team and boss bar edits stay partial.

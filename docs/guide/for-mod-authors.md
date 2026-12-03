@@ -65,11 +65,10 @@ A value is a kind (`read`, `chat.reply`, `chat.all`, `blocks`, `self.move`, `sel
 command's targets are (`self`, `others`, `entities`, `none`). The longest path prefix decides; a datapack overrides a
 file by the same path. `/almighty check <player> <command>` shows how a command is read.
 
-A strike command can also say how far from the places it names it may break blocks, so its undo covers all of it:
-`{"kind": "world.explosive", "reach": 256}` (blocks, at most 512; 48 when absent). The server copies that area when
-the command runs and records what was destroyed there within 2 minutes, whether your code breaks blocks through an
-explosion, `setBlock` or chunk sections directly. Ship `size` too (the argument that is the strike's yield) for the
-owners' limits.
+A strike is not undoable (`world.explosive` defaults to `"undoable": "none"`): below the owner it needs the owner's
+yes. A strike command can say how far from the places it names it may break blocks, `{"kind": "world.explosive",
+"reach": 256}` (blocks, at most 512; none when absent): that area is held for the request while it runs and a minute
+after, so another request's work there is refused as busy. Ship `size` too (the argument that is the strike's yield) for the owners' limits.
 
 ## Tags
 

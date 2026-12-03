@@ -24,8 +24,8 @@ import java.util.TreeMap;
  * | {"kind": "<kind>", "size": "<argument name>", "reach": <blocks>, "undoable": "<value>"}},
  * "undoable": {"<kind>": "journal|partial|none"}}}: {@code size} names the numeric argument
  * that is an explosion's size (a mod strike's yield), summed against the profile's {@code explosive_size} limit (F9);
- * {@code reach} is how far from the places the command names its strike can change blocks (F8b: the strike window's
- * box, {@code Journal.STRIKE_REACH} when absent; at most {@link #MAX_REACH}); {@code "caps": {"<argument>": <max>}} (in either
+ * {@code reach} is how far from the places the command names it can change blocks (a mod's strike): the box it holds for
+ * its request ({@code world/Holds}) is widened by it (none when absent; at most {@link #MAX_REACH}); {@code "caps": {"<argument>": <max>}} (in either
  * form) bounds a numeric argument, summed over the forks, past which the command is refused below the owner as a content
  * limit (G101: a particle count that freezes every client that sees it); {@code "as_others": "<kind>"} is the kind when
  * an {@code execute} makes another player run it (G109: speaking or spending as them); {@code "box": ["<corner>",
@@ -94,7 +94,7 @@ public final class EffectTable {
         }
     }
 
-    /** The largest strike reach a table may name (blocks): a box of about 64 by 64 chunks. */
+    /** The largest reach a table may name (blocks): a held box of about 64 by 64 chunks. */
     public static final int MAX_REACH = 512;
 
     /**

@@ -203,10 +203,19 @@ public final class GmEffectsGameTests {
             Effect e = read(gm, alex, "fill " + xyz(a) + " " + xyz(a.offset(2, 2, 2)) + " minecraft:stone");
             check(e.kind().equals("blocks") && e.amounts().blocks() == 27 && e.places().size() == 2, "fill 3x3x3: " + e.json());
             Effect tnt = read(gm, alex, "summon minecraft:tnt " + xyz(a));
-            check(tnt.kind().equals("world.explosive") && tnt.explosives() == 1 && tnt.amounts().summons() == 1, "primed TNT: " + tnt.json());
-            // G86: lightning sets fire after the call: an explosion's kind, with its strike window and snapshot.
+            check(tnt.kind().equals("world.explosive") && tnt.explosives() == 1 && tnt.amounts().summons() == 1 && "none".equals(tnt.undoable()), "primed TNT: " + tnt.json());
+            // G86: lightning sets fire after the call: an explosion's kind, not undoable.
             Effect bolt = read(gm, alex, "summon minecraft:lightning_bolt " + xyz(a));
-            check(bolt.kind().equals("world.explosive") && !"journal".equals(bolt.undoable()), "lightning: " + bolt.json());
+            check(bolt.kind().equals("world.explosive") && "none".equals(bolt.undoable()), "lightning: " + bolt.json());
+            // What spreads, flows, falls or explodes on later ticks is not the command's own write: not undoable.
+            Effect stone = read(gm, alex, "setblock " + xyz(a) + " minecraft:stone");
+            check("journal".equals(stone.undoable()) && !stone.spreads() && !stone.unrestorable(), "stone is undoable: " + stone.json());
+            for (String b : List.of("minecraft:tnt", "minecraft:fire", "minecraft:lava", "minecraft:water", "minecraft:sand",
+                    "minecraft:oak_slab[waterlogged=true]")) {
+                Effect placed = read(gm, alex, "setblock " + xyz(a) + " " + b);
+                // It lands on the world, though the requester runs it: below the owner it asks the owner (undoable.none).
+                check("none".equals(placed.undoable()) && placed.spreads() && placed.unrestorable(), b + " is not undoable and asks the owner: " + placed.json());
+            }
             Effect spawner = read(gm, alex, "setblock " + xyz(a) + " minecraft:spawner");
             check(spawner.refusal() != null && spawner.refusal().contains("never_build"), "a content limit is named: " + spawner.json());
         } finally {

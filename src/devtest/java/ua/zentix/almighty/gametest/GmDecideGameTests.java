@@ -406,7 +406,7 @@ public final class GmDecideGameTests {
 
     /**
      * Principle 5 (E3.9, ADR-2): a member's act undo cannot restore on another player (a spawn point set for them) asks
-     * the owner online, once, and nothing runs; the owner's own request runs; a cow killed (back while its drops lie)
+     * the owner online, once, and nothing runs; so does lava they pour (its flow is not undoable); the owner's own request runs; a cow killed (back while its drops lie)
      * runs without a question; with no owner online it is refused, saying who can allow it and that they are not online;
      * minigames lifts the row.
      */
@@ -425,6 +425,9 @@ public final class GmDecideGameTests {
             String t = ticket(h, gm, alex, "set bob's spawn here");
             RpcException asked = refused(gm, "command", commands(t, "spawnpoint dc-p5bob"));
             check(asked.status() == 202 && asked.getMessage().contains("dc-p5owner"), "the owner online is asked: " + asked.getMessage());
+            // Lava a member pours flows on later ticks, outside the change: undo cannot take it back, so the owner is asked.
+            RpcException lava = refused(gm, "command", commands(ticket(h, gm, alex, "pour lava"), "setblock " + xyz(cow.west(2)) + " minecraft:lava"));
+            check(lava.status() == 202 && lava.getMessage().contains("dc-p5owner"), "poured lava asks the owner: " + lava.getMessage());
             // What undo brings back runs at once: a cow killed comes back while its drops lie.
             server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(),
                     "summon minecraft:cow " + xyz(cow) + " {NoAI:1b,Tags:[\"p5cow\"]}");
@@ -709,8 +712,8 @@ public final class GmDecideGameTests {
 
     /**
      * E2.4: a zone keyed by an effect kind. Zone {@code spawn} denying {@code world.explosive} refuses a member's TNT
-     * summon inside it (layer {@code zone}) and lets the same summon run outside, on creative-friends where members may
-     * use explosives.
+     * summon inside it (layer {@code zone}); outside, on creative-friends where members may use explosives, the same
+     * summon passes the zone and asks the owner (a blast is not undoable).
      */
     @GameTest(template = "floor", batch = "gm_decide_kind_zone")
     public static void zoneDeniesExplosivesAtSpawn(GameTestHelper h) throws Exception {
@@ -732,8 +735,10 @@ public final class GmDecideGameTests {
             check(claims || e.details().has("layer") && e.details().get("layer").getAsString().equals("zone")
                     && e.getMessage().contains("zone spawn denies explosions"), "inside spawn: refused by the zone: " + e.getMessage() + " " + e.details());
             if (!claims) {
-                JsonElement ran = run(gm, commands(t, "summon minecraft:tnt " + xyz(out) + " {fuse:400}"));
-                check(allOk(ran), "outside spawn it runs: " + ran);
+                // Outside the zone: past it, but a blast is not undoable, so the owner decides (undoable.none).
+                RpcException outside = refused(gm, "command", commands(t, "summon minecraft:tnt " + xyz(out) + " {fuse:400}"));
+                check(!(outside.details().has("layer") && outside.details().get("layer").getAsString().equals("zone"))
+                        && outside.getMessage().contains("owner decides"), "outside spawn the owner decides: " + outside.getMessage() + " " + outside.details());
                 // A box write is judged as its box, not its corners: a fill from outside across the zone is refused
                 // where the zone denies its kind (review of E2.4).
                 gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n"
@@ -808,7 +813,7 @@ public final class GmDecideGameTests {
 
     /**
      * E2.11 (layer 4): each GM has its own rows. Agent "careful" refuses explosives in its [agents.careful] rows; the
-     * same member's TNT summon runs through gm and is refused through careful.
+     * same member's TNT summon is refused through careful and, through gm, reaches the owner's decision.
      */
     @GameTest(template = "floor", batch = "gm_decide_agent_rows")
     public static void agentRowsDecidePerGm(GameTestHelper h) throws Exception {
@@ -837,8 +842,11 @@ public final class GmDecideGameTests {
                     && refusedThere.details().get("kinds").toString().contains("world.explosive"), "refused through careful: " + refusedThere.getMessage()
                     + " " + refusedThere.details());
             if (!claims) {
+                // Through gm it passes the agent's rows and reaches the owner's decision (a blast is not undoable).
                 String t = ticket(h, gm, alex, "boom please");
-                check(allOk(run(gm, commands(t, tnt))), "the same request runs through gm");
+                RpcException asked = refused(gm, "command", commands(t, tnt));
+                check(!(asked.details() != null && asked.details().has("kinds")) && asked.getMessage().contains("owner decides"),
+                        "through gm the owner decides: " + asked.getMessage() + " " + asked.details());
             }
         } finally {
             server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(), "kill @e[type=minecraft:tnt]");

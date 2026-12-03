@@ -5,27 +5,19 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The summary line of a command result (feedback F8a, answered by F8): an explosive command says once what its undo
- * covers, read from the result's {@code explosions} field, never from the command's text.
+ * The summary line of a result. An explosive command's line promises no undo of its blasts: explosions are not
+ * undoable (its result's {@code undoable} says {@code none}), so the line is the plain one.
  */
 class BriefTest {
     @Test
-    void explosiveSaysWhatUndoCovers() {
+    void explosiveCommandPromisesNoUndo() {
         String line = Brief.of("command", JsonParser.parseString("[{\"command\":\"say hi\",\"ok\":true},"
-                + "{\"command\":\"summon tnt\",\"ok\":true,\"explosions\":{\"undo\":true,\"within\":48,\"seconds\":120}}]"));
-        assertEquals("All 2 commands ran. Its explosion damage within 48 blocks over the next 2 minutes is part of this change: undo reverts it.", line);
-        String fn = Brief.of("function", JsonParser.parseString("{\"function\":\"2 lines\",\"ok\":true,\"explosions\":{\"undo\":false}}"));
-        assertTrue(fn.endsWith("Explosion damage from it cannot be undone."), fn);
-    }
-
-    @Test
-    void plainCommandSaysNothingOfExplosions() {
-        String line = Brief.of("command", JsonParser.parseString("[{\"command\":\"summon tnt\",\"ok\":true}]"));
-        assertEquals("The command ran.", line);
-        assertFalse(line.contains("xplosion"));
+                + "{\"command\":\"summon tnt\",\"ok\":true,\"undoable\":\"none\"}]"));
+        assertEquals("All 2 commands ran.", line);
+        assertFalse(line.contains("undo"));
+        assertEquals("The function ran (2 lines).", Brief.of("function", JsonParser.parseString("{\"function\":\"2 lines\",\"ok\":true}")));
     }
 
     /** The memory study's E4: a share the server kept as the player's own says so first; a shared one has no line. */

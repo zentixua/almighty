@@ -350,15 +350,40 @@ public final class Requests {
         return null;
     }
 
-    /** Drop the oldest queued request to make room; false when every open request is leased (none is dropped). */
+    /**
+     * Make room for one more: an answered queued request closes quietly first (G49: it was answered, so nothing is lost
+     * and nobody is told otherwise), else the oldest queued request is dropped, told; false when every open request is
+     * leased (none is dropped).
+     */
     private boolean dropOldestQueued() {
-        Request oldest = null;
-        for (Request r : open.values()) if (r.lease == null && (oldest == null || r.order < oldest.order)) oldest = r;
+        Request oldest = null, done = null;
+        for (Request r : open.values()) {
+            if (r.lease != null) continue;
+            if (oldest == null || r.order < oldest.order) oldest = r;
+            if (answeredAll(r) && (done == null || r.order < done.order)) done = r;
+        }
+        if (done != null) {
+            closeAnswered(done);
+            return true;
+        }
         if (oldest == null) return false;
         remove(oldest);
         drop(new Drop(oldest.player, oldest.name, oldest.id, "capacity"));
         LOG.info("Almighty: request {} of {} dropped: {} requests open", oldest.id, oldest.name, maxOpen);
         return true;
+    }
+
+    /** Every message of the request was answered: nothing is left for a holder to do. */
+    private static boolean answeredAll(Request r) {
+        // A request handed to another lane (the master's) holds work beyond the answered lines: the note (review of G49).
+        return DEFAULT_LANE.equals(r.lane) && r.answered >= r.messages.size();
+    }
+
+    /** A queued request whose every message was answered, never closed by {@code requests.done}: closed, untold. */
+    private void closeAnswered(Request r) {
+        remove(r);
+        closed++;
+        LOG.info("Almighty: request {} of {} closed: every message answered, no done", r.id, r.name);
     }
 
     private void drop(Drop d) {
@@ -930,6 +955,10 @@ public final class Requests {
                 r.attempts++;
                 requeued++;
                 back = true;
+            } else if (r.lease == null && now - r.last() > idleMs && answeredAll(r)) {
+                // G49: every message was answered (a ticket's say, an earlier holder's seen) but nobody sent done: it
+                // closes as answered, never told "could not get to your request".
+                closeAnswered(r);
             } else if (r.lease == null && now - r.last() > idleMs) {
                 // Only a queued request: a leased one is never dropped (its lease ending puts it back in the queue).
                 remove(r);

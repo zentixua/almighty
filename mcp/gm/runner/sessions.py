@@ -318,6 +318,7 @@ class Pool:
         self.idle = asyncio.Queue()
         self.all = []
         self.waits = 0
+        self.waiting = 0   # get() calls now waiting for a process (G48: the dispatcher takes no more meanwhile)
         self.peak_busy = 0
         self.replacing = 0
         self.closed = False
@@ -338,11 +339,15 @@ class Pool:
     async def get(self):
         if self.idle.empty():
             self.waits += 1
-        while True:
-            s = await self.idle.get()
-            if s.alive:
-                break
-            self.put(s)   # died while idle: replaced, never handed out
+        self.waiting += 1
+        try:
+            while True:
+                s = await self.idle.get()
+                if s.alive:
+                    break
+                self.put(s)   # died while idle: replaced, never handed out
+        finally:
+            self.waiting -= 1
         self.peak_busy = max(self.peak_busy, self.n - self.idle.qsize())
         return s
 
@@ -377,6 +382,10 @@ class Pool:
                 return
         finally:
             self.replacing -= 1
+
+    def free(self):
+        """Idle processes no get() is already waiting for."""
+        return self.idle.qsize() - self.waiting
 
     def live(self):
         """Processes the pool holds now (alive, or being replaced: a start counts as live)."""

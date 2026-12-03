@@ -108,6 +108,21 @@ public final class Consistency {
                 h.lo[0], h.lo[1], h.lo[2], h.hi[0], h.hi[1], h.hi[2], command);
     }
 
+    /**
+     * G51: whether a script's or rule's command changes what only {@link #runRecorded} records: a global-lane setting
+     * (its shape's {@code global}), an objective, team or boss bar it adds, or the score, team and boss bar edits nothing
+     * records. Read from the same parse as the lane's ({@link CommandZones#shape}). Server thread.
+     */
+    public boolean unrecordedGlobal(CommandSourceStack source, String command) {
+        CommandZones.Shape s;
+        try {
+            s = CommandZones.shape(gm.server().getCommands().getDispatcher(), source, command, gm.effects().table());
+        } catch (RuntimeException e) {
+            return false;
+        }
+        return s != null && (s.global() != null || adds(s) || unrecorded(s));
+    }
+
     private boolean holding(String owner) {
         return testOwners == null || testOwners.contains(owner);
     }
@@ -497,7 +512,7 @@ public final class Consistency {
                 // Another lane setting (a mod's, a datapack's, the spawn point): the lane knows only the command that set it.
                 if (!kind.startsWith("gamerule ")) break;
                 // A game rule: vanilla's own query answers, whatever the version's rule API looks like.
-                JsonArray r = CommandRunner.runAs(server, level, Vec3.ZERO, List.of(kind), CommandRunner.As.GM);
+                JsonArray r = CommandRunner.runInternal(server, level, Vec3.ZERO, List.of(kind));
                 if (r.size() > 0 && r.get(0) instanceof JsonObject o && o.get("output") instanceof JsonArray lines && !lines.isEmpty()) {
                     s.addProperty("text", lines.get(0).getAsString());
                 }

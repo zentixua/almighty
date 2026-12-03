@@ -284,7 +284,7 @@ class MemoryTest {
     /** G38: what the memory keeps is the owner's setting, read at each write; a server-wide trim is counted, never silent. */
     @Test
     void sizesAreTheOwnersAndTrimsAreCounted() {
-        st.sizes(() -> new Memory.Sizes(4, 100, 2, 100, 10));
+        st.sizes(() -> new Memory.Sizes(4, 100, 2, 100, 10, 30));
         for (int i = 1; i <= 6; i++) {
             st.heard(id("Zed"), "Zed", "question " + i, at(100 + i));
             st.said(id("Zed"), "Zed", "answer " + i, at(100 + i));
@@ -521,6 +521,29 @@ class MemoryTest {
         st.revert(dropped);
         assertFalse(ctx("Eve", "vault").contains("vault"), "a secret raised while it was away holds");
         assertTrue(ctx("Dan", "vault").contains("Dan's vault"), "the owner has it back");
+    }
+
+    /** G50: agreements per player are the owner's setting; what goes is counted, logged and named in the result. */
+    @Test
+    void agreementsPerPlayerAreTheOwnersAndEvictionsAreNamed() throws Memory.Busy {
+        st.sizes(() -> new Memory.Sizes(200, 100, 10, 2000, 200, 3));
+        List<String> ids = new java.util.ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            Memory.Shared s = st.share(id("Ann"), "Ann", "Bob may use my furnace " + i, List.of("Bob"), false, false, at(i));
+            assertEquals(List.of(), s.evicted(), "within the bound nothing goes");
+            ids.add(s.agreement().id());
+        }
+        Memory.Shared fourth = st.share(id("Ann"), "Ann", "Bob may use my anvil", List.of("Bob"), false, false, at(5));
+        assertEquals(List.of(ids.get(0)), fourth.evicted(), "the oldest is named");
+        var out = st.consolidate(id("Ann"), "Ann", List.of(), List.of(new Memory.AgreementIn("Ann likes oak", Memory.Scope.SELF, List.of(), false),
+                new Memory.AgreementIn("Ann builds at night", Memory.Scope.SELF, List.of(), false)), List.of(), at(6));
+        List<String> evicted = new java.util.ArrayList<>();
+        out.getAsJsonArray("evicted").forEach(e -> evicted.add(e.getAsString()));
+        assertEquals(List.of(ids.get(1), ids.get(2)), evicted, "a consolidation names what it pushed out");
+        assertEquals(3, st.dropped("agreements_per_player"), "counted since start (the server log says so hourly)");
+        assertEquals(3, st.backlog(id("Ann")).getAsJsonArray("agreements").size());
+        Memory.Shared bobs = st.share(id("Bob"), "Bob", "Ann may use my farm", List.of("Ann"), false, false, at(7));
+        assertEquals(List.of(), bobs.evicted(), "per player: Bob's first one evicts nothing of Ann's");
     }
 
     /** G14: 100 players with 30 agreements each lose none (the bound is per player, not one 400 for the server). */

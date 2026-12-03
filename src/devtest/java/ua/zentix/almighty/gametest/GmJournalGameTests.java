@@ -160,6 +160,28 @@ public final class GmJournalGameTests {
         h.succeedWhen(() -> check(h.getLevel().getBlockState(p).isAir(), "reverted"));
     }
 
+    /**
+     * G51: a script's {@code gm.command} that changes a global setting (here the time) is not recorded by the lane, so
+     * its change is partial: the call's result and the index say so; a script writing blocks alone stays whole.
+     */
+    @GameTest(template = "floor", batch = "gm_journal_script_global", timeoutTicks = 200)
+    public static void aScriptsGlobalSettingLeavesItsChangePartial(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        BlockPos p = h.absolutePos(new BlockPos(5, 2, 5)), q = h.absolutePos(new BlockPos(6, 2, 5));
+        JsonObject whole = gm.dispatch().invoke(GM, "script", params("{\"code\":\"gm.command('setblock %d %d %d minecraft:stone'); 1\"}",
+                q.getX(), q.getY(), q.getZ())).join().getAsJsonObject();
+        check(h.getLevel().getBlockState(q).is(Blocks.STONE) && !whole.has("undo_partial"), "blocks alone: whole: " + whole);
+        check(!gm.journal().describe(newest(gm)).has("unrecorded"), "blocks alone: no unrecorded mark");
+        JsonObject r = gm.dispatch().invoke(GM, "script", params("{\"code\":\"gm.command('setblock %d %d %d minecraft:stone'); gm.command('time set noon'); 1\"}",
+                p.getX(), p.getY(), p.getZ())).join().getAsJsonObject();
+        check(h.getLevel().getBlockState(p).is(Blocks.STONE), "script ran: " + r);
+        check("partial".equals(r.has("undo") ? r.get("undo").getAsString() : null) && r.has("undo_partial")
+                && r.get("undo_partial").getAsString().contains("global setting"), "the result says undo is partial and why: " + r);
+        JsonObject d = gm.journal().describe(newest(gm));
+        check(d.get("method").getAsString().equals("script") && d.has("unrecorded"), "the change is marked unrecorded: " + d);
+        h.succeed();
+    }
+
     /** Redstone wire updates its own position while placed: the revert must still be exact (no false conflict). */
     @GameTest(template = "floor", batch = "gm_journal_3", timeoutTicks = 200)
     public static void selfRewritingBlocksRevertExactly(GameTestHelper h) throws Exception {

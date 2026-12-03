@@ -25,7 +25,7 @@ public final class GmConfig {
             BRIDGE_POLL_THREADS, BRIDGE_POLL_QUEUE;
     public static final Setting<Integer> JOBS_PER_WORKER, JOBS_PER_AGENT;
     public static final Setting<Integer> MAX_OPEN_REQUESTS, REQUEST_IDLE_MINUTES;
-    public static final Setting<Integer> MEMORY_TRANSCRIPT, MEMORY_OBSERVATIONS, MEMORY_EXCHANGES, MEMORY_LOG, MEMORY_PROJECTS;
+    public static final Setting<Integer> MEMORY_TRANSCRIPT, MEMORY_OBSERVATIONS, MEMORY_EXCHANGES, MEMORY_LOG, MEMORY_PROJECTS, MEMORY_AGREEMENTS;
     public static final Setting<Double> WORK_MS_PER_TICK;
     public static final Setting<Integer> BUILD_MAX_BLOCKS;
     public static final Setting<Integer> MAX_CHUNKS;
@@ -98,7 +98,8 @@ public final class GmConfig {
         MAX_OPEN_REQUESTS = b.integer("max_open_requests", 512, 16, 8192, "Players' requests open at once (queued or being answered). Past it the oldest queued one is",
                         "dropped and its player told; with all of them being answered, the new message is. Each costs memory and a line",
                         "in <world>/almighty/requests.json.");
-        REQUEST_IDLE_MINUTES = b.integer("request_idle_minutes", 60, 1, 10_080, "A queued request nobody took, with no new message for this many minutes, is dropped and its player told.");
+        REQUEST_IDLE_MINUTES = b.integer("request_idle_minutes", 60, 1, 10_080, "A queued request nobody took, with no new message for this many minutes, is dropped and its player told.",
+                        "One whose every message was answered closes quietly instead.");
         // G38: what the memory keeps is the owner's; each maximum is the stability bound (the memory lives in the heap
         // and the log is read in one pass per request's context).
         b.section("memory");
@@ -108,6 +109,8 @@ public final class GmConfig {
         MEMORY_EXCHANGES = b.integer("exchanges", 10, 1, 50, "Recent exchanges given verbatim to the game master with each request (more: better recall, more tokens).");
         MEMORY_LOG = b.integer("log", 2000, 100, 100_000, "What the game master did (for whom, where, the commands), kept for all players together. The oldest",
                         "go first, and the server log says so (at most hourly).");
+        MEMORY_AGREEMENTS = b.integer("agreements_per_player", 30, 5, 1000, "Agreements kept per player (permissions, promises, rules about their things, made by them or the game master",
+                        "for them). The newest are kept; the oldest go, the server log says so (at most hourly) and the writing call names them.");
         MEMORY_PROJECTS = b.integer("projects", 200, 10, 10_000, "Shared project notes (multi-day plans) kept on the server. The oldest go first, and the server log says",
                         "so (at most hourly).");
         b.section("consistency");

@@ -811,6 +811,12 @@ public final class Api {
             // The server's check kept it as the requester's own (SharedCheck): the agent is told plainly, nobody else sees it.
             if (shared.kept() != null) out.addProperty("result", "kept as this player's own agreement (" + shared.kept() + "); not shared");
             out.addProperty("agreement", made.id());
+            if (!shared.evicted().isEmpty()) {
+                // G50: the bound pushed the oldest out; the agent hears which, never a silent loss.
+                JsonArray ev = new JsonArray();
+                shared.evicted().forEach(ev::add);
+                out.add("evicted", ev);
+            }
             out.addProperty("scope", made.scope().id());
             if (!made.players().isEmpty()) {
                 JsonArray ps = new JsonArray();

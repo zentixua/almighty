@@ -107,10 +107,12 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   explosive, sets fire or empties a full bucket meets the same row at its act (`Bots.useSpreads`).
   Entities the GM kills, moves or rewrites are not recorded and do not come back (undo reverts only what the GM's own
   operations recorded): `kill`, `damage`, `tp`, `spreadplayers`, `rotate`, `data … entity`, `attribute`, `effect`,
-  `enchant`, `item|loot replace entity` and `tag` of entities read `undoable: none`, and `data … entity` of another
-  player's pet too. Below the owner a mob's kill or move still runs without asking (`Effect.unrestorable`: entities are
-  not others' things nor the world; `GmUndoKindGameTests.movedAndRewrittenMobsStayAsTheyAre`); another player's pet
-  rewritten asks the owner. A command call that ran one marks its change partial (`effects`, below). What the change
+  `enchant`, `item|loot replace entity` and `tag` of entities read `undoable: none`; whatever the table says, a command
+  that changes any target that is not an online player (a pet, a named mob, a vehicle, a GM bot: `EffectReader`'s
+  `entityChanged`, leaving out where a teleport lands, a ride's vehicle, a damage's attacker and an item or loot
+  source) reads `none`, since only players are snapshotted. Below the owner a mob's kill or move still runs without
+  asking (`Effect.unrestorable`: entities are not others' things nor the world); another player's pet or a named mob
+  (target `others`) asks the owner (`GmUndoKindGameTests.movedAndRewrittenMobsStayAsTheyAre`). A command call that ran one marks its change partial (`effects`, below). What the change
   summoned is still removed by its undo (its tag), and what it summoned hurts as its requester's blow (G110, G118:
   the summoner of a vex, an arrow's shooter; a mob the GM only moved or angered is not attributed).
   Global settings (E3.2, `world/Globals`): a `command` or `function` line the global lane parses as time, weather, a game rule,

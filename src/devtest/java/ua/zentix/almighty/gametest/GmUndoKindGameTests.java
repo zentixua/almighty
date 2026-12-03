@@ -189,8 +189,9 @@ public final class GmUndoKindGameTests {
     /**
      * Undo reverts only what the GM's own operations recorded: a mob it moved, rewrote or killed is not put back (the
      * journal records no entity's before), its commands read {@code undoable: none}, and below the owner that still does
-     * not ask the owner (the world's mobs are the GM's to play with; only others' things and the world are). An undo of
-     * the change leaves the mob as the change left it.
+     * not ask the owner (the world's mobs are the GM's to play with; only others' things and the world are). Another
+     * player's pet or a named mob is not put back either and, being someone's, asks the owner; another player moved
+     * stays journaled. The change records nothing of the mob, so there is nothing for an undo to put back.
      */
     @GameTest(template = "floor", batch = "gm_undo_kind_entities", timeoutTicks = 100)
     public static void movedAndRewrittenMobsStayAsTheyAre(GameTestHelper h) throws Exception {
@@ -205,13 +206,45 @@ public final class GmUndoKindGameTests {
                 check("none".equals(e.undoable()) && !e.unrestorable(), c + " → " + e.plain() + ": undoable " + e.undoable()
                         + ", owner asked " + e.unrestorable());
             }
-            command(gm, String.format(Locale.ROOT, "tp @e[tag=g53a] %d %d %d", to.getX(), to.getY(), to.getZ()),
-                    "tag @e[tag=g53a] add g53x");
-            long id = newest(gm);
+            // Someone's entity (another player's tamed wolf, a named mob) is not put back either, and it is theirs: below
+            // the owner that asks the owner. Another player moved is still journaled (their snapshot).
+            ServerPlayer bob = player(h, "g53bob", UUID.randomUUID());
+            var server = h.getLevel().getServer();
+            BlockPos wolfAt = h.absolutePos(new BlockPos(6, 2, 6));
+            var named = pig(h, new BlockPos(4, 2, 6), "g53named");
+            try {
+                named.setCustomName(net.minecraft.network.chat.Component.literal("g53rex"));
+                server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(),
+                        String.format(Locale.ROOT, "summon minecraft:wolf %d %d %d {NoAI:1b,Tags:[\"g53wolf\"]}", wolfAt.getX(), wolfAt.getY(), wolfAt.getZ()));
+                var wolves = h.getLevel().getEntities((net.minecraft.world.entity.Entity) null, new net.minecraft.world.phys.AABB(wolfAt).inflate(2),
+                        x -> x instanceof net.minecraft.world.entity.TamableAnimal && Mc.tags(x).contains("g53wolf"));
+                check(wolves.size() == 1, "one wolf");
+                ((net.minecraft.world.entity.TamableAnimal) wolves.get(0)).tame(bob);
+                for (String c : List.of("tp @e[type=minecraft:pig,name=g53rex] ~ ~ ~", "effect give @e[tag=g53wolf] minecraft:speed 10",
+                        "tp @e[tag=g53wolf] ~ ~ ~")) {
+                    Effect e = gm.effects().read(source, List.of(c), null).get(0);
+                    check(e.target() == ua.zentix.almighty.policy.effect.EffectTable.Target.OTHERS && "none".equals(e.undoable())
+                            && e.unrestorable(), c + " → " + e.plain() + ": undoable " + e.undoable() + ", owner asked " + e.unrestorable());
+                }
+                Effect moved = gm.effects().read(source.withPosition(Vec3.atBottomCenterOf(h.absolutePos(new BlockPos(4, 2, 4)))),
+                        List.of("tp g53bob ~ ~ ~"), null).get(0);
+                check("journal".equals(moved.undoable()), "another player moved is journaled: " + moved.undoable());
+            } finally {
+                named.discard();
+                for (var w : h.getLevel().getEntities((net.minecraft.world.entity.Entity) null, new net.minecraft.world.phys.AABB(wolfAt).inflate(4),
+                        x -> Mc.tags(x).contains("g53wolf"))) w.discard();
+                leave(h, bob);
+            }
+            // Its own agent: on 26.x other tests' changes land beside it, so the newest change overall may not be this one.
+            Caller own = new Caller(Agents.of(Map.of("g53own", "h".repeat(32))).get("g53own"), "test");
+            JsonObject p = params("{\"commands\":[\"tp @e[tag=g53a] %d %d %d\",\"tag @e[tag=g53a] add g53x\"]}", to.getX(), to.getY(), to.getZ());
+            for (JsonElement r : gm.dispatch().invoke(own, "command", p).join().getAsJsonArray()) {
+                check(r.getAsJsonObject().get("ok").getAsBoolean(), "the command ran: " + r);
+            }
             check(a.blockPosition().equals(to) && Mc.tags(a).contains("g53x"), "moved and tagged: " + a.blockPosition());
-            JsonObject r = undo(gm, id);
-            check(a.blockPosition().equals(to) && Mc.tags(a).contains("g53x") && !a.isRemoved(), "left as the change left it: "
-                    + a.blockPosition() + " " + r);
+            // Nothing of it is recorded: the change leaves the index empty, there is nothing for an undo to put back.
+            check(gm.journal().list(1, e -> e.get("agent").getAsString().equals("g53own")).isEmpty(),
+                    "a mob moved and tagged records nothing: " + gm.journal().list(1, e -> e.get("agent").getAsString().equals("g53own")));
         } finally {
             a.discard();
         }

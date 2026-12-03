@@ -91,6 +91,10 @@ public final class EffectReader {
         // inventory (the ender chest).
         boolean[] playerTarget = {false};
         boolean[] oddSlot = {false};
+        // Undo reverts only what the GM's own operations recorded: of the entities a command acts on only online
+        // players (not GM bots) are journaled (their snapshots). A pet, a named mob, a vehicle, a bot or any other
+        // entity it changes is not put back, whoever's it is.
+        boolean[] entityChanged = {false};
         List<String> segments = new ArrayList<>();
         java.util.Set<String> also = new java.util.LinkedHashSet<>();
         // G102: kinds of what an execute store writes into (an entity's data), beside the command's own kind.
@@ -246,6 +250,9 @@ public final class EffectReader {
                                     if ((name.equals("destination") || name.equals("vehicle"))
                                             && deadly((net.minecraft.server.level.ServerLevel) e.level(), e.blockPosition(), false)) belowWorld[0] = true;
                                     whom(e, requester, isBot, others, seen);
+                                    boolean lootSource = "kill".equals(at.last()) && at.literals().contains("loot");
+                                    if (!NOT_CHANGED.contains(name) && !lootSource && !(e instanceof net.minecraft.server.level.ServerPlayer sp
+                                            && !isBot.test(Mc.name(sp.getGameProfile())))) entityChanged[0] = true;
                                     if (e instanceof net.minecraft.server.level.ServerPlayer) playerTarget[0] = true;
                                     else {
                                         // G95: where it acts on an entity is a place of the command (claims, zones).
@@ -465,6 +472,7 @@ public final class EffectReader {
         // the owner that asks the owner (undoable.none, Effect.unrestorable).
         boolean spreading = explosives[0] > 0 || spreads[0] || kind.equals("world.explosive") || also.contains("world.explosive");
         if (spreading) undo = EffectTable.Undoable.NONE;
+        if (entityChanged[0] && !kind.equals(Effect.READ) && !kind.equals("others.observe") && !kind.startsWith("chat.")) undo = EffectTable.Undoable.NONE;
         return new Effect(text, true, List.copyOf(path), match == null ? null : match.prefix(), kind, java.util.Set.copyOf(also), target,
                 Map.copyOf(others), unknown[0], dim, List.copyOf(places), amounts, explosives[0], w.sources().size(), refusal, size,
                 Math.max(0, live[0]), undo.id(), List.copyOf(targetPlaces), hitsPlayers[0], spreading, content);
@@ -670,6 +678,13 @@ public final class EffectReader {
         for (EffectTable.Target t : EffectTable.Target.values()) if (seen[t.ordinal()]) target = t;
         return target;
     }
+
+    /**
+     * Entity arguments a command reads or aims at rather than changes: where a teleport lands or faces, a ride's
+     * vehicle, a damage's attacker, an item command's source (a loot's {@code kill <target>} is told by its literal).
+     */
+    private static final java.util.Set<String> NOT_CHANGED = java.util.Set.of("destination", "facingEntity", "vehicle", "entity", "cause", "source",
+            "sourceEntity");
 
     /**
      * Whose an entity is: the requester's (themself, a pet of theirs, a vehicle they ride), another player's (another

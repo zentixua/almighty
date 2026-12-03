@@ -1242,7 +1242,7 @@ Scripts and rules run Groovy on the server thread. Variables: `server`, `gm` (`c
 as an entity, `emit(data)` as an `emit` feed event, `fields(event)`, `player(name)`, `level(dim)`, `bot(name)` with
 `act(steps[, replace])`, `send(packet)`, `ship(name)`/`ships()` for Sable ships), `state` (shared map until server
 stop), plus `args` for scripts, `event` and `rule` for rules. Common game classes are imported (`Scripts.IMPORTS`).
-A rule without a script writes event properties to the feed (below owner, that, `emit`, `wake` and a `say` or `command` filled from `{fields}` (G78) need `observe.players`,
+A rule without a script writes event properties to the feed (below owner, that, `emit`, `wake` and a `say` to its creator or everyone, or a `command`, filled with fields beyond who (a place, a dimension, what they hold; G78, `Declarative.observes`) need `observe.players`,
 checked at add and at each fire: the fields carry players' names and places); a rule script's return value is ignored; only
 `gm.emit` writes to the feed.
 

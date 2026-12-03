@@ -108,7 +108,7 @@ on a client adds [voice](#voice-optional-client).
 | 26.3 | NeoForge 26.3.0.118 or newer | 25 | `almighty-<version>+26.3-neoforge.jar` |
 | 26.3 | Fabric Loader 0.20.1 or newer, Fabric API 0.167.0 or newer | 25 | `almighty-<version>+26.3-fabric.jar` |
 
-No other mods are needed. When installed, Almighty works with LuckPerms, Open Parties and Claims, FTB Chunks,
+No other mods are needed on NeoForge; on Fabric, only Fabric API (table above). When installed, Almighty works with LuckPerms, Open Parties and Claims, FTB Chunks,
 Immersive Aircraft and Sable ([compatibility](docs/guide/getting-started.md#optional-mods)).
 
 The agent is an MCP app on a computer you control: Claude Code, Codex (also inside the ChatGPT desktop app), Cursor,

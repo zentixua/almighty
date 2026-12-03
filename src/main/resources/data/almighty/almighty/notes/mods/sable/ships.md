@@ -12,4 +12,4 @@ plots belong to Sable and a chunk ticket there breaks the server. Work with a sh
 - `call {method: "ships", params: {name?, center?, radius?}}`: position, rotation, velocity and plot of each ship;
 - `gm.ship(name)` / `gm.ships()` in a script: the ship objects (position, rotation, velocity, plot, block entities).
 
-Sable velocity is in blocks per second.
+A ship is not an entity: `entities` does not list it. Sable velocity is in blocks per second.

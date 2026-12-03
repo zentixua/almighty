@@ -239,6 +239,9 @@ public final class GmRuleGameTests {
         owner.addProperty("text", "{\"files\":{\"data/e63/function/load.mcfunction\":\"setblock " + mark.getX() + " " + mark.getY() + " " + mark.getZ()
                 + " minecraft:gold_block\\n\",\"data/minecraft/tags/function/load.json\":\"{\\\"values\\\":[\\\"e63:load\\\"]}\"}}");
         GmGameTests.call(h, "file", owner).join();
+        // G27: file list shows the GM's datapack documents under the path file takes.
+        JsonObject listed = GmGameTests.call(h, "file", GmGameTests.params("{\"action\":\"list\"}")).join().getAsJsonObject();
+        check(listed.toString().contains("\"path\":\"datapacks/e63\""), "file list shows the pack: " + listed);
         long writeChange = -1;
         for (JsonElement c : gm.journal().list(10)) {
             JsonObject o = c.getAsJsonObject();

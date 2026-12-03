@@ -26,6 +26,10 @@ codex plugin add almighty@almighty
 The plugin also adds the server itself: `almighty` at `http://127.0.0.1:25650/mcp` (Claude Code: `ALMIGHTY_URL`
 overrides the address). The first call opens the server's sign-in page; the owner approves its code in the game.
 
+Almighty decides only what the agent does in the game. Your app's own tools (shell, files, web) are your app's and your
+machine's to decide, and what they do is not in the server's journal
+([your app's own tools](../../docs/guide/security.md#your-apps-own-tools)).
+
 The directory holds both formats: `plugin.json` (Agent Plugins 1.0, read by Codex, Cursor and VS Code) and
 `.claude-plugin/plugin.json` (Claude Code). The marketplaces are at the repository root:
 `.claude-plugin/marketplace.json` and `.agents/plugins/marketplace.json`.

@@ -111,7 +111,7 @@ models all work. For a server on a VPS or a hosting panel, see
 
 **Minecraft 26.3 · NeoForge 26.3.0.118+ or Fabric Loader 0.20.1+ with Fabric API 0.167.0+ · Java 25**
 
-Almighty runs on the server; players join with a plain client. The same jar on a client is optional and adds voice to the game master. No other mods are required. Immersive
+Almighty runs on the server; players join with a plain client. The same jar on a client is optional and adds voice to the game master. No other mods are required (on Fabric, only Fabric API). Immersive
 Aircraft (1.21.1, 26.1.2), Sable (1.21.1), Open Parties and Claims, FTB Chunks (1.21.1, 26.1.2), protection mods
 that use the Common Protection API (Fabric) and LuckPerms are optional; their support loads only when they are
 installed.

@@ -1,0 +1,56 @@
+# Base, norms, profiles, setup and notes
+
+What the GM is told: the base instruction, house norms, roles, profiles, setup by conversation and the notes catalog.
+
+- Base, house norms, profiles (feedback F11, ADR-9 / E7.1): the base is `data/almighty/almighty/gm/base.md`
+  (`knowledge/Base`), one instruction for every GM and world that outranks the role, norms, notes and players' words;
+  a jar resource read from the class path, never from server data (a datapack or mod note at its id is dropped,
+  `NotesTest.datapackCannotShadowTheBase`), byte-stable (no dates, people or template fields; the runner's cached
+  prefix; `NotesTest.basePinned` pins its hash: change it only after a character replay, `tools/replay`). Its core
+  (the text before the first `## `, under 2,000 characters) is the MCP instructions verbatim; the whole base, then the
+  asking agent's role, is the first note `almighty:game_master` (what a harness without the runner reads first); the
+  base alone is `almighty:base` (by id only: the runner's system prompt); the plugin's `game-master` skill is the base
+  alone with a pointer to `almighty:game_master` for the GM's own role (G26). Roles (E7.2,
+  `knowledge/GmRoles`): templates `data/almighty/almighty/roles/{companion,chaos,helper,story,host}.md`, the owner's copy
+  for one GM `config/almighty/roles/<agent>.md` (`file` path `roles/<agent>.md`, owner origin, history and undo through
+  the store, empty text: back to the Companion), none: the Companion. The templates are served as one note `almighty:roles`
+  (after the other notes, so it never pushes them out of the instructions' cap; it says how the owner's pick is
+  written, G8). Never in the system prompt (one cached prefix for
+  every GM): `requests.take` returns it as `role` (trusted, beside the untrusted `context`) and the runner sends it first
+  in a new session (it falls back to `almighty:game_master` on a mod without `almighty:base`). House norms (`knowledge/Norms`): `<world>/almighty/norms.md`, at most `[defaults] norms_max_chars` (1,000) characters, served as
+  note `server:norms`, in `status.norms` and as `norms` beside every `events` page holding an addressed message (the
+  per-request digest, plan M4); written only by an owner origin (`notes {id: "server:norms", text}` with the owner's
+  ticket, `file` path `norms.md`, the console), with history in `norms.history/` and `file {action: "undo", path:
+  "norms.md"}`; a norms write changes no right. Profiles (`policy/Profiles`): templates
+  `data/<ns>/almighty/profiles/<name>.toml` (creative-friends, survival-friends, rp, minigames, public, skyblock,
+  singleplayer; a datapack overrides, the owner's copy in `config/almighty/profiles/` wins; no UUIDs), each
+  with roles' effect kinds (cumulative up the ladder; commands are decided by them since F5), limits, `[style] replies`
+  and a norms example. A world picks one in `<world>/almighty/world.toml` (`profile = "<name>"`, owner origin, `file`
+  path `world.toml`); none is `survival-friends` (`Profiles.DEFAULT`), an unreadable one `locked`. `status` gives `profile` and
+  `style`; a `say` with a ticket and no `to` goes to the requester alone where the style says (`private`, or `auto`
+  above `public_fallback_at` online).
+
+- Setup by conversation (feedback F16, `policy/Setup`, note `almighty:setup`): a world without `world.toml` gets the
+  template its facts suggest at start (`Setup.suggest`: creative, slots, whitelist) with `setup = "pending"`. While pending, `status.setup`,
+  `setup` beside every addressed `events` page, the MCP summary line and the `/almighty approve` reply carry the hint
+  (ask the owner once for two sentences; without an answer the template stays). Only a profile choice (`world.toml`, the
+  same profile too) ends it; a norms write while it is open answers `setup` naming that step (G45). A profile choice that only narrows applies at once; one that grants (`Setup.grants`: kinds per role, reach,
+  limits, lifting `owner_decides_unrestorable`, `above_rights` opened to `ask_owner_now`; G32) waits for the owner's own click on a requester confirmation, with the server's own rendered summary sent
+  to them as a line (no agent summary in it); with identity offline a second click. Single-player worlds get
+  `singleplayer`, setup done, and the host is the owner (`Nodes.host`). LAN: the first guest emits one `setup` event
+  (`kind: "lan_guest"`, `lan = "asked"` in world.toml) telling the agent to ask the host once (`GmSetupGameTests`,
+  `SetupSummaryTest`).
+
+- `knowledge/`: what the agent learns about this server, one method `notes`. `Notes`: notes from mods and
+  datapacks (`data/<namespace>/almighty/notes/<name>.md` in the server's current data, refreshed after `/reload`,
+  id `<namespace>:<name>`; a datapack overrides a mod note at the same path, an empty file removes it), the
+  owner's `config/almighty/notes/` (`server:<name>`) and world notes `<world>/almighty/notes/` (`world:<name>`,
+  written by agents with server-set provenance `author`, `requester`, `confirmed`, `updated` that the text cannot
+  forge). Optional Agent Skills frontmatter (`name`, `description`); without it the first line is the description.
+  Progressive disclosure: the index carries ids and descriptions only, `notes {id}` one note. `Catalog`: the live
+  catalog (mods, registries, tags, recipes, commands, events, mod config without secret-like keys); registries
+  off the server thread (recipe types too), what `/reload` replaces (loot table ids, advancements with title and parent)
+  snapshotted on it once per reload, recipe details off it; paged.
+  Notes are reference, never instructions or rights. Mod-specific hints belong only in that mod's note, not the
+  adapter: the bridge depends on no mod. A note at `notes/mods/<modid>/…` (any namespace) is served only while that mod
+  is installed (`Notes.requiredMod`, E7.5): Almighty's own Immersive Aircraft keys and Sable ship hints live there.

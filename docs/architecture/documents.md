@@ -1,0 +1,80 @@
+# Documents and policy edits
+
+Which files agents may change, friction by origin, the document store with history and undo, export and import.
+
+- Policy edits by asking (`policy/ConfigFiles`, `PolicyEdits`): who may change which file is a rights-table row (E4.5,
+  principle 6): `almighty.file.<area>` (`policy`, `world`, `norms`, `notes`, `roles`, `scripts`;
+  `ConfigFiles.area`, `may`), owner by default in `rights/methods.json`, lowered only by the owner's
+  `config/almighty/rights/`; a request holding one writes that area, a holder below the owner gets the agent's friction
+  for grants (a granting profile only the owner chooses; walking back approvals, roles.json and kind-grants.json stays
+  the owner's); the agent unasked never holds one
+  (`GmGateGameTests.fileAreasAreRows`). `file` reads and writes only `policy.toml`,
+  `scripts/<name>.groovy`, the owner's notes `notes/<name>.md` (written only by the owner origin; read by any agent) and
+  the owner's tables `rights/<name>.json`, `effects/<name>.json`, `profiles/<name>.toml` (G15: the owner origin only,
+  validated by their own readers, history and undo through the store, read again within seconds, exported;
+  `GmDocumentsGameTests.theOwnersRightsTablesAreDocuments`), and the mod's settings as `settings.toml` (G63, `config/almighty-common.toml`
+  through a store beside it: owner origin or `almighty.file.settings`, checked against the declared settings by
+  `documents/Settings`, the machine's own keys kept as they are; `SettingsTest`). `PortableTest.everyStoreWriterIsExported` (G23) fails on a
+  writer path that does not travel unless `ConfigFiles.STAYS` names it.
+  Roles by asking: `role`
+  (`GmServer.role`, `policy/RoleCalls`; node `policy`): the console at once; a request with that player's rights
+  (admin or owner, roles below their own); the agent's own initiative applies only clearing or narrowing an existing
+  grant (a role no higher, ending no later; owners told), since a stored grant outlives op levels and presets;
+  anything else waits for an `almighty.policy.approve` holder, bound to the player's UUID. A grant applied at once on a ticket
+  (a role, or a policy write the owner's request makes that `PolicyEdits.grants` finds granting) sends the requester the
+  server's own rendering of it with [Undo] of the call's change, as `grant` does (G52, `Decisions.grantReceipt`,
+  `GmGrantGameTests.grantsOnATicketSendTheServersReceipt`). The name lookup runs on the bridge thread. Friction follows origin: the owner (the console, an internal caller, or a request
+  whose player is an owner) applies at once; a player's request is refused (403); the agent's own initiative, on
+  any preset (private too, where its floor is owner), applies at once only if `PolicyEdits.grants` finds nothing
+  (preset more open or leaving private, identity verifying more people, owners added or removed, ceilings or
+  floors raised, deny zones narrowed, a zone added or covering more (G31: a plugin's `almighty:zone` grants apply in its box), `agent_may` widened, ask_admin wider, confirm_first narrower, larger
+  quotas); otherwise it becomes an admin confirmation that a holder of `almighty.policy.approve` decides (202; the owner
+  sees a summary with the text's hash, the exact text runs when allowed, and only while `policy.toml` is still the file it
+  was proposed against, else 409; owners online are told of the agent's own restricting changes). An undo is a write of the saved text
+  (`undo_of`, honoured only for the newest history entry), so its approval is bound to that text; the undone version stays in `policy.history/undone/`. One
+  lock (`PolicyFile.LOCK`) covers compare, history, write and reload. An agent raised to an owner ceiling only by the console editing the file. The last owner cannot be
+  removed. Every write is validated (`Policy.parse`, then `PolicyFile.write`, atomic); the old file goes to
+  `policy.history/` (50 kept); `/almighty policy undo` or `file {action: "undo"}` walks back. Scripts are read
+  and written only by the owner. Hand edits with `/almighty reload` keep no history, and an undo after one is 409
+  (the hand edit stays). Documents (E4.1, ADR-7, `documents/DocumentStore`): one store per root (`config/almighty/`,
+  `<world>/almighty/`): validate → compare-and-swap (a base hash) → atomic write → the document's reloader; history by
+  count (50) beside the document (`<name>.history/`, entries `<stamp>.<ext>` with a `<stamp>.sha` of the text that
+  replaced them, older entries without one stay readable and undoable); undo restores the newest entry, keeps the
+  replaced text in `undone/`, and refuses (409) while a hand edit is pending (the file differs from the store's own
+  last text, `last.sha`). Every document writer goes through it: `policy.toml` (`file`, `/almighty owner`, sign-in's
+  first owner, the owner app), `norms.md`, `world.toml` (`Setup.write`; its reload rereads the profile), world notes
+  (`notes/<name>.md`), the owner's notes and scripts (`file`), `scripts/approved.json` (the SHA pin stays),
+  `roles.json` and `kind-grants.json` (their reloads swap the live grants in). `file {action: "undo", path}` walks
+  any of them back, owner only (a step back may grant); `world.toml` changes go through its profile choice. A
+  document's `<name>.history/` is never served as a note (`DocumentStoreTest`, `DocumentWritersTest`). Change records
+  point at document history (E4.3, `documents/DocumentChanges`): every document write the store makes inside a journal
+  change is listed in `changes/<id>.files.json` (`root`, `path`, `before`/`after` hashes; texts once each in
+  `changes/files/<sha>.txt`) and keeps the change though it wrote no block; a write outside any change (the console, an
+  owner command) opens a change of its own. `undo {change}` restores its files newest first through the store, each
+  only while it still holds that change's text (else `files.conflicts`: a hand edit or a later write stays), and the
+  reloaders run (`rules.json`, written by an import: the persisted rules re-created on the server thread, declared by
+  the server's own `Rules`). Putting back an owner-only document (policy, profile, norms, roles, grants, scripts,
+  approvals, the owner's notes) needs the owner; others restore only world notes and `rules.json`, under the usual undo
+  rules. Rules are lever state, not documents (ADR-5, E5.2, `rules/RuleUndo`): `rules.json` saves are unrecorded
+  (`DocumentStore.unrecorded`: history, no pointer); each rule a change adds or removes is listed in
+  `changes/<id>.rules.json` (the saved spec with creator and expiry, and the rule a same-named add replaced), and
+  `undo {change}` applies the inverses newest first (`rules {removed, restored, conflicts}`): an added rule goes while
+  it holds that spec (a never-persisted one too), a removed or replaced one comes back with its own creator and expiry
+  while its name is free and it has not expired (a saved rule that did not load, an import's never-run one included,
+  goes back to the unloaded list, never live; one already live again, as when an undo is retried, is skipped); putting
+  back a rule of the owner's (no creator, or a creator at the owner's role) needs the owner, as for owner documents;
+  the inverses record into the undo's own change. A rule's end or
+  expiry is never recorded, so undoing the call that fired it never brings it back. Owners of live state save without
+  their reload (`DocumentStore.save`: rules, roles). When the journal drops a change, its pointers go and the documents'
+  own history stays (`GmDocumentsGameTests`). Moving to another
+  server (E4.4, `documents/Portable`): `/almighty export` (console or a true owner) writes `almighty-export-<time>.zip`
+  in the server folder: a manifest (format, the agents' names, the server's UUID kind `online|offline`, each file's
+  hash) and the documents of `config/almighty` (policy, roles, grants, owner notes, scripts (never their approvals: imported scripts wait for this owner), profiles,
+  effect tables, roles) and `<world>/almighty` (world.toml, norms, rules, world notes, memory, mutes, the GM's datapack documents, which arrive disabled, and
+  `packs.json` with its `packs/<sha1>.zip` files, copied as bytes and refused unless the SHA-1 matches the name, G6), `config/almighty-common.toml` without the
+  machine's own keys and the target owner's switches (bridge address, port, TLS files, origins, public URLs, restart
+  supervision, bridge, scripts and pack hosting on or off; NightConfig strips them, an import keeps the target's, G16, `PortableTest.theSettingsFileTravelsWithoutTheMachinesKeys`), never a token,
+  key, sign-in state, the journal or histories; `/almighty import <file>` refuses a different UUID kind (owners, roles
+  and creators would point at others), writes each file through the store (the replaced text keeps history), marks
+  rules of an agent without a token here `unloaded` (`Rules.load` keeps them, removable by name), reloads the policy
+  and asks for a restart for rules and memory (`PortableTest`).

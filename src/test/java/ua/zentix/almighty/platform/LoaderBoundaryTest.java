@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The common core names no mod loader (AGENTS.md "Common core and loaders"): only a loader's own package
+ * The common core names no mod loader (docs/architecture/core.md, "Common core and loaders"): only a loader's own package
  * ({@code neoforge/}, {@code fabric/}) and mod compatibility ({@code compat/}) mention {@code net.neoforged} or
  * {@code net.fabricmc}, so a new loader needs only its package and the {@link Platform}.
  */

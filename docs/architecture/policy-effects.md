@@ -1,0 +1,118 @@
+# Content limits, effects and the deny list
+
+What a call does: content limits, effects read from vanilla's parse and decided by layers, and the built-in deny list.
+
+- Content limits (step 7, `policy/ContentLimits`): below owner (the call's effective role), `build` takes block
+  states only (any NBT → 403) and never a block in `#almighty:never_build` (command, structure, jigsaw blocks,
+  spawners, barrier, light, bedrock, portals, end portal frame, reinforced deepslate); items for the
+  requester are `command give @s` with their ticket (E2.16: the `give` method and its node `give.self` are deleted),
+  never one in `#almighty:never_give` nor a spawn egg (any `SpawnEggItem`), within 128 items per player per hour
+  (`policy/Quotas`); `undo` of a build
+  made for someone else (agent or requester) needs `undo.any`, and undoing an undo (a redo, which replays block
+  data) needs the owner; creative/spectator/unmarked/skinned bots and `payload` need `bots.admin` (step 5); a bot that looks like a
+  player (unmarked, or a known player's name or skin) also needs `bots.disguise` (E10.2, principle 7: owner by default,
+  checked in `Bots.check` on the server thread; `GmBotGameTests.disguiseIsARowSeenAtJoin`); a blank `[bots] marker` is the default `[bot]`, never an unlabelled server, G60, `Bots.marker`; a marker must be readable and never the server's (G96, `Bots.visibleMarker`, a string setting's own validator, checked where `settings.toml` is written and when read); a marked bot
+  wears it over its head as the prefix of the scoreboard team `almighty_bots`, G76, put back once a second if a command empties the prefix or moves the bot, G90). A lifted default that
+  concerns players (the disguise, `speak.clicks` and `undoable.none` rows lifted below the owner, whatever their source;
+  `observe.players`/`undo.any` below the mod's default and a permission plugin's lifts to players online, G55;
+  an `others.*` grant that is not a shipped profile's own: the owner's copy's rows say `profile <name> (owner's copy)`,
+  G35; minigames' lifted `owner_decides_unrestorable` is a grant row of `undoable.none`, read by nothing that decides) is told to each
+  joining player, not bots (`FeedListeners.liftedLine`, `RightsView.liftedForJoin`; `/almighty whoami` lists it with its
+  source). Profiles' unused `reach`, `floor` and `notify_victim` are deleted.
+  Datapacks may add to the tags. `BuildPlan` keeps a refusal's status (403) and details instead of turning it into 400.
+  Liftable defaults (E2.6): every refusal names a content kind (`content_kind`: `blocks.data`, `blocks.never_build`,
+  `items.custom`, `items.never_give`, `items.spawn_egg`, `summon.never_summon`, `world.place`, `loot.table`,
+  `entities.items`, `execute.passengers`, `content.unchecked`, `speak.clicks` (E2.10), `others.claims` (G30), `packs.server_text` (G92: a resource pack whose language files define `almighty.*` keys, `Packs.definesServerText`); `RightsTable.CONTENT`). No row grants one by default,
+  so below the owner they are refused as described here; a row that names one (a profile role's `kinds`, the owner's
+  copy) lifts it for that role and up, and a profile's `*` never does. The checks run inside
+  `ContentLimits.lifting(Gate.contentLifted(rights))` (commands, functions, rules as their creator, `build`,
+  `/almighty check`), so a lifted kind passes and the walk goes on to the rest (lifted block data is read as NBT: what
+  it holds keeps its own kinds and is charged per placed block); a redo passes where `blocks.data` and
+  `blocks.never_build` are both lifted. The `never_*` tags stay the classifier's data (`GmLimitsGameTests.ownerRowLiftsCustomItemsForBuilders`).
+  On every path (feedback F2): commands, function lines (macros filled) and rules' commands below owner are parsed by
+  vanilla's dispatcher with their own source (raised to level 4 for the parse only) and every argument is read by
+  type (`ContentLimits.command`): `BlockInput` (never_build, block data), `ItemInput` (never_give, spawn eggs, and
+  only survival components, `PLAIN_COMPONENTS`: enchantments up to their maximum level, names, fireworks …; bundle,
+  container and crossbow contents checked as items), summon types in `#almighty:never_summon` (wither, ender dragon,
+  command-block and spawner minecarts), NBT values (passenger and item ids, item components, block-entity and spawner
+  data, never-built block states; passengers count as summons, item counts as items); `data merge|modify block`,
+  `execute store … block`, an entity's item data (`Item`, `Items`, `Offers` …), `place`, `clone` of a source holding a
+  block entity or never-built block, `loot` from any source and `item … from` (G103: a roll or a copy is no item
+  argument to check), and `execute on passengers` need the owner; an inline `item modify` function is read as a pack's
+  loot is (G104, `PackKinds.lootKinds`). `CommandWalk`
+  walks the parse with each `execute` fork's own source (`as|at <selector>` resolved per step, at most 65 536 forks),
+  shared with the effect reader. The gate refuses such a request before any question (`Gate.contentCheck`).
+  Quotas (`build_blocks`, `give_items`, `summons` = 300) are charged by `Gate.charge` whatever the path (`build`,
+  `setblock`/`fill`/`clone`, `give`/`item replace`, `summon`), times the entities an `execute as|at` runs it for,
+  all or nothing (`Quotas.chargeAll`), and only for a command its own source can run (by effect: the source at the decided level,
+  `GmServer.decide`; `GmDecideGameTests.memberQuotasChargedByEffect`).
+
+- Effects (feedback F4, `policy/effect/`; deciding since F5 on a world with a profile): every command call is read into `Effect`s from
+  vanilla's parse (`EffectReader` over `CommandWalk`, with the source it runs with): the literal path of the command
+  that runs (aliases resolved: tp → teleport), its kind from the data tables `data/<ns>/almighty/effects/*.json`
+  (`EffectTable`: longest prefix, kinds by target self|others|entities|none, later files and datapacks override;
+  vanilla's in `data/minecraft/almighty/effects/vanilla.json`; none → `mods`), whom it targets (selectors and game
+  profiles resolved per fork: the requester and their pets or vehicle, another player and theirs, a named mob counts
+  as someone's, else entities; bots are entities), places, quota amounts, explosives (`#almighty:explosive` summoned: TNT, crystals, fireballs, wither skulls, lightning (G86); G65: a block in the block tag
+  `#almighty:explosive` placed by setblock or fill, and an entity's NBT that explodes: explosive `Passengers`, `ignited`,
+  `ExplosionRadius`/`ExplosionPower` as the size, `EffectReader.explosiveNbt`), a
+  move of another player to a deadly place (G74, G94: below the floor, into lava, fire or a wall, a fall of 20 blocks;
+  the teleport's destination only, read through `getChunkNow`) as `others.harm`, the places of the non-player
+  entities it targets (`targetPlaces`, G95: the claims they stand in, per dimension), what an `execute store result|success` writes
+  into as the command that writes there (G102, G106: `data modify entity` on that entity, `scoreboard players set`, `data
+  modify storage`, `bossbar set`; only the store's own first argument, `EffectReader.storeInto`), a function an `execute
+  if|unless function` runs as `function` (G107), another player an `execute as` makes run a command as acted on (G109,
+  G113: an entry's `as_others` kind; `say`, `me`, `teammsg`, `msg` as another player `others.prank`, `trigger` `others.take`), every fork's destination and an entity destination's place for a
+  fall (G105), making someone an operator as
+  `server.op` (G100: in no template, as `server.restart`), lowering another player's experience as
+  `others.take` (G77), a reading another player's data (`data get entity`) as `others.observe` (G78: admins in every template, as `observe.players`),
+  a harmful effect on another player as `others.prank` (≤ 30 s, not instant damage, wither or poison above I) or
+  `others.harm`, the content limit that refuses it (an entry's `caps`, G101: an argument's maximum over the forks,
+  below the owner; `particle` `count` 10 000, its kind by who sees it), and `undoable` (E3.8, ADR-2: `journal|partial|none`, what an
+  undo of its change brings back; a kind's default in the tables' top-level `undoable`, an entry's own value or values
+  by target win; an unnamed kind is none; shown in `/almighty check`, the effect JSON and each command's result line).
+  Every kind marked journal somewhere has a GameTest that performs and reverts it, marked `@UndoCase`
+  (`GmUndoKindGameTests.everyJournalKindHasATest` reads each marked command and fails on a kind without one;
+  `EffectTableTest.shippedUndoable`). `Decide` is the pure decision by layers (content limits →
+  allowance by kind in the profile → command level: the role's `max_level`, never below the player's own op level,
+  under the ceiling; `mods` only at the player's own level → owner limits → undo cannot restore (principle 5, E3.9,
+  ADR-2: below the owner, an effect whose `undoable` is `none` and that lands on another player or the world, a world kind
+  with no entity target, `Effect.unrestorable`, asks an owner first: the rights table's row `undoable.none`, compiled
+  from the profile's `owner_decides_unrestorable`, which minigames and single-player lift; never the owner's own request;
+  a cow killed or `time set` runs at once; chat kinds never, G57: a message, title or sound to another player or everyone runs within the speaker's rights) → run). The ask goes to the first owner online, whose yes runs that very call
+  (`GmServer.askOwner`); with none online it is a 403 naming them in `who_can_allow` with `not_online`, a player's
+  request kept in the owners' inbox (an ask only an owner decides) and the player told, their request closed
+  (`Gate.ownerDecidesOffline`; `GmDecideGameTests.whatUndoCannotRestoreAsksTheOwner`, `CheckCommandTest`). The owner's own tables `config/almighty/effects/*.json` load after the data ones and win (read again when a
+  file changes). Every world decides by effect from its profile (ADR-4); a world without one gets setup's suggestion
+  at start (`GmServer.setupFresh`), and an unreadable or unknown profile is the built-in `locked` one (only the owner
+  acts). A command above the decided level is refused before it runs (403 with `needs_level`). The `legacy` template, policy.toml's `version`, `[compat]`, the migration offer and the v1 replay
+  gate are deleted (PURGE-345: the mod is unreleased, no compatibility paths). One path (E1.6): an agent's `command`/`function` call is
+  always decided by effect (the `BY_EFFECT` marker, `Gate.byEffect`, `askAdmin` and the shadow log are deleted; an
+  in-process call runs at level 4). `[safety] ask_admin`, keyed by effect kinds or methods, is the one admin-ask outcome: a call it lists that `Decide` refuses at the allowance or level layer waits
+  for an admin (`Gate.askAdmins`, 202; `GmDecideGameTests.askAdminByKindOnAProfile`), other methods by their node in
+  the gate; `/almighty check` shows the decision in the world's own profile and whether `confirm_first` or `ask_admin`
+  lists it. No requester is asked anything but what the owner listed in `[safety] confirm_first` (the default
+  questions are deleted, E1.5); a `command` call is decided by `GmServer.decide` in the server task that then
+  runs it (selectors resolved once), as the requester's own source at `Decision.level` (a chat button's own tp too:
+  the clicker's request, kind `self.move`, E0.7); a `function` below the owner runs line by line (at most `CommandRunner.MAX_LINES`), each line
+  decided at its turn: a refused first line refuses the call, a later one stops the rest and the call answers with
+  what ran (`ok: false`, `stopped` with `ran_lines`); what undo cannot restore asks an owner once (only the owner's yes to
+  that call passes), never after other lines of a function (409). Refusals are 403
+  `policy` with `layer`, `kinds` and F10's `missing` (the kinds in plain words, `Effect.WORDS`), `who_can_allow` and
+  `plain` (every 403 `policy` does, G18: one raised without them, a zone, a content limit, a claim or a node, gets the
+  owners and a plain line filled in at `Dispatch`, `Gate.explain`, `DispatchTest.everyPolicyRefusalSaysWhoCanAllowIt`).
+  Methods other than command and function keep their nodes. `/almighty check <player> <command>` shows the
+  effect, today's answer and every layer. Tests: `EffectTableTest`, `CheckCommandTest`, `DecideTest`,
+  GameTest `GmEffectsGameTests`, `GmDecideGameTests`.
+
+- `policy/DenyList`: built-in deny list, refused for every agent and harness: `stop` (but as its own command call, E6.1),
+  `save-off`, `save-all flush`, `forceload add`, numbers that freeze the server (G98, `DenyList.CAPS`: `tick rate` > 100,
+  `gamerule randomTickSpeed` > 100, `maxCommandChainLength`/`maxCommandForkCount` > 1 048 576, either spelling), `almighty …` (agents and policy are the owner's),
+  far commands, builds, areas and bot spawns in a region a compat module declares unsafe (`world/UnsafeRegions`, set
+  at start from `Compat.unsafeRegions`: Sable's plots, |x| or |z| ≥ 20 000 000, `compat/sable/SablePlots`, only while
+  Sable is installed; E2.9), bot chat commands; script accident guard (tickets, `getChunk`, threads and deferred tasks,
+  bus listeners, sleeping, JVM exit, processes), read from the Groovy parse (`script/ScriptGuard`, a compilation
+  customizer at conversion, so a comment or string naming a call is not refused; E2.9). Below the crash cap, `tick
+  rate` is decided by effect as any command (kind `world.rules`). Checked in `Dispatch` (403 `denied`), again for every
+  GM command at run time (`CommandRunner.run`: scripts and rules) and in `Scripts.compile` (rules loaded from a file).
+  An accident guard, not security.

@@ -23,8 +23,9 @@ The jars are in `versions/<version>-<loader>/build/libs/`. The chat channel is t
 
 One source tree serves every version: code that differs between versions sits in Stonecutter conditions, and the
 committed source is the 1.21.1 NeoForge one. [docs/developers.md](docs/developers.md) gives an overview and the
-bridge API; [AGENTS.md](AGENTS.md) explains the layout, the internals, every bridge
-method and the known pitfalls.
+bridge API; [AGENTS.md](AGENTS.md) holds the rules every contributor follows,
+[docs/architecture/](docs/architecture/) explains the internals and every bridge method, and `.claude/rules/` lists the
+known pitfalls of each area.
 
 ## Changes
 

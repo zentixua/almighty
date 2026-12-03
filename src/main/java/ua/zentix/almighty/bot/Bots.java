@@ -509,7 +509,9 @@ public final class Bots {
         // poured.
         boolean spreads = "world.explosive".equals(kind)
                 || (act == Act.USE_ITEM || act == Act.USE_BLOCK) && "blocks".equals(kind) && useSpreads(player.getMainHandItem());
-        if (why == null && kind != null && (spreads || kind.startsWith("others.")
+        // Using someone's entity (mounting their horse) is a visit, as a command's ride onto it is (Effect.visit): it
+        // changes nothing of theirs, so it is decided by the kind alone and never asks the owner.
+        if (why == null && kind != null && (spreads || kind.startsWith("others.") && act != Act.USE_ENTITY
                 && gm.effects().table().undoable(kind) == ua.zentix.almighty.policy.effect.EffectTable.Undoable.NONE)) {
             why = gm.gate().unrestorableRefusal(agent, requester, kind);
         }

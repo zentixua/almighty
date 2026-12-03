@@ -86,8 +86,8 @@ unit runs as its own user with the server's files out of reach.
   (only the gift's own count, if more of the item came since), gives taken items back and removes the summoned
   entities that are loaded. Nothing else about a player is undone: a teleported player stays where they were sent, and
   effects, experience and game mode stay as the change left them. So below the owner, teleporting, pranking, giving
-  effects to or changing the game mode of another player needs the owner's yes first; your own teleport or effects do
-  not. Mobs and other entities a command killed, moved or rewrote (`kill`, `tp`, `spreadplayers`, `data merge entity`,
+  effects to or changing the game mode of another player needs the owner's yes first; your own teleport or effects,
+  and going to another player, do not. Mobs and other entities a command killed, moved or rewrote (`kill`, `tp`, `spreadplayers`, `data merge entity`,
   `attribute`, `effect`, `item replace entity`, `tag`) are not put back: an undo leaves them as they are now. Explosions, fire and spreading
   fluids are not undone: what summoned TNT or a mod's strike blows up, what fire burns and what lava or water floods
   stay after an undo (the block the command itself placed is undone). So below the owner, a command, a build or a

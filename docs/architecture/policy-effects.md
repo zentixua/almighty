@@ -82,7 +82,9 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   `self.state`, `self.creative`, `others.move` and `others.prank` default to none and `teleport`, `spreadplayers`,
   `rotate`, `ride`, `effect`, `gamemode`, `experience` and `trigger` are none for every target: below the owner,
   teleporting, pranking, giving effects to or changing the game mode of another player asks the owner, one's own
-  does not (`GmUndoGameTests.onlyItemsComeBackAndMovingOthersAsksTheOwner`); and any command that summons or places an explosive, or places fire, a fluid (a source or
+  does not, nor does a visit, where the other player is only named as where it lands, what it faces or rides
+  (`Effect.visit`: `EffectReader`'s `othersChanged` leaves out `NOT_CHANGED` arguments;
+  `GmUndoGameTests.onlyItemsComeBackAndMovingOthersAsksTheOwner`); and any command that summons or places an explosive, or places fire, a fluid (a source or
   a waterlogged block), is none whatever its entry says, `EffectReader.spreads` (a falling block is ordinary building:
   undoable, where it lands is kept): what explodes, spreads or flows on later ticks is no write of the GM's own operation; such an effect, `Effect.spreads`, lands
   on the world whoever runs it, so below the owner it asks the owner, `GmDecideGameTests.whatUndoCannotRestoreAsksTheOwner`). An entry's `reach` (blocks, at most

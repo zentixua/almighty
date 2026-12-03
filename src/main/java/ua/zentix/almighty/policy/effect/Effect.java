@@ -27,11 +27,23 @@ import java.util.UUID;
  *                 places; fire or a fluid it places): that lands on the world, whoever runs it
  * @param content  the content kinds it names ({@code RightsTable.CONTENT}), each with the line that says what: the
  *                 decision's first layer refuses one the subject does not hold (one decision path, E2.6)
+ * @param visit    whether its other players are only named as where it lands, what it faces or rides, or a source
+ *                 (tp @s Bob): it is about them ({@code target} others) but changes nothing of theirs
  */
 public record Effect(String command, boolean parsed, List<String> path, String matched, String kind, java.util.Set<String> also,
                      EffectTable.Target target, Map<UUID, String> others, boolean unknownTargets, String dim, List<int[]> places,
                      ContentLimits.Amounts amounts, long explosives, int forks, String refusal, double size, long liveSummons,
-                     String undoable, List<At> targetPlaces, boolean mayHitPlayers, boolean spreads, Map<String, String> content) {
+                     String undoable, List<At> targetPlaces, boolean mayHitPlayers, boolean spreads, Map<String, String> content,
+                     boolean visit) {
+    /** Not a visit (tests, simple callers): what it names of others it changes. */
+    public Effect(String command, boolean parsed, List<String> path, String matched, String kind, java.util.Set<String> also,
+                  EffectTable.Target target, Map<UUID, String> others, boolean unknownTargets, String dim, List<int[]> places,
+                  ContentLimits.Amounts amounts, long explosives, int forks, String refusal, double size, long liveSummons,
+                  String undoable, List<At> targetPlaces, boolean mayHitPlayers, boolean spreads, Map<String, String> content) {
+        this(command, parsed, path, matched, kind, also, target, others, unknownTargets, dim, places, amounts, explosives, forks, refusal,
+                size, liveSummons, undoable, targetPlaces, mayHitPlayers, spreads, content, false);
+    }
+
     /** Without whether it spreads or content kinds (tests, simple callers): it does not, none. */
     public Effect(String command, boolean parsed, List<String> path, String matched, String kind, java.util.Set<String> also,
                   EffectTable.Target target, Map<UUID, String> others, boolean unknownTargets, String dim, List<int[]> places,
@@ -75,7 +87,7 @@ public record Effect(String command, boolean parsed, List<String> path, String m
      */
     public Effect withUndoable(String u) {
         return new Effect(command, parsed, path, matched, kind, also, target, others, unknownTargets, dim, places, amounts, explosives, forks,
-                refusal, size, liveSummons, u, targetPlaces, mayHitPlayers, spreads, content);
+                refusal, size, liveSummons, u, targetPlaces, mayHitPlayers, spreads, content, visit);
     }
 
     /**
@@ -104,18 +116,19 @@ public record Effect(String command, boolean parsed, List<String> path, String m
 
     /**
      * Principle 5 (E3.9, ADR-2): what an undo of its change cannot bring back ({@code undoable = none}) and lands on
-     * another player or the world itself: targets another player (or what they own), or a world kind (blocks,
-     * {@code world.*}, server administration, code) with no entity target, or what spreads on its own ({@link #spreads}: a
-     * blast, fire, a fluid, a falling block reach past the requester's own things). Not the requester's own things, not
-     * other entities (a killed or moved mob is the GM's own play with the world's mobs), not chat.
+     * another player or the world itself: targets another player (or what they own; not a {@link #visit}, which
+     * changes nothing of theirs), or a world kind (blocks, {@code world.*}, server administration, code) with no entity
+     * target, or what spreads on its own ({@link #spreads}: a blast, fire, a fluid, a falling block reach past the
+     * requester's own things). Not the requester's own things, not other entities (a killed or moved mob is the GM's own
+     * play with the world's mobs), not chat.
      */
     public boolean unrestorable() {
         if (!parsed || !"none".equals(undoable) || kind == null) return false;
         // Words said to a player are no harm undo must repair (G57): a message, a title or a sound to another player, or
         // a rule's nightly omen to everyone, runs within the speaker's rights at once.
         if (kind.startsWith("chat.")) return false;
-        if (target == EffectTable.Target.OTHERS || spreads) return true;
-        if (target == EffectTable.Target.ENTITIES || target == EffectTable.Target.SELF) return false;
+        if (target == EffectTable.Target.OTHERS && !visit || spreads) return true;
+        if (target != EffectTable.Target.NONE) return false;
         return kind.equals("blocks") || kind.startsWith("world.") || kind.equals("server.admin") || kind.equals("code");
     }
 

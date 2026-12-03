@@ -150,6 +150,7 @@
   "almighty.undo.started": "Undoing it. Blocks changed since then stay as they are.",
   "almighty.undo.already": "That is already undone.",
   "almighty.undo.failed": "Could not undo it.",
+  "almighty.undo.left": "Undone, except %s that changed since (built over, drops someone has) and %s it could not reach (unloaded, offline or not recorded).",
   "almighty.undo.partial": "Part of the undo did not finish.",
   "almighty.undo.none": "There is nothing left to undo here: it is too old.",
   "almighty.undo.not_yours": "Only the player it was made for can undo this.",

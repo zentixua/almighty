@@ -478,6 +478,10 @@ public final class GmLimitsGameTests {
             // G104: an inline loot function is read as a pack's loot is.
             check(refused(gm, "command", commands(t, "item modify entity @s weapon.mainhand " + sharpen())).status() == 403, "inline set_enchantments");
             check(alex.getInventory().countItem(Items.DIAMOND_SWORD) == 0, "no sword");
+            // G127: a named item modifier (a pack's set_enchantments) cannot be read first, on every node (review of
+            // #542: 26.x hands a result record, not a Holder).
+            RpcException named = refused(gm, "command", commands(t, "item modify entity @s weapon.mainhand e127:god"));
+            check(named.status() == 403 && named.getMessage().contains("named item modifier"), "named modifier: " + named.getMessage());
             // A plain item still runs at the builder's own level, and so does a fully enchanted one (R48 of 29.11).
             run(GM, gm, "command", commands(t, "give @s minecraft:diamond_sword"));
             check(alex.getInventory().countItem(Items.DIAMOND_SWORD) == 1, "a plain sword given");

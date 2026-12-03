@@ -1816,7 +1816,7 @@ public final class Journal {
      * Changes listed at most, a safety bound beside age and bytes: restore lists, summon caps and {@code status} walk
      * the index on the server thread, so its length stays bounded (one busy rule's minute changes: about 14 days).
      */
-    static final int MAX_CHANGES = 20_000;
+    public static final int MAX_CHANGES = 20_000;
     /** Ticks between age prunes when no change ends (one minute at 20 TPS). */
     private static final int PRUNE_TICKS = 1200;
     /**

@@ -47,7 +47,6 @@ public final class Confirmations {
     public enum State { WAITING, ALLOWED, DENIED, EXPIRED, DONE, FAILED }
 
     static final int PER_REQUESTER = 3;
-    static final int PER_AGENT = 20;
 
     /** A 429 {@code ask_limit} of a stability cap (memory, a player's attention): no owner default raises it (G56). */
     private static RpcException cap(String message) {
@@ -283,16 +282,15 @@ public final class Confirmations {
         shown.remove("for");
         shown.remove(Summary.PARAM);
         if (kind == Kind.REQUESTER) {
-            int mine = 0, agent = 0;
+            int mine = 0;
             for (Pending p : byId.values()) {
                 if (p.state != State.WAITING) continue;
                 if (p.kind == Kind.REQUESTER && java.util.Objects.equals(p.requester, requester)) mine++;
-                if (p.caller.name().equals(caller.name())) agent++;
             }
-            // Stability caps, not owner defaults (G56): a player reads a few questions at once. Marked hard, so the
-            // refusal says no right raises them.
+            // A stability cap, not an owner default (G56): a player reads a few questions at once. Marked hard, so the
+            // refusal says no right raises it. No cap per agent (G81): many players may each wait on their own question;
+            // the server-wide MAX guards memory.
             if (mine >= PER_REQUESTER) throw cap(requesterName + " already has " + mine + " questions waiting");
-            if (agent >= PER_AGENT) throw cap("Too many questions waiting for players");
         }
         if (kind == Kind.ADMIN) {
             for (Pending p : byId.values()) {

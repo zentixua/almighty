@@ -80,7 +80,7 @@ game master proposes the change, so it waits for you.
 These protect the server from crashing or stalling and are not settings: a script never runs past 10 s (the tick
 watchdog), the game master keeps at most `work.max_chunks` chunks loaded and releases at most 64 a tick, one `fill` or
 `clone` call reaches at most 131 072 positions, a function runs at most its line cap, a rule turns itself off past its
-time budget, 10 errors in a row or 200 feed lines in a second, a player has at most 3 questions waiting (20 per agent, 1000 in all), and the deny list (`forceload add`, far
+time budget, 10 errors in a row or 200 feed lines in a second, a player has at most 3 questions waiting (1000 in all), and the deny list (`forceload add`, far
 coordinates) holds for every agent; `stop` only goes through the countdown and stays yours unless you lift it.
 
 ## Files Almighty keeps

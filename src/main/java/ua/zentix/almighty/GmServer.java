@@ -2373,8 +2373,8 @@ public final class GmServer {
         return gate;
     }
 
-    /** At most this many changes per {@code /almighty undo since} (the journal keeps 1000). */
-    static final int UNDO_SINCE_MAX = 1000;
+    /** {@code /almighty undo since} reaches every change the journal keeps (G79: never only the newest part of them). */
+    static final int UNDO_SINCE_MAX = ua.zentix.almighty.audit.Journal.MAX_CHANGES;
 
     /**
      * {@code /almighty undo since <time> [agent]} (hard rule 2 at incident scale, E0.10): every change by {@code agent}

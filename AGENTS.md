@@ -302,7 +302,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   buttons and the exact call, `Mc.confirmDialog`, except for Bedrock players; never clipped: a call too long to show
   is refused). Outcomes name the call the same way; a receipt shows the summary alone ("Done for you: <summary>
   [Undo]", lead's note) with the facts and exact call on hover, or the facts when there is no summary (`FactsTest`, `SummaryTest`,
-  `GmConfirmGameTests.aQuestionShowsTheServersFactsBesideTheSummary`); only that player may answer; at most 3 waiting per player and 20 per agent;
+  `GmConfirmGameTests.aQuestionShowsTheServersFactsBesideTheSummary`); only that player may answer; at most 3 waiting per player (no cap per agent, G81);
   2 minutes. A request above the player's rights (or the agent's own call above its floor, for methods; limited per agent
   the same way) whose kind is in `[safety] ask_admin` → 202 for an admin; the owners online are told every admin decision (for
   commands: when the player's own source cannot parse it; the decider needs `almighty.approve` and the call's own node): merged with an
@@ -616,7 +616,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   effect table names, `{"kind": …, "size": "<argument>"}`), `blocks`, `summons`; over → 429 `limit` with `limit`,
   `used`, `needs`, `window_minutes`, `who_can_allow` (the owners) and `plain`, never a question; so does every 429 of an
   owner default, `quota`, `areas`, `max_rules` and `max_world_notes` (429 `limit`), `rate`, `jobs` and the admin asks' `ask_limit` too
-  (G34, G56; a player's 3 waiting questions, 20 per agent and 1000 in all are stability caps marked `hard`: "No right on this server
+  (G34, G56; a player's 3 waiting questions and 1000 in all are stability caps marked `hard`: "No right on this server
   allows it") (`Dispatch.ownerDefault`, `DispatchTest.everyPolicyRefusalSaysWhoCanAllowIt`). Live caps
   (`GmServer.liveCaps`, at decision time when a call or a rule's filled command summons living entities, by default
   attributes, armor stands aside): `live_mobs` per requester (`Journal.summonTags`) and `live_mobs_area` per 4×4

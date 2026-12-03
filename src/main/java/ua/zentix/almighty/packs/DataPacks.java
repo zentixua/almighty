@@ -7,7 +7,6 @@ import net.minecraft.server.MinecraftServer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import ua.zentix.almighty.act.Reloads;
-import ua.zentix.almighty.audit.Journal;
 import ua.zentix.almighty.documents.DocumentStore;
 
 import java.io.IOException;
@@ -15,7 +14,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -35,8 +33,9 @@ import java.util.regex.Pattern;
  * ({@code data/almighty/…}: the classifier tags {@code never_build}, {@code never_give}, {@code never_summon},
  * {@code explosive}, the base and notes; {@code data/<any>/almighty/…}: effect tables, rights, profiles, notes), nor
  * anything outside {@code data/}. Spike Q2 measured one such pack emptying {@code never_build} and replacing the effect
- * table. What its functions do on the tick records into one change per pack and minute ({@code ServerFunctionManagerMixin},
- * {@link #recording}).
+ * table. What its functions do on the tick is not recorded by the journal (undo reverts what
+ * the GM's own operations recorded; the pack file itself is a document, so its undo removes or restores the pack):
+ * {@link PackKinds} reads every line that changes anything as undoable none, which the owner decides below the owner.
  */
 public final class DataPacks {
     private static final Logger LOG = LoggerFactory.getLogger("almighty");
@@ -53,10 +52,6 @@ public final class DataPacks {
     private final Reloads reloads;
     private final DocumentStore store;
 
-    /** Function ids of GM packs → the pack's name (read by the function hook on the server thread). */
-    private static volatile Map<String, String> functions = Map.of();
-    /** The change a pack's functions record into, by pack name (set by the server; null: none). */
-    private static volatile Function<String, Journal.Change> changes;
 
     /**
      * The server whose dispatcher reads a pack's function lines for the deny list (G125, on the parse): the fence is a
@@ -64,14 +59,13 @@ public final class DataPacks {
      */
     private static volatile MinecraftServer parsing;
 
-    public DataPacks(MinecraftServer server, Path worldAlmighty, Path datapacks, Reloads reloads, Function<String, Journal.Change> changeFor) {
+    public DataPacks(MinecraftServer server, Path worldAlmighty, Path datapacks, Reloads reloads) {
         this.server = server;
         parsing = server;
         this.worldAlmighty = worldAlmighty;
         this.datapacks = datapacks;
         this.reloads = reloads;
         this.store = DocumentStore.at(worldAlmighty);
-        changes = changeFor;
         // Packs written in an earlier run: their documents get their fence and reloader again, so an undo restores
         // the folder too. A document without its folder (an import, G6) is written out now, disabled until the owner
         // enables it; one the fence refuses (a hand edit) is left unwritten and named in the log.
@@ -91,7 +85,6 @@ public final class DataPacks {
         } catch (IOException | RuntimeException e) {
             LOG.warn("Almighty: GM datapacks unreadable: {}", e.toString());
         }
-        refreshFunctions();
     }
 
     /** The document path of pack {@code name} ({@code datapacks/almighty-<name>.json}); refused names are 400 to the caller. */
@@ -191,7 +184,6 @@ public final class DataPacks {
                 if (enabled) reloads.request(new Reloads.Change(null, true));
                 else server.execute(() -> keepDisabled(name));
             }
-            refreshFunctions();
             return null;
         } catch (IOException | RuntimeException e) {
             return "the pack's folder could not follow its document: " + e.getMessage();
@@ -240,34 +232,6 @@ public final class DataPacks {
         }
         deleteTree(folder);
         Files.move(tmp, folder);
-    }
-
-    /** Every GM pack's function ids, from the documents (the hook reads them on the server thread). */
-    private void refreshFunctions() {
-        Map<String, String> out = new HashMap<>();
-        Path dir = worldAlmighty.resolve(DIR);
-        if (Files.isDirectory(dir)) {
-            try (var s = Files.list(dir)) {
-                for (Path f : s.filter(x -> x.getFileName().toString().startsWith(PREFIX) && x.getFileName().toString().endsWith(".json")).toList()) {
-                    String file = f.getFileName().toString();
-                    String name = file.substring(PREFIX.length(), file.length() - ".json".length());
-                    try {
-                        JsonObject files = JsonParser.parseString(Files.readString(f, StandardCharsets.UTF_8)).getAsJsonObject().getAsJsonObject("files");
-                        for (String path : files.keySet()) {
-                            String[] seg = path.split("/", 4);
-                            if (seg.length == 4 && seg[2].equals("function") && path.endsWith(".mcfunction")) {
-                                out.put(seg[1] + ":" + seg[3].substring(0, seg[3].length() - ".mcfunction".length()), name);
-                            }
-                        }
-                    } catch (IOException | RuntimeException e) {
-                        LOG.warn("Almighty: GM datapack {} unreadable: {}", file, e.toString());
-                    }
-                }
-            } catch (IOException e) {
-                LOG.warn("Almighty: GM datapacks unreadable: {}", e.toString());
-            }
-        }
-        functions = Map.copyOf(out);
     }
 
     /** What a pack's files define, read into kinds on the server thread (E6.4; set by the server, {@link PackKinds}). */
@@ -331,16 +295,6 @@ public final class DataPacks {
     }
 
     /**
-     * The function hook (server thread): when {@code function} is a GM pack's, the change its writes record into (one per
-     * pack and minute), else null. Called by {@code ServerFunctionManagerMixin} around vanilla's function call.
-     */
-    public static Journal.Change recording(String function) {
-        String pack = functions.get(function);
-        Function<String, Journal.Change> c = changes;
-        return pack == null || c == null ? null : c.apply(pack);
-    }
-
-    /**
      * {@code /almighty stop} (E6.3): every enabled GM pack is disabled (its functions stop running), off the tick.
      * Returns how many were enabled.
      */
@@ -352,11 +306,6 @@ public final class DataPacks {
             n++;
         }
         return n;
-    }
-
-    /** Stop of the server run: the hook forgets this server's changes. */
-    public void stop() {
-        changes = null;
     }
 
     private static void deleteTree(Path root) throws IOException {

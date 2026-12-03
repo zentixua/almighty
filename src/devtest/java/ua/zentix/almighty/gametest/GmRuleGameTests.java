@@ -202,8 +202,8 @@ public final class GmRuleGameTests {
      * E6.3 (ADR-8): a GM datapack is a document the owner writes through {@code file}: a player's request for it is
      * refused (owner by default), the fence refuses a pack touching Almighty's own data (here emptying {@code never_build}),
      * the owner's pack is written out to {@code <world>/datapacks}, enabled through the reload lever and its {@code #load}
-     * function runs (recorded into the pack's change); {@code undo} of the write takes the pack away and its function is
-     * gone after the reload.
+     * function runs; {@code undo} of the write takes the pack away and its function is gone after the reload. What the
+     * function wrote is not recorded (D4: a pack's functions are not the GM's own operation) and stays.
      */
     @GameTest(template = "floor", batch = "gm_rules_datapack", timeoutTicks = RELOAD_TICKS)
     public static void aGmDatapackIsTheOwnersFencedAndUndone(GameTestHelper h) throws Exception {
@@ -279,6 +279,7 @@ public final class GmRuleGameTests {
                     throw new GameTestAssertException("undoing");
                 }
                 check(!hasFunction(server, "e63:load"), "undone: the pack is gone after the reload");
+                check(h.getLevel().getBlockState(mark).is(Blocks.GOLD_BLOCK), "what its function wrote is not undone");
                 check(!java.nio.file.Files.exists(server.getWorldPath(net.minecraft.world.level.storage.LevelResource.DATAPACK_DIR).resolve("almighty-e63")),
                         "its folder is gone");
                 h.getLevel().setBlockAndUpdate(mark, Blocks.AIR.defaultBlockState());
@@ -356,8 +357,9 @@ public final class GmRuleGameTests {
             check(c.getAsJsonObject("runs").get("tick").toString().contains("e64:tick"), "runs every tick: " + c);
             check(c.getAsJsonObject("runs").get("reward").toString().contains("e64:each"), "runs as a reward: " + c);
             check(c.getAsJsonObject("files").get("data/e64/function/each.mcfunction").toString().contains("undoable.none"), "kill @s in a function: " + c);
+            // D4: nothing a pack's function changes is recorded, so even an item kill is the owner's to decide below the owner.
             var tidy = c.getAsJsonObject("files").get("data/e64/function/tidy.mcfunction");
-            check(tidy == null || !tidy.toString().contains("undoable.none"), "an item kill is the runner's own: " + c);
+            check(tidy != null && tidy.toString().contains("undoable.none"), "an item kill in a pack is not undoable either: " + c);
             check(c.getAsJsonObject("files").get("data/e64/item_modifier/god.json").toString().contains("items.custom"), "an item modifier: " + c);
             String adv = c.getAsJsonObject("files").get("data/e64/advancement/free.json").toString();
             check(adv.contains("loot.table") && adv.contains("others.give"), "an advancement's rewards: " + c);
@@ -433,25 +435,26 @@ public final class GmRuleGameTests {
     }
 
     /**
-     * E3.5: a script rule's own writes (a direct block write, not a command) go to the rule's journal change as a
-     * declarative rule's commands do: changes lists rule <name> and undo {change} reverts them.
+     * E3.5: a script rule's fires go to the rule's journal change: its commands are recorded (each at the command) and
+     * undone; its own Java write is not recorded (undo reverts what the GM's own operations recorded), so the change
+     * says it is partial ({@code script}) and that block stays.
      */
     @GameTest(template = "floor", batch = "gm_rules_script_journal", timeoutTicks = 200)
     public static void scriptRuleWritesAreJournaled(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         ServerPlayer p = player(h, "rule-script-journal", UUID.randomUUID());
-        BlockPos at = h.absolutePos(new BlockPos(3, 2, 3)), mark = h.absolutePos(new BlockPos(6, 2, 6));
+        BlockPos at = h.absolutePos(new BlockPos(3, 2, 3)), mark = h.absolutePos(new BlockPos(6, 2, 6)), own = h.absolutePos(new BlockPos(7, 2, 6));
         long[] change = new long[1];
         try {
             JsonObject spec = new JsonObject();
             spec.addProperty("event", Gt.BREAK_EVENT);
             spec.addProperty("name", "script-journal");
             spec.addProperty("script", String.format(Locale.ROOT,
-                    "event.level.setBlock(new BlockPos(%d, %d, %d), Blocks.GOLD_BLOCK.defaultBlockState(), 3)",
-                    mark.getX(), mark.getY(), mark.getZ()));
+                    "gm.command('setblock %d %d %d minecraft:gold_block'); event.level.setBlock(new BlockPos(%d, %d, %d), Blocks.DIAMOND_BLOCK.defaultBlockState(), 3)",
+                    mark.getX(), mark.getY(), mark.getZ(), own.getX(), own.getY(), own.getZ()));
             call(gm, "rule.add", spec.toString());
             breaks(h, at, p);
-            check(h.getLevel().getBlockState(mark).is(Blocks.GOLD_BLOCK), "the rule's script wrote");
+            check(h.getLevel().getBlockState(mark).is(Blocks.GOLD_BLOCK) && h.getLevel().getBlockState(own).is(Blocks.DIAMOND_BLOCK), "the rule's script wrote");
             // The recording cost per fire (E3.5's PR figure): entering and leaving a change around an empty fire.
             ua.zentix.almighty.audit.Journal.Change bench = gm.journal().begin("gm", "bench", null);
             int n = 200_000;
@@ -462,8 +465,9 @@ public final class GmRuleGameTests {
             gm.closeRuleChanges();
             JsonObject newest = gm.journal().list(5).asList().stream().map(e -> e.getAsJsonObject())
                     .filter(o -> o.get("method").getAsString().startsWith("rule ")).findFirst().orElseThrow();
-            check(newest.get("method").getAsString().equals("rule script-journal") && newest.get("positions").getAsLong() >= 1,
-                    "the script's write is a change of its rule: " + newest);
+            check(newest.get("method").getAsString().equals("rule script-journal") && newest.get("positions").getAsLong() == 1,
+                    "the script's command is a change of its rule, its own write is not recorded: " + newest);
+            check(newest.has("script") && "partial".equals(newest.get("undo").getAsString()), "the change says it is partial: " + newest);
             change[0] = newest.get("id").getAsLong();
             call(gm, "undo", String.format(Locale.ROOT, "{\"change\":%d,\"wait\":0}", change[0]));
         } finally {
@@ -477,6 +481,8 @@ public final class GmRuleGameTests {
         h.succeedWhen(() -> {
             check(h.getLevel().getBlockState(mark).isAir(), "reverted: " + h.getLevel().getBlockState(mark));
             check(gm.journal().describe(change[0]).has("undone_by"), "marked undone");
+            check(h.getLevel().getBlockState(own).is(Blocks.DIAMOND_BLOCK), "the script's own write stays: " + h.getLevel().getBlockState(own));
+            h.getLevel().setBlockAndUpdate(own, Blocks.AIR.defaultBlockState());
         });
     }
 

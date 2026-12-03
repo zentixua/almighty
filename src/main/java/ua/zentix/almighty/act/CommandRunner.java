@@ -138,7 +138,7 @@ public final class CommandRunner {
         }
         ServerLevel level = Dims.level(server, args);
         // The caller records each line's global setting (Consistency.runRecorded): not marked here.
-        return run(server, level, origin(level, args), null, commands, false, as, true);
+        return run(server, level, origin(level, args), null, commands, false, as, true, true);
     }
 
     /**
@@ -147,7 +147,7 @@ public final class CommandRunner {
      * {@code quiet} logs at DEBUG instead of INFO: a rule may call a command every tick.
      */
     public static JsonArray run(MinecraftServer server, ServerLevel level, Vec3 pos, Entity as, List<String> commands, boolean quiet) {
-        return run(server, level, pos, as, commands, quiet, As.GM, false);
+        return run(server, level, pos, as, commands, quiet, As.GM, false, true);
     }
 
     /** The lowest permission level above {@code at} at which the command parses completely; 0 if none does (a real typo). */
@@ -194,6 +194,26 @@ public final class CommandRunner {
 
     private static volatile GlobalCheck globalCheck;
 
+    /**
+     * The journal's record of one command (undo reverts what the GM's own operations recorded, {@code audit/CommandRecord}):
+     * asked with the parse that then runs, before it runs, while a change records on this thread; set by the server.
+     */
+    public interface Recorder {
+        /** What to record of this command once it ran; null: nothing. */
+        Recording before(com.mojang.brigadier.ParseResults<CommandSourceStack> parsed);
+    }
+
+    /** One command's recording: {@code ran} whether it ran without an error. */
+    public interface Recording {
+        void after(boolean ran);
+    }
+
+    private static volatile Recorder recorder;
+
+    public static void recorder(Recorder r) {
+        recorder = r;
+    }
+
     public static void globalCheck(GlobalCheck check) {
         globalCheck = check;
     }
@@ -204,7 +224,7 @@ public final class CommandRunner {
      * is not recorded, so that change's undo is partial (G51: never a receipt claiming a full undo).
      */
     private static JsonArray run(MinecraftServer server, ServerLevel level, Vec3 pos, Entity as, List<String> commands, boolean quiet, As who,
-                                 boolean laneRecords) {
+                                 boolean laneRecords, boolean records) {
         JsonArray results = new JsonArray();
         for (String command : commands) {
             // E6.2: reload and datapack enable|disable run off the server thread (Reloads), never vanilla's blocking way.
@@ -257,8 +277,17 @@ public final class CommandRunner {
             if (quiet) LOG.debug("GM: /{}", text);
             else LOG.info("GM: /{}", text);
             CommandSourceStack from = source.withCallback(capture.callback());
-            outsideCurrentExecution(() -> server.getCommands().performPrefixedCommand(from, command));
-            JsonObject result = capture.describe("command", command);
+            // Parsed once: the journal's recorder reads this parse before it runs (where it writes, whom it gives to).
+            var parsed = server.getCommands().getDispatcher().parse(text, from);
+            Recorder rec = recorder;
+            Recording recording = records && rec != null && ua.zentix.almighty.audit.Journal.current() != null ? rec.before(parsed) : null;
+            JsonObject result;
+            try {
+                outsideCurrentExecution(() -> server.getCommands().performCommand(parsed, text));
+            } finally {
+                result = capture.describe("command", command);
+                if (recording != null) recording.after(result.get("ok").getAsBoolean() && !result.has("ran"));
+            }
             if (!laneRecords && guarded != null && globalCheck != null && result.get("ok").getAsBoolean() && !result.has("ran")
                     && globalCheck.changesGlobal(source, text)) {
                 guarded.unrecorded();
@@ -350,12 +379,15 @@ public final class CommandRunner {
 
     /** Commands as {@code who} at a place (declarative rules: as the rule's creator), logged at DEBUG. */
     public static JsonArray runAs(MinecraftServer server, ServerLevel level, Vec3 pos, List<String> commands, As who) {
-        return run(server, level, pos, null, commands, true, who, false);
+        return run(server, level, pos, null, commands, true, who, false, true);
     }
 
-    /** The journal's and the lane's own commands as the GM (restores, reads), logged at DEBUG: never marked (G51). */
+    /**
+     * The journal's and the lane's own commands as the GM (restores, reads), logged at DEBUG: never marked (G51) nor
+     * recorded (the undo's own record of a setting is the lane's).
+     */
     public static JsonArray runInternal(MinecraftServer server, ServerLevel level, Vec3 pos, List<String> commands) {
-        return run(server, level, pos, null, commands, true, As.GM, true);
+        return run(server, level, pos, null, commands, true, As.GM, true, false);
     }
 
     /** The source {@link #runAs} uses (zone checks before running). */

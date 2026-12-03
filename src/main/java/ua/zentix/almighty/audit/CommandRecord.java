@@ -1,0 +1,519 @@
+package ua.zentix.almighty.audit;
+
+import com.mojang.brigadier.ParseResults;
+import com.mojang.brigadier.RedirectModifier;
+import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.context.ParsedArgument;
+import com.mojang.brigadier.context.ParsedCommandNode;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.mojang.brigadier.tree.ArgumentCommandNode;
+import com.mojang.brigadier.tree.LiteralCommandNode;
+import com.mojang.logging.LogUtils;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.arguments.DimensionArgument;
+import net.minecraft.commands.arguments.coordinates.Coordinates;
+import net.minecraft.commands.arguments.selector.EntitySelector;
+import net.minecraft.commands.arguments.selector.EntitySelectorParser;
+import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import org.slf4j.Logger;
+import ua.zentix.almighty.act.CommandRunner;
+import ua.zentix.almighty.act.CommandVolume;
+import ua.zentix.almighty.bridge.Dispatch;
+import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.policy.CommandWalk;
+import ua.zentix.almighty.policy.effect.EffectTable;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Supplier;
+
+/**
+ * The journal records a GM command at the command itself, never through a hook on the game (undo reverts exactly what
+ * the GM's own operations recorded). Every GM command runs through {@code CommandRunner.run}, which parses it once and
+ * asks this recorder before running that parse; the effect tables say how ({@link EffectTable#recorded}):
+ * <ul>
+ * <li>{@code BOX}: the box the entry names ({@code fill}, {@code setblock}, {@code clone} with its destination,
+ * {@code data|item … block}, {@code loot insert|replace block}) is copied before the command, block states and block
+ * entity data, read only from loaded chunks ({@code getChunkNow}); after it, a position whose state changed is a block
+ * write (record types 2/3), one whose state stayed but whose block entity changed an edit (type 10).</li>
+ * <li>{@code AT}: the entities around where it spawns ({@code summon}'s {@code pos}) are listed before; the ones new
+ * after it are tagged and recorded (type 7). Nothing ticks between the two, so only the command added them.</li>
+ * <li>{@code ITEMS}: the slots of the online players its selectors match (every online player for a random selector)
+ * are copied before and after (type 5).</li>
+ * <li>{@code SETTINGS}: the global lane records them ({@code world/Consistency}); nothing here.</li>
+ * <li>{@code PARTIAL}, {@code UNRECORDED}: nothing is recorded and the change says its undo is partial.</li>
+ * </ul>
+ * Where it runs is read as vanilla runs it: the {@code execute} modifiers of the parse are applied to the source one by
+ * one ({@code RedirectModifier}, as brigadier's {@code ContextChain.runModifier}), keeping a source a condition drops
+ * (a superset costs a copy, never a missed write); {@code execute summon} and {@code if function} are not run twice,
+ * and a random selector in the chain, {@code execute store}, {@code execute summon} or a dimension argument of the
+ * command itself ({@code clone from|to}) leave the change partial instead. One command copies at most
+ * {@link #MAX_POSITIONS} positions; beyond, its change is partial. Cost, measured in
+ * {@code GmJournalGameTests.boxCopyCost}: a few ms for {@code 131 072} positions, the same order as the fill itself.
+ *
+ * <p>Why our own: WorldEdit and CoreProtect record at their own edit API or through global hooks, and the mod's promise
+ * is not to follow what the game does on its own; vanilla records nothing.
+ */
+public final class CommandRecord implements CommandRunner.Recorder {
+    private static final Logger LOG = LogUtils.getLogger();
+    /** Positions one command may copy: a clone's source and destination at the call's whole volume bound. */
+    public static final long MAX_POSITIONS = 2 * CommandVolume.MAX_PER_CALL;
+    /** How far around a spawn place new entities count as the command's (passengers, a slime split at once). */
+    static final double AT_REACH = 2;
+    private static final java.lang.reflect.Field ORDER = orderField();
+
+    /** The boxes recorded commands running on this thread copied: what they hold comes back on undo ({@code mixin/LevelMixin}). */
+    private static final ThreadLocal<java.util.ArrayDeque<List<Box>>> WRITING = ThreadLocal.withInitial(java.util.ArrayDeque::new);
+
+    private final Supplier<EffectTable> table;
+
+    public CommandRecord(Supplier<EffectTable> table) {
+        this.table = table;
+    }
+
+    /**
+     * Whether an undo would put back the block at {@code pos}: the open change already recorded it (a build's or an
+     * undo's write, an earlier command's), or a running recorded command copied it. Only such a block, broken by a
+     * knock-on update (a torch on a block a {@code fill … replace} removed), drops no item: an undo putting it back
+     * beside its drop would duplicate it (N9). Any other block drops as vanilla's: nothing brings it back.
+     */
+    public static boolean restores(net.minecraft.world.level.Level level, BlockPos pos) {
+        if (!(level instanceof ServerLevel server)) return false;
+        Journal.Change change = Journal.current();
+        if (change == null) return false;
+        for (List<Box> boxes : WRITING.get()) {
+            for (Box b : boxes) {
+                if (b.level() == server && b.contains(pos)) return true;
+            }
+        }
+        return change.covers(Mc.id(server.dimension()).toString(), pos);
+    }
+
+    /** What one command, or a function's lines together, will record. */
+    private static final class Plan {
+        final List<Box> boxes = new ArrayList<>();
+        final List<At> ats = new ArrayList<>();
+        final Map<UUID, ServerPlayer> players = new LinkedHashMap<>();
+        boolean allPlayers, unrecorded, unrestorable;
+        long positions;
+
+        boolean empty() {
+            return boxes.isEmpty() && ats.isEmpty() && players.isEmpty() && !allPlayers;
+        }
+
+        void add(Plan p) {
+            boxes.addAll(p.boxes);
+            ats.addAll(p.ats);
+            players.putAll(p.players);
+            allPlayers |= p.allPlayers;
+            unrecorded |= p.unrecorded;
+            unrestorable |= p.unrestorable;
+            positions += p.positions;
+        }
+    }
+
+    private record Box(ServerLevel level, int x0, int y0, int z0, int x1, int y1, int z1) {
+        long size() {
+            return (long) (x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1);
+        }
+
+        boolean contains(BlockPos p) {
+            return p.getX() >= x0 && p.getX() <= x1 && p.getY() >= y0 && p.getY() <= y1 && p.getZ() >= z0 && p.getZ() <= z1;
+        }
+    }
+
+    private record At(ServerLevel level, Vec3 pos) {
+        AABB area() {
+            return new AABB(pos, pos).inflate(AT_REACH);
+        }
+    }
+
+    @Override
+    public CommandRunner.Recording before(ParseResults<CommandSourceStack> parsed) {
+        Journal.Change change = Journal.current();
+        if (change == null) return null;
+        Plan plan;
+        try {
+            plan = plan(parsed, false);
+        } catch (RuntimeException e) {
+            LOG.warn("Almighty journal: could not read a command for its record: {}", e.toString());
+            change.unrecorded();
+            return null;
+        }
+        return start(parsed.getContext().getSource().getServer(), change, plan);
+    }
+
+    /**
+     * The owner's function in one go (vanilla runs its lines, not {@code CommandRunner}): its lines' boxes, spawn
+     * places and players together around the whole run. A line whose places depend on an {@code execute} cannot be
+     * placed before earlier lines ran, so it is not recorded and the change is partial.
+     */
+    public <T, E extends Exception> T around(CommandSourceStack source, List<String> lines, Dispatch.ThrowingSupplier<T, E> work) throws E {
+        Journal.Change change = Journal.current();
+        if (change == null) return work.get();
+        Plan all = new Plan();
+        try {
+            var dispatcher = source.getServer().getCommands().getDispatcher();
+            for (String line : lines) {
+                String t = line.strip();
+                if (t.isEmpty() || t.startsWith("#")) continue;
+                ParseResults<CommandSourceStack> parsed = dispatcher.parse(t.startsWith("/") ? t.substring(1) : t, source);
+                if (!CommandWalk.complete(parsed)) continue;
+                all.add(plan(parsed, true));
+            }
+        } catch (RuntimeException e) {
+            LOG.warn("Almighty journal: could not read a function for its record: {}", e.toString());
+            all = new Plan();
+            all.unrecorded = true;
+        }
+        if (all.positions > MAX_POSITIONS) {
+            all.boxes.clear();
+            all.unrecorded = true;
+        }
+        CommandRunner.Recording r = start(source.getServer(), change, all);
+        boolean ran = false;
+        try {
+            T out = work.get();
+            ran = true;
+            return out;
+        } finally {
+            if (r != null) r.after(ran);
+        }
+    }
+
+    /** How one parsed command records; {@code inFunction}: its sources may depend on earlier lines. */
+    private Plan plan(ParseResults<CommandSourceStack> parsed, boolean inFunction) {
+        Plan plan = new Plan();
+        String input = parsed.getReader().getString();
+        CommandContext<CommandSourceStack> ctx = parsed.getContext().build(input);
+        List<CommandSourceStack> sources = List.of(ctx.getSource());
+        boolean moved = false;
+        CommandContext<CommandSourceStack> last = ctx;
+        // The builders beside the contexts: only they list a context's parsed arguments.
+        com.mojang.brigadier.context.CommandContextBuilder<CommandSourceStack> b = parsed.getContext(), lastBuilt = b;
+        for (CommandContext<CommandSourceStack> c = ctx; c.getChild() != null; c = c.getChild(), b = b.getChild()) {
+            last = c.getChild();
+            lastBuilt = b.getChild();
+            boolean summon = false;
+            for (ParsedCommandNode<CommandSourceStack> n : c.getNodes()) {
+                if (n.getNode() instanceof LiteralCommandNode<CommandSourceStack> l) {
+                    // execute summon spawns what no record follows; execute store writes a score, block, entity or
+                    // storage after the command, which no record covers either.
+                    if (l.getLiteral().equals("summon")) summon = true;
+                    if (l.getLiteral().equals("store")) plan.unrecorded = true;
+                }
+            }
+            for (ParsedArgument<CommandSourceStack, ?> a : b.getArguments().values()) {
+                if (a.getResult() instanceof EntitySelector s && random(s)) plan.unrecorded = true;
+            }
+            if (summon) {
+                plan.unrecorded = true;
+                continue;
+            }
+            RedirectModifier<CommandSourceStack> m = c.getRedirectModifier();
+            // No modifier (execute … run), or one vanilla runs itself (if|unless function): the source goes on as it is.
+            if (m == null || m instanceof net.minecraft.commands.execution.CustomModifierExecutor<?>) continue;
+            moved = true;
+            List<CommandSourceStack> next = new ArrayList<>();
+            for (CommandSourceStack src : sources) {
+                Collection<CommandSourceStack> out;
+                try {
+                    out = m.apply(c.copyFor(src));
+                } catch (CommandSyntaxException | RuntimeException e) {
+                    out = List.of();
+                }
+                // A condition or selector that drops this source keeps it here: a superset only costs a copy.
+                if (out.isEmpty()) next.add(src);
+                else next.addAll(out);
+                if (next.size() > CommandWalk.MAX_FORKS) {
+                    plan.unrecorded = true;
+                    return plan;
+                }
+            }
+            sources = next;
+        }
+        var dispatcher = ctx.getSource().getServer().getCommands().getDispatcher();
+        EffectTable t = table.get();
+        EffectTable.Match match = t.lookup(CommandWalk.path(dispatcher, parsed));
+        EffectTable.Recorded how = t.recorded(match);
+        switch (how) {
+            case NOTHING, SETTINGS -> {}
+            case PARTIAL -> plan.unrestorable = true;
+            case UNRECORDED -> plan.unrecorded = true;
+            case BOX, AT, ITEMS -> {
+                if (inFunction && moved || plan.unrecorded) {
+                    plan.unrecorded = true;
+                    break;
+                }
+                // The command changes what the entry calls journal only partly (clone: what flows out of it).
+                EffectTable.Entry e = match.entry();
+                if (how != EffectTable.Recorded.ITEMS
+                        && t.undoable(match, EffectTable.Target.NONE, e.kind(EffectTable.Target.NONE)) == EffectTable.Undoable.PARTIAL) {
+                    plan.unrestorable = true;
+                }
+                switch (how) {
+                    case BOX -> boxes(plan, last, sources, e.box());
+                    case AT -> ats(plan, last, sources, e.at());
+                    default -> players(plan, lastBuilt, sources, t, match);
+                }
+            }
+        }
+        return plan;
+    }
+
+    private static void boxes(Plan plan, CommandContext<CommandSourceStack> last, List<CommandSourceStack> sources, List<String> box) {
+        for (ParsedCommandNode<CommandSourceStack> n : last.getNodes()) {
+            // A copy into or out of another dimension (clone from|to) names its levels by argument: not recorded.
+            if (n.getNode() instanceof ArgumentCommandNode<CommandSourceStack, ?> a && a.getType() instanceof DimensionArgument) {
+                plan.unrecorded = true;
+                return;
+            }
+        }
+        Set<String> names = last.getNodes().stream().map(n -> n.getNode().getName()).collect(java.util.stream.Collectors.toSet());
+        String[] args = new String[box.size()];
+        for (int i = 0; i < args.length; i++) {
+            args[i] = EffectTable.Entry.argument(box.get(i), names);
+            if (args[i] == null) {
+                plan.unrecorded = true;
+                return;
+            }
+        }
+        for (CommandSourceStack src : sources) {
+            BlockPos a, b;
+            try {
+                a = last.getArgument(args[0], Coordinates.class).getBlockPos(src);
+                b = last.getArgument(args[1], Coordinates.class).getBlockPos(src);
+            } catch (RuntimeException e) {
+                plan.unrecorded = true;
+                return;
+            }
+            Box first = new Box(src.getLevel(), Math.min(a.getX(), b.getX()), Math.min(a.getY(), b.getY()), Math.min(a.getZ(), b.getZ()),
+                    Math.max(a.getX(), b.getX()), Math.max(a.getY(), b.getY()), Math.max(a.getZ(), b.getZ()));
+            plan.boxes.add(first);
+            plan.positions += first.size();
+            if (args.length > 2) {
+                // The destination: the source box's size from its lower corner (clone).
+                BlockPos d = last.getArgument(args[2], Coordinates.class).getBlockPos(src);
+                Box to = new Box(src.getLevel(), d.getX(), d.getY(), d.getZ(), d.getX() + first.x1 - first.x0, d.getY() + first.y1 - first.y0,
+                        d.getZ() + first.z1 - first.z0);
+                plan.boxes.add(to);
+                plan.positions += to.size();
+            }
+            if (plan.positions > MAX_POSITIONS) {
+                plan.boxes.clear();
+                plan.unrecorded = true;
+                return;
+            }
+        }
+    }
+
+    private static void ats(Plan plan, CommandContext<CommandSourceStack> last, List<CommandSourceStack> sources, String at) {
+        Set<String> names = last.getNodes().stream().map(n -> n.getNode().getName()).collect(java.util.stream.Collectors.toSet());
+        String arg = EffectTable.Entry.argument(at, names);
+        for (CommandSourceStack src : sources) {
+            // A spawn without the argument happens where its source stands.
+            Vec3 p = arg == null ? src.getPosition() : last.getArgument(arg, Coordinates.class).getPosition(src);
+            plan.ats.add(new At(src.getLevel(), p));
+        }
+    }
+
+    private static void players(Plan plan, com.mojang.brigadier.context.CommandContextBuilder<CommandSourceStack> last, List<CommandSourceStack> sources, EffectTable t,
+                                EffectTable.Match match) {
+        boolean named = false;
+        for (ParsedArgument<CommandSourceStack, ?> a : last.getArguments().values()) {
+            if (!(a.getResult() instanceof EntitySelector s)) continue;
+            named = true;
+            if (random(s)) {
+                plan.allPlayers = true;
+                continue;
+            }
+            for (CommandSourceStack src : sources) {
+                List<? extends Entity> found;
+                try {
+                    found = s.findEntities(src);
+                } catch (CommandSyntaxException e) {
+                    continue;
+                }
+                for (Entity e : found) {
+                    if (e instanceof ServerPlayer p) {
+                        plan.players.put(p.getUUID(), p);
+                    } else if (t.undoable(match, EffectTable.Target.ENTITIES, match.entry().kind(EffectTable.Target.ENTITIES)) != EffectTable.Undoable.JOURNAL) {
+                        // A mob's or a bot's slots are not recorded: undo does not give them back.
+                        plan.unrestorable = true;
+                    }
+                }
+            }
+        }
+        // No player named (a bare clear): the command acts on whoever runs it.
+        if (!named) {
+            for (CommandSourceStack src : sources) {
+                if (src.getEntity() instanceof ServerPlayer p) plan.players.put(p.getUUID(), p);
+                else if (src.getEntity() != null) plan.unrestorable = true;
+            }
+        }
+    }
+
+    /** Whether a selector picks at random ({@code @r}, {@code sort=random}): who it picks now is not who it picks when run. */
+    private static boolean random(EntitySelector s) {
+        try {
+            return ORDER != null && ORDER.get(s) == EntitySelectorParser.ORDER_RANDOM;
+        } catch (IllegalAccessException e) {
+            return true;
+        }
+    }
+
+    private static java.lang.reflect.Field orderField() {
+        try {
+            return ua.zentix.almighty.platform.Reflect.field(EntitySelector.class, "order");
+        } catch (IllegalStateException e) {
+            LOG.error("Almighty journal: EntitySelector.order not found; commands with a selector are not recorded", e);
+            return null;
+        }
+    }
+
+    /** Copy what {@code plan} names now; the recording records what changed when {@code after} is called. */
+    private static CommandRunner.Recording start(MinecraftServer server, Journal.Change change, Plan plan) {
+        // A command that never ran (a typo, a refusal) changed nothing: only one that ran marks the change.
+        if (plan.empty()) {
+            if (!plan.unrestorable && !plan.unrecorded) return null;
+            return ran -> {
+                if (ran && plan.unrecorded) change.unrecorded();
+                if (ran && plan.unrestorable) change.unrestorable();
+            };
+        }
+        if (ORDER == null && (!plan.ats.isEmpty() || !plan.players.isEmpty())) change.unrecorded();
+        List<Copy> copies = copies(plan.boxes);
+        Map<At, Set<UUID>> around = new LinkedHashMap<>();
+        for (At at : plan.ats) {
+            Set<UUID> there = new java.util.HashSet<>();
+            for (Entity e : at.level().getEntities((Entity) null, at.area(), e -> true)) there.add(e.getUUID());
+            around.put(at, there);
+        }
+        Collection<ServerPlayer> targets = plan.allPlayers ? server.getPlayerList().getPlayers() : plan.players.values();
+        List<PlayerSnapshot.Live> players = PlayerSnapshot.capture(targets);
+        List<Box> boxes = List.copyOf(plan.boxes);
+        WRITING.get().push(boxes);
+        return ran -> {
+            WRITING.get().remove(boxes);
+            if (ran && plan.unrecorded) change.unrecorded();
+            if (ran && plan.unrestorable) change.unrestorable();
+            for (Copy c : copies) c.record(change);
+            Set<UUID> seen = new java.util.HashSet<>();
+            around.forEach((at, before) -> {
+                String dim = Mc.id(at.level().dimension()).toString();
+                for (Entity e : at.level().getEntities((Entity) null, at.area(), e -> true)) {
+                    if (before.contains(e.getUUID())) continue;
+                    summoned(change, dim, e, seen);
+                    for (Entity p : e.getIndirectPassengers()) summoned(change, dim, p, seen);
+                }
+            });
+            PlayerSnapshot.record(server, change, players);
+        };
+    }
+
+    private static void summoned(Journal.Change change, String dim, Entity e, Set<UUID> seen) {
+        if (e instanceof Player || !seen.add(e.getUUID())) return;
+        change.summoned(dim, e);
+    }
+
+    /** The boxes as copies, each position once (boxes of one level may overlap: a clone onto itself, two forks). */
+    private static List<Copy> copies(List<Box> boxes) {
+        List<Copy> out = new ArrayList<>();
+        Map<ServerLevel, LongOpenHashSet> seen = boxes.size() > 1 ? new java.util.IdentityHashMap<>() : null;
+        for (Box b : boxes) out.add(new Copy(b, seen == null ? null : seen.computeIfAbsent(b.level(), k -> new LongOpenHashSet())));
+        return out;
+    }
+
+    /** One box as it stood before the command: state ids (-1: not copied) and block entity data by index. */
+    private static final class Copy {
+        final Box box;
+        final String dim;
+        final int[] states;
+        final Long2ObjectOpenHashMap<CompoundTag> tags = new Long2ObjectOpenHashMap<>();
+
+        Copy(Box box, LongOpenHashSet seen) {
+            this.box = box;
+            this.dim = Mc.id(box.level().dimension()).toString();
+            this.states = new int[(int) box.size()];
+            java.util.Arrays.fill(states, -1);
+            ServerLevel level = box.level();
+            BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+            for (int x = box.x0(); x <= box.x1(); x++) {
+                for (int z = box.z0(); z <= box.z1(); z++) {
+                    // Only what is loaded: vanilla's block commands refuse unloaded places, so nothing is written there.
+                    LevelChunk chunk = level.getChunkSource().getChunkNow(x >> 4, z >> 4);
+                    if (chunk == null) continue;
+                    for (int y = Math.max(box.y0(), Mc.minBuildHeight(level)); y <= Math.min(box.y1(), Mc.maxBuildHeight(level) - 1); y++) {
+                        p.set(x, y, z);
+                        if (seen != null && !seen.add(p.asLong())) continue;
+                        BlockState s = chunk.getBlockState(p);
+                        int i = index(x, y, z);
+                        states[i] = Block.getId(s);
+                        if (s.hasBlockEntity()) {
+                            // IMMEDIATE: a chunk's pending block entity (worldgen loot) is made now, as the command would.
+                            BlockEntity be = chunk.getBlockEntity(p, LevelChunk.EntityCreationType.IMMEDIATE);
+                            if (be != null) tags.put(i, be.saveWithFullMetadata(level.registryAccess()));
+                        }
+                    }
+                }
+            }
+        }
+
+        int index(int x, int y, int z) {
+            int sy = box.y1() - box.y0() + 1, sz = box.z1() - box.z0() + 1;
+            return ((x - box.x0()) * sz + (z - box.z0())) * sy + (y - box.y0());
+        }
+
+        /** What changed since the copy, into {@code change}: block writes (types 2/3, 8) and block entity edits (type 10). */
+        void record(Journal.Change change) {
+            ServerLevel level = box.level();
+            BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+            for (int x = box.x0(); x <= box.x1(); x++) {
+                for (int z = box.z0(); z <= box.z1(); z++) {
+                    LevelChunk chunk = level.getChunkSource().getChunkNow(x >> 4, z >> 4);
+                    if (chunk == null) continue;
+                    for (int y = box.y0(); y <= box.y1(); y++) {
+                        int i = index(x, y, z);
+                        if (states[i] < 0) continue;
+                        p.set(x, y, z);
+                        BlockState now = chunk.getBlockState(p);
+                        CompoundTag before = tags.get(i);
+                        BlockEntity be = now.hasBlockEntity() ? chunk.getBlockEntity(p, LevelChunk.EntityCreationType.CHECK) : null;
+                        try {
+                            if (Block.getId(now) != states[i]) {
+                                BlockPos at = p.immutable();
+                                change.record(dim, at, Block.stateById(states[i]), now, before);
+                                if (be instanceof net.minecraft.world.Container box) change.left(dim, at, Journal.contents(box));
+                            } else if (before != null && be != null && !before.equals(be.saveWithFullMetadata(level.registryAccess()))) {
+                                BlockPos at = p.immutable();
+                                if (!change.covers(dim, at)) change.beforeEdit(dim, at, before);
+                            }
+                        } catch (RuntimeException e) {
+                            change.unrecorded();
+                            LOG.warn("Almighty journal: could not record {}: {}", p, e.toString());
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

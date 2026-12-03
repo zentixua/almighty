@@ -3,8 +3,8 @@ loaderVersion = "${loader_version_range}"
 license = "${mod_license}"
 issueTrackerURL = "${mod_url}/issues"
 
-# Three mixins, each where no API exists: respawning a bot with its own class (mixin/PlayerListMixin), the change
-# journal's hook on block writes (mixin/LevelChunkMixin) and on emptying containers before them (mixin/ClearableMixin).
+# Two mixins, each where no API exists: respawning a bot with its own class (mixin/PlayerListMixin), and no drops from
+# blocks a GM build, undo or recorded command breaks through its knock-on updates (mixin/LevelMixin).
 [[mixins]]
 config = "almighty.mixins.json"
 

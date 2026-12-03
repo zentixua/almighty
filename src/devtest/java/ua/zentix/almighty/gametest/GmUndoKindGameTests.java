@@ -180,7 +180,7 @@ public final class GmUndoKindGameTests {
 
     /** An entity by tag in the test area. */
     private static net.minecraft.world.entity.Entity tagged(GameTestHelper h, String tag) {
-        var box = new net.minecraft.world.phys.AABB(h.absolutePos(new BlockPos(-2, 0, -2)).getCenter(), h.absolutePos(new BlockPos(12, 6, 12)).getCenter());
+        var box = new net.minecraft.world.phys.AABB(h.absolutePos(new BlockPos(5, 3, 5))).inflate(8);
         for (var e : h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.Entity.class, box)) if (Mc.tags(e).contains(tag)) return e;
         return null;
     }

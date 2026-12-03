@@ -20,7 +20,7 @@ kinds = ["world.rules", "others.harm"]
 max_level = 2
 
 [roles.admin]
-kinds = ["server.admin"]
+kinds = ["others.observe", "server.admin"]
 max_level = 3
 
 [limits]

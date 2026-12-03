@@ -107,6 +107,7 @@ public final class GmUndoKindGameTests {
         GmServer gm = gm(h);
         Set<String> journal = new TreeSet<>(gm.effects().table().journalKinds().keySet());
         journal.remove(Effect.READ);
+        journal.remove("others.observe");   // a read of another player: nothing to undo (G78)
         check(journal.contains("blocks") && journal.size() > 5, "the shipped table marks kinds journal: " + journal);
         String name = "e38cover";
         ServerPlayer p = player(h, name, UUID.randomUUID());

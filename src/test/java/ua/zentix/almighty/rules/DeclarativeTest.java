@@ -35,6 +35,8 @@ class DeclarativeTest {
                 JsonParser.parseString("[\"cancel\", {\"say\":\"no, {player.name}\", \"to\":\"{player.name}\"}, {\"command\":\"tp {player.name} 0 64 0\"}]"));
         assertEquals(3, d.then().size());
         assertTrue(d.cancels() && d.commands());
+        assertTrue(d.fillsFields(), "G78: a say or command filled from the event reports it, as emit does");
+        assertFalse(Declarative.parse(null, JsonParser.parseString("[{\"say\":\"welcome!\"}]")).fillsFields(), "plain words report nothing");
         Declarative.Creator steve = new Declarative.Creator("gm", java.util.UUID.randomUUID(), "Steve");
         assertTrue(d.saysToAll(steve), "a templated name may be anyone: speaking to all");
         assertTrue(!Declarative.speaksToAll("steve", "chat", steve) && Declarative.speaksToAll("steve", "title", steve), "only a chat line to oneself is a reply");

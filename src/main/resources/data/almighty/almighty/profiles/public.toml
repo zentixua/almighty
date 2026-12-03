@@ -19,7 +19,7 @@ kinds = ["chat.all", "self.move", "self.items", "spawn", "world.shared"]
 max_level = 2
 
 [roles.admin]
-kinds = ["self.creative", "world.explosive", "world.rules", "others.give", "others.move", "others.prank",
+kinds = ["others.observe", "self.creative", "world.explosive", "world.rules", "others.give", "others.move", "others.prank",
     "others.take", "others.harm", "server.admin"]
 max_level = 3
 

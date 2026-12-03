@@ -125,7 +125,7 @@ public final class Setup {
             Map.entry("self.items", "get items"), Map.entry("spawn", "summon mobs"), Map.entry("world.shared", "change time and weather"),
             Map.entry("world.explosive", "use explosives and fire"), Map.entry("others.give", "give to others"),
             Map.entry("others.move", "teleport others"), Map.entry("others.prank", "prank others"),
-            Map.entry("others.take", "take others' items"), Map.entry("others.harm", "hurt or kill others"),
+            Map.entry("others.take", "take others' items"), Map.entry("others.observe", "look into others' places and inventories"), Map.entry("others.harm", "hurt or kill others"),
             Map.entry("world.rules", "change game rules"), Map.entry("server.admin", "op, ban, kick, whitelist"),
             Map.entry("code", "run code"), Map.entry("mods", "run unknown mod commands"), Map.entry("*", "everything"));
 

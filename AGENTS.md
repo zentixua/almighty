@@ -444,7 +444,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `#almighty:explosive` placed by setblock or fill, and an entity's NBT that explodes: explosive `Passengers`, `ignited`,
   `ExplosionRadius`/`ExplosionPower` as the size, `EffectReader.explosiveNbt`), a
   move of another player below the world's floor as `others.harm` (G74), lowering another player's experience as
-  `others.take` (G77), a harmful effect on another player as `others.prank` (≤ 30 s, not instant damage, wither or poison above I) or
+  `others.take` (G77), a reading another player's data (`data get entity`) as `others.observe` (G78: admins in every template, as `observe.players`),
+  a harmful effect on another player as `others.prank` (≤ 30 s, not instant damage, wither or poison above I) or
   `others.harm`, the content limit that refuses it, and `undoable` (E3.8, ADR-2: `journal|partial|none`, what an
   undo of its change brings back; a kind's default in the tables' top-level `undoable`, an entry's own value or values
   by target win; an unnamed kind is none; shown in `/almighty check`, the effect JSON and each command's result line).
@@ -1241,7 +1242,7 @@ Scripts and rules run Groovy on the server thread. Variables: `server`, `gm` (`c
 as an entity, `emit(data)` as an `emit` feed event, `fields(event)`, `player(name)`, `level(dim)`, `bot(name)` with
 `act(steps[, replace])`, `send(packet)`, `ship(name)`/`ships()` for Sable ships), `state` (shared map until server
 stop), plus `args` for scripts, `event` and `rule` for rules. Common game classes are imported (`Scripts.IMPORTS`).
-A rule without a script writes event properties to the feed (below owner, that and `emit` need `observe.players`,
+A rule without a script writes event properties to the feed (below owner, that, `emit`, `wake` and a `say` or `command` filled from `{fields}` (G78) need `observe.players`,
 checked at add and at each fire: the fields carry players' names and places); a rule script's return value is ignored; only
 `gm.emit` writes to the feed.
 

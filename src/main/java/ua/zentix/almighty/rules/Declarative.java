@@ -87,6 +87,15 @@ public final class Declarative {
             return then.stream().anyMatch(a -> a.kind.equals("emit"));
         }
 
+        /**
+         * G78: a say or command filled from the event's fields hands its creator what the event knows (another player's
+         * place, what they hold), as emit does.
+         */
+        public boolean fillsFields() {
+            return then.stream().anyMatch(a -> (a.kind.equals("say") || a.kind.equals("command"))
+                    && (hasFields(a.text) || a.to != null && hasFields(a.to)));
+        }
+
         /** Whether the rule's script runs as one of the actions (E5.1). */
         public boolean scripts() {
             return then.stream().anyMatch(a -> a.kind.equals("script"));

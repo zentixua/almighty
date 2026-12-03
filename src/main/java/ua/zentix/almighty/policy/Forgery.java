@@ -1,25 +1,38 @@
 package ua.zentix.almighty.policy;
 
+import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.ParseResults;
+import com.mojang.brigadier.context.StringRange;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.arguments.MessageArgument;
+
 import java.text.Normalizer;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * The text-level half of the forgery guard (plan 4.8): text that passes for the server's own {@code [Almighty]}
+ * The letters half of the forgery guard (plan 4.8): text that passes for the server's own {@code [Almighty]}
  * prompts, or writes the game master's name as a speaker. A forged "[Almighty] … [Allow]" in tellraw, a sign, a book
  * or a dialog would talk an admin into clicking or typing an approval. These stay hard and are read on the letters of
- * the whole text after undoing every escape ({@code \}u, {@code \}U, {@code \}x, {@code \}N{…}, at any depth), folding
- * case, accents and look-alike letters: no spelling, split or quoting hides the name, so no parse is needed for them.
+ * each piece of text (a command's arguments as vanilla parses them, {@link #refusal}; a bot's chat or sign
+ * line, which is not a command) after undoing every escape ({@code \}u, {@code \}U, {@code \}x, {@code \}N{…}, at any depth), folding
+ * case, accents and look-alike letters: no spelling, split or quoting inside a piece hides the name.
  * Everything that depends on a component's structure (clicks that act as whoever clicks, now the liftable kind
  * {@code speak.clicks}; parts that show the world's own text; translation format codes; what the parts show once
- * keys are taken out) is read on vanilla's parse of the command, {@link ComponentCheck} (E2.10). Pure.
+ * keys are taken out) is read on vanilla's parse of the command, {@link ComponentCheck} (E2.10). Pure but for
+ * {@link #refusal}, which parses on the server thread.
  */
 public final class Forgery {
     public static final String PREFIX = "[almighty]";
     private static final Pattern ESCAPE = Pattern.compile("\\\\+(?:u([0-9a-fA-F]{4})|U([0-9a-fA-F]{8})|x([0-9a-fA-F]{2})|N\\{([^}]{1,64})})");
-    private static final Pattern SAY = Pattern.compile("^(minecraft:)?(say|me)\\b");
+    /**
+     * An argument written as a plain resource id or tag ({@code almighty_test:god}, {@code #minecraft:logs}): it shows
+     * nothing to anyone, and no bracket or "name: " fits in one.
+     */
+    private static final Pattern ID = Pattern.compile("#?[a-z0-9_.-]+(:[a-z0-9_./-]+)?");
     /** Letters that look like Latin ones in chat fonts (Cyrillic, Greek, IPA, small capitals): folded first. */
     private static final Map<Character, Character> LOOKALIKE = lookalikes(
             "аa еe оo рp сc уy хx іi јj һh ԁd ӏl мm тt гr үy ӯy ԛq ԝw ѕs ꙇi "
@@ -31,19 +44,32 @@ public final class Forgery {
 
     private Forgery() {}
 
-    /** Why {@code command} may not run below owner, or null: {@link #text}, and no {@code say}/{@code me} under a name that prints as the marker. */
-    public static String refusal(String command) {
-        String why = text(command);
-        if (why != null) return why;
+    /**
+     * Why {@code command} may not run below owner, or null; read on vanilla's parse (server thread): {@link #text} on
+     * what each argument says as written (messages, components, NBT, items, names), never on literals or resource ids
+     * ({@code function almighty_test:god} names no one), and no {@code say}/{@code me} under a name that prints as the
+     * marker. A text vanilla does not parse as a whole command never runs, so it is not refused here.
+     */
+    public static String refusal(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command) {
+        String text = command.startsWith("/") ? command.substring(1) : command;
+        ParseResults<CommandSourceStack> parsed = dispatcher.parse(text, CommandWalk.full(source));
+        if (!CommandWalk.complete(parsed)) return null;
+        String input = parsed.getReader().getString();
+        String[] why = {null};
+        CommandWalk.read(dispatcher, parsed, new CommandWalk.Reader() {
+            @Override
+            public void argument(String name, Object value, StringRange range, boolean inExecute) {
+                String written = range.get(input);
+                if (why[0] == null && !(ID.matcher(written).matches() && !(value instanceof MessageArgument.Message))) why[0] = text(written);
+            }
+        });
+        if (why[0] != null) return why[0];
         // The game master's own command source carries its display name: with the default "Almighty", vanilla say
         // prints "[Almighty] …", the server's own marker (review of the UI pass); me prints "* Almighty …".
-        if (markerName(ua.zentix.almighty.GmConfig.name())) {
-            for (String seg : DenyList.segments(fold(decode(command)))) {
-                if (SAY.matcher(trim(seg)).find()) {
-                    return "Below owner, say and me print the game master's name in brackets, as the server's own [Almighty] lines read:"
-                            + " use the say method instead";
-                }
-            }
+        List<String> path = CommandWalk.path(dispatcher, parsed);
+        if (!path.isEmpty() && (path.get(0).equals("say") || path.get(0).equals("me")) && markerName(ua.zentix.almighty.GmConfig.name())) {
+            return "Below owner, say and me print the game master's name in brackets, as the server's own [Almighty] lines read:"
+                    + " use the say method instead";
         }
         return null;
     }
@@ -78,7 +104,7 @@ public final class Forgery {
     /**
      * Whether shown text (a say line) writes the game master's display name as a speaker, as its own lines start:
      * the name, then {@code :} followed by a space or the end ("Merlin: hi"), or an arrow ({@code →}, {@code ->}:
-     * "Merlin → you"). Folded as {@link #refusal} folds (case, accents, look-alike letters, escapes, colour codes),
+     * "Merlin → you"). Folded as {@link #text} folds (case, accents, look-alike letters, escapes, colour codes),
      * but nothing else is taken out, so {@code minecraft:stone} or {@code "text":"…"} never match a name "Minecraft"
      * or "Text". A name and a colon in separate text parts are not read together.
      */
@@ -106,7 +132,7 @@ public final class Forgery {
         return p.matcher(folded.replaceAll("§.", "")).find();
     }
 
-    /** Whether shown text (a say line, a rule's say) passes for the server's prefix, folded as {@link #refusal} does. */
+    /** Whether shown text (a say line, a rule's say) passes for the server's prefix, folded as {@link #text} does. */
     public static boolean prefix(String shown) {
         return letters(fold(decode(shown))).contains("almighty");
     }

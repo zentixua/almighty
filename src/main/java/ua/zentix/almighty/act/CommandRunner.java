@@ -226,17 +226,18 @@ public final class CommandRunner {
                 results.add(started);
                 continue;
             }
-            // Scripts and rules reach here without the bridge's per-call check: the deny list applies to every GM command.
-            String denied = DenyList.command(command);
-            if (denied != null) {
-                LOG.warn("GM: refused /{}: {}", command.startsWith("/") ? command.substring(1) : command, denied);
-                throw new IllegalArgumentException("denied: " + denied);
-            }
             Capture capture = new Capture();
             String text = command.startsWith("/") ? command.substring(1) : command;
             CommandSourceStack source = source(server, level, pos, capture, who);
             if (as != null && as.level() instanceof ServerLevel own) {
                 source = source.withEntity(as).withLevel(own).withPosition(as.position()).withRotation(as.getRotationVector());
+            }
+            // Scripts and rules reach here without the bridge's per-call check: the deny list applies to every GM command,
+            // read on its parse with the source it runs with.
+            String denied = DenyList.command(server.getCommands().getDispatcher(), source, command);
+            if (denied != null) {
+                LOG.warn("GM: refused /{}: {}", text, denied);
+                throw new IllegalArgumentException("denied: " + denied);
             }
             // G13: a script's or rule's command below the owner whose box meets another request's hold does not run,
             // decided from its parse before it writes anything (never a write cut halfway: drops, cleared chests).
@@ -294,6 +295,9 @@ public final class CommandRunner {
         Vec3 pos = origin(level, args);
         Capture capture = new Capture();
         CommandSourceStack source = source(server, level, pos, capture, who);
+        // Vanilla runs the whole function: the deny list reads each line first (continued lines joined, macros filled),
+        // whoever calls (the bridge's check before anyone is asked may have timed out).
+        DenyList.commands(server.getCommands().getDispatcher(), source, "function", args.raw());
         ResourceLocation id = ResourceLocation.fromNamespaceAndPath(Almighty.ID, "inline");
         CommandFunction<CommandSourceStack> function;
         InstantiatedFunction<CommandSourceStack> instance;

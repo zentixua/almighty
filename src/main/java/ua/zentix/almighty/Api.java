@@ -509,12 +509,9 @@ public final class Api {
                     }
                 }
                 if (spec.decl().commands()) {
-                    // The same checks a command call gets below owner, on the template (fields fill only plain names and numbers).
+                    // The same checks a command call gets below owner, on the template (fields fill only plain names and
+                    // numbers): the forgery guard and the decision by effect, on the server thread (decideRuleTemplates).
                     gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.COMMAND, "a rule that runs commands");
-                    for (ua.zentix.almighty.rules.Declarative.Action c : spec.decl().actions("command")) {
-                        String forged = ua.zentix.almighty.policy.Forgery.refusal(c.text());
-                        if (forged != null) throw new RpcException(403, "policy", forged);
-                    }
                 }
             }
             ua.zentix.almighty.rules.Declarative.Creator mine = creator;

@@ -109,14 +109,25 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   effect, today's answer and every layer. Tests: `EffectTableTest`, `CheckCommandTest`, `DecideTest`,
   GameTest `GmEffectsGameTests`, `GmDecideGameTests`.
 
-- `policy/DenyList`: built-in deny list, refused for every agent and harness: `stop` (but as its own command call, E6.1),
-  `save-off`, `save-all flush`, `forceload add`, numbers that freeze the server (G98, `DenyList.CAPS`: `tick rate` > 100,
-  `gamerule randomTickSpeed` > 100, `maxCommandChainLength`/`maxCommandForkCount` > 1 048 576, either spelling), `almighty …` (agents and policy are the owner's),
-  far commands, builds, areas and bot spawns in a region a compat module declares unsafe (`world/UnsafeRegions`, set
+- `policy/DenyList`: built-in deny list, refused for every agent and harness. Commands are read on vanilla's parse
+  (`CommandWalk.read`, nothing resolved): the command that finally runs after `execute … run` and `return run`,
+  aliases named by their target, its numbers and coordinates as parsed; a text vanilla does not parse as a whole
+  command never runs and is not refused (`minecraft:save-off`, `STOP`), and words that only mention a command (`say
+  stop the server`) pass. Lines are read as vanilla reads them: one leading `/` dropped, and trimmed as a function
+  line is (control characters too). Refused by their literals (`DenyList.DENIED`): `stop` (but as its own command
+  call, E6.1), `save-off`, `save-all flush`, `forceload add`, `gm` (a GM bot's own `/gm` chat is allowed), `almighty
+  …` (agents and policy are the owner's), `reload` and `datapack enable|disable` (E6.2, but a plain line of a command
+  call, which `act/Reloads` runs off the tick); numbers that freeze the server (G98: `tick rate` > 100, the game
+  rules in `DenyList.RULE_CAPS` keyed by the folded name, so 1.21.1's `randomTickSpeed` and 26.x's
+  `minecraft:random_tick_speed` are one entry: random ticks > 100, chain length and forks > 1 048 576); far commands
+  (their coordinates where `execute positioned` moved them), builds, areas and bot spawns in a region a compat module declares unsafe (`world/UnsafeRegions`, set
   at start from `Compat.unsafeRegions`: Sable's plots, |x| or |z| ≥ 20 000 000, `compat/sable/SablePlots`, only while
   Sable is installed; E2.9), bot chat commands; script accident guard (tickets, `getChunk`, threads and deferred tasks,
   bus listeners, sleeping, JVM exit, processes), read from the Groovy parse (`script/ScriptGuard`, a compilation
   customizer at conversion, so a comment or string naming a call is not refused; E2.9). Below the crash cap, `tick
-  rate` is decided by effect as any command (kind `world.rules`). Checked in `Dispatch` (403 `denied`), again for every
-  GM command at run time (`CommandRunner.run`: scripts and rules) and in `Scripts.compile` (rules loaded from a file).
+  rate` is decided by effect as any command (kind `world.rules`). Checked in `Dispatch` (403 `denied`; scripts,
+  builds and spawns on the bridge thread, `DenyList.commands` for command, function and bot.act lines on the server
+  thread before anyone is asked), again for every GM command at run time (`CommandRunner.run`: scripts and rules),
+  for every line of a function vanilla runs whole (`CommandRunner.function`) and in `Scripts.compile` (rules loaded
+  from a file).
   An accident guard, not security.

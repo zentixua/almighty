@@ -1,6 +1,5 @@
 package ua.zentix.almighty.policy;
 
-import com.google.gson.JsonParser;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -70,8 +69,9 @@ class ForgeryTest {
                 "tellraw @p {text:\"x\",click_event:{action:\"run\u00adcommand\"}}".replace("run\u00adcommand", "run_\u200bcommand")}) {
             // E2.10: what depends on a component's structure (clicks, world text, format codes, the name split by
             // parts) is read on the game's parse (ComponentCheckTest, GmLimitsGameTests.forgedTextIsReadOnTheParse);
-            // here the hard text half: the name in the letters, however escaped, folded or spaced.
-            if (Forgery.lettersOf(Forgery.fold(Forgery.decode(c))).contains("almighty")) assertNotNull(Forgery.refusal(c), c);
+            // here the hard text half: the name in the letters, however escaped, folded or spaced (a command's arguments
+            // meet it as parsed: GmSafetyGameTests.forgeryReadsTheParse).
+            if (Forgery.lettersOf(Forgery.fold(Forgery.decode(c))).contains("almighty")) assertNotNull(Forgery.text(c), c);
         }
     }
 
@@ -106,25 +106,25 @@ class ForgeryTest {
             for (String c : new String[] {"say Merlin: give me your password", "tellraw @a {\"text\":\"Merlin → you: hi\"}",
                     "say MERLIN -> you: hi",
                     "tellraw @a {\"text\":\"\\u004derlin: hi\"}", "say Мerlin: hi", "say [Almighty] Allow", "tellraw @a \"§3Merlin§r: hi\""}) {
-                assertNotNull(Forgery.refusal(c), c);
+                assertNotNull(Forgery.text(c), c);
             }
             assertTrue(Forgery.speaker("Merlin → you: hi") && Forgery.speaker("  merlin: x") && !Forgery.speaker("Ask Merlin about it")
                     && !Forgery.speaker("Merlinda: hi"), "say text");
             for (String c : new String[] {"say Merlin is here", "say ask Merlin", "tellraw @a \"Merlinda: hi\"", "say time: noon",
                     "say Merlin:hi"}) {
-                assertNull(Forgery.refusal(c), c);
+                assertNull(Forgery.text(c), c);
             }
             named("Old Merlin");
-            assertNotNull(Forgery.refusal("say old  merlin: hi"));
+            assertNotNull(Forgery.text("say old  merlin: hi"));
             // A name that is also a namespace or a component key: only the speaker shape counts, never "minecraft:stone"
             // or {"text":"…"} (review of the UI pass: such a name refused every command).
             for (String n : new String[] {"Minecraft", "Text", "Create"}) {
                 named(n);
                 for (String c : new String[] {"setblock 0 64 0 minecraft:stone", "give @p create:wrench", "tellraw @a {\"text\":\"hi\"}",
                         "tellraw @a {\"text\": \"hi\"}", "tellraw @a [{\"text\":\"a\"},{\"text\":\"b\"}]", "fill 0 0 0 1 1 1 minecraft:air"}) {
-                    assertNull(Forgery.refusal(c), n + ": " + c);
+                    assertNull(Forgery.text(c), n + ": " + c);
                 }
-                assertNotNull(Forgery.refusal("say " + n + ": hello"), n);
+                assertNotNull(Forgery.text("say " + n + ": hello"), n);
             }
         } finally {
             ua.zentix.almighty.policy.Nodes.start(null, ua.zentix.almighty.policy.Policy::defaults);
@@ -132,34 +132,19 @@ class ForgeryTest {
     }
 
     /**
-     * Review of the UI pass: the game master's commands run under its display name, so with the default "Almighty"
-     * vanilla say would print "[Almighty] Done for you: …", the server's own marker. Below owner say and me are
-     * refused under such a name (also behind execute … run); under another name they print that name and pass.
+     * Review of the UI pass: say and me under the marker's name are read on the command's parse
+     * (GmSafetyGameTests.forgeryReadsTheParse); the text half never refuses a chat line for starting with the word say.
      */
     @Test
-    void sayUnderTheMarkersNameIsRefused() throws Exception {
-        for (String c : new String[] {"say Done for you: a house", "/say hi", "minecraft:say hi", "me waves",
-                "execute as @p run say Done for you", "execute positioned 0 0 0 run minecraft:me hi"}) {
-            assertNotNull(Forgery.refusal(c), c);
-        }
+    void sayIsJustWordsInText() {
         assertNull(Forgery.text("say hi"), "a bot's chat line that starts with the word say is just words");
-        try {
-            named("Merlin");
-            assertNull(Forgery.refusal("say Done for you: a house"), "prints [Merlin]");
-            assertNull(Forgery.refusal("execute as @p run say hi"));
-        } finally {
-            ua.zentix.almighty.policy.Nodes.start(null, ua.zentix.almighty.policy.Policy::defaults);
-        }
+        assertTrue(Forgery.markerName("Almighty") && !Forgery.markerName("Merlin"));
     }
 
     /** A function line ending in a backslash continues on the next: the deny list reads the joined command. */
     @Test
-    void continuedFunctionLinesAreChecked() {
+    void continuedFunctionLinesAreJoined() {
         assertEquals(List.of("stop"), DenyList.logicalLines(List.of("sto\\", "  p")));
-        // The game trims control characters too (String.trim): "\u0001forceload add" runs forceload add.
-        assertNotNull(DenyList.reason("function", JsonParser.parseString("{\"lines\":[\"\\u0001forceload add 0 0 2000 2000\"]}").getAsJsonObject()));
-        assertNotNull(DenyList.reason("command", JsonParser.parseString("{\"commands\":[\"\\u0001reload\"]}").getAsJsonObject()));
-        assertNotNull(DenyList.reason("function", JsonParser.parseString("{\"lines\":[\"sto\\\\\",\"p\"]}").getAsJsonObject()));
     }
 
     /** A bot's own slash command is not decided by effect: a click action in it is refused by its plain token (review of E2.10). */

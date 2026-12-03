@@ -413,6 +413,14 @@ public final class GmLimitsGameTests {
             check(clone.status() == 403 && clone.getMessage().contains("hold data"), "clone of a chest: " + clone.getMessage());
             check(refused(gm, "command", commands(t, "data modify entity @e[type=item,limit=1] Item.count set value 99")).status() == 403,
                     "an item entity's count");
+            // Reading item data is no write (#571): a member's data get of their own inventory is not refused for it.
+            try {
+                run(GM, gm, "command", commands(t, "data get entity f2-spawner Inventory"));
+            } catch (RuntimeException | RpcException read) {
+                check(!read.getMessage().contains("item data"), "data get only reads: " + read.getMessage());
+            }
+            check(refused(gm, "command", commands(t, "data remove entity f2-spawner Inventory")).getMessage().contains("item data"),
+                    "data remove of item data still needs the owner");
             check(h.getLevel().getBlockState(at).isAir(), "nothing placed");
             // The owner (private: the floor is owner) still may.
             gm.policies().set(Policy.parse("preset = \"private\""));

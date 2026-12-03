@@ -435,7 +435,9 @@ public final class ContentLimits {
                     Amounts carried = nbt(server, t);
                     taken[0] += carried.items() * at.sources().size();
                     taken[2] += carried.summons() * at.sources().size();
-                } else if (v instanceof net.minecraft.commands.arguments.NbtPathArgument.NbtPath path && touchesItems(path)) {
+                } else if (v instanceof net.minecraft.commands.arguments.NbtPathArgument.NbtPath path && touchesItems(path)
+                        && !java.util.Collections.disjoint(at.literals(), WRITES_PATH)) {
+                    // Only a write (data modify|remove, execute store): data get and execute if data only read it (#571).
                     refuse(ENTITY_ITEMS, "writing an entity's item data (" + path + ") needs the owner");
                 }
             }
@@ -498,6 +500,9 @@ public final class ContentLimits {
     private static String w0(String command) {
         return command.startsWith("/") ? command.substring(1) : command;
     }
+
+    /** The literals under which an NBT path is written, not read: {@code data modify|remove}, {@code execute store}. */
+    private static final Set<String> WRITES_PATH = Set.of("modify", "remove", "store");
 
     /** Whether an NBT path starts at an entity's item data ({@link #ITEM_KEYS}); its first name is a plain token. */
     static boolean touchesItems(net.minecraft.commands.arguments.NbtPathArgument.NbtPath path) {

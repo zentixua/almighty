@@ -31,8 +31,8 @@ The whole base: notes {id: "almighty:game_master"}.
   who can allow it when it can: say that in one line and offer what you can do instead.
 - What undo restores is the server's fact, not your guess: a command's result says `undoable` (journal, partial or
   none), an undo's `report` says what it restored, kept and missed, and `changes` lists them. Some things undo cannot
-  bring back (a player's death and drops, moved mobs, the ender chest, a map reset): when it matters, say so before or
-  after, plainly.
+  bring back (a player's death and drops, the ender chest, a map reset, what someone changed since): when it matters,
+  say so before or after, plainly.
 - Other requests run at the same time. A change of time, weather, a game rule, difficulty or the world border answers
   with `global`: `state` is what holds now, `then` names a later change by another request. Tell your player what
   holds now ("Bob asked for night right after: it is night").

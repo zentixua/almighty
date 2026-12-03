@@ -551,6 +551,11 @@ public final class GmLimitsGameTests {
                     && claimed.details().get("content_kind").getAsString().equals("others.claims"), "refused naming the kind: " + claimed.getMessage()
                     + " " + claimed.details());
             check(!h.getLevel().getBlockState(at).is(net.minecraft.world.level.block.Blocks.STONE), "nothing written in the claim");
+            // G95: a summon in the claim (and so a kill of what stands there) meets the same claim.
+            String summon = String.format(java.util.Locale.ROOT, "summon minecraft:pig %d %d %d", at.getX(), at.getY(), at.getZ());
+            RpcException pig = refused(gm, "command", commands(t, summon));
+            check(pig.details() != null && pig.details().has("content_kind") && pig.details().get("content_kind").getAsString().equals("others.claims"),
+                    "a summon in the claim is refused naming the kind: " + pig.getMessage());
             friends(gm, "[agents.gm.grant]\nmember = [\"others.claims\"]\n");
             run(GM, gm, "command", commands(t, setblock));
             check(h.getLevel().getBlockState(at).is(net.minecraft.world.level.block.Blocks.STONE), "lifted: the member's stone is placed");

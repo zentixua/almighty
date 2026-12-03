@@ -17,6 +17,11 @@ class SettingsTest {
         String bad = Settings.error("[scripts]\nwakes_per_hour = \"many\"\nnonsense = 1\n", declared);
         assertTrue(bad.contains("scripts.wakes_per_hour") && bad.contains("scripts.nonsense: no such setting"), bad);
         assertTrue(Settings.error("[journal]\nmax_days = -5\n", declared).contains("journal.max_days"));
+        // G96: the bot marker stays readable and never the server's own.
+        assertNull(Settings.error("[bots]\nmarker = \"[npc]\"\n", declared));
+        for (String m : new String[] {"\\u00a70", "\\u200b", "[Almighty]", "[\\u0410lmighty]", "[A.l.m.i.g.h.t.y]", "[Almíghty]"}) {
+            assertTrue(Settings.error("[bots]\nmarker = \"" + m + "\"\n", declared) != null, "refused: " + m);
+        }
         assertTrue(Settings.error("not toml [", declared).startsWith("not TOML"));
     }
 

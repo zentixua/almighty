@@ -2399,6 +2399,9 @@ public final class GmServer {
      * line) is checked where it runs and, while any zone denies build or command, at every coordinate it names
      * ({@link ua.zentix.almighty.policy.CommandZones}).
      */
+    /** Kinds that change what is at a place (summon, kill or rewrite entities, explode, take, harm): claims guard them (G95). */
+    static final java.util.Set<String> CLAIM_KINDS = java.util.Set.of("spawn", "world.explosive", "others.take", "others.harm", "others.prank");
+
     public void commandZone(ua.zentix.almighty.bridge.Args a, ua.zentix.almighty.act.CommandRunner.As as, boolean function) throws RpcException {
         if (a.caller().agent() == null || gate.rights(a.caller(), a.raw()).effective() == ua.zentix.almighty.policy.Role.OWNER) return;
         net.minecraft.commands.CommandSourceStack source = ua.zentix.almighty.act.CommandRunner.sourceFor(server, a, as);
@@ -2411,7 +2414,8 @@ public final class GmServer {
         ua.zentix.almighty.policy.CommandZones.Check check = (node, dim, lo, hi) -> {
             gate.zone(a.caller(), a.raw(), node, dim, lo, hi);
             if (claimed && node == ua.zentix.almighty.policy.Node.BUILD) {
-                String refusal = claimRefusal(subject, requester, source.getLevel(), lo[0], lo[2], hi[0], hi[2]);
+                // The dimension the write lands in (execute in), not the caller's.
+                String refusal = claimRefusal(subject, requester, ua.zentix.almighty.world.Dims.level(server, dim), lo[0], lo[2], hi[0], hi[2]);
                 if (refusal != null) throw ua.zentix.almighty.policy.ContentLimits.refusal(ua.zentix.almighty.policy.ContentLimits.CLAIMS, "Not run: " + refusal);
             }
         };
@@ -2440,6 +2444,21 @@ public final class GmServer {
                 if (why != null) throw new RpcException(403, "policy", "Not run: " + why + ", and zones or claims protect places on this server");
             }
             ua.zentix.almighty.policy.CommandZones.check(dispatcher, source, t, check);
+            // G95: what it acts on beyond blocks (entities it targets, where it summons) is checked against claims too,
+            // for the kinds that change what is there (CLAIM_KINDS), as a GM bot's act on the same entity is; going
+            // somewhere is not (claim mods let people in).
+            if (claimed) {
+                for (var e : effects.read(source, java.util.List.of(t), requester)) {
+                    if (!CLAIM_KINDS.contains(e.kind())) continue;
+                    // Its own places (where it summons, sets off) in the dimension it runs in, its targets where they stand.
+                    java.util.List<ua.zentix.almighty.policy.effect.Effect.At> at = new java.util.ArrayList<>(e.targetPlaces());
+                    for (int[] p : e.places()) at.add(new ua.zentix.almighty.policy.effect.Effect.At(e.dim(), p[0], p[1], p[2]));
+                    for (var p : at) {
+                        String refusal = claimRefusal(subject, requester, ua.zentix.almighty.world.Dims.level(server, p.dim()), p.x(), p.z(), p.x(), p.z());
+                        if (refusal != null) throw ua.zentix.almighty.policy.ContentLimits.refusal(ua.zentix.almighty.policy.ContentLimits.CLAIMS, "Not run: " + refusal);
+                    }
+                }
+            }
         }
     }
 

@@ -136,12 +136,25 @@ public final class DataPacks {
             if (seg[1].equals("almighty") || seg.length > 2 && seg[2].equals("almighty")) {
                 return path + ": a game master's pack never writes Almighty's own data (its tags, effect tables, rights, notes)";
             }
+            // G99: only what vanilla's /reload loads live. Registries read once at start (worldgen, dimension types,
+            // enchantments, damage types …) would take effect only at the next start, where a bad or narrower one
+            // stops the server or cuts off world data that no undo reaches.
+            if (seg.length < 4 || !LIVE.contains(seg[2]) || seg[2].equals("tags") && (seg.length < 5 || !LIVE_TAGS.contains(seg[3]))) {
+                return path + ": a game master's pack holds only what reloads live (" + String.join(", ", new java.util.TreeSet<>(LIVE))
+                        + "); worldgen and other start-up data are the owner's own datapack";
+            }
             if (!(f.getValue().isJsonPrimitive() && f.getValue().getAsJsonPrimitive().isString())) return path + ": the file's text";
             bytes += f.getValue().getAsString().getBytes(StandardCharsets.UTF_8).length;
         }
         if (bytes > MAX_BYTES) return "a pack holds at most 1 MB of text";
         return null;
     }
+
+    /** Folders under data/<namespace>/ that vanilla's reload replaces while the server runs (G99). */
+    static final java.util.Set<String> LIVE = java.util.Set.of("function", "tags", "recipe", "loot_table", "advancement",
+            "predicate", "item_modifier");
+    /** Tags of the static registries only: worldgen and other start-up registries' tags load with them (G99). */
+    static final java.util.Set<String> LIVE_TAGS = java.util.Set.of("function", "block", "item", "entity_type", "fluid", "game_event");
 
     /** The reloader: the pack's folder follows its document; an enabled pack reloads, a removed one is disabled first. */
     private String applied(String name) {

@@ -66,8 +66,10 @@ unit runs as its own user with the server's files out of reach.
   countdown in chat, then exits with `restart.exit_code` when you set `restart.supervised` (your start script or
   systemd starts it again); otherwise it says the server stays down until someone starts it. Only you may (kind
   `server.restart`); `stop` inside a function, under `execute`, in a script or a rule is refused.
+- **Making someone an operator is yours too.** Operator status outlasts any role, so `op` is its own kind
+  (`server.op`) that no template gives; an admin cannot op themselves or a bot.
 - **Crash-prone calls are refused for every agent**, whatever its rights: `reload`, `save-off`,
-  `save-all flush`, `forceload add`, `tick rate` above 100, `/almighty`, building, loading or teleporting at Sable
+  `save-all flush`, `forceload add`, `tick rate` above 100, `gamerule randomTickSpeed` above 100, `/almighty`, building, loading or teleporting at Sable
   ship plot coordinates, and scripts that take chunk tickets, load chunks synchronously, start threads, timers or
   processes, register listeners, sleep or exit the JVM. You can still run such commands in the console.
 - **The server keeps its tick time.** Game master work shares a fixed time per tick (`work.ms_per_tick`, 3 ms). When

@@ -388,7 +388,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `policy/Roles`); `/almighty owner add|remove <player>` (level 4) edits `owners` in place, validated
   (`policy/PolicyFile`). `Nodes.handler` stands in for a permission handler in GameTest (the LuckPerms path).
   Claims (`world/Claims`, `compat/opac/OpacClaims`, `compat/ftbchunks/FtbChunksClaims`, `compat/cpa/CommonProtectionClaims` on Fabric through
-  Patbox's Common Protection API (any protection mod registered with it), compile only, loaded only when installed): below owner a build, a command's block edits and a rule's commands run only on chunks the requester (or
+  Patbox's Common Protection API (any protection mod registered with it), compile only, loaded only when installed): below owner a build, a command's block edits (and, G95, the places a command summons, kills, explodes, takes or harms at: its entity targets' places, `GmServer.CLAIM_KINDS`) and a rule's commands run only on chunks the requester (or
   creator) may build in (unasked: unclaimed only; with claims, `execute` moves are refused as with guarding zones),
   checked on the server thread through each mod's own read-only API. Others' claims are a liftable default (G30,
   `GmServer.claimRefusal`): the content kind `others.claims`, which no default row grants; a row naming it lifts it at
@@ -402,7 +402,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   made for someone else (agent or requester) needs `undo.any`, and undoing an undo (a redo, which replays block
   data) needs the owner; creative/spectator/unmarked/skinned bots and `payload` need `bots.admin` (step 5); a bot that looks like a
   player (unmarked, or a known player's name or skin) also needs `bots.disguise` (E10.2, principle 7: owner by default,
-  checked in `Bots.check` on the server thread; `GmBotGameTests.disguiseIsARowSeenAtJoin`); a blank `[bots] marker` is the default `[bot]`, never an unlabelled server, G60, `Bots.marker`; a marked bot
+  checked in `Bots.check` on the server thread; `GmBotGameTests.disguiseIsARowSeenAtJoin`); a blank `[bots] marker` is the default `[bot]`, never an unlabelled server, G60, `Bots.marker`; a marker must be readable and never the server's (G96, `Bots.visibleMarker`, a string setting's own validator, checked where `settings.toml` is written and when read); a marked bot
   wears it over its head as the prefix of the scoreboard team `almighty_bots`, G76, put back once a second if a command empties the prefix or moves the bot, G90). A lifted default that
   concerns players (the disguise, `speak.clicks` and `undoable.none` rows lifted below the owner, whatever their source;
   `observe.players`/`undo.any` below the mod's default and a permission plugin's lifts to players online, G55;
@@ -444,10 +444,14 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   as someone's, else entities; bots are entities), places, quota amounts, explosives (`#almighty:explosive` summoned: TNT, crystals, fireballs, wither skulls, lightning (G86); G65: a block in the block tag
   `#almighty:explosive` placed by setblock or fill, and an entity's NBT that explodes: explosive `Passengers`, `ignited`,
   `ExplosionRadius`/`ExplosionPower` as the size, `EffectReader.explosiveNbt`), a
-  move of another player below the world's floor as `others.harm` (G74), lowering another player's experience as
+  move of another player to a deadly place (G74, G94: below the floor, into lava, fire or a wall, a fall of 20 blocks;
+  the teleport's destination only, read through `getChunkNow`) as `others.harm`, the places of the non-player
+  entities it targets (`targetPlaces`, G95: the claims they stand in, per dimension), making someone an operator as
+  `server.op` (G100: in no template, as `server.restart`), lowering another player's experience as
   `others.take` (G77), a reading another player's data (`data get entity`) as `others.observe` (G78: admins in every template, as `observe.players`),
   a harmful effect on another player as `others.prank` (≤ 30 s, not instant damage, wither or poison above I) or
-  `others.harm`, the content limit that refuses it, and `undoable` (E3.8, ADR-2: `journal|partial|none`, what an
+  `others.harm`, the content limit that refuses it (an entry's `caps`, G101: an argument's maximum over the forks,
+  below the owner; `particle` `count` 10 000, its kind by who sees it), and `undoable` (E3.8, ADR-2: `journal|partial|none`, what an
   undo of its change brings back; a kind's default in the tables' top-level `undoable`, an entry's own value or values
   by target win; an unnamed kind is none; shown in `/almighty check`, the effect JSON and each command's result line).
   Every kind marked journal somewhere has a GameTest that performs and reverts it, marked `@UndoCase`
@@ -562,7 +566,9 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   needs `almighty.packs.write` and, below the owner, the kinds the pack defines decided with the writer's rights (G91, `GmServer.decideKinds`: content kinds unless lifted, effect kinds by the allowance; `content.unchecked` refused) (owner by default: a pack's functions run every tick at level 2; a request holding the
   row, or the owner's; the agent unasked never). The fence refuses Almighty's own data (`data/almighty/…`: every
   classifier tag, the base, notes; `data/<ns>/almighty/…`: effect tables, rights, profiles) and anything outside
-  `data/`. Enabling is the reload lever's `datapack enable "file/almighty-<name>"`; a pack written but not enabled is put on the
+  `data/`, and holds only what vanilla's reload replaces live (G99, `DataPacks.LIVE`: functions, recipes, loot tables,
+  advancements, predicates, item modifiers, tags of static registries): start-up data (worldgen, dimension types)
+  would act only at the next start, where a bad one stops the server. Enabling is the reload lever's `datapack enable "file/almighty-<name>"`; a pack written but not enabled is put on the
   world's disabled list, since vanilla enables a world pack in neither list by itself at start and on `/reload` (G11). The call's change points at the
   document, so `undo {change}` takes the pack away (or back). What its functions write on the tick records into one
   change per pack and minute (method `pack <name>`, `mixin/ServerFunctionManagerMixin` around vanilla's
@@ -591,7 +597,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   unit with `Restart=on-failure`; unsupervised it exits 0 and stays down (`GmDecideGameTests.stopIsTheOwnersThroughTheWrapper`,
   `DenyListTest.bridgeCalls`).
 - `policy/DenyList`: built-in deny list, refused for every agent and harness: `stop` (but as its own command call, E6.1),
-  `save-off`, `save-all flush`, `forceload add`, `tick rate` > 100, `almighty …` (agents and policy are the owner's),
+  `save-off`, `save-all flush`, `forceload add`, numbers that freeze the server (G98, `DenyList.CAPS`: `tick rate` > 100,
+  `gamerule randomTickSpeed` > 100, `maxCommandChainLength`/`maxCommandForkCount` > 1 048 576, either spelling), `almighty …` (agents and policy are the owner's),
   far commands, builds, areas and bot spawns in a region a compat module declares unsafe (`world/UnsafeRegions`, set
   at start from `Compat.unsafeRegions`: Sable's plots, |x| or |z| ≥ 20 000 000, `compat/sable/SablePlots`, only while
   Sable is installed; E2.9), bot chat commands; script accident guard (tickets, `getChunk`, threads and deferred tasks,

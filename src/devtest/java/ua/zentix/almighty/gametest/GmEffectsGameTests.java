@@ -90,7 +90,7 @@ public final class GmEffectsGameTests {
         ServerPlayer alex = player(h, "fx-alex3", UUID.randomUUID());
         ServerPlayer bob = player(h, "fx-bob3", UUID.randomUUID());
         try {
-            Effect e = read(gm, alex, "tp fx-bob3 0 100 0");
+            Effect e = read(gm, alex, "tp fx-bob3 " + xyz(h.absolutePos(new BlockPos(4, 2, 4))));
             check(e.kind().equals("others.move") && e.others().containsValue("fx-bob3"), "tp Bob: " + e.json());
             // Going to Bob moves only Alex, but it is about Bob (a visit): others.move.
             Effect visit = read(gm, alex, "tp @s fx-bob3");
@@ -101,6 +101,20 @@ public final class GmEffectsGameTests {
             // G74: Bob into the void is harm undo cannot bring back; G77: lowering his experience takes from him.
             Effect drop = read(gm, alex, "tp fx-bob3 0 -200 0");
             check(drop.kind().equals("others.harm") && "none".equals(drop.undoable()), "tp Bob below the world: " + drop.json());
+            // G94: a long fall, or levitation that lifts him to one, kills Bob as surely as the void.
+            BlockPos sky = h.absolutePos(new BlockPos(3, 60, 3));
+            check(read(gm, alex, "tp fx-bob3 " + xyz(sky)).kind().equals("others.harm"), "tp Bob into the sky");
+            check(read(gm, alex, "tp fx-bob3 " + xyz(h.absolutePos(new BlockPos(3, 2, 3)))).kind().equals("others.move"), "tp Bob onto the floor");
+            // Only the destination is read for a fall: a rotation (yaw 90 pitch 0) is no place.
+            check(read(gm, alex, "tp fx-bob3 " + xyz(h.absolutePos(new BlockPos(3, 2, 3))) + " 90 0").kind().equals("others.move"), "a turned Bob onto the floor");
+            // G101: particles another player sees are said to them, and a count past the table's cap is a content limit.
+            String flame = "particle minecraft:flame " + xyz(h.absolutePos(new BlockPos(3, 3, 3))) + " 0 0 0 0 ";
+            check(read(gm, alex, flame + "5 force fx-alex3").kind().equals("chat.reply"), "particles for oneself");
+            Effect shown = read(gm, alex, flame + "5 force fx-bob3");
+            check(shown.kind().equals("chat.all") && shown.refusal() == null, "particles Bob sees: " + shown.json());
+            check(read(gm, alex, flame + "2147483647 force fx-bob3").refusal() != null, "a count that freezes Bob's client");
+            check(read(gm, alex, "effect give fx-bob3 minecraft:levitation 30 0").kind().equals("others.harm"), "30 s of levitation");
+            check(read(gm, alex, "effect give fx-bob3 minecraft:levitation 5 0").kind().equals("others.prank"), "5 s of levitation");
             check(read(gm, alex, "experience set fx-bob3 0 levels").kind().equals("others.take"), "Bob's levels set to 0");
             check(read(gm, alex, "experience add fx-bob3 -5 levels").kind().equals("others.take"), "Bob loses 5 levels");
             check(read(gm, alex, "experience add fx-bob3 5 levels").kind().equals("others.give"), "Bob gets 5 levels");

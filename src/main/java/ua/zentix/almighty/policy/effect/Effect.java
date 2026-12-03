@@ -19,11 +19,24 @@ import java.util.UUID;
  * @param matched  the table path that decided the kind; null for an unclassified (mod) command
  * @param undoable what an undo of its change can bring back (E3.8, the table's {@code journal|partial|none}); null when
  *                 not read from a table
+ * @param targetPlaces where the non-player entities it acts on stand (G95: the claims they are in); never a place of
+ *                 the command itself, so zones' boxes, strike windows and area caps leave them out
  */
 public record Effect(String command, boolean parsed, List<String> path, String matched, String kind, java.util.Set<String> also,
                      EffectTable.Target target, Map<UUID, String> others, boolean unknownTargets, String dim, List<int[]> places,
                      ContentLimits.Amounts amounts, long explosives, int forks, String refusal, double size, long liveSummons,
-                     String undoable) {
+                     String undoable, List<At> targetPlaces) {
+    /** A place in a dimension: where a targeted entity stands. */
+    public record At(String dim, int x, int y, int z) {}
+
+    public Effect(String command, boolean parsed, List<String> path, String matched, String kind, java.util.Set<String> also,
+                  EffectTable.Target target, Map<UUID, String> others, boolean unknownTargets, String dim, List<int[]> places,
+                  ContentLimits.Amounts amounts, long explosives, int forks, String refusal, double size, long liveSummons,
+                  String undoable) {
+        this(command, parsed, path, matched, kind, also, target, others, unknownTargets, dim, places, amounts, explosives, forks, refusal,
+                size, liveSummons, undoable, List.of());
+    }
+
     /** Without a size, live mobs (F9's fields) or undoable: what tests and simple callers build. */
     public Effect(String command, boolean parsed, List<String> path, String matched, String kind, java.util.Set<String> also,
                   EffectTable.Target target, Map<UUID, String> others, boolean unknownTargets, String dim, List<int[]> places,
@@ -48,6 +61,8 @@ public record Effect(String command, boolean parsed, List<String> path, String m
     public static final String RESET = "world.reset";
     /** Stopping the server through the restart wrapper ({@code stop}, E6.1): the owner's by default, liftable by a row. */
     public static final String RESTART = "server.restart";
+    /** Making someone a vanilla operator (G100): level 4 for good, beyond any role; the owner's by default. */
+    public static final String OP = "server.op";
     /**
      * The rights table's key for principle 5's default row (E3.9, ADR-2): an effect undo cannot restore
      * ({@link #unrestorable()}) asks the owner first, unless the profile lifts it.
@@ -82,6 +97,7 @@ public record Effect(String command, boolean parsed, List<String> path, String m
             Map.entry("world.rules", "game rules and world settings"), Map.entry("server.admin", "server administration"),
             Map.entry("code", "code in the server"), Map.entry(MODS, "a mod's command"), Map.entry(RESET, "a map reset"),
             Map.entry("bots.disguise", "bots that look like players"), Map.entry(RESTART, "stop or restart the server"),
+            Map.entry(OP, "make someone a server operator"),
             Map.entry("others.claims", "build in other players' claims"), Map.entry("speak.clicks", "chat buttons that act as whoever clicks"),
             Map.entry(UNRESTORABLE, "what undo cannot restore, without the owner's word"),
             Map.entry("observe.players", "see where other players are and what they see"),

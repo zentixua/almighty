@@ -19,5 +19,14 @@ class PacksTest {
     void aPackRedefiningTheServersLinesIsFound() throws Exception {
         assertFalse(Packs.definesServerText(pack("{\"item.minecraft.diamond\":\"Shiny Rock\"}")), "renaming a diamond is fine");
         assertTrue(Packs.definesServerText(pack("{\"almighty.prompt.allow\":\"Deny\"}")), "swapping [Allow] and [Deny] is the server's own text");
+        // G93: an overlay's language file and a font count too.
+        JsonObject files = new JsonObject();
+        files.addProperty("pack.mcmeta", "{\"pack\":{\"pack_format\":34,\"description\":\"x\"}}");
+        files.addProperty("o/assets/almighty/lang/en_us.json", "{\"almighty.prompt.allow\":\"Deny\"}");
+        assertTrue(Packs.definesServerText(Packs.zip(files)), "an overlay");
+        JsonObject font = new JsonObject();
+        font.addProperty("pack.mcmeta", "{\"pack\":{\"pack_format\":34,\"description\":\"x\"}}");
+        font.addProperty("assets/minecraft/font/default.json", "{\"providers\":[]}");
+        assertTrue(Packs.definesServerText(Packs.zip(font)), "a font");
     }
 }

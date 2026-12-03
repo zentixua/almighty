@@ -3088,6 +3088,7 @@ public final class GmServer {
         JsonObject d = journal.describe(id);
         if (d == null) return null;
         for (String why : List.of("failed", "truncated", "unrecorded")) if (d.has(why) && d.get(why).getAsBoolean()) return why;
+        if (d.has("unrestorable") && d.get("unrestorable").getAsBoolean()) return "effects";
         return null;
     }
 

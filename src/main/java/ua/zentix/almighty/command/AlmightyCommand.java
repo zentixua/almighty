@@ -777,7 +777,7 @@ public final class AlmightyCommand {
      */
     private static int undoAll(CommandSourceStack source, GmServer gm, int shown, List<Long> group, String lang) {
         List<Long> todo = new java.util.ArrayList<>();
-        boolean level4 = Mc.has(source, 4);
+        boolean level4 = Mc.has(source, 4) || isPolicyOwner(source);
         net.minecraft.server.level.ServerPlayer typed = Mc.typedBy(source);
         for (long id : group) {
             var meta = gm.journal().describe(id);

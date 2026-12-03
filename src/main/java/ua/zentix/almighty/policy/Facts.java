@@ -120,12 +120,37 @@ public final class Facts {
 
     /** Whether every command a line runs (an {@code execute} chain's too) is {@link #QUIET}, and no {@code execute} moves it. */
     private static boolean quiet(String line) {
-        for (String seg : DenyList.segments(line)) {
+        for (String seg : segments(line)) {
             String r = seg.strip().split("\\s+", 2)[0].toLowerCase(java.util.Locale.ROOT);
             if (r.contains(":")) r = r.substring(r.indexOf(':') + 1);
             if (!QUIET.contains(r)) return false;
         }
         return true;
+    }
+
+    private static final java.util.regex.Pattern RUN = java.util.regex.Pattern.compile("\\brun\\s+");
+    private static final java.util.regex.Pattern EXECUTE = java.util.regex.Pattern.compile("^(execute|return)\\b",
+            java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    /**
+     * The command and, for {@code execute … run} chains, each command after a {@code run}, split as text: for the facts'
+     * display order and {@code memory/Personal}'s pure reading, which have no server to parse with. Decisions (the deny
+     * list, the forgery guard, effects) read vanilla's parse instead.
+     */
+    public static List<String> segments(String command) {
+        String c = strip(command);
+        List<String> out = new ArrayList<>();
+        out.add(c);
+        if (!EXECUTE.matcher(c).find()) return out;
+        String[] parts = RUN.split(c, -1);
+        for (int i = 1; i < parts.length; i++) out.add(strip(parts[i]));
+        return out;
+    }
+
+    private static String strip(String s) {
+        s = Forgery.trim(s);
+        while (s.startsWith("/") || s.startsWith("$")) s = Forgery.trim(s.substring(1));
+        return s;
     }
 
     /** The facts of a call; {@code requesterName} stands for {@code @s} (requests run as the requester) and may be null. */

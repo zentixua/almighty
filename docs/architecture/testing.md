@@ -33,8 +33,9 @@ The unit tests and GameTests behind the promises in the other architecture pages
   failed work is not done, bookkeeping), `MutesTest`, `InboxPresenceTest`; GameTest `GmStatusGameTests` (the thinking line, a bar for the
   requester alone that goes with the job, one receipt only after the jobs, `/gm undo` reverting both builds of the request, `/gm stop` cancels only that player's
   build, the echo before the paused notice).
-- Deny list: `DenyListTest` (one case per entry and near misses), `DispatchTest` (checks first, idempotency),
-  `LagGuardTest`; GameTest `GmSafetyGameTests` (choke point, a script's run-time `gm.command`, compile guard, queued
+- Deny list: `DenyListTest` (scripts, regions, the plain stop and reload lines), `DispatchTest` (checks first,
+  idempotency), `LagGuardTest`; GameTest `GmSafetyGameTests` (one case per command entry and near misses on the
+  node's own parse, `deniedAndAllowedCommands`; choke point, a script's run-time `gm.command`, compile guard, queued
   world calls). `GmGameTests.call` goes through `Dispatch`; `direct` bypasses it for tests of the layers below.
 - Unit tests (`src/test`): loopback HTTP bridge (per-agent callers, origin rule, lockout, long polls do not starve
   calls, full pool → 503), agents (add, revoke, remove, reload), failed-auth backoff, token, feed, PNG (read by a

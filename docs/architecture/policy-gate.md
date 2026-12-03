@@ -82,9 +82,13 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   re-encoded canonical by `ComponentSerialization`: a click other than `open_url`/`copy_to_clipboard`/`change_page`
   and the `dialog` command are the content kind `speak.clicks` (refused by default, liftable by name, E2.6); parts that
   show the world's own text (a `selector` that can match non-players, `nbt`, `keybind`), translation format codes and
-  shown text spelling the marker or the GM's name as a speaker are hard. `policy/Forgery` keeps the hard text half:
-  the marker in the command's folded letters after undoing every escape (`\u`, `\U`, `\x`, `\N{}`), the speaker
-  shape, vanilla say under the marker's name (`ComponentCheckTest`, `GmLimitsGameTests.forgedTextIsReadOnTheParse`);
+  shown text spelling the marker or the GM's name as a speaker are hard. `policy/Forgery` keeps the hard letters half,
+  read on the command's parse where it is decided (`GmServer.decide`, a button's `senderRefusal`, a rule's template
+  and filled command): the marker in each argument's folded letters as written (messages, components, NBT, items,
+  names; never a literal or a plain resource id, so `function almighty_test:god` passes) after undoing every escape
+  (`\u`, `\U`, `\x`, `\N{}`), the speaker shape, vanilla say or me under the marker's name, behind `execute` too
+  (`ComponentCheckTest`, `GmLimitsGameTests.forgedTextIsReadOnTheParse`, `GmSafetyGameTests.forgeryReadsTheParse`).
+  A bot's chat and sign lines are text, not commands: the gate reads them whole (`Forgery.text`);
   function continuation lines are joined and lines trimmed as the game trims them
   (`DenyList.logicalLines`, which the deny list reads too); an agent's function `args` must be a JSON object. `/gm` and
   `/almighty confirm|deny` accept only the player's own typing (`source.source == player`); `/gm` is on the deny

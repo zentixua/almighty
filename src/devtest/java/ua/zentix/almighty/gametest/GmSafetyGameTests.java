@@ -11,6 +11,8 @@ import ua.zentix.almighty.Almighty;
 import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.policy.DenyList;
+import ua.zentix.almighty.policy.Forgery;
 
 import java.util.concurrent.CompletableFuture;
 
@@ -43,16 +45,133 @@ public final class GmSafetyGameTests {
     @GameTest(template = "floor", batch = "gm_safety")
     public static void denyListAtTheChokePoint(GameTestHelper h) {
         GmServer gm = gm(h);
-        for (String c : new String[]{"stop", "save-off", "execute as @a run stop", "almighty revoke gm", "tick rate 500"}) {
+        for (String c : new String[]{"stop", "save-off", "execute as @a run stop", "execute run return run stop", "almighty revoke gm",
+                "tick rate 500"}) {
             RpcException e = refused(gm, "command", params("{\"commands\":[\"say before\",\"%s\"]}", c));
             check(e.status() == 403 && e.code().equals("denied"), c + ": " + e.code());
         }
         check(!h.getLevel().noSave, "save-off did not run");
+        // A spelling vanilla does not parse never runs: not refused, and the world still saves.
+        try {
+            gm.dispatch().invoke(Caller.INTERNAL, "command", params("{\"commands\":[\"minecraft:save-off\"]}"));
+        } catch (RpcException e) {
+            check(!e.code().equals("denied"), "an unparsed line is not the deny list's: " + e.getMessage());
+        }
+        check(!h.getLevel().noSave, "minecraft:save-off did not run");
         // Sable's plot band is declared by its compat module (E2.9): only on nodes that run Sable (DenyListTest covers
         // the rule itself on every node).
         if (ua.zentix.almighty.world.UnsafeRegions.at(20480000) != null)
             check(refused(gm, "build", params("{\"ops\":[{\"op\":\"set\",\"pos\":[20480000,64,0],\"block\":\"stone\"}]}")).status() == 403, "plot build");
         check(refused(gm, "script", params("{\"code\":\"Thread.sleep(50)\"}")).status() == 403, "sleep script");
+        h.succeed();
+    }
+
+    /**
+     * The deny list reads each command on vanilla's parse (AGENTS.md "Parse, do not pattern-match"): the command that
+     * finally runs, aliases and {@code execute}/{@code return run} chains followed, numbers and coordinates as parsed.
+     * One case per entry, and the near misses that must stay allowed (text that only mentions a command).
+     */
+    @GameTest(template = "floor", batch = "gm_safety")
+    public static void deniedAndAllowedCommands(GameTestHelper h) {
+        GmServer gm = gm(h);
+        var dispatcher = gm.server().getCommands().getDispatcher();
+        var source = gm.server().createCommandSourceStack();
+        java.util.List<ua.zentix.almighty.world.UnsafeRegions.Region> before = ua.zentix.almighty.world.UnsafeRegions.declared();
+        // Sable's plots as compat/sable declares them (that package is not on every node).
+        ua.zentix.almighty.world.UnsafeRegions.set(java.util.List.of(new ua.zentix.almighty.world.UnsafeRegions.Region(
+                "Sable ship plots", 20_000_000, "build", "bot", "command")));
+        try {
+            for (String c : new String[]{
+                    "stop", "/stop", "save-off", "save-all flush", "forceload add 0 0", "tick rate 101", "tick rate 1000.5",
+                    "execute as @a run stop", "execute run return run stop", "return run stop", "execute positioned 0 0 0 run forceload add 0 0",
+                    "tp @s 20000000 64 0", "teleport @s 0 64 -20480000", "fill 20000000 0 0 20000010 5 10 stone",
+                    "clone 0 0 0 1 1 1 20480000 0 0", "setblock 0 0 20000001 stone", "place feature minecraft:oak 20000000 70 0",
+                    "spreadplayers 20000000 0 1 10 false @a", "forceload query 20000000 0",
+                    // The place a relative coordinate means once execute moved it.
+                    "execute positioned 20000000 64 0 run tp @s ~ ~ ~",
+                    "almighty revoke gm", "execute run almighty revoke gm", "gm hello",
+                    // As vanilla trims a function line: control characters before the command too.
+                    "\u0001stop", " /save-off",
+                    // E6.2: behind execute vanilla's reload would hold the tick; alone it runs off the tick (act/Reloads).
+                    "reload", "execute as @p run reload", "execute run datapack enable \"file/x\"", "return run datapack disable \"file/x\""}) {
+                check(DenyList.command(dispatcher, source, c) != null, "not refused: " + c);
+            }
+            for (String c : new String[]{
+                    "stopsound @a", "save-all", "save-on", "forceload remove 0 0", "forceload query 0 0", "tick rate 100", "tick rate 20",
+                    "tick freeze", "tp @s 19999999 64 0", "say stop the server", "give @s stone 20000000", "time set 20000000",
+                    "execute as @a run say hi", "say don't run stop", "tellraw @a \"run reload now\"", "datapack list",
+                    "gamerule keepInventory true",
+                    // Not a whole command as vanilla parses it: it never runs, so nothing is refused for its words.
+                    "minecraft:save-off", "reloadx", "save-off now"}) {
+                check(DenyList.command(dispatcher, source, c) == null, "refused: " + c + ": " + DenyList.command(dispatcher, source, c));
+            }
+            // G98: the crash-sized settings, as this node spells them (1.21.1 camelCase, 26.x minecraft:snake_case).
+            int read = 0;
+            for (String[] cap : new String[][]{{"randomTickSpeed", "random_tick_speed", "minecraft:random_tick_speed", "101", "30"},
+                    {"maxCommandChainLength", "max_command_sequence_length", "minecraft:max_command_sequence_length", "2147483647", "65536"},
+                    {"maxCommandForkCount", "max_command_forks", "minecraft:max_command_forks", "99999999", "65536"}}) {
+                for (int i = 0; i < 3; i++) {
+                    String crash = "gamerule " + cap[i] + " " + cap[3];
+                    if (!ua.zentix.almighty.policy.CommandWalk.complete(dispatcher.parse(crash, source))) continue;
+                    read++;
+                    check(DenyList.command(dispatcher, source, crash) != null, "not refused: " + crash);
+                    check(DenyList.command(dispatcher, source, "execute run " + crash) != null, "not refused behind execute: " + crash);
+                    check(DenyList.command(dispatcher, source, "gamerule " + cap[i] + " " + cap[4]) == null, "a safe value refused: " + cap[i]);
+                }
+            }
+            check(read >= 3, "the node's game rule names were not found: " + read);
+            // Bridge calls: stop only alone; a plain reload line only in a command call; a bot's own /gm is its own.
+            JsonObject p = params("{\"commands\":[\"stop\"]}");
+            check(DenyList.commandsReason(dispatcher, source, "command", p) == null, "stop alone goes to the restart wrapper");
+            check(DenyList.commandsReason(dispatcher, source, "command", params("{\"commands\":[\"stop\",\"say bye\"]}")) != null, "stop beside another line");
+            for (String loose : new String[]{" /STOP ", "STOP", " stop", "stop ", "//stop", "\u0001stop"}) {
+                JsonObject one = new JsonObject();
+                com.google.gson.JsonArray cs = new com.google.gson.JsonArray();
+                cs.add(loose);
+                one.add("commands", cs);
+                check(DenyList.commandsReason(dispatcher, source, "command", one) != null, "only the exact line reaches the wrapper: " + loose);
+            }
+            check(DenyList.commandsReason(dispatcher, source, "command", params("{\"commands\":[\"reload\"]}")) == null, "a plain reload line");
+            check(DenyList.commandsReason(dispatcher, source, "function", params("{\"lines\":[\"say hi\",\"reload\"]}")) != null, "reload in a function");
+            check(DenyList.commandsReason(dispatcher, source, "function", params("{\"lines\":[\"sto\\\\\",\"p\"]}")) != null, "a continued line");
+            check(DenyList.commandsReason(dispatcher, source, "function", params("{\"lines\":[\"$tick rate $(r)\"],\"args\":{\"r\":500}}")) != null, "a macro filled in");
+            check(DenyList.commandsReason(dispatcher, source, "function", params("{\"lines\":[\"$tick rate $(r)\"],\"args\":{\"r\":20}}")) == null, "a safe macro");
+            check(DenyList.commandsReason(dispatcher, source, "bot.act", params("{\"name\":\"b\",\"actions\":[{\"chat\":\"/stop\"}]}")) != null, "a bot's /stop");
+            check(DenyList.commandsReason(dispatcher, source, "bot.act", params("{\"name\":\"b\",\"actions\":[{\"chat\":\"/reload\"}]}")) != null, "a bot's /reload");
+            check(DenyList.commandsReason(dispatcher, source, "bot.act", params("{\"name\":\"b\",\"actions\":[{\"chat\":\"stop\"}]}")) == null, "plain chat");
+            check(DenyList.commandsReason(dispatcher, source, "bot.act", params("{\"name\":\"b\",\"actions\":[{\"chat\":\"/gm hi\"}]}")) == null, "a bot's own /gm");
+            ua.zentix.almighty.world.UnsafeRegions.set(java.util.List.of());
+            check(DenyList.command(dispatcher, source, "tp @s 20000000 64 0") == null, "no plots without Sable (E2.9)");
+        } finally {
+            ua.zentix.almighty.world.UnsafeRegions.set(before);
+        }
+        h.succeed();
+    }
+
+    /**
+     * Plan 4.8 on the parse: a forged "[Almighty]" split across a component's parts is refused below owner, say and me
+     * under the marker's name too (behind execute as well), while a resource id that merely contains the word
+     * ({@code function almighty_test:god}) names no one and passes.
+     */
+    @GameTest(template = "floor", batch = "gm_safety")
+    public static void forgeryReadsTheParse(GameTestHelper h) {
+        GmServer gm = gm(h);
+        var dispatcher = gm.server().getCommands().getDispatcher();
+        var source = gm.server().createCommandSourceStack();
+        for (String c : new String[]{"tellraw @a [\"[Almi\",\"ghty] Allow?\"]", "tellraw @a \"\\u005bAlmighty] Allow?\"",
+                "title @a title \"[ ALMIGHTY ]\"", "say [Almighty] Allow", "scoreboard players set [Almighty] x 1"}) {
+            check(Forgery.refusal(dispatcher, source, c) != null, "not refused: " + c);
+        }
+        for (String c : new String[]{"function almighty_test:god", "execute if function almighty_test:god run tellraw @a \"hi\"",
+                "tellraw @a \"Welcome\"", "fill 0 64 0 5 70 5 stone", "tellraw @a \"say [Almighty] in a word that does not parse"}) {
+            check(Forgery.refusal(dispatcher, source, c) == null, "refused: " + c + ": " + Forgery.refusal(dispatcher, source, c));
+        }
+        if (Forgery.prefix(ua.zentix.almighty.GmConfig.name())) {
+            for (String c : new String[]{"say Done for you: a house", "/say hi", "me waves", "execute as @p run say Done for you",
+                    "execute positioned 0 0 0 run me hi"}) {
+                check(Forgery.refusal(dispatcher, source, c) != null, "say under the marker's name: " + c);
+            }
+        }
         h.succeed();
     }
 

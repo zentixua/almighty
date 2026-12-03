@@ -303,7 +303,10 @@ public final class GmServer {
                         callRate.charge(caller.name(), caller.worker(), limits.callsPerMinute(), limits.agentCallsPerMinute());
                     }
                 },
-                (caller, method, params) -> DenyList.check(method, params),
+                (caller, method, params) -> {
+                    DenyList.check(method, params);
+                    if (DenyList.COMMAND_METHODS.contains(method)) denyCommands(method, params);
+                },
                 (caller, method, params) -> {
                     // Cancelling, releasing and removing only reduce effects: allowed, so a paused agent can clean up.
                     if (!Api.readOnly(method, params) && !PAUSE_ALLOWS.contains(method) && pause.paused(caller.name())) {
@@ -1211,7 +1214,7 @@ public final class GmServer {
         ua.zentix.almighty.policy.Role role = requester == null ? policy.floor(agent)
                 : ua.zentix.almighty.policy.Role.min(Nodes.role(requester), ceiling);
         if (role == ua.zentix.almighty.policy.Role.OWNER) return null;
-        String forged = ua.zentix.almighty.policy.Forgery.refusal(command);
+        String forged = ua.zentix.almighty.policy.Forgery.refusal(server.getCommands().getDispatcher(), source, command);
         if (forged != null) return forged;
         java.util.List<String> cmds = java.util.List.of(command);
         var list = effects.read(source, cmds, requester);
@@ -1518,7 +1521,13 @@ public final class GmServer {
         net.minecraft.server.level.ServerPlayer player = c.player() == null ? null : server.getPlayerList().getPlayer(c.player());
         net.minecraft.server.level.ServerLevel level = player == null ? server.overworld() : (net.minecraft.server.level.ServerLevel) player.level();
         net.minecraft.world.phys.Vec3 pos = player == null ? net.minecraft.world.phys.Vec3.atBottomCenterOf(Mc.spawnPos(level)) : player.position();
+        net.minecraft.commands.CommandSourceStack at = ua.zentix.almighty.act.CommandRunner.sourceFor(server, level, pos,
+                new ua.zentix.almighty.act.CommandRunner.As(0, player));
         for (String t : templates) {
+            // The same forgery guard a command call gets below owner, on the template's parse (one with fields that do
+            // not parse yet is read again filled, each time it runs).
+            String forged = ua.zentix.almighty.policy.Forgery.refusal(server.getCommands().getDispatcher(), at, t);
+            if (forged != null) throw new RpcException(403, "policy", forged);
             if (ua.zentix.almighty.rules.Declarative.hasFields(t)) continue;
             decideRule(c, role, level, pos, t);
         }
@@ -1653,7 +1662,8 @@ public final class GmServer {
                         ? ua.zentix.almighty.act.CommandRunner.As.GM : new ua.zentix.almighty.act.CommandRunner.As(4, server.getPlayerList().getPlayer(c.player()));
                 if (role != ua.zentix.almighty.policy.Role.OWNER) {
                     // The filled command, not only the template: plain-name fills could still complete a forged prefix.
-                    String forged = ua.zentix.almighty.policy.Forgery.refusal(command);
+                    String forged = ua.zentix.almighty.policy.Forgery.refusal(server.getCommands().getDispatcher(),
+                            ua.zentix.almighty.act.CommandRunner.sourceFor(server, level, pos, as), command);
                     if (forged != null) throw new RpcException(403, "policy", forged);
                     // E1.2, E1.3 (every world): by effect the filled command is decided as the creator's own request (allowance
                     // by kind, the role's level under the ceiling, content limits), its zones and claims checked, its amounts
@@ -2062,6 +2072,15 @@ public final class GmServer {
         ua.zentix.almighty.act.CommandRunner.As probe = new ua.zentix.almighty.act.CommandRunner.As(0, player);
         net.minecraft.commands.CommandSourceStack source = ua.zentix.almighty.act.CommandRunner.sourceFor(server,
                 new ua.zentix.almighty.bridge.Args(params, caller), probe);
+        // Plan 4.8: below owner no command fakes the server's prefix or the GM as a speaker (tellraw, title, signs,
+        // books, data, say under the marker's name): a forged "[Almighty] … [Allow]" would run as the admin who clicks
+        // it. Read on each command's parse, before anyone is asked.
+        if (role != ua.zentix.almighty.policy.Role.OWNER) {
+            for (String c : commands) {
+                String forged = ua.zentix.almighty.policy.Forgery.refusal(server.getCommands().getDispatcher(), source, c);
+                if (forged != null) throw new RpcException(403, "policy", forged);
+            }
+        }
         var list = effects.read(source, commands, requester);
         // E2.10: one call's fill/clone volume from the parse, every fork counted (the owner's too: the bound is the tick's).
         ua.zentix.almighty.act.CommandVolume.check(ua.zentix.almighty.act.CommandVolume.of(list));
@@ -2416,6 +2435,27 @@ public final class GmServer {
                 r.ticket() == null ? "agent " + r.agent() : r.ticket().name());
         prompt(p);
         throw Confirmations.waiting(p, ownerName);
+    }
+
+    /**
+     * The deny list's commands (a command call's lines, a function's, a bot's typed commands) read on vanilla's parse
+     * on the server thread, before anyone is asked: 403 {@code denied}. If the server does not answer in time the
+     * run-time checks still hold ({@code CommandRunner}: every GM command and function line).
+     */
+    private void denyCommands(String method, JsonObject params) throws RpcException {
+        CompletableFuture<Object> checked = onMain(() -> {
+            DenyList.commands(server.getCommands().getDispatcher(), server.createCommandSourceStack(), method, params);
+            return null;
+        });
+        try {
+            checked.get(10, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (java.util.concurrent.ExecutionException e) {
+            if (e.getCause() instanceof RpcException r) throw r;
+        } catch (java.util.concurrent.TimeoutException e) {
+            // The run-time checks hold.
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     /**

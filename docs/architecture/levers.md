@@ -10,7 +10,7 @@ The levers that act on the server as a whole.
   lag guard is on (2 minutes at most); the line answers `reload: started` and the run ends in a `reload` feed event
   (`ok`, `applied_ms`, `packs`, `errors`). Behind `execute … run` or in a function they would run vanilla's way, so
   `DenyList` refuses them there; kinds stay `server.admin` (vanilla table). Rules survive (the bus is untouched)
-  (`GmRuleGameTests.reloadRunsOffTheTickAndRulesSurvive`, `DenyListTest`).
+  (`GmRuleGameTests.reloadRunsOffTheTickAndRulesSurvive`, `GmSafetyGameTests.deniedAndAllowedCommands`).
 
 - Restart wrapper (E6.1, ADR-8, `work/Restart`): an agent's `command` call whose only line is `stop` is decided as any
   command (kind `server.restart`, in no template: the owner's, liftable by an owner's profile copy; never given by a
@@ -23,7 +23,7 @@ The levers that act on the server as a whole.
   single-player); one at a time. `stop` anywhere else (a function line, under `execute`, beside another line, a script,
   a rule, a bot) stays on the deny list. Trial: 41–67 ms from halt to exit, restarted by a shell loop and a systemd
   unit with `Restart=on-failure`; unsupervised it exits 0 and stays down (`GmDecideGameTests.stopIsTheOwnersThroughTheWrapper`,
-  `DenyListTest.bridgeCalls`).
+  `GmSafetyGameTests.deniedAndAllowedCommands`).
 
 - GM datapacks (E6.3, ADR-8, `packs/DataPacks`): `file {path: "datapacks/<name>"}` reads and writes a pack as one
   document of the world's store, `<world>/almighty/datapacks/almighty-<name>.json` (`{"description"?, "files":

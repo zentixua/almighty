@@ -53,7 +53,6 @@ home-made versions of them.**
   dialogs.
 - **Parse, do not pattern-match.** Commands, components, NBT, scripts and config are read with their real parser
   (Brigadier, `ComponentSerialization`, `TagParser`, the Groovy AST, NightConfig). A regex is for plain tokens (names, ids, numbers).
-  `DenyList`'s command entries and `Forgery`'s letters check are known exceptions; new checks do not copy them.
 - **One mechanism per job.** Search for the helper that exists and extend it; no parallel versions of one thing (two text renderers, two selector checks). A class
   does one job; a file past about 500 lines or a method past one screen is a sign to split.
 - **Dependencies are chosen, not collected:** active maintenance, an MIT-compatible licence, a version pinned in

@@ -387,15 +387,9 @@ public final class Gate implements Dispatch.Check {
         if (method.equals("say") && replyToRequester(params, r.ticket)) node = Node.SPEAK_REPLY;
         node = selfScoped(method, params, r.ticket, node);
         boolean decided = Confirmations.running() != null;
-        // Below owner, commands may not plant buttons that run commands as whoever clicks, nor fake the server's prefix
-        // (tellraw, title, signs, books, data): a forged "[Almighty] … [Allow]" would run as the admin who clicks it.
-        if ((method.equals("command") || method.equals("function")) && r.effective() != Role.OWNER) {
-            for (String c : Confirmations.commands(method, params)) {
-                String why = Forgery.refusal(c);
-                if (why != null) throw new RpcException(403, "policy", why);
-            }
-        }
-        // A bot's chat and sign lines are text others read: the same rule below owner.
+        // Below owner a command's forged "[Almighty] … [Allow]" is read on its parse where it is decided
+        // (GmServer.decide, Forgery.refusal). A bot's chat and sign lines are not commands but text others read: the
+        // letters check reads them whole here.
         if (method.equals("bot.act") && r.effective() != Role.OWNER && params.get("actions") instanceof JsonArray actions) {
             for (JsonElement a : actions) {
                 if (!(a instanceof JsonObject o)) continue;

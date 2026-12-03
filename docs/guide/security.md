@@ -92,7 +92,11 @@ unit runs as its own user with the server's files out of reach.
   game master's bot that sets off explosives (summoned TNT, a mod's strike that a data table marks explosive), sets
   fire or pours a fluid needs the owner's yes first (minigame and single-player profiles lift this). `clone` and
   `place` are undone only in part: what flows or burns out of what they copied or generated stays. Sand and gravel
-  are ordinary building: an undo takes back the block it placed, and where one has fallen to stays as it is. Dropped items, the ender chest
+  are ordinary building: an undo takes back the block it placed, and where one has fallen to stays as it is.
+  `setblock` and `fill` in `destroy` mode are not undone: the broken blocks drop their loot for anyone to pick up, so
+  below the owner they need the owner's yes first. A game master's bot acts as a player does: what it mines, builds or
+  takes out of a chest is not in the change journal and no undo takes it back (hitting another player, lighting
+  explosives, setting fire or pouring a fluid needs the owner's yes first, as above). Dropped items, the ender chest
   and players who died in the call are not recorded. A build or undo that breaks an attached block (a door half,
   a torch, a lantern hanging from a removed ceiling) drops no item; rails and redstone wire that pop off still do.
 - **Receipts.** After a request with an effect, the player who asked gets a line in chat, such as

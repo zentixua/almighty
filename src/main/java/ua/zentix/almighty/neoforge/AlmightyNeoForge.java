@@ -127,14 +127,6 @@ public final class AlmightyNeoForge {
         bus.addListener(EventPriority.HIGHEST, (net.neoforged.neoforge.event.entity.player.AttackEntityEvent e) -> {
             if (Almighty.botActRefused(e.getEntity(), ua.zentix.almighty.bot.Bots.Act.ATTACK, e.getEntity().level(), e.getTarget().blockPosition(), e.getTarget())) e.setCanceled(true);
         });
-        // A bot's break inside GM work is recorded with its drops (G12); listening changes nothing.
-        //? if >=26.1 {
-        /*bus.addListener(EventPriority.LOWEST, (net.neoforged.neoforge.event.level.block.BreakBlockEvent e) -> {
-        *///?} else {
-        bus.addListener(EventPriority.LOWEST, (net.neoforged.neoforge.event.level.BlockEvent.BreakEvent e) -> {
-        //?}
-            if (!e.isCanceled() && e.getLevel() instanceof net.minecraft.world.level.Level level) Almighty.playerBroke(level, e.getPos());
-        });
         // Normal priority: GM tickets are removed before Incoming's StopDrain (LOWEST) waits for generation.
         bus.addListener((ServerStoppingEvent e) -> Almighty.stopping(e.getServer()));
         bus.addListener((ServerStoppedEvent e) -> Almighty.stopped(e.getServer()));

@@ -275,21 +275,16 @@ public final class Bot {
         if (online()) controls.releaseAll(player());
     }
 
-    /** The player whose request the running (or next) program serves, or null: its writes are that request's (E3.6). */
+    /** The player whose request the running (or next) program serves, or null: its acts are decided as theirs (ADR-15). */
     java.util.UUID requester() {
         Program p = current != null ? current : programs.peek();
         return p == null ? null : p.requester;
     }
 
-    /** The agent whose call gave the running (or next) program (E3.6). */
+    /** The agent whose call gave the running (or next) program (ADR-15). */
     String agent() {
         Program p = current != null ? current : programs.peek();
         return p == null ? controller : p.agent;
-    }
-
-    /** Whether a program runs or waits for this bot. */
-    boolean busy() {
-        return current != null || !programs.isEmpty();
     }
 
     /** Bot tick at server tick end; false means the bot left (kicked, error, shutdown). */

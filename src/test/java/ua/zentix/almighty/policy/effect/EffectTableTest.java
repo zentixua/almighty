@@ -137,6 +137,15 @@ class EffectTableTest {
         for (String c : new String[] {"fill", "clone", "fillbiome", "setblock"}) {
             org.junit.jupiter.api.Assertions.assertNotNull(vanilla.lookup(java.util.List.of(c)).entry().box(), c);
         }
+        // fill|setblock … destroy drop their blocks' loot, so undo cannot bring them back (it would make the drops twice),
+        // yet the box they write stays: the tick's volume bound and the block quota still count them.
+        for (String c : new String[] {"fill", "setblock"}) {
+            EffectTable.Match destroy = vanilla.lookup(java.util.List.of(c, "destroy"));
+            org.junit.jupiter.api.Assertions.assertEquals(c + ".destroy", destroy.prefix());
+            org.junit.jupiter.api.Assertions.assertEquals(vanilla.lookup(java.util.List.of(c)).entry().box(), destroy.entry().box(), c);
+            org.junit.jupiter.api.Assertions.assertEquals(EffectTable.Undoable.NONE, vanilla.undoable(destroy, EffectTable.Target.NONE, "blocks"), c);
+            org.junit.jupiter.api.Assertions.assertEquals(EffectTable.Undoable.JOURNAL, vanilla.undoable(vanilla.lookup(java.util.List.of(c, "replace")), EffectTable.Target.NONE, "blocks"), c);
+        }
     }
 
     /**

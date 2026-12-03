@@ -63,7 +63,6 @@ public final class AlmightyFabric implements ModInitializer {
             Almighty.tickStart(server);
         });
         ServerTickEvents.END_SERVER_TICK.register(Almighty::tickEnd);
-        net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents.AFTER.register((level, player, pos, state, be) -> Almighty.playerBroke(level, pos));
         net.fabricmc.fabric.api.event.player.UseBlockCallback.EVENT.register((player, level, hand, hit) -> {
             // E2.12 (ADR-15): a GM bot's use decided first; Fabric API has no place event, so a block in hand is also decided
             // as a placement where it would land (the clicked block, or the one beside it when that is not replaceable).

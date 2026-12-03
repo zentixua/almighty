@@ -76,6 +76,15 @@ class ConfirmationsTest {
         assertFalse(Confirmations.render("command", cmd("say a§cb\nc")).contains("§"), "shown verbatim");
     }
 
+    /** G81: no cap per agent: 25 players at an event each wait on their own question. */
+    @Test
+    void manyPlayersEachWaitOnTheirOwnQuestion() throws Exception {
+        for (int i = 0; i < 25; i++) {
+            UUID p = UUID.randomUUID();
+            c.ask(Confirmations.Kind.REQUESTER, gm, "command", cmd("tp @s 0 " + i + " 0"), p, Node.COMMAND, p, "P" + i);
+        }
+    }
+
     @Test
     void onlyTheRequesterDecidesAndTheFirstAnswerCounts() throws Exception {
         UUID bob = UUID.randomUUID();

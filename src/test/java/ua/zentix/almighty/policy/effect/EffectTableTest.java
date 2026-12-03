@@ -180,7 +180,7 @@ class EffectTableTest {
         // An explosion's blocks come back, its harm to players does not: partial, so receipts never promise all of it.
         assertEquals("partial", t.undoable("world.explosive").id());
         assertEquals(java.util.Set.of("read", "blocks", "self.move", "self.state", "self.creative", "self.items", "spawn", "world.shared",
-                "others.give", "others.move", "others.prank", "others.take", "others.harm", "world.rules", "chat.all"), t.journalKinds().keySet());
+                "others.give", "others.move", "others.prank", "others.take", "others.harm", "others.observe", "world.rules", "chat.all"), t.journalKinds().keySet());
         // G17: a team or boss bar added is undone by removing it; other team and boss bar edits stay partial.
         assertEquals("journal", u(t, none, "team", "add"));
         assertEquals("journal", u(t, none, "bossbar", "add"));

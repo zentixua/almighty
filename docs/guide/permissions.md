@@ -251,7 +251,7 @@ with "You can undo it." for a `build` or a command whose every effect is block w
 `destroy` mode, no `execute store`); any other question claims nothing about undo. The exact call is on hover and
 behind `[Details]` or `/almighty show <id>`. Where nobody can click (Bedrock players through Geyser, the console),
 the typed commands and the exact call are written out too. On 26.x a confirmation dialog with the same buttons opens
-too. Only that player can answer, within 2 minutes. At most 3 requests wait per player and 20 per agent.
+too. Only that player can answer, within 2 minutes. At most 3 requests wait per player.
 
 - A function asks only for its first line: a listed kind on a later line is refused (send it as a call of its own).
 - A rule's command of a listed kind is refused: nobody is there to confirm when the rule fires.

@@ -78,7 +78,7 @@ public record Effect(String command, boolean parsed, List<String> path, String m
             Map.entry("spawn", "summon or change mobs"), Map.entry("world.shared", "time and weather"),
             Map.entry("world.explosive", "explosions"), Map.entry("others.give", "gifts to other players"),
             Map.entry("others.move", "move other players"), Map.entry("others.prank", "pranks on other players"),
-            Map.entry("others.take", "take other players' things"), Map.entry("others.harm", "hurt or kill other players"),
+            Map.entry("others.take", "take other players' things"), Map.entry("others.observe", "look at other players' places and things"), Map.entry("others.harm", "hurt or kill other players"),
             Map.entry("world.rules", "game rules and world settings"), Map.entry("server.admin", "server administration"),
             Map.entry("code", "code in the server"), Map.entry(MODS, "a mod's command"), Map.entry(RESET, "a map reset"),
             Map.entry("bots.disguise", "bots that look like players"), Map.entry(RESTART, "stop or restart the server"),

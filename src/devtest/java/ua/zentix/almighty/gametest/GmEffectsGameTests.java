@@ -104,6 +104,9 @@ public final class GmEffectsGameTests {
             check(read(gm, alex, "experience set fx-bob3 0 levels").kind().equals("others.take"), "Bob's levels set to 0");
             check(read(gm, alex, "experience add fx-bob3 -5 levels").kind().equals("others.take"), "Bob loses 5 levels");
             check(read(gm, alex, "experience add fx-bob3 5 levels").kind().equals("others.give"), "Bob gets 5 levels");
+            // G78: reading another player's data is looking at them (where they are, what they hold); one's own is a read.
+            check(read(gm, alex, "data get entity fx-bob3 Pos").kind().equals("others.observe"), "Bob's place");
+            check(read(gm, alex, "data get entity fx-alex3 Pos").kind().equals("read"), "one's own place");
             // A harmful effect on Bob: a short one is a prank, a long or damaging one is harm.
             check(read(gm, alex, "effect give fx-bob3 minecraft:slowness 10").kind().equals("others.prank"), "10 s of slowness");
             check(read(gm, alex, "effect give fx-bob3 minecraft:wither 60 1").kind().equals("others.harm"), "a minute of wither II");

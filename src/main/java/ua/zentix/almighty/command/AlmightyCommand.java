@@ -486,8 +486,8 @@ public final class AlmightyCommand {
             if (conflicts > 0) line.append("; ").append(conflicts).append(" position(s) changed since were left (conflicts)");
             if (r.has("missing_mod")) line.append("; skipped blocks whose mod is gone: ").append(r.get("missing_mod"))
                     .append(force ? "" : " (force reverts those whose new block is gone)");
-            if (r.has("failed")) line.append("; could not undo: ").append(r.get("failed"));
-            if (r.has("open")) line.append("; still being written, so left (undo them when they end): ").append(r.get("open"));
+            if (r.has("failed")) line.append("; could not undo: ").append(few(r.get("failed")));
+            if (r.has("open")) line.append("; still being written, so left (undo them when they end): ").append(few(r.get("open")));
             source.sendSuccess(() -> Component.literal(line.toString()), true);
         }));
         return 1;
@@ -1122,5 +1122,13 @@ public final class AlmightyCommand {
             source.sendSuccess(() -> ua.zentix.almighty.feed.GmMessages.get(mine ? "almighty.whoami.claim_yours" : "almighty.whoami.claim_other", lang), false);
         }
         return 1;
+    }
+
+    /** A list for one chat line (G79: undo since may reach thousands of changes): its size and the first ten. */
+    private static String few(com.google.gson.JsonElement list) {
+        if (!(list instanceof com.google.gson.JsonArray a) || a.size() <= 10) return String.valueOf(list);
+        com.google.gson.JsonArray head = new com.google.gson.JsonArray();
+        for (int i = 0; i < 10; i++) head.add(a.get(i));
+        return a.size() + " (first ten: " + head + ")";
     }
 }

@@ -177,7 +177,7 @@ public final class Rules {
         /** Whether fires write the event's fields to the feed: no script, and no then or a then with emit. */
         public boolean writesFields() {
             // A wake hands the agent who and where (names, UUIDs, places), as emit does.
-            return decl == null ? code == null : decl.emits() || !decl.actions("wake").isEmpty();
+            return decl == null ? code == null : decl.emits() || !decl.actions("wake").isEmpty() || decl.fillsFields();
         }
     }
 

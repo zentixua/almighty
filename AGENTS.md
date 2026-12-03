@@ -302,7 +302,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   buttons and the exact call, `Mc.confirmDialog`, except for Bedrock players; never clipped: a call too long to show
   is refused). Outcomes name the call the same way; a receipt shows the summary alone ("Done for you: <summary>
   [Undo]", lead's note) with the facts and exact call on hover, or the facts when there is no summary (`FactsTest`, `SummaryTest`,
-  `GmConfirmGameTests.aQuestionShowsTheServersFactsBesideTheSummary`); only that player may answer; at most 3 waiting per player and 20 per agent;
+  `GmConfirmGameTests.aQuestionShowsTheServersFactsBesideTheSummary`); only that player may answer; at most 3 waiting per player (no cap per agent, G81);
   2 minutes. A request above the player's rights (or the agent's own call above its floor, for methods; limited per agent
   the same way) whose kind is in `[safety] ask_admin` → 202 for an admin; the owners online are told every admin decision (for
   commands: when the player's own source cannot parse it; the decider needs `almighty.approve` and the call's own node): merged with an
@@ -444,7 +444,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `#almighty:explosive` placed by setblock or fill, and an entity's NBT that explodes: explosive `Passengers`, `ignited`,
   `ExplosionRadius`/`ExplosionPower` as the size, `EffectReader.explosiveNbt`), a
   move of another player below the world's floor as `others.harm` (G74), lowering another player's experience as
-  `others.take` (G77), a harmful effect on another player as `others.prank` (≤ 30 s, not instant damage, wither or poison above I) or
+  `others.take` (G77), a reading another player's data (`data get entity`) as `others.observe` (G78: admins in every template, as `observe.players`),
+  a harmful effect on another player as `others.prank` (≤ 30 s, not instant damage, wither or poison above I) or
   `others.harm`, the content limit that refuses it, and `undoable` (E3.8, ADR-2: `journal|partial|none`, what an
   undo of its change brings back; a kind's default in the tables' top-level `undoable`, an entry's own value or values
   by target win; an unnamed kind is none; shown in `/almighty check`, the effect JSON and each command's result line).
@@ -616,7 +617,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   effect table names, `{"kind": …, "size": "<argument>"}`), `blocks`, `summons`; over → 429 `limit` with `limit`,
   `used`, `needs`, `window_minutes`, `who_can_allow` (the owners) and `plain`, never a question; so does every 429 of an
   owner default, `quota`, `areas`, `max_rules` and `max_world_notes` (429 `limit`), `rate`, `jobs` and the admin asks' `ask_limit` too
-  (G34, G56; a player's 3 waiting questions, 20 per agent and 1000 in all are stability caps marked `hard`: "No right on this server
+  (G34, G56; a player's 3 waiting questions and 1000 in all are stability caps marked `hard`: "No right on this server
   allows it") (`Dispatch.ownerDefault`, `DispatchTest.everyPolicyRefusalSaysWhoCanAllowIt`). Live caps
   (`GmServer.liveCaps`, at decision time when a call or a rule's filled command summons living entities, by default
   attributes, armor stands aside): `live_mobs` per requester (`Journal.summonTags`) and `live_mobs_area` per 4×4
@@ -1224,7 +1225,7 @@ a hard bound in bursts too, counting masters and consolidations; `session_mode =
 dispatcher takes nothing and reports `capacity`, G48), `/clear`ed between requests, the mod's `context` the only memory (a new conversation waits for a turn to end); 4 process starts at once, 180 s each; a
 resumed session's earlier cost never charged again; any exception a failed attempt retried on a fresh process, a request that keeps failing
 requeued twice then told; a provider's rate limit or overload releases the request uncounted and is reported as
-`model_limit`, never retried at once (G68); a master task taken after a lost lease is told to check what is done first (G70); text without `say` is sent); `handoff` → `requests.handoff` lane `master` (Opus 5.5 medium,
+`model_limit`, never retried at once (G68); a master task taken after a lost lease, and a front turn retried after an attempt that acted or re-taken after one, is told to check what is done first (G70, G80); text without `say` is sent); `handoff` → `requests.handoff` lane `master` (Opus 5.5 medium,
 a fresh session that tells the player); the consolidator (Haiku 5.5 low, 3 at once plus 2 urgent; routine ones wait
 while a reply waits for a slot) through `memory.backlog`/`memory.consolidate`; budget per hour (the agent's, shared by its runners through the server's spend sums, G20) and max workers → `requests.limit`, no model turn; only
 Almighty's MCP tools (`tools=[]`, `ENABLE_TOOL_SEARCH=false`), the `almighty:base` note as the byte-stable prefix (re-read when it changes; `system_prompt` preset or plain), the mod's `almighty:requests` note and the GM's role first in each new session (E7.2, E7.4), the budget window read back from the ledger on restart;
@@ -1241,7 +1242,7 @@ Scripts and rules run Groovy on the server thread. Variables: `server`, `gm` (`c
 as an entity, `emit(data)` as an `emit` feed event, `fields(event)`, `player(name)`, `level(dim)`, `bot(name)` with
 `act(steps[, replace])`, `send(packet)`, `ship(name)`/`ships()` for Sable ships), `state` (shared map until server
 stop), plus `args` for scripts, `event` and `rule` for rules. Common game classes are imported (`Scripts.IMPORTS`).
-A rule without a script writes event properties to the feed (below owner, that and `emit` need `observe.players`,
+A rule without a script writes event properties to the feed (below owner, that, `emit`, `wake` and a `say` to its creator or everyone, or a `command`, filled with fields beyond who (a place, a dimension, what they hold; G78, `Declarative.observes`) need `observe.players`,
 checked at add and at each fire: the fields carry players' names and places); a rule script's return value is ignored; only
 `gm.emit` writes to the feed.
 

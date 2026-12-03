@@ -87,6 +87,16 @@ public final class Declarative {
             return then.stream().anyMatch(a -> a.kind.equals("emit"));
         }
 
+        /**
+         * G78: a say or command filled from the event's fields beyond who it is (a name, UUID, id or type: what every
+         * player sees in the tab list) hands its creator where a player is or what they hold, as emit does. A say sent
+         * to the event's own player (a {@code to} that is a field) tells that player only about themself.
+         */
+        public boolean fillsFields() {
+            return then.stream().anyMatch(a -> a.kind.equals("command") && observes(a.text)
+                    || a.kind.equals("say") && observes(a.text) && (a.to == null || !hasFields(a.to)));
+        }
+
         /** Whether the rule's script runs as one of the actions (E5.1). */
         public boolean scripts() {
             return then.stream().anyMatch(a -> a.kind.equals("script"));
@@ -265,6 +275,21 @@ public final class Declarative {
     /** Whether {@code template} has a {@code {path}} field that a fire fills in (not JSON or SNBT braces). */
     public static boolean hasFields(String template) {
         return FIELD.matcher(template).find();
+    }
+
+    /** Field names that say who, not where or with what (G78). */
+    private static final java.util.Set<String> WHO = java.util.Set.of("name", "uuid", "id", "type", "player", "entity");
+
+    /** Whether a template fills in a field beyond who it is (a place, a dimension, an inventory, health, …). */
+    static boolean observes(String template) {
+        if (template == null) return false;
+        Matcher m = FIELD.matcher(template);
+        while (m.find()) {
+            String path = m.group(1);
+            String last = path.substring(path.lastIndexOf('.') + 1);
+            if (!WHO.contains(last)) return true;
+        }
+        return false;
     }
 
     /** A field value that cannot go into a command or a player name. */

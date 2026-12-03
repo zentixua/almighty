@@ -157,7 +157,7 @@ class RightsTableSwitchTest {
         }
         Profiles.Profile lifted = Profiles.parse("lift", "test", base
                 .replace("kinds = [\"self.creative\",", "kinds = [\"items.custom\", \"self.creative\",")
-                .replace("kinds = [\"others.harm\",", "kinds = [\"*\", \"others.harm\","));
+                .replace("kinds = [\"others.observe\",", "kinds = [\"*\", \"others.observe\","));
         Policy policy = Policy.parse("preset = \"friends\"\n");
         RightsTable t = RightsCompiler.compile(policy, lifted, List.of(), Map.of());
         RightsTable plain = RightsCompiler.compile(policy, RightsTableDiffTest.template("survival-friends"), List.of(), Map.of());

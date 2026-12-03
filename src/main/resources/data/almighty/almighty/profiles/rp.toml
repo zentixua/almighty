@@ -20,7 +20,7 @@ kinds = ["world.shared", "world.explosive", "world.rules", "others.take", "other
 max_level = 2
 
 [roles.admin]
-kinds = ["self.creative", "server.admin"]
+kinds = ["others.observe", "self.creative", "server.admin"]
 max_level = 3
 
 [limits]

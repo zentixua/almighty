@@ -629,13 +629,15 @@ public final class GmBotGameTests {
         ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
         try {
             String ta = GmDecideGameTests.ticket(h, gm, ann, "follow me"), tb = GmDecideGameTests.ticket(h, gm, bob, "come here");
-            JsonElement a1 = now(call(h, "bot.act", params("{\"name\":\"GmTestShared\",\"actions\":[{\"wait\":300}],\"wait\":0,\"for\":\"%s\"}", ta)));
-            JsonElement b1 = now(call(h, "bot.act", params("{\"name\":\"GmTestShared\",\"actions\":[{\"wait\":300}],\"wait\":0,\"for\":\"%s\"}", tb)));
+            // As an agent with each player's ticket (the in-process caller has no requester).
+            var agent = new ua.zentix.almighty.bridge.Caller(ua.zentix.almighty.bridge.Agents.of(java.util.Map.of("gm", "g".repeat(32))).get("gm"), "test");
+            gm.dispatch().invoke(agent, "bot.act", params("{\"name\":\"GmTestShared\",\"actions\":[{\"wait\":300}],\"wait\":0,\"for\":\"%s\"}", ta));
+            gm.dispatch().invoke(agent, "bot.act", params("{\"name\":\"GmTestShared\",\"actions\":[{\"wait\":300}],\"wait\":0,\"for\":\"%s\"}", tb));
             int both = now(call(h, "bot", params("{\"name\":\"GmTestShared\"}"))).getAsJsonObject().get("programs_queued").getAsInt();
-            check(both == 2, "two programs before the replace: " + both + " " + a1 + " " + b1);
-            JsonElement b2 = now(call(h, "bot.act", params("{\"name\":\"GmTestShared\",\"actions\":[{\"wait\":5}],\"replace\":true,\"wait\":0,\"for\":\"%s\"}", tb)));
+            check(both == 2, "two programs before the replace: " + both);
+            gm.dispatch().invoke(agent, "bot.act", params("{\"name\":\"GmTestShared\",\"actions\":[{\"wait\":5}],\"replace\":true,\"wait\":0,\"for\":\"%s\"}", tb));
             JsonObject state = now(call(h, "bot", params("{\"name\":\"GmTestShared\"}"))).getAsJsonObject();
-            check(state.get("programs_queued").getAsInt() == 2, "Ann's program goes on, Bob's replaces only his own: " + b2 + " " + state.get("last_program"));
+            check(state.get("programs_queued").getAsInt() == 2, "Ann's program goes on, Bob's replaces only his own: " + state.get("last_program"));
         } finally {
             leave(h, "GmTestShared");
             gm.policies().set(before);

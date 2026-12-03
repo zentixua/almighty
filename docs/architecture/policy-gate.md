@@ -131,7 +131,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   explodes (a bed where beds do not work, an anchor where anchors do not, `Mc.explodesWhenUsed`) and hitting an
   `#almighty:explosive` entity are `world.explosive`, axes, hoes, shovels and bone meal `blocks` (G111); a refusal's inbox line names who can allow it and the player the bot works
   for hears it once a minute (G64, `almighty.bot.refused`; `GmBotGameTests.aBotsItemUseAndDamageAreDecided`). `[quotas] build_blocks, give_items` per player per hour
-  below owner (`policy/Quotas`; 429; a permission plugin's integer node `almighty.quota.build_blocks|give_items`, LuckPerms
+  below owner (`policy/rights/Usage` holds what was used, the table's `rate` row decides; 429; a permission plugin's integer node `almighty.quota.build_blocks|give_items`, LuckPerms
   meta, sets one verified online player's own limit, `Nodes.quota`); F15 on profile worlds: the option
   `almighty.role` (meta; never owner, never for an unverified player, `Nodes.role`), `almighty.max_level` (0–3,
   `Nodes.maxLevel`) and a node per effect kind `almighty.kind.<kind>` (`Nodes.KIND_NODES`; default resolver = the

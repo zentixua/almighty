@@ -123,11 +123,11 @@ public final class Gate implements Dispatch.Check {
         return table().evaluate(subject(r), Set.of(ua.zentix.almighty.policy.rights.RightsCompiler.node(node)), place, now()).allowed();
     }
 
-    private Quotas quotas;
+    private ua.zentix.almighty.policy.rights.Usage usage;
 
-    /** The hourly quotas the gate charges (set by the server; none in unit tests). */
-    public void quotas(Quotas quotas) {
-        this.quotas = quotas;
+    /** What subjects used of the table's rate rows, which the gate charges (set by the server; none in unit tests). */
+    public void usage(ua.zentix.almighty.policy.rights.Usage usage) {
+        this.usage = usage;
     }
 
     /**
@@ -151,7 +151,7 @@ public final class Gate implements Dispatch.Check {
      * limit: 429 {@code limit} with the number, the window and who can raise it (the owners); never a question.
      */
     public void charge(String agent, UUID requester, ContentLimits.Amounts a, long explosions, double size) throws RpcException {
-        if (quotas == null || a.none() && explosions <= 0 && size <= 0) return;
+        if (usage == null || a.none() && explosions <= 0 && size <= 0) return;
         chargeCounters(agent, requester, java.util.Map.of("give.items", a.items(), "build.blocks", a.blocks(), "blocks", a.blocks(),
                 "summons", a.summons(), "explosives", explosions, "explosive_size", (long) Math.ceil(size)));
     }
@@ -178,33 +178,49 @@ public final class Gate implements Dispatch.Check {
      * limit}, with who can raise it). A counter no row bounds is free.
      */
     public void chargeCounters(String agent, UUID requester, java.util.Map<String, Long> amounts) throws RpcException {
-        if (quotas == null) return;
+        if (usage == null) return;
         String who = requester != null ? requester.toString() : "agent:" + agent;
-        java.util.List<Quotas.Charge> charges = new java.util.ArrayList<>();
+        java.util.List<ua.zentix.almighty.policy.rights.Usage.Need> needs = new java.util.ArrayList<>();
         for (var lim : amounts(agent, requester).values()) {
             if (!lim.type().equals("rate")) continue;
             long amount = amounts.getOrDefault(lim.counter(), 0L);
-            boolean window = lim.windowMs() != ua.zentix.almighty.policy.rights.RightsCompiler.HOUR;
-            if (window && amount <= 0) continue;
-            charges.add(new Quotas.Charge(lim.counter(), amount, lim.n(), lim.windowMs(), window));
+            if (!lim.hourly() && amount <= 0) continue;
+            needs.add(new ua.zentix.almighty.policy.rights.Usage.Need(lim, amount));
         }
         // The order a refusal names them in: the hourly quotas, then the owner's limits.
-        charges.sort(java.util.Comparator.comparingInt(c -> CHARGE_ORDER.indexOf((c.ownerLimit() ? "~" : "") + c.counter())));
-        try {
-            quotas.chargeAll(who, charges);
-        } catch (RpcException e) {
-            if (ua.zentix.almighty.bridge.Dispatch.ownerDefault(e)) {
-                // Who can raise it (G34: an hourly quota as much as a limit): the owner's policy or profile, so the owners
-                // (names to friends; nobody named on public is fine: the owner is the server's).
-                JsonArray names = new JsonArray();
-                java.util.List<String> d = Nodes.deciders(Role.OWNER, requester);
-                for (String n : d) if (n != null) names.add(n);
-                e.detail("who_can_allow", names);
-                String raise = names.isEmpty() ? "The server owner can raise it." : String.join(" or ", d.stream().filter(java.util.Objects::nonNull).toList()) + " can raise it.";
-                e.detail("plain", new com.google.gson.JsonPrimitive(e.getMessage() + ". " + raise));
-            }
-            throw e;
+        needs.sort(java.util.Comparator.comparingInt(n -> CHARGE_ORDER.indexOf((n.row().hourly() ? "" : "~") + n.row().counter())));
+        var over = usage.charge(who, needs);
+        if (over != null) throw overLimit(over, requester);
+    }
+
+    /**
+     * The refusal of a call over a rate row: 429 {@code quota} (an hourly quota) or {@code limit} (an owner's limit over
+     * its window, F9), with the numbers and who can raise it (G34: the owner's policy or profile, so the owners; names
+     * to friends, nobody named on public is fine: the owner is the server's).
+     */
+    static RpcException overLimit(ua.zentix.almighty.policy.rights.Usage.Over o, UUID requester) {
+        var row = o.row();
+        boolean limit = !row.hourly();
+        long minutes = row.windowMs() / 60_000;
+        RpcException e = new RpcException(429, limit ? "limit" : "quota", limit
+                ? row.n() + " " + row.counter() + " in " + minutes + " minutes is this server's limit (" + o.used() + " used; this call needs "
+                + o.needs() + ")"
+                : "Over the hourly quota " + row.counter() + " (" + o.used() + " of " + row.n() + " used in the last hour; this call needs "
+                + o.needs() + ")");
+        e.detail("counter", new com.google.gson.JsonPrimitive(row.counter()));
+        e.detail("limit", new com.google.gson.JsonPrimitive(row.n()));
+        e.detail("used", new com.google.gson.JsonPrimitive(o.used()));
+        e.detail("needs", new com.google.gson.JsonPrimitive(o.needs()));
+        e.detail("window_minutes", new com.google.gson.JsonPrimitive(minutes));
+        if (ua.zentix.almighty.bridge.Dispatch.ownerDefault(e)) {
+            JsonArray names = new JsonArray();
+            java.util.List<String> d = Nodes.deciders(Role.OWNER, requester);
+            for (String n : d) if (n != null) names.add(n);
+            e.detail("who_can_allow", names);
+            String raise = names.isEmpty() ? "The server owner can raise it." : String.join(" or ", d.stream().filter(java.util.Objects::nonNull).toList()) + " can raise it.";
+            e.detail("plain", new com.google.gson.JsonPrimitive(e.getMessage() + ". " + raise));
         }
+        return e;
     }
 
     private static final java.util.List<String> CHARGE_ORDER = java.util.List.of("give.items", "build.blocks", "summons", "bot_minutes",

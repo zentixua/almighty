@@ -207,7 +207,17 @@ public final class RightsTable {
     public record Place(String dim, int[] lo, int[] hi) {}
 
     /** {@code type}: {@code rate} (n per window), {@code max} (per call), {@code live} (alive now). */
-    public record HowMuch(String type, String counter, long n, long windowMs) {}
+    public record HowMuch(String type, String counter, long n, long windowMs) {
+        /** A {@code rate} row: whether {@code amount} more fits beside what was {@code used} in its window. */
+        public boolean fits(long used, long amount) {
+            return used + amount <= n;
+        }
+
+        /** An hourly quota (the policy's, a plugin's), not an owner's limit over a shorter window (F9). */
+        public boolean hourly() {
+            return windowMs == RightsCompiler.HOUR;
+        }
+    }
 
     public enum Grant { ALLOW, REFUSE }
 

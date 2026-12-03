@@ -169,7 +169,8 @@ public final class ConfigFiles {
                 }
                 case "write" -> {
                     JsonObject done = norms.write(a.string("text"), may);
-                    profiles.setupDone();
+                    String setup = profiles.setupAfterNorms();
+                    if (setup != null) done.addProperty("setup", setup);
                     yield done;
                 }
                 case "undo" -> norms.undo(may);
@@ -213,7 +214,7 @@ public final class ConfigFiles {
         if (!profiles.exists(asked.profile())) {
             throw RpcException.badRequest("world.toml refused: no profile " + asked.profile() + " (" + String.join(", ", profiles.all().keySet()) + ")");
         }
-        // One lock with setupDone and the LAN mark: read, decide and write the world file together.
+        // One lock with the LAN mark: read, decide and write the world file together.
         synchronized (profiles) {
             // The profile on disk now (the cached one may be up to a few seconds old).
             Setup.World now;

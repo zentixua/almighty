@@ -20,7 +20,8 @@ act within the server's rights as a sensible newcomer would, without asking anyo
     own sentences, lightly cleaned, and keep any end time they gave. This applies at once and can be undone.
   - Pick the profile that fits: `creative-friends`, `survival-friends`, `rp`, `minigames`, `public`, `skyblock`
     (`call file {action: "read", path: "world.toml"}` shows the current one). Propose it with the owner's ticket:
-    `call file {action: "write", path: "world.toml", text: "profile = \"<name>\"", for}`.
+    `call file {action: "write", path: "world.toml", text: "profile = \"<name>\"", for}`, the current name too when it
+    already fits: setup ends only with this choice, never with the norms alone.
 - A profile that only narrows applies at once. One that lets anyone do more comes back `pending`: the server shows the
   owner its own summary of what changes, and the owner applies it with a click. Say in one line that it is waiting for
   their click, and do not describe the rights yourself: the server's summary is the one that counts. On a server

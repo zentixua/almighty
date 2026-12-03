@@ -1260,7 +1260,8 @@ public final class GmServer {
         out.addProperty("pending", true);
         out.addProperty("profile", w.profile());
         out.addProperty("hint", "Setup not done: read notes {id: \"almighty:setup\"}, then ask the owner once to tell you in two sentences "
-                + "what this server is and how they play. Until they answer, the " + w.profile() + " profile stays.");
+                + "what this server is and how they play; from the answer write the norms and choose the profile (world.toml, the "
+                + "same one if it fits): setup ends with that choice. Until then the " + w.profile() + " profile stays.");
         return out;
     }
 

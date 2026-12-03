@@ -926,8 +926,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
 - Setup by conversation (feedback F16, `policy/Setup`, note `almighty:setup`): a world without `world.toml` gets the
   template its facts suggest at start (`Setup.suggest`: creative, slots, whitelist) with `setup = "pending"`. While pending, `status.setup`,
   `setup` beside every addressed `events` page, the MCP summary line and the `/almighty approve` reply carry the hint
-  (ask the owner once for two sentences; without an answer the template stays). Owner-origin norms or a profile choice
-  end it. A profile choice that only narrows applies at once; one that grants (`Setup.grants`: kinds per role, reach,
+  (ask the owner once for two sentences; without an answer the template stays). Only a profile choice (`world.toml`, the
+  same profile too) ends it; a norms write while it is open answers `setup` naming that step (G45). A profile choice that only narrows applies at once; one that grants (`Setup.grants`: kinds per role, reach,
   limits, lifting `owner_decides_unrestorable`, `above_rights` opened to `ask_owner_now`; G32) waits for the owner's own click on a requester confirmation, with the server's own rendered summary sent
   to them as a line (no agent summary in it); with identity offline a second click. Single-player worlds get
   `singleplayer`, setup done, and the host is the owner (`Nodes.host`). LAN: the first guest emits one `setup` event

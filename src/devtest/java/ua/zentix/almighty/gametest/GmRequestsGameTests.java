@@ -96,7 +96,8 @@ public final class GmRequestsGameTests {
             JsonObject a = call(gm, "requests.take", params("{\"worker\":\"a\"}"));
             check(a.get("player").getAsString().equals("x1-ann"), "worker a takes it: " + a);
             check(a.get("context").getAsString().contains("build me a lighthouse"), "its context carries the message: " + a);
-            check(a.get("rights").getAsJsonObject().get("for").getAsString().equals("x1-ann"), "with the player's rights: " + a);
+            check(a.get("rights").getAsJsonObject().get("for").getAsString().equals("x1-ann")
+                    && a.get("rights").getAsJsonObject().get("profile").getAsString().equals(gm.profile().name()), "with the player's rights and the world's profile (G45): " + a);
             String dead = a.get("lease").getAsString();
             // Worker a is killed: no heartbeat; its lease ends.
             gm.requests().tick(System.currentTimeMillis() + Requests.LEASE_MS + 1);

@@ -374,17 +374,15 @@ public final class Profiles {
             }
         }
 
-        /** The owner answered (norms or a profile): setup is done, the profile stays. */
-        public void setupDone() {
-            synchronized (this) {
-                Setup.World w = world();
-                if (!w.setupPending()) return;
-                try {
-                    Setup.write(worldToml, new Setup.World(w.profile(), false, w.lanAsked()));
-                } catch (IOException e) {
-                    errors = List.of("world.toml: " + e.getMessage());
-                }
-            }
+        /**
+         * What a norms write answers while setup is open (G45): norms describe the server but choose no rights, so setup
+         * ends only with the profile choice (world.toml, the same profile too); null once setup is done.
+         */
+        public String setupAfterNorms() {
+            Setup.World w = world();
+            if (!w.setupPending()) return null;
+            return "Norms written; setup is still open: choose the profile that fits what the owner said (file write world.toml, "
+                    + "with the owner's ticket; profile = \"" + w.profile() + "\" keeps the current one). Setup ends with that choice.";
         }
 
         public Map<String, Profile> all() {

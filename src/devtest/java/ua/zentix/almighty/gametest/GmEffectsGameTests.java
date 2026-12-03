@@ -169,6 +169,9 @@ public final class GmEffectsGameTests {
             check(e.kind().equals("blocks") && e.amounts().blocks() == 27 && e.places().size() == 2, "fill 3x3x3: " + e.json());
             Effect tnt = read(gm, alex, "summon minecraft:tnt " + xyz(a));
             check(tnt.kind().equals("world.explosive") && tnt.explosives() == 1 && tnt.amounts().summons() == 1, "primed TNT: " + tnt.json());
+            // G86: lightning sets fire after the call: an explosion's kind, with its strike window and snapshot.
+            Effect bolt = read(gm, alex, "summon minecraft:lightning_bolt " + xyz(a));
+            check(bolt.kind().equals("world.explosive") && !"journal".equals(bolt.undoable()), "lightning: " + bolt.json());
             Effect spawner = read(gm, alex, "setblock " + xyz(a) + " minecraft:spawner");
             check(spawner.refusal() != null && spawner.refusal().contains("never_build"), "a content limit is named: " + spawner.json());
         } finally {

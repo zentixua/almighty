@@ -110,7 +110,7 @@ class RightsViewTest {
             assertTrue(Nodes.pluginLifts(joiner).isEmpty(), "no plugin: nothing");
             Nodes.handler(new Nodes.Handler() {
                 public Boolean get(UUID player, Node node) {
-                    return player.equals(bob) && node == Node.OBSERVE_PLAYERS ? Boolean.TRUE : null;
+                    return player.equals(bob) && (node == Node.OBSERVE_PLAYERS || node == Node.BOTS_DISGUISE) ? Boolean.TRUE : null;
                 }
 
                 public Boolean kind(UUID player, String kind) {
@@ -122,6 +122,8 @@ class RightsViewTest {
                     lifts.stream().map(r -> String.join("|", r)).toList().toString());
             assertTrue(lifts.stream().anyMatch(r -> r[1].equals("observe.players") && r[2].equals("player Bob")), "a protecting node");
             assertEquals(1, RightsView.toldAtJoin(lifts).stream().filter(r -> r[0].equals("others.harm")).count(), "told at join");
+            // G83: a plugin's disguise lift is told as the same lift made by a row is.
+            assertTrue(RightsView.toldAtJoin(lifts).stream().anyMatch(r -> r[0].equals("bots.disguise") && r[1].equals("player Bob")), "disguise told at join");
             assertFalse(Nodes.pluginLifts(alex).stream().anyMatch(r -> r[2].contains("Alex")), "a player's own grant is not told to them");
         } finally {
             Nodes.handler(null);

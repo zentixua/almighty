@@ -233,6 +233,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   owner's undo runs during a pause of all (E0.8, `PauseTest`, `GmAuditGameTests.ownersUndoRunsDuringPauseOfAll`).
   `/almighty stop [agent]` (E0.9, `GmServer.stop`): pause, cancel that agent's jobs (every agent's: all but `internal`),
   which closes their changes so `/almighty undo` reverts them, stop its bots and turn its rules off (`Rules.turnOffAgents`);
+  a server stop still counting down is called off and players told (G84, `Restart.cancel`, `RestartTest`);
   `resume` lifts the pause only. `/almighty cancel <job|all>` ends any job, or every job, now
   (`PauseTest.pauseSurvivesAReload`, `GmAuditGameTests.stopEndsJobsRulesAndBots`).
   `Dispatch.current()` is the caller of the running call; `GmServer.onMain` carries it to the server thread, so jobs
@@ -267,7 +268,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   verification and role, and what concerns the player in the rights table (E10.1, principle 7; `RightsView.concerning`,
   `Gate.concerning`): every grant of a kind others may use on them (`others.*`; `observe.players` and `undo.any` lowered
   below the mod's default, G55), what a permission plugin gives the players online that concerns others (`Nodes.pluginLifts`:
-  an explicit `almighty.kind.others.*` or a protecting node, read per player online, never compiled), every click grant lifted for them, each
+  an explicit `almighty.kind.others.*` or a protecting node of `RightsView.PROTECTING`, `bots.disguise` included (G83), read per player online, never compiled), every click grant lifted for them, each
   with who it is for and its `source`, and the claim they stand in (theirs or someone else's)
   (`GmGateGameTests.whoamiShowsWhatOthersMayDoToYou`).
 - Origins and confirmations (step 6): `command`/`function` run as `GmServer.commandAs(rights)`: in-process level 4;
@@ -281,7 +282,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   agent's reply with that ticket; bookkeeping such as `say`, `area.*`, `notes`, `pending`, `events`, `cancel` never
   makes one; a failed or stopped job's call is left out), with a soft sound; its [Undo] (and `/gm undo`) reverts every
   undoable change of that request, newest first, each after the one before finished (`GmServer.requestChanges`; the group is kept in the journal's index (`group`),
-  so [Undo] still reverts the whole request after a restart: the newest change holds the list, members name it in
+  so [Undo] still reverts the whole request after a restart; the request's own `undo` calls are no members, G85: the newest change holds the list, members name it in
   `group_of`, E3.11); `/almighty undo
   <job>` works for that player or level 4, answering in their language, once (N7, N8). `policy/Confirmations` + `Decisions` + `Prompts`: the one requester
   question (ADR-4, E1.5; the default questions, `SAFE`/`SELF_ONLY`, the teleport partner and the level pre-check are
@@ -440,7 +441,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   (`EffectTable`: longest prefix, kinds by target self|others|entities|none, later files and datapacks override;
   vanilla's in `data/minecraft/almighty/effects/vanilla.json`; none → `mods`), whom it targets (selectors and game
   profiles resolved per fork: the requester and their pets or vehicle, another player and theirs, a named mob counts
-  as someone's, else entities; bots are entities), places, quota amounts, explosives (`#almighty:explosive` summoned; G65: a block in the block tag
+  as someone's, else entities; bots are entities), places, quota amounts, explosives (`#almighty:explosive` summoned: TNT, crystals, fireballs, wither skulls, lightning (G86); G65: a block in the block tag
   `#almighty:explosive` placed by setblock or fill, and an entity's NBT that explodes: explosive `Passengers`, `ignited`,
   `ExplosionRadius`/`ExplosionPower` as the size, `EffectReader.explosiveNbt`), a
   move of another player below the world's floor as `others.harm` (G74), lowering another player's experience as
@@ -902,7 +903,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   all or nothing, and the change is marked undone only when every piece finished. A block whose mod is gone is never written as air: its positions
   are skipped as conflicts named in `missing_mod` and the rest reverts (E0.10, `Journal.Records.missing`); the owner's
   force (`/almighty undo since … force`) also reverts positions whose new block is gone. `/almighty undo since <30m|12.30>
-  [agent|all] [force]` (level 4, `GmServer.undoSince`; a change with skipped blocks is not marked undone, so it stays revertible) reverts every change of that agent (all: every agent's and
+  [agent|all] [force]` (level 4, `GmServer.undoSince`; a change with skipped blocks is not marked undone, so it stays revertible) reverts every change of that agent, its own `undo` calls included (G82; an undo whose target is in the window cancels out with it and both are left; all: every agent's and
   the GM datapacks' functions', not the owner's own) since then, first closing the open minute-changes of rules, bots and packs (G4; a change still being
   written, as a running job, is named in the summary as `open`), newest first, each after the one before finished, with one summary line (conflicts,
   missing_mod, failed) (`GmJournalGameTests.undoSinceRevertsOnlyThatAgentNewestFirst`, `aMissingModsBlockIsSkippedTheRestReverts`). Caveat: work the server thread runs inside a GM call (a script that loads a chunk drains queued
@@ -1100,7 +1101,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   only the rest, and closes at once when nothing is new), `attempts` counts lost leases, and calls with the old lease are refused, so
   a killed worker's late reply never reaches the player twice. Queued requests idle for an hour are dropped (the hour restarts when a request is restored at start, G69; a drop
   whose player is offline is told at their next join, `GmServer.tellMissedDrop`, kept in `requests.json` under `untold`
-  and bounded by `feed.max_open_requests`, G75; one whose every message was answered closes quietly instead, and is the
+  and bounded by `feed.max_open_requests`, G75; G87: so are a receipt and the GM's reply to a requester who left, the
+  newest 8 per player, the request's [Undo] group recorded all the same, and `say` answers `kept_for_join`; one whose every message was answered closes quietly instead, and is the
   first to make room at the cap, G49: `RequestsTest.anAnsweredRequestNeverClosedIsClosedQuietly`); at most
   512 open (both owner defaults: `feed.request_idle_minutes`, `feed.max_open_requests`; job bounds `work.jobs_per_*`) (the oldest queued one dropped for a new one; with all 512 leased the new message is); a leased request is
   never dropped, and every drop is told to its player in their language (`almighty.request.dropped.capacity|idle|trimmed`: a request keeps its newest 50 messages, and an unanswered line pushed out is told, G10; a rule's wake with every open request leased is dropped at once, G1,
@@ -1183,7 +1185,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
 `rule.add {event, script? | when?+then?, name?, every?, limit?, priority?, canceled?, budget_ms?, persist?, ttl_hours?}`, `rule.remove {id | name}`,
 `rules`, `event.types {query, limit?}`, `bots`, `bot {name, after?}`,
 `bot.spawn {name, pos?, dimension?, yaw?, pitch?, gamemode?, skin? (account name | {value, signature}), marker?, auto_respawn?}`,
-`bot.remove {name}`, `bot.act {name, actions, replace?, wait?}`,
+`bot.remove {name}`, `bot.act {name, actions, replace? (the same requester's programs only, G88), wait?}`,
 `see {name | uuid | at+yaw+pitch, image? (yes), width?, height?, fov?, distance?, radius?, sounds_ticks?}`,
 `ships {name?, center+radius?}` (Sable ships; 503 without Sable),
 `notes {id? | query?+kind?+offset?+limit? | id: "world:<name>"+text}` → index `{notes: [{id, source, description}], catalog}`,

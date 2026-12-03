@@ -46,11 +46,12 @@ public final class RightsView {
             ua.zentix.almighty.policy.effect.Effect.UNRESTORABLE);
 
     /**
-     * Method nodes that protect players (G55): seeing where they are and what they see, and undoing what was made for
-     * them. Lowered below the mod's own default (the owner's rights files, a click grant), they concern every player.
+     * Method nodes that protect players (G55, G83): seeing where they are and what they see, undoing what was made for
+     * them, and bots looking like them. Lowered below the mod's own default (the owner's rights files, a click grant, a
+     * permission plugin's value: {@code Nodes.pluginLifts} reads this same list), they concern every player.
      */
     public static final List<ua.zentix.almighty.policy.Node> PROTECTING = List.of(ua.zentix.almighty.policy.Node.OBSERVE_PLAYERS,
-            ua.zentix.almighty.policy.Node.UNDO_ANY);
+            ua.zentix.almighty.policy.Node.UNDO_ANY, ua.zentix.almighty.policy.Node.BOTS_DISGUISE);
 
     /**
      * What concerns one player (E10.1, principle 7: a lifted default is seen by the players it affects): every grant of
@@ -67,7 +68,6 @@ public final class RightsView {
             ua.zentix.almighty.policy.Node protecting = protecting(r);
             if (r.kind().startsWith("others.")) out.add(new String[]{"others", r.kind(), who(r.who()), r.source()});
             else if (protecting != null) out.add(new String[]{"others", protecting.id(), who(r.who()), r.source()});
-            else if (r.kind().equals(DISGUISE) && lifted(r)) out.add(new String[]{"others", "bots.disguise", who(r.who()), r.source()});
             else if (ALWAYS_TOLD.contains(r.kind()) && lifted(r)) out.add(new String[]{"others", r.kind(), who(r.who()), r.source()});
             else if (r.source().startsWith("grant by ") && r.who().matches(s)) out.add(new String[]{"lifted", r.kind(), who(r.who()), r.source()});
         }

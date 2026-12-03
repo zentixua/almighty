@@ -444,7 +444,8 @@ public final class AlmightyCommand {
         gm.audit().owner(source.getTextName(), "stop", agent == null ? "all" : agent);
         String who = agent == null ? "every agent" : "agent " + agent;
         int rules = r.getAsJsonArray("rules_off").size();
-        source.sendSuccess(() -> Component.literal("Stopped " + who + ": " + r.get("jobs_cancelled").getAsInt() + " job(s) cancelled, "
+        source.sendSuccess(() -> Component.literal("Stopped " + who + ": " + (r.has("restart_cancelled") ? "the pending server stop called off, " : "")
+                + r.get("jobs_cancelled").getAsInt() + " job(s) cancelled, "
                 + r.get("bots_stopped").getAsInt() + " bot(s) stopped, " + rules + " rule(s) off; paused until /almighty resume"
                 + (agent == null ? "" : " " + agent) + " (also after a restart). /almighty log" + (agent == null ? "" : " " + agent) + " shows its changes; /almighty undo <change> reverts one"), true);
         return 1;

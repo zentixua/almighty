@@ -620,8 +620,29 @@ public final class GmServer {
 
     /** A player joined: a drop they missed while offline is told now. Server thread. */
     public void tellMissedDrop(net.minecraft.server.level.ServerPlayer p) {
-        String reason = requests.missed(p.getUUID());
-        if (reason != null) inbox.notice(p, "almighty.request.dropped." + reason);
+        String lang = ua.zentix.almighty.feed.GmMessages.language(p);
+        for (JsonObject line : requests.missed(p.getUUID())) {
+            if (line.has("text")) {
+                // The agent's own words in its reply shape, never under the server's marker (review of #495).
+                p.sendSystemMessage(ua.zentix.almighty.act.Chat.whisper(net.minecraft.network.chat.Component.literal(line.get("text").getAsString()), lang));
+                continue;
+            }
+            String key = line.get("key").getAsString();
+            if (key.startsWith("almighty.request.dropped.")) {
+                inbox.notice(p, key);
+                continue;
+            }
+            Object[] args = new Object[line.has("args") ? line.getAsJsonArray("args").size() : 0];
+            for (int i = 0; i < args.length; i++) args[i] = line.getAsJsonArray("args").get(i).getAsString();
+            p.sendSystemMessage(ua.zentix.almighty.policy.Prompts.line(key, lang, args));
+        }
+    }
+
+    /** G87: a line for a player who left keeps for their next join (the GM's reply as its words). */
+    public void keepFor(java.util.UUID player, String text) {
+        JsonObject o = new JsonObject();
+        o.addProperty("text", text);
+        requests.untold(player, o);
     }
 
     /** A call's ticket ({@code for}), or null. */
@@ -672,7 +693,9 @@ public final class GmServer {
         List<Long> changes = new ArrayList<>();
         for (var c : done.calls()) {
             JsonObject meta = c.change() > 0 ? journal.describe(c.change()) : null;
-            if (meta != null && !meta.has("open") && !meta.has("undone_by")) {
+            // G85: an undo call of the request is no member: its target already is not (undone), and reverting it would
+            // redo the target (a redo is the owner's).
+            if (meta != null && !meta.has("open") && !meta.has("undone_by") && !"undo".equals(meta.has("method") ? meta.get("method").getAsString() : null)) {
                 undoable = c.change();
                 changes.addFirst(c.change());
             }
@@ -692,7 +715,21 @@ public final class GmServer {
     /** "Done for you: … [Undo]" for a finished request: its last call that wrote blocks leads, with its undo. */
     private void receipt(ua.zentix.almighty.feed.Receipts.Done done) {
         net.minecraft.server.level.ServerPlayer p = server.getPlayerList().getPlayer(done.player());
-        if (p == null) return;
+        if (p == null) {
+            // G87: the player left: the request's [Undo] group is recorded all the same (so /gm undo reverts all of it),
+            // and the receipt waits for their next join.
+            group(done);
+            String summary = null;
+            for (var c : done.calls()) if (summary == null) summary = ua.zentix.almighty.policy.Summary.of(c.params());
+            if (summary == null) summary = Confirmations.render(done.calls().getLast().method(), done.calls().getLast().params());
+            JsonObject o = new JsonObject();
+            o.addProperty("key", "almighty.receipt.done");
+            JsonArray args = new JsonArray();
+            args.add(summary);
+            o.add("args", args);
+            requests.untold(done.player(), o);
+            return;
+        }
         ua.zentix.almighty.feed.Receipts.Call lead = null;
         for (var c : done.calls()) {
             JsonObject meta = c.change() > 0 ? journal.describe(c.change()) : null;
@@ -1229,6 +1266,7 @@ public final class GmServer {
                 if (p instanceof ua.zentix.almighty.bot.BotPlayer) continue;
                 String lang = ua.zentix.almighty.feed.GmMessages.language(p);
                 p.sendSystemMessage(left > 0 ? ua.zentix.almighty.policy.Prompts.line(key + ".countdown", lang, left)
+                        : left < 0 ? ua.zentix.almighty.policy.Prompts.line("almighty.stop.cancelled", lang)
                         : ua.zentix.almighty.policy.Prompts.line(key + ".now", lang));
             }
         });
@@ -2390,12 +2428,21 @@ public final class GmServer {
         // opens a new one), so their writes so far are reverted, not skipped; what is still open after that (a running
         // job or call) is named.
         closeRuleChanges(true);
+        // G82 review: an undo whose target was made in the window cancels out with it (the target is undone, so it is
+        // skipped): reverting the undo alone would redo the target. An undo of older work, or of work outside the
+        // agents concerned, is the GM's work like any other and is reverted.
+        java.util.function.Predicate<JsonObject> whose = e -> agent != null ? e.get("agent").getAsString().equals(agent)
+                // every agent: not the owner's own in-process changes, but the GM's datapacks' functions (E6.3)
+                : !e.get("agent").getAsString().equals(ua.zentix.almighty.bridge.Caller.INTERNAL.name())
+                        || e.get("method").getAsString().startsWith("pack ");
+        // Only a target this undo since would itself revert cancels its undo (tenth audit): an agent's undo of another
+        // agent's or the owner's recent work is that agent's work and is walked back.
+        java.util.Set<Long> cancelling = new java.util.HashSet<>();
+        for (JsonElement e : journal.list(UNDO_SINCE_MAX, x -> x.get("time").getAsLong() >= since && x.has("undone_by") && whose.test(x))) {
+            cancelling.add(e.getAsJsonObject().get("undone_by").getAsLong());
+        }
         java.util.function.Predicate<JsonObject> concerned = e -> e.get("time").getAsLong() >= since && !e.has("undone_by")
-                && !e.get("method").getAsString().equals("undo")
-                && (agent != null ? e.get("agent").getAsString().equals(agent)
-                        // every agent: not the owner's own in-process changes, but the GM's datapacks' functions (E6.3)
-                        : !e.get("agent").getAsString().equals(ua.zentix.almighty.bridge.Caller.INTERNAL.name())
-                                || e.get("method").getAsString().startsWith("pack "));
+                && !cancelling.contains(e.get("id").getAsLong()) && whose.test(e);
         JsonArray found = journal.list(UNDO_SINCE_MAX, e -> concerned.test(e) && !e.has("open"));
         JsonArray stillOpen = new JsonArray();
         for (JsonElement e : journal.list(UNDO_SINCE_MAX, e -> concerned.test(e) && e.has("open"))) stillOpen.add(e.getAsJsonObject().get("id"));
@@ -3407,6 +3454,8 @@ public final class GmServer {
      */
     public JsonObject stop(String agent) {
         JsonObject out = new JsonObject();
+        // G84: a server stop still counting down is the GM's work too: the owner's stop calls it off.
+        if (ua.zentix.almighty.work.Restart.cancel()) out.addProperty("restart_cancelled", true);
         out.addProperty("bots_stopped", pause(agent));
         out.addProperty("jobs_cancelled", cancelJobs(agent, false));
         out.add("rules_off", rules.turnOffAgents(agent, "stopped by the owner (/almighty stop)"));

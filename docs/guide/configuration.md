@@ -33,6 +33,9 @@ mistake keeps the current settings, and the log names the key.
 | `feed.away_seconds` | `30` | If the agent has not read a message after this many seconds, the server tells the player the game master is away (the message is kept). |
 | `feed.max_open_requests` | `512` | Players' requests open at once. Past it the oldest waiting one is dropped and its player told; if all are being answered, the new message is. |
 | `feed.request_idle_minutes` | `60` | A waiting request nobody took, with no new message for this long, is dropped and its player told. |
+| `memory.transcript`, `memory.observations` | `200`, `100` | Per player: lines kept of their talk with the game master, and what it learned about them. The newest are kept. |
+| `memory.exchanges` | `10` | Recent exchanges given to the game master word for word with each request: more means better recall and more tokens. |
+| `memory.log`, `memory.projects` | `2000`, `200` | For all players together: what the game master did, and shared project notes. The oldest go first, `status` counts them, and the server log says so (at most hourly). |
 | `consistency.hold_seconds` | `60` | The game master's block work for one player's request holds its place while it runs and this many seconds after: another player's request there is refused as busy and the game master tells that player whose work is there, so two requests never silently overwrite each other. One player's own requests never block each other. 0: off. |
 | `consistency.global_window_seconds` | `60` | When another request changes the same global setting (time, weather, a game rule, difficulty, the world border) within this many seconds of a player's request, the server tells that player what holds now. 0: never. |
 | `consistency.global_settle_ms` | `1000` | A change of a global setting answers the game master after this many ms (counted in server ticks of 50 ms), with the state then, so it tells its player the true end state. |

@@ -785,6 +785,17 @@ class Answered(Base):
         self.assertNotIn("build me a tower", seen[0].split("Last messages")[0], "the answered message is not asked again")
         self.assertEqual([{"lease": "l2", "seen": 2}], self.bridge.of("requests.done"), "both counted on done")
 
+    async def test_the_turn_gets_the_lease_not_the_ticket(self):
+        """G39: the session acts only through the lease; a ticket would let a turn that lost its lease answer twice."""
+        r = self.make()
+        seen = []
+        self.factory.script = lambda s, text: seen.append(text)
+        r.accept(fakes.take("Ann", "l3", text="build me a hut"))
+        await self.settle()
+        self.assertEqual(1, len(seen))
+        self.assertIn('"lease": "l3"', seen[0])
+        self.assertNotIn("t-l3", seen[0], "the request's ticket never reaches the model")
+
 
 class Master(Base):
     async def test_handoff_then_master_answers_and_closes(self):

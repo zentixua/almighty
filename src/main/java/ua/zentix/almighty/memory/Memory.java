@@ -6,6 +6,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.logging.LogUtils;
 import org.slf4j.Logger;
+import ua.zentix.almighty.GmConfig;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -19,6 +20,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -58,14 +60,33 @@ public final class Memory {
     public static final int NEAR = 150;
     /** A flag also covers the same player's acts of this long before (the request and the plea come in two messages). */
     public static final long FLAG_BACK_MS = 30 * 60_000L;
-    public static final int LAST_EXCHANGES = 10;
     /**
      * Agreements are bounded per player ({@code OWN_AGREEMENTS}, their newest kept), not per server (G14: a 400 cap
      * shared by everyone dropped older players' agreements silently as others made new ones). {@code AGREEMENTS} is only a
      * stability bound (about a thousand players' worth); reaching it is logged, never silent.
      */
-    static final int TRANSCRIPT = 200, OBSERVATIONS = 100, OWN_AGREEMENTS = 30, AGREEMENTS = OWN_AGREEMENTS * 1024, LOG_SIZE = 2000,
-            PROJECTS = 200;
+    static final int OWN_AGREEMENTS = 30, AGREEMENTS = OWN_AGREEMENTS * 1024;
+
+    /**
+     * What the memory keeps (G38): the owner's {@code [memory]} settings, read at each write, so a changed setting
+     * applies at once. Per player: transcript lines and observations (each player's newest); per request's context: the
+     * last exchanges; server-wide: the action log and projects, whose trimming the server log reports at most hourly.
+     * The settings' maxima are the stability bounds.
+     */
+    public record Sizes(int transcript, int observations, int exchanges, int log, int projects) {
+        public static Sizes config() {
+            return new Sizes(GmConfig.MEMORY_TRANSCRIPT.get(), GmConfig.MEMORY_OBSERVATIONS.get(), GmConfig.MEMORY_EXCHANGES.get(),
+                    GmConfig.MEMORY_LOG.get(), GmConfig.MEMORY_PROJECTS.get());
+        }
+    }
+
+    private volatile Supplier<Sizes> sizes = Sizes::config;
+
+    /** Where the sizes come from (tests); the owner's settings otherwise. */
+    void sizes(Supplier<Sizes> s) {
+        this.sizes = s;
+    }
+
     public static final int TEXT = 300, LINE = 600, PROJECT_TEXT = 1500;
     static final long SAVE_DELAY_MS = 2000;
     public static final String NOBODY = "no one (your own initiative)";
@@ -231,7 +252,7 @@ public final class Memory {
         synchronized (lock) {
             Person p = person(player, name);
             p.transcript.addLast(l);
-            while (p.transcript.size() > TRANSCRIPT) p.transcript.removeFirst();
+            while (p.transcript.size() > sizes.get().transcript()) p.transcript.removeFirst();
             dirtyPeople.add(player);
         }
         changed();
@@ -241,7 +262,12 @@ public final class Memory {
     public void log(Entry e) {
         synchronized (lock) {
             log.add(e);
-            while (log.size() > LOG_SIZE) log.removeFirst();
+            int bound = sizes.get().log(), dropped = 0;
+            while (log.size() > bound) {
+                log.removeFirst();
+                dropped++;
+            }
+            trimmed("log", "memory.log", bound, dropped);
             dirtyLog = true;
         }
         changed();
@@ -344,7 +370,7 @@ public final class Memory {
                     undo.add(e);
                     kept++;
                 }
-                while (p.observations.size() > OBSERVATIONS) {
+                while (p.observations.size() > sizes.get().observations()) {
                     Observation gone = p.observations.removeFirst();
                     JsonObject e = undoEntry("observation_dropped");
                     e.addProperty("player", player.toString());
@@ -420,12 +446,15 @@ public final class Memory {
             if (old != null) e.add("before", projectJson(old));
             e.add("after", projectJson(made));
             undo.add(e);
-            while (projects.size() > PROJECTS) {
+            int bound = sizes.get().projects(), dropped = 0;
+            while (projects.size() > bound) {
                 Project gone = projects.remove(projects.keySet().iterator().next());
                 JsonObject g = undoEntry("project_dropped");
                 g.add("project", projectJson(gone));
                 undo.add(g);
+                dropped++;
             }
+            trimmed("projects", "memory.projects", bound, dropped);
             dirtyShared = true;
         }
         recordUndo(undo);
@@ -433,7 +462,37 @@ public final class Memory {
         return true;
     }
 
-    private long boundWarnedAt = Long.MIN_VALUE / 2;
+    /** When each server-wide bound last said so in the server log (lock held). */
+    private final Map<String, Long> warnedAt = new HashMap<>();
+    /** How many entries each server-wide bound dropped since start ({@code status}: never silent). */
+    private final Map<String, Long> droppedSince = new LinkedHashMap<>();
+
+    /**
+     * A server-wide bound dropped {@code dropped} of the oldest {@code what}: counted for {@code status} and said in the
+     * server log at most hourly per bound (lock held).
+     */
+    private void trimmed(String what, String setting, int bound, int dropped) {
+        if (dropped <= 0) return;
+        droppedSince.merge(what, (long) dropped, Long::sum);
+        long now = System.currentTimeMillis();
+        Long last = warnedAt.get(what);
+        if (last != null && now - last < 3_600_000L) return;
+        warnedAt.put(what, now);
+        if (setting == null) {
+            LOG.warn("Almighty memory: the stability bound of {} {} is reached; the oldest go ({} dropped since start; said at most hourly)",
+                    bound, what, droppedSince.get(what));
+        } else {
+            LOG.info("Almighty memory: {} keeps the newest {} ({} in config/almighty-common.toml); the oldest go ({} dropped since start; said at most hourly)",
+                    what, bound, setting, droppedSince.get(what));
+        }
+    }
+
+    /** How many entries each server-wide bound dropped since start (tests). */
+    long dropped(String what) {
+        synchronized (lock) {
+            return droppedSince.getOrDefault(what, 0L);
+        }
+    }
 
     /** Each player keeps their newest agreements, the memory its newest in all; what goes is listed for the undo. */
     private void trim(UUID player, List<JsonObject> undo) {
@@ -447,11 +506,7 @@ public final class Memory {
             undo.add(agreementEntry("agreement_dropped", agreements.removeFirst()));
             dropped++;
         }
-        long now = System.currentTimeMillis();
-        if (dropped > 0 && now - boundWarnedAt > 3_600_000L) {
-            boundWarnedAt = now;
-            LOG.warn("Almighty memory: the stability bound of {} agreements is reached; the oldest go (said at most hourly)", AGREEMENTS);
-        }
+        trimmed("agreements", null, AGREEMENTS, dropped);
     }
 
     /**
@@ -901,7 +956,7 @@ public final class Memory {
 
     /**
      * The context of one request, in a fixed order: agreements, the observation log, the last
-     * {@value #LAST_EXCHANGES} exchanges verbatim, what the GM did near the player ({@value #NEAR} blocks), the recent
+     * exchanges ({@code memory.exchanges}) verbatim, what the GM did near the player ({@value #NEAR} blocks), the recent
      * server log, related memories (search on the message) and the most related projects.
      */
     public String context(UUID viewer, String name, String query, String dim, int[] pos) {
@@ -923,7 +978,7 @@ public final class Memory {
                 for (Observation o : p.observations) obs.add("- [" + time(o.time) + "] " + o.text);
                 parts.add("What you know about this player (dated log, kept by the server):\n" + String.join("\n", obs));
             }
-            last = p == null ? List.of() : lastExchanges(p);
+            last = p == null ? List.of() : lastExchanges(p, sizes.get().exchanges());
             if (!last.isEmpty()) {
                 List<String> lines = new ArrayList<>();
                 for (Line l : last) lines.add("[" + time(l.time) + "] " + (l.in ? "player" : "you") + ": " + l.text);
@@ -963,11 +1018,11 @@ public final class Memory {
         return parts.isEmpty() ? "(nothing remembered yet)" : String.join("\n\n", parts);
     }
 
-    /** The last {@value #LAST_EXCHANGES} exchanges: from the player's tenth-last message on, the GM's lines included. */
-    private static List<Line> lastExchanges(Person p) {
+    /** The last {@code n} exchanges: from the player's {@code n}th-last message on, the GM's lines included. */
+    private static List<Line> lastExchanges(Person p, int n) {
         List<Line> all = new ArrayList<>(p.transcript);
         int from = all.size(), ins = 0;
-        while (from > 0 && ins < LAST_EXCHANGES) {
+        while (from > 0 && ins < n) {
             from--;
             if (all.get(from).in) ins++;
         }
@@ -982,6 +1037,12 @@ public final class Memory {
             o.addProperty("agreements", agreements.size());
             o.addProperty("log", log.size());
             o.addProperty("projects", projects.size());
+            if (!droppedSince.isEmpty()) {
+                // What a server-wide bound dropped since start (G38: never silent).
+                JsonObject d = new JsonObject();
+                droppedSince.forEach(d::addProperty);
+                o.add("dropped", d);
+            }
             return o;
         }
     }

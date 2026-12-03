@@ -90,9 +90,14 @@ the byte-stable prefix stays cached (`cache_read_input_tokens` after the clear).
 ## Release
 
 Every release runs this as a gate (`.github/workflows/build.yml`, job "Нагрузочный тест", only with `release=true`):
-`prepare` on a fresh runner with the release's own 1.21.1 jar, then stub runs with 10, 50 and 100 players, then
+`prepare` on a fresh runner with the release's own 1.21.1 jar, then stub runs with 10, 50 and 100 players and one with
+10 players whose workers die (`stub-10-kill`, `--kill-every 4`: every 4th front turn that is not a build dies before or
+after its reply, its heartbeats, seen and done are lost, so its lease runs out, the request is taken again and another
+turn answers; 75 s later the dead turn tries its reply again with its dead lease), then
 `analyze.py … --gate --baseline <the last release's loadtest.json>`. The gate fails the release when a run lost a
-request, left one in silence, did not send one, when the stub's own record disagrees with the analysis or is missing,
+request, left one in silence, did not send one, answered a message twice (G41: from the stub's record, a message
+answered under two leases or a late reply the server took; `kills` and the server's `late_refused` are shown), when a
+kill run killed nothing, when the stub's own record disagrees with the analysis or is missing,
 when a run measured nothing (no request, no TPS sample), when TPS fell below 18, or, against the last release's same run, when the first reply's p90 grew past 1.5× plus a second or
 TPS fell by more than one (`analyze.gate`, `tests/test_analyze.py`). The 100-player run is reported but does not gate yet (`--inform stub-100`). The session pool is the runner's default
 since E8.3, but on a shared 4-core host E8.3's 100-player runs were stopped by vanilla's watchdog: the rig's snapshot

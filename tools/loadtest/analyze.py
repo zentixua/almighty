@@ -14,7 +14,9 @@ last runs to the end of the run):
 - no reply: reached, and no say for the player in the window; told: the player's action bar showed the GM's
   budget or failure notice in the window (the server told them it is held back); silent = no reply and not told;
 - lost: never reached the GM, or reached it and was never answered nor told (silent) by the end of the run; requests
-  still open on the server at the end are counted apart (open_at_end: held back by the budget, and told, or late).
+  still open on the server at the end are counted apart (open_at_end: held back by the budget, and told, or late);
+- answered twice (stub runs, G41): a message that front turns under two different leases answered, or a late say the
+  server took from a turn whose lease had ended (stub.py --kill-every kills turns so); the gate wants zero.
 Cost: the runner's ledger; each front or master call is charged to the request whose window holds the call's start
 (front) or whose request id it shares (master); consolidations are their own row. $ per active player-hour = $ per
 request × 22.3 requests per active player-hour (the replay set's rate, the memory study's convention).
@@ -398,7 +400,29 @@ def analyze(d, data=None):
     }
     if data.get("truth"):
         rep["truth"] = check_truth(per, data["truth"], data["steps"])
+        rep.update(duplicates(data["truth"]))
+    rep["kill_every"] = (meta.get("args") or {}).get("kill_every") or 0
+    # The server's refusals of a late answer (G39): a call with an ended lease, or by ticket beside the new holder.
+    rep["late_refused"] = sum(1 for e in data["audit"] if e.get("method") == "say" and e.get("status") == 409
+                              and e.get("outcome") == "lease")
     return rep
+
+
+def duplicates(truth):
+    """G41, "the player never gets two answers", from the stub's own record: a message (player, its time) that front
+    turns under two different leases answered with a say, or a late say the server took from a turn whose lease had
+    ended (--kill-every). A master's say after a handoff is the task's report, not a second answer: left out."""
+    by = defaultdict(set)
+    for x in truth:
+        if x.get("kind") == "say" and x.get("lane") == "front" and x.get("lease"):
+            for m in x.get("msgs") or []:
+                by[(x["player"], m)].add(x["lease"])
+        elif x.get("kind") == "late" and x.get("ok"):
+            for m in x.get("msgs") or [None]:
+                by[(x["player"], m)].add(x["lease"] + "#late")
+    return {"duplicates": sum(1 for leases in by.values() if len(leases) > 1),
+            "kills": sum(1 for x in truth if x.get("kind") == "kill"),
+            "late_tries": sum(1 for x in truth if x.get("kind") == "late")}
 
 
 def check_truth(per, truth, steps):
@@ -425,7 +449,8 @@ def check_truth(per, truth, steps):
 
 def headline(r):
     return {k: r.get(k) for k in ("tag", "players", "requests", "first_p50", "first_p90", "first_max", "done_share",
-                                  "no_reply", "silent", "lost", "recall", "cost_per_request", "tps_min", "mspt_max")}
+                                  "no_reply", "silent", "lost", "duplicates", "kills", "recall", "cost_per_request",
+                                  "tps_min", "mspt_max")}
 
 
 def fmt(x, nd=1):
@@ -479,7 +504,8 @@ def markdown(reps):
                                               for b in r["budget"]))
         if r.get("truth"):
             out.append("")
-            out.append(f"Stub truth check: {r['truth']}")
+            out.append(f"Stub truth check: {r['truth']}; answered twice {r.get('duplicates')}; turns killed "
+                       f"{r.get('kills')}; says the server refused for a lease that had ended or was not theirs {r.get('late_refused')}")
     return "\n".join(out) + "\n"
 
 
@@ -511,6 +537,10 @@ def gate(rep, last=None):
         fails.append("the stub left no record of its own replies (truth.jsonl)")
     if truth.get("mismatched"):
         fails.append(f"the stub's record and the analysis disagree on {truth['mismatched']} request(s)")
+    if rep.get("duplicates"):
+        fails.append(f"{rep['duplicates']} message(s) answered twice")
+    if rep.get("kill_every") and not rep.get("kills"):
+        fails.append("the kill mode killed no turn (no lease was lost: the run proves nothing about a second answer)")
     if rep.get("tps_min") is not None and rep["tps_min"] < GATE_TPS_MIN:
         fails.append(f"TPS fell to {rep['tps_min']} (gate {GATE_TPS_MIN})")
     if last:

@@ -138,7 +138,12 @@ def main():
     ap.add_argument("--compare", help="a saved radar (tag or path): exit 1 when this one is worse")
     ap.add_argument("--inform", action="append", default=[], metavar="TAG",
                     help="a load run that is reported but never gates (as the load test's own --inform; stub-100 today)")
+    ap.add_argument("--check", metavar="RADAR",
+                    help="a committed radar (JSON): read it, not the replay's output, and with --compare gate it against "
+                         "the last release's (the release workflow, offline: no model, no replay)")
     a = ap.parse_args()
+    if a.check:
+        sys.exit(check(a.check, a.compare))
     rows = load_rows()
     tables(rows)
     if a.radar or a.compare:
@@ -148,10 +153,38 @@ def main():
             json.dump(r, open(a.radar, "w"), ensure_ascii=False, indent=1)
             open(os.path.splitext(a.radar)[0] + ".md", "w").write(radar_md(r))
         if a.compare:
-            path = a.compare if a.compare.endswith(".json") else os.path.join(HERE, "radar", a.compare + ".json")
+            path = radar_path(a.compare)
             fails = gate(r, json.load(open(path)))
             print(f"compare with {a.compare}: " + ("no regression" if not fails else "REGRESSION: " + "; ".join(fails)))
             sys.exit(1 if fails else 0)
+
+
+def radar_path(tag):
+    """A radar named by tag (radar/<tag>.json beside this file) or by path."""
+    return tag if tag.endswith(".json") else os.path.join(HERE, "radar", tag + ".json")
+
+
+def check(path, compare=None):
+    """G42, the release's radar gate offline: this version's committed radar exists and reads as a radar, and is no
+    worse than the last release's (gate()). Returns the exit code; every failure names the file or the axis."""
+    for p, what in ((path, "this version's radar"), *(((radar_path(compare), "the last release's radar"),) if compare else ())):
+        if not os.path.isfile(p):
+            print(f"{what} is missing: {p}. Run the replay and commit radar/v<version>.json and .md "
+                  "(tools/replay/README.md, \"Radar and the release gate\").")
+            return 1
+    try:
+        now = json.load(open(path))
+        if not isinstance(now.get("overall"), dict) or not isinstance(now.get("axes"), dict):
+            raise ValueError("no overall or axes")
+    except (OSError, ValueError, AttributeError) as e:
+        print(f"{path} is not a radar (analyze.py --radar writes one): {e}")
+        return 1
+    if not compare:
+        print(f"{path}: a radar, {now.get('graded')} graded runs; no earlier release to compare with")
+        return 0
+    fails = gate(now, json.load(open(radar_path(compare))))
+    print(f"compare {path} with {compare}: " + ("no regression" if not fails else "REGRESSION: " + "; ".join(fails)))
+    return 1 if fails else 0
 
 
 def tables(rows):

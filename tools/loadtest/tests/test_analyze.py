@@ -188,6 +188,28 @@ class Truth(unittest.TestCase):
         self.assertEqual((t["compared"], t["mismatched"]), (1, 0))
         self.assertLess(t["max_abs_diff_s"], 0.05)
 
+    def test_duplicate_answers_from_the_stubs_record(self):
+        """G41: one message answered under two leases, or a late say the server took, is a second answer; a lease's
+        follow-up, a new holder answering only the rest, and a master's report after a handoff are not."""
+        clean = [{"kind": "say", "lane": "front", "player": "p1", "lease": "l1", "msgs": [1]},
+                 {"kind": "say", "lane": "front", "player": "p1", "lease": "l1", "msgs": [2]},
+                 {"kind": "kill", "player": "p1", "lease": "l1", "at": "after", "msgs": [2]},
+                 {"kind": "late", "ok": False, "status": 409, "player": "p1", "lease": "l1"},
+                 {"kind": "say", "lane": "front", "player": "p1", "lease": "l2", "msgs": [3]},
+                 {"kind": "say", "lane": "front", "player": "p2", "lease": "l9", "msgs": [3]},
+                 {"kind": "say", "lane": "front", "player": "p1", "lease": "l3", "msgs": [4], "handoff": True},
+                 {"kind": "say", "lane": "master", "player": "p1", "lease": "l4"}]
+        self.assertEqual({"duplicates": 0, "kills": 1, "late_tries": 1}, analyze.duplicates(clean))
+        twice = clean + [{"kind": "say", "lane": "front", "player": "p1", "lease": "l5", "msgs": [2, 5]}]
+        self.assertEqual(1, analyze.duplicates(twice)["duplicates"], "message 2 again under a new lease")
+        late = clean + [{"kind": "late", "ok": True, "player": "p1", "lease": "l2", "msgs": [3]}]
+        self.assertEqual(1, analyze.duplicates(late)["duplicates"], "a late say the server took")
+        d = run(steps=[step(0, T0)], audit=[say(T0 + 2, "Hi"), dict(say(T0 + 80, "Hi"), outcome="lease", status=409)],
+                events=[gm(T0)], truth=[{"kind": "say", "lane": "front", "player": "p1", "lease": "l1", "msgs": [1], "t": T0 + 2}])
+        d["meta"]["args"] = {"kill_every": 4}
+        rep = analyze.analyze("x", d)
+        self.assertEqual((0, 1, 4), (rep["duplicates"], rep["late_refused"], rep["kill_every"]))
+
 
 class Scenario(unittest.TestCase):
     def test_facts_differ_for_fifty_players_and_questions_grade(self):
@@ -224,6 +246,12 @@ class Gate(unittest.TestCase):
         self.assertTrue(analyze.gate(self.rep(first_p90=7.1), {"first_p90": 4.0}), "p90 over 1.5x + 1 s of the last")
         self.assertTrue(analyze.gate(self.rep(tps_min=18.5), {"tps_min": 20.0}), "TPS down by more than one")
         self.assertEqual([], analyze.gate(self.rep(first_p90=None), {"first_p90": 4.0}))
+
+    def test_a_second_answer_fails(self):
+        """G41: never two answers; a kill mode that killed nothing proves nothing."""
+        self.assertTrue(analyze.gate(self.rep(duplicates=1)))
+        self.assertEqual([], analyze.gate(self.rep(duplicates=0, kill_every=4, kills=3)))
+        self.assertTrue(analyze.gate(self.rep(duplicates=0, kill_every=4, kills=0)))
 
     def test_a_run_that_measured_nothing_fails(self):
         self.assertTrue(analyze.gate(self.rep(requests=0)), "no request sent")

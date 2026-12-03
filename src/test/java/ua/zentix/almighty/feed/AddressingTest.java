@@ -93,6 +93,17 @@ class AddressingTest {
         assertTrue(a.allow(sam, 20), "the window slides");
     }
 
+    /** G37: a conversation line over its own, larger limit tells the player when to try again, from its own counter. */
+    @Test
+    void implicitLimitSaysWhenItFrees() {
+        for (int i = 0; i < 5; i++) assertTrue(a.allowImplicit(sam, 5));
+        assertEquals(0, a.retryIn(sam, 1), "the addressed counter is apart");
+        assertFalse(a.allowImplicit(sam, 5));
+        assertEquals(Addressing.HOUR_MS, a.retryInImplicit(sam, 5), "the oldest line leaves the window in an hour");
+        now.addAndGet(60_000);
+        assertEquals(Addressing.HOUR_MS - 60_000, a.retryInImplicit(sam, 5));
+    }
+
     @Test
     void blankNamesIgnoredAndCountersPruned() {
         Addressing x = new Addressing(List.of("", " "), List.of(""), now::get);

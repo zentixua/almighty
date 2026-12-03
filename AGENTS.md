@@ -127,7 +127,9 @@ node in parallel (`versions/*`); each node's jar is the `almighty-<node>` artifa
 тесты", which waits for all of them. Release: bump `mod_version` (`gradle.properties`) and both `plugin/almighty` manifests (CI checks), write `docs/releases/<version>.md`, merge
 into `main` and manually run `build` on `main` with `release=true`; the workflow runs the load test gate (stub 10/50/100 on
 a real server, 100 reported but not gating until a 100-player run passes on the release host, `tools/loadtest/README.md` "Release"; nothing lost or silent, TPS held, no worse than the last release's
-`loadtest.json`) and releases `v<version>` with every node's jar, the gate file and the load table in the notes; one
+`loadtest.json`, no message answered twice: a stub-10 run kills every 4th turn mid-request, G41), the radar gate (job
+"Радар", G42: `tools/replay/radar/v<version>.json` must be committed and `tools/replay/analyze.py --check … --compare
+v<last>` pass, offline) and releases `v<version>` with every node's jar, the gate file and the load table in the notes; one
 real-model run is a manual step whose row goes into `docs/releases/<version>.md`.
 open-skies-friends picks the jar up by itself (its `update` workflow, every 3 hours; run it manually to get it at once).
 Immersive Aircraft and Sable are pinned there: change them in an open-skies-friends PR together with the pins here.
@@ -673,7 +675,10 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   forgery checks every agent's name; the config's `feed.names`, `feed.typo_names` and `display_name` are deleted;
   `AddressingTest.namesRouteToTheirAgent`, `GmInboxGameTests.namesRouteToTheirAgentAndMemoryIsShared`), a conversation after addressing (`[defaults] conversation_seconds`, 180) or a `say` reply, a player alone), limits each player
   (`feed.gm_messages` per hour for `/gm` and named lines, "slow down" from the server, no event; a solo player's or
-  open conversation's lines have a silent 5× limit; the policy's owners have none), never treats a GM bot's chat as addressed (a bot's `/gm` reaches the agent without a ticket), routes to one agent
+  open conversation's lines have a 5× limit; the policy's owners have none; G37: an open conversation's line over it or
+  below the agent's floor is a `gm_dropped` told to the player (input `conversation`), and one to a paused or away agent
+  gets the paused or away notice, as `/gm` and named lines do; a solo player's unaddressed chat stays quiet: it was not
+  meant for the GM; `GmInboxGameTests.aConversationLineIsNeverSilent`), never treats a GM bot's chat as addressed (a bot's `/gm` reaches the agent without a ticket), routes to one agent
   (`/gm @<agent> …` when that agent exists, else `feed.default_agent`) and mints a ticket (`policy/Tickets`: 128 random bits, bound to player UUID, agent and event;
   ADR-6: alive while its message's request is open, `Tickets.hold`; otherwise, as a chat button's or once its request
   closed or was dropped, 10 minutes from its message, never extended; rights are evaluated live at each call). Addressed events: `addressed`, `via` (gm, name, conversation, alone), `agent`,
@@ -1048,7 +1053,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   a killed worker's late reply never reaches the player twice. Queued requests idle for an hour are dropped; at most
   512 open (both owner defaults: `feed.request_idle_minutes`, `feed.max_open_requests`; job bounds `work.jobs_per_*`) (the oldest queued one dropped for a new one; with all 512 leased the new message is); a leased request is
   never dropped, and every drop is told to its player in their language (`almighty.request.dropped.capacity|idle|trimmed`: a request keeps its newest 50 messages, and an unanswered line pushed out is told, G10; a rule's wake with every open request leased is dropped at once, G1,
-  `GmServer.tellDrops`, through the notices' throttle; `dropped` by reason in `status.requests`). Open requests are saved to `<world>/almighty/requests.json` (every 5 s when changed, and at stop; no ticket
+  `GmServer.tellDrops`, through the notices' throttle; `dropped` by reason in `status.requests`). Open requests are saved to `<world>/almighty/requests.json` (within 200 ms of a request opening or taking a message,
+  G40, `RequestsTest.aNewRequestIsWrittenWithoutWaitingForTheTick`; every 5 s for other changes; at stop; no ticket
   on disk) and restored queued, each message's ticket minted again with its original time and held
   while the request is open (`Tickets.restore`). `requests` in `status`, `/almighty requests` (owner). The `requests.*` methods and
   `memory.search` are read-only for the journal, audit and pause (they change the queue, not the world); node
@@ -1056,12 +1062,18 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `requests.*` methods, whose subject it is) acts only as that request's player: `for` is the request's newest
   ticket, which lives as long as the request (a lease may always answer its player with their live rights;
   `Requests.bound` mints one if none lives; `lease` is dropped from the bound call, so a confirmed call runs after done); a `for` naming another player's message is 400 `wrong_requester`; an ended
-  lease 409 `lease`, another agent's 403.
+  lease 409 `lease`, another agent's 403; G39: a `for` (with no lease or another one) naming a message of a request
+  another lease holds now is 409 `lease` too, so a turn that lost its lease cannot answer twice by ticket (a queued
+  request's ticket still answers; a confirmed call's rerun is the player's own yes; `DispatchTest.aTicketOfARequestAnotherLeaseHoldsIsRefused`);
+  the runner hands its sessions the lease, never the ticket.
 - Memory (`memory/`, the memory study's E′; `Memory` ports its `memstore.py`): `<world>/almighty/memory/`
-  (`players/<uuid>.json`: transcript of the player's messages and the GM's lines to them, 200 kept; dated
-  observations; `shared.json`: agreements (30 per player, their newest kept; only a stability bound of 30×1024 server-wide, logged hourly
+  (`players/<uuid>.json`: transcript of the player's messages and the GM's lines to them; dated
+  observations; how many of each, the context's exchanges, the log and the projects are owner settings `[memory]`
+  `transcript` 200, `observations` 100, `exchanges` 10, `log` 2000, `projects` 200 (G38, `Memory.Sizes`, read at each
+  write, each maximum the stability bound; a server-wide trim is counted in `status` and logged at most hourly,
+  `MemoryTest.sizesAreTheOwnersAndTrimsAreCounted`); `shared.json`: agreements (30 per player, their newest kept; only a stability bound of 30×1024 server-wide, logged hourly
   when reached; a request's context and a search rank others' server-wide ones among the newest 512, G14:
-  `MemoryTest.aHundredPlayersKeepThirtyAgreementsEach`), projects; `log.json`: the action log, 2000 kept), written on a thread of
+  `MemoryTest.aHundredPlayersKeepThirtyAgreementsEach`), projects; `log.json`: the action log), written on a thread of
   its own at most every 2 s, never on the server thread. Written by: `GmServer.heard` (a message), the `say` listener
   (the requester's transcript, or each player in `to`, at most 8), the action listener (`GmServer.remember`: an
   agent's successful call with effects, not bookkeeping, `requests.*`, `memory.*`, `file`, `role`: who it was for,

@@ -284,6 +284,8 @@ public final class Bots {
         names.add(key(spec.name()));
         byUuid.put(Mc.id(profile), bot);
         ProfileCache.Snapshot cache = ProfileCache.snapshot(Mc.profileCache(server), spec.name(), Mc.id(profile));
+        // Before login too (G76): the join line and the name the loader caches at login already see the team's marker.
+        labelOverHead(bot, spec.name());
         try {
             server.getPlayerList().placeNewPlayer(bot.connection(), player, cookie);
             //? if >=26.1 {
@@ -315,7 +317,6 @@ public final class Bots {
         }
         // Head faces with the body: vision (getViewYRot) uses head rotation, which its tick sets only later.
         p.setYHeadRot(p.getYRot());
-        labelOverHead(bot, p);
         // Move the player ticket to the new location immediately: chunks start loading in the background while the bot waits (Controls.move).
         Mc.level(p).getChunkSource().move(p);
         bot.settle();
@@ -674,14 +675,14 @@ public final class Bots {
      */
     static final String TEAM = "almighty_bots";
 
-    private void labelOverHead(Bot bot, ServerPlayer p) {
+    private void labelOverHead(Bot bot, String name) {
         if (!bot.marked) return;
         var board = gm.server().getScoreboard();
-        if (board.getPlayersTeam(p.getScoreboardName()) != null) return;
+        if (board.getPlayersTeam(name) != null) return;
         var team = board.getPlayerTeam(TEAM);
         if (team == null) team = board.addPlayerTeam(TEAM);
         team.setPlayerPrefix(Component.literal(marker() + " ").withStyle(ChatFormatting.GRAY));
-        board.addPlayerToTeam(p.getScoreboardName(), team);
+        board.addPlayerToTeam(name, team);
     }
 
     private void unlabel(String name) {
@@ -692,7 +693,8 @@ public final class Bots {
 
     /** Whether the marker team labels this player already (its prefix shows in chat names too). */
     private static boolean labelled(net.minecraft.world.entity.player.Player player) {
-        return player.getTeam() instanceof net.minecraft.world.scores.PlayerTeam t && t.getName().equals(TEAM);
+        var team = Mc.server((ServerPlayer) player).getScoreboard().getPlayersTeam(player.getScoreboardName());
+        return team != null && team.getName().equals(TEAM);
     }
 
     /** Tab line: marker before the name; null leaves the line as it is. */

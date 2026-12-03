@@ -182,6 +182,24 @@ public final class GmJournalGameTests {
         h.succeed();
     }
 
+    /**
+     * G59: a command whose effect undo does not bring back (fillbiome: undoable none) leaves its change partial, so the
+     * result and the receipt say so beside [Undo]; a plain block write beside a chat line stays whole.
+     */
+    @GameTest(template = "floor", batch = "gm_journal_g59", timeoutTicks = 200)
+    public static void anUnrestorableEffectLeavesItsChangePartial(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        BlockPos p = h.absolutePos(new BlockPos(5, 2, 5)), q = h.absolutePos(new BlockPos(6, 2, 5));
+        com.google.gson.JsonElement plain = gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"setblock %d %d %d minecraft:stone\",\"say done\"]}",
+                q.getX(), q.getY(), q.getZ())).join();
+        check(!gm.journal().describe(newest(gm)).has("unrestorable"), "blocks and chat: whole: " + plain);
+        com.google.gson.JsonElement r = gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"setblock %d %d %d minecraft:stone\",\"fillbiome %d %d %d %d %d %d minecraft:mushroom_fields\"]}",
+                p.getX(), p.getY(), p.getZ(), p.getX() - 4, p.getY() - 4, p.getZ() - 4, p.getX() + 4, p.getY() + 4, p.getZ() + 4)).join();
+        JsonObject d = gm.journal().describe(newest(gm));
+        check(d.has("unrestorable") && "partial".equals(d.has("undo") ? d.get("undo").getAsString() : null), "the change is partial: " + d + " / " + r);
+        h.succeed();
+    }
+
     /** Redstone wire updates its own position while placed: the revert must still be exact (no false conflict). */
     @GameTest(template = "floor", batch = "gm_journal_3", timeoutTicks = 200)
     public static void selfRewritingBlocksRevertExactly(GameTestHelper h) throws Exception {

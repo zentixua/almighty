@@ -48,7 +48,7 @@ mistake keeps the current settings, and the log names the key.
 | `restart.exit_code` | `75` | The exit code of a supervised stop (75 is restarted by systemd's `Restart=on-failure` and by loops that stop only on 0). |
 | `restart.countdown_seconds` | `10` | Seconds of countdown in chat before the server stops. |
 | `bots.max` | `8` | Most bots on the server at once. A bot costs the server as much as a player. |
-| `bots.marker` | `"[bot]"` | Marker before a bot's name in the tab list and chat. Empty: no marker. |
+| `bots.marker` | `"[bot]"` | Marker before a bot's name in the tab list and chat. Empty means the default: a bot shows unmarked only through the `bots.disguise` row, which players are told of. |
 
 ## Product defaults: `[defaults]` in `policy.toml`
 

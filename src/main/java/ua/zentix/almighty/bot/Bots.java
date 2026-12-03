@@ -591,20 +591,30 @@ public final class Bots {
     }
 
     private static Component marked(Component name) {
-        return Component.literal(GmConfig.BOTS_MARKER.get() + " ").withStyle(ChatFormatting.GRAY).append(name.copy().withStyle(ChatFormatting.WHITE));
+        return Component.literal(marker() + " ").withStyle(ChatFormatting.GRAY).append(name.copy().withStyle(ChatFormatting.WHITE));
+    }
+
+    /**
+     * The marker shown before a bot's name; a blank setting is the default (G60): the label is lifted only per bot
+     * through the {@code bots.disguise} row, which the players it concerns are told of, never for all bots by a config
+     * line nobody sees.
+     */
+    public static String marker() {
+        String m = GmConfig.BOTS_MARKER.get();
+        return m == null || m.isBlank() ? "[bot]" : m;
     }
 
     /** Tab line: marker before the name; null leaves the line as it is. */
     public static Component tabName(net.minecraft.world.entity.player.Player player, Component current) {
         Bot bot = botOf(player);
-        if (bot == null || !bot.marked || GmConfig.BOTS_MARKER.get().isBlank()) return null;
+        if (bot == null || !bot.marked) return null;
         return marked(current != null ? current : player.getName());
     }
 
     /** Name in chat and server messages (join, death), with a marker; null leaves it as it is. */
     public static Component displayName(net.minecraft.world.entity.player.Player player, Component current) {
         Bot bot = botOf(player);
-        if (bot == null || !bot.marked || GmConfig.BOTS_MARKER.get().isBlank()) return null;
+        if (bot == null || !bot.marked) return null;
         return marked(current);
     }
 

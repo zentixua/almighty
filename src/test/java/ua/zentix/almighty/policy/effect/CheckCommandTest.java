@@ -90,6 +90,11 @@ class CheckCommandTest {
                 member(0)).outcome(), "the requester's own");
         assertEquals(Decide.Outcome.RUN, Decide.decide(List.of(undoable("say hi", "chat.all", EffectTable.Target.NONE, "none")),
                 member(0)).outcome(), "chat is not the world");
+        // G57: chat to another player or to everyone is no harm to repair, never an owner's question.
+        assertEquals(Decide.Outcome.RUN, Decide.decide(List.of(undoable("msg Bob I'll be late", "chat.all", EffectTable.Target.OTHERS, "none")),
+                member(0)).outcome(), "a message to another player");
+        assertEquals(Decide.Outcome.RUN, Decide.decide(List.of(undoable("title @a title {\"text\":\"The moon bleeds\"}", "chat.all", EffectTable.Target.OTHERS, "none")),
+                member(0)).outcome(), "a nightly omen to everyone");
         assertEquals(Decide.Outcome.ASK_OWNER, Decide.decide(List.of(undoable("fillbiome 0 0 0 9 9 9 desert", "blocks", EffectTable.Target.NONE, "none")),
                 member(0)).outcome(), "the world itself");
     }

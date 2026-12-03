@@ -248,7 +248,15 @@ public final class Journal {
 
         /** Why this change is not fully undoable ({@code failed}, {@code truncated}), or null. */
         public String partial() {
-            return failed ? "failed" : truncated ? "truncated" : unrecorded ? "unrecorded" : null;
+            return failed ? "failed" : truncated ? "truncated" : unrecorded ? "unrecorded" : unrestorable ? "effects" : null;
+        }
+
+        /** One of its commands has an effect undo does not fully bring back (its table entry's {@code undoable}, G59). */
+        private boolean unrestorable;
+
+        /** A command of this change ran an effect the tables mark {@code none} or {@code partial}: its undo is partial (G59). */
+        public void unrestorable() {
+            unrestorable = true;
         }
 
         /** It changed what the journal does not record (a killed item or vehicle, E3.4; scores, teams, boss bars, E3.2; a mod's container or item handler, E3.3; a script's or rule's global setting, G51): its undo is partial. */
@@ -1399,6 +1407,7 @@ public final class Journal {
         if (c.failed) e.addProperty("failed", true);
         if (c.truncated) e.addProperty("truncated", true);
         if (c.unrecorded) e.addProperty("unrecorded", true);
+        if (c.unrestorable) e.addProperty("unrestorable", true);
         if (c.partial() != null) e.addProperty("undo", "partial");
     }
 
@@ -1407,6 +1416,7 @@ public final class Journal {
         return switch (why) {
             case "truncated" -> "it wrote more positions than the journal keeps for one change: undo puts back only the first ones it recorded";
             case "unrecorded" -> "it killed or removed what the journal does not record (an item, a vehicle), changed scores, teams, boss bars or a mod's container, or a script's or rule's command changed a global setting (time, weather, a game rule, difficulty, the world border): undo does not put that back";
+            case "effects" -> "some of its commands change what undo does not bring back (an advancement, a spawn point, a recipe, a biome; each command's undoable says which): undo restores the rest";
             default -> "its journal could not be written to disk: undo puts back only what was written before that";
         };
     }

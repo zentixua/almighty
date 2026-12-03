@@ -1265,6 +1265,7 @@ public final class Api {
      * ({@code journal|partial|none}); a result that is not one per command (the owner's function) gets the weakest.
      */
     private static JsonElement undoable(List<ua.zentix.almighty.policy.effect.Effect> effects, JsonElement out) {
+        markUnrestorable(effects, out);
         if (out instanceof JsonArray list) {
             Map<String, String> by = new java.util.HashMap<>();
             for (var e : effects) if (e.undoable() != null) by.putIfAbsent(bare(e.command()), e.undoable());
@@ -1284,6 +1285,31 @@ public final class Api {
             if (weakest != null) o.addProperty("undoable", weakest.id());
         }
         return out;
+    }
+
+    /**
+     * G59: a call that ran an effect undo does not fully bring back (its table entry's {@code undoable} is none or partial)
+     * marks its change partial, so the receipt and the result say "not fully undoable" beside [Undo]. Reads and chat are
+     * not counted: nothing of theirs needs bringing back.
+     */
+    private static void markUnrestorable(List<ua.zentix.almighty.policy.effect.Effect> effects, JsonElement out) {
+        ua.zentix.almighty.audit.Journal.Change c = ua.zentix.almighty.audit.Journal.current();
+        if (c == null || ua.zentix.almighty.policy.Decisions.failed(out) && !(out instanceof JsonArray)) return;
+        java.util.Set<String> ran = new java.util.HashSet<>();
+        if (out instanceof JsonArray list) {
+            for (JsonElement r : list) {
+                if (r instanceof JsonObject o && o.has("command") && o.get("ok") instanceof com.google.gson.JsonPrimitive ok && ok.getAsBoolean()) {
+                    ran.add(bare(o.get("command").getAsString()));
+                }
+            }
+        }
+        for (var e : effects) {
+            String u = e.undoable(), kind = e.kind();
+            if (u == null || u.equals("journal") || kind == null || kind.equals("read") || kind.startsWith("chat.")) continue;
+            if (out instanceof JsonArray && !ran.contains(bare(e.command()))) continue;
+            c.unrestorable();
+            return;
+        }
     }
 
     private static String bare(String command) {

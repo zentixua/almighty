@@ -222,4 +222,35 @@ public final class GmAuditGameTests {
                 })
                 .thenSucceed();
     }
+
+    /**
+     * G61, principle 2 (the owner can always stop the GM): a verified owner from policy.toml who is not an operator
+     * pauses and resumes an agent from the game; a player who is no owner cannot.
+     */
+    @GameTest(template = "floor", batch = "gm_audit_owner_stop", timeoutTicks = 100)
+    public static void aPolicyOwnerStopsTheGmWithoutOp(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        java.util.UUID ownerId = java.util.UUID.randomUUID();
+        net.minecraft.server.level.ServerPlayer owner = GmGameTests.player(h, "g61-owner", ownerId);
+        net.minecraft.server.level.ServerPlayer guest = GmGameTests.player(h, "g61-guest", java.util.UUID.randomUUID());
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        String agent = "audit-g61";
+        try {
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\nidentity = \"proxy\"\nowners = [\"" + ownerId + "\"]"));
+            ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+            var commands = h.getLevel().getServer().getCommands();
+            commands.performPrefixedCommand(guest.createCommandSourceStack(), "almighty pause " + agent);
+            check(!gm.pause().paused(agent), "a player who is no owner cannot pause the GM");
+            commands.performPrefixedCommand(owner.createCommandSourceStack(), "almighty pause " + agent);
+            check(gm.pause().paused(agent), "the policy owner paused it without op");
+            commands.performPrefixedCommand(owner.createCommandSourceStack(), "almighty resume " + agent);
+            check(!gm.pause().paused(agent), "and resumed it");
+        } finally {
+            gm.pause().resume(agent);
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(owner);
+            h.getLevel().getServer().getPlayerList().remove(guest);
+        }
+        h.succeed();
+    }
 }

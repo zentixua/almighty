@@ -240,8 +240,12 @@ public final class Inbox {
             return;
         }
         if (known == null) {
-            // No bridge (GameTest): presence unknown, so the message counts as taken.
-            if (!bot) status(s -> s.heard(player));
+            String line = noBridge(server instanceof net.minecraft.gametest.framework.GameTestServer);
+            // No bridge on a real server (single-player without bridge.integrated, the bridge off, refused or its port
+            // taken): nobody can answer, so the player hears that, never "thinking" (G58). GameTest has no bridge by
+            // design: presence unknown, the message counts as taken.
+            if (line != null) tell(player, line);
+            else if (!bot) status(s -> s.heard(player));
             return;
         }
         if (!present(known, agentName)) {
@@ -251,6 +255,11 @@ public final class Inbox {
         // Taken: "Almighty heard you · thinking…" until the agent answers or starts work (P4, P19).
         if (!bot) status(s -> s.heard(player));
         awaiting.add(seq, agentName, player.getUUID(), System.currentTimeMillis() + GmConfig.FEED_AWAY_SECONDS.get() * 1000L);
+    }
+
+    /** What a player hears when no bridge runs (G58): nothing in GameTest (taken there), else that no GM is connected. */
+    static String noBridge(boolean gameTest) {
+        return gameTest ? null : "almighty.gm.unconnected";
     }
 
     /** Whether the agent can answer now; no bridge (GameTest): presence unknown, counted as present. */

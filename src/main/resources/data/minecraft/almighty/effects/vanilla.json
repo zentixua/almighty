@@ -6,7 +6,7 @@
     "blocks": "journal",
     "self.move": "journal", "self.state": "journal", "self.creative": "journal", "self.items": "journal",
     "spawn": "partial",
-    "world.shared": "journal", "world.explosive": "journal",
+    "world.shared": "journal", "world.explosive": "partial",
     "others.give": "journal", "others.move": "journal", "others.prank": "journal", "others.take": "journal",
     "others.harm": "none",
     "world.rules": "none", "server.admin": "none", "code": "none", "mods": "partial", "world.reset": "none", "server.restart": "none"

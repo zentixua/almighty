@@ -151,7 +151,8 @@ public final class GmConfig {
         b.section("bots");
         BOTS_MAX = b.integer("max", 8, 0, 100, "How many bots (players controlled by the game master) can be on the server at once. A bot costs the server",
                         "as much as a player: it keeps the chunks around it loaded.");
-        BOTS_MARKER = b.string("marker", "[bot]", "Marker shown before a bot's name in the tab list and in chat. Empty: no marker.");
+        BOTS_MARKER = b.string("marker", "[bot]", "Marker shown before a bot's name in the tab list and in chat. Empty means the default \"[bot]\": an unmarked bot",
+                        "is the bots.disguise row in the rights table, shown to the players it concerns (G60).");
         b.section("");
         ALL = b.all();
     }

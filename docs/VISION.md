@@ -43,7 +43,7 @@ should do.
 6. **Everything is files and words.** Settings, roles, rights and everything the GM creates change in words at any
    time, keep their history, can be undone and moved to another server. Who may change what is decided by the same
    rights table.
-7. **Rules are visible to those they concern.** Defaults are honest (bots are labelled, others' things are closed),
+7. **Rules are visible to those they concern.** Defaults are honest (bots are labelled, the GM does not touch others' things without a right),
    and a lifted default can be seen by the players it affects.
 8. **One being at any scale.** See Scalability below.
 9. **Depends on no one.** One jar, any AI harness with all of its own tools.
@@ -59,8 +59,8 @@ hundred.
    context and the shared state. How many run at once is decided only by budget and hardware.
 3. **One world: the mod settles conflicts.** Parallel actions do not break each other: the mod orders what overlaps and
    tells each person what really happened.
-4. **Nothing is lost.** A request lives in the mod until it is answered. If a worker fails, another picks it up, and
-   the player never gets two answers.
+4. **Nothing is lost.** A request lives in the mod until it is answered. If a worker fails, another picks it up and
+   continues from what was already said, so nothing is lost or repeated.
 
 There is no ceiling on players from our side: any number in the mod or the runner is either an owner's default or
 protection of the server from crashing. The real limits are the owner's budget, the model API's limits, hardware and the

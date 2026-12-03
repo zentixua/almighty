@@ -31,6 +31,21 @@ class DenyListTest {
     }
 
     /** E2.9: the 20 M band is Sable's, declared by its compat module: without the mod nothing is refused there. */
+    /** The server-thread parse is bounded first, on the bridge thread: past the call's line caps nothing is parsed. */
+    @Test
+    void oversizedCallsAreRefusedBeforeTheParse() {
+        com.google.gson.JsonArray many = new com.google.gson.JsonArray();
+        for (int i = 0; i <= ua.zentix.almighty.act.CommandRunner.MAX_COMMANDS; i++) many.add("say hi");
+        JsonObject p = new JsonObject();
+        p.add("commands", many);
+        assertEquals(400, assertThrows(RpcException.class, () -> DenyList.check("command", p)).status());
+        JsonObject f = new JsonObject();
+        com.google.gson.JsonArray lines = new com.google.gson.JsonArray();
+        for (int i = 0; i <= ua.zentix.almighty.act.CommandRunner.MAX_LINES; i++) lines.add("say hi");
+        f.add("lines", lines);
+        assertEquals(400, assertThrows(RpcException.class, () -> DenyList.check("function", f)).status());
+    }
+
     @Test
     void noPlotsWithoutSable() {
         UnsafeRegions.set(java.util.List.of());

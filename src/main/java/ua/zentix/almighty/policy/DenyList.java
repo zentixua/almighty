@@ -83,6 +83,13 @@ public final class DenyList {
 
     /** Refuse a bridge call before it runs: 403 {@code denied} with the reason (bridge thread; commands: {@link #commands}). */
     public static void check(String method, JsonObject params) throws RpcException {
+        // The parse below runs on the server thread: the call's size is bounded here first, on the bridge thread.
+        if (params != null && method.equals("command") && strings(params.get("commands")).size() > ua.zentix.almighty.act.CommandRunner.MAX_COMMANDS) {
+            throw RpcException.badRequest("commands: 1 to " + ua.zentix.almighty.act.CommandRunner.MAX_COMMANDS + " commands");
+        }
+        if (params != null && method.equals("function") && Confirmations.commands("function", params).size() > ua.zentix.almighty.act.CommandRunner.MAX_LINES) {
+            throw RpcException.badRequest("lines: at most " + ua.zentix.almighty.act.CommandRunner.MAX_LINES + " lines");
+        }
         String why = reason(method, params == null ? new JsonObject() : params);
         if (why != null) throw new RpcException(403, "denied", why);
     }
@@ -167,6 +174,11 @@ public final class DenyList {
         return command(dispatcher, source, command, false);
     }
 
+    /** As {@link #command} for a bot's own typed command: its {@code /gm} is its own message (rehearsals), allowed. */
+    public static String botCommand(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command) {
+        return command(dispatcher, source, command, true);
+    }
+
     private static String command(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command, boolean botGm) {
         if (command == null) return null;
         // As vanilla reads it: a command line loses one slash, a function line is trimmed (String.trim: control
@@ -249,7 +261,8 @@ public final class DenyList {
 
         @Override
         public void argument(String name, Object value, StringRange range, boolean inExecute) {
-            if (value instanceof Coordinates co) {
+            // Places only: a rotation is Coordinates too (yaw, pitch: tp's rotation, execute rotated's rot), never a place.
+            if (value instanceof Coordinates co && !name.equals("rotation") && !name.equals("rot")) {
                 net.minecraft.world.phys.Vec3 v = co.getPosition(at);
                 if (inExecute && !path.isEmpty() && path.get(path.size() - 1).equals("positioned")) at = at.withPosition(v);
                 else places.add(v);

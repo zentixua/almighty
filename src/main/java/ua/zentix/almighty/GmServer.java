@@ -2468,8 +2468,9 @@ public final class GmServer {
 
     /**
      * The deny list's commands (a command call's lines, a function's, a bot's typed commands) read on vanilla's parse
-     * on the server thread, before anyone is asked: 403 {@code denied}. If the server does not answer in time the
-     * run-time checks still hold ({@code CommandRunner}: every GM command and function line).
+     * on the server thread, before anyone is asked: 403 {@code denied}. One to four Brigadier parses per line (raw,
+     * trimmed, each with and without its slash), bounded by the call's line caps ({@code DenyList.check}). If the server
+     * does not answer in time the call is refused (fail closed): nothing ran.
      */
     private void denyCommands(String method, JsonObject params) throws RpcException {
         CompletableFuture<Object> checked = onMain(() -> {
@@ -2481,9 +2482,11 @@ public final class GmServer {
         } catch (java.util.concurrent.ExecutionException e) {
             if (e.getCause() instanceof RpcException r) throw r;
         } catch (java.util.concurrent.TimeoutException e) {
-            // The run-time checks hold.
+            checked.cancel(false);
+            throw new RpcException(503, "busy", "The server did not read the commands in time; nothing ran. Try again.");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            throw new RpcException(503, "busy", "Interrupted before the commands were read; nothing ran.");
         }
     }
 

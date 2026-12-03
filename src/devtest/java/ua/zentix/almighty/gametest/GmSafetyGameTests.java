@@ -101,6 +101,8 @@ public final class GmSafetyGameTests {
                     "tick freeze", "tp @s 19999999 64 0", "say stop the server", "give @s stone 20000000", "time set 20000000",
                     "execute as @a run say hi", "say don't run stop", "tellraw @a \"run reload now\"", "datapack list",
                     "gamerule keepInventory true",
+                    // A rotation is not a place: yaw 20000000 is no plot.
+                    "tp @s 0 64 0 20000000 0", "execute rotated 20000000 0 run say hi",
                     // Not a whole command as vanilla parses it: it never runs, so nothing is refused for its words.
                     "minecraft:save-off", "reloadx", "save-off now"}) {
                 check(DenyList.command(dispatcher, source, c) == null, "refused: " + c + ": " + DenyList.command(dispatcher, source, c));

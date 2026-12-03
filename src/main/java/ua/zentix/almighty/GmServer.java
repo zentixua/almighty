@@ -1718,7 +1718,7 @@ public final class GmServer {
             granter = ua.zentix.almighty.policy.Role.OWNER;
         }
         String why = roles.setUntil(id, Mc.name(profile), role, until, granter,
-                a.caller().agent() != null && !ownerApproved ? a.caller().requester() : null, by);
+                a.caller().agent() != null && !ownerApproved ? ua.zentix.almighty.policy.Roles.boundBy(a.caller().requester(), granter) : null, by);
         if (why != null) throw new RpcException(403, "policy", why);
         Nodes.refresh(server);
         // G52: a grant on a ticket applies at once (an owner or admin asked), and the requester gets the server's own

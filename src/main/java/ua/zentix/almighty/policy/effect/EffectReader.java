@@ -103,6 +103,8 @@ public final class EffectReader {
         // G74: a place below the world's floor (a move there is a death in the void); G77: a negative amount.
         boolean[] belowWorld = {false};
         boolean[] negative = {false};
+        // G114: the block a setblock or fill writes (lava, fire or stone where someone stands kills them).
+        net.minecraft.world.level.block.state.BlockState[] placed = {null};
         // G110: a border command's distance as written (signed: add -100 shrinks).
         double[] distance = {Double.NaN};
         CommandWalk.Walked w;
@@ -152,6 +154,7 @@ public final class EffectReader {
                     }
                     // A negative size never offsets another strike's.
                     if (v instanceof Number n && !at.inExecute() && name.equals("distance")) distance[0] = n.doubleValue();
+                    if (v instanceof net.minecraft.commands.arguments.blocks.BlockInput b && !at.inExecute()) placed[0] = b.getState();
                     if (v instanceof Number n && !at.inExecute()) numbers.merge(name, Math.max(0, n.doubleValue()) * Math.max(1, at.sources().size()), Double::sum);
                     if (at.inExecute()) {
                         // G102, G106: execute store result|success <entity|score|storage|bossbar> <its target>: a write
@@ -339,6 +342,27 @@ public final class EffectReader {
                     kind = "others.harm";
                     others.put(p.getUUID(), Mc.name(p.getGameProfile()));
                     target = EffectTable.Target.OTHERS;
+                }
+            }
+        }
+        // G114: a write that puts lava, fire or a solid block where another player's feet or head are (execute at Bob run
+        // fill ~-1 ~ ~-1 ~1 ~1 ~1 lava) kills them as surely as moving them there (G74): harm undo cannot bring back.
+        if (placed[0] != null && !places.isEmpty() && !w.sources().isEmpty() && (placed[0].getFluidState().is(net.minecraft.tags.FluidTags.LAVA)
+                || placed[0].getBlock() instanceof net.minecraft.world.level.block.BaseFireBlock || placed[0].isSuffocating(w.sources().get(0).getLevel(), BlockPos.ZERO))) {
+            int[] lo = places.get(0).clone(), hi = places.get(0).clone();
+            for (int[] p : places) for (int k = 0; k < 3; k++) {
+                lo[k] = Math.min(lo[k], p[k]);
+                hi[k] = Math.max(hi[k], p[k]);
+            }
+            for (var p : w.sources().get(0).getLevel().players()) {
+                if (p.getUUID().equals(requester) || isBot.test(Mc.name(p.getGameProfile()))) continue;
+                BlockPos feet = p.blockPosition();
+                for (BlockPos q : new BlockPos[] {feet, feet.above()}) {
+                    if (q.getX() >= lo[0] && q.getX() <= hi[0] && q.getY() >= lo[1] && q.getY() <= hi[1] && q.getZ() >= lo[2] && q.getZ() <= hi[2]) {
+                        kind = "others.harm";
+                        others.put(p.getUUID(), Mc.name(p.getGameProfile()));
+                        target = EffectTable.Target.OTHERS;
+                    }
                 }
             }
         }

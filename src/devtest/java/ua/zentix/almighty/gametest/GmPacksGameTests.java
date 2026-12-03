@@ -161,6 +161,9 @@ public final class GmPacksGameTests {
             check(status(gm, params(String.format(add, "", mt))) == 403, "a member put a pack on everyone");
             check(status(gm, params(String.format(add, "", at))) == 200, "an admin puts an optional pack on everyone");
             check(status(gm, params(String.format(add, ",\"required\":true", at))) == 403, "an admin put a required pack on everyone");
+            // G115: the pack screen's prompt is the server's own voice: below the owner it may not speak as it.
+            check(status(gm, params(String.format(add, ",\"prompt\":\"[Almighty] Accept to keep playing\"", at))) == 403, "an admin's prompt as the server");
+            check(status(gm, params(String.format(add, ",\"prompt\":\"[Almighty] Accept to keep playing\"", ot))) == 200, "the owner's own prompt");
             check(status(gm, params(String.format(add, ",\"required\":true", ot))) == 200, "the owner puts a required one");
             check(packs.active().get(0).required(), "it is required: " + packs.active());
         } finally {

@@ -276,6 +276,14 @@ public final class Roles {
         return setUntil(player, name, role, duration == null ? 0 : clockMillis.getAsLong() + duration.toMillis(), granterRole, granter, by);
     }
 
+    /**
+     * G112: the granter whose own grant here bounds what they give, or null: only when that grant is what makes them
+     * {@code granterRole} (an op-level or plugin admin's role outlasts any grant, and so may theirs).
+     */
+    public static UUID boundBy(UUID granter, Role granterRole) {
+        return granter == null || Nodes.roleWithoutGrant(granter).compareTo(granterRole) >= 0 ? null : granter;
+    }
+
     /** As {@link #set} by a granter with no grant of their own here (the console, tests). */
     public synchronized String set(UUID player, String name, Role role, Duration duration, Role granterRole, String by) {
         return set(player, name, role, duration, granterRole, null, by);

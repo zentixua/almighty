@@ -362,7 +362,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `Bots.useKind`: lighting TNT `world.explosive`, a bucket or fire `blocks`), and damage a bot deals by any means (its arrow,
   potion, lit TNT) is decided as its blow on that target at the loaders' damage events (`Bots.damageRefusal`: NeoForge
   `LivingIncomingDamageEvent`, Fabric `ALLOW_DAMAGE`; G110: so is damage by whatever a GM change summoned, its mobs,
-  their arrows, its TNT, decided as that change's requester's blow, `GmServer.summonedDamageRefusal`); a block use that
+  their arrows, its TNT, decided as that change's requester's blow, `GmServer.summonedDamageRefusal`, and, G114, lava or fire with no entity
+  behind it where a GM change poured or lit it, `Journal.litAt`); a block use that
   explodes (a bed where beds do not work, an anchor where anchors do not, `Mc.explodesWhenUsed`) and hitting an
   `#almighty:explosive` entity are `world.explosive`, axes, hoes, shovels and bone meal `blocks` (G111); a refusal's inbox line names who can allow it and the player the bot works
   for hears it once a minute (G64, `almighty.bot.refused`; `GmBotGameTests.aBotsItemUseAndDamageAreDecided`). `[quotas] build_blocks, give_items` per player per hour
@@ -458,7 +459,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   G113: an entry's `as_others` kind; `say`, `me`, `teammsg`, `msg` as another player `others.prank`, `trigger` `others.take`), every fork's destination and an entity destination's place for a
   fall (G105), making someone an operator as
   `server.op` (G100: in no template, as `server.restart`), a world border set, grown less or moved so another player
-  stands outside it as `others.harm` (G110), lowering another player's experience as
+  stands outside it as `others.harm` (G110), lava, fire or a solid block written where another player's feet or head
+  are as `others.harm` (G114), lowering another player's experience as
   `others.take` (G77), a reading another player's data (`data get entity`) as `others.observe` (G78: admins in every template, as `observe.players`),
   a harmful effect on another player as `others.prank` (≤ 30 s, not instant damage, wither or poison above I) or
   `others.harm`, the content limit that refuses it (an entry's `caps`, G101: an argument's maximum over the forks,
@@ -1079,7 +1081,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   rules of an agent without a token here `unloaded` (`Rules.load` keeps them, removable by name), reloads the policy
   and asks for a restart for rules and memory (`PortableTest`).
 - Resource packs (E6.6, `packs/`; the one mechanism E6 adds: vanilla pushes and pops a pack but has no command for it):
-  `pack {action: add|remove|list}`; the state "active for whom" is the world document `packs.json` (`Packs`, through
+  `pack {action: add|remove|list}` (below the owner its `prompt` may not speak as the server or a GM, G115); the state "active for whom" is the world document `packs.json` (`Packs`, through
   the document store: history, and the call's change points at it, so `undo {change}` puts the earlier text back and
   the reloader pops what is no longer active and pushes what is; `DocumentChanges.ownerOnly` lets the usual undo rules
   restore it); pack files are content-addressed and immutable, `<world>/almighty/packs/<sha1>.zip` (a zip, or built from

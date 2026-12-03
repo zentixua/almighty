@@ -276,9 +276,15 @@ public final class GmEffectsGameTests {
             check(read(gm, alex, "tp fx-bob9 " + high).kind().equals("others.harm"), "Bob to a wolf high in the air");
             wolves.get(0).teleportTo(at.getX() + 0.5, at.getY(), at.getZ() + 0.5);
             // G110: a border shrunk so Bob stands outside it kills him by degrees; the world's own size does not.
+            // Bob far from the border's centre (the world spawn), so a 10-block border leaves him outside.
+            bob.teleportTo(at.getX() + 0.5, at.getY(), at.getZ() + 0.5);
+            check(Math.abs(bob.getX() - h.getLevel().getWorldBorder().getCenterX()) > 100, "Bob is far from the centre");
             Effect border = read(gm, alex, "worldborder set 10");
             check(border.kind().equals("others.harm") && border.others().containsKey(bob.getUUID()), "a border around Bob: " + border.json());
             check(read(gm, alex, "worldborder set 59999968").kind().equals("world.rules"), "the world's full size");
+            // G114: lava written where Bob stands kills him; the same block six blocks off is building.
+            check(read(gm, alex, "setblock " + xyz(bob.blockPosition()) + " minecraft:lava").kind().equals("others.harm"), "lava on Bob");
+            check(read(gm, alex, "setblock " + xyz(bob.blockPosition().east(6)) + " minecraft:lava").kind().equals("blocks"), "lava beside Bob");
             // G110: what a member's change summoned (a zombie with its tag) may not hurt Bob, nor anyone's beside Alex.
             ua.zentix.almighty.audit.Journal.Change c = gm.journal().begin("gm", "test", alex.getUUID());
             c.keep();

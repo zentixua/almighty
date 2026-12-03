@@ -78,7 +78,7 @@ public final class AlmightyCommand {
                 .executes(c -> undo(c.getSource(), IntegerArgumentType.getInteger(c, "change")))));
         // Hard rule 2 at incident scale (E0.10): everything an agent (or every agent: "all") did since a time.
         // The time is a duration (30m, 1h30m) or a time of day: 12.30, or "12:30" in quotes (a word cannot hold a colon).
-        root.then(Commands.literal("undo").then(owner("since").then(Commands.argument("time", StringArgumentType.string())
+        root.then(Commands.literal("undo").then(stopper("since").then(Commands.argument("time", StringArgumentType.string())
                 .executes(c -> undoSince(c.getSource(), StringArgumentType.getString(c, "time"), null, false))
                 .then(Commands.literal("force").executes(c -> undoSince(c.getSource(), StringArgumentType.getString(c, "time"), null, true)))
                 .then(Commands.argument("name", StringArgumentType.word()).suggests(AGENTS)
@@ -128,17 +128,17 @@ public final class AlmightyCommand {
                         .then(Commands.argument("command", StringArgumentType.greedyString())
                                 .executes(c -> check(c.getSource(), net.minecraft.commands.arguments.EntityArgument.getPlayer(c, "player"),
                                         StringArgumentType.getString(c, "command"))))));
-        root.then(owner("pause").executes(c -> pause(c.getSource(), null, true))
+        root.then(stopper("pause").executes(c -> pause(c.getSource(), null, true))
                 .then(Commands.argument("name", StringArgumentType.word()).suggests(AGENTS)
                         .executes(c -> pause(c.getSource(), StringArgumentType.getString(c, "name"), true))));
-        root.then(owner("resume").executes(c -> pause(c.getSource(), null, false))
+        root.then(stopper("resume").executes(c -> pause(c.getSource(), null, false))
                 .then(Commands.argument("name", StringArgumentType.word()).suggests(AGENTS)
                         .executes(c -> pause(c.getSource(), StringArgumentType.getString(c, "name"), false))));
         // Hard rule 2 (E0.9): stop everything the GM does, or one agent; cancel a job or every job.
-        root.then(owner("stop").executes(c -> stop(c.getSource(), null))
+        root.then(stopper("stop").executes(c -> stop(c.getSource(), null))
                 .then(Commands.argument("name", StringArgumentType.word()).suggests(AGENTS)
                         .executes(c -> stop(c.getSource(), StringArgumentType.getString(c, "name")))));
-        root.then(owner("cancel").then(Commands.literal("all").executes(c -> cancel(c.getSource(), -1)))
+        root.then(stopper("cancel").then(Commands.literal("all").executes(c -> cancel(c.getSource(), -1)))
                 .then(Commands.argument("job", com.mojang.brigadier.arguments.LongArgumentType.longArg(1))
                         .executes(c -> cancel(c.getSource(), com.mojang.brigadier.arguments.LongArgumentType.getLong(c, "job")))));
         root.then(owner("log").executes(c -> log(c.getSource(), null, 10))
@@ -317,6 +317,21 @@ public final class AlmightyCommand {
     /** An owner subcommand: permission level 4. */
     private static LiteralArgumentBuilder<CommandSourceStack> owner(String name) {
         return Commands.literal(name).requires(s -> Mc.has(s, 4));
+    }
+
+    /**
+     * Stopping and undoing the GM (principle 2, G61: the owner can always stop the GM and undo its work): permission
+     * level 4, or a verified owner from policy.toml typing it in game, op or not.
+     */
+    private static LiteralArgumentBuilder<CommandSourceStack> stopper(String name) {
+        return Commands.literal(name).requires(s -> Mc.has(s, 4) || isPolicyOwner(s));
+    }
+
+    /** A verified owner from policy.toml typing it in game, whatever their op level (G61). */
+    public static boolean isPolicyOwner(CommandSourceStack s) {
+        net.minecraft.server.level.ServerPlayer typist = Mc.typedBy(s);
+        return typist != null && ua.zentix.almighty.policy.Identity.verified(typist.getUUID())
+                && ua.zentix.almighty.policy.Nodes.role(typist.getUUID()) == ua.zentix.almighty.policy.Role.OWNER;
     }
 
     /**
@@ -857,7 +872,7 @@ public final class AlmightyCommand {
         }
         boolean mine = Mc.typedBy(source) instanceof net.minecraft.server.level.ServerPlayer p && meta.has("requester")
                 && p.getUUID().toString().equals(meta.get("requester").getAsString()) && !meta.get("method").getAsString().equals("undo");
-        if (!mine && !Mc.has(source, 4)) {
+        if (!mine && !Mc.has(source, 4) && !isPolicyOwner(source)) {
             source.sendFailure(ua.zentix.almighty.policy.Prompts.line("almighty.undo.not_yours", lang));
             return 0;
         }

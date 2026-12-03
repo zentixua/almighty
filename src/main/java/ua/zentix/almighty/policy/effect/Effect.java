@@ -62,6 +62,9 @@ public record Effect(String command, boolean parsed, List<String> path, String m
      */
     public boolean unrestorable() {
         if (!parsed || !"none".equals(undoable) || kind == null) return false;
+        // Words said to a player are no harm undo must repair (G57): a message, a title or a sound to another player, or
+        // a rule's nightly omen to everyone, runs within the speaker's rights at once.
+        if (kind.startsWith("chat.")) return false;
         if (target == EffectTable.Target.OTHERS) return true;
         if (target == EffectTable.Target.ENTITIES || target == EffectTable.Target.SELF) return false;
         return kind.equals("blocks") || kind.startsWith("world.") || kind.equals("server.admin") || kind.equals("code");

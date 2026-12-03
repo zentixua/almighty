@@ -215,7 +215,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
 - `view/`: top-down map (`MapView`, like a vanilla map), side/top/bottom view (`LookView`), blocks as text
   (`BlockText`), PNG without AWT (`Png`).
 - `command/AlmightyCommand`: owner command `/almighty` (permission level 4): agents, `pause [agent]`/`resume [agent]`, `stop [agent]`, `cancel <job|all>`,
-  `log [agent|player] [count]`.
+  `log [agent|player] [count]`; pause, resume, stop, cancel, `undo since` and `undo <change>` also for a verified owner from
+  `policy.toml` typing them in game without op (principle 2, G61, `AlmightyCommand.stopper`, `GmAuditGameTests.aPolicyOwnerStopsTheGmWithoutOp`).
 - `audit/`: `Audit` writes one JSON line per call with effects and per refusal (`Dispatch` listener) to
   `logs/almighty/audit-<date>.jsonl` on its own thread (never the server thread), keeps the last 1000 in memory
   (`/almighty log`, `audit {limit, agent?, method?}`), deletes files older than `audit.days` (30); successful reads
@@ -393,7 +394,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   made for someone else (agent or requester) needs `undo.any`, and undoing an undo (a redo, which replays block
   data) needs the owner; creative/spectator/unmarked/skinned bots and `payload` need `bots.admin` (step 5); a bot that looks like a
   player (unmarked, or a known player's name or skin) also needs `bots.disguise` (E10.2, principle 7: owner by default,
-  checked in `Bots.check` on the server thread; `GmBotGameTests.disguiseIsARowSeenAtJoin`). A lifted default that
+  checked in `Bots.check` on the server thread; `GmBotGameTests.disguiseIsARowSeenAtJoin`); a blank `[bots] marker` is the default `[bot]`, never an unlabelled server, G60, `Bots.marker`). A lifted default that
   concerns players (the disguise, `speak.clicks` and `undoable.none` rows lifted below the owner, whatever their source;
   `observe.players`/`undo.any` below the mod's default and a permission plugin's lifts to players online, G55;
   an `others.*` grant that is not a shipped profile's own: the owner's copy's rows say `profile <name> (owner's copy)`,
@@ -444,7 +445,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   ADR-2: below the owner, an effect whose `undoable` is `none` and that lands on another player or the world, a world kind
   with no entity target, `Effect.unrestorable`, asks an owner first: the rights table's row `undoable.none`, compiled
   from the profile's `owner_decides_unrestorable`, which minigames and single-player lift; never the owner's own request;
-  a cow killed or `time set` runs at once) → run). The ask goes to the first owner online, whose yes runs that very call
+  a cow killed or `time set` runs at once; chat kinds never, G57: a message, title or sound to another player or everyone runs within the speaker's rights) → run). The ask goes to the first owner online, whose yes runs that very call
   (`GmServer.askOwner`); with none online it is a 403 naming them in `who_can_allow` with `not_online`, a player's
   request kept in the owners' inbox (an ask only an owner decides) and the player told, their request closed
   (`Gate.ownerDecidesOffline`; `GmDecideGameTests.whatUndoCannotRestoreAsksTheOwner`, `CheckCommandTest`). The owner's own tables `config/almighty/effects/*.json` load after the data ones and win (read again when a
@@ -690,7 +691,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `ticket`; other chat has `addressed: false`. `events {mine: true}` leaves out messages routed to other agents; a
   read records the agent's cursor. Away: the target agent made no call for 60 s, or has neither read the message (`events`) nor taken its request (`requests.take`, `requests.heartbeat`; `feed/AwayTimer`; an agent serving requests within 2 minutes is never away: its queue is its limits, which `feed/Status` tells) after
   `feed.away_seconds` (30) → the server tells the player (translated; only for `/gm` and named lines, at most once
-  per player in 5 minutes, "paused" counted apart, `feed/Notices`); no bridge (GameTest) → no away replies. A
+  per player in 5 minutes, "paused" counted apart, `feed/Notices`); no bridge (GameTest) → no away replies; with no bridge on a real server (single-player without `bridge.integrated`,
+  the bridge off, refused or its port taken) a `/gm` or named line is told no game master is connected (`almighty.gm.unconnected`, G58). A
   message routed by default (not `/gm @<agent>`, event field `named`) whose agent is away belongs to the agent
   players are routed to now, if the player may reach it (`Inbox.handsOver`): its ticket moves on use
   (`Tickets.Handover`) and `events` shows it with that `agent` and `kept_for` (lead's N6). `identity` in `policy.toml` (auto, mojang,
@@ -843,7 +845,9 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   difficulty or the world border records (type 9) the fingerprint it left and the vanilla commands that restore the value
   before it (commands, not the settings' Java APIs, which differ between 1.21.1 and 26.x); an objective, a team or a boss bar it
   adds records its removal (G17: `team add` and `bossbar add` are journal in the vanilla table); an undo runs them newest first while the setting still holds what the change left (`globals.restored`,
-  `conflicts`); score edits and other team and boss bar edits make the change's undo partial (`unrecorded`). Rules' and scripts' commands
+  `conflicts`); score edits and other team and boss bar edits make the change's undo partial (`unrecorded`). A command call that ran an
+  effect whose table `undoable` is none or partial (not a read or chat) marks its change partial too (`effects`, G59, `Api.markUnrestorable`;
+  the receipt then says "not fully undoable"; `GmJournalGameTests.anUnrestorableEffectLeavesItsChangePartial`). Rules' and scripts' commands
   are not recorded, and one that changes a lane setting, objective, team or boss bar marks its change `unrecorded` (G51,
   `Consistency.unrecordedGlobal` on the lane's parse; `GmJournalGameTests.aScriptsGlobalSettingLeavesItsChangePartial`); a function the owner runs in one go records the settings its lines name, read around the whole run
   (`Consistency.recordAround`); the border is per dimension on 26.x (`worldborder <dim>`), its size the target it moves to

@@ -31,12 +31,7 @@ abstract class ServerLevelMixin {
         if (!Journal.recording()) return;
         Journal.Change c = Journal.current();
         if (c == null) return;
-        // A bot's break (G12): its drops are kept so an undo can take them back and put the block back.
-        if (entity instanceof ItemEntity || entity instanceof ExperienceOrb) {
-            Journal.spawnedDrop(entity);
-            return;
-        }
-        if (entity instanceof Player) return;
+        if (entity instanceof Player || entity instanceof ItemEntity || entity instanceof ExperienceOrb) return;
         try {
             c.summoned(Mc.id(((ServerLevel) (Object) this).dimension()).toString(), entity);
         } catch (RuntimeException e) {

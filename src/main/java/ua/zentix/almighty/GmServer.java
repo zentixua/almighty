@@ -929,7 +929,7 @@ public final class GmServer {
         usedThisTick += System.nanoTime() - jobsStart;
         areas.tick(server.getTickCount());
         closeRuleChanges(false);
-        Journal.unwindBlasts();
+        Journal.unwindStepOuts();
         // The owner's journal bounds, read again as the config file changes (E3.7).
         if (server.getTickCount() % 20 == 0) journal.limits(journalBytes(), journalAge());
         journal.flush();
@@ -1869,8 +1869,11 @@ public final class GmServer {
         return change;
     }
 
-    /** The open change for this rule's writes (server thread), opening one if none is open. */
-    private Journal.Change ruleChange(ua.zentix.almighty.rules.Declarative.Creator c, String rule) {
+    /**
+     * The open change for this rule's writes (server thread), opening one if none is open. Public for GameTests
+     * ({@code GmJournalGameTests.undoSinceRevertsAnOpenMinuteChange}).
+     */
+    public Journal.Change ruleChange(ua.zentix.almighty.rules.Declarative.Creator c, String rule) {
         String key = (c.agent() == null ? "" : c.agent()) + "/" + (c.player() == null ? "" : c.player()) + "/" + rule;
         Journal.Change open = ruleChanges.get(key);
         if (open != null) return open;
@@ -1878,21 +1881,6 @@ public final class GmServer {
                 "rule " + rule, c.player());
         // G13: a rule's commands meet other requests' holds (its creator owns what it writes); the owner's rules pass.
         change.guarded = c.agent() != null && !ruleGuard().owner(c);
-        ruleChanges.put(key, change);
-        ruleChangeOpened.put(key, (long) server.getTickCount());
-        return change;
-    }
-
-    /**
-     * The open change for a bot's work (E3.6, server thread): one per bot, agent and requester, open for up to
-     * {@link #RULE_CHANGE_TICKS} as a rule's (method {@code bot <name>}, the program's requester), so undo reverts what the
-     * bot did for that request.
-     */
-    public Journal.Change botChange(String bot, String agent, java.util.UUID requester) {
-        String key = "bot " + bot + "/" + agent + "/" + (requester == null ? "" : requester);
-        Journal.Change open = ruleChanges.get(key);
-        if (open != null) return open;
-        Journal.Change change = journal.begin(agent, "bot " + bot, requester);
         ruleChanges.put(key, change);
         ruleChangeOpened.put(key, (long) server.getTickCount());
         return change;
@@ -2510,7 +2498,7 @@ public final class GmServer {
      * {@code force}: the owner's force for blocks whose mod is gone (see {@link #revert}). Server thread.
      */
     public CompletableFuture<JsonObject> undoSince(long since, String agent, boolean force) {
-        // G4: every open minute-change of rules, bots and GM datapacks closes now, any agent's (harmless: the next fire
+        // G4: every open minute-change of rules and GM datapacks closes now, any agent's (harmless: the next fire
         // opens a new one), so their writes so far are reverted, not skipped; what is still open after that (a running
         // job or call) is named.
         closeRuleChanges(true);
@@ -2605,138 +2593,6 @@ public final class GmServer {
     }
 
     /**
-     * G12: the drops of a change's bot breaks, taken back as its revert pieces reach each mined position, just before the
-     * block is written (server thread). All or nothing per position, every break there at once (a position mined,
-     * built and mined again), decided once: an item or orb still lying untouched is discarded; one picked up comes out
-     * of that bot (items by item and count from its inventory, orbs from its experience). False: the position stays
-     * mined. Positions no break of the change recorded pass (ordinary writes).
-     */
-    private final class TakeBack {
-        private final long id;
-        private final Map<String, it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<List<Journal.MinedBreak>>> breaks = new java.util.HashMap<>();
-        private final Map<String, it.unimi.dsi.fastutil.longs.Long2BooleanOpenHashMap> decided = new java.util.HashMap<>();
-
-        /** What each mined position held before the change first wrote it. */
-        private final Map<String, it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<net.minecraft.world.level.block.state.BlockState>> first = new java.util.HashMap<>();
-
-        TakeBack(long id, Journal.Records rec) {
-            this.id = id;
-            for (int i = 0; i < rec.size(); i++) {
-                if (rec.before()[i] == null) continue;
-                first.computeIfAbsent(rec.dims().get(rec.dim()[i]), k -> new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>())
-                        .putIfAbsent(rec.pos()[i], rec.before()[i]);
-            }
-            for (Journal.MinedBreak br : rec.breaks()) {
-                breaks.computeIfAbsent(br.dim(), k -> new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>())
-                        .computeIfAbsent(br.pos(), k -> new ArrayList<>()).add(br);
-            }
-        }
-
-        boolean allow(String dim, long at) {
-            var here = breaks.get(dim);
-            List<Journal.MinedBreak> list = here == null ? null : here.get(at);
-            if (list == null) return true;
-            var seen = decided.computeIfAbsent(dim, k -> new it.unimi.dsi.fastutil.longs.Long2BooleanOpenHashMap());
-            if (seen.containsKey(at)) return seen.get(at);
-            // Already as it was before the change (a block the bot placed and mined again): nothing to put back, and
-            // taking the drop would cost the bot what it placed. Left as it is.
-            net.minecraft.server.level.ServerLevel lv = ua.zentix.almighty.audit.PlayerSnapshot.level(server, dim);
-            var was = first.get(dim);
-            if (lv != null && was != null && was.get(at) != null && lv.getBlockState(net.minecraft.core.BlockPos.of(at)) == was.get(at)) {
-                seen.put(at, false);
-                return false;
-            }
-            boolean ok = takeAll(dim, list);
-            seen.put(at, ok);
-            return ok;
-        }
-
-        private boolean takeAll(String dim, List<Journal.MinedBreak> list) {
-            net.minecraft.server.level.ServerLevel level = ua.zentix.almighty.audit.PlayerSnapshot.level(server, dim);
-            if (level == null) return false;
-            JsonObject meta = journal.describe(id);
-            String method = meta == null || !meta.has("method") ? "" : meta.get("method").getAsString();
-            ua.zentix.almighty.bot.Bot bot = method.startsWith("bot ") ? bots.find(method.substring(4)) : null;
-            net.minecraft.server.level.ServerPlayer player = bot == null ? null : bot.player();
-            List<net.minecraft.world.entity.Entity> lying = new ArrayList<>();
-            Map<Integer, Integer> items = new java.util.HashMap<>(), byType = new java.util.HashMap<>();
-            int xp = 0;
-            for (Journal.MinedBreak br : list) {
-                for (Journal.Drop d : br.items()) {
-                    if (Journal.HELD.equals(d.uuid())) {
-                        byType.merge(d.hash(), d.count(), Integer::sum);
-                        continue;
-                    }
-                    net.minecraft.world.entity.Entity e = level.getEntity(d.uuid());
-                    if (e instanceof net.minecraft.world.entity.item.ItemEntity item && !e.isRemoved()
-                            && net.minecraft.world.item.ItemStack.hashItemAndComponents(item.getItem()) == d.hash() && item.getItem().getCount() == d.count()) {
-                        lying.add(e);
-                    } else {
-                        items.merge(d.hash(), d.count(), Integer::sum);
-                    }
-                }
-                for (Journal.Drop o : br.orbs()) {
-                    net.minecraft.world.entity.Entity e = level.getEntity(o.uuid());
-                    if (e instanceof net.minecraft.world.entity.ExperienceOrb orb && !e.isRemoved() && orb.getValue() == o.count()) lying.add(e);
-                    else xp += o.count();
-                }
-            }
-            if ((!items.isEmpty() || !byType.isEmpty() || xp > 0) && player == null) return false;
-            if (!items.isEmpty() && !holds(player.getInventory(), items)) return false;
-            if (!byType.isEmpty()) {
-                Map<Integer, Integer> have = Journal.counts(player.getInventory());
-                for (var n : byType.entrySet()) if (have.getOrDefault(n.getKey(), 0) < n.getValue()) return false;
-            }
-            if (xp > 0 && player.totalExperience < xp) return false;
-            lying.forEach(net.minecraft.world.entity.Entity::discard);
-            if (!items.isEmpty()) GmServer.take(player.getInventory(), items);
-            if (!byType.isEmpty()) {
-                var inv = player.getInventory();
-                Map<Integer, Integer> left = new java.util.HashMap<>(byType);
-                for (int i = 0; i < inv.getContainerSize(); i++) {
-                    net.minecraft.world.item.ItemStack st = inv.getItem(i);
-                    if (st.isEmpty()) continue;
-                    int k = Journal.typeKey(st), want = left.getOrDefault(k, 0);
-                    if (want <= 0) continue;
-                    int n = Math.min(want, st.getCount());
-                    st.shrink(n);
-                    left.put(k, want - n);
-                }
-                inv.setChanged();
-            }
-            if (xp > 0) player.giveExperiencePoints(-xp);
-            return true;
-        }
-    }
-
-    /** Whether {@code inv} holds at least {@code need} (item-and-components hash → count). */
-    private static boolean holds(net.minecraft.world.entity.player.Inventory inv, Map<Integer, Integer> need) {
-        Map<Integer, Integer> have = new java.util.HashMap<>();
-        for (int i = 0; i < inv.getContainerSize(); i++) {
-            net.minecraft.world.item.ItemStack st = inv.getItem(i);
-            if (!st.isEmpty()) have.merge(net.minecraft.world.item.ItemStack.hashItemAndComponents(st), st.getCount(), Integer::sum);
-        }
-        for (var n : need.entrySet()) if (have.getOrDefault(n.getKey(), 0) < n.getValue()) return false;
-        return true;
-    }
-
-    /** Takes {@code need} out of {@code inv} (it holds it: {@link #holds}). */
-    private static void take(net.minecraft.world.entity.player.Inventory inv, Map<Integer, Integer> need) {
-        Map<Integer, Integer> left = new java.util.HashMap<>(need);
-        for (int i = 0; i < inv.getContainerSize(); i++) {
-            net.minecraft.world.item.ItemStack st = inv.getItem(i);
-            if (st.isEmpty()) continue;
-            int h = net.minecraft.world.item.ItemStack.hashItemAndComponents(st);
-            int want = left.getOrDefault(h, 0);
-            if (want <= 0) continue;
-            int n = Math.min(want, st.getCount());
-            st.shrink(n);
-            left.put(h, want - n);
-        }
-        inv.setChanged();
-    }
-
-    /**
      * Put back the global settings a change set (E3.2), newest first: each through vanilla's own commands, only while the
      * setting still holds what the change left; the rest are conflicts. Server thread.
      */
@@ -2763,52 +2619,13 @@ public final class GmServer {
      * as a block write's revert never empties a container filled since. 1 restored, 0 a conflict, -1 its chunk is not
      * loaded. Server thread.
      */
-    private int restoreEdit(long id, Journal.Edited e) {
+    private int restoreEdit(Journal.Edited e) {
         net.minecraft.server.level.ServerLevel level = ua.zentix.almighty.audit.PlayerSnapshot.level(server, e.dim());
         net.minecraft.core.BlockPos pos = net.minecraft.core.BlockPos.of(e.pos());
         if (level == null || level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) == null) return -1;
         net.minecraft.world.level.block.entity.BlockEntity be = level.getBlockEntity(pos);
         if (be == null || e.after() == null || !be.saveWithFullMetadata(level.registryAccess()).equals(e.after())) return 0;
-        JsonObject meta = journal.describe(id);
-        String method = meta == null || !meta.has("method") ? "" : meta.get("method").getAsString();
-        if (!method.startsWith("bot ") || !(be instanceof net.minecraft.world.Container)) return Mc.replaceBlockEntity(level, pos, e.before()) ? 1 : 0;
-        // G73: a bot's change moved items between this container and the bot. The container goes back only when the
-        // bot gives back what it took out (all or nothing, as a mined block's drops, G12), and what it put in goes back
-        // to the bot; otherwise the container stays as it is (kept): putting the items back while the bot keeps them
-        // would make them twice.
-        ua.zentix.almighty.bot.Bot bot = bots.find(method.substring(4));
-        net.minecraft.server.level.ServerPlayer player = bot == null ? null : bot.player();
-        if (player == null) return 0;
-        java.util.List<net.minecraft.world.item.ItemStack> now = stacks((net.minecraft.world.Container) be);
-        if (!Mc.replaceBlockEntity(level, pos, e.before())) return 0;
-        net.minecraft.world.level.block.entity.BlockEntity was = level.getBlockEntity(pos);
-        java.util.List<net.minecraft.world.item.ItemStack> then = was instanceof net.minecraft.world.Container c ? stacks(c) : java.util.List.of();
-        Map<Integer, Integer> taken = new java.util.HashMap<>(), put = new java.util.HashMap<>();
-        for (var st : then) taken.merge(net.minecraft.world.item.ItemStack.hashItemAndComponents(st), st.getCount(), Integer::sum);
-        for (var st : now) taken.merge(net.minecraft.world.item.ItemStack.hashItemAndComponents(st), -st.getCount(), Integer::sum);
-        for (var n : taken.entrySet()) if (n.getValue() < 0) put.put(n.getKey(), -n.getValue());
-        taken.values().removeIf(v -> v <= 0);
-        if (!taken.isEmpty() && !holds(player.getInventory(), taken)) {
-            Mc.replaceBlockEntity(level, pos, e.after());
-            return 0;
-        }
-        if (!taken.isEmpty()) take(player.getInventory(), taken);
-        for (var st : now) {
-            int h = net.minecraft.world.item.ItemStack.hashItemAndComponents(st), want = put.getOrDefault(h, 0);
-            if (want <= 0) continue;
-            int n = Math.min(want, st.getCount());
-            net.minecraft.world.item.ItemStack back = st.copyWithCount(n);
-            if (!player.getInventory().add(back) && !back.isEmpty()) Mc.drop(player, back);
-            put.put(h, want - n);
-        }
-        return 1;
-    }
-
-    /** Copies of a container's non-empty stacks. */
-    private static java.util.List<net.minecraft.world.item.ItemStack> stacks(net.minecraft.world.Container c) {
-        java.util.List<net.minecraft.world.item.ItemStack> out = new ArrayList<>();
-        for (int i = 0; i < c.getContainerSize(); i++) if (!c.getItem(i).isEmpty()) out.add(c.getItem(i).copy());
-        return out;
+        return Mc.replaceBlockEntity(level, pos, e.before()) ? 1 : 0;
     }
 
     /** Changes whose revert is running: a second revert of one is refused until the first ends. */
@@ -2907,7 +2724,6 @@ public final class GmServer {
         // Positions skipped for a block whose mod is gone: the change is then not wholly undone and stays revertible
         // (the owner may force it later, or revert again once the mod is back).
         int missingSkipped;
-        int minedLeft;
         List<Journal.Edited> editsToRestore;
         try {
             Journal.Records r;
@@ -2950,25 +2766,7 @@ public final class GmServer {
             // stands there now is unknown to the world), never one whose old block is gone (it cannot be written).
             boolean force = caller == null && params != null && params.has("force") && params.get("force").getAsBoolean();
             int skipped = 0;
-            // A bot's mined block (G12) is put back by its piece only when every drop of its break is taken back at that
-            // moment (BuildJob.beforeWrite, takeBack); one whose break left no complete record of its drops stays mined
-            // (E3.6): putting it back would make it twice.
-            it.unimi.dsi.fastutil.longs.LongOpenHashSet[] minedAt = new it.unimi.dsi.fastutil.longs.LongOpenHashSet[rec.dims().size()];
-            for (int d = 0; d < minedAt.length; d++) {
-                var all = rec.mined().get(rec.dims().get(d));
-                if (all != null && only == null) {
-                    all = new it.unimi.dsi.fastutil.longs.LongOpenHashSet(all);
-                    for (Journal.MinedBreak br : rec.breaks()) if (br.dim().equals(rec.dims().get(d))) all.remove(br.pos());
-                }
-                minedAt[d] = all;
-            }
-            int minedKept = 0;
             for (int i = 0; i < rec.size(); i++) {
-                var mined = minedAt[rec.dim()[i]];
-                if (mined != null && mined.contains(rec.pos()[i])) {
-                    minedKept++;
-                    continue;
-                }
                 if (rec.before()[i] == null || (rec.after()[i] == null && !force)) {
                     skipped++;
                     continue;
@@ -2976,7 +2774,6 @@ public final class GmServer {
                 if (only == null || only.block(rec.dims().get(rec.dim()[i]), rec.pos()[i])) kept.add(i);
             }
             missingSkipped = skipped;
-            minedLeft = minedKept;
             if (only == null && kept.isEmpty() && skipped > 0 && rec.players().isEmpty() && rec.entities().isEmpty() && rec.globals().isEmpty()) {
                 throw RpcException.conflict("Change " + id + " wrote only blocks whose mod is gone: " + rec.missing());
             }
@@ -3040,9 +2837,7 @@ public final class GmServer {
             throw RpcException.conflict("Change " + id + " was already undone");
         }
         final int skippedFinal = missingSkipped;
-        final int minedFinal = minedLeft;
         final List<Journal.Edited> edits = editsToRestore;
-        final TakeBack takeBack = only == null && !rec.breaks().isEmpty() ? new TakeBack(id, rec) : null;
         CompletableFuture<JsonObject> result = onMain(() -> {
             List<Job> started = new ArrayList<>();
             try {
@@ -3055,7 +2850,6 @@ public final class GmServer {
                     ua.zentix.almighty.building.BuildJob job = ua.zentix.almighty.building.BuildJob.revert(level, areas, id, (long[]) part[1],
                             (net.minecraft.world.level.block.state.BlockState[]) part[2], (net.minecraft.world.level.block.state.BlockState[]) part[3],
                             (net.minecraft.nbt.CompoundTag[]) part[4], (int) part[5], rec.contents().get(dim), 2400);
-                    if (takeBack != null) job.beforeWrite(at -> takeBack.allow(dim, at));
                     if (!started.isEmpty()) job.after(started.get(started.size() - 1));
                     started.add(jobs().submit(job));
                 }
@@ -3101,7 +2895,7 @@ public final class GmServer {
             int editsPut = 0, editsConflict = 0, editsUnloaded = 0;
             if (only == null) {
                 for (Journal.Edited e : edits) {
-                    switch (restoreEdit(id, e)) {
+                    switch (restoreEdit(e)) {
                         case 1 -> editsPut++;
                         case 0 -> editsConflict++;
                         default -> editsUnloaded++;
@@ -3129,8 +2923,6 @@ public final class GmServer {
             out.addProperty("change", id);
             out.add("jobs", jobs);
             out.addProperty("positions", pieces.stream().mapToInt(p -> (int) p[5]).sum());
-            // Blocks a bot mined during the change stay broken (E3.6).
-            if (minedFinal > 0) out.addProperty("mined_kept", minedFinal);
             if (only != null) out.addProperty("part_of", only.player().toString());
             if (skippedFinal > 0) {
                 // Positions skipped because their block's mod is gone, by block name (hole 8, E0.10); the change stays
@@ -3424,7 +3216,7 @@ public final class GmServer {
         out.add("rules_off", rules.turnOffAgents(agent, "stopped by the owner (/almighty stop)"));
         // E6.3: the GM's datapacks are the owner's, so only a stop of every agent turns their functions off.
         if (agent == null) out.addProperty("datapacks_disabled", dataPacks.disableAll());
-        // Its bots' and rules' open changes close now, so /almighty undo reverts their work at once (E3.6).
+        // Its rules' open changes close now, so /almighty undo reverts their work at once.
         for (var it = ruleChanges.entrySet().iterator(); it.hasNext(); ) {
             var entry = it.next();
             // A GM datapack's change (the owner's) closes with a stop of every agent, as its functions turn off (E6.3).

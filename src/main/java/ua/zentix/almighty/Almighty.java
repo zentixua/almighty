@@ -28,14 +28,6 @@ public final class Almighty {
         if (gm != null) gm.tickStart();
     }
 
-    /** A player broke the block at {@code pos} (the loader's event). */
-    public static void playerBroke(net.minecraft.world.level.Level level, net.minecraft.core.BlockPos pos) {
-        // Broken inside GM work (a bot's program): recorded with the drops it spawns next, so an undo puts it back only
-        // after taking every drop back, from the ground or the bot; drops someone else has keep it broken (E3.6, G12).
-        ua.zentix.almighty.audit.Journal.Change c = ua.zentix.almighty.audit.Journal.current();
-        if (c != null && level instanceof net.minecraft.server.level.ServerLevel l) c.mined(ua.zentix.almighty.platform.Mc.id(l.dimension()).toString(), pos);
-    }
-
     /**
      * A player's world act at the loader's interaction event (E2.12, ADR-15): true when it must be cancelled (a GM bot's
      * act the driving subject may not do; never a real player's).

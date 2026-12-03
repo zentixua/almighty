@@ -552,23 +552,23 @@ public final class GmJournalGameTests {
     }
 
     /**
-     * G4 (#372): undo since closes the open minute-changes first (a bot's here; rules' and GM datapacks' alike), so what
-     * they wrote so far is reverted, not silently skipped.
+     * G4 (#372): undo since closes the open minute-changes first (a rule's here; GM datapacks' alike), so what they
+     * wrote so far is reverted, not silently skipped.
      */
     @GameTest(template = "floor", batch = "gm_journal_since_open", timeoutTicks = 4000)
     public static void undoSinceRevertsAnOpenMinuteChange(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         BlockPos p = h.absolutePos(new BlockPos(4, 2, 4));
         long since = System.currentTimeMillis() - 1;
-        var change = gm.botChange("since-bot", "since-c", null);
+        var change = gm.ruleChange(new ua.zentix.almighty.rules.Declarative.Creator("since-c", null, null), "since-rule");
         ua.zentix.almighty.audit.Journal.with(change, () -> h.getLevel().setBlockAndUpdate(p, Blocks.GOLD_BLOCK.defaultBlockState()));
-        check(gm.journal().describe(change.id) instanceof JsonObject d && d.has("open"), "the bot's change is open");
+        check(gm.journal().describe(change.id) instanceof JsonObject d && d.has("open"), "the rule's change is open");
         java.util.concurrent.CompletableFuture<JsonObject> undone = gm.undoSince(since, "since-c", false);
         h.succeedWhen(() -> {
             check(undone.isDone(), "still undoing");
             JsonObject r = undone.join();
             check(r.getAsJsonArray("reverted").size() == 1 && !r.has("open"), "the open change was closed and reverted: " + r);
-            check(h.getLevel().getBlockState(p).isAir(), "the bot's block is gone");
+            check(h.getLevel().getBlockState(p).isAir(), "the rule's block is gone");
         });
     }
 
@@ -911,26 +911,37 @@ public final class GmJournalGameTests {
     }
 
     /**
-     * G108: a command's setblock … destroy drops the chest and its contents. Undo puts a chest back only while every
-     * drop of its break still lies (taking them back), never beside drops someone picked up: no duplicate.
+     * {@code setblock|fill … destroy} is not undoable (undo reverts only what the GM's own operations recorded): the block
+     * drops its loot, which anyone may pick up, so its break is never recorded (mixin/LevelMixin steps out of the change)
+     * and the undo never puts a chest back full while its diamonds lie on the ground. The call's change is partial, and
+     * its other writes still revert.
      */
     @GameTest(template = "floor", batch = "gm_journal_destroy", timeoutTicks = 200)
-    public static void aDestroyedChestComesBackOnlyWithItsDrops(GameTestHelper h) throws Exception {
+    public static void aDestroyedChestIsNotUndoneAndDuplicatesNothing(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
-        BlockPos taken = h.absolutePos(new BlockPos(2, 2, 2)), lying = h.absolutePos(new BlockPos(7, 2, 7));
-        for (BlockPos p : new BlockPos[] {taken, lying}) {
-            h.getLevel().setBlockAndUpdate(p, Blocks.CHEST.defaultBlockState());
-            ((net.minecraft.world.level.block.entity.ChestBlockEntity) h.getLevel().getBlockEntity(p))
-                    .setItem(0, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.DIAMOND, 4));
-        }
-        GmGameTests.call(h, "command", params("{\"commands\":[\"setblock %d %d %d minecraft:air destroy\",\"setblock %d %d %d minecraft:air destroy\"]}",
-                taken.getX(), taken.getY(), taken.getZ(), lying.getX(), lying.getY(), lying.getZ())).get(1, java.util.concurrent.TimeUnit.SECONDS);
+        BlockPos chest = h.absolutePos(new BlockPos(4, 2, 4)), marker = h.absolutePos(new BlockPos(0, 2, 0));
+        h.getLevel().setBlockAndUpdate(chest, Blocks.CHEST.defaultBlockState());
+        ((net.minecraft.world.level.block.entity.ChestBlockEntity) h.getLevel().getBlockEntity(chest))
+                .setItem(0, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.DIAMOND, 4));
+        // An agent's call: its effects are read, so the none of destroy marks its change partial (G59).
+        var ran = gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"setblock %d %d %d minecraft:stone\",\"setblock %d %d %d minecraft:air destroy\"]}",
+                marker.getX(), marker.getY(), marker.getZ(), chest.getX(), chest.getY(), chest.getZ())).get(1, java.util.concurrent.TimeUnit.SECONDS);
         long change = newest(gm);
-        java.util.function.Function<BlockPos, java.util.List<net.minecraft.world.entity.item.ItemEntity>> drops = p -> h.getLevel().getEntitiesOfClass(
-                net.minecraft.world.entity.item.ItemEntity.class, new net.minecraft.world.phys.AABB(p).inflate(2));
-        check(drops.apply(taken).size() >= 2 && drops.apply(lying).size() >= 2, "the chests and diamonds dropped");
-        // Picked up by a player (gone from the ground): that chest must stay broken.
-        drops.apply(taken).forEach(net.minecraft.world.entity.Entity::discard);
+        check(h.getLevel().getBlockState(chest).isAir(), "the chest was destroyed: " + ran);
+        check(gm.journal().describe(change).has("undo") && "partial".equals(gm.journal().describe(change).get("undo").getAsString()),
+                "the change is partial: " + gm.journal().describe(change));
+        var area = new net.minecraft.world.phys.AABB(chest).inflate(4);
+        java.util.function.IntSupplier diamonds = () -> {
+            int n = 0;
+            for (var e : h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, area)) {
+                if (e.getItem().is(net.minecraft.world.item.Items.DIAMOND)) n += e.getItem().getCount();
+            }
+            if (h.getLevel().getBlockEntity(chest) instanceof net.minecraft.world.level.block.entity.ChestBlockEntity c) {
+                for (int i = 0; i < c.getContainerSize(); i++) if (c.getItem(i).is(net.minecraft.world.item.Items.DIAMOND)) n += c.getItem(i).getCount();
+            }
+            return n;
+        };
+        check(diamonds.getAsInt() == 4, "the diamonds dropped: " + diamonds.getAsInt());
         java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CompletableFuture<com.google.gson.JsonElement>> reverted = new java.util.concurrent.atomic.AtomicReference<>();
         h.runAfterDelay(2, () -> {
             try {
@@ -941,13 +952,11 @@ public final class GmJournalGameTests {
         });
         h.succeedWhen(() -> {
             check(reverted.get() != null && reverted.get().isDone(), "not started");
-            var jobs = reverted.get().join().getAsJsonObject().getAsJsonArray("jobs");
-            for (var j : jobs) check(gm.jobs().get(j.getAsLong()).state().finished(), "the revert still runs");
-            check(h.getLevel().getBlockState(taken).isAir(), "a chest came back beside its picked-up drops");
-            check(h.getLevel().getBlockEntity(lying) instanceof net.minecraft.world.level.block.entity.ChestBlockEntity c
-                    && c.getItem(0).is(net.minecraft.world.item.Items.DIAMOND), "the chest whose drops lay comes back full");
-            check(drops.apply(lying).isEmpty(), "its drops were taken back");
-            h.getLevel().setBlockAndUpdate(lying, Blocks.AIR.defaultBlockState());
+            for (var j : reverted.get().join().getAsJsonObject().getAsJsonArray("jobs")) check(gm.jobs().get(j.getAsLong()).state().finished(), "the revert still runs");
+            check(h.getLevel().getBlockState(marker).isAir(), "the call's own write reverted");
+            check(!h.getLevel().getBlockState(chest).is(Blocks.CHEST), "the destroy is not undone: no chest came back");
+            check(diamonds.getAsInt() == 4, "no diamond duplicated: " + diamonds.getAsInt());
+            for (var e : h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, area)) e.discard();
         });
     }
 

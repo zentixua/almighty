@@ -56,21 +56,16 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   receipts and audit lines carry the change id. A rule's writes, every fire of it (a declarative rule's commands and,
   since E3.5, a script rule's own writes, through `Guard.recorded`), go to one change per rule (method `rule <name>`,
   its creator as agent and requester), open for up to a minute (`GmServer.RULE_CHANGE_TICKS`), then revertible
-  (`GmRuleGameTests.scriptRuleWritesAreJournaled`; about 0.1 µs per fire). What a busy bot does (blocks its packets and
-  its player's tick write) goes into a change per bot, agent and program requester, open a minute the same way (method
-  `bot <name>`, `GmServer.botChange`, E3.6; the running program's agent and requester; an idle or dead bot opens none;
-  about 0.2–0.7 µs per busy bot tick): an undo takes back what it placed, and a block it mined comes back once every
-  drop of that break is taken back (record type 13 from the loaders' break event; G12: what `destroyBlock` spawned,
-  items, a container's contents and orbs, as type 14, `mixin/ServerPlayerGameModeMixin` bracketing the call, written only
-  when the break returns; the revert piece takes them back as it writes that position, after its conflict checks: an
-  item or orb still lying untouched is discarded, one picked up comes out of that bot's inventory or experience, all or
-  nothing per position); a container a bot's change emptied or filled comes back only as the bot gives back what it took (all or
-  nothing) and gets back what it put in, else stays (G73, `GmServer.restoreEdit`,
-  `GmBotGameTests.aBotsChestWithdrawalIsUndoneWithoutDuplicates`); a command's
-  `setblock|fill … destroy` inside GM work opens the same frame (G108, `mixin/LevelMixin` on `destroyBlock`,
-  `Journal.destroying`), so a container comes back only with its drops taken back; drops someone else has, or a break without a complete record, keep it mined (`mined_kept` in
-  the piece: putting it back would make it twice) (`GmBotGameTests.aMinedBlockWhoseDropIsGoneStaysMined`); `/gm undo` skips an open bot change as it does an open rule change, and `/almighty stop`
-  closes the agent's open changes (`GmBotGameTests.aBotsWorkIsUndone`). Players and summons (F6): around a `command`, `function`, `script` or `undo` call on the
+  (`GmRuleGameTests.scriptRuleWritesAreJournaled`; about 0.1 µs per fire). A GM bot acts as a player does: what it
+  mines, places or moves between containers and itself opens no change and is not undoable (undo reverts only what
+  the GM's own operations recorded; `GmBotGameTests.aBotsWorkIsNotJournaled`); its acts that touch others' things or
+  spread (explosives, fire, emptying a bucket) ask the owner at the act (`Bots.refusal`, `Bots.useSpreads`), its own
+  block work does not. A command's `setblock|fill … destroy` is not undoable either (`fill.destroy`,
+  `fill.replace.destroy` on 26.x and `setblock.destroy` read `undoable: none`, keeping their `box` for the volume bound
+  and the quota; the call's change is partial, and below the owner it asks the owner where it breaks others' blocks): its loot lies for anyone to pick up, so `mixin/LevelMixin` steps the change out while
+  `destroyBlock` with drops runs inside GM work (`Journal.stepOut`, as `ExplosionMixin` does for a blast) and an undo
+  never puts a chest back full beside its contents (`GmJournalGameTests.aDestroyedChestIsNotUndoneAndDuplicatesNothing`;
+  a neighbour that pops off with drops because of a command's write is likewise left as it is). Players and summons (F6): around a `command`, `function`, `script` or `undo` call on the
   server thread (`GmServer.onMain`) every online non-bot player is copied before and after (`audit/PlayerSnapshot`,
   about 8 µs per player); what changed (slots, effects, experience, game mode, place) is one delta record per
   player, and the index lists `players`. Fresh entities (`mixin/ServerLevelMixin` on `addFreshEntity`: not loaded or
@@ -100,7 +95,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   `partial`: their own writes come back, what flows or burns out of what they copied or generated does not; they do
   not ask. What the command itself wrote (the TNT or lava block) is recorded as any write; what spreads from it is not.
   A blast inside a GM call (a command damaging an end crystal) is never recorded: `mixin/ExplosionMixin` steps the
-  change out while the explosion destroys blocks (`Journal.blastStarts/blastEnds`), so an undo cannot put a chest
+  change out while the explosion destroys blocks (`Journal.stepOut/stepBack`), so an undo cannot put a chest
   back full beside its drops (`GmJournalGameTests.aBlastInsideACallIsNotUndoneAndDuplicatesNothing`; PR 5b, which
   deletes the write hook, revisits it). A falling block is ordinary building: undoable, and where it lands is kept
   (a conflict, never a duplicate; `fallenSandIsKeptAndNothingDuplicated`). A GM bot that lights or places an
@@ -147,7 +142,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   are skipped as conflicts named in `missing_mod` and the rest reverts (E0.10, `Journal.Records.missing`); the owner's
   force (`/almighty undo since … force`) also reverts positions whose new block is gone. `/almighty undo since <30m|12.30>
   [agent|all] [force]` (level 4, `GmServer.undoSince`; a change with skipped blocks is not marked undone, so it stays revertible) reverts every change of that agent, its own `undo` calls included (G82; an undo whose target is in the window cancels out with it and both are left; all: every agent's and
-  the GM datapacks' functions', not the owner's own) since then, first closing the open minute-changes of rules, bots and packs (G4; a change still being
+  the GM datapacks' functions', not the owner's own) since then, first closing the open minute-changes of rules and packs (G4; a change still being
   written, as a running job, is named in the summary as `open`), newest first, each after the one before finished, with one summary line (conflicts,
   missing_mod, failed) (`GmJournalGameTests.undoSinceRevertsOnlyThatAgentNewestFirst`, `aMissingModsBlockIsSkippedTheRestReverts`). Caveat: work the server thread runs inside a GM call (a script that loads a chunk drains queued
   tasks, player packets included) is recorded into that call's change; scripts must not load chunks (deny list).

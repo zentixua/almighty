@@ -453,11 +453,9 @@ public final class Bots {
                     continue;
                 }
             }
-            // What a busy bot does (blocks it mines and places, through its packets and its player's tick) goes into a
-            // change per bot per minute (E3.6), so undo reverts it; an idle bot opens none (nothing to record).
-            // Not while it lies dead: a respawn can load its bed's chunk, which must not be recorded as its work.
-            boolean record = bot.busy() && bot.online() && !bot.player().isDeadOrDying();
-            if (!(record ? ua.zentix.almighty.audit.Journal.with(gm.botChange(bot.name(), bot.agent(), bot.requester()), bot::tick) : bot.tick())) {
+            // A bot acts like a player: what it mines, places or moves is not journaled and not undoable (undo reverts only
+            // what the GM's own operations recorded); acts that touch others' things or spread ask as their acts are decided.
+            if (!bot.tick()) {
                 bot.closed();
                 gone(bot);
             }

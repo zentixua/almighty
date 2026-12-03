@@ -1,14 +1,15 @@
 package ua.zentix.almighty.mixin;
 
+import com.llamalad7.mixinextras.sugar.Share;
+import com.llamalad7.mixinextras.sugar.ref.LocalBooleanRef;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
 import org.spongepowered.asm.mixin.Mixin;
-import net.minecraft.core.BlockPos;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import ua.zentix.almighty.audit.Journal;
-import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.building.BuildJob;
 
 /**
@@ -19,9 +20,11 @@ import ua.zentix.almighty.building.BuildJob;
  * Not covered: blocks that pop off in {@code neighborChanged} through {@code dropResources} (rails, redstone wire,
  * repeaters) rather than {@code destroyBlock}.
  *
- * <p>G108: any other {@code destroyBlock} with drops inside GM work (a command's {@code setblock|fill … destroy}) opens
- * the journal's break frame, the one a bot's break uses (G12), so its drops are recorded and an undo never puts a
- * container back full while its contents lie or were picked up. No event brackets the whole call.
+ * <p>Any other {@code destroyBlock} with drops inside GM work (a command's {@code setblock|fill … destroy}) is not
+ * undoable: its loot lies for anyone to pick up, so the change steps out while it runs ({@link Journal#stepOut}) and the
+ * journal's write hook never records it; recorded, an undo would put a chest back full beside its contents. The effect
+ * tables read those commands {@code undoable: none}. No loader event brackets the whole call. One volatile read outside
+ * GM work. PR 5b, which deletes the write hook, revisits this, as it does {@code ExplosionMixin}.
  */
 @Mixin(Level.class)
 abstract class LevelMixin {
@@ -32,16 +35,16 @@ abstract class LevelMixin {
     }
 
     @Inject(method = "destroyBlock(Lnet/minecraft/core/BlockPos;ZLnet/minecraft/world/entity/Entity;I)Z", at = @At("HEAD"))
-    private void almighty$destroying(BlockPos pos, boolean drop, net.minecraft.world.entity.Entity by, int recursion, CallbackInfoReturnable<Boolean> cir) {
-        if (!drop || BuildJob.writing() || ((Level) (Object) this).isClientSide()) {
-            Journal.destroying(null, null);
-            return;
-        }
-        Journal.destroying(Mc.id(((Level) (Object) this).dimension()).toString(), pos);
+    private void almighty$unrecorded(BlockPos pos, boolean drop, net.minecraft.world.entity.Entity by, int recursion,
+                                     CallbackInfoReturnable<Boolean> cir, @Share("steppedOut") LocalBooleanRef steppedOut) {
+        if (!drop || !Journal.recording() || BuildJob.writing() || ((Level) (Object) this).isClientSide()) return;
+        Journal.stepOut();
+        steppedOut.set(true);
     }
 
     @Inject(method = "destroyBlock(Lnet/minecraft/core/BlockPos;ZLnet/minecraft/world/entity/Entity;I)Z", at = @At("RETURN"))
-    private void almighty$destroyed(BlockPos pos, boolean drop, net.minecraft.world.entity.Entity by, int recursion, CallbackInfoReturnable<Boolean> cir) {
-        Journal.destroyed(pos, Boolean.TRUE.equals(cir.getReturnValue()));
+    private void almighty$recordedAgain(BlockPos pos, boolean drop, net.minecraft.world.entity.Entity by, int recursion,
+                                        CallbackInfoReturnable<Boolean> cir, @Share("steppedOut") LocalBooleanRef steppedOut) {
+        if (steppedOut.get()) Journal.stepBack();
     }
 }

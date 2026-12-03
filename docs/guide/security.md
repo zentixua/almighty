@@ -103,8 +103,9 @@ unit runs as its own user with the server's files out of reach.
   they break another player's blocks, below the owner they need the owner's yes first). A game master's bot acts as a player does: what it mines, builds or
   takes out of a chest is not in the change journal and no undo takes it back (hitting another player, lighting
   explosives, setting fire or pouring a fluid needs the owner's yes first, as above). Dropped items, the ender chest
-  and players who died in the call are not recorded. A build, an undo or a recorded block command that breaks an attached
-  block (a door half, a torch, a lantern hanging from a removed ceiling) drops no item; rails and redstone wire that pop off still do.
+  and players who died in the call are not recorded. An attached block (a door half, a torch) that a build, an undo or a
+  recorded block command breaks drops no item only where undo puts it back; anywhere else (a lantern someone hung under a
+  ceiling an undo removes) it drops as usual, so nothing is lost and nothing is doubled.
 - **Receipts.** After a request with an effect, the player who asked gets a line in chat, such as
   `[Almighty] Done for you: “snow over your base” [Undo]` (what ran is on hover). Clicking `[Undo]` answers
   "Undoing change 2. Blocks changed since then stay as they are."; a second click says the change is already undone.

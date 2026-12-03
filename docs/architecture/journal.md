@@ -30,8 +30,9 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   continuations on the server thread act as the same caller.
 
 - `mixin/PlayerListMixin`: respawning a bot with its own class (see Bots and vision for why). `mixin/LevelMixin`: a
-  block that a build, undo or recorded command breaks through its knock-on updates drops nothing (N9; two thread-local
-  reads per `destroyBlock`). These are the only two common mixins; the journal has no hook on the game.
+  block that a build, undo or recorded command breaks through its knock-on updates drops nothing where an undo would put
+  it back (`CommandRecord.restores`: the open change covers it or a running command's copied box holds it; N9);
+  elsewhere vanilla drops it (one thread-local read per `destroyBlock` with no change open). These are the only two common mixins; the journal has no hook on the game.
 
 - Recorded at the operation (undo reverts exactly what the GM's own operations recorded, conflict-aware; nothing
   follows what the game does on its own): a build, undo or revert records each position it writes itself
@@ -97,8 +98,8 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   `fill.replace.destroy` on 26.x and `setblock.destroy` read `undoable: none`, keeping their `box` for the volume bound
   and the quota; the call's change is partial, and below the owner it asks the owner where it breaks others' blocks): its loot lies for anyone to pick up, so its box is not copied
   and an undo never puts a chest back full beside its contents (`GmJournalGameTests.aDestroyedChestIsNotUndoneAndDuplicatesNothing`;
-  a block a recorded command's knock-on update breaks drops nothing, `CommandRecord.writing`, so putting it back
-  duplicates nothing). Players and summons (F6): around an item command (`ITEMS` above) the players it targets
+  a block a recorded command's knock-on update breaks inside its box drops nothing, `CommandRecord.restores`, so
+  putting it back duplicates nothing). Players and summons (F6): around an item command (`ITEMS` above) the players it targets
   are copied before and after (`audit/PlayerSnapshot`, about 8 µs per player), and an undo records its own slot
   changes the same way (`GmServer.revertOthers`, so a redo gives them back); only inventory slots are copied (the GM
   gives and takes items; nothing else about a player is its to put back), what changed is one delta record per

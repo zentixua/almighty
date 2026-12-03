@@ -1453,12 +1453,6 @@ public final class GmServer {
      */
     RuleDecision decideRule(ua.zentix.almighty.rules.Declarative.Creator c, ua.zentix.almighty.policy.Role role,
                             net.minecraft.server.level.ServerLevel level, net.minecraft.world.phys.Vec3 pos, String command) throws RpcException {
-        // E2.6: a content kind a row grants the creator is not refused (none by default).
-        return ua.zentix.almighty.policy.ContentLimits.lifting(gate.contentLifted(creator(c, role)), () -> decideRuleLifted(c, role, level, pos, command));
-    }
-
-    private RuleDecision decideRuleLifted(ua.zentix.almighty.rules.Declarative.Creator c, ua.zentix.almighty.policy.Role role,
-                            net.minecraft.server.level.ServerLevel level, net.minecraft.world.phys.Vec3 pos, String command) throws RpcException {
         net.minecraft.server.level.ServerPlayer player = c.player() == null ? null : server.getPlayerList().getPlayer(c.player());
         if (c.player() != null && player == null) throw RpcException.conflict(c.name() + " is offline: the rule's command runs as them");
         java.util.List<String> cmds = java.util.List.of(command);
@@ -1500,7 +1494,7 @@ public final class GmServer {
         }
         ua.zentix.almighty.act.CommandRunner.As as = new ua.zentix.almighty.act.CommandRunner.As(d.level(), player);
         net.minecraft.commands.CommandSourceStack runs = ua.zentix.almighty.act.CommandRunner.sourceFor(server, level, pos, as);
-        ua.zentix.almighty.policy.ContentLimits.Amounts takes = ua.zentix.almighty.policy.ContentLimits.command(server.getCommands().getDispatcher(), server, runs, command, effects.table());
+        ua.zentix.almighty.policy.ContentLimits.Amounts takes = ua.zentix.almighty.policy.ContentLimits.check(server.getCommands().getDispatcher(), server, runs, command, effects.table()).value();
         long explosions = 0;
         double size = 0;
         for (var x : list) {
@@ -1993,12 +1987,6 @@ public final class GmServer {
      */
     public ByEffect decide(ua.zentix.almighty.bridge.Caller caller, Gate.Rights r, String method, JsonObject params,
                            java.util.List<String> commands, boolean mayAsk) throws RpcException {
-        // E2.6: content kinds a row of the rights table grants these rights are not refused (none by default).
-        return ua.zentix.almighty.policy.ContentLimits.lifting(gate.contentLifted(r), () -> decideLifted(caller, r, method, params, commands, mayAsk));
-    }
-
-    private ByEffect decideLifted(ua.zentix.almighty.bridge.Caller caller, Gate.Rights r, String method, JsonObject params,
-                           java.util.List<String> commands, boolean mayAsk) throws RpcException {
         ua.zentix.almighty.policy.Role role = r.effective();
         java.util.UUID requester = r.ticket() == null ? null : r.ticket().player();
         // F10: the one call an owner or admin allowed ([Allow] on an ask) is decided with the decider's role and level,
@@ -2100,14 +2088,14 @@ public final class GmServer {
         double size = 0;
         if (role != ua.zentix.almighty.policy.Role.OWNER) {
             // The effects were read with a probe source at level 0, where a level-2 command (give, fill, setblock, clone,
-            // summon) cannot run, so its amounts read as nothing (ContentLimits.command charges only what the source can
+            // summon) cannot run, so its amounts read as nothing (ContentLimits.check charges only what the source can
             // run). What it takes is what it takes as it will run: read the amounts again at the decided level (E0.6).
             var dispatcher = server.getCommands().getDispatcher();
             net.minecraft.commands.CommandSourceStack runs = d.level() == probe.level() ? source
                     : ua.zentix.almighty.act.CommandRunner.sourceFor(server, new ua.zentix.almighty.bridge.Args(params, caller),
                     new ua.zentix.almighty.act.CommandRunner.As(d.level(), player));
             for (var e : list) {
-                takes = takes.plus(runs == source ? e.amounts() : ua.zentix.almighty.policy.ContentLimits.command(dispatcher, server, runs, e.command(), effects.table()));
+                takes = takes.plus(runs == source ? e.amounts() : ua.zentix.almighty.policy.ContentLimits.check(dispatcher, server, runs, e.command(), effects.table()).value());
                 explosions += e.explosions();
                 size += e.size();
                 live += e.liveSummons();
@@ -2419,7 +2407,7 @@ public final class GmServer {
      * Content limits for commands (feedback F2), server thread, before anything runs: below owner, every command (or
      * function line, macros filled in) is parsed with the source it will run with and refused if it names a
      * never-built block, block data, a never-given or component item, a never-summoned entity or such NBT
-     * ({@link ua.zentix.almighty.policy.ContentLimits#command}); returns what the call takes from the hourly quotas,
+     * ({@link ua.zentix.almighty.policy.ContentLimits#check}); returns what the call takes from the hourly quotas,
      * charged with {@link Gate#charge} just before it runs. Owners and in-process calls: nothing.
      */
     public ua.zentix.almighty.policy.ContentLimits.Amounts commandContent(ua.zentix.almighty.bridge.Caller caller, Gate.Rights r,
@@ -2430,15 +2418,15 @@ public final class GmServer {
         net.minecraft.commands.CommandSourceStack source = ua.zentix.almighty.act.CommandRunner.sourceFor(server,
                 new ua.zentix.almighty.bridge.Args(params, caller), as);
         var dispatcher = server.getCommands().getDispatcher();
-        return ua.zentix.almighty.policy.ContentLimits.lifting(gate.contentLifted(r), () -> {
-            ua.zentix.almighty.policy.ContentLimits.Amounts total = ua.zentix.almighty.policy.ContentLimits.Amounts.NONE;
-            for (String c : Confirmations.commands(method, params)) {
-                String t = c.strip();
-                if (t.isEmpty() || t.startsWith("#")) continue;
-                total = total.plus(ua.zentix.almighty.policy.ContentLimits.command(dispatcher, server, source, t, effects.table()));
-            }
-            return total;
-        });
+        // E2.6: a content kind a row of the rights table grants these rights is not refused (none by default).
+        var held = gate.contentLifted(r);
+        ua.zentix.almighty.policy.ContentLimits.Amounts total = ua.zentix.almighty.policy.ContentLimits.Amounts.NONE;
+        for (String c : Confirmations.commands(method, params)) {
+            String t = c.strip();
+            if (t.isEmpty() || t.startsWith("#")) continue;
+            total = total.plus(ua.zentix.almighty.policy.ContentLimits.check(dispatcher, server, source, t, effects.table()).within(held));
+        }
+        return total;
     }
 
     /**

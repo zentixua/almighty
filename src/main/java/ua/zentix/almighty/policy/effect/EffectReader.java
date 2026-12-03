@@ -69,8 +69,11 @@ public final class EffectReader {
         String text = command.startsWith("/") ? command.substring(1) : command;
         String refusal = null;
         ContentLimits.Amounts amounts = ContentLimits.Amounts.NONE;
+        Map<String, String> content = Map.of();
         try {
-            amounts = ContentLimits.command(dispatcher, server, source, text, table);
+            var checked = ContentLimits.check(dispatcher, server, source, text, table);
+            amounts = checked.value();
+            content = checked.found();
         } catch (RpcException e) {
             refusal = e.getMessage();
         }
@@ -297,7 +300,7 @@ public final class EffectReader {
         String dim = Dims.id(w != null && !w.sources().isEmpty() ? w.sources().get(0).getLevel() : source.getLevel());
         if (w == null) {
             return new Effect(text, refusal != null, List.of(firstWord(text)), null, Effect.MODS, java.util.Set.of(), EffectTable.Target.NONE,
-                    Map.of(), false, dim, List.of(), amounts, 0, 1, refusal);
+                    Map.of(), false, dim, List.of(), amounts, 0, 1, refusal, 0, amounts.summons(), null, List.of(), true, false, content);
         }
         // No target argument: the command acts on whoever runs it (kill, clear, gamemode creative): each fork's entity.
         if (!targeted[0]) {
@@ -459,14 +462,14 @@ public final class EffectReader {
                 : EffectTable.Undoable.min(storedUndo, undoable(table, match, target, runKind,
                 entityTargets[0] > ua.zentix.almighty.audit.EntitySnapshots.MAX_PER_CHANGE || oddSlot[0] && playerTarget[0] && path.contains("entity")));
         // Undo reverts only what the GM's own operations recorded: an explosive it summons or places, or a strike (its
-        // blast), and fire, a fluid or a falling block it places (their spread, flow or fall), change the world on later
+        // blast), and fire or a fluid it places (their spread or flow), change the world on later
         // ticks outside its change. Not undoable, whatever the kind, and it lands on the world whoever runs it: below
         // the owner that asks the owner (undoable.none, Effect.unrestorable).
         boolean spreading = explosives[0] > 0 || spreads[0] || kind.equals("world.explosive") || also.contains("world.explosive");
         if (spreading) undo = EffectTable.Undoable.NONE;
         return new Effect(text, true, List.copyOf(path), match == null ? null : match.prefix(), kind, java.util.Set.copyOf(also), target,
                 Map.copyOf(others), unknown[0], dim, List.copyOf(places), amounts, explosives[0], w.sources().size(), refusal, size,
-                Math.max(0, live[0]), undo.id(), List.copyOf(targetPlaces), hitsPlayers[0], spreading);
+                Math.max(0, live[0]), undo.id(), List.copyOf(targetPlaces), hitsPlayers[0], spreading, content);
     }
 
     private static final java.lang.reflect.Field SELECTOR_TYPE = ua.zentix.almighty.platform.Reflect.field(EntitySelector.class, "type");

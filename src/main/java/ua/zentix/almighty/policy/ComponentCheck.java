@@ -25,7 +25,7 @@ import java.util.Set;
  * </ul>
  * Shown text is every {@code text}, {@code translate}, {@code fallback} and their arguments, in order, hover text
  * included; a string value that is itself component JSON (a sign's lines, a name stored as text) is read the same
- * way. Pure over JSON: unit-tested ({@code ComponentCheckTest}); {@code ContentLimits.command} feeds it.
+ * way. Pure over JSON: unit-tested ({@code ComponentCheckTest}); {@code ContentLimits.check} feeds it.
  */
 public final class ComponentCheck {
     /** Click actions that never act as whoever clicks. */

@@ -24,19 +24,21 @@ import java.util.UUID;
  * @param targetPlaces where the non-player entities it acts on stand (G95: the claims they are in); never a place of
  *                 the command itself, so zones' boxes and area caps leave them out
  * @param spreads  whether what it sets off changes the world on later ticks by itself (an explosive it summons or
- *                 places; fire, a fluid or a falling block it places): that lands on the world, whoever runs it
+ *                 places; fire or a fluid it places): that lands on the world, whoever runs it
+ * @param content  the content kinds it names ({@code RightsTable.CONTENT}), each with the line that says what: the
+ *                 decision's first layer refuses one the subject does not hold (one decision path, E2.6)
  */
 public record Effect(String command, boolean parsed, List<String> path, String matched, String kind, java.util.Set<String> also,
                      EffectTable.Target target, Map<UUID, String> others, boolean unknownTargets, String dim, List<int[]> places,
                      ContentLimits.Amounts amounts, long explosives, int forks, String refusal, double size, long liveSummons,
-                     String undoable, List<At> targetPlaces, boolean mayHitPlayers, boolean spreads) {
-    /** Without whether it spreads (tests, simple callers): it does not. */
+                     String undoable, List<At> targetPlaces, boolean mayHitPlayers, boolean spreads, Map<String, String> content) {
+    /** Without whether it spreads or content kinds (tests, simple callers): it does not, none. */
     public Effect(String command, boolean parsed, List<String> path, String matched, String kind, java.util.Set<String> also,
                   EffectTable.Target target, Map<UUID, String> others, boolean unknownTargets, String dim, List<int[]> places,
                   ContentLimits.Amounts amounts, long explosives, int forks, String refusal, double size, long liveSummons,
                   String undoable, List<At> targetPlaces, boolean mayHitPlayers) {
         this(command, parsed, path, matched, kind, also, target, others, unknownTargets, dim, places, amounts, explosives, forks, refusal,
-                size, liveSummons, undoable, targetPlaces, mayHitPlayers, false);
+                size, liveSummons, undoable, targetPlaces, mayHitPlayers, false, Map.of());
     }
 
     /** Without whether a selector may match players (tests, simple callers): it may. */
@@ -73,7 +75,7 @@ public record Effect(String command, boolean parsed, List<String> path, String m
      */
     public Effect withUndoable(String u) {
         return new Effect(command, parsed, path, matched, kind, also, target, others, unknownTargets, dim, places, amounts, explosives, forks,
-                refusal, size, liveSummons, u, targetPlaces, mayHitPlayers, spreads);
+                refusal, size, liveSummons, u, targetPlaces, mayHitPlayers, spreads, content);
     }
 
     /**
@@ -162,6 +164,7 @@ public record Effect(String command, boolean parsed, List<String> path, String m
         if (unknownTargets) b.append(", targets unknown");
         if (forks > 1) b.append(", runs ").append(forks).append(" times");
         if (undoable != null) b.append(", undo: ").append(undoable);
+        if (!content.isEmpty()) b.append("; content: ").append(String.join(", ", content.keySet()));
         if (refusal != null) b.append("; refused: ").append(refusal);
         return b.toString();
     }
@@ -207,6 +210,11 @@ public record Effect(String command, boolean parsed, List<String> path, String m
         if (undoable != null) o.addProperty("undoable", undoable);
         if (spreads) o.addProperty("spreads", true);
         if (refusal != null) o.addProperty("refusal", refusal);
+        if (!content.isEmpty()) {
+            JsonObject c = new JsonObject();
+            content.forEach(c::addProperty);
+            o.add("content", c);
+        }
         return o;
     }
 }

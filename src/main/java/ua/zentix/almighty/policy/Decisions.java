@@ -181,7 +181,7 @@ public final class Decisions {
             event(p);
             // Lead's F1 and F3: a command that ran but failed (ok: false) is a failure; a success already got its
             // receipt ("Done for you", with [Undo]), so no second "Done" line.
-            if (e != null || failed(v)) tell(p.requester, "almighty.outcome.failed", p);
+            if ((e != null && !waitsAgain(e)) || failed(v)) tell(p.requester, "almighty.outcome.failed", p);
         }));
         // "Allowed", never "Done": the receipt says done when it is (P21: the click is answered at once).
         return new Answer(Prompts.outcome("almighty.outcome.allowed", p, lang), log, true);
@@ -237,6 +237,18 @@ public final class Decisions {
     }
 
     /** Whether a call's result reports a failed command ({@code ok: false} in a command list). */
+    /**
+     * Whether the allowed call's run only opened the next question (202 {@code pending}: the offline-identity second
+     * check of a granting profile, G47). That is no failure: the next question is the outcome, and the line "It did not
+     * work" between the two clicks told the owner otherwise (live proof, 03.12).
+     */
+    static boolean waitsAgain(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof ua.zentix.almighty.bridge.RpcException r && r.status() == 202) return true;
+        }
+        return false;
+    }
+
     public static boolean failed(Object result) {
         if (result instanceof com.google.gson.JsonArray list) {
             for (var r : list) if (r instanceof JsonObject o && o.has("ok") && !o.get("ok").getAsBoolean()) return true;

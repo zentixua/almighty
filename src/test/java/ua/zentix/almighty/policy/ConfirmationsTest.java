@@ -158,4 +158,14 @@ class ConfirmationsTest {
         String store = "execute store result entity Bob Health float 0 run data get entity Alex SelectedItemSlot";
         assertFalse(Facts.english(Facts.of("command", cmd(store), "Alex")).contains("read"), store);
     }
+
+    /** G47: an allowed call whose run only opens the next question (a 202, even wrapped) is not told as failed. */
+    @Test
+    void anotherQuestionIsNoFailure() {
+        RpcException next = new RpcException(202, "pending", "second check");
+        assertTrue(Decisions.waitsAgain(next));
+        assertTrue(Decisions.waitsAgain(new java.util.concurrent.CompletionException(next)));
+        assertFalse(Decisions.waitsAgain(new RpcException(409, "conflict", "changed meanwhile")));
+        assertFalse(Decisions.waitsAgain(new IllegalStateException("broken")));
+    }
 }

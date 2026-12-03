@@ -685,7 +685,7 @@ public final class Bots {
         board.addPlayerToTeam(name, team);
     }
 
-    private void unlabel(String name) {
+    void unlabel(String name) {
         var board = gm.server().getScoreboard();
         var team = board.getPlayerTeam(TEAM);
         if (team != null && board.getPlayersTeam(name) == team) board.removePlayerFromTeam(name, team);
@@ -718,6 +718,8 @@ public final class Bots {
         if (gm == null || gm.bots().of(player) != null) return;
         Bot bot = gm.bots().find(Mc.name(player.getGameProfile()));
         if (bot != null) gm.bots().remove(bot, "gave the name up to player " + Mc.name(player.getGameProfile()));
+        // A real player never wears the bot marker (a name left in the team by a crash, G76 review).
+        gm.bots().unlabel(player.getScoreboardName());
     }
 
     /**

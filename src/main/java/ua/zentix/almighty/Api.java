@@ -566,11 +566,30 @@ public final class Api {
                 com.google.gson.JsonArray events = page.getAsJsonArray("events");
                 // G71: where another player is (their join, leave, death, chat or /gm place) only for a caller who may
                 // observe players; the requester's own events keep their place.
-                boolean sees = seesPlayers(gm, a, "where other players are in the feed");
+                // A message addressed to this caller keeps its place: its player chose to ask this agent (observe.self).
+                // Rules' and scripts' emits carry what their creator could observe: the data is hidden too (a caller
+                // that cannot observe players could not have made a rule that reports them).
                 java.util.UUID self = a.caller().requester();
+                boolean placed = false;
+                for (int i = 0; i < events.size() && !placed; i++) {
+                    JsonObject e = events.get(i).getAsJsonObject();
+                    placed = e.has("uuid") && e.has("x") || e.get("type") != null && "emit".equals(e.get("type").getAsString());
+                }
+                boolean sees = !placed || seesPlayers(gm, a, "where other players are in the feed");
                 for (int i = 0; !sees && i < events.size(); i++) {
                     JsonObject e = events.get(i).getAsJsonObject();
+                    boolean emit = e.get("type") != null && "emit".equals(e.get("type").getAsString());
+                    if (emit) {
+                        if (!e.has("data")) continue;
+                        JsonObject copy = e.deepCopy();
+                        copy.remove("data");
+                        copy.addProperty("data_hidden", true);
+                        events.set(i, copy);
+                        continue;
+                    }
                     if (!e.has("uuid") || !e.has("x") || self != null && self.toString().equals(e.get("uuid").getAsString())) continue;
+                    String to = moved.containsKey(e) ? moved.get(e) : e.get("agent") == null ? null : e.get("agent").getAsString();
+                    if (me != null && e.has("ticket") && me.equals(to)) continue;
                     JsonObject copy = e.deepCopy();
                     for (String k : new String[]{"dimension", "x", "y", "z"}) copy.remove(k);
                     copy.addProperty("place_hidden", true);

@@ -431,6 +431,7 @@ public final class Requests {
             return r;
         } finally {
             lock.unlock();
+            saveSoon();
         }
     }
 

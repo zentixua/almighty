@@ -247,7 +247,7 @@ public final class Journal {
             return failed ? "failed" : truncated ? "truncated" : unrecorded ? "unrecorded" : null;
         }
 
-        /** It changed what the journal does not record (a killed item or vehicle, E3.4; scores, teams, boss bars, E3.2; a mod's container or item handler, E3.3): its undo is partial. */
+        /** It changed what the journal does not record (a killed item or vehicle, E3.4; scores, teams, boss bars, E3.2; a mod's container or item handler, E3.3; a script's or rule's global setting, G51): its undo is partial. */
         public void unrecorded() {
             unrecorded = true;
         }
@@ -1379,7 +1379,7 @@ public final class Journal {
     public static String partialWords(String why) {
         return switch (why) {
             case "truncated" -> "it wrote more positions than the journal keeps for one change: undo puts back only the first ones it recorded";
-            case "unrecorded" -> "it killed or removed what the journal does not record (an item, a vehicle), or changed scores, teams, boss bars or a mod's container: undo does not put that back";
+            case "unrecorded" -> "it killed or removed what the journal does not record (an item, a vehicle), changed scores, teams, boss bars or a mod's container, or a script's or rule's command changed a global setting (time, weather, a game rule, difficulty, the world border): undo does not put that back";
             default -> "its journal could not be written to disk: undo puts back only what was written before that";
         };
     }

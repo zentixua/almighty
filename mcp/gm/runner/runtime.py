@@ -733,6 +733,15 @@ class Runner:
         self.limit_said = (reason, now)
         await self.safe("requests.limit", {"reached": True, "reason": reason})
 
+    def pool_full(self):
+        """Stateless (G48): no pool process is free once the requests already held are counted (those waiting in
+        `Pool.get`, and those taken whose turn has not started): a new take would wait in `Pool.get` holding a lease
+        and showing "thinking" with no place in line, so it stays queued and the server shows `capacity`."""
+        if not self.pool:
+            return False
+        pending = sum(1 for h in self.held.values() if h.holder == "front" and not h.running)
+        return self.pool.free() - pending <= 0
+
     async def safe(self, method, params):
         try:
             return await self.bridge.call(method, params)
@@ -754,9 +763,10 @@ class Runner:
             await self.report_limit("model_limit")
             await asyncio.sleep(1)
             return None
-        if self.cap_waiting > 0:
-            # Conversations wait for a live process (max_live): a new request would wait too, holding a lease and
-            # showing "thinking". It stays queued, and the server shows its player the place in line (E8.4).
+        if self.cap_waiting > 0 or self.pool_full():
+            # Conversations wait for a live process (max_live), or, stateless, every pool process is spoken for (G48):
+            # a new request would wait too, holding a lease and showing "thinking". It stays queued, and the server
+            # shows its player the place in line (E8.4).
             await self.report_limit("capacity")
             await asyncio.sleep(1)
             return None

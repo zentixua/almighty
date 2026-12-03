@@ -839,7 +839,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   before it (commands, not the settings' Java APIs, which differ between 1.21.1 and 26.x); an objective, a team or a boss bar it
   adds records its removal (G17: `team add` and `bossbar add` are journal in the vanilla table); an undo runs them newest first while the setting still holds what the change left (`globals.restored`,
   `conflicts`); score edits and other team and boss bar edits make the change's undo partial (`unrecorded`). Rules' and scripts' commands
-  are not recorded; a function the owner runs in one go records the settings its lines name, read around the whole run
+  are not recorded, and one that changes a lane setting, objective, team or boss bar marks its change `unrecorded` (G51,
+  `Consistency.unrecordedGlobal` on the lane's parse; `GmJournalGameTests.aScriptsGlobalSettingLeavesItsChangePartial`); a function the owner runs in one go records the settings its lines name, read around the whole run
   (`Consistency.recordAround`); the border is per dimension on 26.x (`worldborder <dim>`), its size the target it moves to
   (`GmJournalGameTests.undoRestoresGlobalSettings`, `undoRestoresAFunctionsGlobalSettings`).
   Block-entity-only edits (E3.3): a vanilla container's slot (`mixin/ContainerEditMixin`, `HopperEditMixin`: hoppers
@@ -1067,7 +1068,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   whole request goes to the next holder with `answered` (E0.5: messages from the first that a `say` with the request's
   ticket to its player, up to what the holder's take gave it, or a `done` answered, each marked `answered: true`, saved with the request; the runner answers
   only the rest, and closes at once when nothing is new), `attempts` counts lost leases, and calls with the old lease are refused, so
-  a killed worker's late reply never reaches the player twice. Queued requests idle for an hour are dropped; at most
+  a killed worker's late reply never reaches the player twice. Queued requests idle for an hour are dropped (one whose every message was answered closes quietly instead, and is the
+  first to make room at the cap, G49: `RequestsTest.anAnsweredRequestNeverClosedIsClosedQuietly`); at most
   512 open (both owner defaults: `feed.request_idle_minutes`, `feed.max_open_requests`; job bounds `work.jobs_per_*`) (the oldest queued one dropped for a new one; with all 512 leased the new message is); a leased request is
   never dropped, and every drop is told to its player in their language (`almighty.request.dropped.capacity|idle|trimmed`: a request keeps its newest 50 messages, and an unanswered line pushed out is told, G10; a rule's wake with every open request leased is dropped at once, G1,
   `GmServer.tellDrops`, through the notices' throttle; `dropped` by reason in `status.requests`). Open requests are saved to `<world>/almighty/requests.json` (within 200 ms of a request opening or taking a message,
@@ -1088,8 +1090,9 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   observations; how many of each, the context's exchanges, the log and the projects are owner settings `[memory]`
   `transcript` 200, `observations` 100, `exchanges` 10, `log` 2000, `projects` 200 (G38, `Memory.Sizes`, read at each
   write, each maximum the stability bound; a server-wide trim is counted in `status` and logged at most hourly,
-  `MemoryTest.sizesAreTheOwnersAndTrimsAreCounted`); `shared.json`: agreements (30 per player, their newest kept; only a stability bound of 30×1024 server-wide, logged hourly
-  when reached; a request's context and a search rank others' server-wide ones among the newest 512, G14:
+  `MemoryTest.sizesAreTheOwnersAndTrimsAreCounted`); `shared.json`: agreements (`[memory] agreements_per_player`, 30, their newest kept; only a stability bound of 30×1024 server-wide;
+  either eviction logged at most hourly and named in `memory.share`'s and `memory.consolidate`'s `evicted`, G50,
+  `MemoryTest.agreementsPerPlayerAreTheOwnersAndEvictionsAreNamed`; a request's context and a search rank others' server-wide ones among the newest 512, G14:
   `MemoryTest.aHundredPlayersKeepThirtyAgreementsEach`), projects; `log.json`: the action log), written on a thread of
   its own at most every 2 s, never on the server thread. Written by: `GmServer.heard` (a message), the `say` listener
   (the requester's transcript, or each player in `to`, at most 8), the action listener (`GmServer.remember`: an
@@ -1186,7 +1189,8 @@ methods (Python, Claude Agent SDK, uv-runnable): one dispatcher holds the only `
 lease; one kept SDK session per active conversation (front lane, Sonnet 5.5 low; suspended after 90 s idle, resumed by
 id; new from the request's `context` after 10 minutes, a kill or the context cap; `max_live` 24 with LRU suspension,
 a hard bound in bursts too, counting masters and consolidations; `session_mode = "stateless"` (E8.2, ADR-10; the default since E8.3, after E8.1's recall gate; `kept` stays an option) runs each request on one of `pool` warm processes
-(`auto`: from free memory within `max_live`), `/clear`ed between requests, the mod's `context` the only memory (a new conversation waits for a turn to end); 4 process starts at once, 180 s each; a
+(`auto`: from free memory within `max_live`; while every process is spoken for, held requests not yet on one counted, the
+dispatcher takes nothing and reports `capacity`, G48), `/clear`ed between requests, the mod's `context` the only memory (a new conversation waits for a turn to end); 4 process starts at once, 180 s each; a
 resumed session's earlier cost never charged again; any exception a failed attempt retried on a fresh process, a request that keeps failing
 requeued twice then told; text without `say` is sent); `handoff` → `requests.handoff` lane `master` (Opus 5.5 medium,
 a fresh session that tells the player); the consolidator (Haiku 5.5 low, 3 at once plus 2 urgent; routine ones wait

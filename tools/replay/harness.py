@@ -10,15 +10,22 @@ from config import BRIDGE, OUT, SRV
 
 
 def mcp_config():
-    """The MCP config for the GM agent (its token from the server's config; written once, 600)."""
+    """The MCP config for the GM agent (600): the server's current token and bridge, written again whenever they differ
+    from the file's. A config kept from an earlier server (its directory rebuilt, a new token) left every GM turn with no
+    Almighty tools at all, and the runs then graded the model's apology instead of its play."""
     path = os.path.join(OUT, "mcp.json")
-    if not os.path.exists(path):
-        os.makedirs(OUT, exist_ok=True)
-        token = open(f"{SRV}/config/almighty/token").read().strip()
-        cfg = {"mcpServers": {"almighty": {"type": "http", "url": BRIDGE + "/mcp", "headers": {"Authorization": "Bearer " + token}}}}
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w") as f:
-            json.dump(cfg, f)
+    token = open(f"{SRV}/config/almighty/token").read().strip()
+    cfg = {"mcpServers": {"almighty": {"type": "http", "url": BRIDGE + "/mcp", "headers": {"Authorization": "Bearer " + token}}}}
+    try:
+        with open(path) as f:
+            if json.load(f) == cfg:
+                return path
+    except (OSError, ValueError):
+        pass
+    os.makedirs(OUT, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(cfg, f)
     return path
 
 

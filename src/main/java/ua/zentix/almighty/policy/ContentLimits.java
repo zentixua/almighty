@@ -138,8 +138,8 @@ public final class ContentLimits {
     private ContentLimits() {}
 
     /**
-     * What one command takes from the hourly quotas (before it runs), and {@code volume}: the positions its fill, clone
-     * or fillbiome write over every fork, for the per-call bound ({@code act/CommandVolume}; set by the effect reader,
+     * What one command takes from the hourly quotas (before it runs), and {@code volume}: the positions of the box its
+     * effect-table entry names ({@code "box"}) over every fork, for the per-call bound ({@code act/CommandVolume}; set by the effect reader,
      * never charged).
      */
     public record Amounts(long items, long blocks, long summons, long volume) {
@@ -319,7 +319,7 @@ public final class ContentLimits {
      * level 4 takes nothing: vanilla refuses it when it runs; nor does one its own source cannot run.
      */
     public static Amounts command(CommandDispatcher<CommandSourceStack> dispatcher, MinecraftServer server, CommandSourceStack source,
-                                  String command) throws RpcException {
+                                  String command, ua.zentix.almighty.policy.effect.EffectTable table) throws RpcException {
         HolderLookup<Block> blocks = server.registryAccess().lookupOrThrow(Registries.BLOCK);
         long[] taken = new long[3];
         Amounts[] perBlock = {Amounts.NONE};
@@ -386,7 +386,13 @@ public final class ContentLimits {
                     @SuppressWarnings("unchecked") Holder<EntityType<?>> type = (Holder<EntityType<?>>) h;
                     entity(type);
                     taken[2] += at.sources().size();
-                } else if (v instanceof Holder<?> h && !(h instanceof Holder.Reference<?>)) {
+                } else if (name.equals("modifier") && at.literals().contains("modify") && !inlineText(raw)) {
+                    // G127: an item modifier named by id (a datapack's, a GM pack's) is loot functions no item argument
+                    // shows: what it writes cannot be read here, so below the owner it is unchecked. Decided by the
+                    // argument and its text, not the value's class: 1.21.1 hands a Holder, 26.x a ResourceOrIdArgument
+                    // result record (review of #542).
+                    refuse(UNCHECKED, raw + ": a named item modifier writes what cannot be checked first: needs the owner");
+                } else if (name.equals("modifier") && at.literals().contains("modify") || v instanceof Holder<?> h && !(h instanceof Holder.Reference<?>)) {
                     // An inline value (item modify's loot function, a predicate, written as SNBT in the command): read with
                     // the game's SNBT parser and checked for the text it carries (set_written_book_pages, set_name, set_lore).
                     try {
@@ -437,24 +443,19 @@ public final class ContentLimits {
         // A command its own source cannot run (a level it lacks) fails without taking anything: nothing to charge.
         if (CommandWalk.full(source) != source && !CommandWalk.complete(dispatcher.parse(w.text(), source))) return Amounts.NONE;
         long forks = w.sources().size();
+        // The box its effect-table entry names (fill, clone, fillbiome, setblock; a mod's by its own table): each
+        // position a block, with what each placed block carries.
+        var match = table.lookup(w.path());
+        long v = w.volume(match == null ? null : match.entry().box());
+        taken[1] += v;
+        taken[0] += perBlock[0].items() * v;
+        taken[2] += perBlock[0].summons() * v;
         if (root != null) {
             switch (root) {
                 case "give" -> taken[0] += intArg(args, "count", 1) * targets(args, "targets", w.sources());
                 case "item" -> {
                     if (lits.contains("with")) taken[0] += intArg(args, "count", 1) * (args.containsKey("targets") ? targets(args, "targets", w.sources()) : forks);
                 }
-                case "setblock" -> {
-                    taken[1] += forks;
-                    taken[0] += perBlock[0].items() * forks;
-                    taken[2] += perBlock[0].summons() * forks;
-                }
-                case "fill" -> {
-                    long v = volume(args, "from", "to", w.sources());
-                    taken[1] += v;
-                    taken[0] += perBlock[0].items() * v;
-                    taken[2] += perBlock[0].summons() * v;
-                }
-                case "clone" -> taken[1] += volume(args, "begin", "end", w.sources());
                 default -> {}
             }
         }
@@ -464,6 +465,12 @@ public final class ContentLimits {
     /** NBT as JSON for the component check: names, sign lines and book pages it stores (strings of component JSON or compounds). */
     private static com.google.gson.JsonElement asJson(Tag t) {
         return NbtOps.INSTANCE.convertTo(com.mojang.serialization.JsonOps.INSTANCE, t);
+    }
+
+    /** A resource-or-id argument written inline (SNBT or JSON) rather than named by id. */
+    private static boolean inlineText(String raw) {
+        String t = raw.strip();
+        return t.startsWith("{") || t.startsWith("[");
     }
 
     /** The command text without its leading slash (argument ranges are positions in it). */
@@ -572,16 +579,5 @@ public final class ContentLimits {
             }
         }
         return n;
-    }
-
-    private static long volume(java.util.Map<String, ParsedArgument<CommandSourceStack, ?>> args, String from, String to, List<CommandSourceStack> sources) {
-        ParsedArgument<CommandSourceStack, ?> a = args.get(from), b = args.get(to);
-        if (a == null || b == null || !(a.getResult() instanceof Coordinates ca) || !(b.getResult() instanceof Coordinates cb)) return 0;
-        long total = 0;
-        for (CommandSourceStack src : sources) {
-            BlockPos p = ca.getBlockPos(src), q = cb.getBlockPos(src);
-            total += (long) (Math.abs(p.getX() - q.getX()) + 1) * (Math.abs(p.getY() - q.getY()) + 1) * (Math.abs(p.getZ() - q.getZ()) + 1);
-        }
-        return total;
     }
 }

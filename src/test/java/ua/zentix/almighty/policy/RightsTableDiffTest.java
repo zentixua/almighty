@@ -367,8 +367,8 @@ class RightsTableDiffTest {
     /** The same six charges through the gate before E2.2 and the gate wired to the table (E2.2), each with its own quotas. */
     long charges(Policy policy, Gate wired, UUID p, Profiles.Profile profile, Scenario sc) {
         AtomicLong clock = new AtomicLong(2_000_000_000L);
-        Quotas before = new Quotas(clock::get);
-        wired.quotas(new Quotas(clock::get));
+        BeforeQuotas before = new BeforeQuotas(clock::get);
+        wired.usage(new ua.zentix.almighty.policy.rights.Usage(clock::get));
         long[][] steps = {{100, 30_000, 50, 5}, {20, 30_000, 40, 10}, {20, 50_000, 30, 10}, {0, 10, 300, 0}, {5, 0, 0, 1}, {200, 0, 0, 0}};
         long n = 0;
         for (long[] st : steps) {
@@ -399,7 +399,8 @@ class RightsTableDiffTest {
     /** Six calls charging blocks, items, summons and explosives: accepted or 429, old (Gate.charge) vs table limits. */
     long quotas(Policy policy, RightsTable table, RightsTable.Subject s, UUID p, Profiles.Profile profile, Scenario sc) {
         AtomicLong clock = new AtomicLong(2_000_000_000L);
-        Quotas oldQ = new Quotas(clock::get), newQ = new Quotas(clock::get);
+        BeforeQuotas oldQ = new BeforeQuotas(clock::get);
+        ua.zentix.almighty.policy.rights.Usage newQ = new ua.zentix.almighty.policy.rights.Usage(clock::get);
         long[][] steps = {{100, 30_000, 50, 5}, {20, 30_000, 40, 10}, {20, 50_000, 30, 10}, {0, 10, 300, 0}, {5, 0, 0, 1}, {200, 0, 0, 0}};
         long n = 0;
         for (long[] st : steps) {
@@ -412,7 +413,7 @@ class RightsTableDiffTest {
             } catch (RpcException e) {
                 old = false;
             }
-            List<Quotas.Charge> charges = new ArrayList<>();
+            List<ua.zentix.almighty.policy.rights.Usage.Need> charges = new ArrayList<>();
             for (var lim : table.limits(s, Set.of("*"), null, clock.get()).values()) {
                 if (!lim.type().equals("rate")) continue;
                 long amount = switch (lim.counter()) {
@@ -422,16 +423,10 @@ class RightsTableDiffTest {
                     case "explosives" -> st[3];
                     default -> 0;
                 };
-                boolean ownerLimit = lim.windowMs() != 3_600_000L;
-                if (ownerLimit && amount <= 0) continue;
-                charges.add(new Quotas.Charge(lim.counter(), amount, lim.n(), lim.windowMs(), ownerLimit));
+                if (!lim.hourly() && amount <= 0) continue;
+                charges.add(new ua.zentix.almighty.policy.rights.Usage.Need(lim, amount));
             }
-            try {
-                newQ.chargeAll(p != null ? p.toString() : "agent:gm", charges);
-                neu = true;
-            } catch (RpcException e) {
-                neu = false;
-            }
+            neu = newQ.charge(p != null ? p.toString() : "agent:gm", charges) == null;
             if (old != neu) diff("quota " + (old ? "old accepts, table refuses" : "old refuses, table accepts") + " profile=" + profile.name(),
                     sc + " who=" + p + " step " + n);
             clock.addAndGet(60_000);

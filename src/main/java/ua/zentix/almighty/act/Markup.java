@@ -129,7 +129,7 @@ public final class Markup {
         List<UUID> recipients = new ArrayList<>();
         if (args.has("to")) {
             for (String name : args.strings("to")) {
-                ServerPlayer p = server.getPlayerList().getPlayerByName(name);
+                ServerPlayer p = Mc.playerByName(server, name);
                 if (p != null) recipients.add(p.getUUID());
             }
         } else {

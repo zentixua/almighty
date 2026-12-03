@@ -70,7 +70,7 @@ public final class EffectReader {
         String refusal = null;
         ContentLimits.Amounts amounts = ContentLimits.Amounts.NONE;
         try {
-            amounts = ContentLimits.command(dispatcher, server, source, text);
+            amounts = ContentLimits.command(dispatcher, server, source, text, table);
         } catch (RpcException e) {
             refusal = e.getMessage();
         }
@@ -79,6 +79,7 @@ public final class EffectReader {
         boolean[] unknown = {false};
         List<int[]> places = new ArrayList<>();
         List<Effect.At> targetPlaces = new ArrayList<>();
+        boolean[] hitsPlayers = {false};
         long[] explosives = {0};
         Object[] effect = {null, null, null}; // MobEffect holder, seconds, amplifier
         boolean[] infinite = {false};
@@ -119,6 +120,7 @@ public final class EffectReader {
 
                 @Override
                 public void argument(String name, Object v, StringRange range, CommandWalk.Step at) {
+                    if (v instanceof EntitySelector sel && mayHitPlayers(sel) || v instanceof GameProfileArgument.Result) hitsPlayers[0] = true;
                     if (v instanceof Holder<?> h && h.value() instanceof EntityType<?>) {
                         @SuppressWarnings("unchecked") Holder<EntityType<?>> type = (Holder<EntityType<?>>) h;
                         if (type.is(EXPLOSIVE)) explosives[0] += at.sources().size();
@@ -181,6 +183,23 @@ public final class EffectReader {
                                 && (lits.get(lits.size() - 2).equals("if") || lits.get(lits.size() - 2).equals("unless"))) {
                             EffectTable.Match fn = table.lookup(List.of("function"));
                             if (fn != null) stored.add(new Stored(fn, EffectTable.Target.NONE));
+                        }
+                        // G122: an execute condition on an entity (if|unless entity, items entity, data entity) reads
+                        // it as data get entity does: another player's whereabouts or things are others.observe.
+                        if (v instanceof EntitySelector s && into == null && "entity".equals(at.last())
+                                && (lits.contains("if") || lits.contains("unless"))) {
+                            boolean[] readSeen = new boolean[4];
+                            for (CommandSourceStack src : at.sources()) {
+                                try {
+                                    for (Entity e : s.findEntities(src)) whom(e, requester, isBot, others, readSeen);
+                                } catch (CommandSyntaxException ex) {
+                                    // A selector the source may not use matches nothing when it runs either.
+                                }
+                            }
+                            EffectTable.Match read = table.lookup(List.of("data", "get", "entity"));
+                            if (read != null) {
+                                for (EffectTable.Target t : EffectTable.Target.values()) if (readSeen[t.ordinal()]) stored.add(new Stored(read, t));
+                            }
                         }
                         if (v instanceof EntitySelector s && "entity".equals(into)) {
                             boolean[] storeSeen = new boolean[4];
@@ -271,10 +290,6 @@ public final class EffectReader {
         }
         // Where it runs: the forks' dimension (execute in), else the caller's.
         String dim = Dims.id(w != null && !w.sources().isEmpty() ? w.sources().get(0).getLevel() : source.getLevel());
-        // E2.10: what its fill, clone or fillbiome write, read from this parse over every fork (whatever the level).
-        if (w != null) amounts = amounts.withVolume(ua.zentix.almighty.act.CommandVolume.of(w));
-        // A fill of TNT is as many explosives as blocks it writes (as a build of it is), not one per fork.
-        if (tntBlock[0]) explosives[0] = Math.max(explosives[0], amounts.volume());
         if (w == null) {
             return new Effect(text, refusal != null, List.of(firstWord(text)), null, Effect.MODS, java.util.Set.of(), EffectTable.Target.NONE,
                     Map.of(), false, dim, List.of(), amounts, 0, 1, refusal);
@@ -297,6 +312,11 @@ public final class EffectReader {
         List<String> path = new ArrayList<>(w.path());
         path.addAll(segments);
         EffectTable.Match match = table.lookup(path);
+        // E2.10: the box its entry names (fill, clone, fillbiome, setblock; a mod's by its own table), read from this
+        // parse over every fork (whatever the level).
+        amounts = amounts.withVolume(w.volume(match == null ? null : match.entry().box()));
+        // A fill of TNT is as many explosives as blocks it writes (as a build of it is), not one per fork.
+        if (tntBlock[0]) explosives[0] = Math.max(explosives[0], amounts.volume());
         String kind;
         if (match == null) {
             kind = Effect.MODS;
@@ -435,7 +455,28 @@ public final class EffectReader {
                 entityTargets[0] > ua.zentix.almighty.audit.EntitySnapshots.MAX_PER_CHANGE || oddSlot[0] && playerTarget[0] && path.contains("entity"))
                 : EffectTable.Undoable.min(storedUndo, undoable(table, match, target, runKind,
                 entityTargets[0] > ua.zentix.almighty.audit.EntitySnapshots.MAX_PER_CHANGE || oddSlot[0] && playerTarget[0] && path.contains("entity")))).id(),
-                List.copyOf(targetPlaces));
+                List.copyOf(targetPlaces), hitsPlayers[0]);
+    }
+
+    private static final java.lang.reflect.Field SELECTOR_TYPE = ua.zentix.almighty.platform.Reflect.field(EntitySelector.class, "type");
+
+    /**
+     * G121: whether a selector may match a player, whoever is online: any but one limited to a non-player entity type
+     * ({@code @e[type=item]}); {@code @s} may (a pack's function runs as whoever calls it). Read from the parsed
+     * selector (its type test has no getter: {@code Reflect}); unknown means it may.
+     */
+    static boolean mayHitPlayers(EntitySelector s) {
+        // @s too: a pack's function runs as whoever calls it (execute as @a run function, an advancement's reward), so
+        // only a type that is not a player keeps a selector off players (review of #542).
+        if (!s.includesEntities()) return true;
+        try {
+            if (SELECTOR_TYPE != null && SELECTOR_TYPE.get(s) instanceof EntityType<?> type) {
+                return net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(type).getPath().equals("player");
+            }
+        } catch (IllegalAccessException e) {
+            return true;
+        }
+        return true;
     }
 
     /** G114: a block that kills whoever stands in it: lava, fire, or one that suffocates. */
@@ -586,9 +627,14 @@ public final class EffectReader {
             return;
         }
         String name = token.strip();
-        ServerPlayer online = server.getPlayerList().getPlayerByName(name);
-        if (online != null) whom(online, requester, isBot, others, seen);
-        else player(UUID.nameUUIDFromBytes(("name:" + name.toLowerCase(java.util.Locale.ROOT)).getBytes(java.nio.charset.StandardCharsets.UTF_8)),
+        // Vanilla's name cache matches any case: with case twins online, each one the name may mean counts (G133).
+        boolean any = false;
+        for (ServerPlayer online : server.getPlayerList().getPlayers()) {
+            if (!Mc.name(online.getGameProfile()).equalsIgnoreCase(name)) continue;
+            whom(online, requester, isBot, others, seen);
+            any = true;
+        }
+        if (!any) player(UUID.nameUUIDFromBytes(("name:" + name.toLowerCase(java.util.Locale.ROOT)).getBytes(java.nio.charset.StandardCharsets.UTF_8)),
                 name, requester, others, seen);
     }
 

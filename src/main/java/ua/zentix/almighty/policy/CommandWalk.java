@@ -68,6 +68,22 @@ public final class CommandWalk {
         public List<String> path() {
             return literals.subList(start, literals.size());
         }
+
+        /**
+         * Positions the box between two coordinate arguments covers ({@code box}: their names, an effect-table entry's
+         * {@code box}), summed over every fork, each corner read with that fork's source; 0 without both.
+         */
+        public long volume(List<String> box) {
+            if (box == null || last == null) return 0;
+            ParsedArgument<CommandSourceStack, ?> a = last.getArguments().get(box.get(0)), b = last.getArguments().get(box.get(1));
+            if (a == null || b == null || !(a.getResult() instanceof Coordinates ca) || !(b.getResult() instanceof Coordinates cb)) return 0;
+            double total = 0;
+            for (CommandSourceStack src : sources) {
+                net.minecraft.core.BlockPos p = ca.getBlockPos(src), q = cb.getBlockPos(src);
+                total += (double) (Math.abs(p.getX() - q.getX()) + 1) * (Math.abs(p.getY() - q.getY()) + 1) * (Math.abs(p.getZ() - q.getZ()) + 1);
+            }
+            return (long) Math.min(total, 1e15);
+        }
     }
 
     /** Whether a parse is a whole command that runs (the command sits on the last redirect's context). */

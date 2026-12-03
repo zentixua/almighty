@@ -111,15 +111,15 @@ final class BeforeTable {
     }
 
     /** The quota charge before E2.2: the policy's hourly quotas (a plugin's per player) and the profile's owner limits. */
-    static void charge(Quotas quotas, Policy policy, Map<String, Integer> ownerLimits, String agent, UUID requester,
+    static void charge(BeforeQuotas quotas, Policy policy, Map<String, Integer> ownerLimits, String agent, UUID requester,
                        ContentLimits.Amounts a, long explosions, double size) throws RpcException {
         if (a.none() && explosions <= 0 && size <= 0) return;
         Policy.Limits l = policy.limits();
         String who = requester != null ? requester.toString() : "agent:" + agent;
-        List<Quotas.Charge> charges = new ArrayList<>(List.of(
-                new Quotas.Charge("give.items", a.items(), Nodes.quota(requester, "give_items", l.giveItems())),
-                new Quotas.Charge("build.blocks", a.blocks(), Nodes.quota(requester, "build_blocks", l.buildBlocks())),
-                new Quotas.Charge("summons", a.summons(), Nodes.quota(requester, "summons", l.summons()))));
+        List<BeforeQuotas.Charge> charges = new ArrayList<>(List.of(
+                new BeforeQuotas.Charge("give.items", a.items(), Nodes.quota(requester, "give_items", l.giveItems())),
+                new BeforeQuotas.Charge("build.blocks", a.blocks(), Nodes.quota(requester, "build_blocks", l.buildBlocks())),
+                new BeforeQuotas.Charge("summons", a.summons(), Nodes.quota(requester, "summons", l.summons()))));
         limit(charges, ownerLimits, "explosives", explosions);
         limit(charges, ownerLimits, "explosive_size", (long) Math.ceil(size));
         limit(charges, ownerLimits, "blocks", a.blocks());
@@ -127,8 +127,8 @@ final class BeforeTable {
         quotas.chargeAll(who, charges);
     }
 
-    private static void limit(List<Quotas.Charge> charges, Map<String, Integer> lim, String key, long amount) {
+    private static void limit(List<BeforeQuotas.Charge> charges, Map<String, Integer> lim, String key, long amount) {
         Integer max = lim.get(key);
-        if (max != null && amount > 0) charges.add(new Quotas.Charge(key, amount, max, Gate.LIMIT_WINDOW_MS, true));
+        if (max != null && amount > 0) charges.add(new BeforeQuotas.Charge(key, amount, max, Gate.LIMIT_WINDOW_MS, true));
     }
 }

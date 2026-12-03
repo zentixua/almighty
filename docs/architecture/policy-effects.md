@@ -7,7 +7,7 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   spawners, barrier, light, bedrock, portals, end portal frame, reinforced deepslate); items for the
   requester are `command give @s` with their ticket (E2.16: the `give` method and its node `give.self` are deleted),
   never one in `#almighty:never_give` nor a spawn egg (any `SpawnEggItem`), within 128 items per player per hour
-  (`policy/Quotas`); `undo` of a build
+  (`policy/rights/Usage`); `undo` of a build
   made for someone else (agent or requester) needs `undo.any`, and undoing an undo (a redo, which replays block
   data) needs the owner; creative/spectator/unmarked/skinned bots and `payload` need `bots.admin` (step 5); a bot that looks like a
   player (unmarked, or a known player's name or skin) also needs `bots.disguise` (E10.2, principle 7: owner by default,
@@ -17,7 +17,8 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   `observe.players`/`undo.any` below the mod's default and a permission plugin's lifts to players online, G55;
   an `others.*` grant that is not a shipped profile's own: the owner's copy's rows say `profile <name> (owner's copy)`,
   G35; minigames' lifted `owner_decides_unrestorable` is a grant row of `undoable.none`, read by nothing that decides) is told to each
-  joining player, not bots (`FeedListeners.liftedLine`, `RightsView.liftedForJoin`; `/almighty whoami` lists it with its
+  joining player, not bots, and to players online when it is lifted, each row once a session (G130: `LiftedNotices`,
+  `RightsView.liftedForJoin`; `/almighty whoami` lists it with its
   source). Profiles' unused `reach`, `floor` and `notify_victim` are deleted.
   Datapacks may add to the tags. `BuildPlan` keeps a refusal's status (403) and details instead of turning it into 400.
   Liftable defaults (E2.6): every refusal names a content kind (`content_kind`: `blocks.data`, `blocks.never_build`,
@@ -38,13 +39,13 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   data, never-built block states; passengers count as summons, item counts as items); `data merge|modify block`,
   `execute store … block`, an entity's item data (`Item`, `Items`, `Offers` …), `place`, `clone` of a source holding a
   block entity or never-built block, `loot` from any source and `item … from` (G103: a roll or a copy is no item
-  argument to check), and `execute on passengers` need the owner; an inline `item modify` function is read as a pack's
+  argument to check; G127: a named item modifier too), and `execute on passengers` need the owner; an inline `item modify` function is read as a pack's
   loot is (G104, `PackKinds.lootKinds`). `CommandWalk`
   walks the parse with each `execute` fork's own source (`as|at <selector>` resolved per step, at most 65 536 forks),
   shared with the effect reader. The gate refuses such a request before any question (`Gate.contentCheck`).
   Quotas (`build_blocks`, `give_items`, `summons` = 300) are charged by `Gate.charge` whatever the path (`build`,
   `setblock`/`fill`/`clone`, `give`/`item replace`, `summon`), times the entities an `execute as|at` runs it for,
-  all or nothing (`Quotas.chargeAll`), and only for a command its own source can run (by effect: the source at the decided level,
+  all or nothing (`Usage.charge`; whether a call fits is the row's, `RightsTable.HowMuch.fits`), and only for a command its own source can run (by effect: the source at the decided level,
   `GmServer.decide`; `GmDecideGameTests.memberQuotasChargedByEffect`).
 
 - Effects (feedback F4, `policy/effect/`; deciding since F5 on a world with a profile): every command call is read into `Effect`s from
@@ -67,10 +68,11 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   `server.op` (G100: in no template, as `server.restart`), a world border set, grown less or moved so another player
   stands outside it as `others.harm` (G110), lava, fire or a solid block written where another player's feet or head
   are as `others.harm` (G114; clone and build too, G117; an absolute destination in an unloaded chunk is not known safe, G116), lowering another player's experience as
-  `others.take` (G77), a reading another player's data (`data get entity`) as `others.observe` (G78: admins in every template, as `observe.players`),
+  `others.take` (G77), a reading another player's data (`data get entity`, and G122 an `execute if|unless entity|items entity|data entity` condition on them; a `data get block` of a container in someone's claim meets the claim) as `others.observe` (G78: admins in every template, as `observe.players`),
   a harmful effect on another player as `others.prank` (≤ 30 s, not instant damage, wither or poison above I) or
   `others.harm`, the content limit that refuses it (an entry's `caps`, G101: an argument's maximum over the forks,
-  below the owner; `particle` `count` 10 000, its kind by who sees it), and `undoable` (E3.8, ADR-2: `journal|partial|none`, what an
+  below the owner; `particle` `count` 10 000, its kind by who sees it), `box` (the two coordinate arguments of the box it
+  writes: the tick's volume bound and the blocks quota), and `undoable` (E3.8, ADR-2: `journal|partial|none`, what an
   undo of its change brings back; a kind's default in the tables' top-level `undoable`, an entry's own value or values
   by target win; an unnamed kind is none; shown in `/almighty check`, the effect JSON and each command's result line).
   Every kind marked journal somewhere has a GameTest that performs and reverts it, marked `@UndoCase`

@@ -10,11 +10,12 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
 
 /**
- * Per-player quotas over a sliding hour (plan 4.3 {@code almighty.quota.<counter>}): how much one player's requests
+ * The quota charge before the rights table decided it (frozen for {@link RightsTableDiffTest}'s oracle,
+ * {@link BeforeTable}): per-player quotas over a sliding hour (plan 4.3 {@code almighty.quota.<counter>}): how much one player's requests
  * may take. Charged before the work runs; a request over the quota is refused (429) and nothing is charged.
  * Thread-safe.
  */
-public final class Quotas {
+final class BeforeQuotas {
     static final long HOUR_MS = 3_600_000;
 
     private record Use(long time, long amount) {}
@@ -22,7 +23,7 @@ public final class Quotas {
     private final LongSupplier clockMillis;
     private final Map<String, Deque<Use>> uses = new ConcurrentHashMap<>();
 
-    public Quotas(LongSupplier clockMillis) {
+    BeforeQuotas(LongSupplier clockMillis) {
         this.clockMillis = clockMillis;
     }
 

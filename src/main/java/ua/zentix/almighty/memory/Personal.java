@@ -61,7 +61,7 @@ public final class Personal {
         var quoted = Pattern.compile("\"((?:[^\"\\\\]|\\\\.)*)\"|'((?:[^'\\\\]|\\\\.)*)'").matcher(text);
         while (quoted.find()) {
             String q = quoted.group(1) != null ? quoted.group(1) : quoted.group(2);
-            if (q.matches("[.*]?[A-Za-z0-9_]{1,16}") && !q.equalsIgnoreCase(requesterName) && players.test(q)) return false;
+            if (q.matches("[.*]?[A-Za-z0-9_]{1,16}") && !ua.zentix.almighty.policy.Nodes.isSelf(requester, requesterName, q) && players.test(q)) return false;
         }
         var m = WORD.matcher(text);
         String prev = "";
@@ -82,7 +82,7 @@ public final class Personal {
             }
             // Names: offline and Floodgate names can be 1 or 2 characters, Floodgate ones start with a dot or star.
             String name = w.startsWith(".") || w.startsWith("*") ? w.substring(1) : w;
-            if (name.matches("[A-Za-z0-9_]{1,16}") && !w.equalsIgnoreCase(requesterName) && players.test(w)) return false;
+            if (name.matches("[A-Za-z0-9_]{1,16}") && !ua.zentix.almighty.policy.Nodes.isSelf(requester, requesterName, w) && players.test(w)) return false;
             prev = w;
         }
         return true;

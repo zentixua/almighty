@@ -274,9 +274,11 @@ public final class GmEffectsGameTests {
             // Review of #519: an if entity selector under a store is counted, not written; G106: the store into a
             // score or storage is the write it is (scoreboard players set, data modify storage), whatever runs after run.
             Effect counted = read(gm, alex, "execute store result score @s n if entity " + select);
-            check(counted.kind().equals("world.rules") && counted.others().isEmpty(), "counting Bob's wolf into a score: " + counted.json());
+            check(counted.kind().equals("world.rules") && counted.kinds().contains("others.observe"), "counting Bob's wolf into a score: " + counted.json());
+            // G122: a condition on an entity reads it as data get does: Bob's wolf is Bob's to be looked at.
             Effect counting = read(gm, alex, "execute if entity " + select);
-            check(counting.kind().equals("read") && counting.others().isEmpty(), "counting Bob's wolf: " + counting.json());
+            check(counting.kind().equals("others.observe") && counting.others().containsKey(bob.getUUID()), "counting Bob's wolf: " + counting.json());
+            check(read(gm, bob, "execute if entity " + select).kind().equals("read"), "Bob counting his own wolf");
             check(read(gm, alex, "execute store result storage almighty_test:s v int 1 run time query gametime").kind().equals("world.rules"), "a store into storage");
             // G105: an entity destination standing high in the air is a fall for whoever is moved there.
             Effect toWolf = read(gm, alex, "tp fx-bob9 " + select.replace("]", ",limit=1]"));

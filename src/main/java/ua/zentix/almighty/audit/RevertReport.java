@@ -86,6 +86,20 @@ public final class RevertReport {
         return out;
     }
 
+    /**
+     * G123: how many things a finished revert left as they are ({@code kept}: changed since) and could not reach
+     * ({@code missed}: unloaded, offline, a gone mod, not recorded), for the one line the player who asked is told.
+     */
+    public static long[] left(JsonObject report) {
+        long kept = 0, missed = 0;
+        for (var e : obj(report, "kept").entrySet()) if (e.getValue().isJsonPrimitive() && e.getValue().getAsJsonPrimitive().isNumber()) kept += e.getValue().getAsLong();
+        for (var e : obj(report, "missed").entrySet()) {
+            if (e.getValue().isJsonPrimitive() && e.getValue().getAsJsonPrimitive().isNumber()) missed += e.getValue().getAsLong();
+            else missed += 1;   // "unrecorded": a part the journal never had
+        }
+        return new long[] {kept, missed};
+    }
+
     private static void add(JsonObject o, String key, long n) {
         if (n > 0) o.addProperty(key, n);
     }

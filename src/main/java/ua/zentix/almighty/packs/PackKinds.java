@@ -50,7 +50,7 @@ public final class PackKinds {
 
     /**
      * Classify a pack's {@code files} (paths to texts, as the document holds them): {@code kinds} (every kind any file
-     * has), {@code files} (path → its kinds), {@code runs} ({@code tick}/{@code load} → functions the pack puts there).
+     * has), {@code files} (path → its kinds), {@code runs} ({@code tick}/{@code load}/{@code reward} → functions the pack runs there).
      */
     public static JsonObject classify(MinecraftServer server, Effects effects, JsonObject files) {
         Budget budget = new Budget(System.nanoTime() + BUDGET_NANOS);
@@ -66,8 +66,21 @@ public final class PackKinds {
             String folder = seg[2];
             if (folder.equals("recipe") || folder.equals("recipes")) {
                 recipe(server, text, kinds);
-            } else if (folder.equals("loot_table") || folder.equals("loot_tables")) {
+            } else if (folder.equals("loot_table") || folder.equals("loot_tables") || folder.equals("item_modifier") || folder.equals("item_modifiers")) {
+                // G127: an item modifier is loot functions, read as a loot table's are.
                 loot(server, json(text), kinds, 0);
+            } else if (folder.equals("advancement") || folder.equals("advancements")) {
+                // G127: an advancement's rewards are given to whoever earns it: a loot table's roll, experience to
+                // players (any player, whoever is online when it is written).
+                if (json(text) instanceof JsonObject o && o.get("rewards") instanceof JsonObject r) {
+                    if (r.get("loot") instanceof JsonArray l && !l.isEmpty()) kinds.add(ContentLimits.LOOT);
+                    if (r.get("experience") instanceof JsonElement x && x.isJsonPrimitive() && x.getAsDouble() > 0) kinds.add("others.give");
+                    if (r.get("recipes") instanceof JsonArray rs && !rs.isEmpty()) kinds.add("others.give");
+                    // Its function runs as the player who earns it, as a tick or load function runs (review of #542).
+                    if (r.get("function") instanceof JsonElement fn && fn.isJsonPrimitive()) {
+                        runs.computeIfAbsent("reward", k -> new LinkedHashSet<>()).add(fn.getAsString());
+                    }
+                }
             } else if ((folder.equals("function") || folder.equals("functions")) && path.endsWith(".mcfunction")) {
                 function(server, effects, source, text, kinds, budget);
             } else if (folder.equals("tags") && seg[1].equals("minecraft") && (seg[3].startsWith("function/") || seg[3].startsWith("functions/"))) {
@@ -208,6 +221,7 @@ public final class PackKinds {
     private static void function(MinecraftServer server, Effects effects, CommandSourceStack source, String text, Set<String> kinds,
                                  Budget budget) {
         var dispatcher = server.getCommands().getDispatcher();
+        var table = effects.table();
         List<String> lines = new ArrayList<>();
         for (String raw : ua.zentix.almighty.policy.DenyList.logicalLines(List.of(text.split("\n", -1)))) {
             String line = raw.strip();
@@ -221,9 +235,8 @@ public final class PackKinds {
                 break;
             }
             lines.add(line);
-            all(kinds, () -> ContentLimits.command(dispatcher, server, source, line));
+            all(kinds, () -> ContentLimits.command(dispatcher, server, source, line, table));
         }
-        var table = effects.table();
         for (Effect e : effects.read(source, lines, null)) {
             if (e.kind() != null) kinds.add(e.kind());
             kinds.addAll(e.also());
@@ -234,6 +247,15 @@ public final class PackKinds {
             if (match != null) {
                 if (match.entry().kind() != null) kinds.add(match.entry().kind());
                 kinds.addAll(match.entry().byTarget().values());
+                // G121: a line undo cannot restore when it lands on someone else or the world (for any target it may
+                // meet when it runs), or one that explodes (a pack's function repeats without bound, past any window
+                // limit), is principle 5's: the row undoable.none, which the owner decides.
+                // Others only where a selector of the line may match players: kill @e[type=item] stays the runner's
+                // own; @s may be a player, since a function runs as whoever calls it (execute as @a, a reward).
+                String others = match.entry().kind(ua.zentix.almighty.policy.effect.EffectTable.Target.OTHERS);
+                // G126: a pack's change never records players, so whatever it does to another player is unrestorable.
+                boolean onOthers = e.mayHitPlayers() && others != null && others.startsWith("others.") && !others.equals("others.observe");
+                if (onOthers || e.unrestorable() || e.kinds().contains("world.explosive")) kinds.add(Effect.UNRESTORABLE);
             }
         }
     }

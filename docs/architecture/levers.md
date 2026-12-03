@@ -30,7 +30,7 @@ The levers that act on the server as a whole.
   {"data/<ns>/…": text}}`, at most 512 files and 1 MB; its history lives there, outside the pack, where vanilla would
   load it); the reloader writes it out to `<world>/datapacks/almighty-<name>/` with the running version's
   `pack.mcmeta` and, while the pack is enabled, reloads off the tick (E6.2), a removed pack disabled first. Writing
-  needs `almighty.packs.write` and, below the owner, the kinds the pack defines decided with the writer's rights (G91, `GmServer.decideKinds`: content kinds unless lifted, effect kinds by the allowance; `content.unchecked` refused) (owner by default: a pack's functions run every tick at level 2; a request holding the
+  needs `almighty.packs.write` and, below the owner, the kinds the pack defines decided with the writer's rights (G91, `GmServer.decideKinds`: content kinds unless lifted, effect kinds by the allowance; `content.unchecked` refused; G121: a line undo cannot restore or an explosion is the row `undoable.none`, the owner's first; G125: function lines meet the deny list for every writer; G127: item modifiers and advancements' rewards are classified) (owner by default: a pack's functions run every tick at level 2; a request holding the
   row, or the owner's; the agent unasked never). The fence refuses Almighty's own data (`data/almighty/…`: every
   classifier tag, the base, notes; `data/<ns>/almighty/…`: effect tables, rights, profiles) and anything outside
   `data/`, and holds only what vanilla's reload replaces live (G99, `DataPacks.LIVE`: functions, recipes, loot tables,
@@ -46,7 +46,8 @@ The levers that act on the server as a whole.
   decoded by `ItemStack.CODEC` and read by `ContentLimits.item` (a loot function writing components or data is
   `items.custom`), each function line read by the effect reader and by `ContentLimits.command` at the owner's level
   with every content kind named (each found kind lifted and the line read again), a macro line `content.unchecked`,
-  and the `#minecraft:tick`/`#minecraft:load` tags it joins (`runs`). Independent of who is online: a function line takes every
+  and the `#minecraft:tick`/`#minecraft:load` tags it joins and advancement reward functions (`runs`: `tick`, `load`,
+  `reward`). A function runs as whoever calls it, so `@s` in a function line may be a player. Independent of who is online: a function line takes every
   kind its table entry names for any target (a `kill @a` written with nobody on is still `others.harm`). Classified once
   per document text (cached by its hash, so an agent's read never re-runs it), at most 2048 function lines and 50 ms of
   the server thread, the rest `content.unchecked` with `cut_short`; a file it cannot read answers `classified.error`. `file` write and read answer `classified {kinds,

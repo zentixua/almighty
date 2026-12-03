@@ -514,6 +514,43 @@ public final class GmBotGameTests {
         botWorkUndone(h, "GmTestUndoer", false);
     }
 
+    /**
+     * G124: a bot's placement is charged as a command placing that block is: with no blocks left in the hour's quota
+     * (below the owner), the placement is refused and the inbox says why.
+     */
+    @GameTest(template = "floor", batch = "gm_bot_quota", timeoutTicks = 400)
+    public static void aBotsPlacementIsChargedToTheQuota(GameTestHelper h) {
+        BlockPos at = new BlockPos(12, GROUND, 10);
+        h.setBlock(at, Blocks.AIR);
+        ua.zentix.almighty.GmServer gm = gm(h);
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        ua.zentix.almighty.bridge.Caller agent = new ua.zentix.almighty.bridge.Caller(
+                ua.zentix.almighty.bridge.Agents.of(java.util.Map.of("gm", "g".repeat(32))).get("gm"), "test");
+        AtomicReference<CompletableFuture<JsonElement>> place = new AtomicReference<>();
+        try {
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[quotas]\nbuild_blocks = 0\n"));
+            JsonObject spawned = gm.dispatch().invoke(agent, "bot.spawn", params("{\"name\":\"GmTestQuota\",\"pos\":%s,\"yaw\":-90,\"gamemode\":\"survival\"}",
+                    vec(h, 10.5, GROUND, 10.5))).join().getAsJsonObject();
+            check(spawned.get("bot").getAsBoolean(), "bot.spawn: " + spawned);
+            gm.bots().find("GmTestQuota").player().setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIRT, 1));
+            place.set(gm.dispatch().invoke(agent, "bot.act", params("{\"name\":\"GmTestQuota\",\"actions\":%s,\"wait\":50}",
+                    "[{\"look_at\":" + block(h, 12, GROUND - 1, 10) + "},{\"click\":\"use\"}]")));
+        } catch (Exception e) {
+            gm.policies().set(before);
+            throw new GameTestAssertException("setup: " + e);
+        }
+        h.startSequence()
+                .thenWaitUntil(() -> finished(place.get()))
+                .thenExecute(() -> {
+                    gm.policies().set(before);
+                    h.assertBlockPresent(Blocks.AIR, at);
+                    JsonObject state = now(call(h, "bot", params("{\"name\":\"GmTestQuota\"}"))).getAsJsonObject();
+                    check(state.toString().contains("\"kind\":\"refused\""), "the inbox says why: " + state);
+                })
+                .thenExecute(() -> leave(h, "GmTestQuota"))
+                .thenSucceed();
+    }
+
     /** G12: the mined stone's drop gone (someone else has it), the undo leaves the stone mined and says so. */
     @GameTest(template = "floor", batch = "gm_bot_undo_kept", timeoutTicks = 400, skyAccess = true)
     public static void aMinedBlockWhoseDropIsGoneStaysMined(GameTestHelper h) {
@@ -1388,8 +1425,8 @@ public final class GmBotGameTests {
             gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"friends\"\n"));
             ua.zentix.almighty.policy.Nodes.refresh(server);
             joiner = GmGameTests.player(h, "GmTestJoiner", UUID.randomUUID());
-            check(ua.zentix.almighty.feed.FeedListeners.liftedLine(gm, joiner) == null
-                    || !ua.zentix.almighty.feed.FeedListeners.liftedLine(gm, joiner).getString().contains("look like players"),
+            check(ua.zentix.almighty.feed.LiftedNotices.line(gm, joiner) == null
+                    || !ua.zentix.almighty.feed.LiftedNotices.line(gm, joiner).getString().contains("look like players"),
                     "no disguise line while the default holds");
             check(refusedAs(gm, agent, "{\"name\":\"GmTestFriend\"}"), "bot took a whitelisted player name");
             check(refusedAs(gm, agent, "{\"name\":\"GmTestGhost\",\"marker\":false}"), "bot logged in unmarked");
@@ -1402,7 +1439,7 @@ public final class GmBotGameTests {
             java.nio.file.Files.createDirectories(file.getParent());
             java.nio.file.Files.writeString(file, "{\"defaults\": {\"bots.disguise\": \"member\"}}");
             ua.zentix.almighty.policy.rights.MethodDefaults.load(server.getResourceManager(), gm.rightsDir());
-            net.minecraft.network.chat.Component line = ua.zentix.almighty.feed.FeedListeners.liftedLine(gm, joiner);
+            net.minecraft.network.chat.Component line = ua.zentix.almighty.feed.LiftedNotices.line(gm, joiner);
             check(line != null && line.getString().contains("bots that look like players (member and up)"), "joining players are told: " + line);
             JsonObject r = now(gm.dispatch().invoke(agent, "bot.spawn", params("{\"name\":\"GmTestFriend\",\"pos\":%s,\"yaw\":-90}",
                     vec(h, 10.5, GROUND, 10.5)))).getAsJsonObject();

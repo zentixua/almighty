@@ -237,7 +237,7 @@ final class Steps {
             try {
                 target = Mc.level(p).getEntity(UUID.fromString(entity));
             } catch (IllegalArgumentException notUuid) {
-                ServerPlayer named = Mc.server(p).getPlayerList().getPlayerByName(entity);
+                ServerPlayer named = Mc.playerByName(Mc.server(p), entity);
                 if (named != null && named.level() == p.level()) target = named;
             }
             if (target == null) throw new Failed("no entity \"" + entity + "\" in the bot's dimension");

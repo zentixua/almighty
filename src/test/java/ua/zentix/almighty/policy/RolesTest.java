@@ -92,6 +92,10 @@ class RolesTest {
         assertFalse(roles.effectHeld("others.take", Role.GUEST));
         assertEquals(java.util.Set.of("others.take"), roles.effectKinds(Role.BUILDER));
         for (String k : Roles.NEVER_GRANTED) assertNotNull(roles.grantEffect(k, Role.MEMBER, 0, "Artem"), k);
+        // G27: where a profile can list the kind, the refusal names where the owner lifts it (their profile copy).
+        for (String k : Roles.NEVER_GRANTED) {
+            if (Profiles.KINDS.contains(k)) assertTrue(roles.grantEffect(k, Role.MEMBER, 0, "Artem").contains("profiles/<name>.toml"), k);
+        }
         assertNotNull(roles.grantEffect("others.take", Role.GUEST, 0, "Artem"));
         assertNotNull(roles.grantEffect("no.such", Role.MEMBER, 0, "Artem"));
         assertNotNull(roles.grantEffects(java.util.List.of("others.prank", "others.harm"), Role.MEMBER, 0, "Artem"));

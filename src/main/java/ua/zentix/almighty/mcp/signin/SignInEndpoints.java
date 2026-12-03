@@ -227,7 +227,12 @@ public final class SignInEndpoints implements HttpHandler {
                 + "<p>To allow it, type in the game (as an operator) or in the server console:</p>"
                 + "<pre class=\"notranslate\" translate=\"no\">/almighty approve " + p.code() + "</pre>"
                 + "<p class=\"small\">Only the person running the server can do this. To refuse: <code class=\"notranslate\" translate=\"no\">/almighty deny " + p.code()
-                + "</code>. The code expires in 10 minutes.</p><p id=\"state\" class=\"small\">Waiting for approval…</p>";
+                + "</code>. The code expires in 10 minutes.</p>"
+                // G29 (VISION Limits): the app's own tools are its owner's choice, said where an agent is connected.
+                + "<p class=\"small\">Almighty decides only what the app does in the game. The app's own tools (shell, files, web)"
+                + " are the app's and its machine's to decide, and the server's journal cannot undo them: see"
+                + " <a rel=\"noreferrer\" href=\"https://github.com/zentixua/almighty/blob/main/docs/guide/security.md#your-apps-own-tools\">your app's own tools</a>.</p>"
+                + "<p id=\"state\" class=\"small\">Waiting for approval…</p>";
         html(exchange, 200, page("Connect to Almighty", body, p.id()));
     }
 

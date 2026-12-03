@@ -273,6 +273,14 @@ public final class SignInCommand {
         }
         out.append(Component.literal("\nThe agent's app opens a sign-in page with a code; approve it here with /almighty approve <code>.")
                 .withStyle(ChatFormatting.GRAY));
+        // G29 (VISION Limits): the app's own tools are its owner's choice, and the docs say so where an agent is connected.
+        String lang = ua.zentix.almighty.feed.GmMessages.language(source.getPlayer());
+        String guide = ua.zentix.almighty.feed.GmMessages.raw("almighty.connect.own_tools.url", lang);
+        Component link = Component.literal("[" + ua.zentix.almighty.feed.GmMessages.raw("almighty.connect.own_tools.link", lang) + "]")
+                .withStyle(Style.EMPTY.withColor(ChatFormatting.AQUA).withUnderlined(true)
+                        .withClickEvent(Mc.openUrl(guide)).withHoverEvent(Mc.showText(Component.literal(guide))));
+        out.append(Component.literal("\n")).append(ua.zentix.almighty.feed.GmMessages.get("almighty.connect.own_tools", lang, link).copy()
+                .withStyle(ChatFormatting.GRAY));
         source.sendSuccess(() -> out, false);
         return 1;
     }

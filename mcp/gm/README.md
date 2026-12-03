@@ -6,6 +6,10 @@ any app connects to the mod's own MCP endpoint (`http://127.0.0.1:25650/mcp`) an
 [Almighty plugin](../../plugin/almighty/README.md). Whatever belongs to one server (its CLAUDE.md, skills, session
 settings) lives in that session's working directory.
 
+Your app's own tools (shell, files, web) are outside Almighty: the session and the machine it runs on decide them, and
+what they do is not in the server's journal. Run the session where they can do no harm, or turn them off
+([your app's own tools](../../docs/guide/security.md#your-apps-own-tools)).
+
 | Part | File | Status |
 |---|---|---|
 | Chat channel | `almighty-chat/`, a Claude Code plugin in the `almighty` marketplace (repository root) | Optional, Claude Code only: wakes the session the moment the server has something for it (`--channels plugin:almighty-chat@almighty`). Other apps poll `events {wait}` ([Game master mode](../../docs/guide/game-master.md)). |

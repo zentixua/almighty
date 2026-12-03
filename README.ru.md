@@ -108,7 +108,7 @@ Almighty работает на сервере. Игроки заходят с о
 | 26.3 | NeoForge 26.3.0.118 или новее | 25 | `almighty-<версия>+26.3-neoforge.jar` |
 | 26.3 | Fabric Loader 0.20.1 или новее, Fabric API 0.167.0 или новее | 25 | `almighty-<версия>+26.3-fabric.jar` |
 
-Другие моды не нужны. Если они стоят, Almighty работает с LuckPerms, Open Parties and Claims, FTB Chunks, Immersive
+На NeoForge другие моды не нужны, на Fabric нужен только Fabric API (таблица выше). Если они стоят, Almighty работает с LuckPerms, Open Parties and Claims, FTB Chunks, Immersive
 Aircraft и Sable ([совместимость](docs/guide/getting-started.ru.md#необязательные-моды)).
 
 Агент — MCP-приложение на компьютере, которым вы управляете: Claude Code, Codex (он есть и в приложении ChatGPT для

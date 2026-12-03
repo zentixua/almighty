@@ -89,6 +89,13 @@ public final class PolicyEdits {
             if (was.deny().isEmpty()) continue;
             if (now == null || !now.deny().containsAll(was.deny()) || !sameBox(was, now)) out.add("zone " + e.getKey() + " denies less");
         }
+        // G31: a permission plugin's grant scoped to almighty:zone=<name> applies in that zone's box, whatever the zone
+        // denies or lets the agent do, so a zone added, or one whose box now covers more, widens those grants.
+        for (Map.Entry<String, Policy.Zone> e : neu.zones().entrySet()) {
+            Policy.Zone now = e.getValue(), was = old.zones().get(e.getKey());
+            if (was == null) out.add("zone " + e.getKey() + " added (a permission plugin's almighty:zone grants apply in it)");
+            else if (!within(now, was)) out.add("zone " + e.getKey() + " covers more (a permission plugin's almighty:zone grants apply in it)");
+        }
         for (Map.Entry<String, Policy.Zone> e : neu.zones().entrySet()) {
             Policy.Zone now = e.getValue(), was = old.zones().get(e.getKey());
             if (now.agentMay().isEmpty()) continue;
@@ -106,6 +113,17 @@ public final class PolicyEdits {
     private static List<String> from(Policy p, String agent) {
         Policy.AgentRules r = p.agents().get(agent);
         return r == null ? List.of() : r.allowFrom().stream().map(AddressRange::text).toList();
+    }
+
+    /** Whether zone {@code a}'s box lies wholly inside {@code b}'s, in the same dimension. */
+    private static boolean within(Policy.Zone a, Policy.Zone b) {
+        if (!a.dim().equals(b.dim())) return false;
+        for (int i = 0; i < 3; i++) {
+            int aLo = Math.min(a.from()[i], a.to()[i]), aHi = Math.max(a.from()[i], a.to()[i]);
+            int bLo = Math.min(b.from()[i], b.to()[i]), bHi = Math.max(b.from()[i], b.to()[i]);
+            if (aLo < bLo || aHi > bHi) return false;
+        }
+        return true;
     }
 
     private static boolean sameBox(Policy.Zone a, Policy.Zone b) {

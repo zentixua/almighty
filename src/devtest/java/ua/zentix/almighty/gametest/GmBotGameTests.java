@@ -424,6 +424,43 @@ public final class GmBotGameTests {
     }
 
     /**
+     * G33 (principle 7): a bot's attack or use of an entity reads whose it is as the effect reader reads a command's
+     * targets: a named mob is someone's, so hitting it is others.harm (as {@code damage}) and using it others.move (as
+     * {@code ride}), each refused where the subject lacks the kind; an unnamed mob is play.
+     */
+    @GameTest(template = "floor", batch = "gm_bot_whose", timeoutTicks = 200, skyAccess = true)
+    public static void aBotReadsWhoseAMobIs(GameTestHelper h) throws Exception {
+        ua.zentix.almighty.GmServer gm = gm(h);
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        ua.zentix.almighty.bridge.Caller agent = new ua.zentix.almighty.bridge.Caller(
+                ua.zentix.almighty.bridge.Agents.of(java.util.Map.of("gm", "g".repeat(32))).get("gm"), "test");
+        try {
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"admin\"\n"
+                    + "floor = \"builder\"\ndeny = [\"others.move\"]\n"));
+            JsonObject spawned = gm.dispatch().invoke(agent, "bot.spawn", params("{\"name\":\"GmTestG33\",\"pos\":%s,\"gamemode\":\"survival\"}",
+                    vec(h, 10.5, GROUND, 10.5))).join().getAsJsonObject();
+            check(spawned.get("bot").getAsBoolean(), "bot.spawn: " + spawned);
+            Bot bot = gm.bots().find("GmTestG33");
+            gm.dispatch().invoke(agent, "bot.act", params("{\"name\":\"GmTestG33\",\"actions\":[{\"wait\":150}],\"wait\":0}"));
+            var named = h.spawn(Gt.PIG, new Vec3(12.5, GROUND, 10.5));
+            named.setCustomName(net.minecraft.network.chat.Component.literal("Babe"));
+            var plain = h.spawn(Gt.PIG, new Vec3(8.5, GROUND, 10.5));
+            String hit = gm.bots().refusal(bot.player(), ua.zentix.almighty.bot.Bots.Act.ATTACK, h.getLevel(), named.blockPosition(), named);
+            check(hit != null && hit.contains("others.harm"), "hitting a named mob is harm to its keeper: " + hit);
+            String use = gm.bots().refusal(bot.player(), ua.zentix.almighty.bot.Bots.Act.USE_ENTITY, h.getLevel(), named.blockPosition(), named);
+            check(use != null && use.contains("others.move"), "using it is what ride does to others: " + use);
+            check(gm.bots().refusal(bot.player(), ua.zentix.almighty.bot.Bots.Act.ATTACK, h.getLevel(), plain.blockPosition(), plain) == null,
+                    "an unnamed mob is play");
+            check(gm.bots().refusal(bot.player(), ua.zentix.almighty.bot.Bots.Act.USE_ENTITY, h.getLevel(), plain.blockPosition(), plain) == null,
+                    "riding an unnamed mob is play");
+        } finally {
+            gm.policies().set(before);
+            leave(h, "GmTestG33");
+        }
+        h.succeed();
+    }
+
+    /**
      * E3.6 (ADR-3): what a bot's programs do goes into a change per bot per minute (method {@code bot <name>}), so an
      * undo of it takes away the dirt it placed; the stone it mined comes back once its drop is taken back from the bot
      * (G12; with {@code dropsGone} the drop is no longer anywhere the undo can take it from, so the stone stays mined:

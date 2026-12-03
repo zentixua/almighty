@@ -480,8 +480,11 @@ public final class Bots {
         java.util.UUID requester = bot.requester();
         String kind = switch (act) {
             case BREAK, PLACE -> "blocks";
-            // Hitting a player who is neither the requester nor a bot is harm; mobs and the requester are play.
-            case ATTACK -> target instanceof ServerPlayer p && of(p) == null && !p.getUUID().equals(requester) ? "others.harm" : null;
+            // G33: whose the target is, read as the effect reader reads a command's targets: another player, their pet
+            // or vehicle, or a named mob is someone's. Hitting it is what `damage` does to others (others.harm), using it
+            // (mounting someone's horse) what `ride` does (others.move); mobs, bots and the requester's own are play.
+            case ATTACK, USE_ENTITY -> target != null && ua.zentix.almighty.policy.effect.EffectReader.whose(target, requester, this::isBotName)
+                    == ua.zentix.almighty.policy.effect.EffectTable.Target.OTHERS ? othersKind(act == Act.ATTACK ? "damage" : "ride") : null;
             default -> null;
         };
         String dim = ua.zentix.almighty.world.Dims.id(level);
@@ -503,11 +506,16 @@ public final class Bots {
                 && gm.gate().role(agent, requester) != ua.zentix.almighty.policy.Role.OWNER) {
             why = gm.consistency().heldAgainst(ua.zentix.almighty.world.Holds.owner(requester, agent), dim, pos);
         }
-        if (why == null && gm.claims().active() && gm.gate().role(agent, requester) != ua.zentix.almighty.policy.Role.OWNER) {
-            why = gm.claims().refusal(requester, level, at[0], at[2], at[0], at[2]);
-        }
+        if (why == null) why = gm.claimRefusal(gm.gate().subject(agent, requester), requester, level, at[0], at[2], at[0], at[2]);
         if (why != null) bot.refused(act.name().toLowerCase(java.util.Locale.ROOT) + " at " + at[0] + " " + at[1] + " " + at[2] + ": " + why);
         return why;
+    }
+
+    /** The kind the effect tables give command {@code literal} aimed at another player ({@code damage}, {@code ride}). */
+    private String othersKind(String literal) {
+        var m = gm.effects().table().lookup(List.of(literal));
+        String kind = m == null ? null : m.entry().kind(ua.zentix.almighty.policy.effect.EffectTable.Target.OTHERS);
+        return kind != null ? kind : literal.equals("damage") ? "others.harm" : "others.move";
     }
 
     /** Login destinations loaded or timed out; continuations (login) run after iteration. */

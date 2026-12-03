@@ -67,9 +67,19 @@ public final class Dispatch {
         this.explain = explain;
     }
 
+    /**
+     * G34: a 429 from an owner default (an hourly quota, the prepared areas per agent, an owner limit over its window):
+     * explained as a policy refusal is, since the owner can raise it.
+     */
+    public static boolean ownerDefault(RpcException r) {
+        return r.status() == 429 && OWNER_DEFAULTS.contains(r.code());
+    }
+
+    private static final java.util.Set<String> OWNER_DEFAULTS = java.util.Set.of("quota", "areas", "limit");
+
     private Throwable explained(Caller caller, Throwable error) {
         Throwable cause = error instanceof java.util.concurrent.CompletionException c && c.getCause() != null ? c.getCause() : error;
-        if (cause instanceof RpcException r && r.status() == 403 && "policy".equals(r.code())) {
+        if (cause instanceof RpcException r && (r.status() == 403 && "policy".equals(r.code()) || ownerDefault(r))) {
             try {
                 explain.accept(caller, r);
             } catch (RuntimeException ignored) {

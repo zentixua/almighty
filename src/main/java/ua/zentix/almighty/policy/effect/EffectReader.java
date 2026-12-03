@@ -248,6 +248,19 @@ public final class EffectReader {
     }
 
     /**
+     * Whose one entity is, as {@link #whom} reads a command's targets (G33: a bot's attack or use of an entity is read
+     * the same way): {@code SELF} (the requester, their pet or vehicle), {@code OTHERS} (another player, their pet or
+     * vehicle, a named mob) or {@code ENTITIES}.
+     */
+    public static EffectTable.Target whose(Entity e, UUID requester, Predicate<String> isBot) {
+        boolean[] seen = new boolean[EffectTable.Target.values().length];
+        whom(e, requester, isBot, new java.util.HashMap<>(), seen);
+        EffectTable.Target target = EffectTable.Target.NONE;
+        for (EffectTable.Target t : EffectTable.Target.values()) if (seen[t.ordinal()]) target = t;
+        return target;
+    }
+
+    /**
      * Whose an entity is: the requester's (themself, a pet of theirs, a vehicle they ride), another player's (another
      * player, their pet or vehicle, or a named mob: someone cared for it), or nobody's (mobs, items, the GM's bots).
      */

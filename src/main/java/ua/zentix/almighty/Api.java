@@ -1385,8 +1385,8 @@ public final class Api {
         return gm.submit(() -> {
             // Claims (plan 4.7): below owner, as the requester (or a stranger, unasked), on the server thread.
             if (limited) {
-                String claimed = gm.claims().refusal(requester, level, b[0], b[2], b[3], b[5]);
-                if (claimed != null) throw new RpcException(403, "policy", "Not built: " + claimed);
+                String claimed = gm.claimRefusal(ua.zentix.almighty.policy.Gate.subject(buildRights), requester, level, b[0], b[2], b[3], b[5]);
+                if (claimed != null) throw ua.zentix.almighty.policy.ContentLimits.refusal(ua.zentix.almighty.policy.ContentLimits.CLAIMS, "Not built: " + claimed);
             }
             // Box hold (VISION V22): another request's running or recent work in this box refuses it as busy.
             gm.consistency().claim(a.caller(), a.raw(), !limited, List.of(new ua.zentix.almighty.world.Consistency.Box("build",

@@ -523,6 +523,91 @@ public final class GmLimitsGameTests {
         h.succeed();
     }
 
+    /**
+     * G30 (principle 2): others' claims are the content kind others.claims: a member's command writing into a claim they
+     * may not build in is refused naming it, and a row lifting it for members (here the agent's own grant) lets it run.
+     */
+    @GameTest(template = "floor", batch = "gm_limits_g30_claims")
+    public static void claimsAreALiftableKind(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "g30-member", UUID.randomUUID());
+        BlockPos at = h.absolutePos(new BlockPos(1, 2, 1));
+        try {
+            friends(gm, "");
+            ua.zentix.almighty.world.Claims.testSource(new ua.zentix.almighty.world.Claims.Source() {
+                public String name() {
+                    return "test claims";
+                }
+
+                public boolean mayBuild(UUID player, net.minecraft.server.level.ServerLevel level, int cx, int cz) {
+                    return cx != (at.getX() >> 4) || cz != (at.getZ() >> 4);
+                }
+            });
+            String t = ticket(h, gm, alex, "a stone here");
+            String setblock = String.format(java.util.Locale.ROOT, "setblock %d %d %d minecraft:stone", at.getX(), at.getY(), at.getZ());
+            RpcException claimed = refused(gm, "command", commands(t, setblock));
+            check(claimed.status() == 403 && claimed.details() != null && claimed.details().has("content_kind")
+                    && claimed.details().get("content_kind").getAsString().equals("others.claims"), "refused naming the kind: " + claimed.getMessage()
+                    + " " + claimed.details());
+            check(!h.getLevel().getBlockState(at).is(net.minecraft.world.level.block.Blocks.STONE), "nothing written in the claim");
+            friends(gm, "[agents.gm.grant]\nmember = [\"others.claims\"]\n");
+            run(GM, gm, "command", commands(t, setblock));
+            check(h.getLevel().getBlockState(at).is(net.minecraft.world.level.block.Blocks.STONE), "lifted: the member's stone is placed");
+        } finally {
+            ua.zentix.almighty.world.Claims.testSource(null);
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(alex);
+        }
+        h.succeed();
+    }
+
+    /** A JSON text component with a run_command click (26.x: click_event with command). */
+    private static final String RUN_CLICK =
+            //? if >=26.1 {
+            /*"{\"text\":\"[Go]\",\"click_event\":{\"action\":\"run_command\",\"command\":\"/gm hi\"}}";
+            *///?} else {
+            "{\"text\":\"[Go]\",\"clickEvent\":{\"action\":\"run_command\",\"value\":\"/gm hi\"}}";
+            //?}
+
+    /**
+     * G36 (principle 2): say strips clicks that act as whoever clicks below the owner (speak.clicks), and keeps them
+     * where a row lifts speak.clicks for the speaker, as a command's components are.
+     */
+    @GameTest(template = "floor", batch = "gm_limits_g36_say_clicks")
+    public static void sayKeepsClicksWhereSpeakClicksIsLifted(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        java.util.List<net.minecraft.network.chat.Component> heard = new java.util.ArrayList<>();
+        ServerPlayer alex = player(h, "g36-member", UUID.randomUUID(), heard::add);
+        try {
+            friends(gm, "");
+            String t = ticket(h, gm, alex, "a button please");
+            String say = "{\"component\":" + RUN_CLICK + ",\"to\":[\"g36-member\"],\"for\":\"" + t + "\"}";
+            heard.clear();
+            run(GM, gm, "say", params(say));
+            check(!heard.isEmpty() && heard.stream().noneMatch(GmLimitsGameTests::clicks), "stripped below the owner: " + heard);
+            friends(gm, "[agents.gm.grant]\nmember = [\"speak.clicks\"]\n");
+            heard.clear();
+            run(GM, gm, "say", params(say));
+            check(heard.stream().anyMatch(GmLimitsGameTests::clicks), "kept where speak.clicks is lifted: " + heard);
+        } finally {
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(alex);
+        }
+        h.succeed();
+    }
+
+    /** Whether any part of {@code c} carries a click. */
+    private static boolean clicks(net.minecraft.network.chat.Component c) {
+        if (c.getStyle().getClickEvent() != null) return true;
+        if (c.getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents tc) {
+            for (Object a : tc.getArgs()) if (a instanceof net.minecraft.network.chat.Component ac && clicks(ac)) return true;
+        }
+        for (net.minecraft.network.chat.Component s : c.getSiblings()) if (clicks(s)) return true;
+        return false;
+    }
+
     @GameTest(template = "floor", batch = "gm_limits_f2_bundle")
     public static void bundleOfNeverGiveRefused(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);

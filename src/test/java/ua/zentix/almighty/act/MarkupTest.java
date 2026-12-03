@@ -101,6 +101,16 @@ class MarkupTest {
         assertEquals("<selector:@a> <nbt:x> <score:a:b> <lang:key>", below("<selector:@a> <nbt:x> <score:a:b> <lang:key>").getString());
     }
 
+    /** G36: below the owner, a lifted speak.clicks keeps run and suggest clicks; the owner's other tags stay the owner's. */
+    @Test
+    void liftedClicksKeepRunCommandBelowOwner() {
+        Component c = Markup.render("<click:run_command:'/time set day'>day</click> <click:suggest_command:'/home'>h</click> <st>old</st>",
+                false, true, "en_us", spec -> "id" + spec.kind());
+        assertEquals(Mc.runCommand("/time set day"), styleOf(c, "day").getClickEvent());
+        assertEquals(Mc.suggestCommand("/home"), styleOf(c, "h").getClickEvent());
+        assertTrue(c.getString().contains("<st>old</st>"), "only clicks are lifted: " + c.getString());
+    }
+
     @Test
     void ownerKeepsRunCommand() {
         Component c = owner("<click:run_command:'/time set day'>day</click> <st>old</st>");

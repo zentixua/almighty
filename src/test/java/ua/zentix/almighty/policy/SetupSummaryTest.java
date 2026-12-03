@@ -44,6 +44,20 @@ class SetupSummaryTest {
     }
 
     @Test
+    void liftingPrinciplesFiveRowsGrants() throws Exception {
+        // G32: minigames lifts owner_decides_unrestorable: from survival-friends that is a grant (the owner's click).
+        String toMinigames = Setup.grants(profile("survival-friends"), profile("minigames"));
+        assertTrue(toMinigames != null && toMinigames.contains("undo cannot restore"), String.valueOf(toMinigames));
+        assertNull(Setup.grants(profile("minigames"), profile("minigames")));
+        // above_rights from refuse to ask_owner_now opens the owner's one-click path.
+        String toSurvival = Setup.grants(profile("public"), profile("survival-friends"));
+        assertTrue(toSurvival != null && toSurvival.contains("beyond a player's rights"), String.valueOf(toSurvival));
+        String fromSurvival = Setup.grants(profile("survival-friends"), profile("public"));
+        assertTrue(fromSurvival == null || !fromSurvival.contains("beyond a player's rights") && !fromSurvival.contains("undo cannot restore"),
+                "public keeps both rows: " + fromSurvival);
+    }
+
+    @Test
     void factsSuggestATemplate() {
         assertEquals("singleplayer", Setup.suggest(true, false, 8, false));
         assertEquals("survival-friends", Setup.suggest(false, false, 10, true));

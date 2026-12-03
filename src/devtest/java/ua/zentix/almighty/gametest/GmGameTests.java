@@ -678,11 +678,22 @@ public final class GmGameTests {
 
     /** Like GameTestHelper.makeMockServerPlayerInLevel (marked for removal in vanilla): a joined player with an embedded channel. */
     static ServerPlayer player(GameTestHelper h, String name, UUID id) {
+        return player(h, name, id, null);
+    }
+
+    /** As {@link #player(GameTestHelper, String, UUID)}; {@code heard} gets every chat line the server sends the player. */
+    static ServerPlayer player(GameTestHelper h, String name, UUID id, java.util.function.Consumer<net.minecraft.network.chat.Component> heard) {
         GameProfile profile = new GameProfile(id, name);
         CommonListenerCookie cookie = CommonListenerCookie.createInitial(profile, false);
         // An anonymous subclass, as vanilla's GameTestPlayer: NeoForge 26.3's ConfigSync checks every tick that each
         // plain ServerPlayer went through the configuration phase, which a mock player kept across ticks never did.
-        ServerPlayer player = new ServerPlayer(h.getLevel().getServer(), h.getLevel(), profile, cookie.clientInformation()) {};
+        ServerPlayer player = new ServerPlayer(h.getLevel().getServer(), h.getLevel(), profile, cookie.clientInformation()) {
+            @Override
+            public void sendSystemMessage(net.minecraft.network.chat.Component message) {
+                if (heard != null) heard.accept(message);
+                super.sendSystemMessage(message);
+            }
+        };
         Connection connection = new Connection(PacketFlow.SERVERBOUND);
         new EmbeddedChannel(connection);
         // Client with all server mods: mods send their packets on login (Immersive Aircraft).

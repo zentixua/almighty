@@ -1029,6 +1029,32 @@ public final class GmServer {
         return claims;
     }
 
+    /**
+     * G30 (principle 2): others' claims are a liftable default, the content kind {@code others.claims}: no default row
+     * grants it, so below the owner a box goes only where {@code player} may build (unasked, null: unclaimed chunks
+     * only), unless a row names the kind for subject {@code s}. Why claims refuse the box, naming the kind; null if
+     * nothing refuses. Server thread.
+     */
+    public String claimRefusal(ua.zentix.almighty.policy.rights.RightsTable.Subject s, java.util.UUID player,
+                               net.minecraft.server.level.ServerLevel level, int minX, int minZ, int maxX, int maxZ) {
+        if (!claims.active() || s.role() == ua.zentix.almighty.policy.Role.OWNER) return null;
+        String why = claims.refusal(player, level, minX, minZ, maxX, maxZ);
+        if (why == null || claimsLifted(s)) return null;
+        return why + " (" + ua.zentix.almighty.policy.ContentLimits.CLAIMS + ")";
+    }
+
+    /** Whether a row lifts others' claims ({@code others.claims}) for subject {@code s}. */
+    public boolean claimsLifted(ua.zentix.almighty.policy.rights.RightsTable.Subject s) {
+        return s.role() == ua.zentix.almighty.policy.Role.OWNER || gate.contentLifted(s).test(ua.zentix.almighty.policy.ContentLimits.CLAIMS);
+    }
+
+    /** A rule creator as the table's subject: their role under the agent's ceiling (the agent at its floor unasked). */
+    private ua.zentix.almighty.policy.rights.RightsTable.Subject creator(ua.zentix.almighty.rules.Declarative.Creator c,
+                                                                          ua.zentix.almighty.policy.Role role) {
+        return new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, c.player(),
+                c.player() == null || ua.zentix.almighty.policy.Identity.verified(c.player()), c.agent(), policies.current().ceiling(c.agent()), 0);
+    }
+
     public ua.zentix.almighty.policy.Roles roles() {
         return roles;
     }
@@ -1234,7 +1260,8 @@ public final class GmServer {
         out.addProperty("pending", true);
         out.addProperty("profile", w.profile());
         out.addProperty("hint", "Setup not done: read notes {id: \"almighty:setup\"}, then ask the owner once to tell you in two sentences "
-                + "what this server is and how they play. Until they answer, the " + w.profile() + " profile stays.");
+                + "what this server is and how they play; from the answer write the norms and choose the profile (world.toml, the "
+                + "same one if it fits): setup ends with that choice. Until then the " + w.profile() + " profile stays.");
         return out;
     }
 
@@ -1278,13 +1305,14 @@ public final class GmServer {
     /** A rule's zones and claims: its commands' boxes where the creator's role is denied, or a claim they may not build in. */
     private void ruleZones(ua.zentix.almighty.rules.Declarative.Creator c, ua.zentix.almighty.policy.Role role,
                            net.minecraft.commands.CommandSourceStack source, String command) throws RpcException {
+        var subject = creator(c, role);
         ua.zentix.almighty.policy.CommandZones.check(server.getCommands().getDispatcher(), source, command, (node, dim, lo, hi) -> {
             String d = gate.zoneDenies(role, c.agent(), node, dim, lo, hi);
             if (d != null) throw new RpcException(403, "policy", d);
-            // A rule's block edits go only where its creator may build (claims), as its cancels do.
-            if (node == ua.zentix.almighty.policy.Node.BUILD && claims.active()) {
-                String refusal = claims.refusal(c.player(), source.getLevel(), lo[0], lo[2], hi[0], hi[2]);
-                if (refusal != null) throw new RpcException(403, "policy", "Not run: " + refusal);
+            // A rule's block edits go only where its creator may build (claims, unless others.claims is lifted), as its cancels do.
+            if (node == ua.zentix.almighty.policy.Node.BUILD) {
+                String refusal = claimRefusal(subject, c.player(), source.getLevel(), lo[0], lo[2], hi[0], hi[2]);
+                if (refusal != null) throw ua.zentix.almighty.policy.ContentLimits.refusal(ua.zentix.almighty.policy.ContentLimits.CLAIMS, "Not run: " + refusal);
             }
         });
     }
@@ -1304,9 +1332,7 @@ public final class GmServer {
     RuleDecision decideRule(ua.zentix.almighty.rules.Declarative.Creator c, ua.zentix.almighty.policy.Role role,
                             net.minecraft.server.level.ServerLevel level, net.minecraft.world.phys.Vec3 pos, String command) throws RpcException {
         // E2.6: a content kind a row grants the creator is not refused (none by default).
-        var creator = new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, c.player(),
-                c.player() == null || ua.zentix.almighty.policy.Identity.verified(c.player()), c.agent(), policies.current().ceiling(c.agent()), 0);
-        return ua.zentix.almighty.policy.ContentLimits.lifting(gate.contentLifted(creator), () -> decideRuleLifted(c, role, level, pos, command));
+        return ua.zentix.almighty.policy.ContentLimits.lifting(gate.contentLifted(creator(c, role)), () -> decideRuleLifted(c, role, level, pos, command));
     }
 
     private RuleDecision decideRuleLifted(ua.zentix.almighty.rules.Declarative.Creator c, ua.zentix.almighty.policy.Role role,
@@ -1471,7 +1497,7 @@ public final class GmServer {
                 String zone = gate.zoneDenies(gate.role(c.agent(), c.player()), c.agent(), ua.zentix.almighty.policy.Node.BUILD,
                         ua.zentix.almighty.world.Dims.id(level), p, p);
                 if (zone != null) return zone;
-                return claims.refusal(c.player(), level, p[0], p[2], p[0], p[2]);
+                return claimRefusal(creator(c, gate.role(c.agent(), c.player())), c.player(), level, p[0], p[2], p[0], p[2]);
             }
 
             public void say(ua.zentix.almighty.rules.Declarative.Creator c, String text, String to, String style) throws RpcException {
@@ -2223,13 +2249,15 @@ public final class GmServer {
         net.minecraft.commands.CommandSourceStack source = ua.zentix.almighty.act.CommandRunner.sourceFor(server, a, as);
         // Claims too (rights audit M6): a command's block edits below owner go only where the requester may build
         // (unasked: unclaimed only), as a build's do.
-        boolean claimed = claims.active();
+        // A row lifting others.claims for these rights (G30) leaves claims out of it.
+        var subject = Gate.subject(gate.rights(a.caller(), a.raw()));
+        boolean claimed = claims.active() && !claimsLifted(subject);
         java.util.UUID requester = a.caller().requester();
         ua.zentix.almighty.policy.CommandZones.Check check = (node, dim, lo, hi) -> {
             gate.zone(a.caller(), a.raw(), node, dim, lo, hi);
             if (claimed && node == ua.zentix.almighty.policy.Node.BUILD) {
-                String refusal = claims.refusal(requester, source.getLevel(), lo[0], lo[2], hi[0], hi[2]);
-                if (refusal != null) throw new RpcException(403, "policy", "Not run: " + refusal);
+                String refusal = claimRefusal(subject, requester, source.getLevel(), lo[0], lo[2], hi[0], hi[2]);
+                if (refusal != null) throw ua.zentix.almighty.policy.ContentLimits.refusal(ua.zentix.almighty.policy.ContentLimits.CLAIMS, "Not run: " + refusal);
             }
         };
         if (!policies.current().guardsPlaces() && !claimed) {
@@ -3353,8 +3381,12 @@ public final class GmServer {
                 // Completed inside the caller's scope: continuations that run here (thenCompose on the server thread)
                 // still act as this caller, so a job they submit is tagged with the right agent.
                 // Players are watched around calls that can touch them: what it did to each goes into its change (F6).
-                Dispatch.as(caller, () -> Journal.with(change, () -> ua.zentix.almighty.audit.PlayerSnapshot.around(server, change,
-                        () -> out.complete(call.run()))));
+                // Completed after the watch has recorded (G46): completing runs the call's end, which on this thread
+                // releases the change at once, and a released change takes no player delta.
+                Dispatch.as(caller, () -> Journal.with(change, () -> {
+                    T value = ua.zentix.almighty.audit.PlayerSnapshot.around(server, change, call::run);
+                    return out.complete(value);
+                }));
             } catch (VirtualMachineError e) {
                 if (!(e instanceof StackOverflowError)) throw e;
                 out.completeExceptionally(e);

@@ -68,7 +68,15 @@ class PolicyFilesTest {
         assertNotNull(PolicyEdits.grants(friends, Policy.parse(friends("").replace(OWNER + "\"]", OWNER + "\", \"" + UUID.randomUUID() + "\"]"))), "a new owner");
         assertNotNull(PolicyEdits.grants(Policy.parse(friends("").replace(OWNER + "\"]", OWNER + "\", \"" + UUID.randomUUID() + "\"]")), friends),
                 "removing an owner is never the agent's own decision");
-        assertNull(PolicyEdits.grants(friends, Policy.parse(friends("[zones.spawn]\nfrom = [0,0,0]\nto = [9,9,9]\ndeny = [\"build\"]"))), "a deny zone restricts");
+        // G31: a permission plugin's almighty:zone=<name> grants apply in the zone's box, whatever it denies: adding a
+        // zone or making it cover more is a grant; shrinking it, or denying more in the same box, only restricts.
+        Policy spawn = Policy.parse(friends("[zones.spawn]\nfrom = [0,0,0]\nto = [9,9,9]\ndeny = [\"build\"]"));
+        assertNotNull(PolicyEdits.grants(friends, spawn), "a zone added widens a plugin's zone grants");
+        assertNotNull(PolicyEdits.grants(spawn, Policy.parse(friends("[zones.spawn]\nfrom = [0,0,0]\nto = [19,9,9]\ndeny = [\"build\"]"))), "a box grown");
+        assertNotNull(PolicyEdits.grants(spawn, Policy.parse(friends("[zones.spawn]\nfrom = [100,0,0]\nto = [109,9,9]\ndeny = [\"build\"]"))), "a box moved");
+        assertNotNull(PolicyEdits.grants(spawn, Policy.parse(friends("[zones.spawn]\ndim = \"minecraft:the_nether\"\nfrom = [0,0,0]\nto = [9,9,9]\ndeny = [\"build\"]"))), "another dimension");
+        assertNotNull(PolicyEdits.grants(friends, Policy.parse(friends("[zones.plain]\nfrom = [0,0,0]\nto = [9,9,9]"))), "a plain zone added");
+        assertNull(PolicyEdits.grants(spawn, Policy.parse(friends("[zones.spawn]\nfrom = [0,0,0]\nto = [9,9,9]\ndeny = [\"build\", \"command\"]"))), "denying more restricts");
         assertNotNull(PolicyEdits.grants(Policy.parse(friends("[zones.spawn]\nfrom = [0,0,0]\nto = [9,9,9]\ndeny = [\"build\"]")), friends), "dropping it grants");
         assertNotNull(PolicyEdits.grants(friends, Policy.parse(friends("[zones.arena]\nfrom = [0,0,0]\nto = [9,9,9]\nagent_may = [\"build\"]"))), "an arena grants");
         assertNotNull(PolicyEdits.grants(friends, Policy.parse(friends("[quotas]\nbuild_blocks = 999999"))), "larger quotas grant");

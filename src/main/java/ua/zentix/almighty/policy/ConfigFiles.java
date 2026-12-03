@@ -169,7 +169,8 @@ public final class ConfigFiles {
                 }
                 case "write" -> {
                     JsonObject done = norms.write(a.string("text"), may);
-                    profiles.setupDone();
+                    String setup = profiles.setupAfterNorms();
+                    if (setup != null) done.addProperty("setup", setup);
                     yield done;
                 }
                 case "undo" -> norms.undo(may);
@@ -213,7 +214,7 @@ public final class ConfigFiles {
         if (!profiles.exists(asked.profile())) {
             throw RpcException.badRequest("world.toml refused: no profile " + asked.profile() + " (" + String.join(", ", profiles.all().keySet()) + ")");
         }
-        // One lock with setupDone and the LAN mark: read, decide and write the world file together.
+        // One lock with the LAN mark: read, decide and write the world file together.
         synchronized (profiles) {
             // The profile on disk now (the cached one may be up to a few seconds old).
             Setup.World now;
@@ -449,6 +450,18 @@ public final class ConfigFiles {
                 if (!Files.isRegularFile(p)) continue;
                 JsonObject f = new JsonObject();
                 f.addProperty("path", p.getFileName().toString());
+                f.addProperty("bytes", Files.size(p));
+                f.addProperty("world", true);
+                files.add(f);
+            }
+        }
+        // The GM's datapacks (E6.3, G27): listed under the path file reads and writes them by, datapacks/<name>.
+        if (dataPacks != null) {
+            for (String name : dataPacks.names()) {
+                Path p = dataPacks.declared(name).root().resolve(ua.zentix.almighty.packs.DataPacks.doc(name));
+                if (!Files.isRegularFile(p)) continue;
+                JsonObject f = new JsonObject();
+                f.addProperty("path", ua.zentix.almighty.packs.DataPacks.DIR + name);
                 f.addProperty("bytes", Files.size(p));
                 f.addProperty("world", true);
                 files.add(f);

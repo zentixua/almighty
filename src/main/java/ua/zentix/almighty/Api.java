@@ -65,6 +65,17 @@ public final class Api {
     static final long CHUNK_WAIT_TICKS = 2400;
     /** The longest one-shot script: the server thread is blocked for that duration. */
     static final int MAX_SCRIPT_MS = 10_000;
+
+    /**
+     * A request's rights name the world's profile beside the preset (G45, live proof: a GM read "preset: friends" in the
+     * rights as the profile and told the owner the world was on the friends profile while it was on public). The
+     * profile decides what commands may do; the preset is the agents' trust floor.
+     */
+    private static JsonObject withProfile(GmServer gm, JsonObject rights) {
+        // The cached profile (a volatile, never null): take runs on a bridge thread, and gm.profile() refreshes on the server thread.
+        rights.addProperty("profile", gm.profiles().active().name());
+        return rights;
+    }
     private static final Logger LOG = LogUtils.getLogger();
     /**
      * Which bridge pool serves a method ({@link ua.zentix.almighty.bridge.Lanes}): parked polls (the feed, a worker
@@ -650,14 +661,14 @@ public final class Api {
                 // A wake's rights are its creator's (the ticket minted for them), never the event's player (E5.3).
                 java.util.UUID who = taken.has("creator") ? java.util.UUID.fromString(taken.get("creator").getAsString()) : player;
                 try {
-                    taken.add("rights", gm.gate().describe(a.caller().withRequester(who), asked));
+                    taken.add("rights", withProfile(gm, gm.gate().describe(a.caller().withRequester(who), asked)));
                 } catch (RpcException e) {
                     taken.addProperty("rights", e.getMessage());
                 }
             } else if (a.caller().agent() != null && taken.has("system")) {
                 // The agent's own (or the owner's) rule: the agent acts unasked, at its floor.
                 try {
-                    taken.add("rights", gm.gate().describe(a.caller(), new JsonObject()));
+                    taken.add("rights", withProfile(gm, gm.gate().describe(a.caller(), new JsonObject())));
                 } catch (RpcException e) {
                     taken.addProperty("rights", e.getMessage());
                 }
@@ -1385,8 +1396,8 @@ public final class Api {
         return gm.submit(() -> {
             // Claims (plan 4.7): below owner, as the requester (or a stranger, unasked), on the server thread.
             if (limited) {
-                String claimed = gm.claims().refusal(requester, level, b[0], b[2], b[3], b[5]);
-                if (claimed != null) throw new RpcException(403, "policy", "Not built: " + claimed);
+                String claimed = gm.claimRefusal(ua.zentix.almighty.policy.Gate.subject(buildRights), requester, level, b[0], b[2], b[3], b[5]);
+                if (claimed != null) throw ua.zentix.almighty.policy.ContentLimits.refusal(ua.zentix.almighty.policy.ContentLimits.CLAIMS, "Not built: " + claimed);
             }
             // Box hold (VISION V22): another request's running or recent work in this box refuses it as busy.
             gm.consistency().claim(a.caller(), a.raw(), !limited, List.of(new ua.zentix.almighty.world.Consistency.Box("build",

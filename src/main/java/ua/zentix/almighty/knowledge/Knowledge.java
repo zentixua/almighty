@@ -63,8 +63,9 @@ public final class Knowledge {
             // a request whose rights hold almighty.file.norms (E4.5: the owner lowered that row).
             if (Norms.ID.equals(id)) {
                 JsonObject done = gm.norms().write(text, author.confirmed() || gm.files().may(a, ua.zentix.almighty.policy.Node.FILE_NORMS));
-                // The owner described the server: setup by conversation is done (F16).
-                gm.profiles().setupDone();
+                // Norms choose no rights: setup stays open until the profile is chosen (G45).
+                String setup = gm.profiles().setupAfterNorms();
+                if (setup != null) done.addProperty("setup", setup);
                 return CompletableFuture.completedFuture(done);
             }
             Path dir = worldNotes(server);

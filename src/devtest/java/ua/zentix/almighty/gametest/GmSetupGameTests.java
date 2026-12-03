@@ -118,7 +118,8 @@ public final class GmSetupGameTests {
             ticket(h, gm, owner, "hello");
             JsonObject page = gm.dispatch().invoke(GM, "events", params("{\"after\":%d}", seen)).join().getAsJsonObject();
             check(page.has("setup"), "the hint beside each request until setup is done: " + page.keySet());
-            gm.profiles().setupDone();
+            Setup.write(gm.profiles().worldToml(), new Setup.World("survival-friends", false, false));
+            gm.profiles().reread();
             check(SignInCommand.setupHint(gm).isEmpty() && gm.setup() == null, "done: no hint");
         });
         h.succeed();
@@ -156,13 +157,18 @@ public final class GmSetupGameTests {
     }
 
     @GameTest(template = "floor", batch = "gm_setup_norms")
-    public static void normsApplyAtOnce(GameTestHelper h) throws Exception {
+    public static void normsApplyAtOnceSetupEndsWithTheProfile(GameTestHelper h) throws Exception {
         withOwner(h, FRIENDS, (gm, owner, t) -> {
             Setup.write(gm.profiles().worldToml(), new Setup.World("survival-friends", true, false));
-            gm.dispatch().invoke(GM, "notes", params("{\"id\":\"server:norms\",\"text\":\"Survival with three friends, small pranks are fine.\",\"for\":\"%s\"}", t)).join();
+            gm.profiles().reread();
+            JsonObject r = gm.dispatch().invoke(GM, "notes", params("{\"id\":\"server:norms\",\"text\":\"Survival with three friends, small pranks are fine.\",\"for\":\"%s\"}", t))
+                    .join().getAsJsonObject();
             check(gm.norms().text().startsWith("Survival with three friends"), "norms at once: " + gm.norms().text());
-            check(gm.setup() == null, "the owner described the server: setup done");
+            // G45: norms choose no rights, so setup stays open and the answer says the profile is still to choose.
+            check(gm.setup() != null && r.has("setup") && r.get("setup").getAsString().contains("world.toml"), "setup still open after norms: " + r);
             check(profileOnDisk(gm).equals("survival-friends"), "the profile stays");
+            gm.dispatch().invoke(GM, "file", params("{\"action\":\"write\",\"path\":\"world.toml\",\"text\":\"profile = \\\"survival-friends\\\"\",\"for\":\"%s\"}", t)).join();
+            check(gm.setup() == null, "keeping the same profile is the choice: setup done");
         });
         h.succeed();
     }

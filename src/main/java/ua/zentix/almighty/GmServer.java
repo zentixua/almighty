@@ -329,6 +329,8 @@ public final class GmServer {
         // G13: a guarded change's command whose box meets another owner's hold does not run (scripts, rules below owner).
         ua.zentix.almighty.act.CommandRunner.holdCheck((c, source, command) -> consistency == null ? null
                 : consistency.heldAgainst(ua.zentix.almighty.world.Holds.owner(c.requester, c.agent), source, command));
+        // G51: a script's or rule's command that changes a global setting leaves its change partly undoable, said so.
+        ua.zentix.almighty.act.CommandRunner.globalCheck((source, command) -> consistency != null && consistency.unrecordedGlobal(source, command));
         // Principle 4 (G18): every policy refusal names who can allow it, in plain words.
         dispatch.explain((caller, e) -> ua.zentix.almighty.policy.Gate.explain(e,
                 ua.zentix.almighty.policy.Nodes.deciders(ua.zentix.almighty.policy.Role.OWNER, caller.requester())));
@@ -2584,8 +2586,8 @@ public final class GmServer {
             for (String key : DEATH_KEYS) tag.remove(key);
             tag.remove("id");
             String summon = String.format(java.util.Locale.ROOT, "summon %s %.4f %.4f %.4f %s", type, k.x(), k.y(), k.z(), tag);
-            JsonArray r = ua.zentix.almighty.act.CommandRunner.runAs(server, level, new net.minecraft.world.phys.Vec3(k.x(), k.y(), k.z()),
-                    List.of(summon), ua.zentix.almighty.act.CommandRunner.As.GM);
+            JsonArray r = ua.zentix.almighty.act.CommandRunner.runInternal(server, level, new net.minecraft.world.phys.Vec3(k.x(), k.y(), k.z()),
+                    List.of(summon));
             // The loot goes only once the entity stands again: a summon that fails leaves both as they are.
             if (r.size() > 0 && r.get(0) instanceof JsonObject o && o.get("ok").getAsBoolean()) {
                 loot.forEach(net.minecraft.world.entity.Entity::discard);

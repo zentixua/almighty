@@ -200,6 +200,34 @@ class RequestsTest {
         assertEquals(1, rq.describe().getAsJsonObject("dropped").get("idle").getAsLong(), "counted in status");
     }
 
+    /** G49: answered by ticket but never closed: the idle sweep closes it untold; an unanswered one is still told. */
+    @Test
+    void anAnsweredRequestNeverClosedIsClosedQuietly() {
+        say(rq, "Ann", "one");
+        say(rq, "Ann", "two");
+        String bob = say(rq, "Bob", "hi");
+        assertEquals(2, rq.answered("t-two", List.of()), "a say with the newest ticket answers both");
+        clock.addAndGet(Requests.IDLE_MS + 1);
+        rq.tick(clock.get());
+        assertEquals(0, rq.size());
+        assertEquals(List.of(new Requests.Drop(id("Bob"), "Bob", bob, "idle")), rq.drops(), "only Bob, unanswered, is told");
+        JsonObject d = rq.describe();
+        assertEquals(1, d.getAsJsonObject("dropped").get("idle").getAsLong(), "Ann's is no drop");
+    }
+
+    /** G49: at the cap an answered queued request makes room first, untold, before the oldest unanswered one. */
+    @Test
+    void anAnsweredRequestMakesRoomQuietlyAtTheCap() {
+        say(rq, "p0", "first");
+        for (int i = 1; i < Requests.MAX_OPEN; i++) say(rq, "p" + i, "x");
+        assertEquals(1, rq.answered("t-first", List.of()));
+        say(rq, "late", "x");
+        assertEquals(List.of(), rq.drops(), "p0 was answered: closed, nobody told, no capacity drop");
+        assertEquals(Requests.MAX_OPEN, rq.size());
+        assertFalse(rq.describe().getAsJsonObject("dropped").has("capacity"));
+        assertNull(rq.openFor(id("p0"), "gm"));
+    }
+
     /** ADR-6: a leased request is never dropped by the idle sweep; only its lease ending puts it back. */
     @Test
     void aLeasedRequestSurvivesTheIdleSweep() throws Exception {

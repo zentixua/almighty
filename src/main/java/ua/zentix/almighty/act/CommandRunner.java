@@ -137,7 +137,8 @@ public final class CommandRunner {
             throw RpcException.badRequest("commands: 1 to " + MAX_COMMANDS + " commands");
         }
         ServerLevel level = Dims.level(server, args);
-        return run(server, level, origin(level, args), null, commands, false, as);
+        // The caller records each line's global setting (Consistency.runRecorded): not marked here.
+        return run(server, level, origin(level, args), null, commands, false, as, true);
     }
 
     /**
@@ -146,7 +147,7 @@ public final class CommandRunner {
      * {@code quiet} logs at DEBUG instead of INFO: a rule may call a command every tick.
      */
     public static JsonArray run(MinecraftServer server, ServerLevel level, Vec3 pos, Entity as, List<String> commands, boolean quiet) {
-        return run(server, level, pos, as, commands, quiet, As.GM);
+        return run(server, level, pos, as, commands, quiet, As.GM, false);
     }
 
     /** The lowest permission level above {@code at} at which the command parses completely; 0 if none does (a real typo). */
@@ -183,7 +184,27 @@ public final class CommandRunner {
         holdCheck = check;
     }
 
-    private static JsonArray run(MinecraftServer server, ServerLevel level, Vec3 pos, Entity as, List<String> commands, boolean quiet, As who) {
+    /**
+     * G51: whether a command changes what only the global lane records (time, weather, a game rule, difficulty, the world
+     * border, objectives, teams, boss bars: {@code Consistency.unrecordedGlobal}); set by the server.
+     */
+    public interface GlobalCheck {
+        boolean changesGlobal(CommandSourceStack source, String command);
+    }
+
+    private static volatile GlobalCheck globalCheck;
+
+    public static void globalCheck(GlobalCheck check) {
+        globalCheck = check;
+    }
+
+    /**
+     * {@code laneRecords}: the caller records each line's global setting into its change (an agent's {@code command}
+     * call, the journal's own restores). Otherwise (scripts, rules) a global setting a command changes inside a change
+     * is not recorded, so that change's undo is partial (G51: never a receipt claiming a full undo).
+     */
+    private static JsonArray run(MinecraftServer server, ServerLevel level, Vec3 pos, Entity as, List<String> commands, boolean quiet, As who,
+                                 boolean laneRecords) {
         JsonArray results = new JsonArray();
         for (String command : commands) {
             // E6.2: reload and datapack enable|disable run off the server thread (Reloads), never vanilla's blocking way.
@@ -237,6 +258,10 @@ public final class CommandRunner {
             CommandSourceStack from = source.withCallback(capture.callback());
             outsideCurrentExecution(() -> server.getCommands().performPrefixedCommand(from, command));
             JsonObject result = capture.describe("command", command);
+            if (!laneRecords && guarded != null && globalCheck != null && result.get("ok").getAsBoolean() && !result.has("ran")
+                    && globalCheck.changesGlobal(source, text)) {
+                guarded.unrecorded();
+            }
             if (!result.get("ok").getAsBoolean() && who.level() < 4) {
                 // Vanilla hides a command the source may not use ("Unknown or incomplete command"): say that it is a
                 // permission level, not a typo, so the agent asks the right person instead of retrying the syntax.
@@ -321,7 +346,12 @@ public final class CommandRunner {
 
     /** Commands as {@code who} at a place (declarative rules: as the rule's creator), logged at DEBUG. */
     public static JsonArray runAs(MinecraftServer server, ServerLevel level, Vec3 pos, List<String> commands, As who) {
-        return run(server, level, pos, null, commands, true, who);
+        return run(server, level, pos, null, commands, true, who, false);
+    }
+
+    /** The journal's and the lane's own commands as the GM (restores, reads), logged at DEBUG: never marked (G51). */
+    public static JsonArray runInternal(MinecraftServer server, ServerLevel level, Vec3 pos, List<String> commands) {
+        return run(server, level, pos, null, commands, true, As.GM, true);
     }
 
     /** The source {@link #runAs} uses (zone checks before running). */

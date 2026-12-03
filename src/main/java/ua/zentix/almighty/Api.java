@@ -265,7 +265,7 @@ public final class Api {
                 // Box holds (VISION V22): lines whose edit box is known before they run (no macro, no moving execute).
                 var shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, as), a.strings("lines"), true);
                 // E3.2: the global settings its lines change go into its change.
-                return gm.consistency().recordAround(shapes, () -> CommandRunner.function(server, a, as));
+                return gm.consistency().recordAround(shapes, () -> functionRecorded(gm, a, as));
             });
         });
         // E6.6: resource packs on players. add {name, zip_base64 | files, players?: "all" | [names], required?, prompt?},
@@ -1053,6 +1053,9 @@ public final class Api {
                 Map<String, Object> vars = new java.util.HashMap<>(Map.of("server", gm.server(), "gm", api, "state", gm.state(), "args", args));
                 // Who asked: an approved script may act for its requester (its own code decides how).
                 vars.put("requester", a.caller().requester() == null ? null : a.caller().requester().toString());
+                // What its own code edits is not recorded (its commands are, each at the command): its change is partial.
+                ua.zentix.almighty.audit.Journal.Change running = ua.zentix.almighty.audit.Journal.current();
+                if (running != null) running.scripted();
                 Scripts.Result r = Scripts.run(compiled, vars);
                 JsonObject out = new JsonObject();
                 out.addProperty("ok", r.ok());
@@ -1246,6 +1249,16 @@ public final class Api {
                 i -> CommandRunner.commands(gm.server(), oneLine(a, lines.get(i)), as).getAsJsonArray());
     }
 
+    /**
+     * A function the owner runs in one go (vanilla runs its lines): the journal records it around the whole run, its
+     * lines' boxes, spawn places and item targets read before it ({@code CommandRecord.around}).
+     */
+    private static JsonElement functionRecorded(GmServer gm, Args a, CommandRunner.As as) throws RpcException {
+        var source = CommandRunner.sourceFor(gm.server(), a, as);
+        var lines = ua.zentix.almighty.policy.Confirmations.commands("function", a.raw());
+        return gm.commandRecord().around(source, lines, () -> CommandRunner.function(gm.server(), a, as));
+    }
+
     /** The call's parameters with {@code commands} set to one line (functions' line-by-line runs). */
     private static Args oneLine(Args a, String line) {
         JsonObject one = a.raw().deepCopy();
@@ -1338,7 +1351,7 @@ public final class Api {
             // Box holds (VISION V22): the owner's own work holds its boxes too (it is not refused by them).
             var shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, decided.as()), lines, true);
             // E3.2: the global settings its lines change go into its change (one go: vanilla runs the function).
-            return undoable(decided.effects(), gm.consistency().recordAround(shapes, () -> CommandRunner.function(server, a, decided.as())));
+            return undoable(decided.effects(), gm.consistency().recordAround(shapes, () -> functionRecorded(gm, a, decided.as())));
         }
         JsonArray results = new JsonArray();
         boolean ok = true;

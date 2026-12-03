@@ -36,18 +36,17 @@ import java.util.UUID;
 import java.util.function.Function;
 
 /**
- * The change journal (plan 4.9, step 8): every block write made while a GM call or GM job runs — builds, commands,
- * functions, scripts alike — is recorded with its state before and after (and the block entity data before), in
- * {@code <world>/almighty/changes/<id>.bin}, appended as it happens, so a crash mid-build leaves an undoable change.
- * Undo is conflict-aware: a position goes back only if it still holds what the change put there. Besides blocks, a
- * change records what its call did to players' inventory slots ({@link PlayerSnapshot}) and the entities it summoned
- * (tagged {@code almighty.c<change>}, {@link #summonTag}), so undo discards them (in loaded chunks) and gives items back
- * (feedback F6); block entity edits (E3.3) too. Entities it killed, moved or rewrote and players' effects, experience,
- * game mode and place are not recorded (their effect is {@code undoable: none}); item drops are not recorded.
+ * The change journal (plan 4.9, step 8): undo reverts exactly what the GM's own operations recorded, and they record it
+ * at the operation itself, never through a hook on the game: a build's writes ({@code BuildJob}), a command's box, the
+ * entities it spawned and the slots of the players its item commands target ({@code CommandRecord}), global settings
+ * (the lane, {@code world/Consistency}). Each write goes into {@code <world>/almighty/changes/<id>.bin} with its state
+ * before and after (and the block entity data before), appended as it happens, so a crash mid-build leaves an undoable
+ * change. Undo is conflict-aware: a position goes back only while it holds what the change put there. What no operation
+ * records (explosions, fire and fluids spreading, entities killed or moved, a script's own Java edits, a GM datapack's
+ * functions) is not undone; the effect tables say {@code undoable: none} or {@code partial} and the change says so.
  *
- * <p>Recording is switched on per thread ({@link #current}) by the code that runs GM work, and read by the one hook
- * on {@code LevelChunk.setBlockState}; with nothing recording, the hook costs one volatile read. Server thread only,
- * except {@link #read} and the index, which are synchronized.
+ * <p>The change recording on this thread is {@link #current} (set by the code that runs GM work, {@link #with}).
+ * Server thread only, except {@link #read} and the index, which are synchronized.
  */
 public final class Journal {
     private static final Logger LOG = LogUtils.getLogger();
@@ -84,24 +83,20 @@ public final class Journal {
         this.maxAgeMs = Math.max(1, maxAgeMs);
     }
 
-    /** Any change open on any thread: the hook's fast path. */
+    /** Changes open on any thread ({@code status}). */
     private static final java.util.concurrent.atomic.AtomicInteger open = new java.util.concurrent.atomic.AtomicInteger();
     private static final ThreadLocal<Change> CURRENT = new ThreadLocal<>();
-
-    public static boolean recording() {
-        return open.get() > 0;
-    }
 
     public static Change current() {
         return CURRENT.get();
     }
 
     /**
-     * The hooks' entry ({@code mixin/BlockEntityEditMixin}): a block entity is about to be edited. While GM work records
-     * on this thread, its data before goes into the change once per position (E3.3); otherwise one volatile read.
+     * A block entity the GM's own operation is about to replace ({@code Mc.replaceBlockEntity}: an undo putting data
+     * back): while a change records on this thread, its data now goes into the change once per position (record type
+     * 10), so an undo of the undo puts it back.
      */
     public static void beforeEdit(net.minecraft.world.level.block.entity.BlockEntity be) {
-        if (!recording()) return;
         Change c = CURRENT.get();
         if (c == null || !(be.getLevel() instanceof net.minecraft.server.level.ServerLevel level)) return;
         String dim = Mc.id(level.dimension()).toString();
@@ -114,68 +109,11 @@ public final class Journal {
         }
     }
 
-    /**
-     * A block entity reports a change ({@code setChanged}, after the edit): one no before-hook saw and no block write
-     * covers (a mod's container, an item handler) makes the change's undo partial (E3.3).
-     */
-    public static void changed(net.minecraft.world.level.block.entity.BlockEntity be) {
-        if (!recording()) return;
-        Change c = CURRENT.get();
-        if (c == null || !(be.getLevel() instanceof net.minecraft.server.level.ServerLevel level)) return;
-        if (!c.writtenFull() && !c.covers(Mc.id(level.dimension()).toString(), be.getBlockPos())) c.unrecorded();
-    }
-
     /** How to read a block entity's data now (dimension → position → data or null), set by the server (E3.3). */
     private static volatile Function<String, Function<Long, CompoundTag>> reader;
 
     public static void reader(Function<String, Function<Long, CompoundTag>> read) {
         reader = read;
-    }
-
-    /** Make {@code change} the one recording on this thread (an explosion, a fire tick); returns the one before. */
-    public static Change enter(Change change) {
-        Change previous = CURRENT.get();
-        CURRENT.set(change);
-        return previous;
-    }
-
-    /** Back to {@code previous} after {@link #enter}. */
-    public static void exit(Change previous) {
-        if (previous == null) {
-            CURRENT.remove();
-        } else {
-            CURRENT.set(previous);
-        }
-    }
-
-    /** The changes recording before each open step-out on this thread ({@link #stepOut}); a sentinel for none. */
-    private static final ThreadLocal<ArrayDeque<Object>> STEPPED_OUT = ThreadLocal.withInitial(ArrayDeque::new);
-    private static final Object NO_CHANGE = new Object();
-
-    /**
-     * What happens next on this thread is not the GM's own operation and is never recorded, even inside a GM call, until
-     * {@link #stepBack}: an explosion destroying blocks ({@code mixin/ExplosionMixin}: a command damaging an end crystal)
-     * and a block destroyed with its drops ({@code mixin/LevelMixin}: {@code setblock|fill … destroy}). Recorded, an undo
-     * would put a chest back full while its contents lie on the ground; both read {@code undoable: none}.
-     */
-    public static void stepOut() {
-        Change previous = CURRENT.get();
-        STEPPED_OUT.get().push(previous == null ? NO_CHANGE : previous);
-        if (previous != null) CURRENT.remove();
-    }
-
-    /**
-     * Tick end, server thread: step-outs that threw past their RETURN hook are dropped (their call's own {@link #with}
-     * has put its change back by then; a step-out never spans ticks).
-     */
-    public static void unwindStepOuts() {
-        STEPPED_OUT.get().clear();
-    }
-
-    /** The step-out ended: the change recording before it records again. */
-    public static void stepBack() {
-        Object previous = STEPPED_OUT.get().poll();
-        if (previous instanceof Change c) CURRENT.set(c);
     }
 
     /** Run with {@code change} recording on this thread (null: nothing recorded), restoring the previous one. */
@@ -263,18 +201,25 @@ public final class Journal {
 
         /** Why this change is not fully undoable ({@code failed}, {@code truncated}), or null. */
         public String partial() {
-            return failed ? "failed" : truncated ? "truncated" : unrecorded ? "unrecorded" : unrestorable ? "effects" : null;
+            return failed ? "failed" : truncated ? "truncated" : unrecorded ? "unrecorded" : scripted ? "script" : unrestorable ? "effects" : null;
         }
 
         /** One of its commands has an effect undo does not fully bring back (its table entry's {@code undoable}, G59). */
         private boolean unrestorable;
+
+        /** A script ran in it: what its own code edited is not recorded, only its commands (its undo is partial). */
+        private boolean scripted;
+
+        public void scripted() {
+            scripted = true;
+        }
 
         /** A command of this change ran an effect the tables mark {@code none} or {@code partial}: its undo is partial (G59). */
         public void unrestorable() {
             unrestorable = true;
         }
 
-        /** It changed what the journal does not record (scores, teams, boss bars, E3.2; a mod's container or item handler, E3.3; a script's or rule's global setting, G51): its undo is partial. */
+        /** It changed what the journal does not record (scores, teams, boss bars, E3.2; what execute store or summon wrote, a write too large to copy; a script's or rule's global setting, G51): its undo is partial. */
         public void unrecorded() {
             unrecorded = true;
         }
@@ -334,11 +279,6 @@ public final class Journal {
             return e != null && e.containsKey(pos.asLong()) || w != null && w.contains(pos.asLong());
         }
 
-        /** Whether its written positions outgrew what it remembers: then an uncovered {@code setChanged} says nothing. */
-        boolean writtenFull() {
-            return writtenCount >= WRITTEN_MAX;
-        }
-
         /** The block entities it edited (dimension index → position → data before), for their after-records at its end. */
         private void afterEdits() {
             Function<String, Function<Long, CompoundTag>> read = Journal.reader;
@@ -365,12 +305,6 @@ public final class Journal {
                 }
             }
         }
-        /**
-         * Block entity data saved just before its contents were cleared for a write at that position ({@link #cleared}):
-         * the write's record takes it instead of the emptied entity, so an undo brings the chest back full.
-         */
-        private final Map<Long, CompoundTag> clearedTags = new java.util.HashMap<>();
-        private final Map<Long, String> clearedDims = new java.util.HashMap<>();
         /** Where it wrote: dimension → {lo, hi} of every position it recorded (box holds, world/Holds). */
         private final Map<String, int[][]> bounds = new LinkedHashMap<>();
         /** Kept in the index though it wrote no record: what it did is listed beside it (documents, actions). */
@@ -438,20 +372,6 @@ public final class Journal {
         }
 
         /**
-         * A container at {@code pos} is about to be emptied before a write there ({@code Clearable.tryClear} in
-         * {@code /fill}, {@code /setblock}, {@code /clone} on 1.21.1; a build's own clear): keep its full data for that
-         * write's record. Bounded: one entry per position, consumed by the write.
-         */
-        public void cleared(String dim, BlockPos pos, CompoundTag tag) {
-            if (closed || failed || tag == null) return;
-            long key = pos.asLong();
-            if (clearedTags.containsKey(key) && dim.equals(clearedDims.get(key))) return;
-            if (clearedTags.size() >= 65_536) return;
-            clearedTags.put(key, tag);
-            clearedDims.put(key, dim);
-        }
-
-        /**
          * What a build write left in a container at {@code pos} (a hash of its contents; 0: none): record type 8 (E3.1).
          * An undo puts such a container back only while it still holds exactly that, so a chest someone filled since
          * stays, while one the change itself filled (an undo that brought it back full) is no conflict.
@@ -472,16 +392,6 @@ public final class Journal {
             } catch (IOException e) {
                 failed(e);
             }
-        }
-
-        /** The data to record for a write at {@code pos}: what {@link #cleared} kept, else the entity as it is. */
-        public CompoundTag before(String dim, BlockPos pos, CompoundTag now) {
-            if (clearedTags.isEmpty()) return now;
-            long key = pos.asLong();
-            if (!dim.equals(clearedDims.get(key))) return now;
-            clearedDims.remove(key);
-            CompoundTag kept = clearedTags.remove(key);
-            return kept != null ? kept : now;
         }
 
         private void open() throws IOException {
@@ -515,7 +425,7 @@ public final class Journal {
             failed = true;
         }
 
-        /** The hook: one block write of this change. */
+        /** One block write of this change, recorded by the operation that made it ({@code BuildJob}, {@code CommandRecord}). */
         public void record(String dim, BlockPos pos, BlockState before, BlockState after, CompoundTag tagBefore) {
             if (closed || failed) return;
             // Half the budget: a truncated change still leaves room for the changes after it, so it is not the first one
@@ -585,7 +495,7 @@ public final class Journal {
         }
 
         /**
-         * The hook on a fresh entity (a summon, a script's spawn): tagged {@link #summonTag} (a vanilla scoreboard tag,
+         * An entity this change's command spawned ({@code CommandRecord}): tagged {@link #summonTag} (a vanilla scoreboard tag,
          * saved with the entity) and recorded, so an undo can discard it. Server thread.
          */
         public void summoned(String dim, net.minecraft.world.entity.Entity entity) {
@@ -975,6 +885,7 @@ public final class Journal {
         if (c.truncated) e.addProperty("truncated", true);
         if (c.unrecorded) e.addProperty("unrecorded", true);
         if (c.unrestorable) e.addProperty("unrestorable", true);
+        if (c.scripted) e.addProperty("script", true);
         if (c.partial() != null) e.addProperty("undo", "partial");
     }
 
@@ -982,7 +893,8 @@ public final class Journal {
     public static String partialWords(String why) {
         return switch (why) {
             case "truncated" -> "it wrote more positions than the journal keeps for one change: undo puts back only the first ones it recorded";
-            case "unrecorded" -> "it changed scores, teams, boss bars, a mod's container or a container the journal could not keep, or a script's or rule's command changed a global setting (time, weather, a game rule, difficulty, the world border): undo does not put that back";
+            case "unrecorded" -> "it changed what the journal does not record (scores, teams, boss bars, what execute store or execute summon wrote, a write too large to copy, or a script's or rule's global setting such as time, weather or a game rule): undo does not put that back";
+            case "script" -> "a script ran: undo puts back what its commands recorded, not what its own code changed in the world";
             case "effects" -> "some of its commands change what undo does not bring back (an advancement, a spawn point, a recipe, a biome; each command's undoable says which): undo restores the rest";
             default -> "its journal could not be written to disk: undo puts back only what was written before that";
         };

@@ -23,31 +23,20 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Player inventory snapshots for undo (feedback F6, technical design §4.1): around a GM call that can touch players (a
- * command, function, script, {@code give}, an undo), each online player's inventory slots are taken before and after;
- * what the call changed is written into its journal change as one delta per player. Undo restores each slot only where
- * it still holds what the change left (conflict-aware, as blocks): a slot that holds more of the same item since keeps
- * the later items. Only items are recorded: the GM gives and takes them, and nothing else about a player is the GM's
- * to put back. Effects, experience, game mode and place are not recorded (their commands are {@code undoable: none}).
+ * Player inventory slots for undo (feedback F6): an item command the GM runs ({@code give}, {@code clear},
+ * {@code item … entity}, {@code loot give}, {@code enchant}: kind {@code ITEMS} in the effect tables) has the slots of
+ * the players it targets copied before and after it ({@code CommandRecord}); what it changed is written into its journal
+ * change as one delta per player, and an undo's own slot changes likewise. Undo restores each slot only where it still
+ * holds what the change left (conflict-aware, as blocks): a slot that holds more of the same item since keeps the later
+ * items. Only items are recorded: the GM gives and takes them, and nothing else about a player is the GM's to put back.
+ * Cost: one copy of each targeted player's slots before and after ({@code GmUndoGameTests.snapshotCostPerPlayer}).
+ * Bots (the agents' own players) are left out.
  *
- * <p>Why a diff of every online player rather than the call's parsed targets: commands, functions, scripts and mod
- * commands resolve their targets only at run time (selectors, {@code execute as}, Groovy), and the diff sees every one
- * of them without parsing. Cost: one copy of each player's non-empty slots before and after the call, measured in
- * {@code GmUndoGameTests.snapshotCostPerPlayer}. Bots (the agents' own players) are left out. A player who dies in
- * the call is left out too: their items lie where they died, and restoring the slots would duplicate them.
- *
- * <p>Not covered: the ender chest, effects, experience, game mode, place, attributes, advancements, a player's items
- * moved into a container by a script (container contents are not journaled), and changes made later by bot programs
- * or rules.
+ * <p>Not covered: the ender chest, effects, experience, game mode, place, attributes, advancements, a script's own Java
+ * edits of a player, and what bot programs do.
  */
 public final class PlayerSnapshot {
     private PlayerSnapshot() {}
-
-    /** Methods whose calls can touch players: their changes carry player deltas. */
-    static final Set<String> WATCHED = Set.of("command", "function", "script", "undo");
-
-    /** The change whose players are being watched on this thread: nested server-thread calls of it are not watched twice. */
-    private static final ThreadLocal<Journal.Change> WATCHING = new ThreadLocal<>();
 
     /** One inventory slot the call changed (vanilla slot numbers: 0–35 main, 36–39 armour, 40 off hand). */
     public record Slot(int slot, ItemStack before, ItemStack after) {
@@ -89,36 +78,42 @@ public final class PlayerSnapshot {
         return new Delta(b.player.getUUID(), Mc.name(b.player.getGameProfile()), slots);
     }
 
+    /** The online players among {@code players} as they are now (bots left out: the agents' own players). */
+    static List<Live> capture(java.util.Collection<ServerPlayer> players) {
+        List<Live> out = new ArrayList<>();
+        for (ServerPlayer p : players) if (!(p instanceof ua.zentix.almighty.bot.BotPlayer)) out.add(capture(p));
+        return out;
+    }
+
     /**
-     * Run {@code work} (server thread) with the online players watched for {@code change}: what it changed on each is
-     * recorded into the change. Nothing is watched without a change, for a method that cannot touch players, or when
-     * an outer call of the same change already watches.
+     * What changed on each captured player since {@link #capture}, recorded into {@code change} as one delta per player
+     * (server thread). A player who died meanwhile is left out: their items lie where they died, and restoring the slots
+     * would duplicate them.
      */
-    public static <T, E extends Exception> T around(MinecraftServer server, Journal.Change change, Dispatch.ThrowingSupplier<T, E> work) throws E {
-        if (change == null || !WATCHED.contains(change.method) || WATCHING.get() != null || server == null) return work.get();
-        List<Live> before = new ArrayList<>();
-        for (ServerPlayer p : server.getPlayerList().getPlayers()) {
-            if (!(p instanceof ua.zentix.almighty.bot.BotPlayer)) before.add(capture(p));
+    static void record(MinecraftServer server, Journal.Change change, List<Live> before) {
+        if (before.isEmpty() || change == null) return;
+        RegistryOps<Tag> ops = server.registryAccess().createSerializationContext(NbtOps.INSTANCE);
+        for (Live b : before) {
+            try {
+                if (b.player.isRemoved() || b.player.isDeadOrDying()) continue;
+                Delta d = diff(b, capture(b.player));
+                if (d != null) change.player(d, (CompoundTag) Delta.CODEC.encodeStart(ops, d).getOrThrow());
+            } catch (RuntimeException e) {
+                com.mojang.logging.LogUtils.getLogger().warn("Almighty journal: could not record {}'s inventory: {}",
+                        Mc.name(b.player.getGameProfile()), e.toString());
+            }
         }
-        WATCHING.set(change);
+    }
+
+    /** Capture {@code players}, run {@code work}, then record what it changed on them into {@code change}. */
+    public static <T, E extends Exception> T around(MinecraftServer server, Journal.Change change, java.util.Collection<ServerPlayer> players,
+                                                    Dispatch.ThrowingSupplier<T, E> work) throws E {
+        if (change == null || players.isEmpty()) return work.get();
+        List<Live> before = capture(players);
         try {
             return work.get();
         } finally {
-            WATCHING.remove();
-            if (!before.isEmpty()) {
-                RegistryOps<Tag> ops = server.registryAccess().createSerializationContext(NbtOps.INSTANCE);
-                for (Live b : before) {
-                    try {
-                        // Died in the call: the items lie where they died; restoring the slots would duplicate them.
-                        if (b.player.isRemoved() || b.player.isDeadOrDying()) continue;
-                        Delta d = diff(b, capture(b.player));
-                        if (d != null) change.player(d, (CompoundTag) Delta.CODEC.encodeStart(ops, d).getOrThrow());
-                    } catch (RuntimeException e) {
-                        com.mojang.logging.LogUtils.getLogger().warn("Almighty journal: could not record {}'s inventory: {}",
-                                Mc.name(b.player.getGameProfile()), e.toString());
-                    }
-                }
-            }
+            record(server, change, before);
         }
     }
 

@@ -110,6 +110,12 @@ public final class GmServer {
     private final Rules rules;
     private final Bots bots;
     private final ua.zentix.almighty.policy.effect.Effects effects;
+    /** The journal's record of each GM command, at the command (undo reverts what the GM's own operations recorded). */
+    private ua.zentix.almighty.audit.CommandRecord commandRecord;
+
+    public ua.zentix.almighty.audit.CommandRecord commandRecord() {
+        return commandRecord;
+    }
     private final Dispatch dispatch;
     private final Tickets tickets = new Tickets(System::currentTimeMillis);
     /** Players' requests as leased work items (scaling X1). */
@@ -302,7 +308,7 @@ public final class GmServer {
         this.profiles = new ua.zentix.almighty.policy.Profiles.Loaded(almightyConfig.resolve("profiles"), worldAlmighty.resolve("world.toml"));
         this.rightsDir = almightyConfig.resolve("rights");
         this.dataPacks = new ua.zentix.almighty.packs.DataPacks(server, worldAlmighty, server.getWorldPath(LevelResource.DATAPACK_DIR),
-                reloads, this::packChange);
+                reloads);
         // E6.4: what a pack defines is read on the server thread (the dispatcher, tags and selectors live there).
         dataPacks.classifier(files -> onMain(() -> ua.zentix.almighty.packs.PackKinds.classify(server, effects, files)).join());
         this.files = new ua.zentix.almighty.policy.ConfigFiles(almightyConfig, policies, gate, ua.zentix.almighty.policy.ConfigFiles.digest(decisions))
@@ -337,6 +343,8 @@ public final class GmServer {
                 : consistency.heldAgainst(ua.zentix.almighty.world.Holds.owner(c.requester, c.agent), source, command));
         // G51: a script's or rule's command that changes a global setting leaves its change partly undoable, said so.
         ua.zentix.almighty.act.CommandRunner.globalCheck((source, command) -> consistency != null && consistency.unrecordedGlobal(source, command));
+        // Undo reverts what the GM's own operations recorded: each command records itself, read from the effect tables.
+        ua.zentix.almighty.act.CommandRunner.recorder(commandRecord = new ua.zentix.almighty.audit.CommandRecord(effects::table));
         // Principle 4 (G18): every policy refusal names who can allow it, in plain words.
         dispatch.explain((caller, e) -> ua.zentix.almighty.policy.Gate.explain(e,
                 ua.zentix.almighty.policy.Nodes.deciders(ua.zentix.almighty.policy.Role.OWNER, caller.requester())));
@@ -929,7 +937,6 @@ public final class GmServer {
         usedThisTick += System.nanoTime() - jobsStart;
         areas.tick(server.getTickCount());
         closeRuleChanges(false);
-        Journal.unwindStepOuts();
         // The owner's journal bounds, read again as the config file changes (E3.7).
         if (server.getTickCount() % 20 == 0) journal.limits(journalBytes(), journalAge());
         journal.flush();
@@ -1011,7 +1018,6 @@ public final class GmServer {
      */
     void stop() {
         reloads.stop();
-        dataPacks.stop();
         stopped = true;
         ua.zentix.almighty.packs.PackHost.uninstall();
         ua.zentix.almighty.documents.DocumentStore.listen(null);
@@ -1853,21 +1859,6 @@ public final class GmServer {
     /** Open journal changes of declarative rules, by creator and rule; closed after {@link #RULE_CHANGE_TICKS}. */
     private final java.util.Map<String, Journal.Change> ruleChanges = new java.util.HashMap<>();
     private final java.util.Map<String, Long> ruleChangeOpened = new java.util.HashMap<>();
-
-    /**
-     * The open change for a GM datapack's functions (E6.3, server thread): one per pack, open for up to
-     * {@link #RULE_CHANGE_TICKS} as a rule's (method {@code pack <name>}, agent {@code internal}: the pack is the owner's,
-     * what its functions do is the GM's work, so {@code undo since … all} reverts it).
-     */
-    private Journal.Change packChange(String pack) {
-        String key = "pack/" + pack;
-        Journal.Change open = ruleChanges.get(key);
-        if (open != null) return open;
-        Journal.Change change = journal.begin(ua.zentix.almighty.bridge.Caller.INTERNAL.name(), "pack " + pack, null);
-        ruleChanges.put(key, change);
-        ruleChangeOpened.put(key, (long) server.getTickCount());
-        return change;
-    }
 
     /**
      * The open change for this rule's writes (server thread), opening one if none is open. Public for GameTests
@@ -2983,6 +2974,7 @@ public final class GmServer {
         JsonObject d = journal.describe(id);
         if (d == null) return null;
         for (String why : List.of("failed", "truncated", "unrecorded")) if (d.has(why) && d.get(why).getAsBoolean()) return why;
+        if (d.has("script") && d.get("script").getAsBoolean()) return "script";
         if (d.has("unrestorable") && d.get("unrestorable").getAsBoolean()) return "effects";
         return null;
     }
@@ -3034,7 +3026,15 @@ public final class GmServer {
         if (!deltas.isEmpty()) {
             JsonArray players = new JsonArray();
             JsonArray offline = new JsonArray();
-            for (var r : ua.zentix.almighty.audit.PlayerSnapshot.restore(server, deltas, null, journal.takenSlots(id)).players()) {
+            // The undo's own slot changes go into its change (a redo gives them back), recorded here at the operation.
+            java.util.Map<java.util.UUID, net.minecraft.server.level.ServerPlayer> online = new java.util.LinkedHashMap<>();
+            for (var d : deltas) {
+                var p = server.getPlayerList().getPlayer(d.player());
+                if (p != null) online.put(p.getUUID(), p);
+            }
+            var outcome = ua.zentix.almighty.audit.PlayerSnapshot.around(server, Journal.current(), online.values(),
+                    () -> ua.zentix.almighty.audit.PlayerSnapshot.restore(server, deltas, null, journal.takenSlots(id)));
+            for (var r : outcome.players()) {
                 players.add(r.json());
                 if (r.online()) journal.markRestored(id, r.player());
                 else offline.add(r.name());
@@ -3303,13 +3303,7 @@ public final class GmServer {
             try {
                 // Completed inside the caller's scope: continuations that run here (thenCompose on the server thread)
                 // still act as this caller, so a job they submit is tagged with the right agent.
-                // Players are watched around calls that can touch them: what it did to each goes into its change (F6).
-                // Completed after the watch has recorded (G46): completing runs the call's end, which on this thread
-                // releases the change at once, and a released change takes no player delta.
-                Dispatch.as(caller, () -> Journal.with(change, () -> {
-                    T value = ua.zentix.almighty.audit.PlayerSnapshot.around(server, change, call::run);
-                    return out.complete(value);
-                }));
+                Dispatch.as(caller, () -> Journal.with(change, () -> out.complete(call.run())));
             } catch (VirtualMachineError e) {
                 if (!(e instanceof StackOverflowError)) throw e;
                 out.completeExceptionally(e);

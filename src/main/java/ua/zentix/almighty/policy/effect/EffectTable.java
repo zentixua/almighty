@@ -230,6 +230,51 @@ public final class EffectTable {
         return paths.size();
     }
 
+    /**
+     * How the journal records a command (undo reverts only what the GM's own operations recorded, at the operation,
+     * {@code audit/CommandRecord}): {@code NOTHING} for reads and chat; {@code BOX} copies the box its entry names before
+     * and after it runs; {@code AT} tags the entities new where it spawns them; {@code ITEMS} diffs the slots of the
+     * players it targets; {@code SETTINGS} is recorded by the global lane ({@code world/Globals}); {@code PARTIAL}: undo
+     * does not bring it back (its table says none or partial), so its change is partial; {@code UNRECORDED}: the table
+     * says journal yet names no way to record it (a mod's entry without a box), so its change is partial too.
+     */
+    public enum Recorded { NOTHING, BOX, AT, ITEMS, SETTINGS, PARTIAL, UNRECORDED }
+
+    /** Kinds whose commands change nothing undo could bring back: reads, looks and chat. */
+    public static boolean readLike(String kind) {
+        return kind.equals(Effect.READ) || kind.equals("others.observe") || kind.startsWith("chat.");
+    }
+
+    private static final Set<String> ITEM_KINDS = Set.of("self.items", "others.give", "others.take");
+
+    /** How the journal records the command whose path matched {@code m} (null: unclassified, a mod's). */
+    public Recorded recorded(Match m) {
+        if (m == null) return undoable(Effect.MODS) == Undoable.JOURNAL ? Recorded.UNRECORDED : Recorded.PARTIAL;
+        Entry e = m.entry();
+        Undoable weakest = null;
+        boolean settings = true;
+        for (Target t : Target.values()) {
+            String k = e.kind(t);
+            if (readLike(k)) continue;
+            weakest = Undoable.min(weakest, undoable(m, t, k));
+            if (!k.equals("world.shared") && !k.equals("world.rules")) settings = false;
+        }
+        if (weakest == null) return Recorded.NOTHING;
+        Undoable here = undoable(m, Target.NONE, e.kind(Target.NONE));
+        if (e.box() != null) return here == Undoable.NONE ? Recorded.PARTIAL : Recorded.BOX;
+        if (e.at() != null) return here == Undoable.NONE ? Recorded.PARTIAL : Recorded.AT;
+        for (Target t : List.of(Target.SELF, Target.OTHERS)) {
+            if (ITEM_KINDS.contains(e.kind(t)) && undoable(m, t, e.kind(t)) == Undoable.JOURNAL) return Recorded.ITEMS;
+        }
+        if (weakest != Undoable.JOURNAL) return Recorded.PARTIAL;
+        return settings ? Recorded.SETTINGS : Recorded.UNRECORDED;
+    }
+
+    /** Every path whose entry says journal for some target: what the journal must record ({@link #recorded}). */
+    public java.util.Set<String> paths() {
+        return paths.keySet();
+    }
+
     /** The longest prefix of {@code path} (dotted literals) the table names; null if none. */
     public Match lookup(List<String> path) {
         for (int n = path.size(); n > 0; n--) {

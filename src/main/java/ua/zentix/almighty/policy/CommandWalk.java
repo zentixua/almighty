@@ -71,11 +71,15 @@ public final class CommandWalk {
 
         /**
          * Positions the box between two coordinate arguments covers ({@code box}: their names, an effect-table entry's
-         * {@code box}), summed over every fork, each corner read with that fork's source; 0 without both.
+         * {@code box}; a destination corner after them is a copy of the same size and not counted), summed over every
+         * fork, each corner read with that fork's source; 0 without both.
          */
         public long volume(List<String> box) {
             if (box == null || last == null) return 0;
-            ParsedArgument<CommandSourceStack, ?> a = last.getArguments().get(box.get(0)), b = last.getArguments().get(box.get(1));
+            var args = last.getArguments();
+            String na = ua.zentix.almighty.policy.effect.EffectTable.Entry.argument(box.get(0), args.keySet()),
+                    nb = ua.zentix.almighty.policy.effect.EffectTable.Entry.argument(box.get(1), args.keySet());
+            ParsedArgument<CommandSourceStack, ?> a = na == null ? null : args.get(na), b = nb == null ? null : args.get(nb);
             if (a == null || b == null || !(a.getResult() instanceof Coordinates ca) || !(b.getResult() instanceof Coordinates cb)) return 0;
             double total = 0;
             for (CommandSourceStack src : sources) {

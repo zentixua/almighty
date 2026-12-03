@@ -30,7 +30,11 @@ import java.util.TreeMap;
  * limit (G101: a particle count that freezes every client that sees it); {@code "as_others": "<kind>"} is the kind when
  * an {@code execute} makes another player run it (G109: speaking or spending as them); {@code "box": ["<corner>",
  * "<corner>"]} names the two coordinate arguments of the box the command writes, counted per fork for the tick's volume
- * bound ({@code CommandVolume}) and charged as blocks (with what each placed block carries). Vanilla's
+ * bound ({@code CommandVolume}) and charged as blocks (with what each placed block carries), and copied by the journal
+ * before and after it runs ({@code audit/CommandRecord}); a third element names the destination corner of a copy
+ * ({@code clone}); {@code "at": "<coordinate argument>"} names where it spawns entities ({@code summon}), which the
+ * journal tags for undo. An argument named differently on another game version is given as alternatives,
+ * {@code "target|targetPos"}. Vanilla's
  * table ships as {@code data/minecraft/almighty/effects/vanilla.json}; a mod or datapack adds its own file (Incoming's
  * strikes as {@code world.explosive}) or overrides one by the same path in a higher pack, as notes are overridden.
  * Files apply in id order, so a later file's path replaces an earlier one's. The longest path prefix decides
@@ -102,13 +106,24 @@ public final class EffectTable {
      * (empty: the default).
      */
     public record Entry(String kind, Map<Target, String> byTarget, String size, int reach, Map<Target, Undoable> undoable, Integer lane,
-                        Boolean holds, Map<String, Double> caps, String asOthers, List<String> box) {
+                        Boolean holds, Map<String, Double> caps, String asOthers, List<String> box, String at) {
         public Entry(String kind, Map<Target, String> byTarget) {
-            this(kind, byTarget, null, 0, Map.of(), null, null, Map.of(), null, null);
+            this(kind, byTarget, null, 0, Map.of(), null, null, Map.of(), null, null, null);
         }
 
-        Entry withBox(List<String> box) {
-            return new Entry(kind, byTarget, size, reach, undoable, lane, holds, caps, asOthers, box);
+        /** The box and spawn place an earlier file named, where this entry names none (an override keeps them). */
+        Entry keeping(Entry earlier) {
+            return new Entry(kind, byTarget, size, reach, undoable, lane, holds, caps, asOthers, box != null ? box : earlier.box,
+                    at != null ? at : earlier.at);
+        }
+
+        /**
+         * The argument of {@code names} (a {@code box} element or {@code at}: alternatives by {@code |}, as an argument is
+         * named on another game version) that {@code arguments} holds; null if none.
+         */
+        public static String argument(String names, java.util.Set<String> arguments) {
+            for (String n : names.split("\\|")) if (arguments.contains(n)) return n;
+            return null;
         }
 
         /** The entry's own undoable for a target; null: the kind's default. */
@@ -266,8 +281,9 @@ public final class EffectTable {
                 String path = c.getKey().toLowerCase(Locale.ROOT);
                 try {
                     Entry entry = entry(c.getValue()), earlier = out.get(path);
-                    // The box is what the command writes, not a judgement: an override that leaves it out keeps it.
-                    if (entry.box() == null && earlier != null && earlier.box() != null) entry = entry.withBox(earlier.box());
+                    // The box and the spawn place are what the command writes, not a judgement: an override that leaves
+                    // them out keeps them (the volume bound, the quota and the journal's recording stay on).
+                    if (earlier != null) entry = entry.keeping(earlier);
                     out.put(path, entry);
                 } catch (IllegalArgumentException e) {
                     errors.add(name + ": " + path + ": " + e.getMessage());
@@ -334,8 +350,8 @@ public final class EffectTable {
         if (v.getAsJsonObject().has("kind")) {
             JsonObject o = v.getAsJsonObject();
             for (String k : o.keySet()) {
-                if (!Set.of("kind", "size", "reach", "undoable", "lane", "holds", "caps", "as_others", "box").contains(k)) {
-                    throw new IllegalArgumentException("unknown key " + k + " (kind, size, reach, undoable, lane, holds, caps, as_others, box)");
+                if (!Set.of("kind", "size", "reach", "undoable", "lane", "holds", "caps", "as_others", "box", "at").contains(k)) {
+                    throw new IllegalArgumentException("unknown key " + k + " (kind, size, reach, undoable, lane, holds, caps, as_others, box, at)");
                 }
             }
             if (!o.get("kind").isJsonPrimitive()) throw new IllegalArgumentException("kind: a kind");
@@ -354,7 +370,7 @@ public final class EffectTable {
             return new Entry(kind(o.get("kind").getAsString()), Map.of(), size, reach, o.has("undoable") ? undoable(o.get("undoable")) : Map.of(),
                     o.has("lane") ? lane(o.get("lane")) : null, o.has("holds") ? holds(o.get("holds")) : null,
                     o.has("caps") ? caps(o.get("caps")) : Map.of(), o.has("as_others") ? asOthers(o.get("as_others")) : null,
-                    o.has("box") ? box(o.get("box")) : null);
+                    o.has("box") ? box(o.get("box")) : null, o.has("at") ? at(o.get("at")) : null);
         }
         Map<Target, String> by = new java.util.EnumMap<>(Target.class);
         Map<Target, Undoable> undo = Map.of();
@@ -363,9 +379,14 @@ public final class EffectTable {
         Map<String, Double> caps = Map.of();
         String asOthers = null;
         List<String> box = null;
+        String at = null;
         for (Map.Entry<String, JsonElement> t : v.getAsJsonObject().entrySet()) {
             if (t.getKey().equals("box")) {
                 box = box(t.getValue());
+                continue;
+            }
+            if (t.getKey().equals("at")) {
+                at = at(t.getValue());
                 continue;
             }
             if (t.getKey().equals("as_others")) {
@@ -393,16 +414,34 @@ public final class EffectTable {
             by.put(target, kind(t.getValue().getAsString()));
         }
         if (by.isEmpty()) throw new IllegalArgumentException("no kinds");
-        return new Entry(null, by, null, 0, undo, lane, holds, caps, asOthers, box);
+        return new Entry(null, by, null, 0, undo, lane, holds, caps, asOthers, box, at);
     }
 
-    /** {@code ["<corner>", "<corner>"]}: the two coordinate arguments of the box a command writes. */
+    /**
+     * {@code ["<corner>", "<corner>"]}: the two coordinate arguments of the box a command writes; a third names the
+     * destination corner of a copy of that box ({@code clone}), which the journal records too.
+     */
     private static List<String> box(JsonElement v) {
-        if (!(v instanceof com.google.gson.JsonArray a) || a.size() != 2 || !(a.get(0) instanceof com.google.gson.JsonPrimitive p0) || !p0.isString()
-                || p0.getAsString().isBlank() || !(a.get(1) instanceof com.google.gson.JsonPrimitive p1) || !p1.isString() || p1.getAsString().isBlank()) {
-            throw new IllegalArgumentException("box: [\"<corner argument>\", \"<corner argument>\"]");
+        if (!(v instanceof com.google.gson.JsonArray a) || a.size() < 2 || a.size() > 3) {
+            throw new IllegalArgumentException("box: [\"<corner argument>\", \"<corner argument>\"] or with a third, the destination corner");
         }
-        return List.of(a.get(0).getAsString(), a.get(1).getAsString());
+        List<String> out = new java.util.ArrayList<>();
+        for (JsonElement e : a) out.add(argumentNames("box", e));
+        return List.copyOf(out);
+    }
+
+    /** {@code "<coordinate argument>"}: where a command spawns entities ({@code summon}'s {@code pos}). */
+    private static String at(JsonElement v) {
+        return argumentNames("at", v);
+    }
+
+    /** An argument name, or alternatives by {@code |} (one game version's name and another's). */
+    private static String argumentNames(String key, JsonElement v) {
+        if (!(v instanceof com.google.gson.JsonPrimitive p) || !p.isString() || p.getAsString().isBlank()
+                || java.util.Arrays.stream(p.getAsString().split("\\|", -1)).anyMatch(String::isBlank)) {
+            throw new IllegalArgumentException(key + ": a coordinate argument's name, or names by |");
+        }
+        return p.getAsString();
     }
 
     private static String asOthers(JsonElement v) {

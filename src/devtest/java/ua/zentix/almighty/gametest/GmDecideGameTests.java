@@ -28,6 +28,7 @@ import java.util.UUID;
 
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
+import static ua.zentix.almighty.gametest.GmGameTests.params;
 
 /**
  * Rights by effect (feedback F5): a request within the player's rights runs at
@@ -695,6 +696,60 @@ public final class GmDecideGameTests {
             remove(h, alex);
         }
         h.succeed();
+    }
+
+    /**
+     * G65, G66: a build is decided by the kind {@code blocks} where it builds, as a command's fill is, and TNT placed
+     * (by a setblock or a build) or set up in an entity's NBT (an explosive passenger, an ignited creeper) is an
+     * explosion: a zone denying {@code world.explosive} refuses each; one denying {@code blocks} refuses the build.
+     */
+    @GameTest(template = "floor", batch = "gm_decide_build_kinds")
+    public static void buildsAndPlacedExplosivesAreDecidedByKind(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "dc-bk", UUID.randomUUID());
+        var server = h.getLevel().getServer();
+        BlockPos in = h.absolutePos(new BlockPos(2, 2, 2)), out = h.absolutePos(new BlockPos(8, 2, 8));
+        String dim = ua.zentix.almighty.world.Dims.id(h.getLevel());
+        String zone = "[zones.spawn]\ndim = \"" + dim + "\"\nfrom = [" + (in.getX() - 2) + ", " + (in.getY() - 2) + ", " + (in.getZ() - 2)
+                + "]\nto = [" + (in.getX() + 2) + ", " + (in.getY() + 2) + ", " + (in.getZ() + 2) + "]\ndeny = ";
+        // A bot placing TNT is decided as world.explosive at the placement event, as a setblock of it (G65).
+        check(ua.zentix.almighty.bot.Bots.explosivePlacement(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.TNT),
+                net.minecraft.world.level.block.Blocks.AIR.defaultBlockState()), "TNT in a bot's hand is an explosive placement");
+        check(!ua.zentix.almighty.bot.Bots.explosivePlacement(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STONE),
+                net.minecraft.world.level.block.Blocks.STONE.defaultBlockState()), "stone is not");
+        try {
+            byEffect(h, gm, "creative-friends", UUID.randomUUID(), zone + "[\"world.explosive\"]\n");
+            // On 26.x a side-by-side test's claim source may refuse block-placing calls first; then nothing is checked.
+            if (!gm.claims().active()) {
+                String t = ticket(h, gm, alex, "boom here");
+                for (String c : java.util.List.of("setblock " + xyz(in) + " minecraft:tnt",
+                        "summon minecraft:zombie " + xyz(in) + " {Passengers:[{id:\"minecraft:tnt\",fuse:400}]}",
+                        "summon minecraft:creeper " + xyz(in) + " {ignited:1b}")) {
+                    RpcException e = refused(gm, "command", commands(t, c));
+                    check(e.details().has("layer") && e.details().get("layer").getAsString().equals("zone"), c + ": refused by the zone: " + e.getMessage());
+                }
+                RpcException tnt = refused(gm, "build", build(t, in, "minecraft:tnt"));
+                check(tnt.details().has("layer") && tnt.details().get("layer").getAsString().equals("zone"), "TNT built in the zone: " + tnt.getMessage());
+                run(gm, "build", build(t, in, "minecraft:stone"));
+                // A zone denying blocks refuses a build there, as it does a fill (G66); outside it builds.
+                gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n" + zone + "[\"blocks\"]\n"));
+                RpcException stone = refused(gm, "build", build(t, in, "minecraft:glass"));
+                check(stone.details().has("layer") && stone.details().get("layer").getAsString().equals("zone"), "a build in the zone: " + stone.getMessage());
+                run(gm, "build", build(t, out, "minecraft:glass"));
+            }
+        } finally {
+            server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(),
+                    "kill @e[type=!minecraft:player,distance=..16,x=" + in.getX() + ",y=" + in.getY() + ",z=" + in.getZ() + "]");
+            restore(h, gm, before);
+            remove(h, alex);
+        }
+        h.succeed();
+    }
+
+    private static JsonObject build(String ticket, BlockPos at, String block) {
+        return params("{\"ops\":[{\"op\":\"fill\",\"from\":[%d,%d,%d],\"to\":[%d,%d,%d],\"block\":\"%s\"}],\"wait\":0,\"for\":\"%s\"}",
+                at.getX(), at.getY() + 1, at.getZ(), at.getX(), at.getY() + 1, at.getZ(), block, ticket);
     }
 
     /**

@@ -403,4 +403,47 @@ public final class GmBlastGameTests {
                 })
                 .thenSucceed();
     }
+
+    /**
+     * G67: water the GM pours flows over torches and washes them away; the flow and the washed torches are in the
+     * change (no torch item lies free), so one undo takes the water away and puts every torch back.
+     */
+    @GameTest(template = "floor", batch = "gm_blast_water", timeoutTicks = 600)
+    public static void waterFlowIsUndone(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerLevel level = h.getLevel();
+        BlockPos water = h.absolutePos(new BlockPos(4, 2, 4));
+        List<BlockPos> torches = new ArrayList<>();
+        for (int x = -2; x <= 2; x++) {
+            for (int z = -2; z <= 2; z++) {
+                if (Math.abs(x) + Math.abs(z) != 2) continue;
+                BlockPos p = water.offset(x, 0, z);
+                level.setBlockAndUpdate(p, Blocks.TORCH.defaultBlockState());
+                torches.add(p);
+            }
+        }
+        long id = command(gm, String.format(Locale.ROOT, "setblock %d %d %d minecraft:water", water.getX(), water.getY(), water.getZ()));
+        AABB box = new AABB(water).inflate(4);
+        h.startSequence()
+                .thenWaitUntil(() -> {
+                    long washed = torches.stream().filter(p -> !level.getBlockState(p).is(Blocks.TORCH)).count();
+                    check(washed == torches.size(), "torches washed away so far: " + washed);
+                })
+                .thenExecute(() -> {
+                    check(level.getEntitiesOfClass(ItemEntity.class, box).isEmpty(), "a washed torch drops nothing while recorded");
+                    try {
+                        JsonObject r = gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"wait\":0}", id)).join().getAsJsonObject();
+                        check(r.get("positions").getAsInt() > torches.size(), "the flow and the torches are in the change: " + r);
+                    } catch (Exception e) {
+                        throw new GameTestAssertException(e.toString());
+                    }
+                })
+                .thenWaitUntil(() -> {
+                    for (BlockPos p : torches) check(level.getBlockState(p).is(Blocks.TORCH), "torch back at " + p + ": " + level.getBlockState(p));
+                    for (BlockPos p : BlockPos.betweenClosed(water.offset(-4, 0, -4), water.offset(4, 1, 4))) {
+                        check(level.getFluidState(p).isEmpty(), "no water left at " + p);
+                    }
+                })
+                .thenSucceed();
+    }
 }

@@ -952,13 +952,33 @@ class Limits(Base):
         r.accept(fakes.take("Ann", "l1"))
         await self.settle()
         self.assertEqual([{"reached": True, "reason": "model_limit"}], self.bridge.of("requests.limit"))
-        self.assertEqual(2, len(tries), "retried")
+        # G68: no retry inside the provider's limit; the request goes back to the queue uncounted, never closed failed.
+        self.assertEqual(1, len(tries), "not retried inside the limit")
+        self.assertEqual([{"lease": "l1", "lane": "talk"}], self.bridge.of("requests.handoff"), "released to the queue")
+        self.assertEqual([], [d for d in self.bridge.of("requests.done") if d.get("failed")], "never told it failed")
+        self.assertEqual({}, r.failures, "a model limit is no failure of the request")
         await r.dispatch_once()
         self.assertEqual([], self.bridge.of("requests.take"), "no new take while the limit holds")
         self.clock.t += 31
         await r.dispatch_once()
         self.assertEqual({"reached": False}, self.bridge.of("requests.limit")[-1])
         self.assertEqual(1, len(self.bridge.of("requests.take")))
+
+    async def test_a_master_after_a_lost_lease_checks_what_is_done(self):
+        """G70: a master take whose request lost a lease before (a killed runner) is told an earlier attempt was
+        interrupted, so it checks the world instead of doing the task a second time."""
+        r = self.make()
+        texts = []
+
+        def script(s, text):
+            texts.append(text)
+            return None
+        self.factory.script = script
+        take = fakes.take("Ann", "l9")
+        take.update({"lane": "master", "attempts": 1, "notes": ["spawn 20 wolves"]})
+        r.accept(take)
+        await self.settle()
+        self.assertTrue(texts and texts[0].startswith("A previous attempt at this task was interrupted"), texts[:1])
 
     async def test_the_spend_is_told_to_the_server(self):
         """G19: the last hour's model cost and the owner's budget reach the server, at most once a minute, so the GM can

@@ -723,10 +723,10 @@ public final class Journal {
                 if (tagBefore != null) NbtIo.write(tagBefore, out);
                 touched(d, pos.getX() >> 4, pos.getZ() >> 4);
                 if (writtenCount < WRITTEN_MAX && written.computeIfAbsent(d, k -> new it.unimi.dsi.fastutil.longs.LongOpenHashSet()).add(pos.asLong())) writtenCount++;
-                // Fire this change lit, and lava it poured: their spreading, burning and the fire lava lights belong to
-                // the change too (F8, G54).
+                // Fire this change lit, and any fluid it poured: their spreading, burning, what the flow washes away and
+                // the fire lava lights belong to the change too (F8, G54, G67).
                 if (after.getBlock() instanceof net.minecraft.world.level.block.BaseFireBlock
-                        || after.getFluidState().is(net.minecraft.tags.FluidTags.LAVA)) {
+                        || !after.getFluidState().isEmpty()) {
                     lit(dim, pos.asLong(), id);
                 }
                 // A strike snapshot of this change skips what the change recorded itself (F8b).

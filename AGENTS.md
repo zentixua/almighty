@@ -806,9 +806,9 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   Afterwards (F8, `audit/Afterwards`): an explosion whose direct source carries `almighty.c<change>`
   (`mixin/ExplosionMixin`: 1.21.1 `Explosion.finalizeExplosion`, 26.x `ServerExplosion.interactWithBlocks` and
   `createFire`, never the entity damage, so what a blast kills drops its loot), the ticks of
-  fire a change lit (`mixin/FireBlockMixin`) and of lava it poured (G54: its flow, `mixin/FlowingFluidMixin` on
-  `FlowingFluid.tick` for lava only, and the random tick that lights fire nearby, `mixin/LavaFluidMixin`; lava and
-  fire it writes are known in turn; lit and poured positions kept in `Journal.litAt`, 65 536 at most) record into
+  fire a change lit (`mixin/FireBlockMixin`) and of any fluid it poured (G54, G67: its flow, `mixin/FlowingFluidMixin`
+  on `FlowingFluid.tick`, so water washing a torch or crop away is the change's, its drop suppressed; and lava's random
+  tick that lights fire nearby, `mixin/LavaFluidMixin`; fluid and fire it writes are known in turn; lit and poured positions kept in `Journal.litAt`, 65 536 at most) record into
   that change through `Journal.extend` (`<id>.<k>.bin` beside `<id>.bin`, read after it, closed after 100 idle
   ticks; the index's `positions` grows, `afterwards` counts the files, and its `area`, `near` and `players` take
   what they touched, so the victim's restore finds a blast); a still-running change takes them itself. Frames a

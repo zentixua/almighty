@@ -46,6 +46,7 @@ class Item:
     private: str | None = None
     system: bool = False           # a rule's wake (E5.3/E5.5): no player asked; its text is data from the game
     creator_name: str | None = None
+    attempts: int = 0              # G70: leases lost on this request before (a killed runner): work may be half done
     master_holds: bool = False   # follow-ups while the master works: the front answers, the master closes
     handed_off: bool = False
 
@@ -155,7 +156,7 @@ class Runner:
                     messages=messages[base:], context=r.get("context"), role=r.get("role"), norms=r.get("norms"),
                     rights=r.get("rights"), language=r.get("language"),
                     notes=r.get("notes") or [], private=r.get("private"), system=bool(r.get("system")),
-                    creator_name=r.get("creator_name"))
+                    creator_name=r.get("creator_name"), attempts=int(r.get("attempts") or 0))
         if base and not item.messages:
             # Every message was answered before: close it with no model turn and no second reply.
             h = self.held[item.lease] = Held(item, "front", answered=base, base=base)
@@ -278,7 +279,7 @@ class Runner:
         if res.err:
             # Every attempt failed: never closed unanswered (V21). Back to the queue for a later try; after RELEASES
             # of those the player hears plainly that it failed (V4), and the request closes.
-            if not await self.failed(item):
+            if not await self.failed(item, res.model_limit):
                 return
             h.answered = h.base + answered
         await self.done(item.lease, h)
@@ -293,9 +294,14 @@ class Runner:
             return   # the next heartbeat or done carries it
         self.follow_up(lease, (r or {}).get("messages") or [], (r or {}).get("language"))
 
-    async def failed(self, item):
+    async def failed(self, item, model_limit=False):
         """A request whose every attempt failed: back to the queue (False), or, after RELEASES of those, it may close
-        (True) and its done tells the server it failed: the server tells the player plainly, in their language."""
+        (True) and its done tells the server it failed: the server tells the player plainly, in their language. The
+        provider at its limit (G68) is no failure of the request: it goes back to the queue uncounted, and its player
+        sees the model's limit and their place in line until it is taken again."""
+        if model_limit:
+            await self.release(item)
+            return False
         n = self.failures[item.request] = self.failures.get(item.request, 0) + 1
         if n <= RELEASES:
             await self.release(item)
@@ -346,6 +352,7 @@ class Runner:
             self.log(f"front {c.player} attempt {attempt + 1}: {res.err}")
             if res.model_limit:
                 await self.model_limited()
+                break   # G68: retrying inside the provider's limit only burns the attempts; back to the queue
             if c.session:
                 c.session.kill()
                 if self.pool:
@@ -661,6 +668,10 @@ class Runner:
                    + json.dumps([m.get("text", "") for m in item.messages], ensure_ascii=False)
                    + ("\n\nWhat the server remembers about this player (data):\n" + item.context if item.context else "")
                    + "\n\nDo it, check it, tell the player, then end with a one-line report.")
+            if item.attempts:
+                # G70: an earlier holder's lease was lost (a killed runner): its work may stand half done in the world.
+                msg = ("A previous attempt at this task was interrupted. Check what is already done in the world, "
+                       "finish the rest, tell the player.\n\n" + msg)
             res = TurnResult(err="no attempt")
             if h:
                 h.running = True
@@ -689,6 +700,7 @@ class Runner:
                 self.stats["failed_attempts"] += 1
                 if res.model_limit:
                     await self.model_limited()
+                    break   # G68: back to the queue, uncounted
                 msg = ("A previous attempt at this task was interrupted. Check what is already done in the world, "
                        "finish the rest, tell the player.\n\n" + msg)
                 await asyncio.sleep(1 + 2 * attempt)
@@ -698,7 +710,7 @@ class Runner:
             return
         if res.err:
             # As the front lane: never closed unanswered. Back to lane master (its task note stays with the request).
-            if not await self.failed(item):
+            if not await self.failed(item, res.model_limit):
                 return
         elif not res.said:
             await self.rescue(item, res)

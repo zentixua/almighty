@@ -662,11 +662,19 @@ public final class Memory {
         }
     }
 
-    /** A known player's UUID by name (any case); null if unknown. */
+    /** A known player's UUID by name: the exact name, else the only one in another case (G133); null if unknown or several. */
     public UUID uuidOf(String name) {
         synchronized (lock) {
-            for (Person p : people.values()) if (p.name.equalsIgnoreCase(name)) return p.id;
-            return null;
+            UUID folded = null;
+            int n = 0;
+            for (Person p : people.values()) {
+                if (p.name.equals(name)) return p.id;
+                if (p.name.equalsIgnoreCase(name)) {
+                    folded = p.id;
+                    n++;
+                }
+            }
+            return n == 1 ? folded : null;
         }
     }
 

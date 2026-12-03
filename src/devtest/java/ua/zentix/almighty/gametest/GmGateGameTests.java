@@ -432,17 +432,24 @@ public final class GmGateGameTests {
         h.succeed();
     }
 
-    /** F3: observe.self is the ticket's own player only: another player, or no ticket at all, still needs observe.players. */
+    /**
+     * F3: observe.self is the ticket's own player only: another player, or no ticket at all, still needs observe.players.
+     * G133: a case twin (an offline-mode server lets "self-a" and "Self-A" both in) is another player, by either spelling.
+     */
     @GameTest(template = "floor", batch = "gm_gate_self")
     public static void ticketCannotReadOthers(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
-        ServerPlayer me = player(h, "self-a", UUID.randomUUID()), other = player(h, "self-b", UUID.randomUUID());
+        ServerPlayer me = player(h, "self-a", UUID.randomUUID()), other = player(h, "self-b", UUID.randomUUID()),
+                twin = player(h, "Self-A", UUID.randomUUID());
         try {
             gm.policies().set(Policy.parse("preset = \"public\"\nidentity = \"proxy\""));
+            ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
             String t = ticket(h, gm, me, "where is self-b?");
             for (JsonObject p : new JsonObject[] {
                     params("{\"name\":\"self-b\",\"for\":\"%s\"}", t),
+                    params("{\"name\":\"Self-A\",\"for\":\"%s\"}", t),
+                    params("{\"name\":\"SELF-A\",\"for\":\"%s\"}", t),
                     params("{\"name\":\"self-a\"}")}) {
                 RpcException e = refused(gm, "player", p);
                 check(e.status() == 403 && e.details().get("node").getAsString().equals("almighty.observe.players"), "player " + p + ": " + e.getMessage());
@@ -458,6 +465,7 @@ public final class GmGateGameTests {
             gm.policies().set(before);
             h.getLevel().getServer().getPlayerList().remove(me);
             h.getLevel().getServer().getPlayerList().remove(other);
+            h.getLevel().getServer().getPlayerList().remove(twin);
         }
         h.succeed();
     }
@@ -673,7 +681,8 @@ public final class GmGateGameTests {
      * G55 (principle 7): what a permission plugin gives the players online that concerns others (an explicit
      * almighty.kind.others.harm, almighty.observe.players; {@code Nodes.handler} stands in for LuckPerms) and
      * observe.players or undo.any lowered below the mod's default by the owner's rights file are told to a joining player
-     * and listed by /almighty whoami, each with its source; the giver's own grant is not told to them.
+     * and listed by /almighty whoami, each with its source; the giver's own grant is not told to them. G130: a row
+     * lifted while a player is online is told to them at once, once.
      */
     @GameTest(template = "floor", batch = "gm_gate_plugin_lifts")
     public static void pluginLiftsAndLoweredNodesAreTold(GameTestHelper h) throws Exception {
@@ -681,11 +690,13 @@ public final class GmGateGameTests {
         var server = h.getLevel().getServer();
         Policy before = gm.policies().current();
         java.nio.file.Path file = gm.rightsDir().resolve("gametest-protecting.json");
-        ServerPlayer giver = player(h, "lift-giver", UUID.randomUUID()), joiner = player(h, "lift-joiner", UUID.randomUUID());
+        java.util.List<String> heard = new java.util.ArrayList<>();
+        ServerPlayer giver = player(h, "lift-giver", UUID.randomUUID()),
+                joiner = player(h, "lift-joiner", UUID.randomUUID(), c -> heard.add(c.getString()));
         try {
             gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n"));
             ua.zentix.almighty.policy.Nodes.refresh(server);
-            var line = ua.zentix.almighty.feed.FeedListeners.liftedLine(gm, joiner);
+            var line = ua.zentix.almighty.feed.LiftedNotices.line(gm, joiner);
             check(line == null || !line.getString().contains("lift-giver") && !line.getString().contains("(observe.players)"),
                     "nothing while every default holds: " + line);
             ua.zentix.almighty.policy.Nodes.handler(new ua.zentix.almighty.policy.Nodes.Handler() {
@@ -697,7 +708,7 @@ public final class GmGateGameTests {
                     return player.equals(giver.getUUID()) && kind.equals("others.harm") ? Boolean.TRUE : null;
                 }
             });
-            line = ua.zentix.almighty.feed.FeedListeners.liftedLine(gm, joiner);
+            line = ua.zentix.almighty.feed.LiftedNotices.line(gm, joiner);
             check(line != null && line.getString().contains("hurt or kill other players (player lift-giver)")
                     && line.getString().contains("see where other players are and what they see (player lift-giver)"), "the joiner is told: " + line);
             var rows = gm.gate().concerning(joiner.getUUID());
@@ -705,12 +716,21 @@ public final class GmGateGameTests {
                     "whoami lists it with its source: " + rows.stream().map(java.util.Arrays::toString).toList());
             check(gm.gate().concerning(giver.getUUID()).stream().noneMatch(r -> r[2].contains("lift-giver")), "not told to the giver themself");
             ua.zentix.almighty.policy.Nodes.handler(null);
+            gm.lifted().tick(gm, server.getPlayerList().getPlayers());
+            heard.clear();
             // The owner's rights file lowers undo.any to builders: told with the file as its source.
             java.nio.file.Files.createDirectories(file.getParent());
             java.nio.file.Files.writeString(file, "{\"defaults\": {\"undo.any\": \"builder\"}}");
             ua.zentix.almighty.policy.rights.MethodDefaults.load(server.getResourceManager(), gm.rightsDir());
-            line = ua.zentix.almighty.feed.FeedListeners.liftedLine(gm, joiner);
+            line = ua.zentix.almighty.feed.LiftedNotices.line(gm, joiner);
             check(line != null && line.getString().contains("undo what was made for other players (builder and up)"), "a lowered node is told: " + line);
+            // G130: the online player hears it now, not at their next join, and once.
+            gm.lifted().tick(gm, server.getPlayerList().getPlayers());
+            check(heard.stream().anyMatch(s -> s.contains("undo what was made for other players")), "told while online: " + heard);
+            heard.clear();
+            ua.zentix.almighty.policy.Policies.CHANGES.incrementAndGet();
+            gm.lifted().tick(gm, server.getPlayerList().getPlayers());
+            check(heard.stream().noneMatch(s -> s.contains("undo what was made")), "told once: " + heard);
             check(gm.gate().concerning(joiner.getUUID()).stream().anyMatch(r -> r[1].equals("undo.any") && r[3].contains("gametest-protecting.json")),
                     "with the file as source");
         } finally {

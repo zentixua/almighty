@@ -133,6 +133,28 @@ class DispatchTest {
     }
 
     /**
+     * G129: a call with effects that succeeds under a lease tells the server its request was acted on; a read-only call,
+     * a refused call and the lease's own methods do not.
+     */
+    @Test
+    void aCallWithEffectsUnderALeaseMarksItsRequest() throws Exception {
+        Dispatch d = new Dispatch(Map.of("build", a -> CompletableFuture.completedFuture(a.raw()),
+                "look", a -> CompletableFuture.completedFuture(a.raw()),
+                "fail", a -> { throw RpcException.badRequest("no"); },
+                "requests.heartbeat", a -> CompletableFuture.completedFuture(a.raw())), List.of(), (m, p) -> m.equals("look"), clock::get);
+        d.leases((caller, lease) -> new Dispatch.Binding(java.util.UUID.randomUUID(), "Ann", "t-ann"));
+        List<String> acted = new java.util.ArrayList<>();
+        d.leaseActed((lease, method) -> acted.add(lease + " " + method));
+        d.invoke(gm, "look", json("{\"lease\":\"l1\"}")).get();
+        d.invoke(gm, "requests.heartbeat", json("{\"lease\":\"l1\"}")).get();
+        assertThrows(RpcException.class, () -> d.invoke(gm, "fail", json("{\"lease\":\"l1\"}")));
+        assertEquals(List.of(), acted, "reads, the lease's own methods and refusals change nothing");
+        d.invoke(gm, "build", json("{\"lease\":\"l1\"}")).get();
+        d.invoke(gm, "build", json("{}")).get();
+        assertEquals(List.of("l1 build"), acted);
+    }
+
+    /**
      * ADR-6 (spike Q0): a request taken 11 or 59 minutes after its message, longer than a ticket's own life, can still
      * answer its player with that player's live rights. Wires the real Requests and Tickets as GmServer does.
      */

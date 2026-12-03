@@ -520,7 +520,7 @@ public final class AlmightyCommand {
         // An agent's name, or a player's (the calls made for their requests).
         java.util.UUID player = null;
         if (who != null) {
-            var online = source.getServer().getPlayerList().getPlayerByName(who);
+            var online = Mc.playerByName(source.getServer(), who);
             if (online != null) {
                 player = online.getUUID();
             } else if (gm.audit().recent(1, e -> e.get("agent").getAsString().equals(who)).isEmpty()) {
@@ -739,8 +739,7 @@ public final class AlmightyCommand {
         var p = gm.decisions().confirmations().byNonce(nonce, id);
         boolean may = p != null && (id == null ? source.getEntity() == null && Mc.has(source, 4)
                 : p.kind == ua.zentix.almighty.policy.Confirmations.Kind.REQUESTER ? id.equals(p.confirmer)
-                : ua.zentix.almighty.policy.Identity.verified(id) && ua.zentix.almighty.policy.Nodes.holds(id, p.node)
-                && (p.node == ua.zentix.almighty.policy.Node.POLICY_APPROVE || ua.zentix.almighty.policy.Nodes.holds(id, ua.zentix.almighty.policy.Node.APPROVE)));
+                : ua.zentix.almighty.policy.Decisions.mayDecide(id, p));
         if (!may) {
             source.sendFailure(ua.zentix.almighty.policy.Prompts.line("almighty.decide.gone", ua.zentix.almighty.feed.GmMessages.language(by)));
             return 0;
@@ -758,8 +757,7 @@ public final class AlmightyCommand {
         String lang = ua.zentix.almighty.feed.GmMessages.language(source.getEntity() instanceof net.minecraft.server.level.ServerPlayer q ? q : null);
         int n = 0;
         for (var p : gm.decisions().confirmations().waitingForAdmins()) {
-            if (id == null ? !Mc.has(source, 4) : !(ua.zentix.almighty.policy.Identity.verified(id) && ua.zentix.almighty.policy.Nodes.holds(id, p.node)
-                    && (p.node == ua.zentix.almighty.policy.Node.POLICY_APPROVE || ua.zentix.almighty.policy.Nodes.holds(id, ua.zentix.almighty.policy.Node.APPROVE)))) continue;
+            if (id == null ? !Mc.has(source, 4) : !ua.zentix.almighty.policy.Decisions.mayDecide(id, p)) continue;
             // The console and Bedrock players cannot click: the typed commands and the exact call written out.
             Component line = ua.zentix.almighty.policy.Prompts.inboxLine(p, lang, id == null || ua.zentix.almighty.policy.Identity.bedrock(id));
             source.sendSuccess(() -> line, false);
@@ -969,7 +967,7 @@ public final class AlmightyCommand {
 
     /** A player by name: online, else the server's profile cache (players who joined before). */
     private static com.mojang.authlib.GameProfile profile(CommandSourceStack source, String name) {
-        var online = source.getServer().getPlayerList().getPlayerByName(name);
+        var online = Mc.playerByName(source.getServer(), name);
         if (online != null) return online.getGameProfile();
         return Mc.cachedProfile(source.getServer(), name);
     }

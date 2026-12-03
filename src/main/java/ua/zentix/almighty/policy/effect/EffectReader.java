@@ -626,9 +626,14 @@ public final class EffectReader {
             return;
         }
         String name = token.strip();
-        ServerPlayer online = server.getPlayerList().getPlayerByName(name);
-        if (online != null) whom(online, requester, isBot, others, seen);
-        else player(UUID.nameUUIDFromBytes(("name:" + name.toLowerCase(java.util.Locale.ROOT)).getBytes(java.nio.charset.StandardCharsets.UTF_8)),
+        // Vanilla's name cache matches any case: with case twins online, each one the name may mean counts (G133).
+        boolean any = false;
+        for (ServerPlayer online : server.getPlayerList().getPlayers()) {
+            if (!Mc.name(online.getGameProfile()).equalsIgnoreCase(name)) continue;
+            whom(online, requester, isBot, others, seen);
+            any = true;
+        }
+        if (!any) player(UUID.nameUUIDFromBytes(("name:" + name.toLowerCase(java.util.Locale.ROOT)).getBytes(java.nio.charset.StandardCharsets.UTF_8)),
                 name, requester, others, seen);
     }
 

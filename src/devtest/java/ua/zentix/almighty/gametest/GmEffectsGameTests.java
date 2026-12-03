@@ -219,12 +219,18 @@ public final class GmEffectsGameTests {
                 check("none".equals(placed.undoable()) && placed.spreads() && placed.unrestorable(), b + " is not undoable and asks the owner: " + placed.json());
             }
             // fill|setblock … destroy drop the blocks' loot for anyone to pick up: undo would make it twice, so it is not
-            // undoable and asks the owner below the owner; the box still counts against the volume bound and the quota.
+            // undoable; the box still counts against the volume bound and the quota. On unclaimed ground the blocks are
+            // the requester's own (target self): no owner is asked (Effect.unrestorable), only another's are.
             Effect destroy = read(gm, alex, "fill " + xyz(a) + " " + xyz(a.offset(2, 2, 2)) + " minecraft:stone destroy");
-            check("none".equals(destroy.undoable()) && destroy.unrestorable() && destroy.amounts().blocks() == 27,
-                    "a member's fill … destroy is not undoable, asks the owner and keeps its volume: " + destroy.json());
+            check("fill.destroy".equals(destroy.matched()) && "none".equals(destroy.undoable())
+                    && destroy.amounts().blocks() == 27, "a member's fill … destroy is not undoable and keeps its volume: " + destroy.json());
             Effect broken = read(gm, alex, "setblock " + xyz(a) + " minecraft:air destroy");
-            check("none".equals(broken.undoable()) && broken.unrestorable(), "setblock … destroy is not undoable: " + broken.json());
+            check("none".equals(broken.undoable()), "setblock … destroy is not undoable: " + broken.json());
+            //? if >=26.1 {
+            /*// 26.x also takes destroy after replace <filter>.
+            Effect filtered = read(gm, alex, "fill " + xyz(a) + " " + xyz(a.offset(2, 2, 2)) + " minecraft:stone replace minecraft:dirt destroy");
+            check("none".equals(filtered.undoable()), "fill … replace <filter> destroy is not undoable: " + filtered.json());
+            *///?}
             Effect spawner = read(gm, alex, "setblock " + xyz(a) + " minecraft:spawner");
             check(spawner.content().containsKey("blocks.never_build"), "a content limit is named: " + spawner.json());
         } finally {

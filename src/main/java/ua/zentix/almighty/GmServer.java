@@ -1869,7 +1869,10 @@ public final class GmServer {
         return change;
     }
 
-    /** The open change for this rule's writes (server thread), opening one if none is open. */
+    /**
+     * The open change for this rule's writes (server thread), opening one if none is open. Public for GameTests
+     * ({@code GmJournalGameTests.undoSinceRevertsAnOpenMinuteChange}).
+     */
     public Journal.Change ruleChange(ua.zentix.almighty.rules.Declarative.Creator c, String rule) {
         String key = (c.agent() == null ? "" : c.agent()) + "/" + (c.player() == null ? "" : c.player()) + "/" + rule;
         Journal.Change open = ruleChanges.get(key);

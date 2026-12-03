@@ -54,6 +54,7 @@
     "experience.query": "read",
     "fill": {"kind": "blocks", "box": ["from", "to"]},
     "fill.destroy": {"kind": "blocks", "undoable": "none", "box": ["from", "to"]},
+    "fill.replace.destroy": {"kind": "blocks", "undoable": "none", "box": ["from", "to"]},
     "fillbiome": {"kind": "blocks", "undoable": "none", "box": ["from", "to"]},
     "forceload": {"kind": "world.rules", "undoable": "none", "lane": false},
     "forceload.query": "read",

@@ -923,7 +923,8 @@ public final class GmJournalGameTests {
         h.getLevel().setBlockAndUpdate(chest, Blocks.CHEST.defaultBlockState());
         ((net.minecraft.world.level.block.entity.ChestBlockEntity) h.getLevel().getBlockEntity(chest))
                 .setItem(0, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.DIAMOND, 4));
-        var ran = GmGameTests.call(h, "command", params("{\"commands\":[\"setblock %d %d %d minecraft:stone\",\"setblock %d %d %d minecraft:air destroy\"]}",
+        // An agent's call: its effects are read, so the none of destroy marks its change partial (G59).
+        var ran = gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"setblock %d %d %d minecraft:stone\",\"setblock %d %d %d minecraft:air destroy\"]}",
                 marker.getX(), marker.getY(), marker.getZ(), chest.getX(), chest.getY(), chest.getZ())).get(1, java.util.concurrent.TimeUnit.SECONDS);
         long change = newest(gm);
         check(h.getLevel().getBlockState(chest).isAir(), "the chest was destroyed: " + ran);

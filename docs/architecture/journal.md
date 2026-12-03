@@ -60,9 +60,9 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   mines, places or moves between containers and itself opens no change and is not undoable (undo reverts only what
   the GM's own operations recorded; `GmBotGameTests.aBotsWorkIsNotJournaled`); its acts that touch others' things or
   spread (explosives, fire, emptying a bucket) ask the owner at the act (`Bots.refusal`, `Bots.useSpreads`), its own
-  block work does not. A command's `setblock|fill … destroy` is not undoable either (`fill.destroy` and
-  `setblock.destroy` read `undoable: none`, keeping their `box` for the volume bound and the quota, so below the owner
-  it asks the owner): its loot lies for anyone to pick up, so `mixin/LevelMixin` steps the change out while
+  block work does not. A command's `setblock|fill … destroy` is not undoable either (`fill.destroy`,
+  `fill.replace.destroy` on 26.x and `setblock.destroy` read `undoable: none`, keeping their `box` for the volume bound
+  and the quota; the call's change is partial, and below the owner it asks the owner where it breaks others' blocks): its loot lies for anyone to pick up, so `mixin/LevelMixin` steps the change out while
   `destroyBlock` with drops runs inside GM work (`Journal.stepOut`, as `ExplosionMixin` does for a blast) and an undo
   never puts a chest back full beside its contents (`GmJournalGameTests.aDestroyedChestIsNotUndoneAndDuplicatesNothing`;
   a neighbour that pops off with drops because of a command's write is likewise left as it is). Players and summons (F6): around a `command`, `function`, `script` or `undo` call on the

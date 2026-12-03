@@ -146,6 +146,10 @@ class EffectTableTest {
             org.junit.jupiter.api.Assertions.assertEquals(EffectTable.Undoable.NONE, vanilla.undoable(destroy, EffectTable.Target.NONE, "blocks"), c);
             org.junit.jupiter.api.Assertions.assertEquals(EffectTable.Undoable.JOURNAL, vanilla.undoable(vanilla.lookup(java.util.List.of(c, "replace")), EffectTable.Target.NONE, "blocks"), c);
         }
+        // 26.x: fill … replace <filter> destroy.
+        EffectTable.Match filtered = vanilla.lookup(java.util.List.of("fill", "replace", "destroy"));
+        org.junit.jupiter.api.Assertions.assertEquals(EffectTable.Undoable.NONE, vanilla.undoable(filtered, EffectTable.Target.NONE, "blocks"));
+        org.junit.jupiter.api.Assertions.assertEquals(java.util.List.of("from", "to"), filtered.entry().box());
     }
 
     /**

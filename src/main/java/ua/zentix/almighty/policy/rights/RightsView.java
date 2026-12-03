@@ -39,10 +39,18 @@ public final class RightsView {
     public static final String DISGUISE = RightsCompiler.node(ua.zentix.almighty.policy.Node.BOTS_DISGUISE);
 
     /**
+     * Lifted defaults that concern every player whatever their source (G35): chat buttons that act as whoever clicks
+     * ({@code speak.clicks}) and what undo cannot restore running without the owner's word ({@code undoable.none}).
+     */
+    static final java.util.Set<String> ALWAYS_TOLD = java.util.Set.of(ua.zentix.almighty.policy.ContentLimits.CLICKS,
+            ua.zentix.almighty.policy.effect.Effect.UNRESTORABLE);
+
+    /**
      * What concerns one player (E10.1, principle 7: a lifted default is seen by the players it affects): every grant of
-     * a kind others may use on them ({@code others.*}), whoever it is for, the disguise row lifted below the owner (E10.2:
-     * a bot may look like a player), and every grant lifted for this player's own subject by a click grant
-     * ({@code grant by …}); each as {class, kind, who, source}. Rows in the table's order.
+     * a kind others may use on them ({@code others.*}), whoever it is for, the disguise row, {@code speak.clicks} and
+     * {@code undoable.none} lifted below the owner (E10.2: a bot may look like a player; G35), and every grant lifted
+     * for this player's own subject by a click grant ({@code grant by …}); each as {class, kind, who, source}. Rows in
+     * the table's order.
      */
     public static List<String[]> concerning(RightsTable t, RightsTable.Subject s, long now) {
         List<String[]> out = new ArrayList<>();
@@ -50,6 +58,7 @@ public final class RightsView {
             if (r.grant() != RightsTable.Grant.ALLOW || r.until() != 0 && now >= r.until()) continue;
             if (r.kind().startsWith("others.")) out.add(new String[]{"others", r.kind(), who(r.who()), r.source()});
             else if (r.kind().equals(DISGUISE) && lifted(r)) out.add(new String[]{"others", "bots.disguise", who(r.who()), r.source()});
+            else if (ALWAYS_TOLD.contains(r.kind()) && lifted(r)) out.add(new String[]{"others", r.kind(), who(r.who()), r.source()});
             else if (r.source().startsWith("grant by ") && r.who().matches(s)) out.add(new String[]{"lifted", r.kind(), who(r.who()), r.source()});
         }
         return out;
@@ -57,15 +66,17 @@ public final class RightsView {
 
     /**
      * The rows a joining player is told of (E10.2, principle 7: "a lifted default can be seen by the players it
-     * affects"): of {@link #concerning}, the disguise row lifted below the owner and grants of {@code others.*} that
-     * are not the world profile's own defaults (a click grant, a zone's {@code agent_may}, a plugin's value); each as
-     * {kind, who, source}. Empty when every default holds.
+     * affects"): of {@link #concerning}, the disguise, {@code speak.clicks} and {@code undoable.none} rows lifted below
+     * the owner, and grants of {@code others.*} that are not a shipped profile's own defaults (the owner's copy of a
+     * profile, a click grant, a zone's {@code agent_may}, a plugin's value; G35); each as {kind, who, source}. Empty
+     * when every default holds.
      */
     public static List<String[]> liftedForJoin(RightsTable t, RightsTable.Subject s, long now) {
         List<String[]> out = new ArrayList<>();
         for (String[] r : concerning(t, s, now)) {
             if (!r[0].equals("others")) continue;
-            if (r[1].equals("bots.disguise") || !r[3].startsWith("profile ")) out.add(new String[]{r[1], r[2], r[3]});
+            boolean shipped = r[3].startsWith("profile ") && !r[3].endsWith(RightsCompiler.OWNER_COPY);
+            if (r[1].equals("bots.disguise") || ALWAYS_TOLD.contains(r[1]) || !shipped) out.add(new String[]{r[1], r[2], r[3]});
         }
         return out;
     }

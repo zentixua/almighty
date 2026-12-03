@@ -69,7 +69,9 @@ public final class ContentLimits {
     public static final String BLOCKS_DATA = "blocks.data", NEVER_BUILT = "blocks.never_build", ITEMS_CUSTOM = "items.custom",
             NEVER_GIVEN = "items.never_give", SPAWN_EGG = "items.spawn_egg", NEVER_SUMMONED = "summon.never_summon",
             PLACE = "world.place", LOOT = "loot.table", ENTITY_ITEMS = "entities.items", PASSENGERS = "execute.passengers",
-            UNCHECKED = "content.unchecked", CLICKS = "speak.clicks";
+            UNCHECKED = "content.unchecked", CLICKS = "speak.clicks",
+            /** G30: building in a claim the requester may not build in (unasked: any claim), {@code world/Claims}. */
+            CLAIMS = "others.claims";
 
     /** A content refusal: 403 {@code policy} naming its kind ({@code content_kind}). */
     public static RpcException refusal(String kind, String message) {

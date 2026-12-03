@@ -154,6 +154,15 @@ public final class Setup {
         for (var e : old.limits().entrySet()) {
             if (!neu.limits().containsKey(e.getKey())) out.add("Limit " + e.getKey() + ": " + e.getValue() + " → none");
         }
+        // G32 (principle 5): what undo cannot restore no longer waits for the owner's word.
+        if (old.ownerDecidesUnrestorable() && !neu.ownerDecidesUnrestorable()) {
+            out.add("What undo cannot restore (hurting players, world rules) runs without asking the owner first");
+        }
+        // A request beyond a player's rights now goes to the owners and admins at once, whose one click runs it or
+        // gives it to the whole role (above_rights = "ask_owner_now"); before, it was refused.
+        if (!"ask_owner_now".equals(old.aboveRights()) && "ask_owner_now".equals(neu.aboveRights())) {
+            out.add("Requests beyond a player's rights go to the owner at once, who may allow them with one click");
+        }
         return out.isEmpty() ? null : String.join("\n", out);
     }
 

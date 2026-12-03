@@ -252,7 +252,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   agent's job need `undo.any` (`Gate.require`); driving or removing another agent's bot needs `bots.admin` (`Bots.mine`),
   releasing another agent's prepared area `undo.any`, and a build's or bot's lease is never released by `area.release`.
   Below owner, `say` components keep only `open_url`, `copy_to_clipboard`
-  and `change_page` clicks (JSON-level, translation arguments included; `show_dialog`, `custom` go too) and may not contain `[Almighty]`. Parameters are read
+  and `change_page` clicks (JSON-level, translation arguments included; `show_dialog`, `custom` go too) unless a row lifts
+  `speak.clicks` for the speaker (G36: markup's run and suggest clicks too; `GmLimitsGameTests.sayKeepsClicksWhereSpeakClicksIsLifted`), and may not contain `[Almighty]`. Parameters are read
   null-safe (null = absent, as `Args`) and a malformed one is 400. The gate never reads server lists off the server
   thread: bot names (`Bots.isBotName`), ops and online players (`Nodes.refresh`, once a second) are snapshots.
   `Identity`: in `auto`/`mojang` nothing is verified when `online-mode=false` (use `proxy` behind Velocity).
@@ -340,8 +341,10 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `UseItemCallback`,
   `AttackEntityCallback`, `UseEntityCallback`) with the driving subject's rights: the running program's requester under
   its agent's ceiling, else the agent unasked at its floor (the console's and in-process programs act as the owner): the
-  kind (`blocks` for break and place, `others.harm` for hitting another non-bot player) at that place in the rights
-  table, zones denying `bots` (every act) or `build` (block and item acts), and the claims the requester may build in (unasked: unclaimed only) (`Bots.refusal`,
+  kind (`blocks` for break and place; hitting or using an entity that is someone's, read by `EffectReader.whose` as a
+  command's targets are (another non-bot player, their pet or vehicle, a named mob), is what the tables give `damage`
+  and `ride` on others: `others.harm`, `others.move`; G33, `GmBotGameTests.aBotReadsWhoseAMobIs`) at that place in the rights
+  table, zones denying `bots` (every act) or `build` (block and item acts), and the claims the requester may build in (unasked: unclaimed only; `others.claims`) (`Bots.refusal`,
   `Gate.actorRefusal`); hitting another player, harm undo cannot bring back, also meets principle 5's row: below the
   owner (the requester's own role) it is refused unless the profile lifts `owner_decides_unrestorable`, since the event
   cannot wait for an answer (G5, `Gate.unrestorableRefusal`, `GmBotGameTests.aBotsHitOnAPlayerAsksTheOwnerFirst`); a refused act is cancelled and the bot's inbox gets a `refused` line saying why (one per
@@ -374,7 +377,9 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   Claims (`world/Claims`, `compat/opac/OpacClaims`, `compat/ftbchunks/FtbChunksClaims`, `compat/cpa/CommonProtectionClaims` on Fabric through
   Patbox's Common Protection API (any protection mod registered with it), compile only, loaded only when installed): below owner a build, a command's block edits and a rule's commands run only on chunks the requester (or
   creator) may build in (unasked: unclaimed only; with claims, `execute` moves are refused as with guarding zones),
-  checked on the server thread through each mod's own read-only API.
+  checked on the server thread through each mod's own read-only API. Others' claims are a liftable default (G30,
+  `GmServer.claimRefusal`): the content kind `others.claims`, which no default row grants; a row naming it lifts it at
+  every check (build, commands, rules, bots), and the refusal names it (`GmLimitsGameTests.claimsAreALiftableKind`).
 - Content limits (step 7, `policy/ContentLimits`): below owner (the call's effective role), `build` takes block
   states only (any NBT → 403) and never a block in `#almighty:never_build` (command, structure, jigsaw blocks,
   spawners, barrier, light, bedrock, portals, end portal frame, reinforced deepslate); items for the
@@ -385,13 +390,15 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   data) needs the owner; creative/spectator/unmarked/skinned bots and `payload` need `bots.admin` (step 5); a bot that looks like a
   player (unmarked, or a known player's name or skin) also needs `bots.disguise` (E10.2, principle 7: owner by default,
   checked in `Bots.check` on the server thread; `GmBotGameTests.disguiseIsARowSeenAtJoin`). A lifted default that
-  concerns players (the disguise row below the owner, an `others.*` grant that is not the profile's own) is told to each
+  concerns players (the disguise, `speak.clicks` and `undoable.none` rows lifted below the owner, whatever their source;
+  an `others.*` grant that is not a shipped profile's own: the owner's copy's rows say `profile <name> (owner's copy)`,
+  G35; minigames' lifted `owner_decides_unrestorable` is a grant row of `undoable.none`, read by nothing that decides) is told to each
   joining player, not bots (`FeedListeners.liftedLine`, `RightsView.liftedForJoin`; `/almighty whoami` lists it with its
   source). Profiles' unused `reach`, `floor` and `notify_victim` are deleted.
   Datapacks may add to the tags. `BuildPlan` keeps a refusal's status (403) and details instead of turning it into 400.
   Liftable defaults (E2.6): every refusal names a content kind (`content_kind`: `blocks.data`, `blocks.never_build`,
   `items.custom`, `items.never_give`, `items.spawn_egg`, `summon.never_summon`, `world.place`, `loot.table`,
-  `entities.items`, `execute.passengers`, `content.unchecked`, `speak.clicks` (E2.10); `RightsTable.CONTENT`). No row grants one by default,
+  `entities.items`, `execute.passengers`, `content.unchecked`, `speak.clicks` (E2.10), `others.claims` (G30); `RightsTable.CONTENT`). No row grants one by default,
   so below the owner they are refused as described here; a row that names one (a profile role's `kinds`, the owner's
   copy) lifts it for that role and up, and a profile's `*` never does. The checks run inside
   `ContentLimits.lifting(Gate.contentLifted(rights))` (commands, functions, rules as their creator, `build`,
@@ -589,7 +596,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `Gate.charge` (all or nothing, `Quotas.Charge` with a window): `explosives` (`Effect.explosions`: summoned
   `#almighty:explosive`, or one per fork of a table's `world.explosive` command), `explosive_size` (the argument an
   effect table names, `{"kind": …, "size": "<argument>"}`), `blocks`, `summons`; over → 429 `limit` with `limit`,
-  `used`, `needs`, `window_minutes`, `who_can_allow` (the owners) and `plain`, never a question. Live caps
+  `used`, `needs`, `window_minutes`, `who_can_allow` (the owners) and `plain`, never a question; so does every 429 of an
+  owner default, `quota` and `areas` too (G34, `Dispatch.ownerDefault`, `DispatchTest.everyPolicyRefusalSaysWhoCanAllowIt`). Live caps
   (`GmServer.liveCaps`, at decision time when a call or a rule's filled command summons living entities, by default
   attributes, armor stands aside): `live_mobs` per requester (`Journal.summonTags`) and `live_mobs_area` per 4×4
   chunks around each command's own place and dimension (any GM summon tag), over loaded mobs with AI (scanned once
@@ -920,7 +928,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `setup` beside every addressed `events` page, the MCP summary line and the `/almighty approve` reply carry the hint
   (ask the owner once for two sentences; without an answer the template stays). Owner-origin norms or a profile choice
   end it. A profile choice that only narrows applies at once; one that grants (`Setup.grants`: kinds per role, reach,
-  limits) waits for the owner's own click on a requester confirmation, with the server's own rendered summary sent
+  limits, lifting `owner_decides_unrestorable`, `above_rights` opened to `ask_owner_now`; G32) waits for the owner's own click on a requester confirmation, with the server's own rendered summary sent
   to them as a line (no agent summary in it); with identity offline a second click. Single-player worlds get
   `singleplayer`, setup done, and the host is the owner (`Nodes.host`). LAN: the first guest emits one `setup` event
   (`kind: "lan_guest"`, `lan = "asked"` in world.toml) telling the agent to ask the host once (`GmSetupGameTests`,
@@ -945,7 +953,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   whose player is an owner) applies at once; a player's request is refused (403); the agent's own initiative, on
   any preset (private too, where its floor is owner), applies at once only if `PolicyEdits.grants` finds nothing
   (preset more open or leaving private, identity verifying more people, owners added or removed, ceilings or
-  floors raised, deny zones narrowed, `agent_may` widened, ask_admin wider, confirm_first narrower, larger
+  floors raised, deny zones narrowed, a zone added or covering more (G31: a plugin's `almighty:zone` grants apply in its box), `agent_may` widened, ask_admin wider, confirm_first narrower, larger
   quotas); otherwise it becomes an admin confirmation that a holder of `almighty.policy.approve` decides (202; the owner
   sees a summary with the text's hash, the exact text runs when allowed, and only while `policy.toml` is still the file it
   was proposed against, else 409; owners online are told of the agent's own restricting changes). An undo is a write of the saved text

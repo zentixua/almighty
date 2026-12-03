@@ -146,6 +146,17 @@ public final class Dispatch {
 
     private volatile Leases leases;
 
+    /**
+     * G129: a call with effects ran under this lease and succeeded ({@code (lease, method)}): its request's work may
+     * stand half done if the holder fails, so the server keeps that with the request (a restarted runner learns it from
+     * {@code requests.take}).
+     */
+    private volatile java.util.function.BiConsumer<String, String> leaseActed = (lease, method) -> { };
+
+    public void leaseActed(java.util.function.BiConsumer<String, String> c) {
+        this.leaseActed = c;
+    }
+
     public void leases(Leases l) {
         this.leases = l;
     }
@@ -350,8 +361,11 @@ public final class Dispatch {
         out = out.whenComplete((v, e) -> {
             if (e != null) explained(caller, e);
         });
+        String acting = given.get("lease") instanceof com.google.gson.JsonPrimitive l && !LEASE_SUBJECT.contains(name) && !readOnly.test(name, p)
+                ? l.getAsString() : null;
         out.whenComplete((v, e) -> {
             if (token != null) a.end(token);
+            if (e == null && acting != null) leaseActed.accept(acting, name);
             tell(caller, name, p, text, v, e, start, change);
         });
         if (token == null) return out;

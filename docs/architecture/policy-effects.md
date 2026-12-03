@@ -17,7 +17,8 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   `observe.players`/`undo.any` below the mod's default and a permission plugin's lifts to players online, G55;
   an `others.*` grant that is not a shipped profile's own: the owner's copy's rows say `profile <name> (owner's copy)`,
   G35; minigames' lifted `owner_decides_unrestorable` is a grant row of `undoable.none`, read by nothing that decides) is told to each
-  joining player, not bots (`FeedListeners.liftedLine`, `RightsView.liftedForJoin`; `/almighty whoami` lists it with its
+  joining player, not bots, and to players online when it is lifted, each row once a session (G130: `LiftedNotices`,
+  `RightsView.liftedForJoin`; `/almighty whoami` lists it with its
   source). Profiles' unused `reach`, `floor` and `notify_victim` are deleted.
   Datapacks may add to the tags. `BuildPlan` keeps a refusal's status (403) and details instead of turning it into 400.
   Liftable defaults (E2.6): every refusal names a content kind (`content_kind`: `blocks.data`, `blocks.never_build`,

@@ -322,9 +322,9 @@ public final class Gate implements Dispatch.Check {
     static Node selfScoped(String method, JsonObject p, Tickets.Ticket t, Node node) throws RpcException {
         if (t == null || node != Node.OBSERVE_PLAYERS) return node;
         boolean self = switch (method) {
-            case "player" -> t.name() != null && t.name().equalsIgnoreCase(str(p, "name"));
+            case "player" -> Nodes.isSelf(t.player(), t.name(), str(p, "name"));
             case "see" -> has(p, "uuid") ? t.player().toString().equalsIgnoreCase(str(p, "uuid"))
-                    : t.name() != null && t.name().equalsIgnoreCase(str(p, "name")) && !has(p, "at");
+                    : Nodes.isSelf(t.player(), t.name(), str(p, "name")) && !has(p, "at");
             default -> false;
         };
         return self ? Node.OBSERVE_SELF : node;
@@ -336,9 +336,9 @@ public final class Gate implements Dispatch.Check {
         String style = str(p, "style");
         if (style != null && !Set.of("chat", "actionbar").contains(style.toLowerCase(java.util.Locale.ROOT))) return false;
         JsonElement to = p.get("to");
-        if (to.isJsonPrimitive()) return to.getAsString().equalsIgnoreCase(t.name());
+        if (to.isJsonPrimitive()) return Nodes.isSelf(t.player(), t.name(), to.getAsString());
         if (to.isJsonArray() && to.getAsJsonArray().size() == 1 && to.getAsJsonArray().get(0).isJsonPrimitive()) {
-            return to.getAsJsonArray().get(0).getAsString().equalsIgnoreCase(t.name());
+            return Nodes.isSelf(t.player(), t.name(), to.getAsJsonArray().get(0).getAsString());
         }
         return false;
     }

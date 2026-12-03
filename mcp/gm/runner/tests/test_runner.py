@@ -995,7 +995,8 @@ class Limits(Base):
         self.assertGreaterEqual(len(texts), 2, texts)
         self.assertFalse(texts[0].startswith("A previous attempt"), "the first attempt starts plainly")
         self.assertTrue(texts[1].startswith("A previous attempt at this task was interrupted"), texts[1][:80])
-        # Every attempt acted and failed: handed back; taken again (attempts 0 on the server), it still checks first.
+        # Every attempt acted and failed: handed back; taken again (attempts 0, but the server kept that a call with
+        # effects ran under its lease, G129), it still checks first: a restarted runner too.
         texts.clear()
         self.factory.script = lambda s, text: (texts.append(text), TurnResult(err="timeout", tools=1))[1]
         r.accept(fakes.take("Cid", "l5"))
@@ -1004,7 +1005,7 @@ class Limits(Base):
         self.factory.script = lambda s, text: texts.append(text)
         again = fakes.take("Cid", "l6")
         again["request"] = "r-l5"
-        self.assertIn("r-l5", r.acted)
+        again["acted"] = True
         r.accept(again)
         await self.settle()
         self.assertTrue(texts and texts[0].startswith("A previous attempt"), texts[:1])

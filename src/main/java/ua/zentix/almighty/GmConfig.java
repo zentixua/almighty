@@ -24,7 +24,7 @@ public final class GmConfig {
     public static final Setting<Integer> BRIDGE_CALL_THREADS, BRIDGE_CALL_QUEUE, BRIDGE_WAIT_THREADS, BRIDGE_WAIT_QUEUE,
             BRIDGE_POLL_THREADS, BRIDGE_POLL_QUEUE;
     public static final Setting<Integer> JOBS_PER_WORKER, JOBS_PER_AGENT;
-    public static final Setting<Integer> MAX_OPEN_REQUESTS, REQUEST_IDLE_MINUTES;
+    public static final Setting<Integer> MAX_OPEN_REQUESTS, REQUEST_IDLE_MINUTES, KEPT_LINES;
     public static final Setting<Integer> MEMORY_TRANSCRIPT, MEMORY_OBSERVATIONS, MEMORY_EXCHANGES, MEMORY_LOG, MEMORY_PROJECTS, MEMORY_AGREEMENTS;
     public static final Setting<Double> WORK_MS_PER_TICK;
     public static final Setting<Integer> BUILD_MAX_BLOCKS;
@@ -100,6 +100,8 @@ public final class GmConfig {
                         "in <world>/almighty/requests.json.");
         REQUEST_IDLE_MINUTES = b.integer("request_idle_minutes", 60, 1, 10_080, "A queued request nobody took, with no new message for this many minutes, is dropped and its player told.",
                         "One whose every message was answered closes quietly instead.");
+        KEPT_LINES = b.integer("kept_lines", 8, 2, 256, "Lines kept for a player who is offline (the game master's replies, receipts, dropped requests), told at",
+                        "their next join; past it the oldest go and they are told how many.");
         // G38: what the memory keeps is the owner's; each maximum is the stability bound (the memory lives in the heap
         // and the log is read in one pass per request's context).
         b.section("memory");

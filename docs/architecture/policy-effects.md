@@ -76,8 +76,8 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   undo of its change brings back; a kind's default in the tables' top-level `undoable`, an entry's own value or values
   by target win; an unnamed kind is none; shown in `/almighty check`, the effect JSON and each command's result line;
   `world.explosive` is none, and any command that summons or places an explosive, or places fire, a fluid (a source or
-  a waterlogged block) or a falling block, is none whatever its entry says, `EffectReader.spreads`: what explodes,
-  spreads, flows or falls on later ticks is no write of the GM's own operation; such an effect, `Effect.spreads`, lands
+  a waterlogged block), is none whatever its entry says, `EffectReader.spreads` (a falling block is ordinary building:
+  undoable, where it lands is kept): what explodes, spreads or flows on later ticks is no write of the GM's own operation; such an effect, `Effect.spreads`, lands
   on the world whoever runs it, so below the owner it asks the owner, `GmDecideGameTests.whatUndoCannotRestoreAsksTheOwner`). An entry's `reach` (blocks, at most
   512, none when absent) widens the box its command holds for its request (`CommandZones`, `world/Holds`).
   Every kind marked journal somewhere has a GameTest that performs and reverts it, marked `@UndoCase`

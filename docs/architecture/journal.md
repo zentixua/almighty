@@ -94,7 +94,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   Explosions, fire, spreading fluids and falling blocks are not undoable: undo reverts only what the GM's own
   operations recorded, and a blast, a fire's spread, a fluid's flow or a block's fall happens on later ticks, outside
   any change. The effect tables say so (`world.explosive` defaults to `undoable: none`; the effect reader makes any
-  command that summons or places an explosive, or places fire, a fluid or a falling block, `none`), so below the owner
+  command that summons or places an explosive, or places fire or a fluid, `none`; a falling block is ordinary building and stays undoable, where it lands is kept), so below the owner
   such a command asks the owner (the `undoable.none` row, principle 5). What the command itself wrote (the TNT or lava
   block) is recorded as any write; what spreads from it is not.
   Killed living entities (E3.4, `mixin/LivingEntityDeathMixin` on `die`): inside GM work the entity's data (health set

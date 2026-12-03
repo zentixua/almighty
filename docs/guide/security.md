@@ -90,7 +90,7 @@ unit runs as its own user with the server's files out of reach.
   and falling blocks are not undone: what summoned TNT or a mod's strike blows up, what fire burns, what lava or water
   floods and where sand lands stay after an undo (the block the command itself placed is undone). So below the owner,
   a command that sets off explosives (summoned TNT, a mod's strike that a data table marks explosive) or places fire,
-  a fluid or a falling block needs the owner's yes first (minigame and single-player profiles lift this). Dropped items, the ender chest, entities a
+  a fluid needs the owner's yes first (minigame and single-player profiles lift this). Dropped items, the ender chest, entities a
   script moves through Java rather than a command, and players who died in the call are not recorded. A build or undo that breaks an attached block (a door half,
   a torch, a lantern hanging from a removed ceiling) drops no item; rails and redstone wire that pop off still do.
 - **Receipts.** After a request with an effect, the player who asked gets a line in chat, such as

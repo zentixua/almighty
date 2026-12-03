@@ -210,7 +210,9 @@ public final class GmEffectsGameTests {
             // What spreads, flows, falls or explodes on later ticks is not the command's own write: not undoable.
             Effect stone = read(gm, alex, "setblock " + xyz(a) + " minecraft:stone");
             check("journal".equals(stone.undoable()) && !stone.spreads() && !stone.unrestorable(), "stone is undoable: " + stone.json());
-            for (String b : List.of("minecraft:tnt", "minecraft:fire", "minecraft:lava", "minecraft:water", "minecraft:sand",
+            Effect sand = read(gm, alex, "setblock " + xyz(a) + " minecraft:sand");
+            check("journal".equals(sand.undoable()) && !sand.spreads(), "building with sand stays ordinary: " + sand.json());
+            for (String b : List.of("minecraft:tnt", "minecraft:fire", "minecraft:lava", "minecraft:water",
                     "minecraft:oak_slab[waterlogged=true]")) {
                 Effect placed = read(gm, alex, "setblock " + xyz(a) + " " + b);
                 // It lands on the world, though the requester runs it: below the owner it asks the owner (undoable.none).

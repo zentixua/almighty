@@ -101,8 +101,9 @@ public final class EffectReader {
         // G65: a summoned explosive is counted by its type; its NBT then only names the size (review of #476).
         boolean[] explosiveSummon = {false};
         boolean[] tntBlock = {false};
-        // Fire, a fluid or a falling block it places: what spreads, flows or falls on later ticks is no write of the
-        // command's own, so undo cannot take it back.
+        // Fire or a fluid it places: what spreads or flows on later ticks is no write of the command's own, so undo
+        // cannot take it back. A falling block is not: building with sand is ordinary, and where it lands is a block
+        // the undo leaves (kept), never one it duplicates.
         boolean[] spreads = {false};
         // G74: a place below the world's floor (a move there is a death in the void); G77: a negative amount.
         boolean[] belowWorld = {false};
@@ -549,11 +550,10 @@ public final class EffectReader {
 
     /**
      * Whether a placed block changes the world on later ticks by itself: fire spreads, a fluid flows (a source or a
-     * waterlogged block), a falling block (sand, gravel, concrete powder, an anvil) falls.
+     * waterlogged block).
      */
     static boolean spreads(net.minecraft.world.level.block.state.BlockState state) {
-        return state.getBlock() instanceof net.minecraft.world.level.block.BaseFireBlock || !state.getFluidState().isEmpty()
-                || state.getBlock() instanceof net.minecraft.world.level.block.FallingBlock;
+        return state.getBlock() instanceof net.minecraft.world.level.block.BaseFireBlock || !state.getFluidState().isEmpty();
     }
 
     /** At most this many entity targets' places per command (the rest are judged by those). */

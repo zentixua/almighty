@@ -56,6 +56,7 @@ class CeilingsTest {
             Map.entry("Api.MAX_WAIT", TICK + " (seconds a call may wait for its job)"),
             Map.entry("audit/Affected.MAX", OUTPUT + " (changes a player's listing shows)"),
             Map.entry("audit/Affected.MAX_CHECKS", TICK + " (positions checked for one listing)"),
+            Map.entry("audit/CommandRecord.MAX_POSITIONS", HEAP + " (positions one command's record copies)"),
             Map.entry("audit/Audit.MAX_PARAMS", INPUT + " (parameters kept per audit line)"),
             Map.entry("audit/Journal.EDITED_MAX", HEAP + " (block entities one change saves; beyond, its undo says partial)"),
             Map.entry("audit/Journal.MAX_CHANGES", HEAP + " (the journal's index; the owner's days and MB bound it first)"),

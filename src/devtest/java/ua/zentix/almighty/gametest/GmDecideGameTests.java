@@ -646,7 +646,6 @@ public final class GmDecideGameTests {
             check(own.status() == 409 && own.getMessage().contains("dedicated server"), "the owner reaches the wrapper, which keeps a GameTest server up: " + own.getMessage());
             check(!ua.zentix.almighty.work.Restart.scheduled(), "nothing counts down");
         } finally {
-            gm.roles().set(alex.getUUID(), "dc-tntalex", null, null, Role.OWNER, "test");
             restore(h, gm, before);
             remove(h, artem, alex);
         }

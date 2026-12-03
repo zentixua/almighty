@@ -2739,7 +2739,8 @@ public final class GmServer {
             int h = net.minecraft.world.item.ItemStack.hashItemAndComponents(st), want = put.getOrDefault(h, 0);
             if (want <= 0) continue;
             int n = Math.min(want, st.getCount());
-            player.getInventory().placeItemBackInInventory(st.copyWithCount(n));
+            net.minecraft.world.item.ItemStack back = st.copyWithCount(n);
+            if (!player.getInventory().add(back) && !back.isEmpty()) Mc.drop(player, back);
             put.put(h, want - n);
         }
         return 1;

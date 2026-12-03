@@ -30,7 +30,8 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   (block data is read as NBT, so what it holds keeps its own kinds and is charged per placed block). A command's
   effect carries them (`Effect.content`) and `Decide`'s first layer refuses the first one the allowance does not hold
   (`Effects.allowance` adds the content kinds a row lifts); paths without an effect list (`build`, a call's quota
-  read) refuse with `Collected.within(Gate.contentLifted(rights))`; a pack's classification takes every kind found. A redo passes where `blocks.data` and
+  read) refuse with `Collected.within(Gate.contentLifted(rights))`; a pack's classification takes every kind found. Cost: below the owner a check walks each command to its end (bounded by the call's commands and
+  `MAX_FORKS`), and each allowance evaluates the content kinds' rows once (about 17 row lookups). A redo passes where `blocks.data` and
   `blocks.never_build` are both lifted. The `never_*` tags stay the classifier's data (`GmLimitsGameTests.ownerRowLiftsCustomItemsForBuilders`).
   On every path (feedback F2): commands, function lines (macros filled) and rules' commands below owner are parsed by
   vanilla's dispatcher with their own source (raised to level 4 for the parse only) and every argument is read by

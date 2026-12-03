@@ -260,10 +260,22 @@ public final class PackKinds {
         }
     }
 
-    /** Every content kind a check finds (one pass, {@link ContentLimits#collect}); a check that cannot finish is unchecked. */
+    /**
+     * Every content kind a check finds (one pass, {@link ContentLimits#collect}); a check a hard bound stops (text the
+     * server never sends, too many forks) is also unchecked, and keeps the kinds found before it stopped.
+     */
     private static void all(Set<String> kinds, ContentLimits.Body<?> check) {
         try {
-            kinds.addAll(ContentLimits.collect(check).found().keySet());
+            var c = ContentLimits.collect(() -> {
+                try {
+                    check.run();
+                    return false;
+                } catch (RpcException e) {
+                    return true;
+                }
+            });
+            kinds.addAll(c.found().keySet());
+            if (c.value()) kinds.add(ContentLimits.UNCHECKED);
         } catch (RpcException e) {
             kinds.add(ContentLimits.UNCHECKED);
         }

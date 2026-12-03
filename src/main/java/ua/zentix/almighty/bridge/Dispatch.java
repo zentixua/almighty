@@ -68,14 +68,15 @@ public final class Dispatch {
     }
 
     /**
-     * G34: a 429 from an owner default (an hourly quota, the prepared areas per agent, an owner limit over its window):
-     * explained as a policy refusal is, since the owner can raise it.
+     * G34: a 429 from an owner default (an hourly quota, the prepared areas per agent, an owner limit over its window,
+     * the rules on the server or the world notes; G56: the questions waiting for players and admins, the jobs per worker
+     * and agent, the calls per minute): explained as a policy refusal is, since the owner can raise it.
      */
     public static boolean ownerDefault(RpcException r) {
         return r.status() == 429 && OWNER_DEFAULTS.contains(r.code());
     }
 
-    private static final java.util.Set<String> OWNER_DEFAULTS = java.util.Set.of("quota", "areas", "limit");
+    private static final java.util.Set<String> OWNER_DEFAULTS = java.util.Set.of("quota", "areas", "limit", "ask_limit", "jobs", "rate");
 
     private Throwable explained(Caller caller, Throwable error) {
         Throwable cause = error instanceof java.util.concurrent.CompletionException c && c.getCause() != null ? c.getCause() : error;

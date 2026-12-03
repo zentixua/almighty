@@ -854,19 +854,19 @@ public final class Gate implements Dispatch.Check {
         String agent = ua.zentix.almighty.GmConfig.FEED_DEFAULT_AGENT.get();
         Role ceiling = pol.ceiling(agent);
         var s = new ua.zentix.almighty.policy.rights.RightsTable.Subject(Role.min(Nodes.role(player), ceiling), player, Identity.verified(player), agent, ceiling, 0);
-        return ua.zentix.almighty.policy.rights.RightsView.concerning(table(), s, now());
+        java.util.List<String[]> out = new java.util.ArrayList<>(ua.zentix.almighty.policy.rights.RightsView.concerning(table(), s, now()));
+        // G55: a permission plugin's per-player values are not rows; what it gives the players online is read here.
+        out.addAll(Nodes.pluginLifts(player));
+        return out;
     }
 
     /**
-     * What a joining player is told was lifted (E10.2): each {kind, who, source} of {@link
-     * ua.zentix.almighty.policy.rights.RightsView#liftedForJoin}; empty when every default holds.
+     * What a joining player is told was lifted (E10.2, G55): each {kind, who, source} of {@link
+     * ua.zentix.almighty.policy.rights.RightsView#liftedForJoin}, and what a permission plugin gives the players online
+     * that concerns others ({@link Nodes#pluginLifts}); empty when every default holds. Server thread.
      */
     public java.util.List<String[]> liftedForJoin(UUID player) {
-        Policy pol = policies.current();
-        String agent = ua.zentix.almighty.GmConfig.FEED_DEFAULT_AGENT.get();
-        Role ceiling = pol.ceiling(agent);
-        var s = new ua.zentix.almighty.policy.rights.RightsTable.Subject(Role.min(Nodes.role(player), ceiling), player, Identity.verified(player), agent, ceiling, 0);
-        return ua.zentix.almighty.policy.rights.RightsView.liftedForJoin(table(), s, now());
+        return ua.zentix.almighty.policy.rights.RightsView.toldAtJoin(concerning(player));
     }
 
     /** The rows that apply to {@code s}, in words (E2.13: {@code /almighty rights}, the same view as status's rows). */

@@ -308,6 +308,41 @@ public final class Nodes {
         return Platform.present() && player != null ? Platform.get().kind(player, kind) : null;
     }
 
+    /**
+     * G55 (principle 7): what a permission plugin gives the verified players online, below owner, that concerns others:
+     * an explicit {@code almighty.kind.others.*} the profile would not give their role, and a {@link
+     * ua.zentix.almighty.policy.rights.RightsView#PROTECTING} node the ladder would not give them. A plugin's values are
+     * read per player, never compiled into rows, so the honest cheap reading is the players online now (a group's grant
+     * shows once a member is on): about 8 lookups per player, on the server thread at join and {@code whoami}. Each as
+     * {class "others", kind, who ("player A, B"), source}, one per kind; never {@code except} (their own grants concern
+     * others, not them).
+     */
+    public static java.util.List<String[]> pluginLifts(UUID except) {
+        java.util.Map<String, java.util.List<String>> byKind = new java.util.LinkedHashMap<>();
+        for (Map.Entry<UUID, String> e : names.entrySet()) {
+            UUID id = e.getKey();
+            if (id.equals(except) || !Identity.verified(id)) continue;
+            Role role = role(id);
+            if (role == Role.OWNER) continue;
+            for (String kind : KIND_NODES) {
+                if (kind.startsWith("others.") && Boolean.TRUE.equals(kindValue(id, kind)) && !kindByDefault(id, kind)) {
+                    byKind.computeIfAbsent(kind, k -> new java.util.ArrayList<>()).add(e.getValue());
+                }
+            }
+            for (Node n : ua.zentix.almighty.policy.rights.RightsView.PROTECTING) {
+                if (!roleHolds(role, n) && holds(id, n)) byKind.computeIfAbsent(n.id(), k -> new java.util.ArrayList<>()).add(e.getValue());
+            }
+        }
+        java.util.List<String[]> out = new java.util.ArrayList<>();
+        byKind.forEach((kind, who) -> {
+            java.util.List<String> sorted = who.stream().sorted().toList();
+            String listed = sorted.size() <= 5 ? String.join(", ", sorted)
+                    : String.join(", ", sorted.subList(0, 5)) + " and " + (sorted.size() - 5) + " more";
+            out.add(new String[]{"others", kind, "player " + listed, "permission plugin"});
+        });
+        return out;
+    }
+
     /** The node a rights-table kind {@code node:<id>} names, or null. */
     public static Node node(String kind) {
         if (!kind.startsWith(ua.zentix.almighty.policy.rights.RightsCompiler.NODE)) return null;

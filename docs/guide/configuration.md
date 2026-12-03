@@ -71,13 +71,15 @@ game master proposes the change, so it waits for you.
 | `lag_margin_ms` | `0` | The lag guard turns on when the average tick runs this many ms longer than its target (50 ms at 20 ticks a second). A modpack server that always runs a little slow can raise it. |
 | `lag_hold_seconds` | `10` | How long the average must stay over (or back under) that line before the guard turns on (or off). |
 | `lag_pauses_rules` | `true` | While the guard is on, rules made below the owner pause and the bots they drive stop. The game master's own work is always cut to a quarter while it is on. |
+| `norms_max_chars` | `1000` | The house norms' length in characters. The game master reads them beside every message addressed to it, so longer norms cost more of its attention. |
+| `max_world_notes` | `500` | World notes the agents may keep (`world:<name>`). |
 
 ## Stability caps
 
 These protect the server from crashing or stalling and are not settings: a script never runs past 10 s (the tick
 watchdog), the game master keeps at most `work.max_chunks` chunks loaded and releases at most 64 a tick, one `fill` or
 `clone` call reaches at most 131 072 positions, a function runs at most its line cap, a rule turns itself off past its
-time budget, 10 errors in a row or 200 feed lines in a second, and the deny list (`forceload add`, far
+time budget, 10 errors in a row or 200 feed lines in a second, a player has at most 3 questions waiting (20 per agent, 1000 in all), and the deny list (`forceload add`, far
 coordinates) holds for every agent; `stop` only goes through the countdown and stays yours unless you lift it.
 
 ## Files Almighty keeps

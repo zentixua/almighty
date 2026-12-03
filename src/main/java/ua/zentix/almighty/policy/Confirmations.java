@@ -49,6 +49,11 @@ public final class Confirmations {
     static final int PER_REQUESTER = 3;
     static final int PER_AGENT = 20;
 
+    /** A 429 {@code ask_limit} of a stability cap (memory, a player's attention): no owner default raises it (G56). */
+    private static RpcException cap(String message) {
+        return new RpcException(429, "ask_limit", message).detail("hard", new com.google.gson.JsonPrimitive(true));
+    }
+
     private static final SecureRandom RANDOM = new SecureRandom();
 
     public static final class Pending {
@@ -284,8 +289,10 @@ public final class Confirmations {
                 if (p.kind == Kind.REQUESTER && java.util.Objects.equals(p.requester, requester)) mine++;
                 if (p.caller.name().equals(caller.name())) agent++;
             }
-            if (mine >= PER_REQUESTER) throw new RpcException(429, "ask_limit", requesterName + " already has " + mine + " questions waiting");
-            if (agent >= PER_AGENT) throw new RpcException(429, "ask_limit", "Too many questions waiting for players");
+            // Stability caps, not owner defaults (G56): a player reads a few questions at once. Marked hard, so the
+            // refusal says no right raises them.
+            if (mine >= PER_REQUESTER) throw cap(requesterName + " already has " + mine + " questions waiting");
+            if (agent >= PER_AGENT) throw cap("Too many questions waiting for players");
         }
         if (kind == Kind.ADMIN) {
             for (Pending p : byId.values()) {
@@ -311,7 +318,7 @@ public final class Confirmations {
             asks.addLast(now);
         }
         if (byId.size() >= MAX) byId.values().removeIf(p -> p.state != State.WAITING);
-        if (byId.size() >= MAX) throw new RpcException(429, "ask_limit", "Too many questions waiting");
+        if (byId.size() >= MAX) throw cap("Too many questions waiting");
         String nonce;
         do nonce = hex(NONCE_BYTES); while (byNonce(nonce) != null);
         Pending p = new Pending(kind, caller, method, params, text, confirmer, node, requester, requesterName,

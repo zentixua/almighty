@@ -259,6 +259,26 @@ public final class Decisions {
         });
     }
 
+    /**
+     * The receipt of a grant applied at once from someone's words (E2.14 {@code grant}; G52: a granting policy write or
+     * role on a ticket): the server's own rendering of what it grants ({@code words}, never the agent's summary) and by
+     * whom, with [Undo] of the call's journal change (which restores the file), to each of {@code to} online. Any thread:
+     * the change is read here, the lines go out on the server thread.
+     */
+    public void grantReceipt(java.util.Collection<UUID> to, String words, String by) {
+        ua.zentix.almighty.audit.Journal.Change change = ua.zentix.almighty.audit.Journal.current();
+        java.util.List<UUID> players = java.util.List.copyOf(new java.util.LinkedHashSet<>(to));
+        server.execute(() -> {
+            for (UUID id : players) {
+                ServerPlayer p = id == null ? null : server.getPlayerList().getPlayer(id);
+                if (p == null) continue;
+                String lang = ua.zentix.almighty.feed.GmMessages.language(p);
+                Component line = Prompts.line("almighty.grant.receipt", lang, words, by);
+                p.sendSystemMessage(change == null ? line : line.copy().append(Prompts.undoButton(change.id, lang)));
+            }
+        });
+    }
+
     /** A server line to one player (any thread; sent on the server thread). */
     public void tellPlayer(UUID player, String text) {
         server.execute(() -> tell(player, text));

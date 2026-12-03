@@ -80,7 +80,9 @@ public record Effect(String command, boolean parsed, List<String> path, String m
             Map.entry("code", "code in the server"), Map.entry(MODS, "a mod's command"), Map.entry(RESET, "a map reset"),
             Map.entry("bots.disguise", "bots that look like players"), Map.entry(RESTART, "stop or restart the server"),
             Map.entry("others.claims", "build in other players' claims"), Map.entry("speak.clicks", "chat buttons that act as whoever clicks"),
-            Map.entry(UNRESTORABLE, "what undo cannot restore, without the owner's word"));
+            Map.entry(UNRESTORABLE, "what undo cannot restore, without the owner's word"),
+            Map.entry("observe.players", "see where other players are and what they see"),
+            Map.entry("undo.any", "undo what was made for other players"));
 
     public static String words(String kind) {
         return WORDS.getOrDefault(kind, kind);

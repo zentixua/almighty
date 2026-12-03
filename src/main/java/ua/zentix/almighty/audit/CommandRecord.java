@@ -81,8 +81,8 @@ public final class CommandRecord implements CommandRunner.Recorder {
     static final double AT_REACH = 2;
     private static final java.lang.reflect.Field ORDER = orderField();
 
-    /** Recorded commands running on this thread: blocks their knock-on updates break drop nothing ({@code mixin/LevelMixin}). */
-    private static final ThreadLocal<int[]> WRITING = ThreadLocal.withInitial(() -> new int[1]);
+    /** The boxes recorded commands running on this thread copied: what they hold comes back on undo ({@code mixin/LevelMixin}). */
+    private static final ThreadLocal<java.util.ArrayDeque<List<Box>>> WRITING = ThreadLocal.withInitial(java.util.ArrayDeque::new);
 
     private final Supplier<EffectTable> table;
 
@@ -91,11 +91,21 @@ public final class CommandRecord implements CommandRunner.Recorder {
     }
 
     /**
-     * Whether a command the journal records is running on this thread: a block its updates break (a torch on a block a
-     * {@code fill … replace} removed) drops no item, or an undo putting it back would duplicate it (as a build's, N9).
+     * Whether an undo would put back the block at {@code pos}: the open change already recorded it (a build's or an
+     * undo's write, an earlier command's), or a running recorded command copied it. Only such a block, broken by a
+     * knock-on update (a torch on a block a {@code fill … replace} removed), drops no item: an undo putting it back
+     * beside its drop would duplicate it (N9). Any other block drops as vanilla's: nothing brings it back.
      */
-    public static boolean writing() {
-        return WRITING.get()[0] > 0;
+    public static boolean restores(net.minecraft.world.level.Level level, BlockPos pos) {
+        if (!(level instanceof ServerLevel server)) return false;
+        Journal.Change change = Journal.current();
+        if (change == null) return false;
+        for (List<Box> boxes : WRITING.get()) {
+            for (Box b : boxes) {
+                if (b.level() == server && b.contains(pos)) return true;
+            }
+        }
+        return change.covers(Mc.id(server.dimension()).toString(), pos);
     }
 
     /** What one command, or a function's lines together, will record. */
@@ -124,6 +134,10 @@ public final class CommandRecord implements CommandRunner.Recorder {
     private record Box(ServerLevel level, int x0, int y0, int z0, int x1, int y1, int z1) {
         long size() {
             return (long) (x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1);
+        }
+
+        boolean contains(BlockPos p) {
+            return p.getX() >= x0 && p.getX() <= x1 && p.getY() >= y0 && p.getY() <= y1 && p.getZ() >= z0 && p.getZ() <= z1;
         }
     }
 
@@ -324,8 +338,10 @@ public final class CommandRecord implements CommandRunner.Recorder {
 
     private static void players(Plan plan, com.mojang.brigadier.context.CommandContextBuilder<CommandSourceStack> last, List<CommandSourceStack> sources, EffectTable t,
                                 EffectTable.Match match) {
+        boolean named = false;
         for (ParsedArgument<CommandSourceStack, ?> a : last.getArguments().values()) {
             if (!(a.getResult() instanceof EntitySelector s)) continue;
+            named = true;
             if (random(s)) {
                 plan.allPlayers = true;
                 continue;
@@ -345,6 +361,13 @@ public final class CommandRecord implements CommandRunner.Recorder {
                         plan.unrestorable = true;
                     }
                 }
+            }
+        }
+        // No player named (a bare clear): the command acts on whoever runs it.
+        if (!named) {
+            for (CommandSourceStack src : sources) {
+                if (src.getEntity() instanceof ServerPlayer p) plan.players.put(p.getUUID(), p);
+                else if (src.getEntity() != null) plan.unrestorable = true;
             }
         }
     }
@@ -369,11 +392,12 @@ public final class CommandRecord implements CommandRunner.Recorder {
 
     /** Copy what {@code plan} names now; the recording records what changed when {@code after} is called. */
     private static CommandRunner.Recording start(MinecraftServer server, Journal.Change change, Plan plan) {
-        if (plan.unrecorded) change.unrecorded();
+        // A command that never ran (a typo, a refusal) changed nothing: only one that ran marks the change.
         if (plan.empty()) {
-            if (!plan.unrestorable) return null;
+            if (!plan.unrestorable && !plan.unrecorded) return null;
             return ran -> {
-                if (ran) change.unrestorable();
+                if (ran && plan.unrecorded) change.unrecorded();
+                if (ran && plan.unrestorable) change.unrestorable();
             };
         }
         if (ORDER == null && (!plan.ats.isEmpty() || !plan.players.isEmpty())) change.unrecorded();
@@ -386,9 +410,11 @@ public final class CommandRecord implements CommandRunner.Recorder {
         }
         Collection<ServerPlayer> targets = plan.allPlayers ? server.getPlayerList().getPlayers() : plan.players.values();
         List<PlayerSnapshot.Live> players = PlayerSnapshot.capture(targets);
-        WRITING.get()[0]++;
+        List<Box> boxes = List.copyOf(plan.boxes);
+        WRITING.get().push(boxes);
         return ran -> {
-            WRITING.get()[0]--;
+            WRITING.get().remove(boxes);
+            if (ran && plan.unrecorded) change.unrecorded();
             if (ran && plan.unrestorable) change.unrestorable();
             for (Copy c : copies) c.record(change);
             Set<UUID> seen = new java.util.HashSet<>();

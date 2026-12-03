@@ -895,7 +895,7 @@ public final class Journal {
             case "truncated" -> "it wrote more positions than the journal keeps for one change: undo puts back only the first ones it recorded";
             case "unrecorded" -> "it changed what the journal does not record (scores, teams, boss bars, what execute store or execute summon wrote, a write too large to copy, or a script's or rule's global setting such as time, weather or a game rule): undo does not put that back";
             case "script" -> "a script ran: undo puts back what its commands recorded, not what its own code changed in the world";
-            case "effects" -> "some of its commands change what undo does not bring back (an advancement, a spawn point, a recipe, a biome; each command's undoable says which): undo restores the rest";
+            case "effects" -> "some of its commands change what undo does not bring back (an advancement, a spawn point, a recipe, a biome, a placed structure or feature; each command's undoable says which): undo restores the rest";
             default -> "its journal could not be written to disk: undo puts back only what was written before that";
         };
     }

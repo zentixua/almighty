@@ -138,16 +138,19 @@ public final class PlayerSnapshot {
 
     /**
      * One player's deltas of one change merged into one (oldest first in, earliest before and latest after per slot),
-     * so a slot written twice in a change is restored once.
+     * so a slot written twice in a change is restored once. A slot the player changed between two of the change's writes
+     * (a long rule's two clears with dirt put in between) keeps only the latest write: undo goes back to what the player
+     * left there, never to an earlier item the player has since replaced.
      */
-    static Delta merge(List<Delta> ds) {
+    public static Delta merge(List<Delta> ds) {
         Delta first = ds.get(0);
         if (ds.size() == 1) return first;
         Map<Integer, Slot> slots = new java.util.TreeMap<>();
         for (Delta d : ds) {
             for (Slot sl : d.slots()) {
                 Slot old = slots.get(sl.slot());
-                slots.put(sl.slot(), old == null ? sl : new Slot(sl.slot(), old.before(), sl.after()));
+                boolean chained = old != null && ItemStack.matches(old.after(), sl.before());
+                slots.put(sl.slot(), chained ? new Slot(sl.slot(), old.before(), sl.after()) : sl);
             }
         }
         List<Slot> ss = new ArrayList<>();

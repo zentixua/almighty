@@ -200,6 +200,45 @@ public final class GmUndoGameTests {
         h.succeed();
     }
 
+    /**
+     * A slot a change wrote twice is restored to its first state only when nothing changed it between the writes: a long
+     * rule's two clears with the player's dirt put in between go back to the dirt, never to the diamonds it replaced.
+     */
+    @GameTest(template = "floor", batch = "gm_undo_merge", timeoutTicks = 20)
+    public static void aSlotChangedBetweenTwoWritesGoesBackToThePlayersItem(GameTestHelper h) {
+        UUID p = UUID.randomUUID();
+        ItemStack diamonds = new ItemStack(Items.DIAMOND, 3), dirt = new ItemStack(Items.DIRT, 5);
+        var first = new ua.zentix.almighty.audit.PlayerSnapshot.Delta(p, "m", java.util.List.of(
+                new ua.zentix.almighty.audit.PlayerSnapshot.Slot(0, diamonds, ItemStack.EMPTY)));
+        var second = new ua.zentix.almighty.audit.PlayerSnapshot.Delta(p, "m", java.util.List.of(
+                new ua.zentix.almighty.audit.PlayerSnapshot.Slot(0, dirt, ItemStack.EMPTY)));
+        var merged = ua.zentix.almighty.audit.PlayerSnapshot.merge(java.util.List.of(first, second));
+        check(merged.slots().size() == 1 && ItemStack.matches(merged.slots().get(0).before(), dirt), "back to the dirt: " + merged);
+        var chained = ua.zentix.almighty.audit.PlayerSnapshot.merge(java.util.List.of(first,
+                new ua.zentix.almighty.audit.PlayerSnapshot.Delta(p, "m", java.util.List.of(
+                        new ua.zentix.almighty.audit.PlayerSnapshot.Slot(0, ItemStack.EMPTY, dirt)))));
+        check(chained.slots().size() == 1 && ItemStack.matches(chained.slots().get(0).before(), diamonds), "back to the diamonds: " + chained);
+        h.succeed();
+    }
+
+    /** A bare clear acts on whoever runs it: run as a player, it is recorded and undo gives the items back. */
+    @GameTest(template = "floor", batch = "gm_undo_bare_clear", timeoutTicks = 100)
+    public static void aBareClearAsAPlayerComesBack(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer alex = player(h, "f6bare", UUID.randomUUID());
+        try {
+            alex.getInventory().setItem(0, new ItemStack(Items.DIAMOND, 4));
+            long id = command(gm, "execute as f6bare run clear");
+            check(count(alex, Items.DIAMOND) == 0, "cleared");
+            check(!gm.journal().describe(id).has("unrestorable"), "fully undoable: " + gm.journal().describe(id));
+            undo(gm, id);
+            check(count(alex, Items.DIAMOND) == 4, "the diamonds came back");
+        } finally {
+            leave(h, alex);
+        }
+        h.succeed();
+    }
+
     /** Undo twice: the second is refused, and a slot's count is never taken back twice. */
     @GameTest(template = "floor", batch = "gm_undo_twice", timeoutTicks = 100)
     public static void playerPartRevertsOnce(GameTestHelper h) throws Exception {

@@ -382,24 +382,47 @@ public final class GmJournalGameTests {
     }
 
     /**
-     * Lead's N9: a lantern hanging from a ceiling an undo removes breaks without dropping an item (as a door's other
-     * half does, F4): attached blocks never become free items on undo.
+     * Lead's N9 within what undo records: a lantern hanging from a ceiling an undo removes, hung there by someone else and
+     * so not in the change, comes off as an item: nothing records it, so nothing would bring it back beside its drop.
      */
     @GameTest(template = "floor", batch = "gm_journal_hanging", timeoutTicks = 300)
-    public static void aHangingLanternDropsNothingOnUndo(GameTestHelper h) throws Exception {
+    public static void aHangingLanternNotInTheChangeDropsOnUndo(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         BlockPos ceiling = h.absolutePos(new BlockPos(4, 5, 4)), lantern = ceiling.below();
         gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"setblock %d %d %d minecraft:stone\"]}",
                 ceiling.getX(), ceiling.getY(), ceiling.getZ())).join();
         long id = newest(gm);
-        // Hung there later, by someone else: not part of the change, so the undo leaves it and only removes the ceiling.
         h.getLevel().setBlockAndUpdate(lantern, Blocks.LANTERN.defaultBlockState().setValue(net.minecraft.world.level.block.LanternBlock.HANGING, true));
         gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"wait\":0}", id));
         net.minecraft.world.phys.AABB box = new net.minecraft.world.phys.AABB(lantern).inflate(3);
         h.succeedWhen(() -> {
             check(gm.journal().describe(id).has("undone_by") && h.getLevel().getBlockState(ceiling).isAir(), "the ceiling is undone");
             check(!h.getLevel().getBlockState(lantern).is(Blocks.LANTERN), "the lantern lost its ceiling");
-            check(h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, box).isEmpty(), "no lantern item dropped");
+            check(h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, box).stream()
+                    .anyMatch(i -> i.getItem().is(net.minecraft.world.item.Items.LANTERN)), "the lantern is the player's item again");
+        });
+    }
+
+    /**
+     * Lead's N9: a torch a recorded command's own box holds, broken by that command's knock-on update, drops nothing,
+     * and the undo brings back the torch with its block: never both an item and a block.
+     */
+    @GameTest(template = "floor", batch = "gm_journal_hanging", timeoutTicks = 300)
+    public static void aTorchInTheBoxDropsNothingAndComesBack(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        BlockPos base = h.absolutePos(new BlockPos(4, 2, 4)), torch = base.above();
+        h.getLevel().setBlockAndUpdate(base, Blocks.STONE.defaultBlockState());
+        h.getLevel().setBlockAndUpdate(torch, Blocks.TORCH.defaultBlockState());
+        gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"fill %d %d %d %d %d %d minecraft:air\"]}",
+                base.getX(), base.getY(), base.getZ(), torch.getX(), torch.getY(), torch.getZ())).join();
+        long id = newest(gm);
+        net.minecraft.world.phys.AABB box = new net.minecraft.world.phys.AABB(torch).inflate(3);
+        check(!h.getLevel().getBlockState(torch).is(Blocks.TORCH), "the torch lost its block");
+        check(h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, box).isEmpty(), "no torch item dropped");
+        gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"wait\":0}", id));
+        h.succeedWhen(() -> {
+            check(h.getLevel().getBlockState(base).is(Blocks.STONE) && h.getLevel().getBlockState(torch).is(Blocks.TORCH), "both come back");
+            check(h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, box).isEmpty(), "still no torch item");
         });
     }
 

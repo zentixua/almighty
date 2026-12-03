@@ -77,9 +77,10 @@ public final class EffectReader {
         Object[] effect = {null, null, null}; // MobEffect holder, seconds, amplifier
         boolean[] infinite = {false};
         boolean[] targeted = {false};
-        // E3.8: what the journal does not record although the entry says journal: a target that is no player (a pet, a
-        // vehicle, a named mob: only players are snapshot), a slot outside a player's own inventory (the ender chest).
-        boolean[] unrecorded = {false};
+        // E3.8: what the journal does not record although the entry says journal: more entities than one change keeps
+        // (G53: other entities are kept whole up to a bound), a slot outside a player's own inventory (the ender chest).
+        long[] entityTargets = {0};
+        boolean[] playerTarget = {false};
         boolean[] oddSlot = {false};
         List<String> segments = new ArrayList<>();
         java.util.Set<String> also = new java.util.LinkedHashSet<>();
@@ -131,7 +132,8 @@ public final class EffectReader {
                             try {
                                 for (Entity e : s.findEntities(src)) {
                                     whom(e, requester, isBot, others, seen);
-                                    if (!(e instanceof net.minecraft.server.level.ServerPlayer)) unrecorded[0] = true;
+                                    if (e instanceof net.minecraft.server.level.ServerPlayer) playerTarget[0] = true;
+                                    else entityTargets[0]++;
                                 }
                             } catch (CommandSyntaxException ex) {
                                 // A selector the source may not use matches nothing when it runs either.
@@ -198,7 +200,8 @@ public final class EffectReader {
         if (match != null && match.entry().size() != null) size = numbers.getOrDefault(match.entry().size(), 0.0);
         return new Effect(text, true, List.copyOf(path), match == null ? null : match.prefix(), kind, java.util.Set.copyOf(also), target,
                 Map.copyOf(others), unknown[0], dim, List.copyOf(places), amounts, explosives[0], w.sources().size(), refusal, size,
-                Math.max(0, live[0]), undoable(table, match, target, kind, unrecorded[0] || oddSlot[0] && path.contains("entity")).id());
+                Math.max(0, live[0]), undoable(table, match, target, kind,
+                entityTargets[0] > ua.zentix.almighty.audit.EntitySnapshots.MAX_PER_CHANGE || oddSlot[0] && playerTarget[0] && path.contains("entity")).id());
     }
 
     /**

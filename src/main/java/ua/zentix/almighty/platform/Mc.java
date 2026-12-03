@@ -338,6 +338,15 @@ public final class Mc {
         //?}
     }
 
+    /** Seat {@code rider} on {@code vehicle} whatever either would allow (as {@code /ride}, forced). */
+    public static void ride(Entity rider, Entity vehicle) {
+        //? if >=26.1 {
+        /*rider.startRiding(vehicle, true, false);
+        *///?} else {
+        rider.startRiding(vehicle, true);
+        //?}
+    }
+
     /** Scoreboard tags of an entity ({@code /tag}). */
     public static java.util.Set<String> tags(Entity entity) {
         //? if >=26.1 {

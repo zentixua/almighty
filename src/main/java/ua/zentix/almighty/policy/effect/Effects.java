@@ -57,6 +57,11 @@ public final class Effects {
         return table;
     }
 
+    /** The tables as last read, without looking for new ones (a hook's question on every GM command, G53). */
+    public EffectTable cached() {
+        return table;
+    }
+
     /** Where the owner's own effect files live ({@code config/almighty/effects/}). */
     public java.nio.file.Path ownerDir() {
         return ownerDir;

@@ -140,8 +140,7 @@ public final class GmUndoKindGameTests {
     }
 
     /**
-     * What the journal does not record is never called journal: a named mob or a pet moved (only players are snapshot),
-     * a player's ender chest, a harmful effect raised to {@code others.harm} (the damage stays), a border setting other
+     * What the journal does not record is never called journal: a player's ender chest, a harmful effect raised to {@code others.harm} (the damage stays), a border setting other
      * than its center and size.
      */
     @GameTest(template = "floor", batch = "gm_undo_kinds_not_journal")
@@ -155,7 +154,8 @@ public final class GmUndoKindGameTests {
             CommandSourceStack source = h.getLevel().getServer().createCommandSourceStack().withLevel(h.getLevel()).withPosition(Vec3.atBottomCenterOf(at));
             Map<String, String> expected = new java.util.LinkedHashMap<>();
             expected.put("tp e38not ~ ~ ~", "journal");
-            expected.put("tp @e[name=e38rex] ~ ~ ~", "partial");
+            // G53: a named mob moved is kept whole before the command and put back.
+            expected.put("tp @e[name=e38rex] ~ ~ ~", "journal");
             expected.put("item replace entity e38not enderchest.0 with minecraft:stone", "partial");
             // 26.3's item command takes a slot source, which the reader does not resolve: partial there.
             //? if >=26.3 {
@@ -174,6 +174,100 @@ public final class GmUndoKindGameTests {
         } finally {
             pig.discard();
             leave(h, p);
+        }
+        h.succeed();
+    }
+
+    /** An entity by tag in the test area. */
+    private static net.minecraft.world.entity.Entity tagged(GameTestHelper h, String tag) {
+        var box = new net.minecraft.world.phys.AABB(h.absolutePos(new BlockPos(5, 3, 5))).inflate(8);
+        for (var e : h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.Entity.class, box)) if (Mc.tags(e).contains(tag)) return e;
+        return null;
+    }
+
+    /** A pig standing still, tagged, placed by the test (no GM change made it). */
+    private static net.minecraft.world.entity.Entity pig(GameTestHelper h, BlockPos at, String tag) {
+        var pig = h.spawn(Gt.PIG, at);
+        pig.setNoAi(true);
+        pig.addTag(tag);
+        return pig;
+    }
+
+    /**
+     * G53 (VISION principle 5): entities a GM command moved or rewrote come back with one undo. A pig teleported goes
+     * back to its place; a pig whose data, attribute, effect, armour slot and tags the change rewrote is itself again,
+     * under its own UUID. A command that only reads entities records nothing.
+     */
+    @UndoCase(kind = "spawn", command = "data merge entity @e[tag=g53none,limit=1] {Silent:1b}")
+    @GameTest(template = "floor", batch = "gm_undo_kind_entities", timeoutTicks = 100)
+    public static void movedAndRewrittenEntitiesComeBack(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var a = pig(h, new BlockPos(2, 2, 2), "g53a");
+        var b = pig(h, new BlockPos(6, 2, 6), "g53b");
+        UUID ua = a.getUUID(), ub = b.getUUID();
+        Vec3 from = a.position();
+        BlockPos to = h.absolutePos(new BlockPos(9, 2, 2));
+        //? if >=26.1 {
+        /*String armor = "minecraft:armor";
+        *///?} else {
+        String armor = "minecraft:generic.armor";
+        //?}
+        try {
+            long before = gm.journal().list(1).size() == 0 ? 0 : newest(gm);
+            command(gm, "data get entity @e[tag=g53a,limit=1]");
+            check((gm.journal().list(1).size() == 0 ? 0 : newest(gm)) == before, "a read records no change");
+            command(gm, String.format(Locale.ROOT, "tp @e[tag=g53a] %d %d %d", to.getX(), to.getY(), to.getZ()),
+                    "data merge entity @e[tag=g53b,limit=1] {Invulnerable:1b,Silent:1b}",
+                    "attribute @e[tag=g53b,limit=1] " + armor + " base set 5",
+                    "effect give @e[tag=g53b] minecraft:slowness 100 1",
+                    "item replace entity @e[tag=g53b] armor.head with minecraft:diamond_helmet",
+                    "tag @e[tag=g53b] add g53x");
+            long id = newest(gm);
+            check(a.blockPosition().equals(to), "moved: " + a.blockPosition());
+            var lb = (net.minecraft.world.entity.LivingEntity) b;
+            check(b.isInvulnerable() && b.isSilent() && !lb.getActiveEffects().isEmpty() && Mc.tags(b).contains("g53x")
+                    && lb.getAttributeBaseValue(net.minecraft.world.entity.ai.attributes.Attributes.ARMOR) == 5
+                    && !lb.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.HEAD).isEmpty(), "rewritten");
+            check(gm.journal().list(1).get(0).getAsJsonObject().get("moved").getAsInt() == 2, "two entities in the change: " + gm.journal().list(1));
+            JsonObject r = undo(gm, id);
+            var back = h.getLevel().getEntity(ua);
+            check(back != null && back.position().distanceTo(from) < 0.01, "the moved pig is back at " + from + ": "
+                    + (back == null ? null : back.position()) + " " + r);
+            var nb = h.getLevel().getEntity(ub);
+            check(nb instanceof net.minecraft.world.entity.LivingEntity && !nb.isRemoved(), "the rewritten pig stands under its own UUID: " + r);
+            var ln = (net.minecraft.world.entity.LivingEntity) nb;
+            check(!nb.isInvulnerable() && !nb.isSilent() && ln.getActiveEffects().isEmpty() && !Mc.tags(nb).contains("g53x")
+                    && Mc.tags(nb).contains("g53b") && ln.getAttributeBaseValue(net.minecraft.world.entity.ai.attributes.Attributes.ARMOR) == 0
+                    && ln.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.HEAD).isEmpty(), "the rewritten pig is itself again: " + Mc.saveEntity(nb));
+            JsonObject restored = r.getAsJsonObject("report").getAsJsonObject("restored");
+            check(restored.has("entities_moved") && restored.get("entities_moved").getAsInt() == 2, "reported: " + r);
+            check(gm.effects().read(h.getLevel().getServer().createCommandSourceStack().withLevel(h.getLevel()),
+                    List.of("tp @e[tag=g53b] ~ ~ ~"), null).get(0).undoable().equals("journal"), "an entity's move reads journal");
+        } finally {
+            for (String t : List.of("g53a", "g53b")) {
+                var e = tagged(h, t);
+                if (e != null) e.discard();
+            }
+        }
+        h.succeed();
+    }
+
+    /** G53: an entity changed since the change (a tag someone added) is kept as it is, and the undo says so. */
+    @GameTest(template = "floor", batch = "gm_undo_kind_entities_kept", timeoutTicks = 100)
+    public static void anEntityChangedSinceIsKept(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var a = pig(h, new BlockPos(2, 2, 2), "g53k");
+        BlockPos to = h.absolutePos(new BlockPos(8, 2, 8));
+        try {
+            command(gm, String.format(Locale.ROOT, "tp @e[tag=g53k] %d %d %d", to.getX(), to.getY(), to.getZ()));
+            long id = newest(gm);
+            a.addTag("g53later");
+            JsonObject r = undo(gm, id);
+            check(a.blockPosition().equals(to) && !a.isRemoved(), "left where it is: " + a.blockPosition());
+            JsonObject kept = r.getAsJsonObject("report").getAsJsonObject("kept");
+            check(kept.has("entities_moved"), "reported kept: " + r);
+        } finally {
+            a.discard();
         }
         h.succeed();
     }

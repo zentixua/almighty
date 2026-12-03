@@ -18,7 +18,7 @@ public final class RevertReport {
     private RevertReport() {}
 
     /**
-     * @param result   the revert's result ({@code entities}, {@code killed}, {@code players}, {@code globals},
+     * @param result   the revert's result ({@code entities}, {@code killed}, {@code moved}, {@code players}, {@code globals},
      *                 {@code block_entities}, {@code skipped}, {@code incomplete}, {@code positions})
      * @param jobs     its block jobs' descriptions, in any order
      * @param partial  the journal's reason the change is only partly recorded ({@code truncated}, {@code unrecorded},
@@ -54,6 +54,11 @@ public final class RevertReport {
         // One that stands already (brought back before): left as it is.
         add(kept, "killed_alive", num(k, "alive"));
         add(missed, "killed", num(k, "unloaded") + num(k, "failed"));
+        // Entities it moved or rewrote (G53): kept when moved or changed since.
+        JsonObject mv = obj(result, "moved");
+        add(restored, "entities_moved", num(mv, "restored"));
+        add(kept, "entities_moved", num(mv, "kept"));
+        add(missed, "entities_moved", num(mv, "missing") + num(mv, "failed"));
         if (result.get("players") instanceof JsonArray players) {
             long back = 0, conflicts = 0;
             for (JsonElement p : players) {

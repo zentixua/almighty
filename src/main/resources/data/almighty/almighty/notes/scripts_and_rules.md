@@ -26,9 +26,9 @@ Component, BuiltInRegistries...). The returned value comes back as JSON; `printl
 - Never sleep or wait on the server thread; never exit the JVM or start processes.
 - `timeout_ms` (up to 10000; 50 below owner, and a rule below owner has budget_ms at most 2.5) interrupts loops; what was done stays. Its block writes are recorded in
   the change journal (`build {undo_change}` reverts them), as are container edits, what it does to online players, the
-  entities it spawns and the living entities it kills (one comes back while its drops still lie). Not recorded: entities
-  it moves, the ender chest and global settings its commands set (time, weather, game rules, the border); a mod's
-  container edit or a non-living entity it kills makes the undo partial. Large block changes belong in `build`.
+  entities it spawns, the living entities it kills (one comes back while its drops still lie) and the entities its
+  commands move or rewrite (back while unchanged since). Not recorded: entities it moves through Java, the ender
+  chest and global settings its commands set (time, weather, game rules, the border); a mod's container edit or a non-living entity it kills makes the undo partial. Large block changes belong in `build`.
 
 ## Rules
 - `event`: on NeoForge an event class by short name (`BlockEvent.BreakEvent`, `LivingDamageEvent.Pre`,

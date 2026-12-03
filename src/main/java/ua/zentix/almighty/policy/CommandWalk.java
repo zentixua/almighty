@@ -84,38 +84,65 @@ public final class CommandWalk {
      */
     public static Walked walk(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command, Visitor v)
             throws RpcException {
+        // A reading, not a run: the entities its selectors resolve are not the journal's to keep (G53).
+        return ua.zentix.almighty.audit.EntitySnapshots.quiet(() -> walkParsed(dispatcher, source, command, v));
+    }
+
+    /** The literals of a parse in order: aliases named by the command they redirect to, and where the command that runs starts. */
+    private static final class Literals {
+        final List<String> list = new ArrayList<>();
+        boolean inExecute;
+        int start;
+
+        String add(CommandDispatcher<CommandSourceStack> dispatcher, LiteralCommandNode<CommandSourceStack> l) {
+            String lit = l.getLiteral();
+            // An alias (tp → teleport, xp → experience, tell → msg) names the command it redirects to.
+            if (l.getRedirect() instanceof LiteralCommandNode<CommandSourceStack> to && !inExecute) lit = to.getLiteral();
+            boolean restart = l.getRedirect() == dispatcher.getRoot();
+            if (lit.equals("execute") && list.size() == start) inExecute = true;
+            else if (restart) inExecute = false;
+            list.add(lit);
+            // A literal that redirects to the root (execute … run, return run) starts the command that runs.
+            if (restart) start = list.size();
+            return lit;
+        }
+    }
+
+    /** The literals of the command that finally runs in a parse ({@link Walked#path}), without resolving anything. */
+    public static List<String> path(CommandDispatcher<CommandSourceStack> dispatcher, ParseResults<CommandSourceStack> parsed) {
+        Literals lits = new Literals();
+        for (CommandContextBuilder<CommandSourceStack> c = parsed.getContext(); c != null; c = c.getChild()) {
+            for (ParsedCommandNode<CommandSourceStack> n : c.getNodes()) {
+                if (n.getNode() instanceof LiteralCommandNode<CommandSourceStack> l) lits.add(dispatcher, l);
+            }
+        }
+        return lits.list.subList(lits.start, lits.list.size());
+    }
+
+    private static Walked walkParsed(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command, Visitor v)
+            throws RpcException {
         String text = command.startsWith("/") ? command.substring(1) : command;
         ParseResults<CommandSourceStack> parsed = dispatcher.parse(text, source);
         if (!complete(parsed)) return null;
-        List<String> literals = new ArrayList<>();
+        Literals lits = new Literals();
         List<CommandSourceStack> sources = List.of(source);
-        boolean inExecute = false;
-        int start = 0;
         CommandContextBuilder<CommandSourceStack> last = null;
         for (CommandContextBuilder<CommandSourceStack> c = parsed.getContext(); c != null; c = c.getChild()) {
             last = c;
             for (ParsedCommandNode<CommandSourceStack> n : c.getNodes()) {
                 if (n.getNode() instanceof LiteralCommandNode<CommandSourceStack> l) {
-                    String lit = l.getLiteral();
-                    // An alias (tp → teleport, xp → experience, tell → msg) names the command it redirects to.
-                    if (l.getRedirect() instanceof LiteralCommandNode<CommandSourceStack> to && !inExecute) lit = to.getLiteral();
-                    boolean restart = l.getRedirect() == dispatcher.getRoot();
-                    if (lit.equals("execute") && literals.size() == start) inExecute = true;
-                    else if (restart) inExecute = false;
-                    literals.add(lit);
-                    // A literal that redirects to the root (execute … run, return run) starts the command that runs.
-                    if (restart) start = literals.size();
-                    v.literal(lit, new Step(inExecute, List.copyOf(literals), sources));
+                    String lit = lits.add(dispatcher, l);
+                    v.literal(lit, new Step(lits.inExecute, List.copyOf(lits.list), sources));
                     continue;
                 }
                 ParsedArgument<CommandSourceStack, ?> a = c.getArguments().get(n.getNode().getName());
                 if (a == null) continue;
-                Step step = new Step(inExecute, List.copyOf(literals), sources);
+                Step step = new Step(lits.inExecute, List.copyOf(lits.list), sources);
                 v.argument(n.getNode().getName(), a.getResult(), n.getRange(), step);
-                if (inExecute) sources = fork(sources, step, a.getResult());
+                if (lits.inExecute) sources = fork(sources, step, a.getResult());
             }
         }
-        return new Walked(text, parsed, List.copyOf(literals), start, last, sources);
+        return new Walked(text, parsed, List.copyOf(lits.list), lits.start, last, sources);
     }
 
     /** The sources after one execute argument: a fork per matched entity, or each source moved. */

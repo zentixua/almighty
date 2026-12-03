@@ -155,7 +155,7 @@ public final class GmUndoKindGameTests {
             Map<String, String> expected = new java.util.LinkedHashMap<>();
             expected.put("tp e38not ~ ~ ~", "journal");
             // A mob moved is not put back: the journal records no entity's before.
-            expected.put("tp @e[name=e38rex] ~ ~ ~", "none");
+            expected.put("tp @e[type=minecraft:pig,name=e38rex] ~ ~ ~", "none");
             expected.put("item replace entity e38not enderchest.0 with minecraft:stone", "partial");
             // 26.3's item command takes a slot source, which the reader does not resolve: partial there.
             //? if >=26.3 {

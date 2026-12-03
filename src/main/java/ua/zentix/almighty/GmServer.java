@@ -3380,8 +3380,12 @@ public final class GmServer {
                 // Completed inside the caller's scope: continuations that run here (thenCompose on the server thread)
                 // still act as this caller, so a job they submit is tagged with the right agent.
                 // Players are watched around calls that can touch them: what it did to each goes into its change (F6).
-                Dispatch.as(caller, () -> Journal.with(change, () -> ua.zentix.almighty.audit.PlayerSnapshot.around(server, change,
-                        () -> out.complete(call.run()))));
+                // Completed after the watch has recorded (G46): completing runs the call's end, which on this thread
+                // releases the change at once, and a released change takes no player delta.
+                Dispatch.as(caller, () -> Journal.with(change, () -> {
+                    T value = ua.zentix.almighty.audit.PlayerSnapshot.around(server, change, call::run);
+                    return out.complete(value);
+                }));
             } catch (VirtualMachineError e) {
                 if (!(e instanceof StackOverflowError)) throw e;
                 out.completeExceptionally(e);

@@ -109,6 +109,29 @@ class EffectTableTest {
     }
 
     /**
+     * The box a command writes is data in either form (a mod's fill-like command counts toward the tick's volume bound
+     * and the block quota by its own table); vanilla's fill, clone, fillbiome and setblock name theirs.
+     */
+    @Test
+    void boxReadInEitherForm() throws IOException {
+        java.util.List<String> errors = new java.util.ArrayList<>();
+        EffectTable t = EffectTable.parse(java.util.Map.of("a.json", "{\"commands\": {\"m.paint\": {\"kind\": \"blocks\", \"box\": [\"a\", \"b\"]},"
+                + " \"m.wipe\": {\"entities\": \"spawn\", \"box\": [\"p\", \"q\"]}, \"m.bad\": {\"kind\": \"blocks\", \"box\": [\"a\"]}}}"), errors);
+        org.junit.jupiter.api.Assertions.assertEquals(java.util.List.of("a", "b"), t.lookup(java.util.List.of("m", "paint")).entry().box());
+        org.junit.jupiter.api.Assertions.assertEquals(java.util.List.of("p", "q"), t.lookup(java.util.List.of("m", "wipe")).entry().box());
+        org.junit.jupiter.api.Assertions.assertNull(t.lookup(java.util.List.of("m", "bad")));
+        org.junit.jupiter.api.Assertions.assertTrue(errors.stream().anyMatch(e -> e.contains("box")), errors.toString());
+        String text;
+        try (InputStream in = EffectTableTest.class.getResourceAsStream("/data/minecraft/almighty/effects/vanilla.json")) {
+            text = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        EffectTable vanilla = EffectTable.parse(java.util.Map.of("vanilla.json", text), new java.util.ArrayList<>());
+        for (String c : new String[] {"fill", "clone", "fillbiome", "setblock"}) {
+            org.junit.jupiter.api.Assertions.assertNotNull(vanilla.lookup(java.util.List.of(c)).entry().box(), c);
+        }
+    }
+
+    /**
      * E3.8 (ADR-2): undoable is data. A kind's default comes from the top-level object (a later file overrides it per
      * kind; an unnamed kind is none), an entry overrides it as one value or by target, and a kind the reader raises
      * (a harmful effect) keeps the entry's own value.

@@ -731,21 +731,21 @@ public final class GmLimitsGameTests {
             String fan = "execute as @e[type=minecraft:armor_stand,x=" + at.getX() + ",y=" + at.getY() + ",z=" + at.getZ()
                     + ",distance=..2] run summon minecraft:armor_stand " + xyz(at);
             var takes = ua.zentix.almighty.policy.ContentLimits.command(h.getLevel().getServer().getCommands().getDispatcher(),
-                    h.getLevel().getServer(), h.getLevel().getServer().createCommandSourceStack(), fan);
+                    h.getLevel().getServer(), h.getLevel().getServer().createCommandSourceStack(), fan, gm.effects().table());
             check(takes.summons() == 2, "the fan-out counts each armor stand: " + takes);
             // Each fork's own @s and position (the agent's source has no entity): at @s, then relative coordinates.
             var relative = ua.zentix.almighty.policy.ContentLimits.command(h.getLevel().getServer().getCommands().getDispatcher(),
                     h.getLevel().getServer(), h.getLevel().getServer().createCommandSourceStack(), "execute as @e[type=minecraft:armor_stand,x="
-                            + at.getX() + ",y=" + at.getY() + ",z=" + at.getZ() + ",distance=..2] at @s run summon minecraft:armor_stand ~ ~ ~");
+                            + at.getX() + ",y=" + at.getY() + ",z=" + at.getZ() + ",distance=..2] at @s run summon minecraft:armor_stand ~ ~ ~", gm.effects().table());
             check(relative.summons() == 2, "at @s per fork: " + relative);
             // Passengers are summons too, and an item entity carries its count.
             var riders = ua.zentix.almighty.policy.ContentLimits.command(h.getLevel().getServer().getCommands().getDispatcher(),
                     h.getLevel().getServer(), h.getLevel().getServer().createCommandSourceStack(), "summon minecraft:armor_stand " + xyz(at)
-                            + " {Passengers:[{id:\"minecraft:armor_stand\"},{id:\"minecraft:armor_stand\",Passengers:[{id:\"minecraft:pig\"}]}]}");
+                            + " {Passengers:[{id:\"minecraft:armor_stand\"},{id:\"minecraft:armor_stand\",Passengers:[{id:\"minecraft:pig\"}]}]}", gm.effects().table());
             check(riders.summons() == 4, "three passengers and the stand: " + riders);
             var diamonds = ua.zentix.almighty.policy.ContentLimits.command(h.getLevel().getServer().getCommands().getDispatcher(),
                     h.getLevel().getServer(), h.getLevel().getServer().createCommandSourceStack(), "summon minecraft:item " + xyz(at)
-                            + " {Item:{id:\"minecraft:diamond\",count:99}}");
+                            + " {Item:{id:\"minecraft:diamond\",count:99}}", gm.effects().table());
             check(diamonds.items() == 99 && diamonds.summons() == 1, "99 diamonds on the ground are 99 items: " + diamonds);
             // Through the call (Fabric's claim guard refuses execute as/at for the agent's own calls): a stand with two
             // passengers is 3 summons, 2 + 3 > 3.

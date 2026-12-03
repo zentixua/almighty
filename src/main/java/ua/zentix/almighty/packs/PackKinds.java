@@ -221,6 +221,7 @@ public final class PackKinds {
     private static void function(MinecraftServer server, Effects effects, CommandSourceStack source, String text, Set<String> kinds,
                                  Budget budget) {
         var dispatcher = server.getCommands().getDispatcher();
+        var table = effects.table();
         List<String> lines = new ArrayList<>();
         for (String raw : ua.zentix.almighty.policy.DenyList.logicalLines(List.of(text.split("\n", -1)))) {
             String line = raw.strip();
@@ -234,9 +235,8 @@ public final class PackKinds {
                 break;
             }
             lines.add(line);
-            all(kinds, () -> ContentLimits.command(dispatcher, server, source, line));
+            all(kinds, () -> ContentLimits.command(dispatcher, server, source, line, table));
         }
-        var table = effects.table();
         for (Effect e : effects.read(source, lines, null)) {
             if (e.kind() != null) kinds.add(e.kind());
             kinds.addAll(e.also());

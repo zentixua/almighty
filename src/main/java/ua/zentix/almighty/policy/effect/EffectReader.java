@@ -70,7 +70,7 @@ public final class EffectReader {
         String refusal = null;
         ContentLimits.Amounts amounts = ContentLimits.Amounts.NONE;
         try {
-            amounts = ContentLimits.command(dispatcher, server, source, text);
+            amounts = ContentLimits.command(dispatcher, server, source, text, table);
         } catch (RpcException e) {
             refusal = e.getMessage();
         }
@@ -290,10 +290,6 @@ public final class EffectReader {
         }
         // Where it runs: the forks' dimension (execute in), else the caller's.
         String dim = Dims.id(w != null && !w.sources().isEmpty() ? w.sources().get(0).getLevel() : source.getLevel());
-        // E2.10: what its fill, clone or fillbiome write, read from this parse over every fork (whatever the level).
-        if (w != null) amounts = amounts.withVolume(ua.zentix.almighty.act.CommandVolume.of(w));
-        // A fill of TNT is as many explosives as blocks it writes (as a build of it is), not one per fork.
-        if (tntBlock[0]) explosives[0] = Math.max(explosives[0], amounts.volume());
         if (w == null) {
             return new Effect(text, refusal != null, List.of(firstWord(text)), null, Effect.MODS, java.util.Set.of(), EffectTable.Target.NONE,
                     Map.of(), false, dim, List.of(), amounts, 0, 1, refusal);
@@ -316,6 +312,11 @@ public final class EffectReader {
         List<String> path = new ArrayList<>(w.path());
         path.addAll(segments);
         EffectTable.Match match = table.lookup(path);
+        // E2.10: the box its entry names (fill, clone, fillbiome, setblock; a mod's by its own table), read from this
+        // parse over every fork (whatever the level).
+        amounts = amounts.withVolume(w.volume(match == null ? null : match.entry().box()));
+        // A fill of TNT is as many explosives as blocks it writes (as a build of it is), not one per fork.
+        if (tntBlock[0]) explosives[0] = Math.max(explosives[0], amounts.volume());
         String kind;
         if (match == null) {
             kind = Effect.MODS;

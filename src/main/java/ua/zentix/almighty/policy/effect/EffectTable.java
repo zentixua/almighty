@@ -28,7 +28,9 @@ import java.util.TreeMap;
  * box, {@code Journal.STRIKE_REACH} when absent; at most {@link #MAX_REACH}); {@code "caps": {"<argument>": <max>}} (in either
  * form) bounds a numeric argument, summed over the forks, past which the command is refused below the owner as a content
  * limit (G101: a particle count that freezes every client that sees it); {@code "as_others": "<kind>"} is the kind when
- * an {@code execute} makes another player run it (G109: speaking or spending as them). Vanilla's
+ * an {@code execute} makes another player run it (G109: speaking or spending as them); {@code "box": ["<corner>",
+ * "<corner>"]} names the two coordinate arguments of the box the command writes, counted per fork for the tick's volume
+ * bound ({@code CommandVolume}) and charged as blocks (with what each placed block carries). Vanilla's
  * table ships as {@code data/minecraft/almighty/effects/vanilla.json}; a mod or datapack adds its own file (Incoming's
  * strikes as {@code world.explosive}) or overrides one by the same path in a higher pack, as notes are overridden.
  * Files apply in id order, so a later file's path replaces an earlier one's. The longest path prefix decides
@@ -100,9 +102,9 @@ public final class EffectTable {
      * (empty: the default).
      */
     public record Entry(String kind, Map<Target, String> byTarget, String size, int reach, Map<Target, Undoable> undoable, Integer lane,
-                        Boolean holds, Map<String, Double> caps, String asOthers) {
+                        Boolean holds, Map<String, Double> caps, String asOthers, List<String> box) {
         public Entry(String kind, Map<Target, String> byTarget) {
-            this(kind, byTarget, null, 0, Map.of(), null, null, Map.of(), null);
+            this(kind, byTarget, null, 0, Map.of(), null, null, Map.of(), null, null);
         }
 
         /** The entry's own undoable for a target; null: the kind's default. */
@@ -325,8 +327,8 @@ public final class EffectTable {
         if (v.getAsJsonObject().has("kind")) {
             JsonObject o = v.getAsJsonObject();
             for (String k : o.keySet()) {
-                if (!Set.of("kind", "size", "reach", "undoable", "lane", "holds", "caps", "as_others").contains(k)) {
-                    throw new IllegalArgumentException("unknown key " + k + " (kind, size, reach, undoable, lane, holds, caps, as_others)");
+                if (!Set.of("kind", "size", "reach", "undoable", "lane", "holds", "caps", "as_others", "box").contains(k)) {
+                    throw new IllegalArgumentException("unknown key " + k + " (kind, size, reach, undoable, lane, holds, caps, as_others, box)");
                 }
             }
             if (!o.get("kind").isJsonPrimitive()) throw new IllegalArgumentException("kind: a kind");
@@ -344,7 +346,8 @@ public final class EffectTable {
             }
             return new Entry(kind(o.get("kind").getAsString()), Map.of(), size, reach, o.has("undoable") ? undoable(o.get("undoable")) : Map.of(),
                     o.has("lane") ? lane(o.get("lane")) : null, o.has("holds") ? holds(o.get("holds")) : null,
-                    o.has("caps") ? caps(o.get("caps")) : Map.of(), o.has("as_others") ? asOthers(o.get("as_others")) : null);
+                    o.has("caps") ? caps(o.get("caps")) : Map.of(), o.has("as_others") ? asOthers(o.get("as_others")) : null,
+                    o.has("box") ? box(o.get("box")) : null);
         }
         Map<Target, String> by = new java.util.EnumMap<>(Target.class);
         Map<Target, Undoable> undo = Map.of();
@@ -352,7 +355,12 @@ public final class EffectTable {
         Boolean holds = null;
         Map<String, Double> caps = Map.of();
         String asOthers = null;
+        List<String> box = null;
         for (Map.Entry<String, JsonElement> t : v.getAsJsonObject().entrySet()) {
+            if (t.getKey().equals("box")) {
+                box = box(t.getValue());
+                continue;
+            }
             if (t.getKey().equals("as_others")) {
                 asOthers = asOthers(t.getValue());
                 continue;
@@ -378,7 +386,15 @@ public final class EffectTable {
             by.put(target, kind(t.getValue().getAsString()));
         }
         if (by.isEmpty()) throw new IllegalArgumentException("no kinds");
-        return new Entry(null, by, null, 0, undo, lane, holds, caps, asOthers);
+        return new Entry(null, by, null, 0, undo, lane, holds, caps, asOthers, box);
+    }
+
+    /** {@code ["<corner>", "<corner>"]}: the two coordinate arguments of the box a command writes. */
+    private static List<String> box(JsonElement v) {
+        if (!(v instanceof com.google.gson.JsonArray a) || a.size() != 2 || !a.get(0).isJsonPrimitive() || !a.get(1).isJsonPrimitive()) {
+            throw new IllegalArgumentException("box: [\"<corner argument>\", \"<corner argument>\"]");
+        }
+        return List.of(a.get(0).getAsString(), a.get(1).getAsString());
     }
 
     private static String asOthers(JsonElement v) {

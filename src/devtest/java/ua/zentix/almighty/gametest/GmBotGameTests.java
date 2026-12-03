@@ -615,6 +615,34 @@ public final class GmBotGameTests {
                 .thenSucceed();
     }
 
+    /**
+     * G88: one request's replace never cancels another player's program: Ann's long wait goes on, and Bob's replacing
+     * program queues after it; Bob's replace does take back Bob's own earlier program.
+     */
+    @GameTest(template = "floor", batch = "gm_bot_replace_scope", timeoutTicks = 400)
+    public static void aReplaceTakesBackOnlyItsOwnRequestersPrograms(GameTestHelper h) throws Exception {
+        Bot bot = spawn(h, "GmTestShared", 10.5, 10.5, ",\"gamemode\":\"survival\"");
+        ua.zentix.almighty.GmServer gm = gm(h);
+        ServerPlayer ann = GmGameTests.player(h, "g88-ann", java.util.UUID.randomUUID()), bob = GmGameTests.player(h, "g88-bob", java.util.UUID.randomUUID());
+        var before = gm.policies().current();
+        gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + ann.getUUID() + "\", \"" + bob.getUUID() + "\"]\n"));
+        ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+        try {
+            String ta = GmDecideGameTests.ticket(h, gm, ann, "follow me"), tb = GmDecideGameTests.ticket(h, gm, bob, "come here");
+            call(h, "bot.act", params("{\"name\":\"GmTestShared\",\"actions\":[{\"wait\":300}],\"wait\":0,\"for\":\"%s\"}", ta));
+            call(h, "bot.act", params("{\"name\":\"GmTestShared\",\"actions\":[{\"wait\":300}],\"wait\":0,\"for\":\"%s\"}", tb));
+            call(h, "bot.act", params("{\"name\":\"GmTestShared\",\"actions\":[{\"wait\":5}],\"replace\":true,\"wait\":0,\"for\":\"%s\"}", tb));
+            JsonObject state = now(call(h, "bot", params("{\"name\":\"GmTestShared\"}"))).getAsJsonObject();
+            check(state.get("programs_queued").getAsInt() == 2, "Ann's program goes on, Bob's replaces only his own: " + state);
+        } finally {
+            leave(h, "GmTestShared");
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(ann);
+            h.getLevel().getServer().getPlayerList().remove(bob);
+        }
+        h.succeed();
+    }
+
     /** Dirt the bot holds plus dirt lying near the test. */
     private static int dirt(GameTestHelper h, Bot bot) {
         int n = bot.player().getInventory().countItem(Items.DIRT);

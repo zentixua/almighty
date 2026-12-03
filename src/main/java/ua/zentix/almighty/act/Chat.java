@@ -42,6 +42,16 @@ public final class Chat {
         return GmServer.of(server) instanceof GmServer gm && gm.profile().style().replyPrivately(server.getPlayerList().getPlayerCount());
     }
 
+    /** A reply for a requester who left: kept for their next join (G87); the result says so. */
+    private static JsonElement keptForJoin(MinecraftServer server, java.util.UUID requester, Component text) throws RpcException {
+        if (!(GmServer.of(server) instanceof GmServer gm)) throw RpcException.notFound("The player who asked is not online: the reply was not sent");
+        gm.keepFor(requester, text.getString());
+        JsonObject out = new JsonObject();
+        out.addProperty("kept_for_join", true);
+        out.addProperty("plain", "The player who asked has left; they get this line when they join next.");
+        return out;
+    }
+
     public static JsonElement say(MinecraftServer server, Args args) throws RpcException {
         Component text = text(server, args);
         String style = args.string("style", "chat").toLowerCase(Locale.ROOT);
@@ -52,8 +62,9 @@ public final class Chat {
         boolean addressed = args.has("to") || styled;
         if (styled) {
             ServerPlayer only = server.getPlayerList().getPlayer(args.caller().requester());
-            // A private reply whose requester has left goes to nobody: never to public chat instead.
-            if (only == null) throw RpcException.notFound("The player who asked is not online: the reply was not sent");
+            // A private reply whose requester has left goes to nobody now: never to public chat instead; it is kept for
+            // their next join (G87).
+            if (only == null) return keptForJoin(server, args.caller().requester(), text);
             to.add(only);
         } else if (args.has("to")) {
             List<String> missing = new ArrayList<>();
@@ -61,6 +72,11 @@ public final class Chat {
                 ServerPlayer p = server.getPlayerList().getPlayerByName(name);
                 if (p == null) missing.add(name);
                 else to.add(p);
+            }
+            // G87: the requester who left, alone among the recipients, gets it at their next join.
+            if (!missing.isEmpty() && to.isEmpty() && args.caller().requester() != null
+                    && server.getPlayerList().getPlayer(args.caller().requester()) == null && missing.size() == 1) {
+                return keptForJoin(server, args.caller().requester(), text);
             }
             if (!missing.isEmpty()) throw RpcException.notFound("Not online: " + String.join(", ", missing));
         } else {

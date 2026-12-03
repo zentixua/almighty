@@ -310,8 +310,15 @@ class RequestsTest {
         one.save(true);
         Requests two = new Requests(clock::get, file);
         two.load((player, name, agent, created, verified, named) -> "t");
-        assertEquals("idle", two.missed(bob), "kept across the restart");
-        assertEquals(null, two.missed(bob), "told once");
+        assertEquals("almighty.request.dropped.idle", two.missed(bob).get(0).get("key").getAsString(), "kept across the restart");
+        assertTrue(two.missed(bob).isEmpty(), "told once");
+        // G87: a reply and a receipt for a player who left wait with it, the newest few per player.
+        JsonObject reply = new JsonObject();
+        reply.addProperty("text", "Your house is ready");
+        for (int i = 0; i < 10; i++) two.untold(bob, reply);
+        List<JsonObject> kept = two.missed(bob);
+        assertEquals(8, kept.size(), "the newest eight");
+        assertEquals("Your house is ready", kept.get(0).get("text").getAsString());
     }
 
     /** G69: downtime never counts toward a restored request's idle hour; its clock starts again at the load. */

@@ -6,6 +6,8 @@
     "minecraft:end_crystal",
     "minecraft:fireball",
     "minecraft:dragon_fireball",
-    "minecraft:wither_skull"
+    "minecraft:wither_skull",
+    "minecraft:lightning_bolt",
+    "minecraft:small_fireball"
   ]
 }

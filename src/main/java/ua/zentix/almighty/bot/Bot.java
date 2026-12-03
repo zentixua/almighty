@@ -213,7 +213,9 @@ public final class Bot {
         // Paused (including a rule started inside a paused agent's call): no new program for the bot.
         if (bots.paused(by)) throw new IllegalStateException("paused by the owner (/almighty resume)");
         controller = by;
-        if (replace) cancelAll("replaced by a new program");
+        // G88: replace takes back only what this same request's player (or the agent unasked) started; another player's
+        // program goes on and the new one waits its turn.
+        if (replace) cancelFor(caller.requester(), "replaced by a new program");
         Program program = new Program(++programIds, steps, caller.requester());
         program.agent = by;
         programs.add(program);
@@ -242,6 +244,22 @@ public final class Bot {
             n++;
         }
         return n;
+    }
+
+    /** Cancel the running and queued programs made for {@code requester} (null: the agent's own). Server thread. */
+    private void cancelFor(java.util.UUID requester, String why) {
+        if (current != null && java.util.Objects.equals(requester, current.requester)) {
+            current.cancel(this, why);
+            finished(current);
+            current = null;
+            if (online()) controls.releaseAll(player());
+        }
+        programs.removeIf(p -> {
+            if (!java.util.Objects.equals(requester, p.requester)) return false;
+            p.cancel(this, why);
+            finished(p);
+            return true;
+        });
     }
 
     void cancelAll(String why) {

@@ -441,7 +441,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   (`EffectTable`: longest prefix, kinds by target self|others|entities|none, later files and datapacks override;
   vanilla's in `data/minecraft/almighty/effects/vanilla.json`; none → `mods`), whom it targets (selectors and game
   profiles resolved per fork: the requester and their pets or vehicle, another player and theirs, a named mob counts
-  as someone's, else entities; bots are entities), places, quota amounts, explosives (`#almighty:explosive` summoned; G65: a block in the block tag
+  as someone's, else entities; bots are entities), places, quota amounts, explosives (`#almighty:explosive` summoned: TNT, crystals, fireballs, wither skulls, lightning (G86); G65: a block in the block tag
   `#almighty:explosive` placed by setblock or fill, and an entity's NBT that explodes: explosive `Passengers`, `ignited`,
   `ExplosionRadius`/`ExplosionPower` as the size, `EffectReader.explosiveNbt`), a
   move of another player below the world's floor as `others.harm` (G74), lowering another player's experience as
@@ -1101,7 +1101,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   only the rest, and closes at once when nothing is new), `attempts` counts lost leases, and calls with the old lease are refused, so
   a killed worker's late reply never reaches the player twice. Queued requests idle for an hour are dropped (the hour restarts when a request is restored at start, G69; a drop
   whose player is offline is told at their next join, `GmServer.tellMissedDrop`, kept in `requests.json` under `untold`
-  and bounded by `feed.max_open_requests`, G75; one whose every message was answered closes quietly instead, and is the
+  and bounded by `feed.max_open_requests`, G75; G87: so are a receipt and the GM's reply to a requester who left, the
+  newest 8 per player, the request's [Undo] group recorded all the same, and `say` answers `kept_for_join`; one whose every message was answered closes quietly instead, and is the
   first to make room at the cap, G49: `RequestsTest.anAnsweredRequestNeverClosedIsClosedQuietly`); at most
   512 open (both owner defaults: `feed.request_idle_minutes`, `feed.max_open_requests`; job bounds `work.jobs_per_*`) (the oldest queued one dropped for a new one; with all 512 leased the new message is); a leased request is
   never dropped, and every drop is told to its player in their language (`almighty.request.dropped.capacity|idle|trimmed`: a request keeps its newest 50 messages, and an unanswered line pushed out is told, G10; a rule's wake with every open request leased is dropped at once, G1,
@@ -1184,7 +1185,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
 `rule.add {event, script? | when?+then?, name?, every?, limit?, priority?, canceled?, budget_ms?, persist?, ttl_hours?}`, `rule.remove {id | name}`,
 `rules`, `event.types {query, limit?}`, `bots`, `bot {name, after?}`,
 `bot.spawn {name, pos?, dimension?, yaw?, pitch?, gamemode?, skin? (account name | {value, signature}), marker?, auto_respawn?}`,
-`bot.remove {name}`, `bot.act {name, actions, replace?, wait?}`,
+`bot.remove {name}`, `bot.act {name, actions, replace? (the same requester's programs only, G88), wait?}`,
 `see {name | uuid | at+yaw+pitch, image? (yes), width?, height?, fov?, distance?, radius?, sounds_ticks?}`,
 `ships {name?, center+radius?}` (Sable ships; 503 without Sable),
 `notes {id? | query?+kind?+offset?+limit? | id: "world:<name>"+text}` → index `{notes: [{id, source, description}], catalog}`,

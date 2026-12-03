@@ -620,8 +620,28 @@ public final class GmServer {
 
     /** A player joined: a drop they missed while offline is told now. Server thread. */
     public void tellMissedDrop(net.minecraft.server.level.ServerPlayer p) {
-        String reason = requests.missed(p.getUUID());
-        if (reason != null) inbox.notice(p, "almighty.request.dropped." + reason);
+        String lang = ua.zentix.almighty.feed.GmMessages.language(p);
+        for (JsonObject line : requests.missed(p.getUUID())) {
+            if (line.has("text")) {
+                p.sendSystemMessage(ua.zentix.almighty.policy.Prompts.line(GmConfig.name() + ": " + line.get("text").getAsString()));
+                continue;
+            }
+            String key = line.get("key").getAsString();
+            if (key.startsWith("almighty.request.dropped.")) {
+                inbox.notice(p, key);
+                continue;
+            }
+            Object[] args = new Object[line.has("args") ? line.getAsJsonArray("args").size() : 0];
+            for (int i = 0; i < args.length; i++) args[i] = line.getAsJsonArray("args").get(i).getAsString();
+            p.sendSystemMessage(ua.zentix.almighty.policy.Prompts.line(key, lang, args));
+        }
+    }
+
+    /** G87: a line for a player who left keeps for their next join (the GM's reply as its words). */
+    public void keepFor(java.util.UUID player, String text) {
+        JsonObject o = new JsonObject();
+        o.addProperty("text", text);
+        requests.untold(player, o);
     }
 
     /** A call's ticket ({@code for}), or null. */
@@ -694,7 +714,21 @@ public final class GmServer {
     /** "Done for you: … [Undo]" for a finished request: its last call that wrote blocks leads, with its undo. */
     private void receipt(ua.zentix.almighty.feed.Receipts.Done done) {
         net.minecraft.server.level.ServerPlayer p = server.getPlayerList().getPlayer(done.player());
-        if (p == null) return;
+        if (p == null) {
+            // G87: the player left: the request's [Undo] group is recorded all the same (so /gm undo reverts all of it),
+            // and the receipt waits for their next join.
+            group(done);
+            String summary = null;
+            for (var c : done.calls()) if (summary == null) summary = ua.zentix.almighty.policy.Summary.of(c.params());
+            if (summary == null) summary = Confirmations.render(done.calls().getLast().method(), done.calls().getLast().params());
+            JsonObject o = new JsonObject();
+            o.addProperty("key", "almighty.receipt.done");
+            JsonArray args = new JsonArray();
+            args.add(summary);
+            o.add("args", args);
+            requests.untold(done.player(), o);
+            return;
+        }
         ua.zentix.almighty.feed.Receipts.Call lead = null;
         for (var c : done.calls()) {
             JsonObject meta = c.change() > 0 ? journal.describe(c.change()) : null;

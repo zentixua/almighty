@@ -1508,7 +1508,7 @@ public final class GmServer {
         }
         ua.zentix.almighty.act.CommandRunner.As as = new ua.zentix.almighty.act.CommandRunner.As(d.level(), player);
         net.minecraft.commands.CommandSourceStack runs = ua.zentix.almighty.act.CommandRunner.sourceFor(server, level, pos, as);
-        ua.zentix.almighty.policy.ContentLimits.Amounts takes = ua.zentix.almighty.policy.ContentLimits.command(server.getCommands().getDispatcher(), server, runs, command);
+        ua.zentix.almighty.policy.ContentLimits.Amounts takes = ua.zentix.almighty.policy.ContentLimits.command(server.getCommands().getDispatcher(), server, runs, command, effects.table());
         long explosions = 0;
         double size = 0;
         for (var x : list) {
@@ -2163,7 +2163,7 @@ public final class GmServer {
                     : ua.zentix.almighty.act.CommandRunner.sourceFor(server, new ua.zentix.almighty.bridge.Args(params, caller),
                     new ua.zentix.almighty.act.CommandRunner.As(d.level(), player));
             for (var e : list) {
-                takes = takes.plus(runs == source ? e.amounts() : ua.zentix.almighty.policy.ContentLimits.command(dispatcher, server, runs, e.command()));
+                takes = takes.plus(runs == source ? e.amounts() : ua.zentix.almighty.policy.ContentLimits.command(dispatcher, server, runs, e.command(), effects.table()));
                 explosions += e.explosions();
                 size += e.size();
                 live += e.liveSummons();
@@ -2467,7 +2467,7 @@ public final class GmServer {
             for (String c : Confirmations.commands(method, params)) {
                 String t = c.strip();
                 if (t.isEmpty() || t.startsWith("#")) continue;
-                total = total.plus(ua.zentix.almighty.policy.ContentLimits.command(dispatcher, server, source, t));
+                total = total.plus(ua.zentix.almighty.policy.ContentLimits.command(dispatcher, server, source, t, effects.table()));
             }
             return total;
         });

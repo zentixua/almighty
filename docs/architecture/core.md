@@ -76,7 +76,8 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   different call → 409; read-only calls (`Api.readOnly`; `notes` with `text` writes) ignore keys (images are never kept); a failed call
   forgets its key. Vanilla caps one `fill`/`clone` at 32 768 blocks; one agent call may fill/clone/fillbiome at most 131 072
   positions in all (`act/CommandVolume`, 400 "use build"): larger work uses `build`. The volume is read from the parse
-  (E2.10): each box from its parsed corners per `execute` fork, summed over the forks (`Amounts.volume`, set by
-  `EffectReader`), so a write repeated per entity counts once per entity it runs for; checked in `GmServer.decide` for
+  (E2.10): each box from its parsed corners per `execute` fork, summed over the forks (`CommandWalk.Walked.volume`
+  of the two arguments the command's effect-table entry names as its `box`: fill, clone, fillbiome, setblock, a mod's by
+  its own table; `Amounts.volume`, set by `EffectReader`; the same box charges the blocks quota in `ContentLimits.command`), so a write repeated per entity counts once per entity it runs for; checked in `GmServer.decide` for
   the owner too, a function's lines cumulatively as they are decided, and a rule's command at each fire
   (`GmLimitsGameTests.fillVolumeCountsEveryFork`).

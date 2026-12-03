@@ -129,6 +129,17 @@ public final class ConfigFiles {
                 case "write" -> {
                     if (!may(a, Node.PACKS_WRITE)) throw new RpcException(403, "policy", "Datapacks are written only when the owner asks ("
                             + Node.PACKS_WRITE.key() + "): their functions run on the server at level 2");
+                    // G91: below the owner, what the pack defines is decided by kind as the writer's own calls are.
+                    if (a.caller().agent() != null && kindCheck != null) {
+                        Gate.Rights rights = gate.rights(a.caller(), a.raw());
+                        if (rights.effective() != Role.OWNER) {
+                            JsonObject k = dataPacks.classify(a.string("text"));
+                            java.util.Set<String> kinds = new java.util.TreeSet<>();
+                            if (k != null && k.get("kinds") instanceof com.google.gson.JsonArray arr) arr.forEach(x -> kinds.add(x.getAsString()));
+                            if (k != null && (k.has("cut_short") || k.has("error"))) kinds.add(ContentLimits.UNCHECKED);
+                            kindCheck.check(rights, kinds);
+                        }
+                    }
                     var r = store.write(doc, a.string("text"));
                     if (r.reload() != null) throw new RpcException(500, "reload", r.reload());
                     JsonObject out = done(path, "write", "written to datapacks/" + ua.zentix.almighty.packs.DataPacks.PREFIX + name
@@ -564,6 +575,17 @@ public final class ConfigFiles {
      * table's owner short-circuit; others only where the owner's rights files lowered its row), capped by the agent's
      * ceiling; the agent unasked never (its own initiative gets the friction instead).
      */
+    /** Decides a set of effect and content kinds with a caller's rights (G91; the server's decision by kind). */
+    public interface KindCheck {
+        void check(Gate.Rights rights, java.util.Set<String> kinds) throws RpcException;
+    }
+
+    private volatile KindCheck kindCheck;
+
+    public void kindCheck(KindCheck k) {
+        this.kindCheck = k;
+    }
+
     public boolean may(Args a, Node n) throws RpcException {
         if (a.caller().agent() == null) return true;
         Gate.Rights r = gate.rights(a.caller(), a.raw());

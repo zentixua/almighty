@@ -413,7 +413,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   Datapacks may add to the tags. `BuildPlan` keeps a refusal's status (403) and details instead of turning it into 400.
   Liftable defaults (E2.6): every refusal names a content kind (`content_kind`: `blocks.data`, `blocks.never_build`,
   `items.custom`, `items.never_give`, `items.spawn_egg`, `summon.never_summon`, `world.place`, `loot.table`,
-  `entities.items`, `execute.passengers`, `content.unchecked`, `speak.clicks` (E2.10), `others.claims` (G30); `RightsTable.CONTENT`). No row grants one by default,
+  `entities.items`, `execute.passengers`, `content.unchecked`, `speak.clicks` (E2.10), `others.claims` (G30), `packs.server_text` (G92: a resource pack whose language files define `almighty.*` keys, `Packs.definesServerText`); `RightsTable.CONTENT`). No row grants one by default,
   so below the owner they are refused as described here; a row that names one (a profile role's `kinds`, the owner's
   copy) lifts it for that role and up, and a profile's `*` never does. The checks run inside
   `ContentLimits.lifting(Gate.contentLifted(rights))` (commands, functions, rules as their creator, `build`,
@@ -559,7 +559,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   {"data/<ns>/…": text}}`, at most 512 files and 1 MB; its history lives there, outside the pack, where vanilla would
   load it); the reloader writes it out to `<world>/datapacks/almighty-<name>/` with the running version's
   `pack.mcmeta` and, while the pack is enabled, reloads off the tick (E6.2), a removed pack disabled first. Writing
-  needs `almighty.packs.write` (owner by default: a pack's functions run every tick at level 2; a request holding the
+  needs `almighty.packs.write` and, below the owner, the kinds the pack defines decided with the writer's rights (G91, `GmServer.decideKinds`: content kinds unless lifted, effect kinds by the allowance; `content.unchecked` refused) (owner by default: a pack's functions run every tick at level 2; a request holding the
   row, or the owner's; the agent unasked never). The fence refuses Almighty's own data (`data/almighty/…`: every
   classifier tag, the base, notes; `data/<ns>/almighty/…`: effect tables, rights, profiles) and anything outside
   `data/`. Enabling is the reload lever's `datapack enable "file/almighty-<name>"`; a pack written but not enabled is put on the

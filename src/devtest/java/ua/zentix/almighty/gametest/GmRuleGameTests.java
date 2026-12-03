@@ -278,6 +278,30 @@ public final class GmRuleGameTests {
     }
 
     /**
+     * G91: what a GM datapack defines is decided by kind with the writer's rights, as their own calls are: a member's
+     * pack giving others a never-given item or harming others is refused, plain building passes, the owner's passes.
+     */
+    @GameTest(template = "floor", batch = "gm_rule_pack_kinds")
+    public static void aPacksKindsAreDecidedWithTheWritersRights(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var agent = ua.zentix.almighty.bridge.Agents.of(java.util.Map.of("gm", "g".repeat(32))).get("gm");
+        var member = new ua.zentix.almighty.policy.Gate.Rights("gm", ua.zentix.almighty.policy.Role.OWNER, ua.zentix.almighty.policy.Role.MEMBER, null);
+        var owner = new ua.zentix.almighty.policy.Gate.Rights("gm", ua.zentix.almighty.policy.Role.OWNER, ua.zentix.almighty.policy.Role.OWNER, null);
+        gm.decideKinds(member, java.util.Set.of("blocks"), "Not written");
+        gm.decideKinds(owner, java.util.Set.of("items.never_give", "others.harm"), "Not written");
+        for (String k : java.util.List.of("items.never_give", "others.harm", "content.unchecked")) {
+            try {
+                gm.decideKinds(member, java.util.Set.of(k), "Not written");
+                throw new GameTestAssertException("a member's pack with " + k + " was let through");
+            } catch (ua.zentix.almighty.bridge.RpcException e) {
+                if (e.status() != 403) throw new GameTestAssertException(k + ": " + e);
+            }
+        }
+        check(agent != null, "agent");
+        h.succeed();
+    }
+
+    /**
      * E6.4 (ADR-8, review I1): what a GM pack defines is classified when it is written, with the mod's own classifiers,
      * so the kinds exist before anyone lifts the pack row, whoever is online when it is written: a recipe outputting a command block is
      * {@code items.never_give}; a {@code #minecraft:tick} function summoning a wither is {@code summon.never_summon} and

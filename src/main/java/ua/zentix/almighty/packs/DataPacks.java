@@ -259,19 +259,28 @@ public final class DataPacks {
         String sha = ua.zentix.almighty.documents.DocumentStore.sha(text);
         Classified cached = classified.get(name);
         if (cached != null && cached.sha().equals(sha)) return cached.kinds().deepCopy();
-        JsonObject out;
+        JsonObject out = classify(text);
+        if (out == null || out.has("error")) return out;
+        classified.put(name, new Classified(sha, out));
+        return out.deepCopy();
+    }
+
+    /**
+     * The kinds a pack document's text defines (G91: a write is decided by them before it lands), or null without a
+     * classifier or files; {@code error} when it could not be read. Any thread.
+     */
+    public JsonObject classify(String text) {
+        Function<JsonObject, JsonObject> c = classifier;
+        if (c == null || text == null || text.isBlank()) return null;
         try {
             JsonObject pack = JsonParser.parseString(text).getAsJsonObject();
-            out = pack.get("files") instanceof JsonObject files ? c.apply(files) : null;
+            return pack.get("files") instanceof JsonObject files ? c.apply(files) : null;
         } catch (RuntimeException e) {
             // A server stopping mid-call, or a file the classifier could not read: said, never thrown.
-            out = new JsonObject();
+            JsonObject out = new JsonObject();
             out.addProperty("error", "not classified: " + e);
             return out;
         }
-        if (out == null) return null;
-        classified.put(name, new Classified(sha, out));
-        return out.deepCopy();
     }
 
     private record Classified(String sha, JsonObject kinds) {}

@@ -70,6 +70,8 @@ public final class ContentLimits {
             NEVER_GIVEN = "items.never_give", SPAWN_EGG = "items.spawn_egg", NEVER_SUMMONED = "summon.never_summon",
             PLACE = "world.place", LOOT = "loot.table", ENTITY_ITEMS = "entities.items", PASSENGERS = "execute.passengers",
             UNCHECKED = "content.unchecked", CLICKS = "speak.clicks",
+            /** G92: a resource pack whose language files redefine the server's own lines ({@code almighty.*} keys). */
+            SERVER_TEXT = "packs.server_text",
             /** G30: building in a claim the requester may not build in (unasked: any claim), {@code world/Claims}. */
             CLAIMS = "others.claims";
 

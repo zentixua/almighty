@@ -462,6 +462,165 @@ public final class GmDecideGameTests {
     }
 
     /**
+     * VISION P5 ("consequences that spread on their own are not undone. An action whose result undo cannot restore needs
+     * the owner's yes by default"): the reader marks a TNT summon, fire, lava and a water fill not undoable and the
+     * owner's to decide below the owner. With the owner online, a builder's TNT (explosions are a builder's kind on
+     * survival-friends) is a question to the owner (202 naming them) and no TNT appears; a member's fire and water are
+     * questions too, and a member's TNT is refused as beyond their rights. The owner's own TNT runs, its result saying
+     * undo cannot bring it back ({@code undoable: none}).
+     */
+    @GameTest(template = "floor", batch = "gm_decide_tnt")
+    public static void tntBelowTheOwnerAsksTheOwner(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        var server = h.getLevel().getServer();
+        UUID owner = UUID.randomUUID();
+        ServerPlayer artem = player(h, "dc-tntowner", owner);
+        ServerPlayer alex = player(h, "dc-tntalex", UUID.randomUUID());
+        BlockPos at = h.absolutePos(new BlockPos(5, 2, 5));
+        net.minecraft.world.phys.AABB area = new net.minecraft.world.phys.AABB(at).inflate(8);
+        String tnt = "summon minecraft:tnt " + xyz(at) + " {fuse:32000}";
+        String fire = "setblock " + xyz(at.east(2)) + " minecraft:fire";
+        String lava = "setblock " + xyz(at.west(2)) + " minecraft:lava";
+        String water = "fill " + xyz(at.north(2)) + " " + xyz(at.north(2).east()) + " minecraft:water";
+        try {
+            byEffect(h, gm, "survival-friends", owner);
+            var source = server.createCommandSourceStack().withLevel(h.getLevel());
+            for (String c : java.util.List.of(tnt, fire, lava, water)) {
+                var e = gm.effects().read(source, java.util.List.of(c), alex.getUUID()).get(0);
+                check("none".equals(e.undoable()) && e.spreads() && e.unrestorable(), c + " → " + e.plain() + ": undoable " + e.undoable()
+                        + ", spreads " + e.spreads() + ", owner decides " + e.unrestorable());
+            }
+            if (!gm.claims().active()) {
+                RpcException member = refused(gm, "command", commands(ticket(h, gm, alex, "blow up the hill"), tnt));
+                check(member.status() == 403 && member.getMessage().contains("world.explosive"), "a member's TNT is beyond their rights: " + member.getMessage());
+                gm.roles().set(alex.getUUID(), "dc-tntalex", Role.BUILDER, null, Role.OWNER, "test");
+                RpcException asked = refused(gm, "command", commands(ticket(h, gm, alex, "blow up the hill"), tnt));
+                check(asked.status() == 202 && asked.getMessage().contains("dc-tntowner"), "the owner online is asked: " + asked.getMessage());
+                gm.roles().set(alex.getUUID(), "dc-tntalex", null, null, Role.OWNER, "test");
+                check(h.getLevel().getEntities((net.minecraft.world.entity.Entity) null, area,
+                        GmDecideGameTests::isTnt).isEmpty(), "no TNT before the owner's yes");
+                for (String c : java.util.List.of(fire, water)) {
+                    RpcException e = refused(gm, "command", commands(ticket(h, gm, alex, "light it up"), c));
+                    check(e.status() == 202 && e.getMessage().contains("dc-tntowner"), c + " asks the owner: " + e.getMessage());
+                }
+                check(h.getLevel().getBlockState(at.east(2)).isAir() && h.getLevel().getBlockState(at.north(2)).isAir(), "no fire or water placed");
+            }
+            JsonElement own = run(gm, commands(ticket(h, gm, artem, "blow up the hill"), tnt));
+            check(allOk(own), "the owner's own TNT runs: " + own);
+            JsonObject r = own.getAsJsonArray().get(0).getAsJsonObject();
+            check(r.has("undoable") && r.get("undoable").getAsString().equals("none"), "its result says undo cannot bring it back: " + r);
+        } finally {
+            for (var e : h.getLevel().getEntities((net.minecraft.world.entity.Entity) null, area,
+                    GmDecideGameTests::isTnt)) e.discard();
+            gm.roles().set(alex.getUUID(), "dc-tntalex", null, null, Role.OWNER, "test");
+            restore(h, gm, before);
+            remove(h, artem, alex);
+        }
+        h.succeed();
+    }
+
+    /** A profile whose members hold only reading and replying: every other kind is refused by the allowance. */
+    private static final String KINDS_PROFILE = """
+            version = 2
+            description = "Every kind decided"
+            above_rights = "refuse"
+            owner_decides_unrestorable = false
+            norms_example = "test"
+
+            [roles.guest]
+            kinds = ["read"]
+            max_level = 0
+
+            [roles.member]
+            kinds = ["read", "chat.reply"]
+            max_level = 2
+            """;
+
+    /**
+     * Kinds no vanilla command is read as, each with where its decision is pinned instead: {@link #everyKindIsDecided}
+     * covers every other kind.
+     */
+    static final Map<String, String> KINDS_NOT_BY_COMMAND = Map.of(
+            "code", "scripts and rules: the engine node, owner only (GateTest.refusalNamesWhoCanAllow)",
+            "mods", "an unclassified mod command runs at the player's own level (modCommandNotRaised)",
+            ua.zentix.almighty.policy.effect.Effect.RESET, "a map reset is named only by a mod's or datapack's table (RightsTableSwitchTest.starInAProfileReachesNoMethod)");
+
+    /**
+     * VISION H1 ("What code holds (rights …) is guaranteed by tests in CI"): every effect kind a table may name
+     * ({@code EffectTable.KINDS}) has a decision pinned live. On a profile whose members hold only {@code read} and
+     * {@code chat.reply}, a member's command of each kind is read as that kind by the effect reader; the two held kinds
+     * run, every other is refused by the allowance (403) naming the kind, before anything runs. A new kind fails here
+     * until it has a sample command or a named reason in {@link #KINDS_NOT_BY_COMMAND}.
+     */
+    @GameTest(template = "floor", batch = "gm_decide_every_kind")
+    public static void everyKindIsDecided(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        var server = h.getLevel().getServer();
+        ServerPlayer alex = player(h, "kc-alex", UUID.randomUUID());
+        ServerPlayer bob = player(h, "kc-bob", UUID.randomUUID());
+        java.nio.file.Path file = gm.profiles().ownerDir().resolve("kinds-test.toml");
+        BlockPos at = h.absolutePos(new BlockPos(4, 2, 4));
+        Map<String, String> samples = new java.util.TreeMap<>();
+        samples.put("read", "time query daytime");
+        samples.put("chat.reply", "tellraw kc-alex {\"text\":\"hi\"}");
+        samples.put("chat.all", "tellraw @a {\"text\":\"hi all\"}");
+        samples.put("blocks", "setblock " + xyz(at) + " minecraft:stone");
+        samples.put("self.move", "tp kc-alex " + xyz(at));
+        samples.put("self.state", "effect give kc-alex minecraft:speed 5");
+        samples.put("self.creative", "gamemode creative kc-alex");
+        samples.put("self.items", "give kc-alex minecraft:bread");
+        samples.put("spawn", "summon minecraft:pig " + xyz(at));
+        samples.put("world.shared", "time set day");
+        samples.put("world.explosive", "summon minecraft:tnt " + xyz(at) + " {fuse:32000}");
+        samples.put("world.rules", "defaultgamemode creative");
+        samples.put("others.give", "give kc-bob minecraft:bread");
+        samples.put("others.move", "tp kc-bob " + xyz(at));
+        samples.put("others.prank", "execute as kc-bob run msg kc-alex hi");
+        samples.put("others.take", "clear kc-bob minecraft:bread");
+        samples.put("others.harm", "kill kc-bob");
+        samples.put("others.observe", "data get entity kc-bob Health");
+        samples.put("server.admin", "whitelist add kc-bob");
+        samples.put("server.restart", "stop");
+        samples.put("server.op", "op kc-bob");
+        java.util.Set<String> covered = new java.util.TreeSet<>(samples.keySet());
+        covered.addAll(KINDS_NOT_BY_COMMAND.keySet());
+        check(covered.equals(new java.util.TreeSet<>(ua.zentix.almighty.policy.effect.EffectTable.KINDS)),
+                "every kind has a decided sample or a named reason: kinds " + new java.util.TreeSet<>(ua.zentix.almighty.policy.effect.EffectTable.KINDS)
+                        + ", covered " + covered);
+        try {
+            java.nio.file.Files.createDirectories(file.getParent());
+            java.nio.file.Files.writeString(file, KINDS_PROFILE);
+            byEffect(h, gm, "kinds-test", UUID.randomUUID());
+            var source = server.createCommandSourceStack().withLevel(h.getLevel());
+            for (var e : samples.entrySet()) {
+                String kind = e.getKey(), command = e.getValue();
+                var read = gm.effects().read(source, java.util.List.of(command), alex.getUUID()).get(0);
+                check(read.kinds().contains(kind), command + " is read as " + read.kinds() + ", not " + kind);
+                String t = ticket(h, gm, alex, "kind " + kind);
+                if (kind.equals("read") || kind.equals("chat.reply")) {
+                    check(allOk(run(gm, commands(t, command))), kind + ": a held kind runs (" + command + ")");
+                } else {
+                    RpcException no = refused(gm, "command", commands(t, command));
+                    check(no.status() == 403 && no.details() != null && no.details().has("kinds") && no.details().get("kinds").toString().contains(kind),
+                            kind + ": refused by the allowance naming it (" + command + "): " + no.getMessage() + " " + no.details());
+                }
+            }
+            check(bob.isAlive() && h.getLevel().getBlockState(at).isAir(), "nothing refused ran");
+        } finally {
+            java.nio.file.Files.deleteIfExists(file);
+            restore(h, gm, before);
+            remove(h, alex, bob);
+        }
+        h.succeed();
+    }
+
+    private static boolean isTnt(net.minecraft.world.entity.Entity e) {
+        return net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).getPath().equals("tnt");
+    }
+
+    /**
      * E6.1: {@code stop} alone runs through the restart wrapper, decided as any command: a member's request is refused by
      * kind ({@code server.restart}, the owner's by default); the owner's request passes the decision and reaches the
      * wrapper, which never stops a GameTest server (409).
@@ -487,6 +646,7 @@ public final class GmDecideGameTests {
             check(own.status() == 409 && own.getMessage().contains("dedicated server"), "the owner reaches the wrapper, which keeps a GameTest server up: " + own.getMessage());
             check(!ua.zentix.almighty.work.Restart.scheduled(), "nothing counts down");
         } finally {
+            gm.roles().set(alex.getUUID(), "dc-tntalex", null, null, Role.OWNER, "test");
             restore(h, gm, before);
             remove(h, artem, alex);
         }

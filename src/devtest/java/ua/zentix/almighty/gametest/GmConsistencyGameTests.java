@@ -664,4 +664,55 @@ public final class GmConsistencyGameTests {
         }
         h.succeed();
     }
+
+    /**
+     * VISION S3 ("the mod settles conflicts … orders what overlaps"), for one player's inventory: Alex's request clears
+     * Bob's diamonds while Bob's own request gives him five, both sent at once by two workers. Both run, one after the
+     * other on the server thread, and Bob's inventory is the end state of the order they ran in, read from what the clear
+     * removed (it ran first: one, Bob keeps five; it ran last: six, Bob has none). Not pinned, because the mod does not do
+     * it yet: an inventory is not in the global lane or a hold, so the earlier requester's result does not name the later
+     * change the way a global setting's does ({@link #dayAgainstNightEachLearnsTheTrueEndState}).
+     */
+    @GameTest(template = "floor", batch = "gm_consistency_one_player", timeoutTicks = 400)
+    public static void twoRequestsOnOnePlayerAreOrdered(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "cons-clearer", UUID.randomUUID()), bob = player(h, "cons-holder", UUID.randomUUID());
+        gm.policies().set(owners(alex.getUUID(), bob.getUUID()));
+        ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+        bob.getInventory().add(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.DIAMOND));
+        String ta = ticket(h, gm, alex, "take bob's diamonds"), tb = ticket(h, gm, bob, "give me five diamonds");
+        var clear = new CompletableFuture<JsonElement>();
+        var give = new CompletableFuture<JsonElement>();
+        // As two workers over the bridge: both queued at once from another thread, in either order.
+        CompletableFuture.runAsync(() -> {
+            call(gm, "command", params("{\"commands\":[\"clear cons-holder minecraft:diamond\"],\"for\":\"%s\"}", ta)).whenComplete((v, e) -> {
+                if (e != null) clear.completeExceptionally(e);
+                else clear.complete(v);
+            });
+            call(gm, "command", params("{\"commands\":[\"give @s minecraft:diamond 5\"],\"for\":\"%s\"}", tb)).whenComplete((v, e) -> {
+                if (e != null) give.completeExceptionally(e);
+                else give.complete(v);
+            });
+        });
+        h.startSequence()
+                .thenWaitUntil(() -> check(clear.isDone() && give.isDone(), "both answer"))
+                .thenExecute(() -> {
+                    try {
+                        check(!clear.isCompletedExceptionally() && !give.isCompletedExceptionally(), "both ran: " + clear + " " + give);
+                        JsonObject c = clear.join().getAsJsonArray().get(0).getAsJsonObject();
+                        JsonObject g = give.join().getAsJsonArray().get(0).getAsJsonObject();
+                        check(c.get("ok").getAsBoolean() && g.get("ok").getAsBoolean(), "both ok: " + c + " " + g);
+                        int removed = c.get("result").getAsInt();
+                        int left = bob.getInventory().countItem(net.minecraft.world.item.Items.DIAMOND);
+                        check(removed == 1 && left == 5 || removed == 6 && left == 0,
+                                "Bob's diamonds are the end state of the order they ran in: the clear removed " + removed + ", Bob has " + left);
+                    } finally {
+                        gm.policies().set(before);
+                        h.getLevel().getServer().getPlayerList().remove(alex);
+                        h.getLevel().getServer().getPlayerList().remove(bob);
+                    }
+                })
+                .thenSucceed();
+    }
 }

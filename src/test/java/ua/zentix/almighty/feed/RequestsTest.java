@@ -537,6 +537,51 @@ class RequestsTest {
         assertThrows(RpcException.class, () -> rq.limit("gm", "east", null, "tired", true));
     }
 
+    /**
+     * VISION S2 ("each conversation … its own worker … How many run at once is decided only by budget and hardware"):
+     * a hundred players say one line each and a hundred workers take at once on their own threads; each gets its own
+     * request under its own lease, none is taken twice, nobody is refused, and no player waits in line for a limit.
+     */
+    @Test
+    void aHundredWorkersTakeAHundredRequestsAtOnce() throws Exception {
+        int n = 100;
+        for (int i = 0; i < n; i++) say(rq, "p" + i, "help me " + i);
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(n);
+        java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+        try {
+            List<java.util.concurrent.Future<JsonObject>> taken = new ArrayList<>();
+            for (int i = 0; i < n; i++) {
+                String worker = "w" + i;
+                taken.add(pool.submit(() -> {
+                    start.await();
+                    return rq.take("gm", null, worker, 0, (a, p) -> true);
+                }));
+            }
+            start.countDown();
+            java.util.Set<String> requests = new java.util.HashSet<>(), leases = new java.util.HashSet<>(), players = new java.util.HashSet<>();
+            for (var f : taken) {
+                JsonObject r = f.get(30, TimeUnit.SECONDS);
+                assertNotNull(r, "every worker gets a request");
+                assertFalse(r.has("follow_up"));
+                requests.add(r.get("request").getAsString());
+                leases.add(r.get("lease").getAsString());
+                players.add(r.get("player").getAsString());
+            }
+            assertEquals(n, requests.size(), "no request taken twice");
+            assertEquals(n, leases.size(), "a lease each");
+            assertEquals(n, players.size(), "every player's request is taken");
+        } finally {
+            pool.shutdownNow();
+        }
+        for (int i = 0; i < n; i++) {
+            Requests.View v = rq.view(id("p" + i));
+            assertTrue(v.leased(), "p" + i + " is being answered");
+            assertEquals(0, v.position(), "nobody in line");
+            assertNull(v.limit(), "no limit holds");
+        }
+        assertNull(take(null), "nothing left queued");
+    }
+
     /** E8.5: the owner's ceilings replace the defaults (a lower one drops sooner, told as any drop). */
     @Test
     void theOwnersCeilings() {

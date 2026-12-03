@@ -94,6 +94,9 @@ public final class EffectReader {
         long[] live = {0};
         Object[] summoned = {null};
         double[] nbtSize = {0};
+        // G65: a summoned explosive is counted by its type; its NBT then only names the size (review of #476).
+        boolean[] explosiveSummon = {false};
+        boolean[] tntBlock = {false};
         CommandWalk.Walked w;
         try {
             w = CommandWalk.walk(dispatcher, CommandWalk.full(source), text, new CommandWalk.Visitor() {
@@ -107,6 +110,7 @@ public final class EffectReader {
                     if (v instanceof Holder<?> h && h.value() instanceof EntityType<?>) {
                         @SuppressWarnings("unchecked") Holder<EntityType<?>> type = (Holder<EntityType<?>>) h;
                         if (type.is(EXPLOSIVE)) explosives[0] += at.sources().size();
+                        explosiveSummon[0] = type.is(EXPLOSIVE);
                         // A living entity type (mobs; villagers and golems are MISC but alive): it counts toward the live caps
                         // unless NoAI. Not an item, arrow, boat or TNT. Every summon resets which one a NoAI tag belongs to.
                         summoned[0] = null;
@@ -121,13 +125,14 @@ public final class EffectReader {
                     // G65: an explosive block (TNT) a setblock or fill places is an explosion waiting for a spark.
                     if (v instanceof net.minecraft.commands.arguments.blocks.BlockInput b && b.getState().is(EXPLOSIVE_BLOCK)) {
                         explosives[0] += Math.max(1, at.sources().size());
+                        tntBlock[0] = true;
                         also.add("world.explosive");
                     }
                     // G65: an entity's NBT that explodes (explosive passengers, an ignited creeper, a radius or power).
                     if (v instanceof net.minecraft.nbt.CompoundTag tag) {
                         double blast = explosiveNbt(server, tag, 0);
                         if (blast >= 0) {
-                            explosives[0] += Math.max(1, at.sources().size());
+                            if (!explosiveSummon[0]) explosives[0] += Math.max(1, at.sources().size());
                             nbtSize[0] = Math.max(nbtSize[0], blast);
                             also.add("world.explosive");
                         }
@@ -183,6 +188,8 @@ public final class EffectReader {
         String dim = Dims.id(source.getLevel());
         // E2.10: what its fill, clone or fillbiome write, read from this parse over every fork (whatever the level).
         if (w != null) amounts = amounts.withVolume(ua.zentix.almighty.act.CommandVolume.of(w));
+        // A fill of TNT is as many explosives as blocks it writes (as a build of it is), not one per fork.
+        if (tntBlock[0]) explosives[0] = Math.max(explosives[0], amounts.volume());
         if (w == null) {
             return new Effect(text, refusal != null, List.of(firstWord(text)), null, Effect.MODS, java.util.Set.of(), EffectTable.Target.NONE,
                     Map.of(), false, dim, List.of(), amounts, 0, 1, refusal);

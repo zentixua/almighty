@@ -726,8 +726,10 @@ public final class Journal {
                 // Fire this change lit, and any fluid it poured: their spreading, burning, what the flow washes away and
                 // the fire lava lights belong to the change too (F8, G54, G67).
                 if (after.getBlock() instanceof net.minecraft.world.level.block.BaseFireBlock
-                        || !after.getFluidState().isEmpty()) {
+                        || after.getFluidState().is(net.minecraft.tags.FluidTags.LAVA)) {
                     lit(dim, pos.asLong(), id);
+                } else if (!after.getFluidState().isEmpty()) {
+                    wet(dim, pos.asLong(), id);
                 }
                 // A strike snapshot of this change skips what the change recorded itself (F8b).
                 if (!tracked.isEmpty()) track(id, pos.asLong());
@@ -1599,6 +1601,18 @@ public final class Journal {
             for (var m : fires.values()) m.values().removeIf(v -> v == id);
             fires.values().removeIf(java.util.Map::isEmpty);
             litCount = fires.values().stream().mapToInt(java.util.Map::size).sum();
+            for (var e : wets.entrySet()) {
+                var u = wetUntil.get(e.getKey());
+                var it = e.getValue().long2LongEntrySet().fastIterator();
+                while (it.hasNext()) {
+                    var en = it.next();
+                    if (en.getLongValue() == id) {
+                        u.remove(en.getLongKey());
+                        it.remove();
+                    }
+                }
+            }
+            wetCount = wets.values().stream().mapToInt(java.util.Map::size).sum();
             strikes.removeIf(st -> st.id() == id);
         } else {
             reverting.remove(id);
@@ -1627,21 +1641,74 @@ public final class Journal {
         }
     }
 
+    /**
+     * Water and other fluids a change poured (G67): their flow is the change's only for {@link #WET_MS} after it was
+     * written, never for weeks (a still source or a waterlogged block never ticks out, and water's flow later, as a
+     * player digs beside a GM fountain, must not swallow that player's drops); bounded on their own ({@link #MAX_WET}),
+     * so a flood never pushes lava or fire out of {@link #fires} (review of #476). Insertion order is expiry order.
+     */
+    private final Map<String, it.unimi.dsi.fastutil.longs.Long2LongLinkedOpenHashMap> wets = new java.util.HashMap<>();
+    private final Map<String, it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap> wetUntil = new java.util.HashMap<>();
+    private volatile int wetCount;
+    private volatile long wetOldest = Long.MAX_VALUE;
+    static final int MAX_WET = 16_384;
+    static final long WET_MS = 120_000;
+
+    synchronized void wet(String dim, long pos, long id) {
+        if (reverting.contains(id)) return;
+        var m = wets.computeIfAbsent(dim, d -> new it.unimi.dsi.fastutil.longs.Long2LongLinkedOpenHashMap());
+        var u = wetUntil.computeIfAbsent(dim, d -> new it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap());
+        long until = System.currentTimeMillis() + WET_MS;
+        if (!m.containsKey(pos)) wetCount++;
+        m.putAndMoveToLast(pos, id);
+        u.put(pos, until);
+        wetOldest = Math.min(wetOldest, until);
+        if (wetCount > MAX_WET) {
+            u.remove(m.firstLongKey());
+            m.removeFirstLong();
+            wetCount--;
+        }
+    }
+
+    /** Forget fluids past their window (oldest first in each dimension). */
+    private synchronized void dryOut(long now) {
+        long oldest = Long.MAX_VALUE;
+        for (var e : wets.entrySet()) {
+            var m = e.getValue();
+            var u = wetUntil.get(e.getKey());
+            while (!m.isEmpty() && u.get(m.firstLongKey()) <= now) {
+                u.remove(m.firstLongKey());
+                m.removeFirstLong();
+                wetCount--;
+            }
+            if (!m.isEmpty()) oldest = Math.min(oldest, u.get(m.firstLongKey()));
+        }
+        wetOldest = oldest;
+    }
+
     private String dimName(net.minecraft.server.level.ServerLevel level) {
         return dimNames.computeIfAbsent(level.dimension(), k -> Mc.id(level.dimension()).toString());
     }
 
     /** The change that lit the fire or poured the lava at this position, or null (server thread). */
     public synchronized Long litAt(net.minecraft.server.level.ServerLevel level, long pos) {
-        if (litCount == 0) return null;
-        var m = fires.get(dimName(level));
-        if (m == null || !m.containsKey(pos)) return null;
-        return m.get(pos);
+        if (litCount > 0) {
+            var m = fires.get(dimName(level));
+            if (m != null && m.containsKey(pos)) return m.get(pos);
+        }
+        if (wetCount > 0) {
+            long now = System.currentTimeMillis();
+            if (now >= wetOldest) dryOut(now);
+            var w = wets.get(dimName(level));
+            if (w != null && w.containsKey(pos) && wetUntil.get(dimName(level)).get(pos) > now) return w.get(pos);
+        }
+        return null;
     }
 
     /** Whether any change's fire or lava is known (the lava hooks' fast path: lava ticks everywhere in the Nether). */
     public boolean anyLit() {
-        return litCount > 0;
+        if (wetCount > 0 && System.currentTimeMillis() >= wetOldest) dryOut(System.currentTimeMillis());
+        return litCount > 0 || wetCount > 0;
     }
 
     /** The fire or lava at this position is gone (its tick ended without it there). */
@@ -1650,6 +1717,12 @@ public final class Journal {
         if (m != null && m.containsKey(pos)) {
             m.remove(pos);
             litCount--;
+        }
+        var w = wets.get(dimName(level));
+        if (w != null && w.containsKey(pos)) {
+            w.remove(pos);
+            wetUntil.get(dimName(level)).remove(pos);
+            wetCount--;
         }
     }
 

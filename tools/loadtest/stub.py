@@ -112,7 +112,9 @@ class StubSession:
         self.slot_s, self.spawn_s = round(t1 - t0, 3), round(time.time() - t1, 3)
         self.alive = True
 
-    async def turn(self, text, timeout):
+    async def turn(self, text, timeout, lease=None):
+        # The runner hands every turn its lease (G120: sessions.Session.turn binds it to the tool calls); the stub's
+        # own calls carry the lease the request text names, the same one.
         t_query = time.time()
         await asyncio.sleep(TURN_S if self.lane == "front" else MASTER_S)
         res = await self._turn(text)

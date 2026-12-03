@@ -34,6 +34,14 @@ class Reading(unittest.TestCase):
         d = stub.request_json(r.message(runtime.Conversation("Ann"), item, True))
         self.assertEqual(("Ann", "l1", [5]), (d["player"], d["lease"], stub.msgs(d)))
 
+    def test_the_stub_takes_every_argument_the_runner_passes_a_turn(self):
+        """A stub run measures the shipped runner (README): its session must take the real session's turn arguments
+        (the lease since G120), or every turn fails and the release's load gate measures nothing."""
+        import inspect
+        from sessions import Session
+        self.assertEqual(list(inspect.signature(Session.turn).parameters),
+                         list(inspect.signature(stub.StubSession.turn).parameters))
+
 
 class Kill(unittest.TestCase):
     def test_every_nth_turn_dies_alternating_before_and_after_its_say(self):

@@ -623,7 +623,8 @@ public final class GmServer {
         String lang = ua.zentix.almighty.feed.GmMessages.language(p);
         for (JsonObject line : requests.missed(p.getUUID())) {
             if (line.has("text")) {
-                p.sendSystemMessage(ua.zentix.almighty.policy.Prompts.line(GmConfig.name() + ": " + line.get("text").getAsString()));
+                // The agent's own words in its reply shape, never under the server's marker (review of #495).
+                p.sendSystemMessage(ua.zentix.almighty.act.Chat.whisper(net.minecraft.network.chat.Component.literal(line.get("text").getAsString()), lang));
                 continue;
             }
             String key = line.get("key").getAsString();

@@ -42,6 +42,15 @@ public final class Chat {
         return GmServer.of(server) instanceof GmServer gm && gm.profile().style().replyPrivately(server.getPlayerList().getPlayerCount());
     }
 
+    /** Whether {@code name} is the requester's own (by their ticket) and they are offline: only then a line waits for them. */
+    private static boolean requesterNamed(MinecraftServer server, Args args, String name) {
+        java.util.UUID requester = args.caller().requester();
+        if (requester == null || server.getPlayerList().getPlayer(requester) != null || !(GmServer.of(server) instanceof GmServer gm)) return false;
+        String ticket = args.string("for", null);
+        var t = ticket == null ? null : gm.tickets().peek(ticket);
+        return t != null && requester.equals(t.player()) && name.equalsIgnoreCase(t.name());
+    }
+
     /** A reply for a requester who left: kept for their next join (G87); the result says so. */
     private static JsonElement keptForJoin(MinecraftServer server, java.util.UUID requester, Component text) throws RpcException {
         if (!(GmServer.of(server) instanceof GmServer gm)) throw RpcException.notFound("The player who asked is not online: the reply was not sent");
@@ -74,8 +83,7 @@ public final class Chat {
                 else to.add(p);
             }
             // G87: the requester who left, alone among the recipients, gets it at their next join.
-            if (!missing.isEmpty() && to.isEmpty() && args.caller().requester() != null
-                    && server.getPlayerList().getPlayer(args.caller().requester()) == null && missing.size() == 1) {
+            if (!missing.isEmpty() && to.isEmpty() && missing.size() == 1 && requesterNamed(server, args, missing.get(0))) {
                 return keptForJoin(server, args.caller().requester(), text);
             }
             if (!missing.isEmpty()) throw RpcException.notFound("Not online: " + String.join(", ", missing));

@@ -1319,6 +1319,7 @@ public final class Requests {
             }
             if (root.get("untold") instanceof JsonObject u) {
                 for (var e : u.entrySet()) {
+                    if (!e.getValue().isJsonArray()) continue;   // not this store's shape: nothing to tell
                     var lines = new java.util.ArrayDeque<JsonObject>();
                     for (JsonElement l : e.getValue().getAsJsonArray()) lines.add(l.getAsJsonObject());
                     untold.put(UUID.fromString(e.getKey()), lines);

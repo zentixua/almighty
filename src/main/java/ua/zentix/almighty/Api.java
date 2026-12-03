@@ -1430,11 +1430,14 @@ public final class Api {
         java.util.Map<String, ua.zentix.almighty.policy.ContentLimits.Amounts> carried = new java.util.HashMap<>();
         // G65: block specs that place an explosive block (TNT), counted per placed block below.
         java.util.Set<String> explosive = new java.util.HashSet<>();
+        // G117: block specs that kill whoever stands in them (lava, fire, a solid block), checked against players below.
+        java.util.Set<String> smothering = new java.util.HashSet<>();
         BuildPlan<BlockInput> plan = ua.zentix.almighty.policy.ContentLimits.lifting(limited ? gm.gate().contentLifted(buildRights) : k -> false,
                 () -> BuildPlan.parse(a.array("ops"), s -> {
                     try {
                         BlockStateParser.BlockResult r = BlockStateParser.parseForBlock(blocks, s, true);
                         if (r.blockState().is(ua.zentix.almighty.policy.effect.EffectReader.EXPLOSIVE_BLOCK)) explosive.add(s);
+                        if (ua.zentix.almighty.policy.effect.EffectReader.kills(r.blockState(), level, net.minecraft.core.BlockPos.ZERO)) smothering.add(s);
                         if (limited) {
                             var held = ua.zentix.almighty.policy.ContentLimits.block(server, s, r.blockState(), r.nbt());
                             if (!held.equals(ua.zentix.almighty.policy.ContentLimits.Amounts.NONE)) carried.put(s, held);
@@ -1473,6 +1476,31 @@ public final class Api {
             if (limited) {
                 String claimed = gm.claimRefusal(ua.zentix.almighty.policy.Gate.subject(buildRights), requester, level, b[0], b[2], b[3], b[5]);
                 if (claimed != null) throw ua.zentix.almighty.policy.ContentLimits.refusal(ua.zentix.almighty.policy.ContentLimits.CLAIMS, "Not built: " + claimed);
+                // G117: a plan that fills another player's feet or head with what kills them is harm undo cannot bring
+                // back (G114's test, shared with setblock, fill and clone): the owner's to decide.
+                if (!smothering.isEmpty()) {
+                    int[] lo = {b[0], b[1], b[2]}, hi = {b[3], b[4], b[5]};
+                    java.util.Set<Long> stand = new java.util.HashSet<>();
+                    ua.zentix.almighty.policy.effect.EffectReader.buried(level, requester, gm.bots()::isBotName, lo, hi, q -> stand.add(q.asLong()));
+                    if (!stand.isEmpty()) {
+                        // The last op at each such position decides (a room carved out of a fill leaves air), one look per
+                        // op and position, never a walk of the plan on the server thread (review of #537).
+                        java.util.Set<Long> fills = new java.util.HashSet<>();
+                        BuildPlan<Boolean> look = BuildPlan.parse(a.array("ops"), smothering::contains,
+                                Mc.minBuildHeight(level), Mc.maxBuildHeight(level) - 1, GmConfig.BUILD_MAX_BLOCKS.get());
+                        for (long k : stand) {
+                            net.minecraft.core.BlockPos q = net.minecraft.core.BlockPos.of(k);
+                            BuildPlan.Placement<Boolean> at = look.finalAt(q.getX(), q.getY(), q.getZ());
+                            if (at != null && Boolean.TRUE.equals(at.block) && (!at.keep || level.getBlockState(q).isAir())) fills.add(k);
+                        }
+                        var hit = ua.zentix.almighty.policy.effect.EffectReader.buried(level, requester, gm.bots()::isBotName, lo, hi,
+                                q -> fills.contains(q.asLong()));
+                        if (!hit.isEmpty()) {
+                            throw new RpcException(403, "policy", "Not built: it would bury or burn " + String.join(", ", hit.values())
+                                    + " where they stand, harm undo cannot bring back: only the owner may");
+                        }
+                    }
+                }
                 // G66: decided by kind (blocks; world.explosive for TNT, G65) where it builds, as a command's fill is.
                 gm.decideBuild(buildRights, a.raw(), level, new int[]{b[0], b[1], b[2]}, new int[]{b[3], b[4], b[5]}, explosiveBlocks);
             }

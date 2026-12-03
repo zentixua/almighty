@@ -120,4 +120,20 @@ class BuildPlanTest {
         assertThrows(RpcException.class, () -> plan("[]"));
         assertThrows(RpcException.class, () -> plan("[{\"op\":\"layers\",\"origin\":[0,0,0],\"palette\":{\"ab\":\"x\"},\"layers\":[]}]"));
     }
+
+    /** G117: what the plan finally places at a position, the last operation winning, without walking it. */
+    @org.junit.jupiter.api.Test
+    void finalAtIsTheLastOperationThere() throws RpcException {
+        BuildPlan<String> p = plan("[{\"op\":\"fill\",\"from\":[0,0,0],\"to\":[4,4,4],\"block\":\"stone\"},"
+                + "{\"op\":\"fill\",\"from\":[1,1,1],\"to\":[3,3,3],\"block\":\"air\"},"
+                + "{\"op\":\"fill\",\"from\":[10,0,0],\"to\":[12,2,2],\"block\":\"glass\",\"mode\":\"outline\"},"
+                + "{\"op\":\"layers\",\"origin\":[20,0,0],\"palette\":{\"#\":\"wood\"},\"layers\":[[\"#.\"]]}]");
+        org.junit.jupiter.api.Assertions.assertEquals("air", p.finalAt(2, 2, 2).block, "carved out");
+        org.junit.jupiter.api.Assertions.assertEquals("stone", p.finalAt(0, 2, 2).block, "the wall");
+        org.junit.jupiter.api.Assertions.assertNull(p.finalAt(11, 1, 1), "an outline's inside is untouched");
+        org.junit.jupiter.api.Assertions.assertEquals("glass", p.finalAt(10, 1, 1).block);
+        org.junit.jupiter.api.Assertions.assertEquals("wood", p.finalAt(20, 0, 0).block);
+        org.junit.jupiter.api.Assertions.assertNull(p.finalAt(21, 0, 0), "a palette gap leaves it");
+        org.junit.jupiter.api.Assertions.assertNull(p.finalAt(50, 0, 0));
+    }
 }

@@ -1097,6 +1097,31 @@ public final class GmServer {
     }
 
     /**
+     * G118: the change behind damage whose source carries no change tag, or 0: a mob a change acted on within the last two
+     * minutes ({@link Journal#actedOn}), the owner of what hit (a summoned evoker's vex, a tagged skeleton's arrow), a
+     * blast centred in a change's strike window. Only for victims that are someone's (others' players and pets): a
+     * mob's fight with a mob costs nothing more. Server thread.
+     */
+    long attributed(net.minecraft.world.entity.LivingEntity victim, net.minecraft.world.damagesource.DamageSource source) {
+        if (!(victim instanceof net.minecraft.server.level.ServerPlayer) && !(victim instanceof net.minecraft.world.entity.OwnableEntity)) return 0;
+        for (net.minecraft.world.entity.Entity e : new net.minecraft.world.entity.Entity[] {source.getEntity(), source.getDirectEntity()}) {
+            if (e == null || e instanceof net.minecraft.server.level.ServerPlayer) continue;
+            long id = journal.actedOn(e.getUUID());
+            if (id > 0) return id;
+            net.minecraft.world.entity.Entity owner = e instanceof net.minecraft.world.entity.OwnableEntity o ? o.getOwner()
+                    : e instanceof net.minecraft.world.entity.TraceableEntity t ? t.getOwner() : null;
+            if (owner != null && !(owner instanceof net.minecraft.server.level.ServerPlayer)) {
+                id = Math.max(ua.zentix.almighty.audit.Afterwards.changeOf(owner), journal.actedOn(owner.getUUID()));
+                if (id > 0) return id;
+            }
+        }
+        if (source.is(net.minecraft.tags.DamageTypeTags.IS_EXPLOSION) && source.getEntity() == null) {
+            return journal.strikeAt(ua.zentix.almighty.world.Dims.id((net.minecraft.server.level.ServerLevel) victim.level()), victim.getX(), victim.getZ());
+        }
+        return 0;
+    }
+
+    /**
      * G110: damage by what change {@code change} summoned (its mob, their arrow, its TNT) on {@code victim}, decided
      * as that change's requester's blow: on another player or what is theirs it is others.harm through the rights table,
      * and harm undo cannot bring back is the owner's first (principle 5; the event cannot wait, so below the owner it is

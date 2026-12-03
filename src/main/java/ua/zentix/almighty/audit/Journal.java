@@ -334,6 +334,7 @@ public final class Journal {
                 snapBytes += out.size() - start;
                 snaps.put(e.getUUID(), new EntitySnapshots.Snap(where, e.getX(), e.getY(), e.getZ(), e.getYRot(), e.getXRot(), EntitySnapshots.print(data)));
                 touched.add(e.getUUID());
+                acted(e.getUUID(), id);
                 idle = 0;
             } catch (IOException x) {
                 failed(x);
@@ -758,7 +759,8 @@ public final class Journal {
                 if (after.getBlock() instanceof net.minecraft.world.level.block.BaseFireBlock
                         || after.getFluidState().is(net.minecraft.tags.FluidTags.LAVA)) {
                     lit(dim, pos.asLong(), id);
-                } else if (!after.getFluidState().isEmpty()) {
+                } else if (!after.getFluidState().isEmpty() || after.getBlock() instanceof net.minecraft.world.level.block.FallingBlock) {
+                    // G119: a falling block (sand, gravel, concrete powder) falls on a later tick, as a fluid flows.
                     wet(dim, pos.asLong(), id);
                 }
                 // A strike snapshot of this change skips what the change recorded itself (F8b).
@@ -1731,6 +1733,33 @@ public final class Journal {
             u.remove(m.firstLongKey());
             m.removeFirstLong();
             wetCount--;
+        }
+    }
+
+    /**
+     * G118: entities a change's commands acted on (moved, rewrote: its entity snapshots), for {@link #WET_MS} after: what
+     * they do to players then (a zombie teleported onto Bob biting him) is that change's blow. Bounded as fluids are.
+     */
+    private final java.util.LinkedHashMap<UUID, long[]> acted = new java.util.LinkedHashMap<>();
+    private volatile boolean anyActed;
+
+    synchronized void acted(UUID uuid, long id) {
+        acted.remove(uuid);
+        acted.put(uuid, new long[]{id, System.currentTimeMillis() + WET_MS});
+        if (acted.size() > MAX_WET) acted.remove(acted.keySet().iterator().next());
+        anyActed = true;
+    }
+
+    /** The change that acted on this entity within its window, or 0. */
+    public long actedOn(UUID uuid) {
+        if (!anyActed) return 0;
+        synchronized (this) {
+            long now = System.currentTimeMillis();
+            var it = acted.values().iterator();
+            while (it.hasNext() && it.next()[1] <= now) it.remove();
+            anyActed = !acted.isEmpty();
+            long[] v = acted.get(uuid);
+            return v == null ? 0 : v[0];
         }
     }
 

@@ -172,6 +172,19 @@ def _said(name, inp, player):
     return not to or any(str(t).lower() == (player or "").lower() for t in to)
 
 
+def with_lease(tool_name, tool_input, lease):
+    """G120: the held lease written into an Almighty tool call that carries neither `lease` nor `for`, so the call is
+    bound to its request by code (the server marks a reply answered only then), never by the model remembering it.
+    None when nothing changes."""
+    if not lease or not str(tool_name).startswith("mcp__almighty__"):
+        return None
+    inp = dict(tool_input or {})
+    if "lease" in inp or "for" in inp:
+        return None
+    inp["lease"] = lease
+    return inp
+
+
 class Session:
     """One kept SDK session. `handoff` (front only) is the runner's callback for the in-process `handoff` tool."""
 
@@ -187,12 +200,20 @@ class Session:
         self.last_used = time.time()
         self.handed_off = False
         self.slot_s = self.spawn_s = 0.0
+        self.lease = None               # the request this turn answers (G120: written into its tool calls)
 
     def _sdk_options(self):
-        from claude_agent_sdk import ClaudeAgentOptions, create_sdk_mcp_server, tool
+        from claude_agent_sdk import ClaudeAgentOptions, HookMatcher, create_sdk_mcp_server, tool
         o = dict(self.opts)
+        session = self
+
+        async def _bind(data, tool_use_id, context):
+            updated = with_lease(data.get("tool_name"), data.get("tool_input"), session.lease)
+            if updated is None:
+                return {}
+            return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow", "updatedInput": updated}}
+        o["hooks"] = {"PreToolUse": [HookMatcher(matcher="mcp__almighty__.*", hooks=[_bind])]}
         if "mcp__runner" in o["allowed_tools"]:
-            session = self
 
             @tool("handoff", "Hand a big build or multi-step work for this player to the master. Write the full task "
                   "(what, where, size, materials, what was agreed). Returns at once; the master tells the player when "
@@ -216,7 +237,8 @@ class Session:
         self.slot_s, self.spawn_s = round(t1 - t0, 3), round(time.time() - t1, 3)
         self.alive = True
 
-    async def turn(self, text, timeout):
+    async def turn(self, text, timeout, lease=None):
+        self.lease = lease
         from claude_agent_sdk import AssistantMessage, ResultMessage, TextBlock, ToolResultBlock, ToolUseBlock, UserMessage
         res = TurnResult()
         self.last_used = t_query = time.time()

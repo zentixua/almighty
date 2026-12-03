@@ -89,6 +89,11 @@ public final class GmEffectsGameTests {
         GmServer gm = gm(h);
         ServerPlayer alex = player(h, "fx-alex3", UUID.randomUUID());
         ServerPlayer bob = player(h, "fx-bob3", UUID.randomUUID());
+        // On the platform, as real players stand where their chunks are loaded (26.x test players start at the origin).
+        for (ServerPlayer p : new ServerPlayer[] {alex, bob}) {
+            BlockPos on = h.absolutePos(new BlockPos(p == alex ? 1 : 3, 2, 1));
+            p.teleportTo(on.getX() + 0.5, on.getY(), on.getZ() + 0.5);
+        }
         try {
             Effect e = read(gm, alex, "tp fx-bob3 " + xyz(h.absolutePos(new BlockPos(4, 2, 4))));
             check(e.kind().equals("others.move") && e.others().containsValue("fx-bob3"), "tp Bob: " + e.json());
@@ -163,6 +168,11 @@ public final class GmEffectsGameTests {
         GmServer gm = gm(h);
         ServerPlayer alex = player(h, "fx-alex5", UUID.randomUUID());
         ServerPlayer bob = player(h, "fx-bob5", UUID.randomUUID());
+        // On the platform, as real players stand where their chunks are loaded (26.x test players start at the origin).
+        for (ServerPlayer p : new ServerPlayer[] {alex, bob}) {
+            BlockPos on = h.absolutePos(new BlockPos(p == alex ? 1 : 3, 2, 1));
+            p.teleportTo(on.getX() + 0.5, on.getY(), on.getZ() + 0.5);
+        }
         try {
             int online = h.getLevel().getServer().getPlayerList().getPlayerCount();
             Effect e = read(gm, alex, "execute as @a run tp @s ~ ~1 ~");
@@ -290,6 +300,11 @@ public final class GmEffectsGameTests {
             check(read(gm, alex, "fill " + xyz(b0) + " " + xyz(b1) + " minecraft:stone hollow").kind().equals("blocks"), "a room around Bob");
             check(read(gm, alex, "fill " + xyz(b0) + " " + xyz(b1) + " minecraft:stone replace minecraft:grass_block").kind().equals("blocks"), "grass replaced around Bob");
             check(read(gm, alex, "fill " + xyz(b0) + " " + xyz(b1) + " minecraft:stone").kind().equals("others.harm"), "Bob filled in");
+            // G117: a clone of the floor's stone onto Bob's feet buries him as a fill would.
+            BlockPos under = bob.blockPosition().below();
+            check(read(gm, alex, "clone " + xyz(under) + " " + xyz(under) + " " + xyz(bob.blockPosition())).kind().equals("others.harm"), "stone cloned onto Bob");
+            // G116: a place no chunk is loaded at is not known safe.
+            check(read(gm, alex, "tp fx-bob9 " + (bob.getBlockX() + 200000) + " 100 " + bob.getBlockZ()).kind().equals("others.harm"), "Bob sent where nothing is loaded");
             // G110: what a member's change summoned (a zombie with its tag) may not hurt Bob, nor anyone's beside Alex.
             ua.zentix.almighty.audit.Journal.Change c = gm.journal().begin("gm", "test", alex.getUUID());
             c.keep();

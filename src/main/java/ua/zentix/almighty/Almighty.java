@@ -74,8 +74,15 @@ public final class Almighty {
         boolean bot = source.getEntity() instanceof net.minecraft.server.level.ServerPlayer;
         long change = bot ? 0 : Math.max(ua.zentix.almighty.audit.Afterwards.changeOf(source.getEntity()),
                 ua.zentix.almighty.audit.Afterwards.changeOf(source.getDirectEntity()));
+        GmServer gm = null;
+        if (!bot && change == 0 && !(victim instanceof net.minecraft.server.level.ServerPlayer && source.getEntity() == victim)) {
+            // G118: what a change set on players without summoning it: a mob it moved or rewrote (its entity
+            // snapshots), what a mob it summoned made (a vex's owner, an arrow's shooter), a blast in its strike window.
+            gm = GmServer.of(l.getServer());
+            if (gm != null) change = gm.attributed(victim, source);
+        }
         if (!bot && change == 0) return false;
-        GmServer gm = GmServer.of(l.getServer());
+        if (gm == null) gm = GmServer.of(l.getServer());
         if (gm == null) return false;
         return bot ? gm.bots().damageRefusal(victim, source) != null : gm.summonedDamageRefusal(victim, change) != null;
     }

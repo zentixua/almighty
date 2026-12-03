@@ -218,7 +218,7 @@ public final class EffectReader {
                                     // G105: an entity as the destination (tp Bob <a strider in lava>, ride Bob mount <it>)
                                     // is where the target lands (and still whom the move is about).
                                     if ((name.equals("destination") || name.equals("vehicle"))
-                                            && deadly((net.minecraft.server.level.ServerLevel) e.level(), e.blockPosition())) belowWorld[0] = true;
+                                            && deadly((net.minecraft.server.level.ServerLevel) e.level(), e.blockPosition(), false)) belowWorld[0] = true;
                                     whom(e, requester, isBot, others, seen);
                                     if (e instanceof net.minecraft.server.level.ServerPlayer) playerTarget[0] = true;
                                     else {
@@ -246,7 +246,10 @@ public final class EffectReader {
                             List<CommandSourceStack> forks = at.sources();
                             int n = forks.size();
                             for (int i = Math.max(0, n - MAX_TARGET_PLACES); i < n && !belowWorld[0]; i++) {
-                                if (deadly(forks.get(i).getLevel(), c.getBlockPos(forks.get(i)))) belowWorld[0] = true;
+                                // G116: only an absolute place may be unknown; a relative one (~, ^) starts where an
+                                // online entity stands, whose chunk is loaded.
+                                boolean absolute = !c.isXRelative() && !c.isYRelative() && !c.isZRelative();
+                                if (deadly(forks.get(i).getLevel(), c.getBlockPos(forks.get(i)), absolute)) belowWorld[0] = true;
                             }
                         }
                     } else if (v instanceof String) {
@@ -348,37 +351,50 @@ public final class EffectReader {
                 }
             }
         }
-        // G114: a write that puts lava, fire or a solid block where another player's feet or head are (execute at Bob run
-        // fill ~-1 ~ ~-1 ~1 ~1 ~1 lava) kills them as surely as moving them there (G74): harm undo cannot bring back.
-        if (placed[0] != null && !places.isEmpty() && !w.sources().isEmpty() && (placed[0].getFluidState().is(net.minecraft.tags.FluidTags.LAVA)
-                || placed[0].getBlock() instanceof net.minecraft.world.level.block.BaseFireBlock || placed[0].isSuffocating(w.sources().get(0).getLevel(), BlockPos.ZERO))) {
-            int[] lo = places.get(0).clone(), hi = places.get(0).clone();
-            for (int[] p : places) for (int k = 0; k < 3; k++) {
-                lo[k] = Math.min(lo[k], p[k]);
-                hi[k] = Math.max(hi[k], p[k]);
-            }
-            // What the fill's mode writes (review of #528): keep only where air is, hollow and outline only their shell,
-            // replace with a filter only what it matches; a plain fill, destroy and setblock every position.
-            String mode = path.size() > 1 ? path.get(path.size() - 1) : "";
+        // G114, G117: a write that puts lava, fire or a solid block where another player's feet or head are (execute at
+        // Bob run fill ~-1 ~ ~-1 ~1 ~1 ~1 lava, a clone of stone over him) kills them as surely as moving them there
+        // (G74): harm undo cannot bring back. What lands at a position: setblock and fill by their mode, clone what its
+        // source holds there.
+        if (!w.sources().isEmpty() && !path.isEmpty()) {
             net.minecraft.server.level.ServerLevel level = w.sources().get(0).getLevel();
-            for (var p : level.players()) {
-                if (p.getUUID().equals(requester) || isBot.test(Mc.name(p.getGameProfile()))) continue;
-                BlockPos feet = p.blockPosition();
-                for (BlockPos q : new BlockPos[] {feet, feet.above()}) {
-                    boolean in = q.getX() >= lo[0] && q.getX() <= hi[0] && q.getY() >= lo[1] && q.getY() <= hi[1] && q.getZ() >= lo[2] && q.getZ() <= hi[2];
-                    boolean shell = q.getX() == lo[0] || q.getX() == hi[0] || q.getY() == lo[1] || q.getY() == hi[1] || q.getZ() == lo[2] || q.getZ() == hi[2];
-                    if (in && (mode.equals("hollow") || mode.equals("outline"))) in = shell;
-                    if (in && mode.equals("keep")) in = level.getBlockState(q).isAir();
-                    if (in && filter[0] instanceof java.util.function.Predicate<?> f) {
-                        @SuppressWarnings("unchecked") var test = (java.util.function.Predicate<net.minecraft.world.level.block.state.pattern.BlockInWorld>) f;
-                        in = test.test(new net.minecraft.world.level.block.state.pattern.BlockInWorld(level, q, true));
-                    }
-                    if (in) {
-                        kind = "others.harm";
-                        others.put(p.getUUID(), Mc.name(p.getGameProfile()));
-                        target = EffectTable.Target.OTHERS;
-                    }
+            Map<UUID, String> hit = Map.of();
+            if (placed[0] != null && !places.isEmpty() && kills(placed[0], level, BlockPos.ZERO)) {
+                int[] lo = places.get(0).clone(), hi = places.get(0).clone();
+                for (int[] p : places) for (int k = 0; k < 3; k++) {
+                    lo[k] = Math.min(lo[k], p[k]);
+                    hi[k] = Math.max(hi[k], p[k]);
                 }
+                // What the fill's mode writes (review of #528): keep only where air is, hollow and outline only their
+                // shell, replace with a filter only what it matches; a plain fill, destroy and setblock every position.
+                String mode = path.size() > 1 ? path.get(path.size() - 1) : "";
+                hit = buried(level, requester, isBot, lo, hi, q -> {
+                    boolean shell = q.getX() == lo[0] || q.getX() == hi[0] || q.getY() == lo[1] || q.getY() == hi[1] || q.getZ() == lo[2] || q.getZ() == hi[2];
+                    if ((mode.equals("hollow") || mode.equals("outline")) && !shell) return false;
+                    if (mode.equals("keep") && !level.getBlockState(q).isAir()) return false;
+                    if (filter[0] instanceof java.util.function.Predicate<?> f) {
+                        @SuppressWarnings("unchecked") var test = (java.util.function.Predicate<net.minecraft.world.level.block.state.pattern.BlockInWorld>) f;
+                        return test.test(new net.minecraft.world.level.block.state.pattern.BlockInWorld(level, q, true));
+                    }
+                    return true;
+                });
+            } else if (path.get(0).equals("clone") && places.size() >= 3) {
+                int[] b = places.get(0), e = places.get(1), d = places.get(2);
+                int[] lo = new int[3], hi = new int[3];
+                for (int k = 0; k < 3; k++) {
+                    lo[k] = d[k];
+                    hi[k] = d[k] + Math.abs(e[k] - b[k]);
+                }
+                int[] from = {Math.min(b[0], e[0]), Math.min(b[1], e[1]), Math.min(b[2], e[2])};
+                hit = buried(level, requester, isBot, lo, hi, q -> {
+                    BlockPos src = new BlockPos(from[0] + q.getX() - lo[0], from[1] + q.getY() - lo[1], from[2] + q.getZ() - lo[2]);
+                    var chunk = level.getChunkSource().getChunkNow(src.getX() >> 4, src.getZ() >> 4);
+                    return chunk != null && kills(chunk.getBlockState(src), level, src);
+                });
+            }
+            if (!hit.isEmpty()) {
+                kind = "others.harm";
+                others.putAll(hit);
+                target = EffectTable.Target.OTHERS;
             }
         }
         // G77: lowering another player's experience takes from them (set to any value, or add a negative amount).
@@ -422,11 +438,32 @@ public final class EffectReader {
                 List.copyOf(targetPlaces));
     }
 
+    /** G114: a block that kills whoever stands in it: lava, fire, or one that suffocates. */
+    public static boolean kills(net.minecraft.world.level.block.state.BlockState s, net.minecraft.server.level.ServerLevel level, BlockPos at) {
+        return s.getFluidState().is(net.minecraft.tags.FluidTags.LAVA) || s.getBlock() instanceof net.minecraft.world.level.block.BaseFireBlock
+                || s.isSuffocating(level, at);
+    }
+
     /**
-     * What an undo of this command brings back (E3.8): the table's value; when the reader raised the kind (a harmful
-     * effect, a summoned explosive) no more than the raised kind's default; and journal becomes partial when the command
-     * reaches what the journal does not record ({@code unrecorded}).
+     * G114, G117: the players other than the requester (bots aside) whose feet or head lie in the box {@code lo..hi}
+     * at a position {@code kills} says the write fills with what kills them: setblock, fill, clone and build share it.
      */
+    public static Map<UUID, String> buried(net.minecraft.server.level.ServerLevel level, UUID requester, Predicate<String> isBot,
+                                           int[] lo, int[] hi, Predicate<BlockPos> kills) {
+        Map<UUID, String> out = new LinkedHashMap<>();
+        for (var p : level.players()) {
+            if (p.getUUID().equals(requester) || isBot.test(Mc.name(p.getGameProfile()))) continue;
+            BlockPos feet = p.blockPosition();
+            for (BlockPos q : new BlockPos[] {feet, feet.above()}) {
+                if (q.getX() >= lo[0] && q.getX() <= hi[0] && q.getY() >= lo[1] && q.getY() <= hi[1] && q.getZ() >= lo[2] && q.getZ() <= hi[2]
+                        && kills.test(q)) {
+                    out.put(p.getUUID(), Mc.name(p.getGameProfile()));
+                }
+            }
+        }
+        return out;
+    }
+
     /** A write an execute store makes: the table entry of the command that would write it, and whom. */
     private record Stored(EffectTable.Match match, EffectTable.Target target) {}
 
@@ -447,6 +484,11 @@ public final class EffectReader {
         return name.equals(first) ? into : null;
     }
 
+    /**
+     * What an undo of this command brings back (E3.8): the table's value; when the reader raised the kind (a harmful
+     * effect, a summoned explosive) no more than the raised kind's default; and journal becomes partial when the command
+     * reaches what the journal does not record ({@code unrecorded}).
+     */
     static EffectTable.Undoable undoable(EffectTable table, EffectTable.Match match, EffectTable.Target target, String kind, boolean unrecorded) {
         EffectTable.Undoable u = table.undoable(match, target, kind);
         if (match != null && !kind.equals(match.entry().kind(target))) u = EffectTable.Undoable.min(u, table.undoable(kind));
@@ -465,12 +507,13 @@ public final class EffectReader {
     /**
      * G74, G94: whether being put at {@code p} kills: below the world's floor; inside lava, fire or a solid block (feet or
      * head); or with no block to stand on within {@link #LETHAL_FALL} below. Read only through loaded chunks
-     * ({@code getChunkNow}); a place in an unloaded chunk is not judged deadly.
+     * ({@code getChunkNow}); a place in an unloaded chunk is not known safe and counts as deadly (G116).
      */
-    static boolean deadly(net.minecraft.server.level.ServerLevel level, BlockPos p) {
+    static boolean deadly(net.minecraft.server.level.ServerLevel level, BlockPos p, boolean unknownIsDeadly) {
         if (p.getY() < Mc.minBuildHeight(level)) return true;
         var chunk = level.getChunkSource().getChunkNow(p.getX() >> 4, p.getZ() >> 4);
-        if (chunk == null) return false;
+        // G116: an unloaded place is not known safe (no read loads a chunk): a move of someone else there waits for area.prepare.
+        if (chunk == null) return unknownIsDeadly;
         for (BlockPos at : new BlockPos[] {p, p.above()}) {
             var state = chunk.getBlockState(at);
             if (state.getFluidState().is(net.minecraft.tags.FluidTags.LAVA) || state.getBlock() instanceof net.minecraft.world.level.block.BaseFireBlock

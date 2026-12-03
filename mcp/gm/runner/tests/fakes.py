@@ -66,7 +66,7 @@ class FakeSession:
             await asyncio.sleep(self.f.start_delay)
         self.alive = True
 
-    async def turn(self, text, timeout):
+    async def turn(self, text, timeout, lease=None):
         self.texts.append(text)
         self.f.turn_texts.append((self.key, text))
         script = self.f.script(self, text) if self.f.script else None

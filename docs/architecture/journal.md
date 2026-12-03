@@ -95,7 +95,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   (`mixin/ExplosionMixin`: 1.21.1 `Explosion.finalizeExplosion`, 26.x `ServerExplosion.interactWithBlocks` and
   `createFire`, never the entity damage, so what a blast kills drops its loot), the ticks of
   fire a change lit (`mixin/FireBlockMixin`) and of any fluid it poured (G54, G67: its flow, `mixin/FlowingFluidMixin`
-  on `FlowingFluid.tick`, so water washing a torch or crop away is the change's, its drop suppressed; and lava's random
+  on `FlowingFluid.tick`, so water washing a torch or crop away is the change's; G119: a falling block it placed falls and lands into it, `FallingBlockMixin`, `FallingBlockEntityMixin`, its drop suppressed; and lava's random
   tick that lights fire nearby, `mixin/LavaFluidMixin`; fluid and fire it writes are known in turn; lit and poured positions kept in `Journal.litAt`, 65 536 at most) record into
   that change through `Journal.extend` (`<id>.<k>.bin` beside `<id>.bin`, read after it, closed after 100 idle
   ticks; the index's `positions` grows, `afterwards` counts the files, and its `area`, `near` and `players` take

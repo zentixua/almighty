@@ -11,6 +11,8 @@
     "EntityKillMixin",
     "EntitySelectorMixin",
     "ExplosionMixin",
+    "FallingBlockEntityMixin",
+    "FallingBlockMixin",
     "FireBlockMixin",
     "FlowingFluidMixin",
     "FurnaceEditMixin",

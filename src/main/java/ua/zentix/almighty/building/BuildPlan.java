@@ -57,6 +57,9 @@ public final class BuildPlan<B> {
         boolean next(Placement<B> out);
 
         int[] bounds();
+
+        /** What this operation places at one position, or null where it places nothing (G117: no walk of the plan). */
+        Placement<B> at(int x, int y, int z);
     }
 
     private final List<Op<B>> ops;
@@ -88,6 +91,18 @@ public final class BuildPlan<B> {
     /** {@code [minX, minY, minZ, maxX, maxY, maxZ]} across all operations. */
     public int[] bounds() {
         return bounds.clone();
+    }
+
+    /**
+     * What the plan finally places at one position (the last operation covering it wins, as building does), or null:
+     * costs one look per operation, never a walk of the plan's positions (G117, review of #537).
+     */
+    public Placement<B> finalAt(int x, int y, int z) {
+        for (int i = ops.size() - 1; i >= 0; i--) {
+            Placement<B> p = ops.get(i).at(x, y, z);
+            if (p != null) return p;
+        }
+        return null;
     }
 
     public boolean next(Placement<B> out) {
@@ -215,6 +230,20 @@ public final class BuildPlan<B> {
         public int[] bounds() {
             return new int[] {minX, minY, minZ, maxX, maxY, maxZ};
         }
+
+        @Override
+        public Placement<B> at(int px, int py, int pz) {
+            if (px < minX || px > maxX || py < minY || py > maxY || pz < minZ || pz > maxZ) return null;
+            boolean shell = px == minX || px == maxX || py == minY || py == maxY || pz == minZ || pz == maxZ;
+            if (mode.equals("outline") && !shell) return null;
+            Placement<B> out = new Placement<>();
+            switch (mode) {
+                case "keep" -> out.set(px, py, pz, block, true);
+                case "hollow" -> out.set(px, py, pz, shell ? block : air, false);
+                default -> out.set(px, py, pz, block, false);
+            }
+            return out;
+        }
     }
 
     private static <B> Op<B> layers(Args args, Resolver<B> resolver) throws RpcException {
@@ -302,6 +331,17 @@ public final class BuildPlan<B> {
         @Override
         public int[] bounds() {
             return bounds;
+        }
+
+        @Override
+        public Placement<B> at(int px, int py, int pz) {
+            int l = py - origin[1], r = pz - origin[2], c = px - origin[0];
+            if (l < 0 || l >= layers.size() || r < 0 || r >= layers.get(l).length || c < 0 || c >= layers.get(l)[r].length()) return null;
+            B block = palette.get(layers.get(l)[r].charAt(c));
+            if (block == null) return null;
+            Placement<B> out = new Placement<>();
+            out.set(px, py, pz, block, false);
+            return out;
         }
     }
 }

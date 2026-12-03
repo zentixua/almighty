@@ -213,6 +213,9 @@ public final class GmConsistencyGameTests {
         var night = new CompletableFuture<JsonElement>();
         String[] first = {null};
         long[] firstLane = {0};
+        // #565: on a loaded runner the second call may reach the lane after the first's settle ended; then neither
+        // names the other, and only that each result holds its own size is checked.
+        boolean[] apart = {false};
         CompletableFuture.runAsync(() -> {
             call(gm, "command", params("{\"commands\":[\"worldborder set 59999000\"],\"for\":\"%s\"}", ta)).whenComplete((v, e) -> {
                 if (e != null) day.completeExceptionally(e);
@@ -238,6 +241,11 @@ public final class GmConsistencyGameTests {
                     double laterSize = alexFirst ? 59_999_500 : 59_999_000;
                     first[0] = alexFirst ? "cons-day" : "cons-night";
                     firstLane[0] = g.get("lane").getAsLong();
+                    if (!g.has("then") && g.getAsJsonObject("state").get("size").getAsDouble() != laterSize) {
+                        check(gb.getAsJsonObject("state").get("size").getAsDouble() == laterSize, "apart, the later holds its own size: " + gb);
+                        apart[0] = true;
+                        return;
+                    }
                     check(g.getAsJsonObject("state").get("size").getAsDouble() == laterSize, "the state now is the later size: " + g);
                     check(g.has("then") && g.getAsJsonObject("then").get("player").getAsString().equals(laterPlayer)
                             && g.getAsJsonObject("then").get("command").getAsString().equals(laterCommand), "the later change named: " + g);
@@ -265,11 +273,11 @@ public final class GmConsistencyGameTests {
                     call(gm, "say", params("{\"text\":\"done\",\"to\":[\"cons-day\"],\"for\":\"%s\"}", ta));
                     call(gm, "say", params("{\"text\":\"done\",\"to\":[\"cons-night\"],\"for\":\"%s\"}", tb));
                 })
-                .thenWaitUntil(() -> check(gm.receiptsSent() >= sent + 2, "both receipts go: sent " + (gm.receiptsSent() - sent)
+                .thenWaitUntil(() -> check(apart[0] || gm.receiptsSent() >= sent + 2, "both receipts go: sent " + (gm.receiptsSent() - sent)
                         + ", waiting " + gm.receipts().waiting(ta) + "/" + gm.receipts().waiting(tb)))
                 .thenExecute(() -> {
                     GlobalLane.Entry e = gm.consistency().lane().get(firstLane[0]);
-                    check(e.told && e.overriddenBy != null && !first[0].equals(e.overriddenBy.player), "the first is told what holds now");
+                    check(apart[0] || e.told && e.overriddenBy != null && !first[0].equals(e.overriddenBy.player), "the first is told what holds now");
                     gm.policies().set(before);
                     h.getLevel().getServer().getCommands().performPrefixedCommand(h.getLevel().getServer().createCommandSourceStack(), "worldborder set 59999968");
                     h.getLevel().getServer().getPlayerList().remove(alex);

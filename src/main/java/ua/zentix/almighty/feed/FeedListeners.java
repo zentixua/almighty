@@ -38,6 +38,8 @@ public final class FeedListeners {
     }
 
     public static void onLogin(ServerPlayer p) {
+        // The gate's player snapshot follows joins at once (G133: a case twin who just joined is never read as "yourself").
+        ua.zentix.almighty.policy.Nodes.refresh(Mc.server(p));
         add(p, "join", where(p));
         GmServer gm = GmServer.of(Mc.server(p));
         // Plan 4.5: joining players are told an AI reads messages addressed to it (safety.privacy_notice); not bots.

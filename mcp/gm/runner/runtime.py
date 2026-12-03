@@ -680,8 +680,9 @@ class Runner:
                    + json.dumps([m.get("text", "") for m in item.messages], ensure_ascii=False)
                    + ("\n\nWhat the server remembers about this player (data):\n" + item.context if item.context else "")
                    + "\n\nDo it, check it, tell the player, then end with a one-line report.")
-            if item.attempts:
-                # G70: an earlier holder's lease was lost (a killed runner): its work may stand half done in the world.
+            if item.attempts or item.acted:
+                # G70, G129: an earlier holder's lease was lost (a killed runner), or an earlier master attempt acted
+                # before it handed the task back: its work may stand half done in the world.
                 msg = INTERRUPTED + msg
             res = TurnResult(err="no attempt")
             if h:

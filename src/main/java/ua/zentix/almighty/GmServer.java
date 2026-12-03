@@ -506,7 +506,10 @@ public final class GmServer {
             return new Dispatch.Binding(b.player(), b.name(), b.ticket() != null && tickets.peek(b.ticket()) != null ? b.ticket() : null,
                     b.system() && b.creator() == null);
         });
-        dispatch.leaseActed(requests::acted);
+        // A reply is no work that could stand half done; any other call with effects is (G129).
+        dispatch.leaseActed((lease, method) -> {
+            if (!method.equals("say")) requests.acted(lease);
+        });
         // G39: a ticket of a request another lease holds answers only through that lease. A call the server runs again
         // after its player's confirmation is the player's own yes, whoever holds the request now.
         dispatch.held(ticket -> Confirmations.running() != null ? null : requests.leaseHolding(ticket));

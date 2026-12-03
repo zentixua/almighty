@@ -541,7 +541,7 @@ class RequestsTest {
     @Test
     void theOwnersCeilings() {
         Requests small = new Requests(clock::get, null);
-        small.ceilings(16, 5 * 60_000L);
+        small.ceilings(16, 5 * 60_000L, 8);
         String first = say(small, "q0", "x");
         for (int i = 1; i < 16; i++) say(small, "q" + i, "x");
         say(small, "q16", "x");
@@ -550,14 +550,14 @@ class RequestsTest {
         clock.addAndGet(5 * 60_000L + 1);
         small.tick(clock.get() + 60_000);
         assertEquals(0, small.size(), "idle after the owner's 5 minutes");
-        assertThrows(IllegalArgumentException.class, () -> small.ceilings(0, 60_000));
+        assertThrows(IllegalArgumentException.class, () -> small.ceilings(0, 60_000, 8));
     }
 
     /** G1 (#369): with every open request leased, a rule's wake is dropped at once (it ran on the server thread holding the lock). */
     @Test
     void aWakeWithEveryRequestLeasedReturnsAtOnce() throws Exception {
         Requests small = new Requests(clock::get, null);
-        small.ceilings(16, 5 * 60_000L);
+        small.ceilings(16, 5 * 60_000L, 8);
         for (int i = 0; i < 16; i++) say(small, "p" + i, "x");
         for (int i = 0; i < 16; i++) assertNotNull(small.take("gm", null, null, 0, (a, p) -> true));
         String woke = org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(2),

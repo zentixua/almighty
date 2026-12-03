@@ -265,10 +265,6 @@ public final class Requests {
      * The owner's ceilings (E8.5, {@code feed.max_open_requests}, {@code feed.request_idle_minutes}): how many requests
      * may be open at once (bounded: every one is memory and a line in requests.json) and how long a queued one waits.
      */
-    public void ceilings(int maxOpen, long idleMs) {
-        ceilings(maxOpen, idleMs, keptPerPlayer);
-    }
-
     public void ceilings(int maxOpen, long idleMs, int kept) {
         if (maxOpen < 1 || idleMs < 60_000 || kept < 2) throw new IllegalArgumentException("at least one request, one minute and two lines");
         this.maxOpen = maxOpen;
@@ -753,6 +749,8 @@ public final class Requests {
                 r.notes.add(clip(note));
                 while (r.notes.size() > 10) r.notes.removeFirst();
             }
+            // Another lane's task is its own: what this lane did is not an interrupted attempt of it (G129).
+            if (!lane.equals(r.lane)) r.acted = false;
             r.lane = lane;
             release(r);
             arrived.signalAll();

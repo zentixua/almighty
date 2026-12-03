@@ -187,6 +187,8 @@ public final class GmGrantGameTests {
             check(asked.status() == 202 && !gm.roles().effectHeld("world.explosive", Role.MEMBER), "unasked: waits for the owner's click: " + asked.status());
             check(gm.decisions().confirmations().get(asked.details().get("id").getAsString()).text.contains("explosions (world.explosive) for members"),
                     "the owner sees the server's summary");
+            // G128: a right lifted for a role is the owner's table: an admin holding policy.approve cannot approve it.
+            check(gm.decisions().confirmations().get(asked.details().get("id").getAsString()).needed == Role.OWNER, "only an owner approves a grant");
             RpcException never = refused(gm, "grant", params("{\"kind\":\"others.harm\",\"role\":\"member\",\"always\":true,\"for\":\"%s\"}", t));
             check(never.status() == 403, "a never-granted kind: " + never.getMessage());
             // The proposal waiting for the owner is answered no, so it leaves nothing waiting for later tests.

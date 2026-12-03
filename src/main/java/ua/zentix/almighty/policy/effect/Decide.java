@@ -41,7 +41,7 @@ public final class Decide {
 
     /**
      * What the call runs with: the profile, the requester's role (capped by the ceiling), the kinds it holds there
-     * ({@code owner}: all), that role's {@code max_level}, the player's own op level, the agent ceiling's level, the
+     * (effect kinds, and the content kinds a row lifts; {@code owner}: all), that role's {@code max_level}, the player's own op level, the agent ceiling's level, the
      * lowest level at which the command parses (0: any), and whether what undo cannot restore asks an owner first.
      */
     public record Allowance(String profile, String role, boolean owner, Set<String> kinds, int maxLevel, int opLevel, int ceilingLevel,
@@ -89,9 +89,14 @@ public final class Decide {
         List<String> trace = new ArrayList<>();
         trace.add("profile " + a.profile() + ", role " + a.role() + (a.owner() ? " (owner: every kind)" : ""));
         for (Effect e : effects) {
-            if (e.refusal() != null && !a.owner()) {
-                trace.add(CONTENT + ": refused: " + e.refusal());
-                return new Decision(Outcome.REFUSE, CONTENT, e.refusal(), Set.of(), 0, trace);
+            if (a.owner()) break;
+            // A content kind the effect names refuses unless the subject holds it (a row lifts it, E2.6); then a hard bound.
+            String why = null;
+            for (var c : e.content().entrySet()) if (why == null && !a.kinds().contains(c.getKey())) why = c.getValue();
+            if (why == null) why = e.refusal();
+            if (why != null) {
+                trace.add(CONTENT + ": refused: " + why);
+                return new Decision(Outcome.REFUSE, CONTENT, why, Set.of(), 0, trace);
             }
         }
         trace.add(CONTENT + ": pass");

@@ -77,7 +77,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   `/almighty inbox`; it runs as the requester with the admin's rights for that one call (`Pending.decider`; no
   ticket is minted). Owners' requests apply at once. Below owner, commands may not carry
   clicks that act as whoever clicks, dialogs, or `[Almighty]` (forged prompts via tellraw, signs, books). Two halves
-  (E2.10): `policy/ComponentCheck` reads every component the game's parse gives the command (`ContentLimits.command`:
+  (E2.10): `policy/ComponentCheck` reads every component the game's parse gives the command (`ContentLimits.check`:
   `Component` arguments, an item's components, NBT and its strings of component JSON, a mod's JSON string argument),
   re-encoded canonical by `ComponentSerialization`: a click other than `open_url`/`copy_to_clipboard`/`change_page`
   and the `dialog` command are the content kind `speak.clicks` (refused by default, liftable by name, E2.6); parts that

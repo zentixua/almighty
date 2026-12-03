@@ -52,6 +52,26 @@ class CheckCommandTest {
         assertEquals(4, op.level());
     }
 
+    /**
+     * One decision path (E2.6): a content kind the effect names refuses below the owner unless the allowance holds it
+     * (a row lifts it), naming the line that found it; the owner holds every kind.
+     */
+    @Test
+    void contentKindsDecidedByTheAllowance() {
+        Effect spawner = new Effect("setblock ~ ~ ~ spawner", true, List.of("setblock"), "setblock", "blocks", Set.of(), EffectTable.Target.NONE,
+                Map.of(), false, "minecraft:overworld", List.of(), ContentLimits.Amounts.NONE, 0, 1, null, 0, 0, "journal", List.of(), false,
+                Map.of("blocks.never_build", "block spawner is never built for others"));
+        Decide.Decision refused = Decide.decide(List.of(spawner), member(2));
+        assertEquals(Decide.CONTENT, refused.layer());
+        assertEquals("block spawner is never built for others", refused.reason());
+        Set<String> lifted = new java.util.HashSet<>(MEMBER);
+        lifted.add("blocks.never_build");
+        assertEquals(Decide.Outcome.RUN, Decide.decide(List.of(spawner),
+                new Decide.Allowance("survival-friends", "member", false, lifted, 2, 0, 3, 2, true)).outcome(), "a row lifts it");
+        assertEquals(Decide.Outcome.RUN, Decide.decide(List.of(spawner),
+                new Decide.Allowance("survival-friends", "owner", true, Set.of(), 4, 4, 4, 2, true)).outcome(), "the owner");
+    }
+
     /** An unclassified mod command runs only at the player's own level, never the role's (design 2.5). */
     @Test
     void modCommandNotRaised() {

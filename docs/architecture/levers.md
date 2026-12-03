@@ -44,7 +44,7 @@ The levers that act on the server as a whole.
   What a pack defines is classified from its document (E6.4, ADR-8, `packs/PackKinds`; on the server thread through
   `DataPacks.classifier`), so the kinds exist before anyone lifts the pack row: recipe results and loot item entries
   decoded by `ItemStack.CODEC` and read by `ContentLimits.item` (a loot function writing components or data is
-  `items.custom`), each function line read by the effect reader and by `ContentLimits.command` at the owner's level
+  `items.custom`), each function line read by the effect reader and by `ContentLimits.check` at the owner's level
   with every content kind named (each found kind lifted and the line read again), a macro line `content.unchecked`,
   and the `#minecraft:tick`/`#minecraft:load` tags it joins and advancement reward functions (`runs`: `tick`, `load`,
   `reward`). A function runs as whoever calls it, so `@s` in a function line may be a player. Independent of who is online: a function line takes every

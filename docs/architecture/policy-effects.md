@@ -25,14 +25,16 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   `items.custom`, `items.never_give`, `items.spawn_egg`, `summon.never_summon`, `world.place`, `loot.table`,
   `entities.items`, `execute.passengers`, `content.unchecked`, `speak.clicks` (E2.10), `others.claims` (G30), `packs.server_text` (G92: a resource pack whose language files define `almighty.*` keys, `Packs.definesServerText`); `RightsTable.CONTENT`). No row grants one by default,
   so below the owner they are refused as described here; a row that names one (a profile role's `kinds`, the owner's
-  copy) lifts it for that role and up, and a profile's `*` never does. The checks run inside
-  `ContentLimits.lifting(Gate.contentLifted(rights))` (commands, functions, rules as their creator, `build`,
-  `/almighty check`), so a lifted kind passes and the walk goes on to the rest (lifted block data is read as NBT: what
-  it holds keeps its own kinds and is charged per placed block); a redo passes where `blocks.data` and
+  copy) lifts it for that role and up, and a profile's `*` never does. The checks classify and the rights table decides
+  (one decision path): `ContentLimits.collect` runs a check to the end and returns every kind it found with its line
+  (block data is read as NBT, so what it holds keeps its own kinds and is charged per placed block). A command's
+  effect carries them (`Effect.content`) and `Decide`'s first layer refuses the first one the allowance does not hold
+  (`Effects.allowance` adds the content kinds a row lifts); paths without an effect list (`build`, a call's quota
+  read) refuse with `Collected.within(Gate.contentLifted(rights))`; a pack's classification takes every kind found. A redo passes where `blocks.data` and
   `blocks.never_build` are both lifted. The `never_*` tags stay the classifier's data (`GmLimitsGameTests.ownerRowLiftsCustomItemsForBuilders`).
   On every path (feedback F2): commands, function lines (macros filled) and rules' commands below owner are parsed by
   vanilla's dispatcher with their own source (raised to level 4 for the parse only) and every argument is read by
-  type (`ContentLimits.command`): `BlockInput` (never_build, block data), `ItemInput` (never_give, spawn eggs, and
+  type (`ContentLimits.check`): `BlockInput` (never_build, block data), `ItemInput` (never_give, spawn eggs, and
   only survival components, `PLAIN_COMPONENTS`: enchantments up to their maximum level, names, fireworks …; bundle,
   container and crossbow contents checked as items), summon types in `#almighty:never_summon` (wither, ender dragon,
   command-block and spawner minecarts), NBT values (passenger and item ids, item components, block-entity and spawner

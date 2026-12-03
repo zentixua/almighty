@@ -39,6 +39,7 @@ import ua.zentix.almighty.platform.Mc;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -80,34 +81,49 @@ public final class ContentLimits {
         return new RpcException(403, "policy", message).detail("content_kind", kind);
     }
 
-    private static final ThreadLocal<java.util.function.Predicate<String>> LIFTED = new ThreadLocal<>();
+    /** What a {@link #collect} scope on this thread found: each content kind with the first line naming it, in order. */
+    private static final ThreadLocal<Map<String, String>> FOUND = new ThreadLocal<>();
 
-    /**
-     * Run {@code body} so that a content kind {@code lifted} holds is not refused and the check goes on past it (this
-     * thread; a nested call restores the outer predicate). Callers build the predicate from the rights table for the
-     * call's subject ({@code Gate.contentLifted}).
-     */
-    public static <T> T lifting(java.util.function.Predicate<String> lifted, Body<T> body) throws RpcException {
-        java.util.function.Predicate<String> outer = LIFTED.get();
-        LIFTED.set(lifted);
-        try {
-            return body.run();
-        } finally {
-            if (outer == null) LIFTED.remove();
-            else LIFTED.set(outer);
-        }
-    }
-
-    /** A check run by {@link #lifting}. */
+    /** A check run by {@link #collect}. */
     public interface Body<T> {
         T run() throws RpcException;
     }
 
-    /** Refuse {@code kind} with {@code message}, unless the scope lifts it (then the check goes on). */
+    /**
+     * What a check returned and every content kind it found (E2.6, one decision path): the checks classify, the rights
+     * table decides ({@link #within}, or {@code Decide}'s content layer for a command's effects).
+     */
+    public record Collected<T>(T value, Map<String, String> found) {
+        /** The value, or the refusal of the first kind found that {@code held} does not hold (the subject's rows). */
+        public T within(java.util.function.Predicate<String> held) throws RpcException {
+            for (var f : found.entrySet()) if (!held.test(f.getKey())) throw refusal(f.getKey(), f.getValue());
+            return value;
+        }
+    }
+
+    /**
+     * Run {@code body} collecting every content kind it finds instead of stopping at the first (this thread; what a
+     * nested scope finds counts for the outer one too). A refusal that names no kind (a hard bound) still throws.
+     */
+    public static <T> Collected<T> collect(Body<T> body) throws RpcException {
+        Map<String, String> outer = FOUND.get(), mine = new java.util.LinkedHashMap<>();
+        FOUND.set(mine);
+        try {
+            return new Collected<>(body.run(), java.util.Collections.unmodifiableMap(mine));
+        } finally {
+            if (outer == null) FOUND.remove();
+            else {
+                mine.forEach(outer::putIfAbsent);
+                FOUND.set(outer);
+            }
+        }
+    }
+
+    /** Found {@code kind} with {@code message}: kept by the scope ({@link #collect}); outside one, refused at once. */
     static void refuse(String kind, String message) throws RpcException {
-        java.util.function.Predicate<String> lifted = LIFTED.get();
-        if (lifted != null && lifted.test(kind)) return;
-        throw refusal(kind, message);
+        Map<String, String> found = FOUND.get();
+        if (found == null) throw refusal(kind, message);
+        found.putIfAbsent(kind, message);
     }
 
     public static final TagKey<Block> NEVER_BUILD = TagKey.create(Registries.BLOCK, ResourceLocation.fromNamespaceAndPath(Almighty.ID, "never_build"));
@@ -318,8 +334,13 @@ public final class ContentLimits {
      * ({@link CommandWalk}). {@code source} is the source it will run with. A command that does not parse even at
      * level 4 takes nothing: vanilla refuses it when it runs; nor does one its own source cannot run.
      */
-    public static Amounts command(CommandDispatcher<CommandSourceStack> dispatcher, MinecraftServer server, CommandSourceStack source,
-                                  String command, ua.zentix.almighty.policy.effect.EffectTable table) throws RpcException {
+    public static Collected<Amounts> check(CommandDispatcher<CommandSourceStack> dispatcher, MinecraftServer server, CommandSourceStack source,
+                                           String command, ua.zentix.almighty.policy.effect.EffectTable table) throws RpcException {
+        return collect(() -> command(dispatcher, server, source, command, table));
+    }
+
+    private static Amounts command(CommandDispatcher<CommandSourceStack> dispatcher, MinecraftServer server, CommandSourceStack source,
+                                   String command, ua.zentix.almighty.policy.effect.EffectTable table) throws RpcException {
         HolderLookup<Block> blocks = server.registryAccess().lookupOrThrow(Registries.BLOCK);
         long[] taken = new long[3];
         Amounts[] perBlock = {Amounts.NONE};

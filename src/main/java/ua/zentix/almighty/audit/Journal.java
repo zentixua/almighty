@@ -346,6 +346,16 @@ public final class Journal {
          * command's end, never at the change's: a rule's or pack's change stays open a minute, and what an entity does by
          * itself meanwhile (walks, picks up loot, trades) is not the change's (review of #458).
          */
+        /** Targets the change's commands removed without their dying (G89), recorded as removed at the bracket's end. */
+        private final java.util.Set<UUID> removed = new java.util.HashSet<>();
+
+        /** Whether this change kept {@code who} whole before a command touched it (G53); if so, notes its removal. */
+        boolean keeps(UUID who) {
+            if (!snaps.containsKey(who)) return false;
+            removed.add(who);
+            return true;
+        }
+
         void afterEntities() {
             Function<UUID, net.minecraft.world.entity.Entity> find = EntitySnapshots.finder;
             if (touched.isEmpty() || find == null || out == null) {
@@ -363,7 +373,27 @@ public final class Journal {
                 String where;
                 try {
                     e = find.apply(s.getKey());
-                    // Gone, or dying (killed: the death's own record brings it back, E3.4).
+                    // Removed without dying by this command (/kill of an item frame, an armour stand, a minecart; G89): kept
+                    // as removed, so undo summons it again from the data kept before. Dying: the death's own record (E3.4).
+                    if ((e == null || e.isRemoved()) && removed.remove(who)) {
+                        try {
+                            out.writeByte(16);
+                            out.writeByte(dim(b.dim()));
+                            out.writeLong(who.getMostSignificantBits());
+                            out.writeLong(who.getLeastSignificantBits());
+                            out.writeDouble(b.x());
+                            out.writeDouble(b.y());
+                            out.writeDouble(b.z());
+                            out.writeInt(EntitySnapshots.REMOVED);
+                            count++;
+                            if (movedIds.add(who)) moved++;
+                        } catch (IOException x) {
+                            failed(x);
+                            return;
+                        }
+                        continue;
+                    }
+                    // Gone otherwise, or dying (killed: the death's own record brings it back, E3.4).
                     if (e == null || e.isRemoved() || EntitySnapshots.dying(e)) continue;
                     print = EntitySnapshots.print(EntitySnapshots.data(e));
                     where = EntitySnapshots.dim(e);
@@ -1176,10 +1206,11 @@ public final class Journal {
     }
 
     /** Something that is not a living entity was killed inside GM work (an item, a minecart): its undo is partial (E3.4). */
-    public static void killedUnrecorded() {
+    public static void killedUnrecorded(UUID who) {
         if (!recording()) return;
         Change c = CURRENT.get();
-        if (c != null) c.unrecorded();
+        // A target the change kept whole before its command (G53) comes back from that copy (G89): recorded.
+        if (c != null && !c.keeps(who)) c.unrecorded();
     }
 
     /**

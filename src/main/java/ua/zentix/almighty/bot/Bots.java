@@ -440,6 +440,8 @@ public final class Bots {
             return true;
         });
         if (byName.isEmpty()) return;
+        // G90: once a second the marked bots' label is put back if a command took it off.
+        if (tickNow() % 20 == 0) for (Bot bot : all()) if (bot.online()) labelOverHead(bot, bot.name());
         for (Bot bot : all()) {
             // Plan F12: a bot spawned below owner costs its agent a minute of bot_minutes per online minute; when they
             // run out, the bot leaves (its chunks with it).
@@ -675,14 +677,20 @@ public final class Bots {
      */
     static final String TEAM = "almighty_bots";
 
+    /**
+     * The marker over a marked bot's head (G76, G90): the bot is in {@link #TEAM} and the team's prefix is the marker,
+     * put back whenever a command changed either (a prefix emptied, the bot moved to another team): the label is a
+     * default only the {@code bots.disguise} row lifts, per bot, by spawning it unmarked. Server thread.
+     */
     private void labelOverHead(Bot bot, String name) {
         if (!bot.marked) return;
         var board = gm.server().getScoreboard();
-        if (board.getPlayersTeam(name) != null) return;
         var team = board.getPlayerTeam(TEAM);
         if (team == null) team = board.addPlayerTeam(TEAM);
-        team.setPlayerPrefix(Component.literal(marker() + " ").withStyle(ChatFormatting.GRAY));
-        board.addPlayerToTeam(name, team);
+        Component prefix = Component.literal(marker() + " ").withStyle(ChatFormatting.GRAY);
+        if (!team.getPlayerPrefix().equals(prefix)) team.setPlayerPrefix(prefix);
+        if (team.getNameTagVisibility() != net.minecraft.world.scores.Team.Visibility.ALWAYS) team.setNameTagVisibility(net.minecraft.world.scores.Team.Visibility.ALWAYS);
+        if (board.getPlayersTeam(name) != team) board.addPlayerToTeam(name, team);
     }
 
     void unlabel(String name) {
@@ -694,7 +702,7 @@ public final class Bots {
     /** Whether the marker team labels this player already (its prefix shows in chat names too). */
     private static boolean labelled(net.minecraft.world.entity.player.Player player) {
         var team = Mc.server((ServerPlayer) player).getScoreboard().getPlayersTeam(player.getScoreboardName());
-        return team != null && team.getName().equals(TEAM);
+        return team != null && team.getName().equals(TEAM) && team.getPlayerPrefix().getString().contains(marker());
     }
 
     /** Tab line: marker before the name; null leaves the line as it is. */

@@ -165,6 +165,9 @@ public final class EntitySnapshots {
     }
 
     /** Killed and not yet removed: a death's own record brings it back (E3.4), never this one. */
+    /** The after-print of a target the command removed without its dying (G89): undo summons it again. */
+    public static final int REMOVED = Integer.MIN_VALUE;
+
     static boolean dying(Entity e) {
         return e instanceof net.minecraft.world.entity.LivingEntity l && l.isDeadOrDying();
     }
@@ -184,6 +187,21 @@ public final class EntitySnapshots {
             Moved m = moved.get(i);
             Entity e = find(server, m.uuid());
             ServerLevel to = PlayerSnapshot.level(server, m.dim());
+            if (m.afterPrint() == REMOVED) {
+                // G89: removed by the change (an item frame, an armour stand, a minecart): back under its own UUID while
+                // nothing with that UUID stands again and its place is loaded.
+                net.minecraft.core.BlockPos at = net.minecraft.core.BlockPos.containing(m.x(), m.y(), m.z());
+                if (to == null || to.getChunkSource().getChunkNow(at.getX() >> 4, at.getZ() >> 4) == null) {
+                    missing++;
+                } else if (e != null && !e.isRemoved()) {
+                    kept++;
+                } else if (summonBack(server, m.before(), to, new Vec3(m.x(), m.y(), m.z()))) {
+                    restored++;
+                } else {
+                    failed++;
+                }
+                continue;
+            }
             if (e == null || e.isRemoved() || dying(e) || to == null) {
                 missing++;
                 continue;
@@ -240,6 +258,14 @@ public final class EntitySnapshots {
             if (vehicle != null && !vehicle.isRemoved()) Mc.ride(fresh, vehicle);
         }
         return ok;
+    }
+
+    /** A removed target summoned again from its kept data, outside any change (it is no new entity). */
+    private static boolean summonBack(MinecraftServer server, CompoundTag saved, ServerLevel to, Vec3 at) {
+        String type = Mc.string(saved, "id");
+        var known = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getOptional(net.minecraft.resources.ResourceLocation.tryParse(type));
+        if (known.isEmpty() || !known.get().canSummon()) return false;
+        return Journal.with(null, () -> ok(CommandRunner.runAs(server, to, at, List.of(summon(saved, at)), CommandRunner.As.GM)));
     }
 
     private static String summon(CompoundTag saved, Vec3 at) {

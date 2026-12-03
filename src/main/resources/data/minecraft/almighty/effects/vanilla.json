@@ -69,7 +69,7 @@
     "item.modify.entity": {"self": "self.items", "others": "others.take", "entities": "spawn", "none": "self.items", "undoable": {"self": "journal", "others": "journal", "entities": "journal", "none": "journal"}},
     "jfr": "server.admin",
     "kick": "server.admin",
-    "kill": {"self": "self.state", "others": "others.harm", "entities": "spawn", "none": "self.state", "undoable": {"self": "none", "others": "none", "entities": "partial", "none": "none"}},
+    "kill": {"self": "self.state", "others": "others.harm", "entities": "spawn", "none": "self.state", "undoable": {"self": "none", "others": "none", "entities": "journal", "none": "none"}},
     "list": "read",
     "locate": "read",
     "loot.give": {"self": "self.items", "others": "others.give", "none": "self.items"},

@@ -501,6 +501,31 @@ public final class GmJournalGameTests {
     }
 
     /**
+     * G89: an entity the GM's command removes without its dying (/kill of an armour stand, item frame, minecart)
+     * comes back on undo under its own UUID from the copy kept before the command, as it was.
+     */
+    @GameTest(template = "floor", batch = "gm_journal_removed_entity", timeoutTicks = 400)
+    public static void aKilledArmourStandComesBack(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Caller a = new Caller(SINCE.get("since-a"), "test");
+        // A marker: removed by /kill without dying, as an armour stand or item frame is (the same path, any version).
+        var stand = h.spawn(Gt.MARKER, new BlockPos(5, 2, 5));
+        stand.setCustomName(net.minecraft.network.chat.Component.literal("Bob's frame"));
+        stand.addTag("g89");
+        java.util.UUID id = stand.getUUID();
+        gm.dispatch().invoke(a, "command", params("{\"commands\":[\"kill @e[type=marker,tag=g89]\"]}")).get(1, java.util.concurrent.TimeUnit.SECONDS);
+        check(h.getLevel().getEntity(id) == null, "the stand is gone");
+        long change = gm.journal().list(1, e -> e.get("agent").getAsString().equals("since-a")).get(0).getAsJsonObject().get("id").getAsLong();
+        var undone = gm.revert(change, null, new JsonObject(), 0);
+        h.succeedWhen(() -> {
+            check(undone.isDone(), "still undoing");
+            var back = h.getLevel().getEntity(id);
+            check(back != null && back.getCustomName() != null && back.getCustomName().getString().equals("Bob's frame"),
+                    "it is back, as it was: " + back + " " + undone.join());
+        });
+    }
+
+    /**
      * G82: the GM's own undo calls are its work too: agent since-a undoes since-b's block, and the owner's undo since
      * of since-a brings that block back.
      */

@@ -403,7 +403,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   data) needs the owner; creative/spectator/unmarked/skinned bots and `payload` need `bots.admin` (step 5); a bot that looks like a
   player (unmarked, or a known player's name or skin) also needs `bots.disguise` (E10.2, principle 7: owner by default,
   checked in `Bots.check` on the server thread; `GmBotGameTests.disguiseIsARowSeenAtJoin`); a blank `[bots] marker` is the default `[bot]`, never an unlabelled server, G60, `Bots.marker`; a marked bot
-  without a team of its own wears it over its head as the prefix of the scoreboard team `almighty_bots`, G76). A lifted default that
+  wears it over its head as the prefix of the scoreboard team `almighty_bots`, G76, put back once a second if a command empties the prefix or moves the bot, G90). A lifted default that
   concerns players (the disguise, `speak.clicks` and `undoable.none` rows lifted below the owner, whatever their source;
   `observe.players`/`undo.any` below the mod's default and a permission plugin's lifts to players online, G55;
   an `others.*` grant that is not a shipped profile's own: the owner's copy's rows say `profile <name> (owner's copy)`,
@@ -856,7 +856,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   stands, else it stays dead (`killed.kept`: someone has the loot); deaths nest (a stack per thread); one the change
   itself summoned is not recorded; a death a mod cancels is not recorded; an
   unloaded chunk leaves the change revertible; players are never recorded (their death drops their inventory); a
-  non-living entity killed (`EntityKillMixin`: an item, a minecart) makes the undo partial
+  non-living entity killed (`EntityKillMixin`: an item, a minecart) makes the undo partial unless the change kept it whole before its command (G53): such a target is recorded as removed and an undo summons it again under its own UUID while nothing stands in its place (G89, `GmJournalGameTests.aKilledArmourStandComesBack`)
   (`GmJournalGameTests.killedEntitiesComeBackWhileTheirDropsLie`).
   Global settings (E3.2, `world/Globals`): a `command` or `function` line the global lane parses as time, weather, a game rule,
   difficulty or the world border records (type 9) the fingerprint it left and the vanilla commands that restore the value

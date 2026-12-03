@@ -39,7 +39,7 @@ public final class DenyList {
     /**
      * Numbers past which a setting freezes or crashes the server (G98), for every caller: the tick rate, random ticks
      * per section, and how far one function or fork may run (the watchdog stops a tick that never ends). Names as
-     * 1.21.1 and 26.x spell them (randomTickSpeed, random_tick_speed); the value persists, so a crash would repeat at
+     * 1.21.1 and 26.x spell them (randomTickSpeed and random_tick_speed, maxCommandChainLength and max_command_sequence_length, maxCommandForkCount and max_command_forks); the value persists, so a crash would repeat at
      * every start.
      */
     private record Cap(Pattern pattern, double max, String what) {}
@@ -49,8 +49,8 @@ public final class DenyList {
     private static final List<Cap> CAPS = List.of(
             new Cap(Pattern.compile("^tick\\s+rate" + VALUE, Pattern.CASE_INSENSITIVE), TICK_RATE_MAX, "/tick rate"),
             new Cap(Pattern.compile(GAMERULE + "random_?tick_?speed" + VALUE, Pattern.CASE_INSENSITIVE), 100, "randomTickSpeed"),
-            new Cap(Pattern.compile(GAMERULE + "max_?command_?chain_?length" + VALUE, Pattern.CASE_INSENSITIVE), 1_048_576, "maxCommandChainLength"),
-            new Cap(Pattern.compile(GAMERULE + "max_?command_?fork_?count" + VALUE, Pattern.CASE_INSENSITIVE), 1_048_576, "maxCommandForkCount"));
+            new Cap(Pattern.compile(GAMERULE + "max_?command_?(?:chain|sequence)_?length" + VALUE, Pattern.CASE_INSENSITIVE), 1_048_576, "maxCommandChainLength"),
+            new Cap(Pattern.compile(GAMERULE + "max_?command_?forks?(?:_?count)?" + VALUE, Pattern.CASE_INSENSITIVE), 1_048_576, "maxCommandForkCount"));
     private static final Pattern FAR_COMMAND = Pattern.compile("^(tp|teleport|spreadplayers|fill|clone|setblock|place|forceload)\\b",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern NUMBER = Pattern.compile("(?<![\\w.~^])-?\\d+(?:\\.\\d+)?");

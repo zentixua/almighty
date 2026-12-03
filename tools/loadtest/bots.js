@@ -1,6 +1,7 @@
 // Simulated players for tools/loadtest (mineflayer, offline mode). Ported from the memory study's bots.js.
 //
-//   node bots.js            (env: MC_HOST 127.0.0.1, MC_PORT 25565, BOTS_PORT 25700, GM_NAME Almighty, BOT_LOCALE en_us)
+//   node bots.js            (env: MC_HOST 127.0.0.1, MC_PORT 25565, BOTS_PORT 25700, GM_NAME Almighty, BOT_LOCALE en_us,
+//                            MC_VERSION 1.21.1: the server's game version as minecraft-data names it)
 //
 // Control API on 127.0.0.1:BOTS_PORT:
 //   POST /spawn {names}        log these players in (400 ms apart)
@@ -18,6 +19,7 @@ const MC_PORT = Number(process.env.MC_PORT || 25565);
 const BOTS_PORT = Number(process.env.BOTS_PORT || 25700);
 const GM = process.env.GM_NAME || 'Almighty';
 const LOCALE = process.env.BOT_LOCALE || 'en_us';
+const MC_VERSION = process.env.MC_VERSION || '1.21.1';
 const log = [];
 const bots = {};
 const names = new Set();
@@ -27,7 +29,7 @@ const lastBar = {};
 function push(e) { log.push(e); if (log.length > 200000) log.splice(0, 50000); }
 
 function connect(name) {
-  const b = mineflayer.createBot({ host: MC_HOST, port: MC_PORT, username: name, version: '1.21.1', auth: 'offline',
+  const b = mineflayer.createBot({ host: MC_HOST, port: MC_PORT, username: name, version: MC_VERSION, auth: 'offline',
     viewDistance: 'tiny' });
   bots[name] = b;
   b.once('login', () => b.setSettings({ locale: LOCALE, viewDistance: 'tiny' }));

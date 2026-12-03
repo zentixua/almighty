@@ -2,6 +2,7 @@
 """Load test of the GM runner on a real dedicated server with real (mineflayer) players. README.md beside this file.
 
   python3 tools/loadtest/loadtest.py prepare --server ~/x7srv --jar <almighty jar> --install-from <neoforge server dir>
+  python3 tools/loadtest/loadtest.py prepare --server ~/x7fab --jar <26.1.2-fabric jar> --loader fabric --mc 26.1.2
   python3 tools/loadtest/loadtest.py run --server ~/x7srv --players 10 --tag stub-10 --model stub
   python3 tools/loadtest/loadtest.py run --server ~/x7srv --players 10 --tag real-10 --model real
 
@@ -23,6 +24,7 @@ import json
 import os
 import random
 import secrets
+import shlex
 import shutil
 import signal
 import ssl
@@ -31,6 +33,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 
@@ -79,6 +82,85 @@ setup = "done"
 """
 
 
+# ---- Fabric (G43: the release also gates a Fabric node) ---------------------------------------------------------
+# The official server launcher from Fabric's meta (it downloads the vanilla server and the loader's libraries on its
+# first start), Fabric API from Modrinth at the node's own version, checked against Modrinth's SHA-512.
+
+FABRIC_META = "https://meta.fabricmc.net/v2/versions"
+MODRINTH = "https://api.modrinth.com/v2/project/fabric-api/version"
+FABRIC_LAUNCHER = "fabric-server-launch.jar"
+
+
+def node_props(mc, loader, repo=REPO):
+    """versions/<mc>-<loader>/gradle.properties as a dict: the node's own Minecraft, loader and Fabric API versions."""
+    path = os.path.join(repo, "versions", f"{mc}-{loader}", "gradle.properties")
+    if not os.path.exists(path):
+        raise SystemExit(f"no node {mc}-{loader} in versions/: {sorted(os.listdir(os.path.join(repo, 'versions')))}")
+    out = {}
+    for line in open(path):
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            k, v = line.split("=", 1)
+            out[k.strip()] = v.strip()
+    return out
+
+
+def stable_installer(versions):
+    """The newest stable installer in Fabric meta's list (newest first)."""
+    for v in versions:
+        if v.get("stable"):
+            return v["version"]
+    raise ValueError("Fabric meta lists no stable installer")
+
+
+def launcher_url(mc, loader_version, installer):
+    return f"{FABRIC_META}/loader/{mc}/{loader_version}/{installer}/server/jar"
+
+
+def modrinth_file(versions, version_number):
+    """(url, filename, sha512) of the primary file of Modrinth's version `version_number`."""
+    for v in versions:
+        if v.get("version_number") == version_number:
+            files = v.get("files") or []
+            f = next((f for f in files if f.get("primary")), files[0] if files else None)
+            if f:
+                return f["url"], f["filename"], f["hashes"]["sha512"]
+    raise ValueError(f"Modrinth has no Fabric API {version_number}")
+
+
+def fabric_run_script(java):
+    """run.sh as NeoForge's installer writes one: the JVM arguments file, then the launcher, then run's arguments."""
+    return ("#!/usr/bin/env sh\n# Written by tools/loadtest/loadtest.py prepare --loader fabric.\n"
+            f"exec {shlex.quote(java)} @user_jvm_args.txt -jar {FABRIC_LAUNCHER} \"$@\"\n")
+
+
+def fetch(url, timeout=120):
+    req = urllib.request.Request(url, headers={"User-Agent": "almighty-loadtest"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+
+def install_fabric(d, mc, java):
+    props = node_props(mc, "fabric")
+    mc_version, loader_version, api = props["minecraft_version"], props["fabric_loader_version"], props["fabric_api_version"]
+    installer = stable_installer(json.loads(fetch(f"{FABRIC_META}/installer")))
+    open(os.path.join(d, FABRIC_LAUNCHER), "wb").write(fetch(launcher_url(mc_version, loader_version, installer)))
+    q = urllib.parse.urlencode({"game_versions": json.dumps([mc_version]), "loaders": json.dumps(["fabric"])})
+    url, name, sha512 = modrinth_file(json.loads(fetch(f"{MODRINTH}?{q}")), api)
+    data = fetch(url)
+    if hashlib.sha512(data).hexdigest() != sha512:
+        raise SystemExit(f"{name}: SHA-512 differs from Modrinth's")
+    os.makedirs(os.path.join(d, "mods"), exist_ok=True)
+    for old in glob.glob(os.path.join(d, "mods", "fabric-api-*.jar")):
+        os.remove(old)
+    open(os.path.join(d, "mods", name), "wb").write(data)
+    run = os.path.join(d, "run.sh")
+    open(run, "w").write(fabric_run_script(java))
+    os.chmod(run, 0o755)
+    log(f"Fabric {mc_version}: loader {loader_version}, installer {installer}, {name}, {java}")
+    return mc_version
+
+
 def prepare(a):
     d = os.path.expanduser(a.server)
     why = lab.not_ours(d)
@@ -87,7 +169,11 @@ def prepare(a):
     os.makedirs(d, exist_ok=True)
     if not os.path.exists(os.path.join(d, lab.MARKER)):
         json.dump({}, open(os.path.join(d, lab.MARKER), "w"))   # the rig's own directory from now on (ports at the end)
-    if a.install_from:
+    mc_version = "1.21.1"
+    if a.loader == "fabric":
+        java = a.java or (os.path.join(os.environ["JAVA_HOME"], "bin", "java") if os.environ.get("JAVA_HOME") else "java")
+        mc_version = install_fabric(d, a.mc, java)
+    elif a.install_from:
         src = os.path.expanduser(a.install_from)
         for f in ("libraries", "run.sh", "user_jvm_args.txt"):
             p = os.path.join(src, f)
@@ -98,7 +184,7 @@ def prepare(a):
                 shutil.copy(p, d)
     elif a.installer:
         subprocess.run(["java", "-jar", os.path.abspath(a.installer), "--installServer"], cwd=d, check=True)
-    if not os.path.exists(os.path.join(d, "run.sh")):
+    if a.loader == "neoforge" and not os.path.exists(os.path.join(d, "run.sh")):
         sys.exit("no NeoForge install: pass --install-from <server dir> or --installer <neoforge installer jar>")
     with open(os.path.join(d, "user_jvm_args.txt"), "w") as f:
         f.write(f"-Xmx{a.xmx}\n")
@@ -124,8 +210,10 @@ def prepare(a):
             os.close(fd)
     os.makedirs(os.path.join(d, "world", "almighty"), exist_ok=True)
     open(os.path.join(d, "world", "almighty", "world.toml"), "w").write(WORLD)
-    json.dump({"mc_port": a.mc_port, "bridge_port": a.bridge_port}, open(os.path.join(d, "loadtest.json"), "w"))
-    log(f"prepared {d}: mod {os.path.basename(a.jar)}, game port {a.mc_port}, bridge {a.bridge_port}")
+    json.dump({"mc_port": a.mc_port, "bridge_port": a.bridge_port, "loader": a.loader, "mc_version": mc_version},
+              open(os.path.join(d, "loadtest.json"), "w"))
+    log(f"prepared {d}: {a.loader} {mc_version}, mod {os.path.basename(a.jar)}, game port {a.mc_port}, "
+        f"bridge {a.bridge_port}")
 
 
 def prepare_external(a):
@@ -190,9 +278,9 @@ class Bots:
             return json.load(r)
 
 
-def bots_env(mc_host, mc_port, bots_port, node_modules):
+def bots_env(mc_host, mc_port, bots_port, node_modules, mc_version="1.21.1"):
     env = dict(os.environ, MC_HOST=mc_host, MC_PORT=str(mc_port), BOTS_PORT=str(bots_port), GM_NAME=GM_NAME,
-               BOT_LOCALE="en_us")
+               BOT_LOCALE="en_us", MC_VERSION=mc_version)
     if node_modules:
         env["NODE_PATH"] = os.path.expanduser(node_modules)
     return env
@@ -288,7 +376,9 @@ class Run:
         else:
             ports = json.load(open(os.path.join(self.server_dir, "loadtest.json")))
             self.mc_host, self.mc_port = "127.0.0.1", ports["mc_port"]
+            self.mc_version = ports.get("mc_version", "1.21.1")
             self.bridge_url = f"http://127.0.0.1:{ports['bridge_port']}"
+        self.mc_version = a.mc_version or getattr(self, "mc_version", "1.21.1")
         self.dir = os.path.join(os.path.expanduser(a.out), a.tag)
         if os.path.exists(self.dir):
             sys.exit(f"{self.dir} exists: pick another --tag")
@@ -446,7 +536,7 @@ class Run:
         p.stdin.flush()
 
     def start_bots(self):
-        env = bots_env(self.mc_host, self.mc_port, self.a.bots_port, self.a.node_modules)
+        env = bots_env(self.mc_host, self.mc_port, self.a.bots_port, self.a.node_modules, self.mc_version)
         self.start("bots", ["node", os.path.join(HERE, "bots.js")], HERE, env=env)
         self.bots = Bots(self.a.bots_port)
         for _ in range(30):
@@ -468,13 +558,19 @@ class Run:
 
     def setup_world(self):
         query = None
+        names = lab.rules_for(self.mc_version)
         if self.external:
             # The owner's game rules, read first and given back at the end (time and weather are not).
-            query = self.rpc.call("command", {"commands": [f"gamerule {r}" for r in lab.RULES]}, 20)
-        self.rules_back, setup, warning = lab.rule_setup(query, self.external)
+            query = self.rpc.call("command", {"commands": [f"gamerule {r}" for r in names]}, 20)
+        self.rules_back, setup, warning = lab.rule_setup(query, self.external, names)
         if warning:
             log("warning: " + warning)
-        self.rpc.ok("command", {"commands": setup})
+        bad = [x.get("command") for x in self.rpc.ok("command", {"commands": setup}) or []
+               if isinstance(x, dict) and not x.get("ok")]
+        if bad:   # a rule name the server does not know (G43: 26.x renamed them) would leave mobs and night on
+            if not self.external:
+                raise RuntimeError(f"setup commands failed: {bad}")
+            log(f"warning: setup commands failed: {bad}")
         cmds = []
         for p, (x, y, z) in self.homes.items():
             # On a real world the spot is the air at y0 (any terrain, or the void): the players wait as spectators,
@@ -655,6 +751,7 @@ class Run:
         a = self.a
         t_start = time.time()
         meta = {"tag": a.tag, "players": a.players, "model": a.model, "started": t_start, "args": vars(a),
+                "mc_version": self.mc_version,
                 "external": self.external,
                 "git": subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO, capture_output=True, text=True).stdout.strip()}
         json.dump(meta, open(os.path.join(self.dir, "meta.json"), "w"), indent=1)
@@ -838,7 +935,11 @@ def parser():
     p.add_argument("--external", action="store_true",
                    help="a server someone else runs: only write the load test's agent tokens and print the owner's part")
     p.add_argument("--i-know", action="store_true", help="allow a server on port 25565 (the live server's port)")
-    p.add_argument("--jar", help="the Almighty jar (versions/1.21.1-neoforge/build/libs)")
+    p.add_argument("--jar", help="the Almighty jar (versions/<node>/build/libs)")
+    p.add_argument("--loader", choices=("neoforge", "fabric"), default="neoforge",
+                   help="neoforge: 1.21.1 from --install-from or --installer; fabric: --mc's node, downloaded")
+    p.add_argument("--mc", default="26.1.2", help="with --loader fabric: the node's game version (versions/<mc>-fabric)")
+    p.add_argument("--java", help="with --loader fabric: the java run.sh starts (default $JAVA_HOME/bin/java, else java)")
     p.add_argument("--install-from", help="copy NeoForge's libraries and run.sh from this server directory")
     p.add_argument("--installer", help="or run this NeoForge installer jar")
     p.add_argument("--mc-port", type=int, default=25665)
@@ -869,6 +970,7 @@ def parser():
     r.add_argument("--gm-cpus", default="2-3")
     r.add_argument("--bots-port", type=int, default=25710)
     r.add_argument("--node-modules", help="where mineflayer is installed (default: tools/loadtest/node_modules)")
+    r.add_argument("--mc-version", help="the bots' game version (default: what prepare wrote; 1.21.1 with --external)")
     r.add_argument("--prefix", help="player name prefix (default: from the tag); names are <prefix>_NN")
     r.add_argument("--x0", type=int, default=0)
     r.add_argument("--y0", type=int, help="the players' standing height (default -60, the flat world; --external 200)")

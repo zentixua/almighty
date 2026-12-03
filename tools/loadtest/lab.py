@@ -306,28 +306,36 @@ def report(verdicts):
 # ---- game rules a run sets, given back after it ------------------------------------------------------------------
 
 RULES = ("doDaylightCycle", "doWeatherCycle", "doMobSpawning")
+# 1.21.11 renamed game rules to snake case, and 26.x has no `spawn-monsters` property: without these a 26.x flat
+# world spawns slimes that kill the players mid-run (G43's first Fabric run: half the builds landed at spawn).
+RULES_26 = ("advance_time", "advance_weather", "spawn_mobs")
+
+
+def rules_for(mc_version):
+    """The three rules a run turns off, by the names the server's game version knows."""
+    return RULES_26 if int(str(mc_version or "1").split(".")[0]) >= 26 else RULES
 
 
 SETUP = ["time set day", "weather clear"]
 
 
-def rule_setup(query, external):
+def rule_setup(query, external, names=RULES):
     """(rules to give back, the setup commands, a warning or None). Rules are set only where they can be given back:
     on an external server whose rules could not be read, they stay as the owner has them."""
-    rules = [f"gamerule {r} false" for r in RULES]
+    rules = [f"gamerule {r} false" for r in names]
     if not external:
         return [], rules[:1] + SETUP + rules[1:], None
-    back = restore_commands((query or {}).get("result"))
-    if len(back) < len(RULES):
+    back = restore_commands((query or {}).get("result"), names)
+    if len(back) < len(names):
         why = (query or {}).get("error") or (query or {}).get("result")
         return [], list(SETUP), f"game rules not read ({why}): left as the owner has them"
     return back, rules[:1] + SETUP + rules[1:], None
 
 
-def restore_commands(results):
+def restore_commands(results, names=RULES):
     """`gamerule <rule> true|false` for each queried boolean rule (the command's result is 1 or 0); none if unread."""
     out = []
-    for rule, r in zip(RULES, results or []):
+    for rule, r in zip(names, results or []):
         if isinstance(r, dict) and r.get("ok") and r.get("result") in (0, 1):
             out.append(f"gamerule {rule} {'true' if r['result'] else 'false'}")
     return out

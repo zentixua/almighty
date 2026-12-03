@@ -182,6 +182,12 @@ public final class EntitySnapshots {
      * and {@code failed}.
      */
     public static JsonObject restore(MinecraftServer server, List<Moved> moved) {
+        return restore(server, moved, 0, null);
+    }
+
+    /** As above for change {@code change} of {@code journal} (G89: a removed target comes back once, never after its own summon was undone). */
+    public static JsonObject restore(MinecraftServer server, List<Moved> moved, long change, Journal journal) {
+        java.util.Set<String> back = journal == null ? java.util.Set.of() : journal.summonedBack(change);
         int restored = 0, kept = 0, missing = 0, failed = 0;
         for (int i = moved.size() - 1; i >= 0; i--) {
             Moved m = moved.get(i);
@@ -191,12 +197,15 @@ public final class EntitySnapshots {
                 // G89: removed by the change (an item frame, an armour stand, a minecart): back under its own UUID while
                 // nothing with that UUID stands again and its place is loaded.
                 net.minecraft.core.BlockPos at = net.minecraft.core.BlockPos.containing(m.x(), m.y(), m.z());
-                if (to == null || to.getChunkSource().getChunkNow(at.getX() >> 4, at.getZ() >> 4) == null) {
+                if (back.contains(m.uuid().toString())) {
+                    kept++;   // brought back by an earlier revert: never twice
+                } else if (to == null || !to.areEntitiesLoaded(Mc.chunkKey(at.getX() >> 4, at.getZ() >> 4))) {
                     missing++;
-                } else if (e != null && !e.isRemoved()) {
+                } else if (e != null && !e.isRemoved() || summonedByUndone(m.before(), journal)) {
                     kept++;
                 } else if (summonBack(server, m.before(), to, new Vec3(m.x(), m.y(), m.z()))) {
                     restored++;
+                    if (journal != null) journal.markSummonedBack(change, m.uuid());
                 } else {
                     failed++;
                 }
@@ -258,6 +267,21 @@ public final class EntitySnapshots {
             if (vehicle != null && !vehicle.isRemoved()) Mc.ride(fresh, vehicle);
         }
         return ok;
+    }
+
+    /** Whether the target carries the summon tag of a change already undone (its summon is taken back: it stays gone). */
+    private static boolean summonedByUndone(CompoundTag saved, Journal journal) {
+        if (journal == null || !(saved.get("Tags") instanceof net.minecraft.nbt.ListTag tags)) return false;
+        for (net.minecraft.nbt.Tag t : tags) {
+            String s = Mc.text(t);
+            if (s == null || !s.startsWith("almighty.c")) continue;
+            try {
+                if (journal.undone(Long.parseLong(s.substring("almighty.c".length())))) return true;
+            } catch (NumberFormatException ignored) {
+                // another tag of the same shape
+            }
+        }
+        return false;
     }
 
     /** A removed target summoned again from its kept data, outside any change (it is no new entity). */

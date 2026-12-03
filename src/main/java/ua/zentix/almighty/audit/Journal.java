@@ -1206,11 +1206,13 @@ public final class Journal {
     }
 
     /** Something that is not a living entity was killed inside GM work (an item, a minecart): its undo is partial (E3.4). */
-    public static void killedUnrecorded(UUID who) {
+    public static void killedUnrecorded(net.minecraft.world.entity.Entity entity) {
         if (!recording()) return;
         Change c = CURRENT.get();
-        // A target the change kept whole before its command (G53) comes back from that copy (G89): recorded.
-        if (c != null && !c.keeps(who)) c.unrecorded();
+        // A target the change kept whole before its command (G53) comes back from that copy (G89): recorded. Not one
+        // holding items (a chest minecart, a chest boat): its removal spills them, and its copy would make them twice.
+        boolean holds = entity instanceof net.minecraft.world.Container box && !box.isEmpty();
+        if (c != null && (holds || !c.keeps(entity.getUUID()))) c.unrecorded();
     }
 
     /**
@@ -2016,6 +2018,28 @@ public final class Journal {
         java.util.Set<String> out = new java.util.HashSet<>();
         if (e != null && e.has("taken")) for (var t : e.getAsJsonArray("taken")) out.add(t.getAsString());
         return out;
+    }
+
+    /** G89: removed targets of change {@code id} already summoned back by an earlier revert (never twice). */
+    public synchronized java.util.Set<String> summonedBack(long id) {
+        JsonObject e = index.get(id);
+        java.util.Set<String> out = new java.util.HashSet<>();
+        if (e != null && e.has("summoned_back")) for (var t : e.getAsJsonArray("summoned_back")) out.add(t.getAsString());
+        return out;
+    }
+
+    public synchronized void markSummonedBack(long id, UUID who) {
+        JsonObject e = index.get(id);
+        if (e == null) return;
+        if (!e.has("summoned_back")) e.add("summoned_back", new JsonArray());
+        e.getAsJsonArray("summoned_back").add(who.toString());
+        touch(id);
+    }
+
+    /** Whether change {@code id} is undone (its own summons gone): a target it summoned never comes back after that. */
+    public synchronized boolean undone(long id) {
+        JsonObject e = index.get(id);
+        return e != null && e.has("undone_by");
     }
 
     public synchronized void markTaken(long id, java.util.Collection<String> slots) {

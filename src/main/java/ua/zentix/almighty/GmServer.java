@@ -3139,7 +3139,7 @@ public final class GmServer {
             JsonObject kills = only == null && !rec.killed().isEmpty() ? revertKills(rec.killed()) : null;
             if (kills != null) others.add("killed", kills);
             // Entities its commands moved or rewrote (G53): back while each is still what the change left.
-            if (only == null && !rec.moved().isEmpty()) others.add("moved", ua.zentix.almighty.audit.EntitySnapshots.restore(server, rec.moved()));
+            if (only == null && !rec.moved().isEmpty()) others.add("moved", ua.zentix.almighty.audit.EntitySnapshots.restore(server, rec.moved(), id, journal));
             // Global settings it set (E3.2), newest first, each only while it still holds what the change left.
             if (only == null && !rec.globals().isEmpty()) others.add("globals", revertGlobals(rec.globals()));
             // Documents it wrote, newest first, each only while it still holds what the change left (E4.3).

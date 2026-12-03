@@ -19,7 +19,7 @@ abstract class EntityKillMixin {
     private void almighty$removed(Entity.RemovalReason reason, CallbackInfo ci) {
         // A living entity removed as killed without dying (an armour stand's /kill) is no recorded death either.
         if (reason == Entity.RemovalReason.KILLED && !((Object) this instanceof LivingEntity l && l.isDeadOrDying())) {
-            Journal.killedUnrecorded(((Entity) (Object) this).getUUID());
+            Journal.killedUnrecorded((Entity) (Object) this);
         }
     }
 }

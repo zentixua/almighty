@@ -22,6 +22,9 @@ from bridge import BridgeError
 from sessions import TurnResult, model_limited
 
 ATTEMPTS = 3
+# G70, G80: the notice a turn gets when an earlier attempt or holder may have done part of the work already.
+INTERRUPTED = ("A previous attempt at this task was interrupted. Check what is already done in the world, "
+               "finish the rest, tell the player.\n\n")
 HEARTBEAT = 20.0
 # A request whose attempts all failed goes back to the queue this many times before the server tells the player
 # (`requests.done {failed: true}`: the server's own words in the player's language, E8.4).
@@ -323,6 +326,9 @@ class Runner:
 
     async def turn(self, c, item):
         res = TurnResult(err="no attempt")
+        # G80: an earlier holder's lease was lost, or an earlier attempt here acted before it failed: its work may
+        # stand half done in the world, so the next attempt checks first instead of doing it again.
+        acted = bool(item.attempts)
         for attempt in range(ATTEMPTS):
             t0, started, fresh, spawned = self.clock(), None, None, None
             try:
@@ -332,6 +338,8 @@ class Runner:
                 spawned = c.session if started != "live" else None
                 t1 = self.clock()
                 text = self.message(c, item, fresh)
+                if acted:
+                    text = INTERRUPTED + text
                 c.session.player = item.player
                 res = await c.session.turn(text, self.s.front_timeout)
             except Exception as e:   # a start that throws ("initialize" timeout) is a failed attempt too
@@ -349,6 +357,7 @@ class Runner:
             if not res.err or item.handed_off:
                 break   # a turn that handed off is never retried: the lease went with the handoff
             self.stats["failed_attempts"] += 1
+            acted = acted or res.tools > 0
             self.log(f"front {c.player} attempt {attempt + 1}: {res.err}")
             if res.model_limit:
                 await self.model_limited()
@@ -670,8 +679,7 @@ class Runner:
                    + "\n\nDo it, check it, tell the player, then end with a one-line report.")
             if item.attempts:
                 # G70: an earlier holder's lease was lost (a killed runner): its work may stand half done in the world.
-                msg = ("A previous attempt at this task was interrupted. Check what is already done in the world, "
-                       "finish the rest, tell the player.\n\n" + msg)
+                msg = INTERRUPTED + msg
             res = TurnResult(err="no attempt")
             if h:
                 h.running = True
@@ -701,8 +709,8 @@ class Runner:
                 if res.model_limit:
                     await self.model_limited()
                     break   # G68: back to the queue, uncounted
-                msg = ("A previous attempt at this task was interrupted. Check what is already done in the world, "
-                       "finish the rest, tell the player.\n\n" + msg)
+                if not msg.startswith(INTERRUPTED):
+                    msg = INTERRUPTED + msg
                 await asyncio.sleep(1 + 2 * attempt)
             if h:
                 h.running = False

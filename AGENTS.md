@@ -1224,7 +1224,7 @@ a hard bound in bursts too, counting masters and consolidations; `session_mode =
 dispatcher takes nothing and reports `capacity`, G48), `/clear`ed between requests, the mod's `context` the only memory (a new conversation waits for a turn to end); 4 process starts at once, 180 s each; a
 resumed session's earlier cost never charged again; any exception a failed attempt retried on a fresh process, a request that keeps failing
 requeued twice then told; a provider's rate limit or overload releases the request uncounted and is reported as
-`model_limit`, never retried at once (G68); a master task taken after a lost lease is told to check what is done first (G70); text without `say` is sent); `handoff` → `requests.handoff` lane `master` (Opus 5.5 medium,
+`model_limit`, never retried at once (G68); a master task taken after a lost lease, and a front turn retried after an attempt that acted or re-taken after one, is told to check what is done first (G70, G80); text without `say` is sent); `handoff` → `requests.handoff` lane `master` (Opus 5.5 medium,
 a fresh session that tells the player); the consolidator (Haiku 5.5 low, 3 at once plus 2 urgent; routine ones wait
 while a reply waits for a slot) through `memory.backlog`/`memory.consolidate`; budget per hour (the agent's, shared by its runners through the server's spend sums, G20) and max workers → `requests.limit`, no model turn; only
 Almighty's MCP tools (`tools=[]`, `ENABLE_TOOL_SEARCH=false`), the `almighty:base` note as the byte-stable prefix (re-read when it changes; `system_prompt` preset or plain), the mod's `almighty:requests` note and the GM's role first in each new session (E7.2, E7.4), the budget window read back from the ledger on restart;

@@ -980,6 +980,29 @@ class Limits(Base):
         await self.settle()
         self.assertTrue(texts and texts[0].startswith("A previous attempt at this task was interrupted"), texts[:1])
 
+    async def test_a_front_retry_after_work_checks_what_is_done(self):
+        """G80: a front attempt that acted (a tool call) and then failed before saying anything is retried with the
+        'check what is already done' notice, so the gift or build is not made twice; a re-taken request too."""
+        r = self.make()
+        texts = []
+
+        def script(s, text):
+            texts.append(text)
+            return TurnResult(err="timeout", tools=2) if len(texts) == 1 else None
+        self.factory.script = script
+        r.accept(fakes.take("Ann", "l7"))
+        await self.settle()
+        self.assertGreaterEqual(len(texts), 2, texts)
+        self.assertFalse(texts[0].startswith("A previous attempt"), "the first attempt starts plainly")
+        self.assertTrue(texts[1].startswith("A previous attempt at this task was interrupted"), texts[1][:80])
+        texts.clear()
+        self.factory.script = lambda s, text: texts.append(text)
+        take = fakes.take("Bob", "l8")
+        take["attempts"] = 1
+        r.accept(take)
+        await self.settle()
+        self.assertTrue(texts and texts[0].startswith("A previous attempt"), texts[:1])
+
     async def test_the_spend_is_told_to_the_server(self):
         """G19: the last hour's model cost and the owner's budget reach the server, at most once a minute, so the GM can
         quote them from status instead of guessing."""

@@ -315,6 +315,7 @@ public final class Bots {
         }
         // Head faces with the body: vision (getViewYRot) uses head rotation, which its tick sets only later.
         p.setYHeadRot(p.getYRot());
+        labelOverHead(bot, p);
         // Move the player ticket to the new location immediately: chunks start loading in the background while the bot waits (Controls.move).
         Mc.level(p).getChunkSource().move(p);
         bot.settle();
@@ -629,6 +630,7 @@ public final class Bots {
     }
 
     private boolean forget(Bot bot) {
+        unlabel(bot.name);
         byUuid.remove(bot.uuid);
         boolean removed = byName.remove(key(bot.name), bot);
         if (removed) names.remove(key(bot.name));
@@ -665,6 +667,34 @@ public final class Bots {
         return m == null || m.isBlank() ? "[bot]" : m;
     }
 
+    /**
+     * The scoreboard team whose prefix is the marker (G76): clients draw a player's floating nametag from its profile
+     * name and team, never from the server's display name, so a marked bot wears the marker over its head only through
+     * a team (vanilla's own way to decorate a nametag). A bot already in a team of the owner's keeps it.
+     */
+    static final String TEAM = "almighty_bots";
+
+    private void labelOverHead(Bot bot, ServerPlayer p) {
+        if (!bot.marked) return;
+        var board = gm.server().getScoreboard();
+        if (board.getPlayersTeam(p.getScoreboardName()) != null) return;
+        var team = board.getPlayerTeam(TEAM);
+        if (team == null) team = board.addPlayerTeam(TEAM);
+        team.setPlayerPrefix(Component.literal(marker() + " ").withStyle(ChatFormatting.GRAY));
+        board.addPlayerToTeam(p.getScoreboardName(), team);
+    }
+
+    private void unlabel(String name) {
+        var board = gm.server().getScoreboard();
+        var team = board.getPlayerTeam(TEAM);
+        if (team != null && board.getPlayersTeam(name) == team) board.removePlayerFromTeam(name, team);
+    }
+
+    /** Whether the marker team labels this player already (its prefix shows in chat names too). */
+    private static boolean labelled(net.minecraft.world.entity.player.Player player) {
+        return player.getTeam() instanceof net.minecraft.world.scores.PlayerTeam t && t.getName().equals(TEAM);
+    }
+
     /** Tab line: marker before the name; null leaves the line as it is. */
     public static Component tabName(net.minecraft.world.entity.player.Player player, Component current) {
         Bot bot = botOf(player);
@@ -675,7 +705,8 @@ public final class Bots {
     /** Name in chat and server messages (join, death), with a marker; null leaves it as it is. */
     public static Component displayName(net.minecraft.world.entity.player.Player player, Component current) {
         Bot bot = botOf(player);
-        if (bot == null || !bot.marked) return null;
+        // The marker team's prefix already marks the name in chat (G76): never twice.
+        if (bot == null || !bot.marked || labelled(player)) return null;
         return marked(current);
     }
 

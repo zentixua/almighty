@@ -168,6 +168,10 @@ public final class GmBotGameTests {
         ServerPlayer p = bot.player();
         check(p.getTabListDisplayName() != null && p.getTabListDisplayName().getString().equals("[bot] GmTestWalker"), "tab: " + p.getTabListDisplayName());
         check(p.getDisplayName().getString().contains("[bot]"), "chat name: " + p.getDisplayName().getString());
+        // G76: the nametag over its head carries the marker too (the team prefix clients draw), never twice in chat.
+        check(p.getTeam() != null && p.getTeam().getName().equals("almighty_bots")
+                && ((net.minecraft.world.scores.PlayerTeam) p.getTeam()).getPlayerPrefix().getString().equals("[bot] "), "nametag team: " + p.getTeam());
+        check(p.getDisplayName().getString().indexOf("[bot]") == p.getDisplayName().getString().lastIndexOf("[bot]"), "marked once: " + p.getDisplayName().getString());
         check(p.getUUID().equals(Bots.uuid("GmTestWalker")) && !p.getUUID().equals(UUIDUtil.createOfflinePlayerUUID("GmTestWalker")), "bot UUID: " + p.getUUID());
         Vec3 start = p.position();
         CompletableFuture<JsonElement> walk = act(h, "GmTestWalker", "[{\"hold\":[\"forward\",\"sprint\"]},{\"wait\":20},{\"release\":\"all\"}]");

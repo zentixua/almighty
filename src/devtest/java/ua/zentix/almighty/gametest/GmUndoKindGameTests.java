@@ -148,14 +148,14 @@ public final class GmUndoKindGameTests {
         GmServer gm = gm(h);
         ServerPlayer p = player(h, "e38not", UUID.randomUUID());
         net.minecraft.world.entity.Entity pig = h.spawn(Gt.PIG, new BlockPos(3, 2, 3));
-        pig.setCustomName(net.minecraft.network.chat.Component.literal("e38rex"));
+        pig.addTag("e38rex");
         try {
             BlockPos at = h.absolutePos(new BlockPos(4, 2, 4));
             CommandSourceStack source = h.getLevel().getServer().createCommandSourceStack().withLevel(h.getLevel()).withPosition(Vec3.atBottomCenterOf(at));
             Map<String, String> expected = new java.util.LinkedHashMap<>();
             expected.put("tp e38not ~ ~ ~", "journal");
             // A mob moved is not put back: the journal records no entity's before.
-            expected.put("tp @e[type=minecraft:pig,name=e38rex] ~ ~ ~", "none");
+            expected.put("tp @e[tag=e38rex] ~ ~ ~", "none");
             expected.put("item replace entity e38not enderchest.0 with minecraft:stone", "partial");
             // 26.3's item command takes a slot source, which the reader does not resolve: partial there.
             //? if >=26.3 {

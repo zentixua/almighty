@@ -3034,7 +3034,7 @@ public final class GmServer {
         if (!deltas.isEmpty()) {
             JsonArray players = new JsonArray();
             JsonArray offline = new JsonArray();
-            for (var r : ua.zentix.almighty.audit.PlayerSnapshot.restore(server, deltas, null, true, journal.takenSlots(id)).players()) {
+            for (var r : ua.zentix.almighty.audit.PlayerSnapshot.restore(server, deltas, null, journal.takenSlots(id)).players()) {
                 players.add(r.json());
                 if (r.online()) journal.markRestored(id, r.player());
                 else offline.add(r.name());
@@ -3132,7 +3132,7 @@ public final class GmServer {
             }
         }
         if (!deltas.isEmpty()) {
-            var outcome = ua.zentix.almighty.audit.PlayerSnapshot.restore(server, deltas, part.player(), true, journal.takenSlots(id));
+            var outcome = ua.zentix.almighty.audit.PlayerSnapshot.restore(server, deltas, part.player(), journal.takenSlots(id));
             boolean whole = true;
             for (var r : outcome.players()) {
                 if (!r.player().equals(part.player())) continue;

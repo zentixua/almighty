@@ -19,7 +19,7 @@ import java.util.UUID;
  * "What was done to me" (feedback F7, technical design §4.6): the changes of the last 24 hours, made for others, that
  * touched a player. Each reason is checked so that nobody can claim someone else's work:
  * <ul>
- *   <li>{@link Why#YOU}: the change's own record of what it did to them (inventory, effects, place);</li>
+ *   <li>{@link Why#YOU}: the change's own record of what it did to them (inventory slots);</li>
  *   <li>{@link Why#NEARBY}: entities it summoned with them the nearest player at that moment (never by where they
  *       stand now, which anyone could walk to);</li>
  *   <li>{@link Why#CLAIM}: blocks in chunks that were claimed when written, that they belong to now and where the
@@ -42,7 +42,7 @@ public final class Affected {
 
     /** What about the player a change touched. */
     public enum Why {
-        /** Their inventory, effects, experience, game mode or place. */
+        /** Their inventory slots. */
         YOU,
         /** Blocks in a claim they belong to. */
         CLAIM,

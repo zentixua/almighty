@@ -40,10 +40,10 @@ import java.util.function.Function;
  * functions, scripts alike — is recorded with its state before and after (and the block entity data before), in
  * {@code <world>/almighty/changes/<id>.bin}, appended as it happens, so a crash mid-build leaves an undoable change.
  * Undo is conflict-aware: a position goes back only if it still holds what the change put there. Besides blocks, a
- * change records what its call did to players ({@link PlayerSnapshot}: inventory slots, effects, experience, game mode,
- * place) and the entities it summoned (tagged {@code almighty.c<change>}, {@link #summonTag}), so undo discards them
- * (in loaded chunks) and puts players back (feedback F6); block entity edits (E3.3) too. Entities it killed, moved or
- * rewrote are not recorded (their effect is {@code undoable: none}); item drops are not recorded.
+ * change records what its call did to players' inventory slots ({@link PlayerSnapshot}) and the entities it summoned
+ * (tagged {@code almighty.c<change>}, {@link #summonTag}), so undo discards them (in loaded chunks) and gives items back
+ * (feedback F6); block entity edits (E3.3) too. Entities it killed, moved or rewrote and players' effects, experience,
+ * game mode and place are not recorded (their effect is {@code undoable: none}); item drops are not recorded.
  *
  * <p>Recording is switched on per thread ({@link #current}) by the code that runs GM work, and read by the one hook
  * on {@code LevelChunk.setBlockState}; with nothing recording, the hook costs one volatile read. Server thread only,

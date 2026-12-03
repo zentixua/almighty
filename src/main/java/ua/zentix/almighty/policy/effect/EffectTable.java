@@ -107,6 +107,10 @@ public final class EffectTable {
             this(kind, byTarget, null, 0, Map.of(), null, null, Map.of(), null, null);
         }
 
+        Entry withBox(List<String> box) {
+            return new Entry(kind, byTarget, size, reach, undoable, lane, holds, caps, asOthers, box);
+        }
+
         /** The entry's own undoable for a target; null: the kind's default. */
         public Undoable undoable(Target t) {
             return undoable.get(t);
@@ -261,7 +265,10 @@ public final class EffectTable {
             for (Map.Entry<String, JsonElement> c : commands.entrySet()) {
                 String path = c.getKey().toLowerCase(Locale.ROOT);
                 try {
-                    out.put(path, entry(c.getValue()));
+                    Entry entry = entry(c.getValue()), earlier = out.get(path);
+                    // The box is what the command writes, not a judgement: an override that leaves it out keeps it.
+                    if (entry.box() == null && earlier != null && earlier.box() != null) entry = entry.withBox(earlier.box());
+                    out.put(path, entry);
                 } catch (IllegalArgumentException e) {
                     errors.add(name + ": " + path + ": " + e.getMessage());
                 }
@@ -391,7 +398,8 @@ public final class EffectTable {
 
     /** {@code ["<corner>", "<corner>"]}: the two coordinate arguments of the box a command writes. */
     private static List<String> box(JsonElement v) {
-        if (!(v instanceof com.google.gson.JsonArray a) || a.size() != 2 || !a.get(0).isJsonPrimitive() || !a.get(1).isJsonPrimitive()) {
+        if (!(v instanceof com.google.gson.JsonArray a) || a.size() != 2 || !(a.get(0) instanceof com.google.gson.JsonPrimitive p0) || !p0.isString()
+                || p0.getAsString().isBlank() || !(a.get(1) instanceof com.google.gson.JsonPrimitive p1) || !p1.isString() || p1.getAsString().isBlank()) {
             throw new IllegalArgumentException("box: [\"<corner argument>\", \"<corner argument>\"]");
         }
         return List.of(a.get(0).getAsString(), a.get(1).getAsString());

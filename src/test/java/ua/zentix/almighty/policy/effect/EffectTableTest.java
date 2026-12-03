@@ -121,6 +121,14 @@ class EffectTableTest {
         org.junit.jupiter.api.Assertions.assertEquals(java.util.List.of("p", "q"), t.lookup(java.util.List.of("m", "wipe")).entry().box());
         org.junit.jupiter.api.Assertions.assertNull(t.lookup(java.util.List.of("m", "bad")));
         org.junit.jupiter.api.Assertions.assertTrue(errors.stream().anyMatch(e -> e.contains("box")), errors.toString());
+        java.util.Map<String, String> files = new LinkedHashMap<>();
+        files.put("a.json", "{\"commands\": {\"fill\": {\"kind\": \"blocks\", \"box\": [\"from\", \"to\"]}}}");
+        files.put("b.json", "{\"commands\": {\"fill\": {\"kind\": \"blocks\", \"undoable\": \"partial\"}, \"m.odd\": {\"kind\": \"blocks\", \"box\": [1, \"\"]}}}");
+        errors.clear();
+        EffectTable over = EffectTable.parse(files, errors);
+        // An override for another reason keeps the box: the tick's volume bound stays on.
+        org.junit.jupiter.api.Assertions.assertEquals(java.util.List.of("from", "to"), over.lookup(java.util.List.of("fill")).entry().box());
+        org.junit.jupiter.api.Assertions.assertNull(over.lookup(java.util.List.of("m", "odd")), "a box of a number and a blank is refused");
         String text;
         try (InputStream in = EffectTableTest.class.getResourceAsStream("/data/minecraft/almighty/effects/vanilla.json")) {
             text = new String(in.readAllBytes(), StandardCharsets.UTF_8);

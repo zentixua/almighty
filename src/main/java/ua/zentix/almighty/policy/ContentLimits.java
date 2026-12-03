@@ -138,8 +138,8 @@ public final class ContentLimits {
     private ContentLimits() {}
 
     /**
-     * What one command takes from the hourly quotas (before it runs), and {@code volume}: the positions its fill, clone
-     * or fillbiome write over every fork, for the per-call bound ({@code act/CommandVolume}; set by the effect reader,
+     * What one command takes from the hourly quotas (before it runs), and {@code volume}: the positions of the box its
+     * effect-table entry names ({@code "box"}) over every fork, for the per-call bound ({@code act/CommandVolume}; set by the effect reader,
      * never charged).
      */
     public record Amounts(long items, long blocks, long summons, long volume) {

@@ -747,6 +747,15 @@ public final class GmLimitsGameTests {
                     h.getLevel().getServer(), h.getLevel().getServer().createCommandSourceStack(), "summon minecraft:item " + xyz(at)
                             + " {Item:{id:\"minecraft:diamond\",count:99}}", gm.effects().table());
             check(diamonds.items() == 99 && diamonds.summons() == 1, "99 diamonds on the ground are 99 items: " + diamonds);
+            // The box each command writes is the effect table's: fillbiome's 3x3x3 is 27 blocks, a setblock per fork 1.
+            var biome = ua.zentix.almighty.policy.ContentLimits.command(h.getLevel().getServer().getCommands().getDispatcher(),
+                    h.getLevel().getServer(), h.getLevel().getServer().createCommandSourceStack(), "fillbiome " + xyz(at) + " "
+                            + xyz(at.offset(2, 2, 2)) + " minecraft:plains", gm.effects().table());
+            check(biome.blocks() == 27, "fillbiome charges its box: " + biome);
+            var placed = ua.zentix.almighty.policy.ContentLimits.command(h.getLevel().getServer().getCommands().getDispatcher(),
+                    h.getLevel().getServer(), h.getLevel().getServer().createCommandSourceStack(), "execute as @e[type=minecraft:armor_stand,x="
+                            + at.getX() + ",y=" + at.getY() + ",z=" + at.getZ() + ",distance=..2] at @s run setblock ~ ~3 ~ minecraft:stone", gm.effects().table());
+            check(placed.blocks() == 2, "a setblock per fork: " + placed);
             // Through the call (Fabric's claim guard refuses execute as/at for the agent's own calls): a stand with two
             // passengers is 3 summons, 2 + 3 > 3.
             RpcException over = refused(agent, gm, "command", commands(null, "summon minecraft:armor_stand " + xyz(at)

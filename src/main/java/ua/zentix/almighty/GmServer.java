@@ -614,19 +614,13 @@ public final class GmServer {
         for (var d : requests.drops()) {
             var p = server.getPlayerList().getPlayer(d.player());
             if (p != null) inbox.notice(p, "almighty.request.dropped." + d.reason());
-            else if (untoldDrops.size() < ua.zentix.almighty.feed.Requests.MAX_OPEN || untoldDrops.containsKey(d.player())) untoldDrops.put(d.player(), d.reason());
+            else requests.untold(d.player(), d.reason());
         }
     }
 
-    /**
-     * Drops of requests whose player was offline (G69: never silence), told at their next join; the newest reason per
-     * player, at most as many players as requests may be open. Server thread.
-     */
-    private final java.util.Map<java.util.UUID, String> untoldDrops = new java.util.HashMap<>();
-
     /** A player joined: a drop they missed while offline is told now. Server thread. */
     public void tellMissedDrop(net.minecraft.server.level.ServerPlayer p) {
-        String reason = untoldDrops.remove(p.getUUID());
+        String reason = requests.missed(p.getUUID());
         if (reason != null) inbox.notice(p, "almighty.request.dropped." + reason);
     }
 

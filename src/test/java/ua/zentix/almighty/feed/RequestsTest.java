@@ -300,6 +300,20 @@ class RequestsTest {
         assertNotEquals(a.get("request").getAsString(), say(two, "Cid", "x"), "new ids after a restart do not collide");
     }
 
+    /** G75: a drop kept for an offline player survives a restart and is told once. */
+    @Test
+    void anUntoldDropSurvivesARestart(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("requests.json");
+        Requests one = new Requests(clock::get, file);
+        java.util.UUID bob = java.util.UUID.randomUUID();
+        one.untold(bob, "idle");
+        one.save(true);
+        Requests two = new Requests(clock::get, file);
+        two.load((player, name, agent, created, verified, named) -> "t");
+        assertEquals("idle", two.missed(bob), "kept across the restart");
+        assertEquals(null, two.missed(bob), "told once");
+    }
+
     /** G69: downtime never counts toward a restored request's idle hour; its clock starts again at the load. */
     @Test
     void aRestoredRequestsIdleHourStartsAtTheLoad(@TempDir Path dir) throws Exception {

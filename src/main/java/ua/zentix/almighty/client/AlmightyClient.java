@@ -20,7 +20,13 @@ import java.util.List;
  */
 public final class AlmightyClient {
     public static final String SOURCE = "voice";
-    public static final KeyMapping TALK = ClientMc.keyMapping("key.almighty.talk");
+    /**
+     * Push-to-talk, Z by default: a letter vanilla leaves free and beside WASD, so it is held while walking. Not V:
+     * Simple Voice Chat opens its menu on V (with M, N, H for mute, disable, hide; its own push-to-talk unbound) and
+     * Plasmo Voice its settings on V (push-to-talk Left Alt, mute M); read from their sources (KeyEvents.java,
+     * ConfigHotkeys.java), 03.12.2026. Vanilla's Controls screen marks any other mod's clash, and players rebind there.
+     */
+    public static final KeyMapping TALK = ClientMc.keyMapping("key.almighty.talk", com.mojang.blaze3d.platform.InputConstants.KEY_Z);
 
     private static ClientHooks hooks;
     private static VoiceController voice;
@@ -101,9 +107,10 @@ public final class AlmightyClient {
         // The server turned voice off mid-utterance: the key is no longer read, so drop what runs now.
         if (had && feature == null && voice != null) voice.reset();
         if (feature != null && ClientConfig.SHOW_HINT.get()) {
-            if (TALK.isUnbound()) {
-                ClientMc.toast(Component.translatable("almighty.voice.hint.title"), Component.translatable("almighty.voice.hint.text"));
-            }
+            // Once: which key talks (Z unless the player changed it), or where to set one if they unbound it.
+            ClientMc.toast(Component.translatable("almighty.voice.hint.title"), TALK.isUnbound()
+                    ? Component.translatable("almighty.voice.hint.text")
+                    : Component.translatable("almighty.voice.hint.key", TALK.getTranslatedKeyMessage()));
             ClientConfig.SHOW_HINT.set(false);
             ClientConfig.save.run();
         }

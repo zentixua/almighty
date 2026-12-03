@@ -16,14 +16,14 @@ public final class ClientMc {
             net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(ua.zentix.almighty.Almighty.ID, ua.zentix.almighty.Almighty.ID));
     *///?}
 
-    /** A key mapping, unbound by default (side mouse buttons are not on every mouse). */
-    static KeyMapping keyMapping(String name) {
+    /** A keyboard key mapping in Almighty's category with its default key ({@code InputConstants.KEY_*}). */
+    static KeyMapping keyMapping(String name, int key) {
         //? if >=26.3 {
-        /*return new KeyMapping(name, InputConstants.Type.KEYBOARD, InputConstants.UNKNOWN.getValue(), CATEGORY);
+        /*return new KeyMapping(name, InputConstants.Type.KEYBOARD, key, CATEGORY);
         *///?} else if >=26.1 {
-        /*return new KeyMapping(name, InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), CATEGORY);
+        /*return new KeyMapping(name, InputConstants.Type.KEYSYM, key, CATEGORY);
         *///?} else
-        return new KeyMapping(name, InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), "key.categories.almighty");
+        return new KeyMapping(name, InputConstants.Type.KEYSYM, key, "key.categories.almighty");
     }
 
     static void toast(Component title, Component text) {

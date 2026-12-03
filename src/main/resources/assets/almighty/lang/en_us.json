@@ -220,6 +220,7 @@
   "almighty.voice.cancelled": "Voice message cancelled",
   "almighty.voice.unavailable": "Voice is not available on this server",
   "almighty.voice.hint.title": "Almighty: voice",
+  "almighty.voice.hint.key": "Hold %s and speak to talk to Almighty (Controls to change)",
   "almighty.voice.hint.text": "Set a key for “Talk to Almighty” in Controls",
   "almighty.voice.error.no_mic": "No microphone available",
   "almighty.voice.error.network": "Cannot reach the speech service",

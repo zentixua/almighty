@@ -236,7 +236,6 @@ public final class Decisions {
         return new Answer(Prompts.line(key, lang), log, false);
     }
 
-    /** Whether a call's result reports a failed command ({@code ok: false} in a command list). */
     /**
      * Whether the allowed call's run only opened the next question (202 {@code pending}: the offline-identity second
      * check of a granting profile, G47). That is no failure: the next question is the outcome, and the line "It did not
@@ -249,6 +248,7 @@ public final class Decisions {
         return false;
     }
 
+    /** Whether a call's result reports a failed command ({@code ok: false} in a command list). */
     public static boolean failed(Object result) {
         if (result instanceof com.google.gson.JsonArray list) {
             for (var r : list) if (r instanceof JsonObject o && o.has("ok") && !o.get("ok").getAsBoolean()) return true;

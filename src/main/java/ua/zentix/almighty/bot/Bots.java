@@ -485,7 +485,10 @@ public final class Bots {
             // (mounting someone's horse) what `ride` does (others.move); mobs, bots and the requester's own are play.
             case ATTACK, USE_ENTITY -> target != null && ua.zentix.almighty.policy.effect.EffectReader.whose(target, requester, this::isBotName)
                     == ua.zentix.almighty.policy.effect.EffectTable.Target.OTHERS ? othersKind(act == Act.ATTACK ? "damage" : "ride") : null;
-            default -> null;
+            // G62: using an item is decided by what it does: lighting TNT (flint and steel, a fire charge on it) is an
+            // explosion; pouring, setting fire and the like change blocks; eating, drawing a bow and the rest are play
+            // (a projectile's hit on someone is decided where it lands, damageRefusal).
+            case USE_ITEM, USE_BLOCK -> useKind(player.getMainHandItem(), level.getBlockState(pos));
         };
         String dim = ua.zentix.almighty.world.Dims.id(level);
         int[] at = {pos.getX(), pos.getY(), pos.getZ()};
@@ -507,9 +510,59 @@ public final class Bots {
             why = gm.consistency().heldAgainst(ua.zentix.almighty.world.Holds.owner(requester, agent), dim, pos);
         }
         if (why == null) why = gm.claimRefusal(gm.gate().subject(agent, requester), requester, level, at[0], at[2], at[0], at[2]);
-        if (why != null) bot.refused(act.name().toLowerCase(java.util.Locale.ROOT) + " at " + at[0] + " " + at[1] + " " + at[2] + ": " + why);
+        if (why != null) refused(bot, act.name().toLowerCase(java.util.Locale.ROOT) + " at " + at[0] + " " + at[1] + " " + at[2], why, requester);
         return why;
     }
+
+    /**
+     * G62: what using the held item on a block does, as a kind: lighting TNT is {@code world.explosive}; a bucket, fire
+     * or a block-changing tool is {@code blocks}; anything else (food, a bow being drawn) null, play.
+     */
+    static String useKind(net.minecraft.world.item.ItemStack held, net.minecraft.world.level.block.state.BlockState on) {
+        var item = held.getItem();
+        boolean lighter = item == net.minecraft.world.item.Items.FLINT_AND_STEEL || item == net.minecraft.world.item.Items.FIRE_CHARGE;
+        if (lighter && on.getBlock() instanceof net.minecraft.world.level.block.TntBlock) return "world.explosive";
+        if (item == net.minecraft.world.item.Items.END_CRYSTAL || item == net.minecraft.world.item.Items.TNT_MINECART) return "world.explosive";
+        if (lighter || item instanceof net.minecraft.world.item.BucketItem) return "blocks";
+        return null;
+    }
+
+    /**
+     * G62: damage a GM bot deals, directly or by what it shot, threw or lit (its arrows, potions, TNT it lit), decided
+     * as its attack on that target is (others.harm on another player or what is theirs, the owner's row for harm undo
+     * cannot restore). Null to let it through. Server thread, from the loaders' damage events.
+     */
+    public String damageRefusal(net.minecraft.world.entity.LivingEntity victim, net.minecraft.world.damagesource.DamageSource source) {
+        net.minecraft.world.entity.Entity by = source.getEntity();
+        if (!(by instanceof ServerPlayer p) || of(p) == null || by == victim || !(victim.level() instanceof net.minecraft.server.level.ServerLevel level)) {
+            return null;
+        }
+        return refusal(p, Act.ATTACK, level, victim.blockPosition(), victim);
+    }
+
+    /**
+     * A refused act (G64): the bot's inbox holds why and who can allow it, as a refused call's 403 says, and the player
+     * the bot works for hears that plain line once a minute per bot.
+     */
+    private void refused(Bot bot, String act, String why, java.util.UUID requester) {
+        java.util.List<String> who = ua.zentix.almighty.policy.Nodes.deciders(ua.zentix.almighty.policy.Role.OWNER, requester);
+        String names = who.isEmpty() ? "the server owner" : who.size() == 1 ? who.get(0)
+                : String.join(", ", who.subList(0, who.size() - 1)) + " or " + who.get(who.size() - 1);
+        String plain = (why.endsWith(".") ? why : why + ".") + " " + Character.toUpperCase(names.charAt(0)) + names.substring(1) + " can allow it.";
+        bot.refused(act + ": " + plain);
+        if (requester == null) return;
+        long now = System.currentTimeMillis();
+        Long last = toldRefused.get(bot.name());
+        if (last != null && now - last < 60_000) return;
+        ServerPlayer p = gm.server().getPlayerList().getPlayer(requester);
+        if (p == null) return;
+        toldRefused.put(bot.name(), now);
+        p.sendSystemMessage(ua.zentix.almighty.feed.GmMessages.get("almighty.bot.refused", ua.zentix.almighty.feed.Inbox.lang(p), bot.name(), plain)
+                .copy().withStyle(net.minecraft.ChatFormatting.GRAY, net.minecraft.ChatFormatting.ITALIC));
+    }
+
+    /** When each bot's requester was last told of a refused act (G64). */
+    private final Map<String, Long> toldRefused = new java.util.HashMap<>();
 
     /** The kind the effect tables give command {@code literal} aimed at another player ({@code damage}, {@code ride}). */
     private String othersKind(String literal) {

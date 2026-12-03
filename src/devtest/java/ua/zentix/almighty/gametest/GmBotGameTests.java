@@ -461,6 +461,45 @@ public final class GmBotGameTests {
     }
 
     /**
+     * G62, G64: using an item is decided by what it does (flint and steel on TNT is an explosion), damage the bot deals
+     * by any means is decided as its blow would be, and a refusal names who can allow it in the bot's inbox.
+     */
+    @GameTest(template = "floor", batch = "gm_bot_items", timeoutTicks = 200, skyAccess = true)
+    public static void aBotsItemUseAndDamageAreDecided(GameTestHelper h) throws Exception {
+        ua.zentix.almighty.GmServer gm = gm(h);
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        ua.zentix.almighty.bridge.Caller agent = new ua.zentix.almighty.bridge.Caller(
+                ua.zentix.almighty.bridge.Agents.of(java.util.Map.of("gm", "g".repeat(32))).get("gm"), "test");
+        try {
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"admin\"\n"
+                    + "floor = \"builder\"\ndeny = [\"world.explosive\"]\n"));
+            JsonObject spawned = gm.dispatch().invoke(agent, "bot.spawn", params("{\"name\":\"GmTestG62\",\"pos\":%s,\"gamemode\":\"survival\"}",
+                    vec(h, 10.5, GROUND, 10.5))).join().getAsJsonObject();
+            check(spawned.get("bot").getAsBoolean(), "bot.spawn: " + spawned);
+            Bot bot = gm.bots().find("GmTestG62");
+            gm.dispatch().invoke(agent, "bot.act", params("{\"name\":\"GmTestG62\",\"actions\":[{\"wait\":150}],\"wait\":0}"));
+            net.minecraft.core.BlockPos tnt = h.absolutePos(new net.minecraft.core.BlockPos(11, 2, 11));
+            h.getLevel().setBlockAndUpdate(tnt, net.minecraft.world.level.block.Blocks.TNT.defaultBlockState());
+            bot.player().setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.FLINT_AND_STEEL));
+            String lit = gm.bots().refusal(bot.player(), ua.zentix.almighty.bot.Bots.Act.USE_BLOCK, h.getLevel(), tnt, null);
+            check(lit != null && lit.contains("world.explosive"), "lighting TNT is an explosion this agent is denied: " + lit);
+            check(bot.describe(0).toString().contains("can allow it"), "the inbox says who can allow it: " + bot.describe(0));
+            check(gm.bots().refusal(bot.player(), ua.zentix.almighty.bot.Bots.Act.USE_BLOCK, h.getLevel(), tnt.below(), null) == null,
+                    "flint and steel on stone is a block change the builder holds");
+            var named = h.spawn(Gt.PIG, new Vec3(12.5, GROUND, 10.5));
+            named.setCustomName(net.minecraft.network.chat.Component.literal("Babe"));
+            String shot = gm.bots().damageRefusal(named, h.getLevel().damageSources().playerAttack(bot.player()));
+            check(shot != null && shot.contains("others.harm"), "damage the bot deals to someone's mob is harm: " + shot);
+            var plain = h.spawn(Gt.PIG, new Vec3(8.5, GROUND, 10.5));
+            check(gm.bots().damageRefusal(plain, h.getLevel().damageSources().playerAttack(bot.player())) == null, "an unnamed mob is play");
+        } finally {
+            gm.policies().set(before);
+            leave(h, "GmTestG62");
+        }
+        h.succeed();
+    }
+
+    /**
      * E3.6 (ADR-3): what a bot's programs do goes into a change per bot per minute (method {@code bot <name>}), so an
      * undo of it takes away the dirt it placed; the stone it mined comes back once its drop is taken back from the bot
      * (G12; with {@code dropsGone} the drop is no longer anywhere the undo can take it from, so the stone stays mined:

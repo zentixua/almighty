@@ -82,6 +82,9 @@ public final class AlmightyFabric implements ModInitializer {
         });
         net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents.BEFORE.register((level, player, pos, state, be) ->
                 !Almighty.botActRefused(player, ua.zentix.almighty.bot.Bots.Act.BREAK, level, pos, null));
+        // G62: what a GM bot shot, threw or lit hurts someone: decided as its own blow on them would be.
+        net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) ->
+                !Almighty.botDamageRefused(entity, source));
         net.fabricmc.fabric.api.event.player.AttackEntityCallback.EVENT.register((player, level, hand, entity, hit) ->
                 Almighty.botActRefused(player, ua.zentix.almighty.bot.Bots.Act.ATTACK, level, entity.blockPosition(), entity)
                         ? net.minecraft.world.InteractionResult.FAIL : net.minecraft.world.InteractionResult.PASS);

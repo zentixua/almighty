@@ -354,7 +354,11 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   owner (the requester's own role) it is refused unless the profile lifts `owner_decides_unrestorable`, since the event
   cannot wait for an answer (G5, `Gate.unrestorableRefusal`, `GmBotGameTests.aBotsHitOnAPlayerAsksTheOwnerFirst`); a refused act is cancelled and the bot's inbox gets a `refused` line saying why (one per
   refusal, not per repeat of a held key)
-  (`GmBotGameTests.botActsAreDecidedAtWorldEvents`; about 2–3 µs per event). `[quotas] build_blocks, give_items` per player per hour
+  (`GmBotGameTests.botActsAreDecidedAtWorldEvents`; about 2–3 µs per event). Item use takes its kind from the item in hand (G62,
+  `Bots.useKind`: lighting TNT `world.explosive`, a bucket or fire `blocks`), and damage a bot deals by any means (its arrow,
+  potion, lit TNT) is decided as its blow on that target at the loaders' damage events (`Bots.damageRefusal`: NeoForge
+  `LivingIncomingDamageEvent`, Fabric `ALLOW_DAMAGE`); a refusal's inbox line names who can allow it and the player the bot works
+  for hears it once a minute (G64, `almighty.bot.refused`; `GmBotGameTests.aBotsItemUseAndDamageAreDecided`). `[quotas] build_blocks, give_items` per player per hour
   below owner (`policy/Quotas`; 429; a permission plugin's integer node `almighty.quota.build_blocks|give_items`, LuckPerms
   meta, sets one verified online player's own limit, `Nodes.quota`); F15 on profile worlds: the option
   `almighty.role` (meta; never owner, never for an unverified player, `Nodes.role`), `almighty.max_level` (0–3,
@@ -975,7 +979,9 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `scripts/<name>.groovy`, the owner's notes `notes/<name>.md` (written only by the owner origin; read by any agent) and
   the owner's tables `rights/<name>.json`, `effects/<name>.json`, `profiles/<name>.toml` (G15: the owner origin only,
   validated by their own readers, history and undo through the store, read again within seconds, exported;
-  `GmDocumentsGameTests.theOwnersRightsTablesAreDocuments`). `PortableTest.everyStoreWriterIsExported` (G23) fails on a
+  `GmDocumentsGameTests.theOwnersRightsTablesAreDocuments`), and the mod's settings as `settings.toml` (G63, `config/almighty-common.toml`
+  through a store beside it: owner origin or `almighty.file.settings`, checked against the declared settings by
+  `documents/Settings`, the machine's own keys kept as they are; `SettingsTest`). `PortableTest.everyStoreWriterIsExported` (G23) fails on a
   writer path that does not travel unless `ConfigFiles.STAYS` names it.
   Roles by asking: `role`
   (`GmServer.role`, `policy/RoleCalls`; node `policy`): the console at once; a request with that player's rights

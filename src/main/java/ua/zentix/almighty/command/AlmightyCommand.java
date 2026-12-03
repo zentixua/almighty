@@ -214,7 +214,7 @@ public final class AlmightyCommand {
             source.sendSuccess(() -> Component.literal("  " + f.getKey() + ": " + f.getValue()), false);
         }
         for (var r : c.getAsJsonObject("runs").entrySet()) {
-            source.sendSuccess(() -> Component.literal("  runs every " + r.getKey() + ": " + r.getValue()), false);
+            source.sendSuccess(() -> Component.literal("  runs on " + r.getKey() + ": " + r.getValue()), false);
         }
         return 1;
     }

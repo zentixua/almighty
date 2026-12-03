@@ -19,8 +19,8 @@ import java.util.UUID;
  * @param matched  the table path that decided the kind; null for an unclassified (mod) command
  * @param undoable what an undo of its change can bring back (E3.8, the table's {@code journal|partial|none}); null when
  *                 not read from a table
- * @param mayHitPlayers whether a selector in it (its execute's too) may match players, whoever is online now (G121: a
- *                 pack's line runs later, for whoever is there)
+ * @param mayHitPlayers whether a selector in it (its execute's too) may match players, whoever is online now, @s included
+ *                 (G121: a pack's line runs later, for whoever is there and as whoever calls it)
  * @param targetPlaces where the non-player entities it acts on stand (G95: the claims they are in); never a place of
  *                 the command itself, so zones' boxes, strike windows and area caps leave them out
  */

@@ -465,7 +465,8 @@ public final class EffectReader {
      * selector (its type test has no getter: {@code Reflect}); unknown means it may.
      */
     static boolean mayHitPlayers(EntitySelector s) {
-        if (s.isSelfSelector()) return false;
+        // @s too: a pack's function runs as whoever calls it (execute as @a run function, an advancement's reward), so
+        // only a type that is not a player keeps a selector off players (review of #542).
         if (!s.includesEntities()) return true;
         try {
             if (SELECTOR_TYPE != null && SELECTOR_TYPE.get(s) instanceof EntityType<?> type) {

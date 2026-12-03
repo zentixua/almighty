@@ -331,7 +331,10 @@ public final class GmRuleGameTests {
         // G127: an item modifier and an advancement's rewards are what the pack gives too.
         files.addProperty("data/e64/item_modifier/god.json", "{\"function\":\"minecraft:set_enchantments\",\"enchantments\":{\"minecraft:sharpness\":255}}");
         files.addProperty("data/e64/advancement/free.json", "{\"criteria\":{\"t\":{\"trigger\":\"minecraft:tick\"}},"
-                + "\"rewards\":{\"loot\":[\"minecraft:chests/end_city_treasure\"],\"experience\":100000}}");
+                + "\"rewards\":{\"loot\":[\"minecraft:chests/end_city_treasure\"],\"experience\":100000,\"function\":\"e64:each\"}}");
+        // A function runs as whoever calls it: @s may be a player (review of #542); an item kill stays the runner's own.
+        files.addProperty("data/e64/function/each.mcfunction", "kill @s\n");
+        files.addProperty("data/e64/function/tidy.mcfunction", "kill @e[type=minecraft:item]\n");
         JsonObject pack = new JsonObject();
         pack.add("files", files);
         JsonObject write = new JsonObject();
@@ -351,6 +354,10 @@ public final class GmRuleGameTests {
             check(kinds.contains("undoable.none"), "a kill of others in a pack is the owner's first: " + c);
             check(c.getAsJsonObject("files").get("data/e64/recipe/cb.json").toString().contains("items.never_give"), "per file: " + c);
             check(c.getAsJsonObject("runs").get("tick").toString().contains("e64:tick"), "runs every tick: " + c);
+            check(c.getAsJsonObject("runs").get("reward").toString().contains("e64:each"), "runs as a reward: " + c);
+            check(c.getAsJsonObject("files").get("data/e64/function/each.mcfunction").toString().contains("undoable.none"), "kill @s in a function: " + c);
+            var tidy = c.getAsJsonObject("files").get("data/e64/function/tidy.mcfunction");
+            check(tidy == null || !tidy.toString().contains("undoable.none"), "an item kill is the runner's own: " + c);
             check(c.getAsJsonObject("files").get("data/e64/item_modifier/god.json").toString().contains("items.custom"), "an item modifier: " + c);
             String adv = c.getAsJsonObject("files").get("data/e64/advancement/free.json").toString();
             check(adv.contains("loot.table") && adv.contains("others.give"), "an advancement's rewards: " + c);

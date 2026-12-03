@@ -436,8 +436,8 @@ public final class ContentLimits {
                     taken[0] += carried.items() * at.sources().size();
                     taken[2] += carried.summons() * at.sources().size();
                 } else if (v instanceof net.minecraft.commands.arguments.NbtPathArgument.NbtPath path && touchesItems(path)
-                        && !java.util.Collections.disjoint(at.literals(), WRITES_PATH)) {
-                    // Only a write (data modify|remove, execute store): data get and execute if data only read it (#571).
+                        && !readsPath(name, at.literals())) {
+                    // Any path into item data but vanilla's reads: a mod's command writing one needs the owner too (#571).
                     refuse(ENTITY_ITEMS, "writing an entity's item data (" + path + ") needs the owner");
                 }
             }
@@ -501,8 +501,18 @@ public final class ContentLimits {
         return command.startsWith("/") ? command.substring(1) : command;
     }
 
-    /** The literals under which an NBT path is written, not read: {@code data modify|remove}, {@code execute store}. */
-    private static final Set<String> WRITES_PATH = Set.of("modify", "remove", "store");
+    /**
+     * Whether vanilla only reads the NBT path argument {@code name} that follows {@code literals} (#571): {@code data get
+     * <entity|block|storage> <target> <path>}, {@code execute if|unless data <…> <target> <path>}, and the source of
+     * {@code data modify … from}. Everything else (writes, a mod's own path arguments) is not known to be a read.
+     */
+    static boolean readsPath(String name, List<String> literals) {
+        if (name.equals("sourcePath")) return true;
+        int n = literals.size();
+        if (n < 3) return false;
+        String verb = literals.get(n - 2), before = literals.get(n - 3);
+        return verb.equals("get") && before.equals("data") || verb.equals("data") && (before.equals("if") || before.equals("unless"));
+    }
 
     /** Whether an NBT path starts at an entity's item data ({@link #ITEM_KEYS}); its first name is a plain token. */
     static boolean touchesItems(net.minecraft.commands.arguments.NbtPathArgument.NbtPath path) {

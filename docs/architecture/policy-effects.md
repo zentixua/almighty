@@ -40,7 +40,7 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   container and crossbow contents checked as items), summon types in `#almighty:never_summon` (wither, ender dragon,
   command-block and spawner minecarts), NBT values (passenger and item ids, item components, block-entity and spawner
   data, never-built block states; passengers count as summons, item counts as items); `data merge|modify block`,
-  `execute store … block`, an entity's item data (`Item`, `Items`, `Offers` …), `place`, `clone` of a source holding a
+  `execute store … block`, an entity's item data (`Item`, `Items`, `Offers` …; only vanilla's reads pass: `data get`, `execute if|unless data`, a `from` source, `ContentLimits.readsPath`), `place`, `clone` of a source holding a
   block entity or never-built block, `loot` from any source and `item … from` (G103: a roll or a copy is no item
   argument to check; G127: a named item modifier too), and `execute on passengers` need the owner; an inline `item modify` function is read as a pack's
   loot is (G104, `PackKinds.lootKinds`). `CommandWalk`

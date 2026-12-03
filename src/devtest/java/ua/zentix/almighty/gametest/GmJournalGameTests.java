@@ -501,29 +501,6 @@ public final class GmJournalGameTests {
     }
 
     /**
-     * G89: an entity the GM's command removes without its dying (/kill of an armour stand, item frame, minecart)
-     * comes back on undo under its own UUID from the copy kept before the command, as it was.
-     */
-    @GameTest(template = "floor", batch = "gm_journal_removed_entity", timeoutTicks = 400)
-    public static void aKilledArmourStandComesBack(GameTestHelper h) throws Exception {
-        GmServer gm = gm(h);
-        Caller a = new Caller(SINCE.get("since-a"), "test");
-        // A marker: removed by /kill without dying, as an armour stand or item frame is (the same path, any version).
-        var stand = h.spawn(Gt.MARKER, new BlockPos(5, 2, 5));
-        stand.addTag("g89");
-        java.util.UUID id = stand.getUUID();
-        gm.dispatch().invoke(a, "command", params("{\"commands\":[\"kill @e[type=marker,tag=g89]\"]}")).get(1, java.util.concurrent.TimeUnit.SECONDS);
-        check(h.getLevel().getEntity(id) == null, "the stand is gone");
-        long change = gm.journal().list(1, e -> e.get("agent").getAsString().equals("since-a")).get(0).getAsJsonObject().get("id").getAsLong();
-        var undone = gm.revert(change, null, new JsonObject(), 0);
-        h.succeedWhen(() -> {
-            check(undone.isDone(), "still undoing");
-            var back = h.getLevel().getEntity(id);
-            check(back != null && ua.zentix.almighty.platform.Mc.tags(back).contains("g89"), "it is back, as it was: " + back + " " + undone.join());
-        });
-    }
-
-    /**
      * G82: the GM's own undo calls are its work too: agent since-a undoes since-b's block, and the owner's undo since
      * of since-a brings that block back.
      */
@@ -705,55 +682,6 @@ public final class GmJournalGameTests {
     private static java.util.List<net.minecraft.world.entity.LivingEntity> tagged(GameTestHelper h, BlockPos at, String tag) {
         return h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class, new net.minecraft.world.phys.AABB(at).inflate(8),
                 e -> ua.zentix.almighty.platform.Mc.tags(e).contains(tag) && e.isAlive());
-    }
-
-    /**
-     * E3.4 (ADR-3, REVIEW I11): a named cow and a tamed wolf killed by a command come back on undo with name and owner,
-     * their drops taken back; a cow whose drop was picked up first stays dead ({@code kept}), or its loot would double.
-     */
-    @GameTest(template = "floor", batch = "gm_journal_kills", timeoutTicks = 200)
-    public static void killedEntitiesComeBackWhileTheirDropsLie(GameTestHelper h) throws Exception {
-        GmServer gm = gm(h);
-        var server = h.getLevel().getServer();
-        BlockPos at = h.absolutePos(new BlockPos(5, 2, 5));
-        net.minecraft.server.level.ServerPlayer owner = GmGameTests.player(h, "kill-owner", java.util.UUID.randomUUID());
-        try {
-            var console = server.createCommandSourceStack().withPosition(net.minecraft.world.phys.Vec3.atCenterOf(at));
-            server.getCommands().performPrefixedCommand(console, "summon cow ~ ~ ~ {CustomName:'\"Bessie\"',Tags:[\"e34\"]}");
-            server.getCommands().performPrefixedCommand(console, "summon wolf ~1 ~ ~ {Tags:[\"e34\"]}");
-            server.getCommands().performPrefixedCommand(console, "summon cow ~-1 ~ ~1 {Tags:[\"e34b\"]}");
-            for (var e : tagged(h, at, "e34")) if (e instanceof net.minecraft.world.entity.TamableAnimal w) w.tame(owner);
-            check(tagged(h, at, "e34").size() == 2 && tagged(h, at, "e34b").size() == 1, "summoned: " + tagged(h, at, "e34"));
-            GmGameTests.call(h, "command", params("{\"commands\":[\"kill @e[tag=e34]\"]}")).get(1, java.util.concurrent.TimeUnit.SECONDS);
-            long change = newest(gm);
-            check(tagged(h, at, "e34").isEmpty(), "still alive");
-            JsonObject r = gm.revert(change, null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
-            check(r.getAsJsonObject("killed").get("restored").getAsInt() == 2, "restored: " + r);
-            var back = tagged(h, at, "e34");
-            check(back.size() == 2, "back: " + back);
-            for (var e : back) {
-                if (e instanceof net.minecraft.world.entity.TamableAnimal w) check(owner.getUUID().equals(ua.zentix.almighty.platform.Mc.ownerId(w)), "the wolf's owner");
-                else check(e.getCustomName() != null && e.getCustomName().getString().contains("Bessie"), "the cow's name: " + e.getCustomName());
-                check(e.getHealth() == e.getMaxHealth(), "back whole: " + e.getHealth());
-            }
-            String killTag = Journal.killTag(change);
-            check(h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, new net.minecraft.world.phys.AABB(at).inflate(8),
-                    e -> ua.zentix.almighty.platform.Mc.tags(e).contains(killTag)).isEmpty(), "the drops of an undone kill stay on the ground");
-            // A drop picked up before the undo: the cow stays dead.
-            GmGameTests.call(h, "command", params("{\"commands\":[\"kill @e[tag=e34b]\"]}")).get(1, java.util.concurrent.TimeUnit.SECONDS);
-            long second = newest(gm);
-            var drops = h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, new net.minecraft.world.phys.AABB(at).inflate(8),
-                    e -> ua.zentix.almighty.platform.Mc.tags(e).contains(Journal.killTag(second)));
-            check(!drops.isEmpty(), "the cow dropped nothing tagged");
-            drops.get(0).discard();
-            JsonObject kept = gm.revert(second, null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
-            check(kept.getAsJsonObject("killed").get("kept").getAsInt() == 1 && tagged(h, at, "e34b").isEmpty(), "kept: " + kept);
-        } finally {
-            for (var e : h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.Entity.class, new net.minecraft.world.phys.AABB(at).inflate(10),
-                    e -> !(e instanceof net.minecraft.server.level.ServerPlayer))) e.discard();
-            server.getPlayerList().remove(owner);
-        }
-        h.succeed();
     }
 
     /**

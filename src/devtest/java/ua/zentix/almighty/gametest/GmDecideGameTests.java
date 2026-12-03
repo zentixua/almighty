@@ -494,37 +494,6 @@ public final class GmDecideGameTests {
     }
 
     /**
-     * G118: a mob a member's request moved acts for that request for two minutes: its bite on another player is that
-     * request's blow (others.harm, which a member lacks), its bite on the requester is theirs to take.
-     */
-    @GameTest(template = "floor", batch = "gm_decide_moved_mob")
-    public static void aMobARequestMovedBitesAsItsBlow(GameTestHelper h) throws Exception {
-        GmServer gm = gm(h);
-        Policy before = gm.policies().current();
-        ServerPlayer alex = player(h, "dc-mob-alex", UUID.randomUUID());
-        ServerPlayer bob = player(h, "dc-mob-bob", UUID.randomUUID());
-        BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
-        var server = h.getLevel().getServer();
-        try {
-            byEffect(h, gm, "survival-friends", UUID.randomUUID());
-            server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(),
-                    "summon minecraft:zombie " + xyz(at) + " {NoAI:1b,Tags:[\"dc118\"]}");
-            var zombies = h.getLevel().getEntities((net.minecraft.world.entity.Entity) null, new net.minecraft.world.phys.AABB(at).inflate(2),
-                    x -> Mc.tags(x).contains("dc118"));
-            check(zombies.size() == 1, "one zombie");
-            run(gm, commands(ticket(h, gm, alex, "move the zombie"), "tp @e[tag=dc118,limit=1] " + xyz(at.east(2))));
-            var bite = h.getLevel().damageSources().mobAttack((net.minecraft.world.entity.LivingEntity) zombies.get(0));
-            check(ua.zentix.almighty.Almighty.gmDamageRefused(bob, bite), "the moved zombie bites Bob");
-            check(!ua.zentix.almighty.Almighty.gmDamageRefused(alex, bite), "it may bite Alex, who asked");
-            zombies.get(0).discard();
-        } finally {
-            restore(h, gm, before);
-            remove(h, alex, bob);
-        }
-        h.succeed();
-    }
-
-    /**
      * G100: {@code op} makes someone a vanilla operator for good, beyond any role (and a GM bot driven by anyone): its
      * own kind {@code server.op}, which no template gives, so an admin's request for themselves is refused.
      */

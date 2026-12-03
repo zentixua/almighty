@@ -31,12 +31,9 @@ abstract class ServerLevelMixin {
         if (!Journal.recording()) return;
         Journal.Change c = Journal.current();
         if (c == null) return;
-        // A death the change records (E3.4): its drops are tagged and remembered, so the undo can take them back.
+        // A bot's break (G12): its drops are kept so an undo can take them back and put the block back.
         if (entity instanceof ItemEntity || entity instanceof ExperienceOrb) {
-            Journal.Dying dying = Journal.dying();
-            if (dying != null) dying.dropped(entity);
-            // A bot's break (G12): its drops are kept so an undo can take them back and put the block back.
-            else Journal.spawnedDrop(entity);
+            Journal.spawnedDrop(entity);
             return;
         }
         if (entity instanceof Player) return;

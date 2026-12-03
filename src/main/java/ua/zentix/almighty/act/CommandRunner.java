@@ -310,12 +310,8 @@ public final class CommandRunner {
             throw RpcException.badRequest("Macro substitution failed: " + e.messageComponent().getString());
         }
         LOG.info("GM: function of {} lines", lines.size());
-        // One command bracket for the whole run (G53): its lines' entity targets are kept, and read after when it ends.
-        ua.zentix.almighty.audit.EntitySnapshots.bracket(() -> {
-            outsideCurrentExecution(() -> Commands.executeCommandInContext(source,
-                    context -> ExecutionContext.queueInitialFunctionCall(context, instance, source, capture.callback())));
-            return null;
-        });
+        outsideCurrentExecution(() -> Commands.executeCommandInContext(source,
+                context -> ExecutionContext.queueInitialFunctionCall(context, instance, source, capture.callback())));
         return capture.describe("function", lines.size() + " lines");
     }
 

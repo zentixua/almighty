@@ -87,9 +87,8 @@ public final class EffectReader {
         Object[] effect = {null, null, null}; // MobEffect holder, seconds, amplifier
         boolean[] infinite = {false};
         boolean[] targeted = {false};
-        // E3.8: what the journal does not record although the entry says journal: more entities than one change keeps
-        // (G53: other entities are kept whole up to a bound), a slot outside a player's own inventory (the ender chest).
-        long[] entityTargets = {0};
+        // E3.8: what the journal does not record although the entry says journal: a slot outside a player's own
+        // inventory (the ender chest).
         boolean[] playerTarget = {false};
         boolean[] oddSlot = {false};
         List<String> segments = new ArrayList<>();
@@ -249,7 +248,6 @@ public final class EffectReader {
                                     whom(e, requester, isBot, others, seen);
                                     if (e instanceof net.minecraft.server.level.ServerPlayer) playerTarget[0] = true;
                                     else {
-                                        entityTargets[0]++;
                                         // G95: where it acts on an entity is a place of the command (claims, zones).
                                         if (targetPlaces.size() < MAX_TARGET_PLACES) {
                                             BlockPos where = e.blockPosition();
@@ -458,9 +456,9 @@ public final class EffectReader {
         if (match != null && match.entry().size() != null) size = numbers.getOrDefault(match.entry().size(), 0.0);
         size = Math.max(size, nbtSize[0]);
         EffectTable.Undoable undo = stored.isEmpty() ? undoable(table, match, target, kind,
-                entityTargets[0] > ua.zentix.almighty.audit.EntitySnapshots.MAX_PER_CHANGE || oddSlot[0] && playerTarget[0] && path.contains("entity"))
+                oddSlot[0] && playerTarget[0] && path.contains("entity"))
                 : EffectTable.Undoable.min(storedUndo, undoable(table, match, target, runKind,
-                entityTargets[0] > ua.zentix.almighty.audit.EntitySnapshots.MAX_PER_CHANGE || oddSlot[0] && playerTarget[0] && path.contains("entity")));
+                oddSlot[0] && playerTarget[0] && path.contains("entity")));
         // Undo reverts only what the GM's own operations recorded: an explosive it summons or places, or a strike (its
         // blast), and fire or a fluid it places (their spread or flow), change the world on later
         // ticks outside its change. Not undoable, whatever the kind, and it lands on the world whoever runs it: below

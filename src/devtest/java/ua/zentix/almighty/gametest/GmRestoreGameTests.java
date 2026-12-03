@@ -152,6 +152,47 @@ public final class GmRestoreGameTests {
     }
 
     /**
+     * G46 (live proof): a call from the bridge (another thread) keeps what it did to a player. The call is queued to
+     * the server thread; completing it there ends the change at once, so the players' deltas must be recorded before
+     * it completes, or the change is dropped and neither undo nor /gm restore can give the items back.
+     */
+    @GameTest(template = "floor", batch = "gm_restore_bridge", timeoutTicks = 200)
+    public static void aBridgeCallKeepsWhatItDidToAPlayer(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Heard lena = heard(h, "g46lena");
+        lena.player().getInventory().add(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.DIAMOND, 5));
+        JsonObject p = new JsonObject();
+        com.google.gson.JsonArray a = new com.google.gson.JsonArray();
+        a.add("clear g46lena");
+        p.add("commands", a);
+        // From another thread, as the bridge calls: the server thread runs it between ticks.
+        java.util.concurrent.CompletableFuture<JsonElement> call = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+            try {
+                return gm.dispatch().invoke(GM, "command", p);
+            } catch (ua.zentix.almighty.bridge.RpcException e) {
+                throw new java.util.concurrent.CompletionException(e);
+            }
+        }).thenCompose(f -> f);
+        h.startSequence()
+                .thenWaitUntil(() -> check(call.isDone(), "the call has not run yet"))
+                .thenExecute(() -> {
+                    check(count(lena.player(), net.minecraft.world.item.Items.DIAMOND) == 0, "cleared");
+                    // Other tests write changes meanwhile: find the call's own by its player.
+                    JsonObject c = null;
+                    for (JsonElement e : gm.journal().list(50)) {
+                        JsonObject o = e.getAsJsonObject();
+                        if (o.get("method").getAsString().equals("command") && o.has("players")
+                                && o.getAsJsonArray("players").toString().contains(lena.id().toString())) c = o;
+                    }
+                    check(c != null, "the change keeps Lena's delta: " + gm.journal().list(5));
+                    type(h, lena.player(), "almighty restore " + c.get("id").getAsLong());
+                })
+                .thenWaitUntil(() -> check(count(lena.player(), net.minecraft.world.item.Items.DIAMOND) == 5, "her diamonds are not back yet"))
+                .thenExecute(() -> leave(h, lena))
+                .thenSucceed();
+    }
+
+    /**
      * Bob's list names the change that touched him (his effects, his own build overwritten, a pig summoned at him),
      * with who it was for and [Restore]; his own request's change is not in it; the list comes only when he asks.
      */

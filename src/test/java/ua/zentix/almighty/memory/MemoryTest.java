@@ -336,6 +336,58 @@ class MemoryTest {
         two.close();
     }
 
+    /** #578: a damaged player file loses only itself, set aside for the owner; agreements and the log still load and stay. */
+    @Test
+    void aDamagedFileLosesOnlyItself(@TempDir Path dir) throws Exception {
+        Memory one = new Memory(dir, () -> ZoneOffset.UTC);
+        one.heard(id("Abe"), "Abe", "hello", at(0));
+        one.heard(id("Zed"), "Zed", "build me a lighthouse", at(0));
+        one.consolidate(id("Zed"), "Zed", List.of(), List.of(new Memory.AgreementIn("lighthouse at the bay is Zed's",
+                Memory.Scope.SERVER, List.of(), false)), List.of(), at(1));
+        one.close();
+        Path abe;
+        try (var files = java.nio.file.Files.list(dir.resolve("players"))) {
+            abe = files.filter(f -> {
+                try {
+                    return java.nio.file.Files.readString(f).contains("\"Abe\"");
+                } catch (java.io.IOException e) {
+                    return false;
+                }
+            }).findFirst().orElseThrow();
+        }
+        java.nio.file.Files.writeString(abe, "{\"id\": oops");
+        Memory two = new Memory(dir, () -> ZoneOffset.UTC);
+        String dig = two.context(id("Zed"), "Zed", "lighthouse", null, null);
+        assertTrue(dig.contains("lighthouse at the bay") && dig.contains("build me a lighthouse"), dig);
+        two.heard(id("Zed"), "Zed", "thanks", at(2));
+        two.close();
+        try (var files = java.nio.file.Files.list(dir.resolve("players"))) {
+            assertTrue(files.anyMatch(f -> f.getFileName().toString().startsWith(abe.getFileName() + ".damaged-")), "set aside for the owner");
+        }
+        Memory three = new Memory(dir, () -> ZoneOffset.UTC);
+        assertTrue(three.agreementsText(id("Zed"), "Zed").contains("lighthouse"), "still there after the next save");
+        three.close();
+    }
+
+    /** #578: a damaged shared file is set aside whole, and new agreement ids never reuse the old ones undo may name. */
+    @Test
+    void aDamagedSharedFileNeverReusesAgreementIds(@TempDir Path dir) throws Exception {
+        Memory one = new Memory(dir, () -> ZoneOffset.UTC);
+        one.consolidate(id("Zed"), "Zed", List.of(), List.of(new Memory.AgreementIn("old one", Memory.Scope.SERVER, List.of(), false)), List.of(), at(1));
+        one.close();
+        java.nio.file.Files.writeString(dir.resolve("shared.json"), "{\"next_agreement\": 2, \"agreements\": [{\"bad\": true}], \"projects\": []}");
+        Memory two = new Memory(dir, () -> ZoneOffset.UTC);
+        two.consolidate(id("Abe"), "Abe", List.of(), List.of(new Memory.AgreementIn("new one", Memory.Scope.SERVER, List.of(), false)), List.of(), at(2));
+        String text = two.agreementsText(id("Abe"), "Abe");
+        assertTrue(text.contains("new one") && !text.contains("old one") && !text.contains("{a1}"), "a fresh id, nothing half-read: " + text);
+        two.close();
+        java.nio.file.Files.writeString(dir.resolve("shared.json"), "not json");
+        Memory three = new Memory(dir, () -> ZoneOffset.UTC);
+        three.consolidate(id("Abe"), "Abe", List.of(), List.of(new Memory.AgreementIn("third", Memory.Scope.SERVER, List.of(), false)), List.of(), at(3));
+        assertFalse(three.agreementsText(id("Abe"), "Abe").contains("{a1}"), "unreadable: ids start past any old one");
+        three.close();
+    }
+
     // ---- the study's E3 and the runner's write during a turn (scaling X6) ----
 
     @Test

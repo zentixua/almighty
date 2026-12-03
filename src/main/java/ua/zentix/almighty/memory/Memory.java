@@ -1269,59 +1269,94 @@ public final class Memory {
         return o;
     }
 
+    /**
+     * Each file on its own (#578): a damaged one is set aside as {@code <name>.damaged-<time>} with a warning, so the
+     * rest still loads and the next save never overwrites what could not be read; the owner can repair and put it back.
+     */
     private void load() {
-        try {
-            Path players = dir.resolve("players");
-            if (Files.isDirectory(players)) {
-                try (var files = Files.list(players)) {
-                    for (Path f : files.filter(x -> x.getFileName().toString().endsWith(".json")).sorted().toList()) {
-                        JsonObject o = read(f);
-                        if (o == null) continue;
-                        Person p = new Person(UUID.fromString(o.get("id").getAsString()), o.get("name").getAsString());
-                        for (JsonElement e : o.getAsJsonArray("transcript")) {
-                            JsonObject j = e.getAsJsonObject();
-                            p.transcript.add(new Line(j.get("time").getAsLong(), j.get("in").getAsBoolean(), j.get("text").getAsString()));
-                        }
-                        for (JsonElement e : o.getAsJsonArray("observations")) {
-                            JsonObject j = e.getAsJsonObject();
-                            p.observations.add(new Observation(j.get("time").getAsLong(), j.get("text").getAsString()));
-                        }
-                        if (o.has("language")) p.language = o.get("language").getAsString();
-                        if (o.has("consolidated")) p.consolidated = o.get("consolidated").getAsLong();
-                        people.put(p.id, p);
-                    }
-                }
+        Path players = dir.resolve("players");
+        if (Files.isDirectory(players)) {
+            List<Path> files;
+            try (var list = Files.list(players)) {
+                files = list.filter(x -> x.getFileName().toString().endsWith(".json")).sorted().toList();
+            } catch (IOException e) {
+                LOG.warn("Almighty: could not list the memory in {}: {}", players, e.toString());
+                files = List.of();
             }
-            JsonObject shared = read(dir.resolve("shared.json"));
-            if (shared != null) {
-                nextAgreement = shared.get("next_agreement").getAsLong();
-                for (JsonElement e : shared.getAsJsonArray("agreements")) agreements.add(agreementFrom(e.getAsJsonObject()));
-                for (JsonElement e : shared.getAsJsonArray("projects")) {
-                    Project x = projectFrom(e.getAsJsonObject());
-                    projects.put(x.name, x);
-                }
-                if (shared.get("secret_at") instanceof JsonObject flags) {
-                    flags.entrySet().forEach(en -> secretAt.put(UUID.fromString(en.getKey()), en.getValue().getAsLong()));
-                }
-            }
-            JsonObject logFile = read(dir.resolve("log.json"));
-            if (logFile != null) {
-                for (JsonElement el : logFile.getAsJsonArray("entries")) {
-                    JsonObject j = el.getAsJsonObject();
-                    int[] pos = null;
-                    if (j.get("pos") instanceof JsonArray p) pos = new int[]{p.get(0).getAsInt(), p.get(1).getAsInt(), p.get(2).getAsInt()};
-                    Entry e = new Entry(j.get("time").getAsLong(), j.has("player") ? UUID.fromString(j.get("player").getAsString()) : null,
-                            j.has("name") ? j.get("name").getAsString() : null, j.has("request") ? j.get("request").getAsString() : null,
-                            j.get("method").getAsString(), j.get("what").getAsString(), j.get("detail").getAsString(),
-                            j.has("dimension") ? j.get("dimension").getAsString() : null, pos, j.has("personal"),
-                            new Privacy.Flags(j.has("secret"), j.has("prank")));
-                    log.add(e);
-                }
-            }
-        } catch (IOException | RuntimeException e) {
-            // A damaged file keeps what loaded so far; the server never fails to start for its memory.
-            LOG.warn("Almighty: could not read the memory in {}: {}", dir, e.toString());
+            for (Path f : files) loadFile(f, this::loadPerson);
         }
+        if (!loadFile(dir.resolve("shared.json"), this::loadShared) && nextAgreement == 1) {
+            // Kept changes may name the old agreements by id (undo of agreement_added): new ids never reuse theirs.
+            nextAgreement = System.currentTimeMillis() / 1000;
+        }
+        loadFile(dir.resolve("log.json"), this::loadLog);
+    }
+
+    /** Whether {@code f} is absent or loaded; false when it was damaged (and set aside). */
+    private boolean loadFile(Path f, java.util.function.Consumer<JsonObject> into) {
+        try {
+            JsonObject o = read(f);
+            if (o != null) into.accept(o);
+            return true;
+        } catch (IOException | RuntimeException e) {
+            Path aside = f.resolveSibling(f.getFileName() + ".damaged-" + System.currentTimeMillis());
+            LOG.warn("Almighty: could not read the memory file {} ({}); set aside as {}", f, e.toString(), aside.getFileName());
+            try {
+                Files.move(f, aside);
+            } catch (IOException moveFailed) {
+                LOG.warn("Almighty: could not set aside {}: {}", f, moveFailed.toString());
+            }
+            return false;
+        }
+    }
+
+    private void loadPerson(JsonObject o) {
+        Person p = new Person(UUID.fromString(o.get("id").getAsString()), o.get("name").getAsString());
+        for (JsonElement e : o.getAsJsonArray("transcript")) {
+            JsonObject j = e.getAsJsonObject();
+            p.transcript.add(new Line(j.get("time").getAsLong(), j.get("in").getAsBoolean(), j.get("text").getAsString()));
+        }
+        for (JsonElement e : o.getAsJsonArray("observations")) {
+            JsonObject j = e.getAsJsonObject();
+            p.observations.add(new Observation(j.get("time").getAsLong(), j.get("text").getAsString()));
+        }
+        if (o.has("language")) p.language = o.get("language").getAsString();
+        if (o.has("consolidated")) p.consolidated = o.get("consolidated").getAsLong();
+        people.put(p.id, p);
+    }
+
+    private void loadShared(JsonObject shared) {
+        // The counter first (a file failing later still keeps new ids past the old); the rest is read whole before any is kept.
+        nextAgreement = shared.get("next_agreement").getAsLong();
+        List<Agreement> as = new ArrayList<>();
+        for (JsonElement e : shared.getAsJsonArray("agreements")) as.add(agreementFrom(e.getAsJsonObject()));
+        Map<String, Project> ps = new LinkedHashMap<>();
+        for (JsonElement e : shared.getAsJsonArray("projects")) {
+            Project x = projectFrom(e.getAsJsonObject());
+            ps.put(x.name, x);
+        }
+        Map<UUID, Long> flags = new HashMap<>();
+        if (shared.get("secret_at") instanceof JsonObject f) {
+            f.entrySet().forEach(en -> flags.put(UUID.fromString(en.getKey()), en.getValue().getAsLong()));
+        }
+        agreements.addAll(as);
+        projects.putAll(ps);
+        secretAt.putAll(flags);
+    }
+
+    private void loadLog(JsonObject logFile) {
+        List<Entry> read = new ArrayList<>();
+        for (JsonElement el : logFile.getAsJsonArray("entries")) {
+            JsonObject j = el.getAsJsonObject();
+            int[] pos = null;
+            if (j.get("pos") instanceof JsonArray p) pos = new int[]{p.get(0).getAsInt(), p.get(1).getAsInt(), p.get(2).getAsInt()};
+            read.add(new Entry(j.get("time").getAsLong(), j.has("player") ? UUID.fromString(j.get("player").getAsString()) : null,
+                    j.has("name") ? j.get("name").getAsString() : null, j.has("request") ? j.get("request").getAsString() : null,
+                    j.get("method").getAsString(), j.get("what").getAsString(), j.get("detail").getAsString(),
+                    j.has("dimension") ? j.get("dimension").getAsString() : null, pos, j.has("personal"),
+                    new Privacy.Flags(j.has("secret"), j.has("prank"))));
+        }
+        log.addAll(read);
     }
 
     private static JsonObject read(Path f) throws IOException {

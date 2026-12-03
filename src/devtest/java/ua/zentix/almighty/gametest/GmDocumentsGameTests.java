@@ -250,4 +250,61 @@ public final class GmDocumentsGameTests {
         }
         h.succeed();
     }
+
+    /**
+     * VISION P6 ("Settings … change in words at any time, keep their history, can be undone … Who may change what is
+     * decided by the same rights table"): the mod's own settings file, {@code almighty-common.toml}, is a document. The
+     * owner's short write through {@code file} changes the one setting it names, the store keeps the earlier text as
+     * history, the owner's {@code file undo} puts it back, and a builder's write is refused (403) naming the owner. That
+     * the loaders then read the file again is theirs (NeoForge's config watcher, Fabric's reload check) and not timed here.
+     */
+    @GameTest(template = "floor", batch = "gm_documents_settings", timeoutTicks = 100)
+    public static void theSettingsFileIsADocument(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        Path config = ua.zentix.almighty.platform.Platform.get().configDir();
+        Path file = config.resolve(ua.zentix.almighty.documents.Settings.FILE);
+        check(Files.isRegularFile(file), "the loader wrote the settings file: " + file);
+        String original = Files.readString(file, StandardCharsets.UTF_8);
+        java.util.UUID ownerId = java.util.UUID.randomUUID(), builderId = java.util.UUID.randomUUID();
+        net.minecraft.server.level.ServerPlayer owner = GmGameTests.player(h, "p6-owner", ownerId);
+        net.minecraft.server.level.ServerPlayer builder = GmGameTests.player(h, "p6-builder", builderId);
+        try {
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + ownerId + "\"]"));
+            check(gm.roles().set(builderId, "p6-builder", ua.zentix.almighty.policy.Role.BUILDER, null, ua.zentix.almighty.policy.Role.OWNER, "test") == null, "role");
+            ua.zentix.almighty.policy.Nodes.refresh(server);
+            var store = ua.zentix.almighty.documents.DocumentStore.at(config).declare(ua.zentix.almighty.documents.Settings.FILE, false);
+            int history = store.history(ua.zentix.almighty.documents.Settings.FILE).size();
+            String text = call(gm, "file", "{\"action\":\"read\",\"path\":\"settings.toml\"}").getAsJsonObject().get("text").getAsString();
+            int days = text.isBlank() ? 30 : ((Number) new com.electronwill.nightconfig.toml.TomlParser().parse(text)
+                    .getOrElse(java.util.List.of("journal", "max_days"), 30)).intValue();
+            int next = days == 29 ? 28 : 29;
+            String write = String.format(Locale.ROOT, "{\"action\":\"write\",\"path\":\"settings.toml\",\"text\":\"[journal]\\nmax_days = %d\",\"for\":\"%%s\"}", next);
+
+            String bt = GmDecideGameTests.ticket(h, gm, builder, "keep changes for a month");
+            ua.zentix.almighty.bridge.RpcException e = GmDecideGameTests.refused(gm, "file", params(write, bt));
+            check(e.status() == 403 && e.details() != null && e.details().get("who_can_allow").toString().contains("p6-owner"),
+                    "a builder's write is refused naming the owner: " + e.getMessage() + " " + e.details());
+            check(Files.readString(file, StandardCharsets.UTF_8).equals(original), "the file is as it was");
+
+            String ot = GmDecideGameTests.ticket(h, gm, owner, "keep changes for a month");
+            gm.dispatch().invoke(GM, "file", params(write, ot)).join();
+            var written = new com.electronwill.nightconfig.toml.TomlParser().parse(Files.readString(file, StandardCharsets.UTF_8));
+            check(((Number) written.get(java.util.List.of("journal", "max_days"))).intValue() == next, "the owner's write changes the setting: " + written);
+            check(store.history(ua.zentix.almighty.documents.Settings.FILE).size() > history, "the earlier text is kept as history");
+
+            gm.dispatch().invoke(GM, "file", params("{\"action\":\"undo\",\"path\":\"settings.toml\",\"for\":\"%s\"}", ot)).join();
+            check(Files.readString(file, StandardCharsets.UTF_8).equals(original), "the owner's undo puts the earlier text back");
+        } finally {
+            if (!original.equals(Files.readString(file, StandardCharsets.UTF_8))) {
+                Files.writeString(file, original, StandardCharsets.UTF_8);
+            }
+            gm.roles().set(builderId, "p6-builder", null, null, ua.zentix.almighty.policy.Role.OWNER, "test");
+            gm.policies().set(before);
+            server.getPlayerList().remove(owner);
+            server.getPlayerList().remove(builder);
+        }
+        h.succeed();
+    }
 }

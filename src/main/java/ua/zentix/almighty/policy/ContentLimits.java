@@ -435,7 +435,9 @@ public final class ContentLimits {
                     Amounts carried = nbt(server, t);
                     taken[0] += carried.items() * at.sources().size();
                     taken[2] += carried.summons() * at.sources().size();
-                } else if (v instanceof net.minecraft.commands.arguments.NbtPathArgument.NbtPath path && touchesItems(path)) {
+                } else if (v instanceof net.minecraft.commands.arguments.NbtPathArgument.NbtPath path && touchesItems(path)
+                        && !readsPath(name, at.literals())) {
+                    // Any path into item data but vanilla's reads: a mod's command writing one needs the owner too (#571).
                     refuse(ENTITY_ITEMS, "writing an entity's item data (" + path + ") needs the owner");
                 }
             }
@@ -497,6 +499,19 @@ public final class ContentLimits {
     /** The command text without its leading slash (argument ranges are positions in it). */
     private static String w0(String command) {
         return command.startsWith("/") ? command.substring(1) : command;
+    }
+
+    /**
+     * Whether vanilla only reads the NBT path argument {@code name} that follows {@code literals} (#571): {@code data get
+     * <entity|block|storage> <target> <path>}, {@code execute if|unless data <…> <target> <path>}, and the source of
+     * {@code data modify … from}. Everything else (writes, a mod's own path arguments) is not known to be a read.
+     */
+    static boolean readsPath(String name, List<String> literals) {
+        if (name.equals("sourcePath")) return true;
+        int n = literals.size();
+        if (n < 3) return false;
+        String verb = literals.get(n - 2), before = literals.get(n - 3);
+        return verb.equals("get") && before.equals("data") || verb.equals("data") && (before.equals("if") || before.equals("unless"));
     }
 
     /** Whether an NBT path starts at an entity's item data ({@link #ITEM_KEYS}); its first name is a plain token. */

@@ -119,6 +119,44 @@ class CheckCommandTest {
                 member(0)).outcome(), "the world itself");
     }
 
+    /** An effect as the reader leaves a command that sets off what spreads on its own: undoable none, spreads. */
+    static Effect spreading(String command, String kind, Set<String> also, long explosives) {
+        return new Effect(command, true, List.of(command.split(" ")[0]), command.split(" ")[0], kind, also, EffectTable.Target.NONE,
+                Map.of(), false, "minecraft:overworld", List.of(), ContentLimits.Amounts.NONE, explosives, 1, null, 0, 0, "none",
+                List.of(), false, true, Map.of());
+    }
+
+    /**
+     * VISION P5 ("consequences that spread on their own are not undone. An action whose result undo cannot restore needs
+     * the owner's yes by default"): a blast, fire, lava and water flow are not undoable, and below the owner each asks
+     * the owner (layer {@link Decide#UNRESTORABLE}) for a role that holds its kind; the owner's own request runs, and a
+     * profile that lifts {@code undoable.none} runs it. A killed or moved mob of the world's is not covered: it runs
+     * unasked by design ({@link Effect#unrestorable()}), see {@link #whatUndoCannotRestoreAsksTheOwner}.
+     */
+    @Test
+    void spreadingEffectsAskTheOwner() {
+        Set<String> builder = new java.util.HashSet<>(MEMBER);
+        builder.add("world.explosive");
+        Decide.Allowance member = new Decide.Allowance("survival-friends", "builder", false, builder, 2, 0, 3, 0, true);
+        Decide.Allowance owner = new Decide.Allowance("survival-friends", "owner", true, Set.of(), 4, 4, 4, 0, true);
+        Decide.Allowance lifted = new Decide.Allowance("minigames", "builder", false, builder, 2, 0, 3, 0, false);
+        for (Effect e : List.of(spreading("summon minecraft:tnt ~ ~ ~", "spawn", Set.of("world.explosive"), 1),
+                spreading("setblock ~ ~ ~ minecraft:fire", "blocks", Set.of(), 0),
+                spreading("setblock ~ ~ ~ minecraft:lava", "blocks", Set.of(), 0),
+                spreading("fill ~ ~ ~ ~2 ~ ~2 minecraft:water", "blocks", Set.of(), 0))) {
+            assertTrue(e.unrestorable(), e.command() + " cannot be restored");
+            Decide.Decision d = Decide.decide(List.of(e), member);
+            assertEquals(Decide.Outcome.ASK_OWNER, d.outcome(), e.command() + ": " + d.trace());
+            assertEquals(Decide.UNRESTORABLE, d.layer(), e.command());
+            assertEquals(Decide.Outcome.RUN, Decide.decide(List.of(e), owner).outcome(), e.command() + ": the owner asking is the permission");
+            assertEquals(Decide.Outcome.RUN, Decide.decide(List.of(e), lifted).outcome(), e.command() + ": a profile lifts the row");
+        }
+        // A member without the kind is refused by the allowance first (survival-friends: explosions are a builder's).
+        Decide.Decision tnt = Decide.decide(List.of(spreading("summon minecraft:tnt ~ ~ ~", "spawn", Set.of("world.explosive"), 1)), member(0));
+        assertEquals(Decide.ALLOWANCE, tnt.layer());
+        assertEquals(Set.of("world.explosive"), tnt.missing());
+    }
+
     @Test
     void levelAboveTheRoleIsRefusedWithTheNumber() {
         Decide.Decision d = Decide.decide(List.of(effect("gamerule keepInventory true", "self.state", EffectTable.Target.NONE, null)), member(3));

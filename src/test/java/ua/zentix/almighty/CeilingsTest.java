@@ -1,0 +1,212 @@
+package ua.zentix.almighty;
+
+import org.junit.jupiter.api.Test;
+import ua.zentix.almighty.platform.Setting;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * VISION S5 ("No ceiling … any number … is either an owner's default or protection"): every cap the mod's code names
+ * (a {@code static final} number whose name has the word MAX, CAP, CAPACITY, LIMIT or PER) is listed here, either
+ * as an owner's default (the settings key that overrides it, its default equal to the constant) or as a named
+ * protection with its reason. A new hard-coded cap fails until it is one or the other; a cap removed fails until its
+ * line goes. That a reached limit is told, never silent, is pinned per limit elsewhere ({@code StatusTest},
+ * {@code RequestsTest.theCapDropIsTold}).
+ */
+class CeilingsTest {
+    /** Caps the owner sets: constant → {@code section.key} in the settings file. */
+    static final Map<String, String> OWNERS = Map.of(
+            "feed/Requests.MAX_OPEN", "feed.max_open_requests",
+            "work/Jobs.MAX_PER_WORKER", "work.jobs_per_worker",
+            "work/Jobs.MAX_PER_AGENT", "work.jobs_per_agent");
+
+    private static final String INPUT = "input bound: the size of what one caller sends is checked before it is read";
+    private static final String HEAP = "heap bound: an internal table that players or callers could grow without end";
+    private static final String TICK = "tick bound: work one call or tick may do, so the server never stalls";
+    private static final String OUTPUT = "output bound: what one answer or chat line shows";
+    private static final String GAME = "the game's or the protocol's own limit";
+
+    /** Protections: not the owner's to raise, each with why. */
+    static final Map<String, String> PROTECTION = Map.ofEntries(
+            Map.entry("act/ChatActions.MAX", HEAP + " (chat buttons waiting for a click)"),
+            Map.entry("act/ChatActions.MAX_RUN", INPUT + " (a run button's command)"),
+            Map.entry("act/CommandRunner.MAX_COMMANDS", INPUT + " (commands in one call)"),
+            Map.entry("act/CommandRunner.MAX_LINES", TICK + " (function lines one call expands to)"),
+            Map.entry("act/CommandVolume.MAX_PER_CALL", TICK + " (blocks one call's commands change)"),
+            Map.entry("act/CommandVolume.VANILLA_MAX", GAME + " (vanilla's fill limit)"),
+            Map.entry("act/Markup.MAX_ACTIONS", INPUT + " (buttons in one line)"),
+            Map.entry("act/Markup.MAX_OPEN", INPUT + " (nested tags)"),
+            Map.entry("act/Markup.MAX_TAG", INPUT + " (one tag)"),
+            Map.entry("act/Markup.MAX_TAGS", INPUT + " (tags in one line)"),
+            Map.entry("act/Markup.MAX_TEXT", INPUT + " (one line)"),
+            Map.entry("Api.MAX_SCRIPT_MS", TICK + " (one script's run)"),
+            Map.entry("Api.MAX_WAIT", TICK + " (seconds a call may wait for its job)"),
+            Map.entry("audit/Affected.MAX", OUTPUT + " (changes a player's listing shows)"),
+            Map.entry("audit/Affected.MAX_CHECKS", TICK + " (positions checked for one listing)"),
+            Map.entry("audit/CommandRecord.MAX_POSITIONS", HEAP + " (positions one command's record copies)"),
+            Map.entry("audit/Audit.MAX_PARAMS", INPUT + " (parameters kept per audit line)"),
+            Map.entry("audit/Journal.EDITED_MAX", HEAP + " (block entities one change saves; beyond, its undo says partial)"),
+            Map.entry("audit/Journal.MAX_CHANGES", HEAP + " (the journal's index; the owner's days and MB bound it first)"),
+            Map.entry("audit/Journal.MAX_POSITIONS", HEAP + " (positions one change records)"),
+            Map.entry("audit/Journal.WRITTEN_MAX", HEAP + " (positions a change remembers for conflicts)"),
+            Map.entry("bot/BotSink.MAX_QUEUED", HEAP + " (packets queued for one bot)"),
+            Map.entry("bot/Eye.MAX_ENTITIES", OUTPUT + " (entities a bot's look lists)"),
+            Map.entry("bot/Program.MAX_INSTANT", TICK + " (instant bot steps in one tick)"),
+            Map.entry("bot/Steps.MAX_BYTES", GAME + " (a packet string)"),
+            Map.entry("bot/Steps.MAX_STEPS", INPUT + " (steps in one bot program)"),
+            Map.entry("bot/Steps.MAX_WAIT", INPUT + " (ticks one wait step lasts)"),
+            Map.entry("bridge/AuthGuard.MAX_ADDRESSES", HEAP + " (addresses tracked for wrong tokens)"),
+            Map.entry("bridge/AuthGuard.MAX_LOCK_MS", "a guard: the longest lockout after wrong tokens"),
+            Map.entry("bridge/Bridge.MAX_BODY", INPUT + " (an HTTP body)"),
+            Map.entry("bridge/Dispatch.MAX_KEY_LENGTH", INPUT + " (an idempotency key)"),
+            Map.entry("bridge/Dispatch.MAX_KEYS", HEAP + " (idempotency keys kept)"),
+            Map.entry("bridge/Dispatch.MAX_KEYS_PER_AGENT", HEAP + " (idempotency keys kept per agent)"),
+            Map.entry("bridge/Dispatch.MAX_PARAMS_TEXT", INPUT + " (parameters before the parse)"),
+            Map.entry("building/BuildPlan.MAX_OPS", INPUT + " (operations in one build call)"),
+            Map.entry("client/voice/VoiceSession.MAX_TEXT", INPUT + " (one spoken line)"),
+            Map.entry("compat/sable/SableShips.MAX_CHUNKS", TICK + " (chunks one ship lookup visits)"),
+            Map.entry("feed/Feed.CAPACITY", HEAP + " (the event ring; readers past it are told they missed events)"),
+            Map.entry("feed/Friction.MAX_EVENTS", HEAP + " (friction events kept)"),
+            Map.entry("feed/Friction.MAX_OPEN", HEAP + " (requests watched for friction)"),
+            Map.entry("feed/Receipts.MAX_MS", HEAP + " (a request that never settles is forgotten)"),
+            Map.entry("feed/Requests.MAX_MESSAGES", HEAP + " (messages one request keeps; a trimmed unanswered line is told)"),
+            Map.entry("feed/Requests.MAX_WAKE_KEYS", HEAP + " (names merged into one wake)"),
+            Map.entry("GmServer.BUILT_READ_MAX", TICK + " (positions read for one victim's restore)"),
+            Map.entry("GmServer.UNDO_SINCE_MAX", HEAP + " (the journal's index, as MAX_CHANGES)"),
+            Map.entry("knowledge/Catalog.MAX_TEXT", OUTPUT + " (one catalog entry)"),
+            Map.entry("knowledge/Notes.MAX_NOTE_CHARS", INPUT + " (one note)"),
+            Map.entry("mcp/McpEndpoint.MAX_BODY", INPUT + " (an MCP body)"),
+            Map.entry("mcp/McpEndpoint.MAX_INSTRUCTIONS", OUTPUT + " (the MCP instructions)"),
+            Map.entry("mcp/signin/ClientMetadata.MAX_BYTES", INPUT + " (a client's metadata document)"),
+            Map.entry("mcp/signin/SignInEndpoints.MAX_BODY", INPUT + " (a sign-in body)"),
+            Map.entry("mcp/signin/SignIn.MAX_CLIENTS", HEAP + " (registered sign-in clients)"),
+            Map.entry("mcp/signin/SignIn.MAX_METADATA_CLIENTS", HEAP + " (clients known by metadata URL)"),
+            Map.entry("mcp/signin/SignIn.MAX_PENDING", HEAP + " (sign-ins waiting for a player)"),
+            Map.entry("mcp/signin/SignIn.MAX_PENDING_PER_ADDRESS", "a guard: sign-ins waiting per address"),
+            Map.entry("mcp/signin/SignIn.MAX_PENDING_PER_CLIENT", "a guard: sign-ins waiting per client"),
+            Map.entry("packs/DataPacks.MAX_BYTES", INPUT + " (one GM datapack)"),
+            Map.entry("packs/DataPacks.MAX_FILES", INPUT + " (files in one GM datapack)"),
+            Map.entry("packs/PackHost.MAX_HANDSHAKE", "a guard: milliseconds a pack download may idle before its request"),
+            Map.entry("packs/PackHost.MAX_HEAD", INPUT + " (a pack download's request head)"),
+            Map.entry("packs/PackKinds.MAX_LINES", TICK + " (a pack's lines decided at once)"),
+            Map.entry("packs/Packs.MAX_BYTES", GAME + " (a resource pack clients accept)"),
+            Map.entry("packs/Packs.MAX_LANG", INPUT + " (one pack's lang text)"),
+            Map.entry("packs/Packs.MAX_PACKS", HEAP + " (resource packs kept)"),
+            Map.entry("packs/Packs.MAX_PROMPT", GAME + " (a pack prompt's length)"),
+            Map.entry("policy/CommandWalk.MAX_FORKS", TICK + " (execute forks one command is read across)"),
+            Map.entry("policy/ComponentCheck.MAX_DEPTH", INPUT + " (a text component's nesting)"),
+            Map.entry("policy/Confirmations.MAX", HEAP + " (questions waiting server-wide; refused 429, said, beyond it)"),
+            Map.entry("policy/Confirmations.MAX_SHOWN", OUTPUT + " (questions one listing shows)"),
+            Map.entry("policy/effect/EffectReader.MAX_TARGET_PLACES", TICK + " (entity places one effect records)"),
+            Map.entry("policy/effect/EffectTable.MAX_REACH", INPUT + " (a table's reach in blocks)"),
+            Map.entry("policy/Facts.MAX_COMMANDS", OUTPUT + " (commands one question describes)"),
+            Map.entry("policy/Facts.MAX_WORD", OUTPUT + " (one word in a question)"),
+            Map.entry("policy/Gate.LIMIT_WINDOW_MS", "the window the profile's [limits] are counted over (the limits are the owner's)"),
+            Map.entry("policy/OfflineAnswers.MAX", HEAP + " (permission answers cached)"),
+            Map.entry("policy/Summary.MAX", OUTPUT + " (a GM's summary in a question)"),
+            Map.entry("policy/Tickets.MAX", HEAP + " (tickets kept; raised with the owner's max_open_requests)"),
+            Map.entry("rules/Declarative.MAX_ACTIONS", INPUT + " (actions in one rule)"),
+            Map.entry("rules/Declarative.MAX_CONDITIONS", INPUT + " (conditions in one rule)"),
+            Map.entry("rules/Declarative.MAX_TEXT", INPUT + " (a rule's text)"),
+            Map.entry("rules/Rules.MAX_SCRIPT", INPUT + " (a rule's script)"),
+            Map.entry("script/Json.MAX_DEPTH", OUTPUT + " (nesting a script's result shows)"),
+            Map.entry("script/Json.MAX_ITEMS", OUTPUT + " (items a script's result shows)"),
+            Map.entry("script/Json.MAX_TEXT", OUTPUT + " (text a script's result shows)"),
+            Map.entry("script/Scripts.MAX_OUTPUT", OUTPUT + " (a script's printed output)"),
+            Map.entry("ui/UiProtocol.MAX_ASK", INPUT + " (a voice question from the client)"),
+            Map.entry("ui/UiProtocol.MAX_CHARS", INPUT + " (one client packet's text)"),
+            Map.entry("view/BlockText.MAX_BLOCKS", TICK + " (blocks one text view reads)"),
+            Map.entry("view/BlockText.MAX_EDGE", TICK + " (a text view's edge)"),
+            Map.entry("view/EyeView.MAX_WIDTH", TICK + " (an eye view's pixels)"),
+            Map.entry("view/EyeView.MAX_HEIGHT", TICK + " (an eye view's pixels)"),
+            Map.entry("view/EyeView.MAX_DISTANCE", TICK + " (an eye view's reach)"),
+            Map.entry("view/EyeView.MAX_BOXES", OUTPUT + " (entities an eye view marks)"),
+            Map.entry("view/LookView.MAX_DEPTH", TICK + " (a side view's depth)"),
+            Map.entry("view/LookView.MAX_FACE", TICK + " (a side view's face)"),
+            Map.entry("view/LookView.MAX_VOLUME", TICK + " (blocks one side view reads)"),
+            Map.entry("view/MapView.MAX_PIXELS", TICK + " (a map's pixels)"),
+            Map.entry("view/MapView.MAX_SIDE", TICK + " (a map's side in blocks)"),
+            Map.entry("voice/VoiceQuota.MAX_UTTERANCE", "a guard: seconds one voice token reserves (the minutes are the owner's)"),
+            Map.entry("web/WebRead.MAX_BYTES", INPUT + " (one web page read)"),
+            Map.entry("world/Claims.MAX_CHUNKS", TICK + " (chunks one claims check visits)"),
+            Map.entry("world/Holds.MAX_BOXES_PER_CHANGE", HEAP + " (boxes one change holds)"),
+            Map.entry("world/Holds.MAX_UNDECLARED_SIDE", TICK + " (an undeclared hold's side)"),
+            Map.entry("world/Observe.MAX_BOX", TICK + " (an observed box's side)"),
+            Map.entry("world/Observe.MAX_ENTITIES", OUTPUT + " (entities one look lists)"),
+            Map.entry("client/voice/VoiceSession.DEFAULT_CAP_SECONDS", "the client's fallback when the server names no utterance length"),
+            Map.entry("packs/PackHost.PER_ADDRESS", "a guard: pack downloads at once per address (503, logged for the owner)"),
+            Map.entry("policy/Confirmations.PER_REQUESTER", "a guard: questions one player waits on at once (refused 429, said, beyond it)"),
+            Map.entry("rules/Rules.EMITS_PER_SECOND", TICK + " (events rules emit per second)"),
+            Map.entry("voice/Voice.MINTING_PER_PLAYER", "a guard: voice tokens one player is minted at once"),
+            Map.entry("world/Areas.RELEASE_PER_TICK", TICK + " (chunk tickets released per tick)"));
+
+    private static final Pattern DECLARATION = Pattern.compile("static\\s+final\\s+(?:int|long)\\s+([^;]+);");
+    private static final Pattern NAME = Pattern.compile("(?:^|,)\\s*([A-Z][A-Z0-9_]*)\\s*=");
+    /** A name with a word of a cap: MAX, CAP, CAPACITY, LIMIT or PER (a rate). */
+    private static final Pattern CAP = Pattern.compile("(?:[A-Z0-9_]*_)?(?:MAX|CAP|CAPACITY|LIMIT|PER)(?:_[A-Z0-9_]*)?");
+
+    @Test
+    void everyCeilingIsAnOwnersDefaultOrANamedProtection() throws IOException {
+        Path root = root();
+        Set<String> found = new TreeSet<>();
+        try (Stream<Path> files = Files.walk(root)) {
+            for (Path p : files.filter(f -> f.toString().endsWith(".java")).sorted().toList()) {
+                String file = root.relativize(p).toString().replace('\\', '/');
+                String cls = file.substring(0, file.length() - ".java".length());
+                Matcher d = DECLARATION.matcher(Files.readString(p));
+                while (d.find()) {
+                    Matcher n = NAME.matcher(d.group(1));
+                    while (n.find()) if (CAP.matcher(n.group(1)).matches()) found.add(cls + "." + n.group(1));
+                }
+            }
+        }
+        assertTrue(found.size() > 50, "the scan finds the caps: " + found.size());
+        Set<String> unlisted = new TreeSet<>(found);
+        unlisted.removeAll(OWNERS.keySet());
+        unlisted.removeAll(PROTECTION.keySet());
+        assertEquals(Set.of(), unlisted, "caps that are neither an owner's default nor a named protection: make each an owner's"
+                + " setting (GmConfig) or add it to PROTECTION with its reason");
+        Set<String> stale = new TreeSet<>(OWNERS.keySet());
+        stale.addAll(PROTECTION.keySet());
+        stale.removeAll(found);
+        assertEquals(Set.of(), stale, "listed caps the code no longer has");
+        for (String both : OWNERS.keySet()) assertTrue(!PROTECTION.containsKey(both), both + " is listed twice");
+    }
+
+    /** Each owner's default is a declared setting whose default is the constant (the setting replaces it at start). */
+    @Test
+    void theOwnersDefaultsAreSettings() throws Exception {
+        Map<String, Setting<?>> settings = new TreeMap<>();
+        for (Setting<?> s : GmConfig.ALL) settings.put(s.section() + "." + s.key(), s);
+        for (var e : OWNERS.entrySet()) {
+            Setting<?> s = settings.get(e.getValue());
+            assertNotNull(s, e.getKey() + ": no setting " + e.getValue());
+            String name = e.getKey();
+            Class<?> c = Class.forName("ua.zentix.almighty." + name.substring(0, name.lastIndexOf('.')).replace('/', '.'));
+            var field = c.getDeclaredField(name.substring(name.lastIndexOf('.') + 1));
+            field.setAccessible(true);
+            assertEquals(((Number) field.get(null)).longValue(), ((Number) s.fallback()).longValue(), name + " is " + e.getValue() + "'s default");
+        }
+    }
+
+    private static Path root() {
+        for (Path dir = Path.of("").toAbsolutePath(); dir != null; dir = dir.getParent()) {
+            Path src = dir.resolve("src/main/java/ua/zentix/almighty");
+            if (Files.isDirectory(src)) return src;
+        }
+        return Path.of("src/main/java/ua/zentix/almighty");
+    }
+}

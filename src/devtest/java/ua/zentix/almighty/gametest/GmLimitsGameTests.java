@@ -413,6 +413,24 @@ public final class GmLimitsGameTests {
             check(clone.status() == 403 && clone.getMessage().contains("hold data"), "clone of a chest: " + clone.getMessage());
             check(refused(gm, "command", commands(t, "data modify entity @e[type=item,limit=1] Item.count set value 99")).status() == 403,
                     "an item entity's count");
+            // Reading item data is no write (#571): a member's data get of their own inventory is not refused for it.
+            try {
+                run(GM, gm, "command", commands(t, "data get entity f2-spawner Inventory"));
+            } catch (RuntimeException | RpcException read) {
+                check(!read.getMessage().contains("item data"), "data get only reads: " + read.getMessage());
+            }
+            check(refused(gm, "command", commands(t, "data remove entity f2-spawner Inventory")).getMessage().contains("item data"),
+                    "data remove of item data still needs the owner");
+            for (String read : new String[] {"execute store result score f2-spawner n run data get entity f2-spawner Inventory[0].count",
+                    "execute if data entity f2-spawner Inventory run say hi"}) {
+                try {
+                    run(GM, gm, "command", commands(t, read));
+                } catch (RuntimeException | RpcException x) {
+                    check(!x.getMessage().contains("item data"), read + " only reads: " + x.getMessage());
+                }
+            }
+            RpcException store = refused(gm, "command", commands(t, "execute store result entity f2-spawner Inventory[0].count int 1 run say hi"));
+            check(store.status() == 403, "execute store into item data still needs the owner: " + store.getMessage());
             check(h.getLevel().getBlockState(at).isAir(), "nothing placed");
             // The owner (private: the floor is owner) still may.
             gm.policies().set(Policy.parse("preset = \"private\""));
@@ -767,6 +785,47 @@ public final class GmLimitsGameTests {
             gm.policies().set(before);
             for (var e : h.getLevel().getEntities((net.minecraft.world.entity.Entity) null, new net.minecraft.world.phys.AABB(at).inflate(4),
                     x -> typeId(x).equals("minecraft:armor_stand"))) e.discard();
+        }
+        h.succeed();
+    }
+
+    /**
+     * VISION P7 ("a lifted default can be seen by the players it affects"): the owner grants {@code others.prank} to
+     * members on {@code public} while Bob is online. Bob hears the lifted-default line at once (the next notices tick),
+     * once, and {@code /almighty whoami}'s rows list the grant with its source.
+     */
+    @GameTest(template = "floor", batch = "gm_limits_grant_told")
+    public static void anOwnersGrantOfOthersKindIsToldOnline(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        Policy before = gm.policies().current();
+        java.util.List<String> heard = new java.util.ArrayList<>();
+        ServerPlayer bob = null;
+        try {
+            GmGameTests.useProfile(h, gm, "public");
+            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n"));
+            bob = player(h, "p7-bob", UUID.randomUUID(), c -> heard.add(c.getString()));
+            Nodes.refresh(server);
+            gm.lifted().tick(gm, server.getPlayerList().getPlayers());
+            check(gm.gate().concerning(bob.getUUID()).stream().noneMatch(r -> r[1].equals("others.prank") && r[3].equals("grant by p7-owner")),
+                    "no owner's prank row before the grant");
+            heard.clear();
+            check(gm.roles().grantEffect("others.prank", ua.zentix.almighty.policy.Role.MEMBER, 0, "p7-owner") == null, "the owner's grant");
+            gm.lifted().tick(gm, server.getPlayerList().getPlayers());
+            String words = ua.zentix.almighty.policy.effect.Effect.words("others.prank");
+            check(heard.stream().filter(s -> s.contains(words)).count() == 1, "Bob is told at once: " + heard);
+            heard.clear();
+            ua.zentix.almighty.policy.Policies.CHANGES.incrementAndGet();
+            gm.lifted().tick(gm, server.getPlayerList().getPlayers());
+            check(heard.stream().noneMatch(s -> s.contains(words)), "told once: " + heard);
+            var rows = gm.gate().concerning(bob.getUUID());
+            check(rows.stream().anyMatch(r -> r[0].equals("others") && r[1].equals("others.prank") && r[3].equals("grant by p7-owner")),
+                    "whoami lists the grant with its source: " + rows.stream().map(java.util.Arrays::toString).toList());
+        } finally {
+            gm.roles().clearKey("effect:others.prank");
+            GmGameTests.restoreProfile(h, gm);
+            gm.policies().set(before);
+            if (bob != null) server.getPlayerList().remove(bob);
         }
         h.succeed();
     }

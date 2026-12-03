@@ -104,10 +104,10 @@ public final class GmGateGameTests {
             gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + ownerId + "\"]"));
             RpcException e = refused(gm, "script", params("{\"code\":\"1 + 1\"}"));
             check(e.status() == 403 && e.code().equals("policy") && e.details().has("allowed"), "unasked script on friends: " + e.getMessage());
-            // Unasked, a command is decided at the floor (member): /op is server.admin, which a member lacks, so it is
+            // Unasked, a command is decided at the floor (member): /op is server.op, which a member lacks, so it is
             // refused before it runs (E1.1: by effect; on legacy it ran at level 0 and vanilla refused it).
             RpcException op = failed(gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"op gate-offline\"]}")));
-            check(op.status() == 403 && op.code().equals("policy") && op.getMessage().contains("server.admin"), "unasked /op at the member floor: " + op.getMessage());
+            check(op.status() == 403 && op.code().equals("policy") && op.getMessage().contains("server.op"), "unasked /op at the member floor: " + op.getMessage());
             // Tickets from the players' own /gm messages.
             String ownerTicket = ticket(h, gm, owner, "run a script");
             // On friends an unverified player is below the floor (member) and never reaches the agent; on public

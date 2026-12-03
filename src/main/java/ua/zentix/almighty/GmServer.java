@@ -2414,7 +2414,8 @@ public final class GmServer {
         ua.zentix.almighty.policy.CommandZones.Check check = (node, dim, lo, hi) -> {
             gate.zone(a.caller(), a.raw(), node, dim, lo, hi);
             if (claimed && node == ua.zentix.almighty.policy.Node.BUILD) {
-                String refusal = claimRefusal(subject, requester, source.getLevel(), lo[0], lo[2], hi[0], hi[2]);
+                // The dimension the write lands in (execute in), not the caller's.
+                String refusal = claimRefusal(subject, requester, ua.zentix.almighty.world.Dims.level(server, dim), lo[0], lo[2], hi[0], hi[2]);
                 if (refusal != null) throw ua.zentix.almighty.policy.ContentLimits.refusal(ua.zentix.almighty.policy.ContentLimits.CLAIMS, "Not run: " + refusal);
             }
         };
@@ -2449,8 +2450,11 @@ public final class GmServer {
             if (claimed) {
                 for (var e : effects.read(source, java.util.List.of(t), requester)) {
                     if (!CLAIM_KINDS.contains(e.kind())) continue;
-                    for (int[] p : e.places()) {
-                        String refusal = claimRefusal(subject, requester, source.getLevel(), p[0], p[2], p[0], p[2]);
+                    // Its own places (where it summons, sets off) in the dimension it runs in, its targets where they stand.
+                    java.util.List<ua.zentix.almighty.policy.effect.Effect.At> at = new java.util.ArrayList<>(e.targetPlaces());
+                    for (int[] p : e.places()) at.add(new ua.zentix.almighty.policy.effect.Effect.At(e.dim(), p[0], p[1], p[2]));
+                    for (var p : at) {
+                        String refusal = claimRefusal(subject, requester, ua.zentix.almighty.world.Dims.level(server, p.dim()), p.x(), p.z(), p.x(), p.z());
                         if (refusal != null) throw ua.zentix.almighty.policy.ContentLimits.refusal(ua.zentix.almighty.policy.ContentLimits.CLAIMS, "Not run: " + refusal);
                     }
                 }

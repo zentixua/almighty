@@ -46,7 +46,8 @@ class DenyListTest {
     @ParameterizedTest
     @ValueSource(strings = {
             "stop", "/stop", "save-off", "save-all flush", "SAVE-ALL FLUSH", "forceload add 0 0",
-            "tick rate 101", "tick rate 1000.5",
+            "tick rate 101", "tick rate 1000.5", "gamerule randomTickSpeed 2147483647", "gamerule minecraft:random_tick_speed 101",
+            "execute run gamerule maxCommandChainLength 2147483647", "gamerule max_command_fork_count 99999999",
             "execute as @a run stop", "execute positioned 0 0 0 run forceload add 0 0",
             "tp @s 20000000 64 0", "teleport Bob 0 64 -20480000", "fill 20000000 0 0 20000010 5 10 stone",
             "clone 0 0 0 1 1 1 20480000 0 0", "setblock 0 0 20000001 stone", "place feature tree 20000000 70 0",
@@ -62,7 +63,7 @@ class DenyListTest {
     @ParameterizedTest
     @ValueSource(strings = {
             "stopsound @a", "reloadx", "save-all", "save-on", "forceload remove 0 0", "forceload query 0 0",
-            "tick rate 100", "tick rate 20", "tick freeze", "tp @s 19999999 64 0", "say stop the server",
+            "tick rate 100", "tick rate 20", "gamerule randomTickSpeed 30", "gamerule randomTickSpeed", "gamerule keepInventory true", "tick freeze", "tp @s 19999999 64 0", "say stop the server",
             "give @s stone 20000000", "time set 20000000", "execute as @a run say hi",
             "say don't run stop", "tellraw @a \"run reload now\"",
             "datapack list"})

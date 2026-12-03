@@ -105,6 +105,14 @@ public final class GmEffectsGameTests {
             BlockPos sky = h.absolutePos(new BlockPos(3, 60, 3));
             check(read(gm, alex, "tp fx-bob3 " + xyz(sky)).kind().equals("others.harm"), "tp Bob into the sky");
             check(read(gm, alex, "tp fx-bob3 " + xyz(h.absolutePos(new BlockPos(3, 2, 3)))).kind().equals("others.move"), "tp Bob onto the floor");
+            // Only the destination is read for a fall: a rotation (yaw 90 pitch 0) is no place.
+            check(read(gm, alex, "tp fx-bob3 " + xyz(h.absolutePos(new BlockPos(3, 2, 3))) + " 90 0").kind().equals("others.move"), "a turned Bob onto the floor");
+            // G101: particles another player sees are said to them, and a count past the table's cap is a content limit.
+            String flame = "particle minecraft:flame " + xyz(h.absolutePos(new BlockPos(3, 3, 3))) + " 0 0 0 0 ";
+            check(read(gm, alex, flame + "5 force fx-alex3").kind().equals("chat.reply"), "particles for oneself");
+            Effect shown = read(gm, alex, flame + "5 force fx-bob3");
+            check(shown.kind().equals("chat.all") && shown.refusal() == null, "particles Bob sees: " + shown.json());
+            check(read(gm, alex, flame + "2147483647 force fx-bob3").refusal() != null, "a count that freezes Bob's client");
             check(read(gm, alex, "effect give fx-bob3 minecraft:levitation 30 0").kind().equals("others.harm"), "30 s of levitation");
             check(read(gm, alex, "effect give fx-bob3 minecraft:levitation 5 0").kind().equals("others.prank"), "5 s of levitation");
             check(read(gm, alex, "experience set fx-bob3 0 levels").kind().equals("others.take"), "Bob's levels set to 0");

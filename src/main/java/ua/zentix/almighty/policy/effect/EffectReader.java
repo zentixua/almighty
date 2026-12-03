@@ -78,6 +78,7 @@ public final class EffectReader {
         boolean[] seen = new boolean[4]; // by Target ordinal
         boolean[] unknown = {false};
         List<int[]> places = new ArrayList<>();
+        List<Effect.At> targetPlaces = new ArrayList<>();
         long[] explosives = {0};
         Object[] effect = {null, null, null}; // MobEffect holder, seconds, amplifier
         boolean[] infinite = {false};
@@ -164,9 +165,9 @@ public final class EffectReader {
                                     else {
                                         entityTargets[0]++;
                                         // G95: where it acts on an entity is a place of the command (claims, zones).
-                                        if (places.size() < MAX_TARGET_PLACES) {
+                                        if (targetPlaces.size() < MAX_TARGET_PLACES) {
                                             BlockPos where = e.blockPosition();
-                                            places.add(new int[]{where.getX(), where.getY(), where.getZ()});
+                                            targetPlaces.add(new Effect.At(Dims.id((net.minecraft.server.level.ServerLevel) e.level()), where.getX(), where.getY(), where.getZ()));
                                         }
                                     }
                                 }
@@ -176,10 +177,11 @@ public final class EffectReader {
                         }
                     } else if (v instanceof GameProfileArgument.Result r) {
                         profiles(server, r, range.get(text), at, source, requester, isBot, others, seen);
-                    } else if (v instanceof Coordinates c && !at.sources().isEmpty()) {
+                    } else if (v instanceof Coordinates c && !name.equals("rotation") && !at.sources().isEmpty()) {
                         BlockPos p = c.getBlockPos(at.sources().get(0));
                         places.add(new int[]{p.getX(), p.getY(), p.getZ()});
-                        if (deadly(at.sources().get(0).getLevel(), p)) belowWorld[0] = true;
+                        // A teleport's destination only (vanilla names it location; a rotation is no place).
+                        if (name.equals("location") && deadly(at.sources().get(0).getLevel(), p)) belowWorld[0] = true;
                     } else if (v instanceof String) {
                         // A plain, quoted or greedy string: a mod's own player argument the parse cannot see.
                         unknown[0] = true;
@@ -197,7 +199,8 @@ public final class EffectReader {
             if (refusal == null) refusal = e.getMessage();
             w = null;
         }
-        String dim = Dims.id(source.getLevel());
+        // Where it runs: the forks' dimension (execute in), else the caller's.
+        String dim = Dims.id(w != null && !w.sources().isEmpty() ? w.sources().get(0).getLevel() : source.getLevel());
         // E2.10: what its fill, clone or fillbiome write, read from this parse over every fork (whatever the level).
         if (w != null) amounts = amounts.withVolume(ua.zentix.almighty.act.CommandVolume.of(w));
         // A fill of TNT is as many explosives as blocks it writes (as a build of it is), not one per fork.
@@ -247,6 +250,17 @@ public final class EffectReader {
                 && (path.size() > 1 && path.get(0).equals("experience") && (path.get(1).equals("set") || path.get(1).equals("add") && negative[0]))) {
             kind = "others.take";
         }
+        // G101: an argument past its table cap (summed over the forks) is a content limit below the owner.
+        if (match != null && refusal == null) {
+            for (var c : match.entry().caps().entrySet()) {
+                double n = numbers.getOrDefault(c.getKey(), 0.0);
+                if (n > c.getValue()) {
+                    refusal = "Below owner, " + match.prefix().replace('.', ' ') + " " + c.getKey() + " is at most "
+                            + String.format(java.util.Locale.ROOT, "%.0f", c.getValue()) + " (here " + String.format(java.util.Locale.ROOT, "%.0f", n) + ")";
+                    break;
+                }
+            }
+        }
         also.remove(kind);
         double size = 0;
         if (match != null && match.entry().size() != null) size = numbers.getOrDefault(match.entry().size(), 0.0);
@@ -254,7 +268,8 @@ public final class EffectReader {
         return new Effect(text, true, List.copyOf(path), match == null ? null : match.prefix(), kind, java.util.Set.copyOf(also), target,
                 Map.copyOf(others), unknown[0], dim, List.copyOf(places), amounts, explosives[0], w.sources().size(), refusal, size,
                 Math.max(0, live[0]), undoable(table, match, target, kind,
-                entityTargets[0] > ua.zentix.almighty.audit.EntitySnapshots.MAX_PER_CHANGE || oddSlot[0] && playerTarget[0] && path.contains("entity")).id());
+                entityTargets[0] > ua.zentix.almighty.audit.EntitySnapshots.MAX_PER_CHANGE || oddSlot[0] && playerTarget[0] && path.contains("entity")).id(),
+                List.copyOf(targetPlaces));
     }
 
     /**

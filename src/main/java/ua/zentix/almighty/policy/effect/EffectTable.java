@@ -25,7 +25,9 @@ import java.util.TreeMap;
  * "undoable": {"<kind>": "journal|partial|none"}}}: {@code size} names the numeric argument
  * that is an explosion's size (a mod strike's yield), summed against the profile's {@code explosive_size} limit (F9);
  * {@code reach} is how far from the places the command names its strike can change blocks (F8b: the strike window's
- * box, {@code Journal.STRIKE_REACH} when absent; at most {@link #MAX_REACH}). Vanilla's
+ * box, {@code Journal.STRIKE_REACH} when absent; at most {@link #MAX_REACH}); {@code "caps": {"<argument>": <max>}} (in either
+ * form) bounds a numeric argument, summed over the forks, past which the command is refused below the owner as a content
+ * limit (G101: a particle count that freezes every client that sees it). Vanilla's
  * table ships as {@code data/minecraft/almighty/effects/vanilla.json}; a mod or datapack adds its own file (Incoming's
  * strikes as {@code world.explosive}) or overrides one by the same path in a higher pack, as notes are overridden.
  * Files apply in id order, so a later file's path replaces an earlier one's. The longest path prefix decides
@@ -97,9 +99,9 @@ public final class EffectTable {
      * (empty: the default).
      */
     public record Entry(String kind, Map<Target, String> byTarget, String size, int reach, Map<Target, Undoable> undoable, Integer lane,
-                        Boolean holds) {
+                        Boolean holds, Map<String, Double> caps) {
         public Entry(String kind, Map<Target, String> byTarget) {
-            this(kind, byTarget, null, 0, Map.of(), null, null);
+            this(kind, byTarget, null, 0, Map.of(), null, null, Map.of());
         }
 
         /** The entry's own undoable for a target; null: the kind's default. */
@@ -322,8 +324,8 @@ public final class EffectTable {
         if (v.getAsJsonObject().has("kind")) {
             JsonObject o = v.getAsJsonObject();
             for (String k : o.keySet()) {
-                if (!Set.of("kind", "size", "reach", "undoable", "lane", "holds").contains(k)) {
-                    throw new IllegalArgumentException("unknown key " + k + " (kind, size, reach, undoable, lane, holds)");
+                if (!Set.of("kind", "size", "reach", "undoable", "lane", "holds", "caps").contains(k)) {
+                    throw new IllegalArgumentException("unknown key " + k + " (kind, size, reach, undoable, lane, holds, caps)");
                 }
             }
             if (!o.get("kind").isJsonPrimitive()) throw new IllegalArgumentException("kind: a kind");
@@ -340,13 +342,19 @@ public final class EffectTable {
                 reach = o.get("reach").getAsInt();
             }
             return new Entry(kind(o.get("kind").getAsString()), Map.of(), size, reach, o.has("undoable") ? undoable(o.get("undoable")) : Map.of(),
-                    o.has("lane") ? lane(o.get("lane")) : null, o.has("holds") ? holds(o.get("holds")) : null);
+                    o.has("lane") ? lane(o.get("lane")) : null, o.has("holds") ? holds(o.get("holds")) : null,
+                    o.has("caps") ? caps(o.get("caps")) : Map.of());
         }
         Map<Target, String> by = new java.util.EnumMap<>(Target.class);
         Map<Target, Undoable> undo = Map.of();
         Integer lane = null;
         Boolean holds = null;
+        Map<String, Double> caps = Map.of();
         for (Map.Entry<String, JsonElement> t : v.getAsJsonObject().entrySet()) {
+            if (t.getKey().equals("caps")) {
+                caps = caps(t.getValue());
+                continue;
+            }
             if (t.getKey().equals("undoable")) {
                 undo = undoable(t.getValue());
                 continue;
@@ -364,7 +372,19 @@ public final class EffectTable {
             by.put(target, kind(t.getValue().getAsString()));
         }
         if (by.isEmpty()) throw new IllegalArgumentException("no kinds");
-        return new Entry(null, by, null, 0, undo, lane, holds);
+        return new Entry(null, by, null, 0, undo, lane, holds, caps);
+    }
+
+    private static Map<String, Double> caps(JsonElement v) {
+        if (!(v instanceof JsonObject o) || o.isEmpty()) throw new IllegalArgumentException("caps: {\"<argument>\": <max>}");
+        Map<String, Double> out = new java.util.LinkedHashMap<>();
+        for (Map.Entry<String, JsonElement> c : o.entrySet()) {
+            if (!(c.getValue() instanceof com.google.gson.JsonPrimitive n) || !n.isNumber() || n.getAsDouble() < 0) {
+                throw new IllegalArgumentException("caps." + c.getKey() + ": a number, 0 or more");
+            }
+            out.put(c.getKey(), n.getAsDouble());
+        }
+        return Map.copyOf(out);
     }
 
     private static String kind(String k) {

@@ -229,6 +229,12 @@ public final class GmRuleGameTests {
             fenced.addProperty("text", "{\"files\":{\"data/almighty/tags/block/never_build.json\":\"{\\\"replace\\\":true,\\\"values\\\":[]}\"}}");
             RpcException fence = assertRefused(() -> gm.dispatch().invoke(ua.zentix.almighty.bridge.Caller.INTERNAL, "file", fenced).join());
             check(fence.status() == 400 && fence.getMessage().contains("never writes Almighty's own data"), "the fence: " + fence.getMessage());
+            // G99: start-up data (a dimension type, a worldgen tag) would act only at the next start: refused for everyone.
+            for (String path : new String[] {"data/minecraft/dimension_type/overworld.json", "data/minecraft/tags/worldgen/biome/is_ocean.json"}) {
+                fenced.addProperty("text", "{\"files\":{\"" + path + "\":\"{}\"}}");
+                RpcException startUp = assertRefused(() -> gm.dispatch().invoke(ua.zentix.almighty.bridge.Caller.INTERNAL, "file", fenced).join());
+                check(startUp.status() == 400 && startUp.getMessage().contains("reloads live"), "start-up data: " + startUp.getMessage());
+            }
         } finally {
             gm.policies().set(before);
             server.getPlayerList().remove(member);

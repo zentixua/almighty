@@ -55,7 +55,10 @@ public final class Profiles {
             "self.creative", "self.items", "spawn", "world.shared", "world.explosive", "others.give", "others.move",
             "others.prank", "others.take", "others.harm", "others.observe", "world.rules", "server.admin", "code", "mods",
             // E6.1: stopping the server; no template gives it (the owner's by default), an owner's copy may lift it.
-            "server.restart");
+            "server.restart",
+            // G100: making someone a vanilla operator gives rights beyond every role and outlives the ladder; no
+            // template gives it, an owner's copy may lift it.
+            "server.op");
     /** Roles, lowest first (the ladder of {@link Role}). */
     static final List<String> ROLES = List.of("guest", "member", "builder", "admin", "owner");
     static final List<String> LIMITS = List.of("explosives", "explosive_size", "blocks", "summons", "live_mobs", "live_mobs_area");

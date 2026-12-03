@@ -485,6 +485,29 @@ public final class GmDecideGameTests {
     }
 
     /**
+     * G100: {@code op} makes someone a vanilla operator for good, beyond any role (and a GM bot driven by anyone): its
+     * own kind {@code server.op}, which no template gives, so an admin's request for themselves is refused.
+     */
+    @GameTest(template = "floor", batch = "gm_decide_op")
+    public static void opIsTheOwnersOwnKind(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        UUID aid = UUID.randomUUID();
+        ServerPlayer admin = player(h, "dc-opadmin", aid);
+        try {
+            byEffect(h, gm, "survival-friends", UUID.randomUUID());
+            gm.roles().set(aid, "dc-opadmin", Role.ADMIN, null, Role.OWNER, "test");
+            RpcException e = refused(gm, "command", commands(ticket(h, gm, admin, "op me"), "op dc-opadmin"));
+            check(e.status() == 403 && e.details().get("kinds").toString().contains("server.op"), "an admin may not op themselves: " + e.getMessage() + " " + e.details());
+        } finally {
+            gm.roles().set(aid, "dc-opadmin", null, null, Role.OWNER, "test");
+            restore(h, gm, before);
+            remove(h, admin);
+        }
+        h.succeed();
+    }
+
+    /**
      * E0.6: by effect, a member's level-2 commands (give, fill, summon) are charged to the hourly quotas as they run.
      * They were read at a probe level 0, where they cannot run, and charged nothing (130 items of 128 ran).
      */

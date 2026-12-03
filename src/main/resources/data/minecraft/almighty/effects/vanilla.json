@@ -9,7 +9,7 @@
     "world.shared": "journal", "world.explosive": "partial",
     "others.give": "journal", "others.move": "journal", "others.prank": "journal", "others.take": "journal",
     "others.harm": "none",
-    "world.rules": "none", "server.admin": "none", "code": "none", "mods": "partial", "world.reset": "none", "server.restart": "none"
+    "world.rules": "none", "server.admin": "none", "code": "none", "mods": "partial", "world.reset": "none", "server.restart": "none", "server.op": "none"
   },
   "lane": {"world.shared": true, "world.rules": true},
   "holds": {"blocks": true, "world.explosive": true},
@@ -79,10 +79,10 @@
     "loot.spawn": {"kind": "spawn", "undoable": "none"},
     "me": "chat.all",
     "msg": {"self": "chat.reply", "others": "chat.all", "entities": "chat.reply", "none": "chat.reply"},
-    "op": "server.admin",
+    "op": "server.op",
     "pardon": "server.admin",
     "pardon-ip": "server.admin",
-    "particle": "chat.reply",
+    "particle": {"self": "chat.reply", "others": "chat.all", "entities": "chat.reply", "none": "chat.all", "caps": {"count": 10000}},
     "perf": "server.admin",
     "place": "blocks",
     "playsound": {"self": "chat.reply", "others": "chat.all", "entities": "chat.reply", "none": "chat.all"},

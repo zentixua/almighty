@@ -19,7 +19,7 @@ class SettingsTest {
         assertTrue(Settings.error("[journal]\nmax_days = -5\n", declared).contains("journal.max_days"));
         // G96: the bot marker stays readable and never the server's own.
         assertNull(Settings.error("[bots]\nmarker = \"[npc]\"\n", declared));
-        for (String m : new String[] {"\\u00a70", "\\u200b", "[Almighty]"}) {
+        for (String m : new String[] {"\\u00a70", "\\u200b", "[Almighty]", "[\\u0410lmighty]", "[A.l.m.i.g.h.t.y]", "[Almíghty]"}) {
             assertTrue(Settings.error("[bots]\nmarker = \"" + m + "\"\n", declared) != null, "refused: " + m);
         }
         assertTrue(Settings.error("not toml [", declared).startsWith("not TOML"));

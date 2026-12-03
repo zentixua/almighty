@@ -36,7 +36,21 @@ public final class DenyList {
                     "/gm is a player's own message to the game master; the GM never speaks in a player's name"),
             new Rule(Pattern.compile("^almighty\\b", Pattern.CASE_INSENSITIVE),
                     "agents, tokens and the policy are the owner's: the owner runs /almighty in the console or in game"));
-    private static final Pattern TICK_RATE = Pattern.compile("^tick\\s+rate\\s+(\\d+(?:\\.\\d+)?)", Pattern.CASE_INSENSITIVE);
+    /**
+     * Numbers past which a setting freezes or crashes the server (G98), for every caller: the tick rate, random ticks
+     * per section, and how far one function or fork may run (the watchdog stops a tick that never ends). Names as
+     * 1.21.1 and 26.x spell them (randomTickSpeed, random_tick_speed); the value persists, so a crash would repeat at
+     * every start.
+     */
+    private record Cap(Pattern pattern, double max, String what) {}
+
+    private static final String GAMERULE = "^gamerule\\s+(?:minecraft:)?";
+    private static final String VALUE = "\\s+(\\d+(?:\\.\\d+)?)";
+    private static final List<Cap> CAPS = List.of(
+            new Cap(Pattern.compile("^tick\\s+rate" + VALUE, Pattern.CASE_INSENSITIVE), TICK_RATE_MAX, "/tick rate"),
+            new Cap(Pattern.compile(GAMERULE + "random_?tick_?speed" + VALUE, Pattern.CASE_INSENSITIVE), 100, "randomTickSpeed"),
+            new Cap(Pattern.compile(GAMERULE + "max_?command_?chain_?length" + VALUE, Pattern.CASE_INSENSITIVE), 1_048_576, "maxCommandChainLength"),
+            new Cap(Pattern.compile(GAMERULE + "max_?command_?fork_?count" + VALUE, Pattern.CASE_INSENSITIVE), 1_048_576, "maxCommandForkCount"));
     private static final Pattern FAR_COMMAND = Pattern.compile("^(tp|teleport|spreadplayers|fill|clone|setblock|place|forceload)\\b",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern NUMBER = Pattern.compile("(?<![\\w.~^])-?\\d+(?:\\.\\d+)?");
@@ -132,9 +146,11 @@ public final class DenyList {
             for (Rule r : COMMANDS) {
                 if (r.pattern.matcher(seg).find()) return "\"" + clip(seg) + "\": " + r.why;
             }
-            Matcher m = TICK_RATE.matcher(seg);
-            if (m.find() && Double.parseDouble(m.group(1)) > TICK_RATE_MAX) {
-                return "/tick rate above " + (int) TICK_RATE_MAX + " crashes the server";
+            for (Cap c : CAPS) {
+                Matcher m = c.pattern.matcher(seg);
+                if (m.find() && Double.parseDouble(m.group(1)) > c.max) {
+                    return c.what + " above " + (long) c.max + " freezes or crashes the server";
+                }
             }
             UnsafeRegions.Region r = FAR_COMMAND.matcher(seg).find() ? unsafe(seg) : null;
             if (r != null) return r.command();

@@ -152,7 +152,7 @@ public final class Roles {
      * server administration, code, unclassified mod commands, a map reset and stopping the server (agent-safety 2.8). The rest are given
      * only where some role up to a builder holds them in the world's profile ({@code GmServer.decide} checks that).
      */
-    public static final Set<String> NEVER_GRANTED = Set.of("others.harm", "world.rules", "server.admin", "code", "mods", "world.reset", "server.restart");
+    public static final Set<String> NEVER_GRANTED = Set.of("others.harm", "world.rules", "server.admin", "code", "mods", "world.reset", "server.restart", "server.op");
 
     /** Whether a live grant gives effect {@code kind} to {@code role} (any thread). */
     public boolean effectHeld(String kind, Role role) {

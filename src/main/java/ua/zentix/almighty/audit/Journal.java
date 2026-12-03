@@ -1121,6 +1121,36 @@ public final class Journal {
     }
 
     /**
+     * G108: a block destroyed with its drops inside GM work by anything but a player's break (a command's {@code setblock
+     * … destroy} or {@code fill … destroy}, a block a rule breaks): recorded as mined (type 13) with its drops (type 14),
+     * as a bot's break is, so an undo puts it back only once every drop is taken back and never makes a container's
+     * contents twice. Its own call's {@link #destroyed} closes the frame it opened. A player's break already has its own.
+     */
+    public static void destroying(String dim, BlockPos pos) {
+        DESTROYING.get().addLast(opened(dim, pos));
+    }
+
+    /** {@code destroyBlock} returned: closes the frame its own {@link #destroying} opened, none other. */
+    public static void destroyed(BlockPos pos, boolean broke) {
+        Boolean opened = DESTROYING.get().pollLast();
+        if (Boolean.TRUE.equals(opened)) broken(pos, broke);
+    }
+
+    /** Per nested {@code destroyBlock} call on this thread, whether it opened a frame. */
+    private static final ThreadLocal<java.util.ArrayDeque<Boolean>> DESTROYING = ThreadLocal.withInitial(java.util.ArrayDeque::new);
+
+    private static boolean opened(String dim, BlockPos pos) {
+        if (dim == null || !recording()) return false;
+        Change c = CURRENT.get();
+        if (c == null || c.closed) return false;
+        Breaking top = BREAKING.get().peekLast();
+        if (top != null && top.pos == pos.asLong() && top.change == c) return false;
+        c.mined(dim, pos);
+        BREAKING.get().addLast(new Breaking(c, dim, pos.asLong(), null));
+        return true;
+    }
+
+    /**
      * The break at {@code pos} returned; {@code broke}: the block really went. Only the frame {@link #breaking} opened
      * for it is closed (none opened outside GM work).
      */

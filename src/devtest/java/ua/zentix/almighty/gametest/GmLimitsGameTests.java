@@ -309,6 +309,15 @@ public final class GmLimitsGameTests {
             "function";
             //?}
 
+    /** An inline loot function enchanting past the maximum (26.3 names a function with type, as its pitfall says). */
+    private static String sharpen() {
+        //? if >=26.3 {
+        /*return "{type:\"minecraft:set_enchantments\",enchantments:{\"minecraft:sharpness\":255}}";
+        *///?} else {
+        return "{function:\"minecraft:set_enchantments\",enchantments:{\"minecraft:sharpness\":255}}";
+        //?}
+    }
+
     private static String clicked(String text, String action) {
         //? if >=26.1 {
         /*return "{text:\"" + text + "\",click_event:{action:\"" + action + "\",command:\"/op x\",url:\"https://example.org\"}}";
@@ -463,6 +472,11 @@ public final class GmLimitsGameTests {
             check(refused(gm, "command", commands(t, "summon item ~ ~ ~ {Item:{id:\"minecraft:diamond_sword\",count:1,components:{\"minecraft:enchantments\":{levels:{sharpness:255}}}}}"))
                     .status() == 403, "an item entity with components");
             check(refused(gm, "command", commands(t, "loot give @s loot minecraft:chests/end_city_treasure")).status() == 403, "loot table");
+            // G103: items from a mined block or a copied slot are never checked first: needs the owner.
+            check(refused(gm, "command", commands(t, "loot give @s mine " + xyz(h.absolutePos(new BlockPos(1, 1, 1))))).status() == 403, "loot … mine");
+            check(refused(gm, "command", commands(t, "item replace entity @s hotbar.1 from entity @s hotbar.0")).status() == 403, "item … from");
+            // G104: an inline loot function is read as a pack's loot is.
+            check(refused(gm, "command", commands(t, "item modify entity @s weapon.mainhand " + sharpen())).status() == 403, "inline set_enchantments");
             check(alex.getInventory().countItem(Items.DIAMOND_SWORD) == 0, "no sword");
             // A plain item still runs at the builder's own level, and so does a fully enchanted one (R48 of 29.11).
             run(GM, gm, "command", commands(t, "give @s minecraft:diamond_sword"));

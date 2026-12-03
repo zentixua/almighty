@@ -129,6 +129,16 @@ public final class PackKinds {
         item(server, stack, "recipe result", kinds);
     }
 
+    /**
+     * The content kinds a loot table, function or modifier carries (G104: an inline {@code item modify} function in a
+     * command is read as a pack's): custom-writing functions, the items its entries or {@code set_item} name.
+     */
+    public static Set<String> lootKinds(MinecraftServer server, JsonElement e) {
+        Set<String> kinds = new java.util.LinkedHashSet<>();
+        loot(server, e, kinds, 0);
+        return kinds;
+    }
+
     private static void loot(MinecraftServer server, JsonElement e, Set<String> kinds, int depth) {
         if (e == null || depth > 64) return;
         if (e instanceof JsonArray a) {
@@ -136,8 +146,17 @@ public final class PackKinds {
             return;
         }
         if (!(e instanceof JsonObject o)) return;
-        String function = o.get("function") instanceof JsonElement fn && fn.isJsonPrimitive() ? fn.getAsString() : null;
+        // A function is named by "function" (1.21.1) or "type" (26.x inline modifiers).
+        String function = o.get("function") instanceof JsonElement fn && fn.isJsonPrimitive() ? fn.getAsString()
+                : o.get("type") instanceof JsonElement ty && ty.isJsonPrimitive() ? ty.getAsString() : null;
         if (function != null && CUSTOM_FUNCTIONS.contains(function.replace("minecraft:", ""))) kinds.add(ContentLimits.ITEMS_CUSTOM);
+        // set_item turns the stack into another item: that item is checked as an entry's is.
+        if (function != null && function.replace("minecraft:", "").equals("set_item") && o.get("item") instanceof JsonElement it && it.isJsonPrimitive()) {
+            JsonObject stack = new JsonObject();
+            stack.addProperty("id", it.getAsString());
+            stack.addProperty("count", 1);
+            item(server, stack, "set_item", kinds);
+        }
         if (o.get("type") instanceof JsonElement t && t.isJsonPrimitive() && t.getAsString().replace("minecraft:", "").equals("item")
                 && o.get("name") instanceof JsonElement n && n.isJsonPrimitive()) {
             JsonObject stack = new JsonObject();

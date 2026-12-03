@@ -392,6 +392,12 @@ public final class ContentLimits {
                     try {
                         Tag inline = Mc.parseCompound(raw);
                         components.add(asJson(inline));
+                        // G104: a loot function written inline is read as a pack's loot is: any function writing what
+                        // a plain item does not carry (enchantments, components, potions …) is items.custom, and
+                        // set_item's item is checked as an item; names and lore stay plain.
+                        for (String kind : ua.zentix.almighty.packs.PackKinds.lootKinds(server, asJson(inline))) {
+                            refuse(kind, raw + ": an inline loot function that writes what survival items do not carry");
+                        }
                         Amounts carried = nbt(server, inline);
                         taken[0] += carried.items() * at.sources().size();
                     } catch (CommandSyntaxException | RuntimeException e) {
@@ -411,8 +417,13 @@ public final class ContentLimits {
         for (com.google.gson.JsonElement json : components) ComponentCheck.check(json);
         blockData(w.literals());
         List<String> lits = w.literals();
-        if (lits.contains("loot") && (lits.contains("fish") || lits.lastIndexOf("loot") > lits.indexOf("loot"))) {
-            refuse(LOOT, "loot from a loot table gives items that cannot be checked first: needs the owner");
+        // Items made by a roll or a copy are never an item argument the checks read (G103): loot from any source (a
+        // table, fishing, mining a block such as someone's shulker box, a kill) and item … from (a copy of any slot).
+        if (lits.contains("loot")) {
+            refuse(LOOT, "loot gives items that cannot be checked first (a table's roll, a mined block's or a kill's drops): needs the owner");
+        }
+        if (lits.contains("item") && lits.contains("from")) {
+            refuse(LOOT, "item … from copies a slot's items, which cannot be checked first: needs the owner");
         }
         String root = w.root();
         var args = w.last().getArguments();

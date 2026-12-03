@@ -119,6 +119,23 @@ public final class CommandWalk {
         return lits.list.subList(lits.start, lits.list.size());
     }
 
+    /**
+     * Whether an {@code execute} in the parse stores its result somewhere ({@code execute store result|success …}): a
+     * write into an entity, block, score or storage, whatever the command after {@code run} is (G102).
+     */
+    public static boolean stores(CommandDispatcher<CommandSourceStack> dispatcher, ParseResults<CommandSourceStack> parsed) {
+        Literals lits = new Literals();
+        for (CommandContextBuilder<CommandSourceStack> c = parsed.getContext(); c != null; c = c.getChild()) {
+            for (ParsedCommandNode<CommandSourceStack> n : c.getNodes()) {
+                if (n.getNode() instanceof LiteralCommandNode<CommandSourceStack> l) {
+                    lits.add(dispatcher, l);
+                    if (lits.inExecute && l.getLiteral().equals("store")) return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private static Walked walkParsed(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command, Visitor v)
             throws RpcException {
         String text = command.startsWith("/") ? command.substring(1) : command;

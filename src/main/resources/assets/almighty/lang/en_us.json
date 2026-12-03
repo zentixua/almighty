@@ -263,7 +263,7 @@
   "almighty.restore.hours": "%s h ago",
   "almighty.restore.for": "for %s",
   "almighty.restore.unasked": "{name} on its own",
-  "almighty.restore.why.you": "your inventory, effects or place",
+  "almighty.restore.why.you": "items given to you or taken from you",
   "almighty.restore.why.claim": "your claim",
   "almighty.restore.why.build": "your builds",
   "almighty.restore.why.nearby": "creatures near you",

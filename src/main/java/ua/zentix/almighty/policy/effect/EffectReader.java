@@ -95,6 +95,9 @@ public final class EffectReader {
         // players (not GM bots) are journaled (their snapshots). A pet, a named mob, a vehicle, a bot or any other
         // entity it changes is not put back, whoever's it is.
         boolean[] entityChanged = {false};
+        // Whether another player or what is theirs is changed, not only named as where it lands or what it faces (a
+        // visit: tp @s Bob). Undo cannot restore a visit either, but it lands on the requester, not on Bob.
+        boolean[] othersChanged = {false};
         List<String> segments = new ArrayList<>();
         java.util.Set<String> also = new java.util.LinkedHashSet<>();
         // G102: kinds of what an execute store writes into (an entity's data), beside the command's own kind.
@@ -250,6 +253,7 @@ public final class EffectReader {
                                     if ((name.equals("destination") || name.equals("vehicle"))
                                             && deadly((net.minecraft.server.level.ServerLevel) e.level(), e.blockPosition(), false)) belowWorld[0] = true;
                                     whom(e, requester, isBot, others, seen);
+                                    if (!NOT_CHANGED.contains(name) && whose(e, requester, isBot) == EffectTable.Target.OTHERS) othersChanged[0] = true;
                                     boolean lootSource = "kill".equals(at.last()) && at.literals().contains("loot");
                                     if (!NOT_CHANGED.contains(name) && !lootSource && !(e instanceof net.minecraft.server.level.ServerPlayer sp
                                             && !isBot.test(Mc.name(sp.getGameProfile())))) entityChanged[0] = true;
@@ -267,7 +271,10 @@ public final class EffectReader {
                             }
                         }
                     } else if (v instanceof GameProfileArgument.Result r) {
-                        profiles(server, r, range.get(text), at, source, requester, isBot, others, seen);
+                        boolean[] named = new boolean[seen.length];
+                        profiles(server, r, range.get(text), at, source, requester, isBot, others, named);
+                        for (int k = 0; k < seen.length; k++) seen[k] |= named[k];
+                        if (named[EffectTable.Target.OTHERS.ordinal()]) othersChanged[0] = true;
                     } else if (v instanceof Coordinates c && !name.equals("rotation") && !at.sources().isEmpty()) {
                         BlockPos p = c.getBlockPos(at.sources().get(0));
                         places.add(new int[]{p.getX(), p.getY(), p.getZ()});
@@ -309,7 +316,11 @@ public final class EffectReader {
         }
         // No target argument: the command acts on whoever runs it (kill, clear, gamemode creative): each fork's entity.
         if (!targeted[0]) {
-            for (CommandSourceStack src : w.sources()) if (src.getEntity() != null) whom(src.getEntity(), requester, isBot, others, seen);
+            for (CommandSourceStack src : w.sources()) {
+                if (src.getEntity() == null) continue;
+                whom(src.getEntity(), requester, isBot, others, seen);
+                if (whose(src.getEntity(), requester, isBot) == EffectTable.Target.OTHERS) othersChanged[0] = true;
+            }
         }
         // G109: another player an execute made run it (execute as Bob run say|msg|trigger …): speaking or acting as them.
         boolean[] asSeen = new boolean[4];
@@ -342,6 +353,7 @@ public final class EffectReader {
             kind = match.entry().asOthers();
             others.putAll(asWhom);
             target = EffectTable.Target.OTHERS;
+            othersChanged[0] = true;
         }
         if (explosives[0] > 0 && (kind.equals("spawn") || kind.equals(Effect.READ))) kind = "world.explosive";
         if (match != null && match.prefix().startsWith("effect.give") && target == EffectTable.Target.OTHERS && effect[0] instanceof Holder<?> h
@@ -381,6 +393,7 @@ public final class EffectReader {
                     kind = "others.harm";
                     others.put(p.getUUID(), Mc.name(p.getGameProfile()));
                     target = EffectTable.Target.OTHERS;
+                    othersChanged[0] = true;
                 }
             }
         }
@@ -428,6 +441,7 @@ public final class EffectReader {
                 kind = "others.harm";
                 others.putAll(hit);
                 target = EffectTable.Target.OTHERS;
+                othersChanged[0] = true;
             }
         }
         // G77: lowering another player's experience takes from them (set to any value, or add a negative amount).
@@ -475,7 +489,8 @@ public final class EffectReader {
         if (entityChanged[0] && !kind.equals(Effect.READ) && !kind.equals("others.observe") && !kind.startsWith("chat.")) undo = EffectTable.Undoable.NONE;
         return new Effect(text, true, List.copyOf(path), match == null ? null : match.prefix(), kind, java.util.Set.copyOf(also), target,
                 Map.copyOf(others), unknown[0], dim, List.copyOf(places), amounts, explosives[0], w.sources().size(), refusal, size,
-                Math.max(0, live[0]), undo.id(), List.copyOf(targetPlaces), hitsPlayers[0], spreading, content);
+                Math.max(0, live[0]), undo.id(), List.copyOf(targetPlaces), hitsPlayers[0], spreading, content,
+                target == EffectTable.Target.OTHERS && !othersChanged[0]);
     }
 
     private static final java.lang.reflect.Field SELECTOR_TYPE = ua.zentix.almighty.platform.Reflect.field(EntitySelector.class, "type");

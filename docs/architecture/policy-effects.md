@@ -78,7 +78,13 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   writes: the tick's volume bound and the blocks quota), and `undoable` (E3.8, ADR-2: `journal|partial|none`, what an
   undo of its change brings back; a kind's default in the tables' top-level `undoable`, an entry's own value or values
   by target win; an unnamed kind is none; shown in `/almighty check`, the effect JSON and each command's result line;
-  `world.explosive` is none, and any command that summons or places an explosive, or places fire, a fluid (a source or
+  `world.explosive` is none; of a player only the items the GM gives or takes are recorded, so `self.move`,
+  `self.state`, `self.creative`, `others.move` and `others.prank` default to none and `teleport`, `spreadplayers`,
+  `rotate`, `ride`, `effect`, `gamemode`, `experience` and `trigger` are none for every target: below the owner,
+  teleporting, pranking, giving effects to or changing the game mode of another player asks the owner, one's own
+  does not, nor does a visit, where the other player is only named as where it lands, what it faces or rides
+  (`Effect.visit`: `EffectReader`'s `othersChanged` leaves out `NOT_CHANGED` arguments;
+  `GmUndoGameTests.onlyItemsComeBackAndMovingOthersAsksTheOwner`); and any command that summons or places an explosive, or places fire, a fluid (a source or
   a waterlogged block), is none whatever its entry says, `EffectReader.spreads` (a falling block is ordinary building:
   undoable, where it lands is kept): what explodes, spreads or flows on later ticks is no write of the GM's own operation; such an effect, `Effect.spreads`, lands
   on the world whoever runs it, so below the owner it asks the owner, `GmDecideGameTests.whatUndoCannotRestoreAsksTheOwner`). An entry's `reach` (blocks, at most

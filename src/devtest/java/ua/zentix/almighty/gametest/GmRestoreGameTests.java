@@ -193,7 +193,7 @@ public final class GmRestoreGameTests {
     }
 
     /**
-     * Bob's list names the change that touched him (his effects, his own build overwritten, a pig summoned at him),
+     * Bob's list names the change that touched him (items it gave him, his own build overwritten, a pig summoned at him),
      * with who it was for and [Restore]; his own request's change is not in it; the list comes only when he asks.
      */
     @GameTest(template = "floor", batch = "gm_restore_list", timeoutTicks = 200)
@@ -209,13 +209,13 @@ public final class GmRestoreGameTests {
             Journal.with(own, () -> level.setBlockAndUpdate(built, Blocks.OAK_PLANKS.defaultBlockState()));
             own.release();
             ids[0] = newest(gm);
-            ids[1] = command(gm, null, "setblock " + xyz(built) + " minecraft:pink_wool", "effect give f7bob minecraft:glowing 60",
+            ids[1] = command(gm, null, "setblock " + xyz(built) + " minecraft:pink_wool", "give f7bob minecraft:poisonous_potato 3",
                     "summon minecraft:pig " + xyz(bob.player().blockPosition()));
             List<Affected.Entry> list = Affected.of(gm, bob.player(), Affected.MAX);
             check(list.size() == 1 && list.get(0).id() == ids[1], "only the prank is listed: " + list.stream().map(Affected.Entry::id).toList()
                     + " (own " + ids[0] + ")");
             check(list.get(0).why().containsAll(java.util.EnumSet.of(Affected.Why.YOU, Affected.Why.BUILD, Affected.Why.NEARBY)),
-                    "his effects, his build, a pig summoned at him: " + list.get(0).why());
+                    "his items, his build, a pig summoned at him: " + list.get(0).why());
             check(bob.ours().isEmpty(), "nothing told to Bob by itself: " + bob.ours());
             type(h, bob.player(), "gm restore");
         } catch (Exception | Error ex) {
@@ -233,7 +233,7 @@ public final class GmRestoreGameTests {
                 })
                 .thenWaitUntil(() -> check(level.getBlockState(built).is(Blocks.OAK_PLANKS), "his planks are not back yet"))
                 .thenExecute(() -> {
-                    check(!bob.player().hasEffect(MobEffects.GLOWING), "his glow is gone");
+                    check(count(bob.player(), Items.POISONOUS_POTATO) == 0, "the potatoes are taken back");
                     check(level.getEntities((net.minecraft.world.entity.Entity) null, new net.minecraft.world.phys.AABB(built).inflate(16),
                             x -> Mc.tags(x).contains(Journal.summonTag(ids[1])) && !x.isRemoved()).isEmpty(), "the pig summoned at him is gone");
                     leave(h, bob);
@@ -439,7 +439,7 @@ public final class GmRestoreGameTests {
         long[] ids = new long[2];
         try {
             String t = ticket(h, gm, alex.player(), "prank them");
-            ids[0] = command(gm, t, "effect give f7member minecraft:glowing 60");
+            ids[0] = command(gm, t, "give f7member minecraft:poisonous_potato 3");
             ids[1] = command(gm, t, "give f7member minecraft:diamond 2", "give f7third minecraft:diamond 2");
             alex.lines().clear();
             bob.lines().clear();
@@ -458,7 +458,7 @@ public final class GmRestoreGameTests {
             gm.policies().set(before);
         }
         h.startSequence()
-                .thenWaitUntil(() -> check(!bob.player().hasEffect(MobEffects.GLOWING), "his effect is not gone yet"))
+                .thenWaitUntil(() -> check(count(bob.player(), Items.POISONOUS_POTATO) == 0, "his potatoes are not taken back yet"))
                 .thenExecuteAfter(20, () -> {
                     check(!gm.journal().describe(ids[1]).has("undone_by") && !gm.journal().describe(ids[0]).has("undone_by"),
                             "the changes themselves stay");

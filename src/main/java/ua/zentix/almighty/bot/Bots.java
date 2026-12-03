@@ -509,7 +509,12 @@ public final class Bots {
         // poured.
         boolean spreads = "world.explosive".equals(kind)
                 || (act == Act.USE_ITEM || act == Act.USE_BLOCK) && "blocks".equals(kind) && useSpreads(player.getMainHandItem());
-        if (why == null && kind != null && (spreads || kind.startsWith("others.")
+        // Mounting someone's entity with empty hands, not sneaking, is a visit, as a command's ride onto it is
+        // (Effect.visit): it changes nothing of theirs, so it is decided by the kind alone and never asks the owner. Any
+        // other use (a bucket, a lead, a name tag, shears, a dye, opening its chest) may take or change it for good: asked.
+        boolean mounts = act == Act.USE_ENTITY && player.getMainHandItem().isEmpty() && player.getOffhandItem().isEmpty()
+                && !player.isShiftKeyDown();
+        if (why == null && kind != null && (spreads || kind.startsWith("others.") && !mounts
                 && gm.effects().table().undoable(kind) == ua.zentix.almighty.policy.effect.EffectTable.Undoable.NONE)) {
             why = gm.gate().unrestorableRefusal(agent, requester, kind);
         }

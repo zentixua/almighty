@@ -203,10 +203,21 @@ public final class GmEffectsGameTests {
             Effect e = read(gm, alex, "fill " + xyz(a) + " " + xyz(a.offset(2, 2, 2)) + " minecraft:stone");
             check(e.kind().equals("blocks") && e.amounts().blocks() == 27 && e.places().size() == 2, "fill 3x3x3: " + e.json());
             Effect tnt = read(gm, alex, "summon minecraft:tnt " + xyz(a));
-            check(tnt.kind().equals("world.explosive") && tnt.explosives() == 1 && tnt.amounts().summons() == 1, "primed TNT: " + tnt.json());
-            // G86: lightning sets fire after the call: an explosion's kind, with its strike window and snapshot.
+            check(tnt.kind().equals("world.explosive") && tnt.explosives() == 1 && tnt.amounts().summons() == 1 && "none".equals(tnt.undoable()), "primed TNT: " + tnt.json());
+            // G86: lightning sets fire after the call: an explosion's kind, not undoable.
             Effect bolt = read(gm, alex, "summon minecraft:lightning_bolt " + xyz(a));
-            check(bolt.kind().equals("world.explosive") && !"journal".equals(bolt.undoable()), "lightning: " + bolt.json());
+            check(bolt.kind().equals("world.explosive") && "none".equals(bolt.undoable()), "lightning: " + bolt.json());
+            // What spreads, flows, falls or explodes on later ticks is not the command's own write: not undoable.
+            Effect stone = read(gm, alex, "setblock " + xyz(a) + " minecraft:stone");
+            check("journal".equals(stone.undoable()) && !stone.spreads() && !stone.unrestorable(), "stone is undoable: " + stone.json());
+            Effect sand = read(gm, alex, "setblock " + xyz(a) + " minecraft:sand");
+            check("journal".equals(sand.undoable()) && !sand.spreads(), "building with sand stays ordinary: " + sand.json());
+            for (String b : List.of("minecraft:tnt", "minecraft:fire", "minecraft:lava", "minecraft:water",
+                    "minecraft:oak_slab[waterlogged=true]")) {
+                Effect placed = read(gm, alex, "setblock " + xyz(a) + " " + b);
+                // It lands on the world, though the requester runs it: below the owner it asks the owner (undoable.none).
+                check("none".equals(placed.undoable()) && placed.spreads() && placed.unrestorable(), b + " is not undoable and asks the owner: " + placed.json());
+            }
             Effect spawner = read(gm, alex, "setblock " + xyz(a) + " minecraft:spawner");
             check(spawner.content().containsKey("blocks.never_build"), "a content limit is named: " + spawner.json());
         } finally {
@@ -333,7 +344,8 @@ public final class GmEffectsGameTests {
 
     /**
      * G111: a bot's block use is decided by what it does: a bed in the Nether or an anchor in the Overworld explodes
-     * (world.explosive), axes, hoes, shovels and bone meal change blocks; a bed in the Overworld is play.
+     * (world.explosive), axes, hoes, shovels and bone meal change blocks; a bed in the Overworld is play; fire set and a
+     * fluid poured spread on their own (Bots.useSpreads), so the owner decides them first.
      */
     @GameTest(template = "floor", batch = "gm_effects_bot_use")
     public static void aBotsBlockUseIsDecidedByWhatItDoes(GameTestHelper h) {
@@ -352,6 +364,16 @@ public final class GmEffectsGameTests {
             check("blocks".equals(ua.zentix.almighty.bot.Bots.useKind(new net.minecraft.world.item.ItemStack(tool), log)), "changes blocks: " + tool);
         }
         check(ua.zentix.almighty.bot.Bots.useKind(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.BREAD), log) == null, "bread is play");
+        // Fire set and a fluid poured spread on their own, as a command placing them: the owner's row decides first.
+        for (var spreads : new net.minecraft.world.item.Item[] {net.minecraft.world.item.Items.FLINT_AND_STEEL, net.minecraft.world.item.Items.FIRE_CHARGE,
+                net.minecraft.world.item.Items.LAVA_BUCKET, net.minecraft.world.item.Items.WATER_BUCKET}) {
+            var held = new net.minecraft.world.item.ItemStack(spreads);
+            check("blocks".equals(ua.zentix.almighty.bot.Bots.useKind(held, log)) && ua.zentix.almighty.bot.Bots.useSpreads(held), "spreads: " + spreads);
+        }
+        for (var plain : new net.minecraft.world.item.Item[] {net.minecraft.world.item.Items.BUCKET, net.minecraft.world.item.Items.IRON_AXE,
+                net.minecraft.world.item.Items.BONE_MEAL}) {
+            check(!ua.zentix.almighty.bot.Bots.useSpreads(new net.minecraft.world.item.ItemStack(plain)), "does not spread: " + plain);
+        }
         h.succeed();
     }
 }

@@ -59,7 +59,7 @@ class CheckCommandTest {
     @Test
     void contentKindsDecidedByTheAllowance() {
         Effect spawner = new Effect("setblock ~ ~ ~ spawner", true, List.of("setblock"), "setblock", "blocks", Set.of(), EffectTable.Target.NONE,
-                Map.of(), false, "minecraft:overworld", List.of(), ContentLimits.Amounts.NONE, 0, 1, null, 0, 0, "journal", List.of(), false,
+                Map.of(), false, "minecraft:overworld", List.of(), ContentLimits.Amounts.NONE, 0, 1, null, 0, 0, "journal", List.of(), false, false,
                 Map.of("blocks.never_build", "block spawner is never built for others"));
         Decide.Decision refused = Decide.decide(List.of(spawner), member(2));
         assertEquals(Decide.CONTENT, refused.layer());

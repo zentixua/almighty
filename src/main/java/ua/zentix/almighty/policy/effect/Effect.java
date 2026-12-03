@@ -22,20 +22,23 @@ import java.util.UUID;
  * @param mayHitPlayers whether a selector in it (its execute's too) may match players, whoever is online now, @s included
  *                 (G121: a pack's line runs later, for whoever is there and as whoever calls it)
  * @param targetPlaces where the non-player entities it acts on stand (G95: the claims they are in); never a place of
- *                 the command itself, so zones' boxes, strike windows and area caps leave them out
+ *                 the command itself, so zones' boxes and area caps leave them out
+ * @param spreads  whether what it sets off changes the world on later ticks by itself (an explosive it summons or
+ *                 places; fire or a fluid it places): that lands on the world, whoever runs it
  * @param content  the content kinds it names ({@code RightsTable.CONTENT}), each with the line that says what: the
  *                 decision's first layer refuses one the subject does not hold (one decision path, E2.6)
  */
 public record Effect(String command, boolean parsed, List<String> path, String matched, String kind, java.util.Set<String> also,
                      EffectTable.Target target, Map<UUID, String> others, boolean unknownTargets, String dim, List<int[]> places,
                      ContentLimits.Amounts amounts, long explosives, int forks, String refusal, double size, long liveSummons,
-                     String undoable, List<At> targetPlaces, boolean mayHitPlayers, Map<String, String> content) {
+                     String undoable, List<At> targetPlaces, boolean mayHitPlayers, boolean spreads, Map<String, String> content) {
+    /** Without whether it spreads or content kinds (tests, simple callers): it does not, none. */
     public Effect(String command, boolean parsed, List<String> path, String matched, String kind, java.util.Set<String> also,
                   EffectTable.Target target, Map<UUID, String> others, boolean unknownTargets, String dim, List<int[]> places,
                   ContentLimits.Amounts amounts, long explosives, int forks, String refusal, double size, long liveSummons,
                   String undoable, List<At> targetPlaces, boolean mayHitPlayers) {
         this(command, parsed, path, matched, kind, also, target, others, unknownTargets, dim, places, amounts, explosives, forks, refusal,
-                size, liveSummons, undoable, targetPlaces, mayHitPlayers, Map.of());
+                size, liveSummons, undoable, targetPlaces, mayHitPlayers, false, Map.of());
     }
 
     /** Without whether a selector may match players (tests, simple callers): it may. */
@@ -72,7 +75,7 @@ public record Effect(String command, boolean parsed, List<String> path, String m
      */
     public Effect withUndoable(String u) {
         return new Effect(command, parsed, path, matched, kind, also, target, others, unknownTargets, dim, places, amounts, explosives, forks,
-                refusal, size, liveSummons, u, targetPlaces, mayHitPlayers, content);
+                refusal, size, liveSummons, u, targetPlaces, mayHitPlayers, spreads, content);
     }
 
     /**
@@ -102,15 +105,16 @@ public record Effect(String command, boolean parsed, List<String> path, String m
     /**
      * Principle 5 (E3.9, ADR-2): what an undo of its change cannot bring back ({@code undoable = none}) and lands on
      * another player or the world itself: targets another player (or what they own), or a world kind (blocks,
-     * {@code world.*}, server administration, code) with no entity target. Not the requester's own things, not other
-     * entities (a killed cow comes back while its drops lie), not chat.
+     * {@code world.*}, server administration, code) with no entity target, or what spreads on its own ({@link #spreads}: a
+     * blast, fire, a fluid, a falling block reach past the requester's own things). Not the requester's own things, not
+     * other entities (a killed cow comes back while its drops lie), not chat.
      */
     public boolean unrestorable() {
         if (!parsed || !"none".equals(undoable) || kind == null) return false;
         // Words said to a player are no harm undo must repair (G57): a message, a title or a sound to another player, or
         // a rule's nightly omen to everyone, runs within the speaker's rights at once.
         if (kind.startsWith("chat.")) return false;
-        if (target == EffectTable.Target.OTHERS) return true;
+        if (target == EffectTable.Target.OTHERS || spreads) return true;
         if (target == EffectTable.Target.ENTITIES || target == EffectTable.Target.SELF) return false;
         return kind.equals("blocks") || kind.startsWith("world.") || kind.equals("server.admin") || kind.equals("code");
     }
@@ -204,6 +208,7 @@ public record Effect(String command, boolean parsed, List<String> path, String m
         if (explosives > 0) o.addProperty("explosives", explosives);
         if (forks != 1) o.addProperty("forks", forks);
         if (undoable != null) o.addProperty("undoable", undoable);
+        if (spreads) o.addProperty("spreads", true);
         if (refusal != null) o.addProperty("refusal", refusal);
         if (!content.isEmpty()) {
             JsonObject c = new JsonObject();

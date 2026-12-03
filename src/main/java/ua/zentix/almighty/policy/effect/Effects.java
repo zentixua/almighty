@@ -25,8 +25,6 @@ import java.util.function.Predicate;
  */
 public final class Effects {
     private static final Logger LOG = LogUtils.getLogger();
-    /** A call with more commands than this is not read a second time (strike windows). */
-    public static final int MAX_READ_COMMANDS = 100;
 
     private final MinecraftServer server;
     private final Predicate<String> isBot;

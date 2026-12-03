@@ -506,9 +506,13 @@ public final class Bots {
         // touches blocks (an item's use can pour or place).
         String why = gm.gate().actorRefusal(agent, requester, kind, ua.zentix.almighty.policy.Node.BOTS, dim, at);
         // Principle 5 (G5, E3.9's row at this decision point): hitting another player is harm undo cannot bring back, so
-        // below the owner an owner decides first; the event cannot wait for an answer, so it is refused, saying so.
-        if (why == null && kind != null && kind.startsWith("others.")
-                && gm.effects().table().undoable(kind) == ua.zentix.almighty.policy.effect.EffectTable.Undoable.NONE) {
+        // below the owner an owner decides first; the event cannot wait for an answer, so it is refused, saying so. So is
+        // what spreads on its own, as a command's (Effect.spreads): an explosive lit, placed or set off, fire set, a fluid
+        // poured.
+        boolean spreads = "world.explosive".equals(kind)
+                || (act == Act.USE_ITEM || act == Act.USE_BLOCK) && "blocks".equals(kind) && useSpreads(player.getMainHandItem());
+        if (why == null && kind != null && (spreads || kind.startsWith("others.")
+                && gm.effects().table().undoable(kind) == ua.zentix.almighty.policy.effect.EffectTable.Undoable.NONE)) {
             why = gm.gate().unrestorableRefusal(agent, requester, kind);
         }
         if (why == null && act != Act.ATTACK && act != Act.USE_ENTITY) {
@@ -551,12 +555,27 @@ public final class Bots {
      */
     public static String useKind(net.minecraft.world.item.ItemStack held, net.minecraft.world.level.block.state.BlockState on) {
         var item = held.getItem();
-        boolean lighter = item == net.minecraft.world.item.Items.FLINT_AND_STEEL || item == net.minecraft.world.item.Items.FIRE_CHARGE;
+        boolean lighter = lighter(item);
         if (lighter && on.getBlock() instanceof net.minecraft.world.level.block.TntBlock) return "world.explosive";
         if (item == net.minecraft.world.item.Items.END_CRYSTAL || item == net.minecraft.world.item.Items.TNT_MINECART) return "world.explosive";
         if (lighter || item instanceof net.minecraft.world.item.BucketItem || item == net.minecraft.world.item.Items.BONE_MEAL
                 || held.is(net.minecraft.tags.ItemTags.AXES) || held.is(net.minecraft.tags.ItemTags.HOES) || held.is(net.minecraft.tags.ItemTags.SHOVELS)) return "blocks";
         return null;
+    }
+
+    /** Flint and steel or a fire charge: what sets fire (or lights TNT). */
+    private static boolean lighter(net.minecraft.world.item.Item item) {
+        return item == net.minecraft.world.item.Items.FLINT_AND_STEEL || item == net.minecraft.world.item.Items.FIRE_CHARGE;
+    }
+
+    /**
+     * Whether a use with {@code held} ({@link #useKind}'s {@code blocks}) sets down what changes the world on later ticks
+     * by itself, as a command placing it does ({@code EffectReader.spreads}): fire from a lighter, a fluid from a full
+     * bucket (lava, water, a fish's). Undo cannot take back its spread or flow.
+     */
+    public static boolean useSpreads(net.minecraft.world.item.ItemStack held) {
+        var item = held.getItem();
+        return lighter(item) || item instanceof net.minecraft.world.item.BucketItem && item != net.minecraft.world.item.Items.BUCKET;
     }
 
     /**

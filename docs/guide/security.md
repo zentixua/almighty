@@ -84,19 +84,15 @@ unit runs as its own user with the server's files out of reach.
   anything changed since stays. A change also records what it did to online players (inventory slots, effects,
   experience, game mode, where they stood) and the mobs and other entities it summoned, tagged `almighty.c<change>`:
   an undo takes a gift back (only the gift's own count, if more of the item came since), returns a teleported player,
-  clears given effects and removes the summoned entities that are loaded. What those summons do later belongs to the
-  change too: the crater of TNT (or a creeper, a mod's projectile) the game master summoned, and what fire it lit,
-  or lava it poured, burns as it spreads. Mobs and other entities a command moved or rewrote (`tp`, `spreadplayers`,
+  clears given effects and removes the summoned entities that are loaded. Mobs and other entities a command moved or rewrote (`tp`, `spreadplayers`,
   `data merge entity`, `attribute`, `effect`, `item replace entity`, `tag`) go back to where and what they were,
-  unless they changed or wandered more than 16 blocks since. After a command that sets off explosives (summoned TNT, a mod's strike that a data table marks
-  explosive), any explosion within 48 blocks of where it acts over the next 2 minutes belongs to the change as well,
-  so a mod's delayed strike comes back too; a player's own TNT there in that time counts with it. A mod's strike that
-  breaks blocks without an explosion (Incoming's nuclear ruins) comes back as well: the server copies the blocks there
-  when the command runs (and chunks that load later in those 2 minutes) and, before the undo, records what was
-  destroyed or set on fire since. Within that area and time, a block a player breaks counts with the strike too (a
-  block they place on air never does), and a chest takes back the contents it had when the command ran. A mod's
-  table can widen the area for its biggest strikes (`reach`). Chunks that unloaded and were struck while unloaded
-  come back only in part. Such a blast or fire drops no items, so the undo puts a chest back full without duplicates. Dropped items, the ender chest, entities a
+  unless they changed or wandered more than 16 blocks since. Explosions, fire and spreading
+  fluids are not undone: what summoned TNT or a mod's strike blows up, what fire burns and what lava or water floods
+  stay after an undo (the block the command itself placed is undone). So below the owner, a command, a build or a
+  game master's bot that sets off explosives (summoned TNT, a mod's strike that a data table marks explosive), sets
+  fire or pours a fluid needs the owner's yes first (minigame and single-player profiles lift this). `clone` and
+  `place` are undone only in part: what flows or burns out of what they copied or generated stays. Sand and gravel
+  are ordinary building: an undo takes back the block it placed, and where one has fallen to stays as it is. Dropped items, the ender chest, entities a
   script moves through Java rather than a command, and players who died in the call are not recorded. A build or undo that breaks an attached block (a door half,
   a torch, a lantern hanging from a removed ceiling) drops no item; rails and redstone wire that pop off still do.
 - **Receipts.** After a request with an effect, the player who asked gets a line in chat, such as

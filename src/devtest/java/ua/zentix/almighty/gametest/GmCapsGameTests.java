@@ -41,11 +41,12 @@ public final class GmCapsGameTests {
         if (!ok) throw new GameTestAssertException(what);
     }
 
+    /** Limits alone: what undo cannot restore (an explosive) runs without asking, so only the limits decide. */
     private static final String PROFILE = """
             version = 2
             description = "Limits under test"
             above_rights = "refuse"
-            owner_decides_unrestorable = true
+            owner_decides_unrestorable = false
             norms_example = "test"
 
             [roles.guest]

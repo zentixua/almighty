@@ -91,39 +91,20 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   asking and telling nobody, never marking the change undone; items it took from them come back only with what it
   gave others (`PlayerSnapshot.restore` with a victim; those slots are `taken` and skipped by a later undo). An
   agent's `undo {change, for}` with the victim's ticket and no `undo.any` falls back to that part (`part_of`).
-  Afterwards (F8, `audit/Afterwards`): an explosion whose direct source carries `almighty.c<change>`
-  (`mixin/ExplosionMixin`: 1.21.1 `Explosion.finalizeExplosion`, 26.x `ServerExplosion.interactWithBlocks` and
-  `createFire`, never the entity damage, so what a blast kills drops its loot), the ticks of
-  fire a change lit (`mixin/FireBlockMixin`) and of any fluid it poured (G54, G67: its flow, `mixin/FlowingFluidMixin`
-  on `FlowingFluid.tick`, so water washing a torch or crop away is the change's; G119: a falling block it placed falls and lands into it, `FallingBlockMixin`, `FallingBlockEntityMixin`, its drop suppressed; and lava's random
-  tick that lights fire nearby, `mixin/LavaFluidMixin`; fluid and fire it writes are known in turn; lit and poured positions kept in `Journal.litAt`, 65 536 at most) record into
-  that change through `Journal.extend` (`<id>.<k>.bin` beside `<id>.bin`, read after it, closed after 100 idle
-  ticks; the index's `positions` grows, `afterwards` counts the files, and its `area`, `near` and `players` take
-  what they touched, so the victim's restore finds a blast); a still-running change takes them itself. Frames a
-  throwing blast left are unwound at tick end (`Afterwards.unwind`).
-  While such a blast or fire tick records, no item or experience entity spawns (`ServerLevelMixin`), as builds drop
-  nothing. An undo first closes the change's afterwards-file on the server thread (`Journal.reverting`) and from
-  then on its TNT and fire record nothing more. Strike windows: a `command`/`function` call whose commands the
-  effect reader classifies `world.explosive` opens, for its change, a window of 48 blocks (x/z) around each place it
-  acts at for 2 minutes (`GmServer.strikes`, `Journal.strike`, 256 at most; the change is kept even if the call
-  wrote nothing, `Change.keep`); an untagged explosion centred in one
-  records into that change (a mod's delayed strike), and the result carries `explosions {undo, within, seconds}`,
-  which the summary line states (F8a, `BriefTest`; `GmBlastGameTests.delayedStrikeInWindowUndone`). Strike
-  snapshots (F8b, `audit/StrikeShots`): the same call, and any command whose effect-table entry names a `reach` whatever
-  its kind (E3.10: a mod's terraform as much as its nuke; no explosion window then), copies the block sections (air-only
-  ones as a mark) and block entity data of the loaded chunks within the table's `reach` (`EffectTable.Entry.reach`,
-  default 48 for an explosive one, at most 512)
-  and chunks loading there in the window (the loaders' chunk-load event, before anything writes to them); a chunk
-  unloading is copied as it leaves (its comparison queued for the slices) and that copy is its new baseline. When the window ends (2 ms slices at
-  tick end) or before an undo (`StrikeShots.finish`; unloaded chunks are leased first; the bridge thread waits), each
-  copy is compared with the section at its place now (whichever object holds it): destroyed or replaced positions
-  (old state not air, another block now) and new fire become the change's writes; skipped: positions any change
-  recorded through the hook meanwhile (`Journal.recordedByAny`: another agent's build in the box stays theirs) and
-  positions a player broke (the loaders' break events); a container a player used comes back without the copy's
-  contents (no duplicate). Block entity data: 8 192 tags over all snapshots. Why not the write hook alone: Incoming 3.14.3's 1 kt ruins sent 2.9 % of 194 501
-  changed positions through `LevelChunk.setBlockState`, write sections directly and swap section objects. Bounded:
-  32 768 copied sections in all, 8 192 block entities per snapshot. `-Dalmighty.strike.measure=true` logs how many
-  recorded positions the hook saw (`GmBlastGameTests.strikeWithoutExplosionUndone`, `reachKindGetsSnapshot`, `EffectTableTest.reachReadAndBounded`).
+  Explosions, fire and spreading fluids are not undoable: undo reverts only what the GM's own operations recorded,
+  and a blast, a fire's spread or a fluid's flow happens on later ticks, outside any change. The effect tables say so
+  (`world.explosive` defaults to `undoable: none`; the effect reader makes any command that summons or places an
+  explosive, or places fire or a fluid, `none`, `Effect.spreads`), so below the owner such a command asks the owner
+  (the `undoable.none` row, principle 5); a `build` placing fire, a fluid or an explosive is refused below the owner
+  until an owner decides (`gate.unrestorableRefusal`) and its change is marked partial. `clone` and `place` are
+  `partial`: their own writes come back, what flows or burns out of what they copied or generated does not; they do
+  not ask. What the command itself wrote (the TNT or lava block) is recorded as any write; what spreads from it is not.
+  A blast inside a GM call (a command damaging an end crystal) is never recorded: `mixin/ExplosionMixin` steps the
+  change out while the explosion destroys blocks (`Journal.blastStarts/blastEnds`), so an undo cannot put a chest
+  back full beside its drops (`GmJournalGameTests.aBlastInsideACallIsNotUndoneAndDuplicatesNothing`; PR 5b, which
+  deletes the write hook, revisits it). A falling block is ordinary building: undoable, and where it lands is kept
+  (a conflict, never a duplicate; `fallenSandIsKeptAndNothingDuplicated`). A GM bot that lights or places an
+  explosive, sets fire or empties a full bucket meets the same row at its act (`Bots.useSpreads`).
   Killed living entities (E3.4, `mixin/LivingEntityDeathMixin` on `die`): inside GM work the entity's data (health set
   to its maximum), UUID and place go into the change (record type 12) with the item drops and orbs its death spawned
   (tagged `almighty.k<change>` by `ServerLevelMixin`); an undo brings it back through vanilla's `summon` (a new UUID, no

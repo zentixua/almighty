@@ -110,4 +110,18 @@ class DecideTest {
         assertEquals(Decide.Outcome.REFUSE, d.outcome());
         assertEquals(Set.of("others.harm"), d.missing());
     }
+
+    /**
+     * Principle 5: a block write the requester runs lands on their own things, unless what it sets off spreads on its
+     * own (a blast, fire, a fluid, a falling block): then it lands on the world and, not undoable, asks the owner.
+     */
+    @Test
+    void whatSpreadsLandsOnTheWorld() {
+        java.util.function.BiFunction<String, Boolean, Effect> write = (undo, spreads) -> new Effect("setblock", true, List.of("setblock"), "setblock",
+                "blocks", Set.of(), EffectTable.Target.SELF, Map.of(), false, "minecraft:overworld", List.of(), ContentLimits.Amounts.NONE,
+                0, 1, null, 0, 0, undo, List.of(), true, spreads, Map.of());
+        assertEquals(false, write.apply("journal", false).unrestorable(), "stone on their own place");
+        assertEquals(false, write.apply("none", false).unrestorable(), "their own things, though not undoable");
+        assertEquals(true, write.apply("none", true).unrestorable(), "lava poured: its flow is the world's");
+    }
 }

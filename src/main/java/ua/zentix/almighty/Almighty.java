@@ -28,24 +28,8 @@ public final class Almighty {
         if (gm != null) gm.tickStart();
     }
 
-    /**
-     * A chunk became a full chunk on the server (the loader's chunk-load event): an open strike window copies it before
-     * anything can write to it (F8b; a mod loads its strike's target and strikes it in the same tick).
-     */
-    public static void chunkLoaded(net.minecraft.server.level.ServerLevel level, net.minecraft.world.level.chunk.LevelChunk chunk) {
-        GmServer gm = GmServer.of(level.getServer());
-        if (gm == null) return;
-        try {
-            gm.strikeShots().loaded(level, chunk);
-        } catch (RuntimeException e) {
-            com.mojang.logging.LogUtils.getLogger().warn("Almighty strike: copying a loaded chunk failed: {}", e.toString());
-        }
-    }
-
-    /** A player broke the block at {@code pos} (the loader's event): never a strike's to take back (F8b). */
+    /** A player broke the block at {@code pos} (the loader's event). */
     public static void playerBroke(net.minecraft.world.level.Level level, net.minecraft.core.BlockPos pos) {
-        GmServer gm = level instanceof net.minecraft.server.level.ServerLevel l ? GmServer.of(l.getServer()) : null;
-        if (gm != null) gm.strikeShots().playerBroke(pos);
         // Broken inside GM work (a bot's program): recorded with the drops it spawns next, so an undo puts it back only
         // after taking every drop back, from the ground or the bot; drops someone else has keep it broken (E3.6, G12).
         ua.zentix.almighty.audit.Journal.Change c = ua.zentix.almighty.audit.Journal.current();
@@ -72,12 +56,12 @@ public final class Almighty {
     public static boolean gmDamageRefused(net.minecraft.world.entity.LivingEntity victim, net.minecraft.world.damagesource.DamageSource source) {
         if (!(victim.level() instanceof net.minecraft.server.level.ServerLevel l)) return false;
         boolean bot = source.getEntity() instanceof net.minecraft.server.level.ServerPlayer;
-        long change = bot ? 0 : Math.max(ua.zentix.almighty.audit.Afterwards.changeOf(source.getEntity()),
-                ua.zentix.almighty.audit.Afterwards.changeOf(source.getDirectEntity()));
+        long change = bot ? 0 : Math.max(ua.zentix.almighty.audit.Journal.changeOf(source.getEntity()),
+                ua.zentix.almighty.audit.Journal.changeOf(source.getDirectEntity()));
         GmServer gm = null;
         if (!bot && change == 0 && !(victim instanceof net.minecraft.server.level.ServerPlayer && source.getEntity() == victim)) {
             // G118: what a change set on players without summoning it: a mob it moved or rewrote (its entity
-            // snapshots), what a mob it summoned made (a vex's owner, an arrow's shooter), a blast in its strike window.
+            // snapshots), what a mob it summoned made (a vex's owner, an arrow's shooter).
             gm = GmServer.of(l.getServer());
             if (gm != null) change = gm.attributed(victim, source);
         }
@@ -85,23 +69,6 @@ public final class Almighty {
         if (gm == null) gm = GmServer.of(l.getServer());
         if (gm == null) return false;
         return bot ? gm.bots().damageRefusal(victim, source) != null : gm.summonedDamageRefusal(victim, change) != null;
-    }
-
-    /** A player used the block at {@code pos} (the loader's event): a container's copy is stale (F8b). */
-    public static void playerUsed(net.minecraft.world.level.Level level, net.minecraft.core.BlockPos pos) {
-        GmServer gm = level instanceof net.minecraft.server.level.ServerLevel l ? GmServer.of(l.getServer()) : null;
-        if (gm != null) gm.strikeShots().playerUsed(pos);
-    }
-
-    /** A full chunk is about to unload (the loader's event): an open strike window compares its copy now (F8b). */
-    public static void chunkUnloading(net.minecraft.server.level.ServerLevel level, net.minecraft.world.level.chunk.LevelChunk chunk) {
-        GmServer gm = GmServer.of(level.getServer());
-        if (gm == null) return;
-        try {
-            gm.strikeShots().unloading(level, chunk);
-        } catch (RuntimeException e) {
-            com.mojang.logging.LogUtils.getLogger().warn("Almighty strike: copying an unloading chunk failed: {}", e.toString());
-        }
     }
 
     public static void tickEnd(MinecraftServer server) {

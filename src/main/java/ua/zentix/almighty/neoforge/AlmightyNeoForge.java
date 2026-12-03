@@ -91,12 +91,6 @@ public final class AlmightyNeoForge {
         bus.addListener((ServerStartedEvent e) -> Almighty.started(e.getServer()));
         bus.addListener((ServerTickEvent.Pre e) -> Almighty.tickStart(e.getServer()));
         bus.addListener((ServerTickEvent.Post e) -> Almighty.tickEnd(e.getServer()));
-        // Before any listener that could write to the chunk: a strike window copies it as it loads (F8b).
-        bus.addListener(EventPriority.HIGHEST, (net.neoforged.neoforge.event.level.ChunkEvent.Load e) -> {
-            if (e.getLevel() instanceof net.minecraft.server.level.ServerLevel level && e.getChunk() instanceof net.minecraft.world.level.chunk.LevelChunk chunk) {
-                Almighty.chunkLoaded(level, chunk);
-            }
-        });
         // E2.12 (ADR-15): a GM bot's world acts are decided at these events with the driving subject's rights; first
         // (HIGHEST), so a refused act is cancelled before anyone acts on it. Real players' events are untouched.
         //? if >=26.1 {
@@ -133,21 +127,13 @@ public final class AlmightyNeoForge {
         bus.addListener(EventPriority.HIGHEST, (net.neoforged.neoforge.event.entity.player.AttackEntityEvent e) -> {
             if (Almighty.botActRefused(e.getEntity(), ua.zentix.almighty.bot.Bots.Act.ATTACK, e.getEntity().level(), e.getTarget().blockPosition(), e.getTarget())) e.setCanceled(true);
         });
-        // A player's own breaking and use are never a strike's to take back (F8b); listening changes nothing.
+        // A bot's break inside GM work is recorded with its drops (G12); listening changes nothing.
         //? if >=26.1 {
         /*bus.addListener(EventPriority.LOWEST, (net.neoforged.neoforge.event.level.block.BreakBlockEvent e) -> {
         *///?} else {
         bus.addListener(EventPriority.LOWEST, (net.neoforged.neoforge.event.level.BlockEvent.BreakEvent e) -> {
         //?}
             if (!e.isCanceled() && e.getLevel() instanceof net.minecraft.world.level.Level level) Almighty.playerBroke(level, e.getPos());
-        });
-        bus.addListener(EventPriority.LOWEST, (net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.RightClickBlock e) -> {
-            if (!e.isCanceled()) Almighty.playerUsed(e.getLevel(), e.getPos());
-        });
-        bus.addListener(EventPriority.HIGHEST, (net.neoforged.neoforge.event.level.ChunkEvent.Unload e) -> {
-            if (e.getLevel() instanceof net.minecraft.server.level.ServerLevel level && e.getChunk() instanceof net.minecraft.world.level.chunk.LevelChunk chunk) {
-                Almighty.chunkUnloading(level, chunk);
-            }
         });
         // Normal priority: GM tickets are removed before Incoming's StopDrain (LOWEST) waits for generation.
         bus.addListener((ServerStoppingEvent e) -> Almighty.stopping(e.getServer()));

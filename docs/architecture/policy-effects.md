@@ -77,7 +77,14 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   below the owner; `particle` `count` 10 000, its kind by who sees it), `box` (the two coordinate arguments of the box it
   writes: the tick's volume bound and the blocks quota), and `undoable` (E3.8, ADR-2: `journal|partial|none`, what an
   undo of its change brings back; a kind's default in the tables' top-level `undoable`, an entry's own value or values
-  by target win; an unnamed kind is none; shown in `/almighty check`, the effect JSON and each command's result line).
+  by target win; an unnamed kind is none; shown in `/almighty check`, the effect JSON and each command's result line;
+  `world.explosive` is none, and any command that summons or places an explosive, or places fire, a fluid (a source or
+  a waterlogged block), is none whatever its entry says, `EffectReader.spreads` (a falling block is ordinary building:
+  undoable, where it lands is kept): what explodes, spreads or flows on later ticks is no write of the GM's own operation; such an effect, `Effect.spreads`, lands
+  on the world whoever runs it, so below the owner it asks the owner, `GmDecideGameTests.whatUndoCannotRestoreAsksTheOwner`). An entry's `reach` (blocks, at most
+  512, none when absent) widens the box its command holds for its request (`CommandZones`, `world/Holds`). `clone` and
+  `place` are `partial` in vanilla's table: their own writes come back; what flows or burns out of what they copied or
+  generated does not, and they do not ask.
   Every kind marked journal somewhere has a GameTest that performs and reverts it, marked `@UndoCase`
   (`GmUndoKindGameTests.everyJournalKindHasATest` reads each marked command and fails on a kind without one;
   `EffectTableTest.shippedUndoable`). `Decide` is the pure decision by layers (content limits →

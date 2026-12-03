@@ -465,7 +465,8 @@ public final class GmBotGameTests {
     }
 
     /**
-     * G62, G64: using an item is decided by what it does (flint and steel on TNT is an explosion), damage the bot deals
+     * G62, G64: using an item is decided by what it does (flint and steel on TNT is an explosion, on stone fire the owner
+     * decides first, an axe a block change), damage the bot deals
      * by any means is decided as its blow would be, and a refusal names who can allow it in the bot's inbox.
      */
     @GameTest(template = "floor", batch = "gm_bot_items", timeoutTicks = 200, skyAccess = true)
@@ -488,8 +489,12 @@ public final class GmBotGameTests {
             String lit = gm.bots().refusal(bot.player(), ua.zentix.almighty.bot.Bots.Act.USE_BLOCK, h.getLevel(), tnt, null);
             check(lit != null && lit.contains("world.explosive"), "lighting TNT is an explosion this agent is denied: " + lit);
             check(bot.describe(0).toString().contains("can allow it"), "the inbox says who can allow it: " + bot.describe(0));
+            // Fire set on stone spreads on its own, which undo cannot take back: an owner decides first (Bots.useSpreads).
+            String fire = gm.bots().refusal(bot.player(), ua.zentix.almighty.bot.Bots.Act.USE_BLOCK, h.getLevel(), tnt.below(), null);
+            check(fire != null && fire.contains("an owner decides first"), "flint and steel on stone asks the owner: " + fire);
+            bot.player().setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.IRON_AXE));
             check(gm.bots().refusal(bot.player(), ua.zentix.almighty.bot.Bots.Act.USE_BLOCK, h.getLevel(), tnt.below(), null) == null,
-                    "flint and steel on stone is a block change the builder holds");
+                    "an axe on stone is a block change the builder holds");
             var named = h.spawn(Gt.PIG, new Vec3(12.5, GROUND, 10.5));
             named.setCustomName(net.minecraft.network.chat.Component.literal("Babe"));
             String shot = gm.bots().damageRefusal(named, h.getLevel().damageSources().playerAttack(bot.player()));

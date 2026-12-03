@@ -110,7 +110,6 @@ public final class GmServer {
     private final Rules rules;
     private final Bots bots;
     private final ua.zentix.almighty.policy.effect.Effects effects;
-    private final ua.zentix.almighty.audit.StrikeShots strikeShots;
     private final Dispatch dispatch;
     private final Tickets tickets = new Tickets(System::currentTimeMillis);
     /** Players' requests as leased work items (scaling X1). */
@@ -225,7 +224,6 @@ public final class GmServer {
             }
             return false;
         });
-        this.strikeShots = new ua.zentix.almighty.audit.StrikeShots(journal, areas);
         rules.declareDocument();
         // Document writes become file pointers of the change that made them (E4.3): undo {change} restores files too.
         this.documents = new ua.zentix.almighty.documents.DocumentChanges(journal,
@@ -952,12 +950,7 @@ public final class GmServer {
         usedThisTick += System.nanoTime() - jobsStart;
         areas.tick(server.getTickCount());
         closeRuleChanges(false);
-        ua.zentix.almighty.audit.Afterwards.unwind();
-        try {
-            strikeShots.tick();
-        } catch (RuntimeException e) {
-            LOG.warn("Almighty strike: comparing a snapshot failed: {}", e.toString());
-        }
+        Journal.unwindBlasts();
         // The owner's journal bounds, read again as the config file changes (E3.7).
         if (server.getTickCount() % 20 == 0) journal.limits(journalBytes(), journalAge());
         journal.flush();
@@ -1051,7 +1044,6 @@ public final class GmServer {
         jobs.cancelAll();
         status.stop();
         closeRuleChanges(true);
-        strikeShots.stop();
         consistency.stop();
         journal.stop();
         audit.stop();
@@ -1106,9 +1098,9 @@ public final class GmServer {
 
     /**
      * G118: the change behind damage whose source carries no change tag, or 0: a mob a change acted on within the last two
-     * minutes ({@link Journal#actedOn}), the owner of what hit (a summoned evoker's vex, a tagged skeleton's arrow), a
-     * blast centred in a change's strike window. Only for victims that are someone's (others' players and pets): a
-     * mob's fight with a mob costs nothing more. Server thread.
+     * minutes ({@link Journal#actedOn}), the owner of what hit (a summoned evoker's vex, a tagged skeleton's arrow). An
+     * untagged blast is nobody's: explosions are not attributed by place. Only for victims that are someone's (others'
+     * players and pets): a mob's fight with a mob costs nothing more. Server thread.
      */
     long attributed(net.minecraft.world.entity.LivingEntity victim, net.minecraft.world.damagesource.DamageSource source) {
         if (!(victim instanceof net.minecraft.server.level.ServerPlayer) && !(victim instanceof net.minecraft.world.entity.OwnableEntity)) return 0;
@@ -1119,12 +1111,9 @@ public final class GmServer {
             net.minecraft.world.entity.Entity owner = e instanceof net.minecraft.world.entity.OwnableEntity o ? o.getOwner()
                     : e instanceof net.minecraft.world.entity.TraceableEntity t ? t.getOwner() : null;
             if (owner != null && !(owner instanceof net.minecraft.server.level.ServerPlayer)) {
-                id = Math.max(ua.zentix.almighty.audit.Afterwards.changeOf(owner), journal.actedOn(owner.getUUID()));
+                id = Math.max(Journal.changeOf(owner), journal.actedOn(owner.getUUID()));
                 if (id > 0) return id;
             }
-        }
-        if (source.is(net.minecraft.tags.DamageTypeTags.IS_EXPLOSION) && source.getEntity() == null) {
-            return journal.strikeAt(ua.zentix.almighty.world.Dims.id((net.minecraft.server.level.ServerLevel) victim.level()), victim.getX(), victim.getZ());
         }
         return 0;
     }
@@ -1969,70 +1958,6 @@ public final class GmServer {
         if (p == null) throw RpcException.conflict(r.ticket().name() + " is offline: a request runs as its player, who must be online");
         int level = Math.max(Mc.opLevel(server, p.getGameProfile()), Nodes.role(p.getUUID()).commandLevel());
         return new ua.zentix.almighty.act.CommandRunner.As(Math.min(level, r.ceiling().commandLevel()), p);
-    }
-
-    /**
-     * Feedback F8 (and F8a's answer): before a {@code command} or {@code function} call runs, its commands are read by
-     * effect; each one the reader classifies {@code world.explosive} opens a strike window of the call's change around
-     * every place it acts at (its source's position if it names none), so a delayed strike's untagged blasts there
-     * are journaled too ({@link Journal#strike}). Any command whose effect-table entry names a {@code reach}, whatever
-     * its kind (a mod's terraform as much as its nuke, E3.10), also gets an area snapshot of that reach
-     * ({@link ua.zentix.almighty.audit.StrikeShots}): what it changes there without the write hook (sections written
-     * straight, swapped section objects) is recorded when the window closes; an explosive command without one gets the
-     * window's own reach. Returns the explosive commands (empty: none, or no change records this call), for the
-     * result's {@code explosions} line. Server thread; never fails the call.
-     */
-    public java.util.List<String> strikes(ua.zentix.almighty.bridge.Caller caller, String method, JsonObject params,
-                                          ua.zentix.almighty.act.CommandRunner.As as) {
-        Journal.Change change = Journal.current();
-        if (change == null) return java.util.List.of();
-        try {
-            java.util.List<String> commands = Confirmations.commands(method, params);
-            if (commands.size() > ua.zentix.almighty.policy.effect.Effects.MAX_READ_COMMANDS) return java.util.List.of();
-            net.minecraft.commands.CommandSourceStack source = ua.zentix.almighty.act.CommandRunner.sourceFor(server,
-                    new ua.zentix.almighty.bridge.Args(params, caller), as);
-            java.util.List<String> out = new ArrayList<>();
-            for (var e : effects.read(source, commands, caller.requester())) {
-                boolean explosive = e.kinds().contains("world.explosive");
-                // The table's reach for this command (a nuke's ruins reach far beyond a missile's crater; a mod's
-                // terraform names its own), else the window's for an explosive one; no reach and not explosive: nothing.
-                var match = e.matched() == null ? null : effects.table().lookup(java.util.List.of(e.matched().split("\\.")));
-                int named = match != null ? match.entry().reach() : 0;
-                if (!explosive && named <= 0) continue;
-                int reach = named > 0 ? named : Journal.STRIKE_REACH;
-                if (explosive) out.add(e.command());
-                // Kept even if the call itself writes nothing: a delayed strike records into it later (F8 review).
-                change.keep();
-                String dim = e.dim() != null ? e.dim() : ua.zentix.almighty.platform.Mc.id(source.getLevel().dimension()).toString();
-                // F8b: the box is copied too, so what a mod breaks without an Explosion is recorded when the window closes.
-                net.minecraft.server.level.ServerLevel level = dim.equals(ua.zentix.almighty.platform.Mc.id(source.getLevel().dimension()).toString())
-                        ? source.getLevel() : ua.zentix.almighty.world.Dims.level(server, dim);
-                java.util.List<int[]> at = new ArrayList<>(e.places().subList(0, Math.min(16, e.places().size())));
-                if (at.isEmpty()) at.add(new int[] {(int) Math.floor(source.getPosition().x), 0, (int) Math.floor(source.getPosition().z)});
-                for (int[] p : at) {
-                    // Untagged explosions centred near it belong to an explosive command's change only.
-                    if (explosive) journal.strike(change.id, dim, p[0], p[2]);
-                    if (level != null) strikeShots.take(change.id, level, p[0], p[2], reach);
-                }
-            }
-            return out;
-        } catch (RpcException | RuntimeException e) {
-            LOG.debug("Almighty: strike windows skipped: {}", e.toString());
-            return java.util.List.of();
-        }
-    }
-
-    /** The {@code explosions} line of an explosive command's result: what its undo covers. */
-    public static JsonObject explosions() {
-        JsonObject o = new JsonObject();
-        o.addProperty("undo", true);
-        o.addProperty("within", Journal.STRIKE_REACH);
-        o.addProperty("seconds", Journal.STRIKE_TICKS / 20);
-        return o;
-    }
-
-    public ua.zentix.almighty.audit.StrikeShots strikeShots() {
-        return strikeShots;
     }
 
     public ua.zentix.almighty.policy.effect.Effects effects() {
@@ -3074,43 +2999,6 @@ public final class GmServer {
         final Journal.Part only = victim;
         // Claimed before the file is read (final audit: parallel undos of one large change each read it whole).
         if (!reverting.add(id)) throw RpcException.conflict("Change " + id + " is being undone already");
-        // What its TNT and fire do from now on is no longer its own (F8); what they did is closed into its file first.
-        if (only == null) {
-            try {
-                if (server.isSameThread()) {
-                    strikeShots.close(id);
-                    journal.reverting(id, true);
-                }
-                else {
-                    // F8b: a strike's snapshot is compared first, in slices at tick end (a nuke's took 200 ms whole); the
-                    // undo waits for it here, on the bridge thread.
-                    onMain(() -> strikeShots.finish(id)).get(10, TimeUnit.SECONDS).get(45, TimeUnit.SECONDS);
-                    // A late run after the timeout below must not mark the change reverting for good (F8 review).
-                    java.util.concurrent.atomic.AtomicBoolean gaveUp = new java.util.concurrent.atomic.AtomicBoolean();
-                    try {
-                        onMain(() -> {
-                            synchronized (gaveUp) {
-                                if (!gaveUp.get()) {
-                                    // F8b: what the strike broke since the snapshot is recorded before the file is read.
-                                    strikeShots.close(id);
-                                    journal.reverting(id, true);
-                                }
-                            }
-                            return null;
-                        }).get(10, TimeUnit.SECONDS);
-                    } catch (Exception e) {
-                        synchronized (gaveUp) {
-                            gaveUp.set(true);
-                        }
-                        throw e;
-                    }
-                }
-            } catch (Exception e) {
-                reverting.remove(id);
-                journal.reverting(id, false);
-                throw RpcException.unavailable("Change " + id + " cannot be undone right now: the server thread did not answer");
-            }
-        }
         final Journal.Records rec;
         final List<Object[]> pieces;
         // Positions skipped for a block whose mod is gone: the change is then not wholly undone and stays revertible
@@ -3241,14 +3129,12 @@ public final class GmServer {
             }
         } catch (RpcException | RuntimeException | Error e) {
             reverting.remove(id);
-            journal.reverting(id, false);
             throw e;
         }
         // Checked again now that this revert holds the id: another may have finished while the file was read.
         JsonObject again = journal.describe(id);
         if (again == null || again.has("undone_by")) {
             reverting.remove(id);
-            journal.reverting(id, false);
             throw RpcException.conflict("Change " + id + " was already undone");
         }
         final int skippedFinal = missingSkipped;
@@ -3340,7 +3226,6 @@ public final class GmServer {
             CompletableFuture.allOf(started.stream().map(Job::done).toArray(CompletableFuture[]::new)).thenRun(() -> server.execute(() -> {
                 if (whole && started.stream().allMatch(j -> j.state() == Job.State.DONE)) journal.undone(id, by);
                 reverting.remove(id);
-                journal.reverting(id, false);
             }));
             JsonArray jobs = new JsonArray();
             for (Job j : started) jobs.add(j.id());
@@ -3369,7 +3254,6 @@ public final class GmServer {
         result.whenComplete((o, e) -> {
             if (e != null) {
                 reverting.remove(id);
-                journal.reverting(id, false);
             }
         });
         // E3.8 (ADR-2): every revert result says what it restored, kept and missed; blocks once their pieces finished

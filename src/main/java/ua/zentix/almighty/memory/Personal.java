@@ -2,7 +2,6 @@ package ua.zentix.almighty.memory;
 
 import com.google.gson.JsonObject;
 import ua.zentix.almighty.policy.Confirmations;
-import ua.zentix.almighty.policy.DenyList;
 
 import java.util.List;
 import java.util.Locale;
@@ -38,7 +37,7 @@ public final class Personal {
         if (commands.isEmpty()) return false;
         for (String c : commands) {
             boolean acts = false;
-            for (String seg : DenyList.segments(c)) {
+            for (String seg : ua.zentix.almighty.policy.Facts.segments(c)) {
                 String root = root(seg);
                 if (root.equals("execute") || root.equals("return")) continue;
                 if (!SELF_ONLY.contains(root)) return false;

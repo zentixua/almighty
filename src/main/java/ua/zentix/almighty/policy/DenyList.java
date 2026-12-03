@@ -5,6 +5,12 @@ import com.google.gson.JsonObject;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.world.UnsafeRegions;
 
+import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.ParseResults;
+import com.mojang.brigadier.context.StringRange;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.arguments.coordinates.Coordinates;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -14,82 +20,83 @@ import java.util.regex.Pattern;
 /**
  * Built-in deny list: calls and commands known to crash, freeze or stop the server, refused for every agent and every
  * harness (formerly the Claude-only {@code mcp/gm/crash_guard.py}). An accident guard, not security: a determined
- * script can always reach the JVM, which is why the engine is owner-only (plan 4.12). Checked once per bridge call
- * ({@link #check(String, JsonObject)}) and again for every GM command at run time ({@link #command}), so commands that
- * scripts and rules issue are covered too.
+ * script can always reach the JVM, which is why the engine is owner-only (plan 4.12). Commands are read on vanilla's
+ * parse ({@link CommandWalk#read}): the command that finally runs ({@code execute … run} and {@code return run}
+ * followed, aliases named by their target), its numbers and coordinates as parsed, so no spelling, case or alias passes
+ * and no text that only mentions a command is refused. Checked for every bridge call before anyone is asked
+ * ({@link #check} on the bridge thread, {@link #commands} on the server thread) and again for every GM command at run
+ * time ({@link #command}), so commands that scripts and rules issue are covered too.
  */
 public final class DenyList {
     public static final double TICK_RATE_MAX = 100;
 
-    private record Rule(Pattern pattern, String why) {}
+    /** The methods whose commands are read on the parse ({@link #commands}, server thread). */
+    public static final java.util.Set<String> COMMAND_METHODS = java.util.Set.of("command", "function", "bot.act");
 
-    private static final List<Rule> COMMANDS = List.of(
-            new Rule(Pattern.compile("^save-off\\b|^save-all\\s+flush\\b", Pattern.CASE_INSENSITIVE),
-                    "stops or breaks the server; the owner can run it in the console"),
+    /**
+     * E6.2: vanilla's reload and datapack enable|disable hold the server thread for the whole reload. On their own as a
+     * command line the server runs them off the tick ({@code act/Reloads}); inside a function or behind {@code execute
+     * … run} they would run vanilla's way, so there they are refused.
+     */
+    private static final String RELOAD_WHY = "reload and datapack enable|disable hold the server for the whole reload this way; send each as"
+            + " its own line of a command call: the server runs it off the tick";
+    private static final String GM_WHY = "/gm is a player's own message to the game master; the GM never speaks in a player's name";
+
+    /** Commands refused by the literals they start with (the command that finally runs, aliases resolved). */
+    private static final Map<List<String>, String> DENIED = Map.of(
+            List.of("save-off"), "stops or breaks the server; the owner can run it in the console",
+            List.of("save-all", "flush"), "stops or breaks the server; the owner can run it in the console",
             // E6.1: stop runs through the restart wrapper (countdown, vanilla stop, exit code), only as a command call of
             // its own: never in a function, under execute, from a script, a rule or a bot, where vanilla would halt at once.
-            new Rule(Pattern.compile("^stop\\b", Pattern.CASE_INSENSITIVE),
-                    "stop runs only as a command call of its own (commands: [\"stop\"]), through the restart wrapper"),
-            new Rule(Pattern.compile("^forceload\\s+add\\b", Pattern.CASE_INSENSITIVE),
-                    "forceload add loads chunks synchronously and for good: for a distant place use area.prepare"),
-            new Rule(Pattern.compile("^gm\\b", Pattern.CASE_INSENSITIVE),
-                    "/gm is a player's own message to the game master; the GM never speaks in a player's name"),
-            new Rule(Pattern.compile("^almighty\\b", Pattern.CASE_INSENSITIVE),
-                    "agents, tokens and the policy are the owner's: the owner runs /almighty in the console or in game"));
-    /**
-     * Numbers past which a setting freezes or crashes the server (G98), for every caller: the tick rate, random ticks
-     * per section, and how far one function or fork may run (the watchdog stops a tick that never ends). Names as
-     * 1.21.1 and 26.x spell them (randomTickSpeed and random_tick_speed, maxCommandChainLength and max_command_sequence_length, maxCommandForkCount and max_command_forks); the value persists, so a crash would repeat at
-     * every start.
-     */
-    private record Cap(Pattern pattern, double max, String what) {}
+            List.of("stop"), "stop runs only as a command call of its own (commands: [\"stop\"]), through the restart wrapper",
+            List.of("forceload", "add"), "forceload add loads chunks synchronously and for good: for a distant place use area.prepare",
+            List.of("gm"), GM_WHY,
+            List.of("almighty"), "agents, tokens and the policy are the owner's: the owner runs /almighty in the console or in game",
+            List.of("reload"), RELOAD_WHY,
+            List.of("datapack", "enable"), RELOAD_WHY,
+            List.of("datapack", "disable"), RELOAD_WHY);
 
-    private static final String GAMERULE = "^gamerule\\s+(?:minecraft:)?";
-    private static final String VALUE = "\\s+(\\d+(?:\\.\\d+)?)";
-    private static final List<Cap> CAPS = List.of(
-            new Cap(Pattern.compile("^tick\\s+rate" + VALUE, Pattern.CASE_INSENSITIVE), TICK_RATE_MAX, "/tick rate"),
-            new Cap(Pattern.compile(GAMERULE + "random_?tick_?speed" + VALUE, Pattern.CASE_INSENSITIVE), 100, "randomTickSpeed"),
-            new Cap(Pattern.compile(GAMERULE + "max_?command_?(?:chain|sequence)_?length" + VALUE, Pattern.CASE_INSENSITIVE), 1_048_576, "maxCommandChainLength"),
-            new Cap(Pattern.compile(GAMERULE + "max_?command_?forks?(?:_?count)?" + VALUE, Pattern.CASE_INSENSITIVE), 1_048_576, "maxCommandForkCount"));
-    private static final Pattern FAR_COMMAND = Pattern.compile("^(tp|teleport|spreadplayers|fill|clone|setblock|place|forceload)\\b",
-            Pattern.CASE_INSENSITIVE);
+    /**
+     * Numbers past which a setting freezes or crashes the server (G98), for every caller: random ticks per section and
+     * how far one function or fork may run (the watchdog stops a tick that never ends). Keyed by the game rule's name
+     * folded ({@link #rule}), so 1.21.1's randomTickSpeed and 26.x's minecraft:random_tick_speed are one entry; the
+     * value persists, so a crash would repeat at every start. The tick rate's cap is {@link #TICK_RATE_MAX}.
+     */
+    private record Cap(double max, String what) {}
+
+    private static final Map<String, Cap> RULE_CAPS = Map.of(
+            "randomtickspeed", new Cap(100, "randomTickSpeed"),
+            "maxcommandchainlength", new Cap(1_048_576, "maxCommandChainLength"),
+            "maxcommandsequencelength", new Cap(1_048_576, "maxCommandChainLength"),
+            "maxcommandforkcount", new Cap(1_048_576, "maxCommandForkCount"),
+            "maxcommandforks", new Cap(1_048_576, "maxCommandForkCount"));
+    /** Commands whose coordinates place, load or move something there: refused in a mod's unsafe region (E2.9). */
+    private static final java.util.Set<String> FAR = java.util.Set.of("teleport", "tp", "spreadplayers", "fill", "clone", "setblock",
+            "place", "forceload");
+    /** The reload wrapper's lines as text (E6.2: {@link #plainReload}, what {@code act/Reloads} takes off the tick). */
+    private static final Pattern PLAIN_RELOAD = Pattern.compile("^(reload|datapack\\s+(enable|disable))\\b", Pattern.CASE_INSENSITIVE);
+    /** A number in a JSON string a build or area call carries ("20000000 64 0"): a plain token. */
     private static final Pattern NUMBER = Pattern.compile("(?<![\\w.~^])-?\\d+(?:\\.\\d+)?");
-    private static final Pattern RUN = Pattern.compile("\\brun\\s+");
-    /** Commands that run another command after {@code run}: {@code execute … run}, {@code return run}. */
-    private static final Pattern EXECUTE = Pattern.compile("^(execute|return)\\b", Pattern.CASE_INSENSITIVE);
     private static final Pattern MACRO = Pattern.compile("\\$\\((\\w+)\\)");
 
     private DenyList() {}
 
-    /** Refuse a bridge call before it runs: 403 {@code denied} with the reason. */
+    /** Refuse a bridge call before it runs: 403 {@code denied} with the reason (bridge thread; commands: {@link #commands}). */
     public static void check(String method, JsonObject params) throws RpcException {
+        // The parse below runs on the server thread: the call's size is bounded here first, on the bridge thread.
+        if (params != null && method.equals("command") && strings(params.get("commands")).size() > ua.zentix.almighty.act.CommandRunner.MAX_COMMANDS) {
+            throw RpcException.badRequest("commands: 1 to " + ua.zentix.almighty.act.CommandRunner.MAX_COMMANDS + " commands");
+        }
+        if (params != null && method.equals("function") && Confirmations.commands("function", params).size() > ua.zentix.almighty.act.CommandRunner.MAX_LINES) {
+            throw RpcException.badRequest("lines: at most " + ua.zentix.almighty.act.CommandRunner.MAX_LINES + " lines");
+        }
         String why = reason(method, params == null ? new JsonObject() : params);
         if (why != null) throw new RpcException(403, "denied", why);
     }
 
-    /** The reason a call is refused, or null. */
+    /** The reason a call is refused by what needs no server (scripts, regions in plain numbers), or null. */
     public static String reason(String method, JsonObject p) {
         switch (method) {
-            case "command" -> {
-                List<String> cs = strings(p.get("commands"));
-                // The one stop that passes: a command call whose only line is stop (E6.1, the restart wrapper).
-                if (cs.size() == 1 && plainStop(cs.get(0))) return null;
-                for (String c : cs) {
-                    // E6.2: a plain reload or datapack enable|disable line runs off the tick (act/Reloads).
-                    if (plainReload(c)) continue;
-                    String why = command(c);
-                    if (why != null) return why;
-                }
-            }
-            case "function" -> {
-                JsonObject args = p.get("args") instanceof JsonObject o ? o : new JsonObject();
-                for (String line : logicalLines(strings(p.get("lines")))) {
-                    String expanded = expand(line, args);
-                    if (RELOAD.matcher(strip(expanded)).find()) return "\"" + clip(strip(expanded)) + "\": " + RELOAD_WHY;
-                    String why = command(expanded);
-                    if (why != null) return why;
-                }
-            }
             case "script" -> {
                 return script(string(p.get("code")));
             }
@@ -107,18 +114,51 @@ public final class DenyList {
                 UnsafeRegions.Region r = unsafe(p.get("pos"));
                 if (r != null) return r.bot();
             }
+            default -> {
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Refuse a call's commands read on the parse (server thread): 403 {@code denied}. A command call's lines, a
+     * function's (continued lines joined, macros filled), a bot's typed {@code /command}s; parsed with {@code source}
+     * at full level, so whoever runs them later is covered.
+     */
+    public static void commands(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String method, JsonObject p)
+            throws RpcException {
+        String why = commandsReason(dispatcher, source, method, p == null ? new JsonObject() : p);
+        if (why != null) throw new RpcException(403, "denied", why);
+    }
+
+    /** The reason a call's commands are refused ({@link #commands}), or null. */
+    public static String commandsReason(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String method, JsonObject p) {
+        switch (method) {
+            case "command" -> {
+                List<String> cs = strings(p.get("commands"));
+                // The one stop that passes: a command call whose only line is stop (E6.1, the restart wrapper).
+                if (cs.size() == 1 && plainStop(cs.get(0))) return null;
+                for (String c : cs) {
+                    // E6.2: a plain reload or datapack enable|disable line runs off the tick (act/Reloads).
+                    if (plainReload(c)) continue;
+                    String why = command(dispatcher, source, c, false);
+                    if (why != null) return why;
+                }
+            }
+            case "function" -> {
+                for (String line : Confirmations.commands("function", p)) {
+                    String why = command(dispatcher, source, line, false);
+                    if (why != null) return why;
+                }
+            }
             case "bot.act" -> {
-                if (p.get("actions") != null && p.get("actions").isJsonArray()) {
-                    for (JsonElement a : p.getAsJsonArray("actions")) {
-                        if (a instanceof JsonObject o && o.get("chat") != null && o.get("chat").isJsonPrimitive()) {
-                            String chat = o.get("chat").getAsString();
-                            // A bot's own /gm is its own message (rehearsals), not a player's: allowed.
-                            if (chat.startsWith("/") && !chat.matches("(?i)^/gm\\b.*")) {
-                                // A bot's command runs vanilla's way (its own player): a reload would hold the tick (E6.2).
-                                if (RELOAD.matcher(strip(chat)).find()) return "\"" + clip(strip(chat)) + "\": " + RELOAD_WHY;
-                                String why = command(chat);
-                                if (why != null) return why;
-                            }
+                if (p.get("actions") instanceof com.google.gson.JsonArray actions) {
+                    for (JsonElement a : actions) {
+                        if (a instanceof JsonObject o && o.get("chat") instanceof com.google.gson.JsonPrimitive chat && chat.getAsString().startsWith("/")) {
+                            // A bot's command runs vanilla's way (its own player): a reload would hold the tick (E6.2). A
+                            // bot's own /gm is its own message (rehearsals), not a player's: allowed.
+                            String why = command(dispatcher, source, chat.getAsString(), true);
+                            if (why != null) return why;
                         }
                     }
                 }
@@ -129,44 +169,123 @@ public final class DenyList {
         return null;
     }
 
-    /**
-     * E6.2: vanilla's reload and datapack enable|disable hold the server thread for the whole reload. On their own as a
-     * command line the server runs them off the tick ({@code act/Reloads}); inside a function or behind {@code execute
-     * … run} they would run vanilla's way, so there they are refused.
-     */
-    private static final Pattern RELOAD = Pattern.compile("^(reload|datapack\\s+(enable|disable))\\b", Pattern.CASE_INSENSITIVE);
-    private static final String RELOAD_WHY = "reload and datapack enable|disable hold the server for the whole reload this way; send each as"
-            + " its own line of a command call: the server runs it off the tick";
+    /** The reason a GM command (with or without {@code /}, {@code execute … run} chains included) is refused, or null (server thread). */
+    public static String command(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command) {
+        return command(dispatcher, source, command, false);
+    }
 
-    /** The reason a command (with or without {@code /}, {@code execute … run} chains included) is refused, or null. */
-    public static String command(String command) {
-        List<String> segs = segments(command);
-        for (String seg : segs) if (RELOAD.matcher(seg).find()) return "\"" + clip(seg) + "\": " + RELOAD_WHY;
-        for (String seg : segs) {
-            for (Rule r : COMMANDS) {
-                if (r.pattern.matcher(seg).find()) return "\"" + clip(seg) + "\": " + r.why;
-            }
-            for (Cap c : CAPS) {
-                Matcher m = c.pattern.matcher(seg);
-                if (m.find() && Double.parseDouble(m.group(1)) > c.max) {
-                    return c.what + " above " + (long) c.max + " freezes or crashes the server";
-                }
-            }
-            UnsafeRegions.Region r = FAR_COMMAND.matcher(seg).find() ? unsafe(seg) : null;
-            if (r != null) return r.command();
+    /** As {@link #command} for a bot's own typed command: its {@code /gm} is its own message (rehearsals), allowed. */
+    public static String botCommand(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command) {
+        return command(dispatcher, source, command, true);
+    }
+
+    private static String command(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command, boolean botGm) {
+        if (command == null) return null;
+        // As vanilla reads it: a command line loses one slash, a function line is trimmed (String.trim: control
+        // characters too, so "\u0001stop" runs stop). Every reading is checked.
+        java.util.Set<String> readings = new java.util.LinkedHashSet<>();
+        for (String r : new String[]{command, Forgery.trim(command)}) {
+            readings.add(r);
+            if (r.startsWith("/")) readings.add(r.substring(1));
+        }
+        // E6.1: the restart wrapper takes only the exact line (plainStop); any other spelling of the bare word, which
+        // an agent may mean as stop, is refused rather than left to fail as an unknown command (a plain token).
+        String bare = Forgery.trim(command).replaceFirst("^/+", "");
+        if (bare.equalsIgnoreCase("stop")) return "\"" + clip(command) + "\": " + DENIED.get(List.of("stop"));
+        for (String text : readings) {
+            String why = parsed(dispatcher, source, text, botGm);
+            if (why != null) return why;
         }
         return null;
+    }
+
+    /** One reading on the parse; a text vanilla does not parse as a whole command never runs, so it is not refused. */
+    private static String parsed(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String text, boolean botGm) {
+        ParseResults<CommandSourceStack> parsed = dispatcher.parse(text, CommandWalk.full(source));
+        if (!CommandWalk.complete(parsed)) return null;
+        Reading r = new Reading(source);
+        CommandWalk.read(dispatcher, parsed, r);
+        String shown = "\"" + clip(text) + "\": ";
+        for (int n = 1; n <= Math.min(2, r.path.size()); n++) {
+            String why = DENIED.get(r.path.subList(0, n));
+            if (why != null && !(botGm && why == GM_WHY)) return shown + why;
+        }
+        String root = r.path.isEmpty() ? "" : r.path.get(0);
+        if (root.equals("tick") && r.path.size() > 1 && r.path.get(1).equals("rate") && r.number("rate") > TICK_RATE_MAX) {
+            return "/tick rate above " + (long) TICK_RATE_MAX + " freezes or crashes the server";
+        }
+        if (root.equals("gamerule") && r.path.size() > 1) {
+            Cap c = RULE_CAPS.get(rule(r.path.get(1)));
+            if (c != null && r.number("value") > c.max) return c.what + " above " + (long) c.max + " freezes or crashes the server";
+        }
+        if (FAR.contains(root)) {
+            for (net.minecraft.world.phys.Vec3 at : r.places) {
+                UnsafeRegions.Region region = UnsafeRegions.at(at.x);
+                if (region == null) region = UnsafeRegions.at(at.z);
+                if (region != null) return region.command();
+            }
+        }
+        return null;
+    }
+
+    /** A game rule's literal folded: 1.21.1's randomTickSpeed and 26.x's minecraft:random_tick_speed read alike. */
+    private static String rule(String literal) {
+        String r = literal.toLowerCase(java.util.Locale.ROOT);
+        if (r.startsWith("minecraft:")) r = r.substring("minecraft:".length());
+        return r.replace("_", "").replace("-", "");
+    }
+
+    /**
+     * What a parse names, as the deny list reads it: the literals and numbers of the command that finally runs, and the
+     * places its coordinates resolve to from where {@code execute positioned} moved it (entities are never resolved).
+     */
+    private static final class Reading implements CommandWalk.Reader {
+        final List<String> path = new ArrayList<>();
+        final Map<String, Double> numbers = new java.util.HashMap<>();
+        final List<net.minecraft.world.phys.Vec3> places = new ArrayList<>();
+        CommandSourceStack at;
+
+        Reading(CommandSourceStack source) {
+            this.at = source;
+        }
+
+        @Override
+        public void literal(String literal, boolean inExecute, boolean restarts) {
+            path.add(literal);
+            if (restarts) {
+                path.clear();
+                numbers.clear();
+                places.clear();
+            }
+        }
+
+        @Override
+        public void argument(String name, Object value, StringRange range, boolean inExecute) {
+            // Places only: a rotation is Coordinates too (yaw, pitch: tp's rotation, execute rotated's rot), never a place.
+            if (value instanceof Coordinates co && !name.equals("rotation") && !name.equals("rot")) {
+                net.minecraft.world.phys.Vec3 v = co.getPosition(at);
+                if (inExecute && !path.isEmpty() && path.get(path.size() - 1).equals("positioned")) at = at.withPosition(v);
+                else places.add(v);
+            } else if (value instanceof Number n) {
+                numbers.put(name, n.doubleValue());
+            }
+        }
+
+        double number(String name) {
+            Double v = numbers.get(name);
+            return v == null ? Double.NEGATIVE_INFINITY : v;
+        }
     }
 
     /**
      * Whether a command line is a plain {@code reload} or {@code datapack enable|disable …} (E6.2): written as the game
      * reads it, with no control or format characters and nothing before it, so the reload wrapper's parse sees exactly
-     * what vanilla would run; any other shape stays refused (vanilla would run it the blocking way).
+     * what vanilla would run; any other shape is read on the parse and refused (vanilla would run it the blocking way).
      */
     static boolean plainReload(String command) {
         if (command == null || command.codePoints().anyMatch(c -> Character.isISOControl(c) || Character.getType(c) == Character.FORMAT)) return false;
         String c = command.startsWith("/") ? command.substring(1) : command;
-        return !c.isEmpty() && !Character.isWhitespace(c.charAt(0)) && RELOAD.matcher(c).find();
+        return !c.isEmpty() && !Character.isWhitespace(c.charAt(0)) && PLAIN_RELOAD.matcher(c).find();
     }
 
     /**
@@ -183,24 +302,6 @@ public final class DenyList {
         return ua.zentix.almighty.script.ScriptGuard.check(code);
     }
 
-    /** The command and, for {@code execute … run} chains, each command after a {@code run} (chat text is not split). */
-    public static List<String> segments(String command) {
-        String c = strip(command);
-        List<String> out = new ArrayList<>();
-        out.add(c);
-        if (!EXECUTE.matcher(c).find()) return out;
-        String[] parts = RUN.split(c, -1);
-        for (int i = 1; i < parts.length; i++) out.add(strip(parts[i]));
-        return out;
-    }
-
-    private static String strip(String s) {
-        // As the game trims (control characters too: "\u0001stop" runs stop).
-        s = Forgery.trim(s);
-        while (s.startsWith("/") || s.startsWith("$")) s = Forgery.trim(s.substring(1));
-        return s;
-    }
-
     /** A function line with its {@code $(name)} macro arguments filled in. */
     public static String expand(String line, JsonObject args) {
         Matcher m = MACRO.matcher(line);
@@ -213,22 +314,16 @@ public final class DenyList {
         return out.toString();
     }
 
-    /** The unsafe region a number in {@code text} lies in, or null. */
-    private static UnsafeRegions.Region unsafe(String text) {
-        Matcher m = NUMBER.matcher(text);
-        while (m.find()) {
-            UnsafeRegions.Region r = UnsafeRegions.at(Double.parseDouble(m.group()));
-            if (r != null) return r;
-        }
-        return null;
-    }
-
     private static UnsafeRegions.Region unsafe(JsonElement e) {
         if (e == null || e.isJsonNull()) return null;
         if (e.isJsonPrimitive()) {
             if (e.getAsJsonPrimitive().isBoolean()) return null;
-            if (e.getAsJsonPrimitive().isNumber()) return UnsafeRegions.at(e.getAsDouble());
-            return unsafe(e.getAsString());
+            Matcher m = NUMBER.matcher(e.getAsString());
+            while (m.find()) {
+                UnsafeRegions.Region r = UnsafeRegions.at(Double.parseDouble(m.group()));
+                if (r != null) return r;
+            }
+            return null;
         }
         if (e.isJsonArray()) {
             for (JsonElement x : e.getAsJsonArray()) {

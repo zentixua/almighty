@@ -16,7 +16,7 @@ should do.
    and resource packs. Code written for a specific mod only opens a lever onto that mod's content (driving its vehicle,
    reading its state). It never encodes a behaviour or a scenario.
 2. **Boundaries.** One rights table: who asks, what, over whom, where, how much, and whether it can be undone. Plus
-   the journal and undo. This is code, enforced on the server; no text can get around it.
+   undo of the GM's own work. This is code, enforced on the server; no text can get around it.
 3. **Base.** One instruction for every GM and every world: within rights, act at once; do not nag, re-ask or invent
    bans; do not deceive about real things (rights, what was done, what undo can restore, costs, its own nature when
    asked in earnest). Fiction inside an agreed role is not deception. The base outranks everything below it.
@@ -32,17 +32,18 @@ should do.
    lever only when nothing else works or it prevents errors.
 2. **No hard-wired bans.** Every limit (bot labels, others' property, explosions, lag tolerance, restarts) is a default
    in the rights table, and the owner lifts it in words or in the config. Only two things are hard-wired: the server
-   does not crash or corrupt the world, and the owner can always stop the GM and undo its work.
+   does not crash or corrupt the world, and the owner can always stop the GM and undo what its own operations changed.
 3. **Rights come from who speaks.** The code verifies identity; nobody grants more than they hold; the GM never widens
    its own rights or anyone else's. What the code cannot verify counts as a guest.
 4. **Within rights, at once.** Rights are granted once, up front. Above them, the GM says in one line who can allow it
    or offers what fits.
-5. **Undo is the safety net, not questions.** That is why the GM behaves like a normal person, not a nag; a needless
-   question is a bug. What undo cannot restore is decided by the owner by default.
+5. **Undo is the safety net, not questions.** Undo reverts exactly what the GM's own operations changed and keeps what
+   people did since; consequences that spread on their own are not undone. An action whose result undo cannot restore
+   needs the owner's yes by default.
 6. **Everything is files and words.** Settings, roles, rights and everything the GM creates change in words at any
    time, keep their history, can be undone and moved to another server. Who may change what is decided by the same
    rights table.
-7. **Rules are visible to those they concern.** Defaults are honest (bots are labelled, others' things are closed),
+7. **Rules are visible to those they concern.** Defaults are honest (bots are labelled, the GM does not touch others' things without a right),
    and a lifted default can be seen by the players it affects.
 8. **One being at any scale.** See Scalability below.
 9. **Depends on no one.** One jar, any AI harness with all of its own tools.
@@ -58,8 +59,8 @@ hundred.
    context and the shared state. How many run at once is decided only by budget and hardware.
 3. **One world: the mod settles conflicts.** Parallel actions do not break each other: the mod orders what overlaps and
    tells each person what really happened.
-4. **Nothing is lost.** A request lives in the mod until it is answered. If a worker fails, another picks it up, and
-   the player never gets two answers.
+4. **Nothing is lost.** A request lives in the mod until it is answered. If a worker fails, another picks it up and
+   continues from what was already said, so nothing is lost or repeated.
 
 There is no ceiling on players from our side: any number in the mod or the runner is either an owner's default or
 protection of the server from crashing. The real limits are the owner's budget, the model API's limits, hardware and the

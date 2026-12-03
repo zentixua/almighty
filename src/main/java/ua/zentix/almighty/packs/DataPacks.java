@@ -58,8 +58,15 @@ public final class DataPacks {
     /** The change a pack's functions record into, by pack name (set by the server; null: none). */
     private static volatile Function<String, Journal.Change> changes;
 
+    /**
+     * The server whose dispatcher reads a pack's function lines for the deny list (G125, on the parse): the fence is a
+     * static validator (the store, an import), and parsing only reads the dispatcher and registries.
+     */
+    private static volatile MinecraftServer parsing;
+
     public DataPacks(MinecraftServer server, Path worldAlmighty, Path datapacks, Reloads reloads, Function<String, Journal.Change> changeFor) {
         this.server = server;
+        parsing = server;
         this.worldAlmighty = worldAlmighty;
         this.datapacks = datapacks;
         this.reloads = reloads;
@@ -146,11 +153,13 @@ public final class DataPacks {
             if (!(f.getValue().isJsonPrimitive() && f.getValue().getAsJsonPrimitive().isString())) return path + ": the file's text";
             // G125: a function's lines meet the deny list as a function call's do, for every writer, the owner too: a
             // pack's stop, forceload or crash-sized game rule would run at every start, where no undo reaches.
-            if (seg.length > 3 && seg[2].equals("function") && path.endsWith(".mcfunction")) {
+            MinecraftServer s = parsing;
+            if (s != null && seg.length > 3 && seg[2].equals("function") && path.endsWith(".mcfunction")) {
                 for (String line : ua.zentix.almighty.policy.DenyList.logicalLines(List.of(f.getValue().getAsString().split("\n", -1)))) {
                     String t = line.strip();
                     if (t.isEmpty() || t.startsWith("#")) continue;
-                    String why = ua.zentix.almighty.policy.DenyList.command(t.startsWith("$") ? t.substring(1) : t);
+                    String why = ua.zentix.almighty.policy.DenyList.command(s.getCommands().getDispatcher(), s.createCommandSourceStack(),
+                            t.startsWith("$") ? t.substring(1) : t);
                     if (why != null) return path + ": " + why;
                 }
             }

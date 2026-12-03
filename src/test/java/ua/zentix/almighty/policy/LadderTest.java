@@ -90,7 +90,12 @@ class LadderTest {
         var q = new ua.zentix.almighty.policy.rights.Usage(now::get);
         UUID a = UUID.randomUUID();
         assertNull(q.charge(a.toString(), java.util.List.of(need("build.blocks", 8, 10))));
-        assertNotNull(q.charge(a.toString(), java.util.List.of(need("build.blocks", 3, 10))));
+        var over = q.charge(a.toString(), java.util.List.of(need("build.blocks", 3, 10)));
+        assertNotNull(over);
+        var e = Gate.overLimit(over, null);
+        assertEquals(429, e.status());
+        assertEquals("quota", e.code());
+        assertEquals("Over the hourly quota build.blocks (8 of 10 used in the last hour; this call needs 3)", e.getMessage());
         assertNull(q.charge(UUID.randomUUID().toString(), java.util.List.of(need("build.blocks", 10, 10))));
         assertNull(q.charge("agent:gm", java.util.List.of(need("build.blocks", 10, 10))));
         assertNotNull(q.charge("agent:gm", java.util.List.of(need("build.blocks", 1, 10))), "the agent's own builds have a budget too");

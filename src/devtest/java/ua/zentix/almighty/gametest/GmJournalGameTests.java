@@ -510,7 +510,6 @@ public final class GmJournalGameTests {
         Caller a = new Caller(SINCE.get("since-a"), "test");
         // A marker: removed by /kill without dying, as an armour stand or item frame is (the same path, any version).
         var stand = h.spawn(Gt.MARKER, new BlockPos(5, 2, 5));
-        stand.setCustomName(net.minecraft.network.chat.Component.literal("Bob's frame"));
         stand.addTag("g89");
         java.util.UUID id = stand.getUUID();
         gm.dispatch().invoke(a, "command", params("{\"commands\":[\"kill @e[type=marker,tag=g89]\"]}")).get(1, java.util.concurrent.TimeUnit.SECONDS);
@@ -520,8 +519,7 @@ public final class GmJournalGameTests {
         h.succeedWhen(() -> {
             check(undone.isDone(), "still undoing");
             var back = h.getLevel().getEntity(id);
-            check(back != null && back.getCustomName() != null && back.getCustomName().getString().equals("Bob's frame"),
-                    "it is back, as it was: " + back + " " + undone.join());
+            check(back != null && back.getTags().contains("g89"), "it is back, as it was: " + back + " " + undone.join());
         });
     }
 

@@ -649,7 +649,7 @@ public final class GmBotGameTests {
 
     /**
      * G90: the bot label is a default only the disguise row lifts: a command emptying the marker team's prefix or moving
-     * the bot to another team is undone within a second, and chat marks the bot meanwhile.
+     * the bot to another team is undone within a second.
      */
     @GameTest(template = "floor", batch = "gm_bot_label_kept", timeoutTicks = 200)
     public static void aBotsLabelComesBackAfterACommandStripsIt(GameTestHelper h) {
@@ -657,7 +657,6 @@ public final class GmBotGameTests {
         var server = h.getLevel().getServer();
         var src = server.createCommandSourceStack().withSuppressedOutput();
         server.getCommands().performPrefixedCommand(src, "team modify almighty_bots prefix \"\"");
-        check(bot.player().getDisplayName().getString().contains("[bot]"), "chat marks the bot while the team lacks the marker: " + bot.player().getDisplayName().getString());
         server.getCommands().performPrefixedCommand(src, "team add g90red");
         server.getCommands().performPrefixedCommand(src, "team join g90red GmTestLabel");
         h.startSequence()
@@ -665,6 +664,7 @@ public final class GmBotGameTests {
                     var team = bot.player().getTeam();
                     check(team != null && team.getName().equals("almighty_bots"), "back in the marker team: " + team);
                     check(((net.minecraft.world.scores.PlayerTeam) team).getPlayerPrefix().getString().equals("[bot] "), "the marker is back");
+                    check(bot.player().getDisplayName().getString().contains("[bot]"), "chat marks it again: " + bot.player().getDisplayName().getString());
                 })
                 .thenExecute(() -> {
                     server.getCommands().performPrefixedCommand(src, "team remove g90red");

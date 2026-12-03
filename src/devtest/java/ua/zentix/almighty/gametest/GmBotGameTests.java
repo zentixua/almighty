@@ -629,11 +629,13 @@ public final class GmBotGameTests {
         ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
         try {
             String ta = GmDecideGameTests.ticket(h, gm, ann, "follow me"), tb = GmDecideGameTests.ticket(h, gm, bob, "come here");
-            call(h, "bot.act", params("{\"name\":\"GmTestShared\",\"actions\":[{\"wait\":300}],\"wait\":0,\"for\":\"%s\"}", ta));
-            call(h, "bot.act", params("{\"name\":\"GmTestShared\",\"actions\":[{\"wait\":300}],\"wait\":0,\"for\":\"%s\"}", tb));
-            call(h, "bot.act", params("{\"name\":\"GmTestShared\",\"actions\":[{\"wait\":5}],\"replace\":true,\"wait\":0,\"for\":\"%s\"}", tb));
+            JsonElement a1 = now(call(h, "bot.act", params("{\"name\":\"GmTestShared\",\"actions\":[{\"wait\":300}],\"wait\":0,\"for\":\"%s\"}", ta)));
+            JsonElement b1 = now(call(h, "bot.act", params("{\"name\":\"GmTestShared\",\"actions\":[{\"wait\":300}],\"wait\":0,\"for\":\"%s\"}", tb)));
+            int both = now(call(h, "bot", params("{\"name\":\"GmTestShared\"}"))).getAsJsonObject().get("programs_queued").getAsInt();
+            check(both == 2, "two programs before the replace: " + both + " " + a1 + " " + b1);
+            JsonElement b2 = now(call(h, "bot.act", params("{\"name\":\"GmTestShared\",\"actions\":[{\"wait\":5}],\"replace\":true,\"wait\":0,\"for\":\"%s\"}", tb)));
             JsonObject state = now(call(h, "bot", params("{\"name\":\"GmTestShared\"}"))).getAsJsonObject();
-            check(state.get("programs_queued").getAsInt() == 2, "Ann's program goes on, Bob's replaces only his own: " + state);
+            check(state.get("programs_queued").getAsInt() == 2, "Ann's program goes on, Bob's replaces only his own: " + b2 + " " + state.get("last_program"));
         } finally {
             leave(h, "GmTestShared");
             gm.policies().set(before);

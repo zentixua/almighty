@@ -1285,14 +1285,19 @@ public final class Memory {
             }
             for (Path f : files) loadFile(f, this::loadPerson);
         }
-        loadFile(dir.resolve("shared.json"), this::loadShared);
+        if (!loadFile(dir.resolve("shared.json"), this::loadShared) && nextAgreement == 1) {
+            // Kept changes may name the old agreements by id (undo of agreement_added): new ids never reuse theirs.
+            nextAgreement = System.currentTimeMillis() / 1000;
+        }
         loadFile(dir.resolve("log.json"), this::loadLog);
     }
 
-    private void loadFile(Path f, java.util.function.Consumer<JsonObject> into) {
+    /** Whether {@code f} is absent or loaded; false when it was damaged (and set aside). */
+    private boolean loadFile(Path f, java.util.function.Consumer<JsonObject> into) {
         try {
             JsonObject o = read(f);
             if (o != null) into.accept(o);
+            return true;
         } catch (IOException | RuntimeException e) {
             Path aside = f.resolveSibling(f.getFileName() + ".damaged-" + System.currentTimeMillis());
             LOG.warn("Almighty: could not read the memory file {} ({}); set aside as {}", f, e.toString(), aside.getFileName());
@@ -1301,6 +1306,7 @@ public final class Memory {
             } catch (IOException moveFailed) {
                 LOG.warn("Almighty: could not set aside {}: {}", f, moveFailed.toString());
             }
+            return false;
         }
     }
 
@@ -1320,8 +1326,8 @@ public final class Memory {
     }
 
     private void loadShared(JsonObject shared) {
-        // Read whole before any is kept: a file that fails halfway adds nothing.
-        long next = shared.get("next_agreement").getAsLong();
+        // The counter first (a file failing later still keeps new ids past the old); the rest is read whole before any is kept.
+        nextAgreement = shared.get("next_agreement").getAsLong();
         List<Agreement> as = new ArrayList<>();
         for (JsonElement e : shared.getAsJsonArray("agreements")) as.add(agreementFrom(e.getAsJsonObject()));
         Map<String, Project> ps = new LinkedHashMap<>();
@@ -1333,7 +1339,6 @@ public final class Memory {
         if (shared.get("secret_at") instanceof JsonObject f) {
             f.entrySet().forEach(en -> flags.put(UUID.fromString(en.getKey()), en.getValue().getAsLong()));
         }
-        nextAgreement = next;
         agreements.addAll(as);
         projects.putAll(ps);
         secretAt.putAll(flags);

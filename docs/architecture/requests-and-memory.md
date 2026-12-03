@@ -47,7 +47,12 @@ Requests and leases for many workers, lease-bound rights, and the GM's memory an
   either eviction logged at most hourly and named in `memory.share`'s and `memory.consolidate`'s `evicted`, G50,
   `MemoryTest.agreementsPerPlayerAreTheOwnersAndEvictionsAreNamed`; a request's context and a search rank others' server-wide ones among the newest 512, G14:
   `MemoryTest.aHundredPlayersKeepThirtyAgreementsEach`), projects; `log.json`: the action log), written on a thread of
-  its own at most every 2 s, never on the server thread. Written by: `GmServer.heard` (a message), the `say` listener
+  its own at most every 2 s, never on the server thread. Each file loads on its own (#578): a damaged one is moved aside
+  as `<name>.damaged-<time>` with a warning and never read again (the loader reads `*.json` only), so the rest loads and
+  the next save cannot overwrite it; putting a repaired one back replaces what was written since (no merge). A damaged
+  `shared.json` keeps its `next_agreement` when that much reads, otherwise new ids start past any old one (seconds
+  since the epoch), so an undo naming an old agreement never hits a new one (`MemoryTest.aDamagedFileLosesOnlyItself`,
+  `.aDamagedSharedFileNeverReusesAgreementIds`). Written by: `GmServer.heard` (a message), the `say` listener
   (the requester's transcript, or each player in `to`, at most 8), the action listener (`GmServer.remember`: an
   agent's successful call with effects, not bookkeeping, `requests.*`, `memory.*`, `file`, `role`: who it was for,
   the agent's `summary` or the server's facts, the exact commands, where: `pos`, a build's first point, else the

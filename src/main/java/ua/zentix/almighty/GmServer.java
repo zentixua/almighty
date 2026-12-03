@@ -2396,16 +2396,18 @@ public final class GmServer {
         // G82 review: an undo whose target was made in the window cancels out with it (the target is undone, so it is
         // skipped): reverting the undo alone would redo the target. An undo of older work, or of work outside the
         // agents concerned, is the GM's work like any other and is reverted.
+        java.util.function.Predicate<JsonObject> whose = e -> agent != null ? e.get("agent").getAsString().equals(agent)
+                // every agent: not the owner's own in-process changes, but the GM's datapacks' functions (E6.3)
+                : !e.get("agent").getAsString().equals(ua.zentix.almighty.bridge.Caller.INTERNAL.name())
+                        || e.get("method").getAsString().startsWith("pack ");
+        // Only a target this undo since would itself revert cancels its undo (tenth audit): an agent's undo of another
+        // agent's or the owner's recent work is that agent's work and is walked back.
         java.util.Set<Long> cancelling = new java.util.HashSet<>();
-        for (JsonElement e : journal.list(UNDO_SINCE_MAX, x -> x.get("time").getAsLong() >= since && x.has("undone_by"))) {
+        for (JsonElement e : journal.list(UNDO_SINCE_MAX, x -> x.get("time").getAsLong() >= since && x.has("undone_by") && whose.test(x))) {
             cancelling.add(e.getAsJsonObject().get("undone_by").getAsLong());
         }
         java.util.function.Predicate<JsonObject> concerned = e -> e.get("time").getAsLong() >= since && !e.has("undone_by")
-                && !cancelling.contains(e.get("id").getAsLong())
-                && (agent != null ? e.get("agent").getAsString().equals(agent)
-                        // every agent: not the owner's own in-process changes, but the GM's datapacks' functions (E6.3)
-                        : !e.get("agent").getAsString().equals(ua.zentix.almighty.bridge.Caller.INTERNAL.name())
-                                || e.get("method").getAsString().startsWith("pack "));
+                && !cancelling.contains(e.get("id").getAsLong()) && whose.test(e);
         JsonArray found = journal.list(UNDO_SINCE_MAX, e -> concerned.test(e) && !e.has("open"));
         JsonArray stillOpen = new JsonArray();
         for (JsonElement e : journal.list(UNDO_SINCE_MAX, e -> concerned.test(e) && e.has("open"))) stillOpen.add(e.getAsJsonObject().get("id"));

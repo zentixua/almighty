@@ -509,9 +509,10 @@ public final class GmJournalGameTests {
         GmServer gm = gm(h);
         Caller a = new Caller(SINCE.get("since-a"), "test"), b = new Caller(SINCE.get("since-b"), "test");
         BlockPos p = h.absolutePos(new BlockPos(6, 2, 3));
+        // since-b's build is inside the window too (tenth audit): only a target the undo since itself reverts cancels.
+        long since = System.currentTimeMillis() - 1;
         set(gm, b, p, "minecraft:emerald_block");
         long built = gm.journal().list(1, e -> e.get("agent").getAsString().equals("since-b")).get(0).getAsJsonObject().get("id").getAsLong();
-        long since = System.currentTimeMillis() - 1;
         gm.dispatch().invoke(a, "undo", params("{\"change\":%d,\"wait\":0}", built)).get(1, java.util.concurrent.TimeUnit.SECONDS);
         java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CompletableFuture<JsonObject>> undone = new java.util.concurrent.atomic.AtomicReference<>();
         h.startSequence()

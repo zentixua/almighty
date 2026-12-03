@@ -161,7 +161,15 @@ class EffectTableTest {
         assertEquals("none", u(t, others, "kill"), "a player's death is not recorded");
         assertEquals("journal", u(t, others, "gamemode"));
         assertEquals("journal", u(t, others, "teleport"));
-        assertEquals("none", u(t, ent, "teleport"), "moved entities are not recorded");
+        // G53: entities a command moves or rewrites are kept whole before it runs; players' tags and attributes are not.
+        for (String[] p : List.of(new String[] {"teleport"}, new String[] {"spreadplayers"}, new String[] {"rotate"},
+                new String[] {"data", "merge", "entity"}, new String[] {"data", "modify", "entity"}, new String[] {"data", "remove", "entity"},
+                new String[] {"attribute"}, new String[] {"effect", "give"}, new String[] {"effect", "clear"}, new String[] {"tag"},
+                new String[] {"item", "replace", "entity"}, new String[] {"loot", "replace", "entity"}, new String[] {"enchant"})) {
+            assertEquals("journal", u(t, ent, p), "entities: " + String.join(" ", p));
+        }
+        assertEquals("none", u(t, others, "attribute"), "a player's attributes are not recorded");
+        assertEquals("none", u(t, others, "tag"), "a player's tags are not recorded");
         assertEquals("journal", u(t, none, "gamerule"));
         assertEquals("journal", u(t, none, "time", "set"));
         assertEquals("journal", u(t, none, "scoreboard", "objectives", "add"));

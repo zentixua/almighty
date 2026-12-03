@@ -794,8 +794,10 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   agent's `undo {change, for}` with the victim's ticket and no `undo.any` falls back to that part (`part_of`).
   Afterwards (F8, `audit/Afterwards`): an explosion whose direct source carries `almighty.c<change>`
   (`mixin/ExplosionMixin`: 1.21.1 `Explosion.finalizeExplosion`, 26.x `ServerExplosion.interactWithBlocks` and
-  `createFire`, never the entity damage, so what a blast kills drops its loot) and the ticks of
-  fire a change lit (`mixin/FireBlockMixin`; lit positions kept in `Journal.fireAt`, 65 536 at most) record into
+  `createFire`, never the entity damage, so what a blast kills drops its loot), the ticks of
+  fire a change lit (`mixin/FireBlockMixin`) and of lava it poured (G54: its flow, `mixin/FlowingFluidMixin` on
+  `FlowingFluid.tick` for lava only, and the random tick that lights fire nearby, `mixin/LavaFluidMixin`; lava and
+  fire it writes are known in turn; lit and poured positions kept in `Journal.litAt`, 65 536 at most) record into
   that change through `Journal.extend` (`<id>.<k>.bin` beside `<id>.bin`, read after it, closed after 100 idle
   ticks; the index's `positions` grows, `afterwards` counts the files, and its `area`, `near` and `players` take
   what they touched, so the victim's restore finds a blast); a still-running change takes them itself. Frames a
@@ -849,7 +851,22 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   since is duplicated or lost; a block the change also wrote keeps the pre-edit data in its write's record; an edit in an
   unloaded chunk leaves the change revertible; a `setChanged` no hook covered (a mod's container, an item handler) makes
   the undo partial (`unrecorded`). About 30–160 ns per hopper `setItem` outside GM work, 140–410 ns inside a change
-  (`GmJournalGameTests.blockEntityEditsAreUndone`). Moved entities and the ender chest are not recorded. Writes are recorded at the start of `setBlockState` (true order; a block that
+  (`GmJournalGameTests.blockEntityEditsAreUndone`). Moved or rewritten entities (G53, `audit/EntitySnapshots`): every
+  loaded non-player entity a command resolves as a target (`mixin/EntitySelectorMixin` on `findEntities`, and a
+  command's own source entity, `mixin/CommandSourceStackMixin` on `getEntityOrException`) is kept once per change
+  before the command runs, place, rotation and full data (record type 15), unless the command's path is a read or chat
+  in the effect tables (`mixin/PerformCommandMixin` brackets `Commands.performCommand`; the mod's own parse walks and
+  target counts are `EntitySnapshots.quiet`) or the change summoned it; at the change's end what differs is recorded
+  (type 16: place and a fingerprint of its data without what ticks by itself). Undo (`EntitySnapshots.restore`, newest
+  first) puts it back only while it is still what the change left (same dimension, within 16 blocks, same
+  fingerprint; else `moved.kept`): moved only through vanilla's `tp`, rewritten by discarding it and summoning its
+  saved self under its own UUID (loading data into a live entity merges: a name, tag, effect or modifier added since
+  would stay), riders and vehicle put back, kept in the undo's own change first. Bounds: 256 entities and 4 MB of their
+  data per change (beyond: `unrecorded`, and the effect reader says `partial` for a command targeting more); cost one
+  entity save at first touch and one at the end (tens of µs each). So `tp`, `spreadplayers`, `rotate`,
+  `data … entity`, `attribute`, `effect`, `enchant`, `item|loot replace entity` and `tag` of entities are `journal`;
+  a player's tags and attributes stay `none` (`GmUndoKindGameTests.movedAndRewrittenEntitiesComeBack`). Not
+  recorded: a script's own Java edits of an entity, the ender chest. Writes are recorded at the start of `setBlockState` (true order; a block that
   rewrites itself while placed, such as redstone wire, reverts exactly). The index is saved at most every 5 s
   (tick end), one line per change, each serialized again only when touched, written by its own thread (50 000 changes:
   under a millisecond of the server thread); a change still running cannot be reverted; a revert is split into

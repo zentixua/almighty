@@ -204,6 +204,24 @@ public final class GmServer {
                 return be == null ? null : be.saveWithFullMetadata(level.registryAccess());
             };
         });
+        // G53: the entities a change's commands target are found again by UUID at its end and at undo (server thread);
+        // a command whose path the effect tables call a read or chat keeps none of them.
+        ua.zentix.almighty.audit.EntitySnapshots.finder(uuid -> {
+            for (net.minecraft.server.level.ServerLevel l : server.getAllLevels()) {
+                net.minecraft.world.entity.Entity e = l.getEntity(uuid);
+                if (e != null) return e;
+            }
+            return null;
+        });
+        ua.zentix.almighty.audit.EntitySnapshots.touches(parsed -> {
+            var match = effects.cached().lookup(ua.zentix.almighty.policy.CommandWalk.path(server.getCommands().getDispatcher(), parsed));
+            if (match == null) return true;
+            for (var t : ua.zentix.almighty.policy.effect.EffectTable.Target.values()) {
+                String k = match.entry().kind(t);
+                if (!k.equals(ua.zentix.almighty.policy.effect.Effect.READ) && !k.startsWith("chat.")) return true;
+            }
+            return false;
+        });
         this.strikeShots = new ua.zentix.almighty.audit.StrikeShots(journal, areas);
         rules.declareDocument();
         // Document writes become file pointers of the change that made them (E4.3): undo {change} restores files too.
@@ -2844,7 +2862,7 @@ public final class GmServer {
             missingSkipped = skipped;
             minedLeft = minedKept;
             if (only == null && kept.isEmpty() && skipped > 0 && rec.players().isEmpty() && rec.entities().isEmpty() && rec.globals().isEmpty()
-                    && rec.killed().isEmpty()) {
+                    && rec.killed().isEmpty() && rec.moved().isEmpty()) {
                 throw RpcException.conflict("Change " + id + " wrote only blocks whose mod is gone: " + rec.missing());
             }
             for (int i : kept) {
@@ -2938,6 +2956,8 @@ public final class GmServer {
             // Living entities it killed (E3.4): back while every item their death dropped is still there.
             JsonObject kills = only == null && !rec.killed().isEmpty() ? revertKills(rec.killed()) : null;
             if (kills != null) others.add("killed", kills);
+            // Entities its commands moved or rewrote (G53): back while each is still what the change left.
+            if (only == null && !rec.moved().isEmpty()) others.add("moved", ua.zentix.almighty.audit.EntitySnapshots.restore(server, rec.moved()));
             // Global settings it set (E3.2), newest first, each only while it still holds what the change left.
             if (only == null && !rec.globals().isEmpty()) others.add("globals", revertGlobals(rec.globals()));
             // Documents it wrote, newest first, each only while it still holds what the change left (E4.3).

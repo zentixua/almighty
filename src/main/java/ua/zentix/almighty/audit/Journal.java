@@ -42,8 +42,8 @@ import java.util.function.Function;
  * Undo is conflict-aware: a position goes back only if it still holds what the change put there. Besides blocks, a
  * change records what its call did to players ({@link PlayerSnapshot}: inventory slots, effects, experience, game mode,
  * place) and the entities it summoned (tagged {@code almighty.c<change>}, {@link #summonTag}), so undo discards them
- * (in loaded chunks) and puts players back (feedback F6). Container contents edited without a block write, entities
- * the call killed or moved, and item drops are not recorded.
+ * (in loaded chunks) and puts players back (feedback F6); entities its commands moved or rewrote ({@link EntitySnapshots},
+ * G53), living entities it killed (E3.4) and block entity edits (E3.3) too. Item drops are not recorded.
  *
  * <p>Recording is switched on per thread ({@link #current}) by the code that runs GM work, and read by the one hook
  * on {@code LevelChunk.setBlockState}; with nothing recording, the hook costs one volatile read. Server thread only,
@@ -162,6 +162,7 @@ public final class Journal {
                 CURRENT.remove();
                 // A death whose die threw left its record half done: never let it gather later, unrelated drops (E3.4).
                 DYING.remove();
+                EntitySnapshots.clear();
                 BREAKING.remove();
             } else {
                 CURRENT.set(previous);
@@ -224,6 +225,11 @@ public final class Journal {
         private boolean truncated;
         /** It changed what the journal does not record ({@link #unrecorded}). */
         private boolean unrecorded;
+        /** Entities its commands targeted, kept before their first touch (G53, {@link EntitySnapshots}); bounded. */
+        private final Map<UUID, EntitySnapshots.Snap> snaps = new LinkedHashMap<>();
+        private long snapBytes;
+        /** Entities it left moved or rewritten (the index's {@code moved}). */
+        private int moved;
         /**
          * Positions whose block entity it saved before an edit ({@link #beforeEdit}), per dimension index, with that
          * data until a block write there takes it as its own data before (then the write's undo restores it).
@@ -272,6 +278,90 @@ public final class Journal {
                 idle = 0;
             } catch (IOException e) {
                 failed(e);
+            }
+        }
+
+        /**
+         * An entity one of its commands targets, before that command runs (G53): its place, rotation and data, once per
+         * change (record type 15). Beyond {@link EntitySnapshots#MAX_PER_CHANGE} entities or
+         * {@link EntitySnapshots#MAX_BYTES} its undo is partial.
+         */
+        void entityBefore(net.minecraft.world.entity.Entity e) {
+            if (closed || failed || snaps.containsKey(e.getUUID())) return;
+            if (snaps.size() >= EntitySnapshots.MAX_PER_CHANGE || snapBytes >= EntitySnapshots.MAX_BYTES) {
+                unrecorded = true;
+                return;
+            }
+            CompoundTag data;
+            try {
+                data = EntitySnapshots.data(e);
+            } catch (RuntimeException x) {
+                unrecorded = true;
+                LOG.warn("Almighty journal: could not keep entity {} before a command: {}", e.getUUID(), x.toString());
+                return;
+            }
+            try {
+                open();
+                String where = EntitySnapshots.dim(e);
+                int d = dim(where);
+                int start = out.size();
+                out.writeByte(15);
+                out.writeByte(d);
+                out.writeLong(e.getUUID().getMostSignificantBits());
+                out.writeLong(e.getUUID().getLeastSignificantBits());
+                out.writeDouble(e.getX());
+                out.writeDouble(e.getY());
+                out.writeDouble(e.getZ());
+                out.writeFloat(e.getYRot());
+                out.writeFloat(e.getXRot());
+                NbtIo.write(data, out);
+                snapBytes += out.size() - start;
+                snaps.put(e.getUUID(), new EntitySnapshots.Snap(where, e.getX(), e.getY(), e.getZ(), e.getYRot(), e.getXRot(), EntitySnapshots.print(data)));
+                idle = 0;
+            } catch (IOException x) {
+                failed(x);
+            }
+        }
+
+        /** Where each entity it kept stands and what it holds at its end, when that differs from before (type 16, G53). */
+        private void afterEntities() {
+            Function<UUID, net.minecraft.world.entity.Entity> find = EntitySnapshots.finder;
+            if (snaps.isEmpty() || find == null || out == null) return;
+            for (var s : snaps.entrySet()) {
+                EntitySnapshots.Snap b = s.getValue();
+                net.minecraft.world.entity.Entity e;
+                int print;
+                String where;
+                try {
+                    e = find.apply(s.getKey());
+                    // Gone, or dying (killed: the death's own record brings it back, E3.4).
+                    if (e == null || e.isRemoved() || EntitySnapshots.dying(e)) continue;
+                    print = EntitySnapshots.print(EntitySnapshots.data(e));
+                    where = EntitySnapshots.dim(e);
+                } catch (RuntimeException x) {
+                    unrecorded = true;
+                    continue;
+                }
+                if (where.equals(b.dim()) && print == b.print() && e.getX() == b.x() && e.getY() == b.y() && e.getZ() == b.z()
+                        && e.getYRot() == b.yaw() && e.getXRot() == b.pitch()) {
+                    continue;
+                }
+                try {
+                    int d = dim(where);
+                    out.writeByte(16);
+                    out.writeByte(d);
+                    out.writeLong(s.getKey().getMostSignificantBits());
+                    out.writeLong(s.getKey().getLeastSignificantBits());
+                    out.writeDouble(e.getX());
+                    out.writeDouble(e.getY());
+                    out.writeDouble(e.getZ());
+                    out.writeInt(print);
+                    count++;
+                    moved++;
+                } catch (IOException x) {
+                    failed(x);
+                    return;
+                }
             }
         }
 
@@ -435,6 +525,7 @@ public final class Journal {
             // What each block entity it edited holds at its end: an undo puts the data before back only while that
             // still stands there, so nothing taken or added since is duplicated or lost (E3.3).
             afterEdits();
+            afterEntities();
             try {
                 if (out != null) out.close();
             } catch (IOException e) {
@@ -603,8 +694,12 @@ public final class Journal {
                 if (tagBefore != null) NbtIo.write(tagBefore, out);
                 touched(d, pos.getX() >> 4, pos.getZ() >> 4);
                 if (writtenCount < WRITTEN_MAX && written.computeIfAbsent(d, k -> new it.unimi.dsi.fastutil.longs.LongOpenHashSet()).add(pos.asLong())) writtenCount++;
-                // Fire this change lit: its spreading and burning belong to the change too (F8).
-                if (after.getBlock() instanceof net.minecraft.world.level.block.BaseFireBlock) lit(dim, pos.asLong(), id);
+                // Fire this change lit, and lava it poured: their spreading, burning and the fire lava lights belong to
+                // the change too (F8, G54).
+                if (after.getBlock() instanceof net.minecraft.world.level.block.BaseFireBlock
+                        || after.getFluidState().is(net.minecraft.tags.FluidTags.LAVA)) {
+                    lit(dim, pos.asLong(), id);
+                }
                 // A strike snapshot of this change skips what the change recorded itself (F8b).
                 if (!tracked.isEmpty()) track(id, pos.asLong());
                 idle = 0;
@@ -845,15 +940,17 @@ public final class Journal {
      * left empty are absent), for the revert's container rule (E3.1). {@code blockEntities}: block entities it edited
      * without writing their block (E3.3), their data before; {@code globals}: the global settings it changed, in
      * order (E3.2); {@code killed}: living entities it killed (E3.4); {@code mined}: positions a bot broke during it,
-     * left broken by an undo (E3.6).
+     * left broken by an undo (E3.6); {@code moved}: entities its commands moved or rewrote (G53), in record order.
      */
     public record Records(List<String> dims, int[] dim, long[] pos, BlockState[] before, BlockState[] after, CompoundTag[] tag, int size,
                           List<CompoundTag> players, List<Summoned> entities, Map<String, Integer> missing,
                           Map<String, it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap> contents, List<Edited> blockEntities, List<Global> globals,
-                          List<Killed> killed, Map<String, it.unimi.dsi.fastutil.longs.LongOpenHashSet> mined, List<MinedBreak> breaks) {
+                          List<Killed> killed, Map<String, it.unimi.dsi.fastutil.longs.LongOpenHashSet> mined, List<MinedBreak> breaks,
+                          List<EntitySnapshots.Moved> moved) {
         /** Whether anything in it can be undone. */
         public boolean empty() {
-            return size == 0 && players.isEmpty() && entities.isEmpty() && blockEntities.isEmpty() && globals.isEmpty() && killed.isEmpty();
+            return size == 0 && players.isEmpty() && entities.isEmpty() && blockEntities.isEmpty() && globals.isEmpty() && killed.isEmpty()
+                    && moved.isEmpty();
         }
     }
 
@@ -1054,6 +1151,33 @@ public final class Journal {
         if (c != null) c.unrecorded();
     }
 
+    /**
+     * The hooks' entry ({@code mixin/EntitySelectorMixin}, {@code mixin/CommandSourceStackMixin}): a command resolved
+     * these entities as its targets. Inside GM work, a command that may change them keeps each non-player one once per
+     * change before it runs (G53, {@link EntitySnapshots}); otherwise one volatile read.
+     */
+    public static void targeted(List<? extends net.minecraft.world.entity.Entity> entities) {
+        if (!recording() || entities.isEmpty()) return;
+        for (net.minecraft.world.entity.Entity e : entities) targeted(e);
+    }
+
+    public static void targeted(net.minecraft.world.entity.Entity e) {
+        if (!recording() || e == null || CURRENT.get() == null || !EntitySnapshots.touching()) return;
+        snapshot(e);
+    }
+
+    /** Keep {@code e} in the change recording on this thread, whatever command runs (an undo's replacement, G53). */
+    static void snapshot(net.minecraft.world.entity.Entity e) {
+        Change c = CURRENT.get();
+        if (c == null || c.closed || c.afterwards || e instanceof net.minecraft.server.level.ServerPlayer || e.isRemoved()
+                || !(e.level() instanceof net.minecraft.server.level.ServerLevel)) {
+            return;
+        }
+        // One this change summoned: its undo discards it anyway.
+        if (Mc.tags(e).contains(summonTag(c.id))) return;
+        c.entityBefore(e);
+    }
+
     private final Path dir;
     private final LinkedHashMap<Long, JsonObject> index = new LinkedHashMap<>();
     private final List<Change> active = new ArrayList<>();
@@ -1177,9 +1301,17 @@ public final class Journal {
             return;
         }
         if (c.count == 0 && !c.keep && !c.failed) {
-            // Nothing written: nothing on disk either (the index never saved it as open with records).
+            // Nothing written: nothing on disk either (the index never saved it as open with records). Entities kept
+            // before a command that left them as they were (G53) are all its file holds.
             index.remove(c.id);
             lines.remove(c.id);
+            if (!c.snaps.isEmpty()) {
+                try {
+                    Files.deleteIfExists(c.file);
+                } catch (IOException ignored) {
+                    // Pruned with the rest later.
+                }
+            }
             return;
         }
         // A change whose first write already failed recorded nothing, yet its call wrote: it stays listed as failed
@@ -1198,6 +1330,7 @@ public final class Journal {
         e.addProperty("positions", c.blocks);
         flagPartial(e, c);
         if (c.entities > 0) e.addProperty("entities", c.entities);
+        if (c.moved > 0) e.addProperty("moved", c.moved);
         if (!c.near.isEmpty()) {
             JsonArray ns = new JsonArray();
             for (UUID u : c.near) ns.add(u.toString());
@@ -1434,7 +1567,10 @@ public final class Journal {
         }
     }
 
-    /** Fire lit by a change: dimension + position → change id; bounded, the oldest forgotten first. */
+    /**
+     * Fire lit and lava poured by a change (F8, G54): dimension + position → change id; bounded, the oldest forgotten
+     * first.
+     */
     private final java.util.LinkedHashMap<String, Long> fires = new java.util.LinkedHashMap<>() {
         @Override
         protected boolean removeEldestEntry(Map.Entry<String, Long> eldest) {
@@ -1446,12 +1582,17 @@ public final class Journal {
         if (!reverting.contains(id)) fires.put(dim + "/" + pos, id);
     }
 
-    /** The change that lit the fire at this position, or null (server thread). */
-    public synchronized Long fireAt(String dim, long pos) {
+    /** The change that lit the fire or poured the lava at this position, or null (server thread). */
+    public synchronized Long litAt(String dim, long pos) {
         return fires.isEmpty() ? null : fires.get(dim + "/" + pos);
     }
 
-    /** The fire at this position is out (its tick ended without fire there). */
+    /** Whether any change's fire or lava is known (the lava hooks' fast path: lava ticks everywhere in the Nether). */
+    public boolean anyLit() {
+        return !fires.isEmpty();
+    }
+
+    /** The fire or lava at this position is gone (its tick ended without it there). */
     public synchronized void out(String dim, long pos) {
         fires.remove(dim + "/" + pos);
     }
@@ -1785,6 +1926,8 @@ public final class Journal {
         List<Killed> killed = new ArrayList<>();
         List<Global> globals = new ArrayList<>();
         List<Edited> edits = new ArrayList<>();
+        List<EntitySnapshots.Moved> moved = new ArrayList<>();
+        Map<UUID, Object[]> kept = new java.util.HashMap<>();
         // The change's own file, then what happened afterwards ({@link #extend}: explosions, fire), each file with
         // its own palette and dimensions.
         for (int k = 0; ; k++) {
@@ -1822,6 +1965,27 @@ public final class Journal {
                             fileDims.add(g);
                         }
                         case 4 -> in.readUTF();
+                        case 15 -> {
+                            int d = in.readUnsignedByte();
+                            UUID who = new UUID(in.readLong(), in.readLong());
+                            double ex = in.readDouble(), ey = in.readDouble(), ez = in.readDouble();
+                            float yaw = in.readFloat(), pitch = in.readFloat();
+                            CompoundTag body = NbtIo.read(in, NbtAccounter.unlimitedHeap());
+                            if (d >= fileDims.size()) throw new IOException("change " + id + " is corrupt");
+                            kept.put(who, new Object[] {dims.get(fileDims.get(d)), ex, ey, ez, yaw, pitch, body});
+                        }
+                        case 16 -> {
+                            int d = in.readUnsignedByte();
+                            UUID who = new UUID(in.readLong(), in.readLong());
+                            double ax = in.readDouble(), ay = in.readDouble(), az = in.readDouble();
+                            int print = in.readInt();
+                            if (d >= fileDims.size()) throw new IOException("change " + id + " is corrupt");
+                            Object[] b = kept.get(who);
+                            if (b != null) {
+                                moved.add(new EntitySnapshots.Moved((String) b[0], who, (double) b[1], (double) b[2], (double) b[3], (float) b[4],
+                                        (float) b[5], (CompoundTag) b[6], dims.get(fileDims.get(d)), ax, ay, az, print));
+                            }
+                        }
                         case 13 -> {
                             int d = in.readUnsignedByte();
                             long at = in.readLong();
@@ -1940,13 +2104,15 @@ public final class Journal {
             }
         }
         }
-        return new Records(dims, dim, pos, before, after, tag, n, players, entities, missing, contents, edits, globals, killed, mined, List.copyOf(breaks));
+        return new Records(dims, dim, pos, before, after, tag, n, players, entities, missing, contents, edits, globals, killed, mined, List.copyOf(breaks),
+                List.copyOf(moved));
     }
 
     /** Records a listed change holds (positions, summoned entities, players). */
     private static long count(JsonObject e) {
         long n = e.has("positions") ? e.get("positions").getAsLong() : 0;
         n += e.has("entities") ? e.get("entities").getAsLong() : 0;
+        n += e.has("moved") ? e.get("moved").getAsLong() : 0;
         return n + (e.has("players") ? e.getAsJsonArray("players").size() : 0);
     }
 

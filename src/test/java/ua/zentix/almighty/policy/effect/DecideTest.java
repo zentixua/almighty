@@ -31,17 +31,17 @@ class DecideTest {
                     List.of("chat.all", "blocks", "self.move", "self.state", "self.creative", "self.items", "spawn", "world.shared",
                             "world.explosive", "others.give", "others.move", "others.prank", "others.take"),
                     List.of("world.rules", "others.harm"),
-                    List.of("server.admin")),
+                    List.of("others.observe", "server.admin")),
             "survival-friends", List.of(GUEST,
                     List.of("chat.all", "blocks", "self.move", "self.state", "self.items", "spawn", "world.shared", "others.give",
                             "others.move", "others.prank"),
                     List.of("self.creative", "world.explosive", "world.rules", "others.take"),
-                    List.of("others.harm", "server.admin")),
+                    List.of("others.observe", "others.harm", "server.admin")),
             "public", List.of(GUEST,
                     List.of("blocks", "self.state"),
                     List.of("chat.all", "self.move", "self.items", "spawn", "world.shared"),
                     List.of("self.creative", "world.explosive", "world.rules", "others.give", "others.move", "others.prank",
-                            "others.take", "others.harm", "server.admin")));
+                            "others.take", "others.harm", "others.observe", "server.admin")));
     static final Map<String, int[]> MAX_LEVEL = Map.of(
             "creative-friends", new int[]{0, 2, 2, 3, 4},
             "survival-friends", new int[]{0, 2, 2, 3, 4},

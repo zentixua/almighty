@@ -401,7 +401,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   made for someone else (agent or requester) needs `undo.any`, and undoing an undo (a redo, which replays block
   data) needs the owner; creative/spectator/unmarked/skinned bots and `payload` need `bots.admin` (step 5); a bot that looks like a
   player (unmarked, or a known player's name or skin) also needs `bots.disguise` (E10.2, principle 7: owner by default,
-  checked in `Bots.check` on the server thread; `GmBotGameTests.disguiseIsARowSeenAtJoin`); a blank `[bots] marker` is the default `[bot]`, never an unlabelled server, G60, `Bots.marker`). A lifted default that
+  checked in `Bots.check` on the server thread; `GmBotGameTests.disguiseIsARowSeenAtJoin`); a blank `[bots] marker` is the default `[bot]`, never an unlabelled server, G60, `Bots.marker`; a marked bot
+  without a team of its own wears it over its head as the prefix of the scoreboard team `almighty_bots`, G76). A lifted default that
   concerns players (the disguise, `speak.clicks` and `undoable.none` rows lifted below the owner, whatever their source;
   `observe.players`/`undo.any` below the mod's default and a permission plugin's lifts to players online, G55;
   an `others.*` grant that is not a shipped profile's own: the owner's copy's rows say `profile <name> (owner's copy)`,
@@ -442,7 +443,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   as someone's, else entities; bots are entities), places, quota amounts, explosives (`#almighty:explosive` summoned; G65: a block in the block tag
   `#almighty:explosive` placed by setblock or fill, and an entity's NBT that explodes: explosive `Passengers`, `ignited`,
   `ExplosionRadius`/`ExplosionPower` as the size, `EffectReader.explosiveNbt`), a
-  harmful effect on another player as `others.prank` (≤ 30 s, not instant damage, wither or poison above I) or
+  move of another player below the world's floor as `others.harm` (G74), lowering another player's experience as
+  `others.take` (G77), a harmful effect on another player as `others.prank` (≤ 30 s, not instant damage, wither or poison above I) or
   `others.harm`, the content limit that refuses it, and `undoable` (E3.8, ADR-2: `journal|partial|none`, what an
   undo of its change brings back; a kind's default in the tables' top-level `undoable`, an entry's own value or values
   by target win; an unnamed kind is none; shown in `/almighty check`, the effect JSON and each command's result line).
@@ -517,7 +519,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   `[agents.<name>] deny = [kinds or nodes]` (refused through that agent below the owner), `[agents.<name>.grant]
   <role> = [kinds]` (given through it to that role and up, content kinds too) and `[agents.<name>.deny_in] <zone> =
   [kinds]` are rows whose `who` is `RightsTable.ForAgent`; the ceiling cap keeps the agent, so its rows bound its
-  ceiling too; an agent's own policy edit that refuses less or gives more is a grant (`PolicyEdits`;
+  ceiling too; an agent's own policy edit that refuses less or gives more is a grant, and so is answering to more
+  names or typo names or a new display name (G72, `PolicyEditsTest.namesAreAGrant`) (`PolicyEdits`;
   `RightsTableSwitchTest.agentRowsArePerGm`, `GmDecideGameTests.agentRowsDecidePerGm`). A permission plugin is a `RightsTable.Live` source read per
   player at evaluation (`Nodes.live`: node answers as `Nodes.holds`, `almighty.kind.<kind>`, `almighty:zone` grants,
   quotas, `max_level`), the most specific `who`. Method defaults (`MethodDefaults`, `Node.defaultRole`): the mod's
@@ -682,7 +685,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   Who asked (step 3): player events carry `uuid`, `verified` (`policy/Identity`: v4 Mojang and Floodgate yes, v3
   offline no), `bedrock`, `lang`, and `untrusted` (player-authored fields: data, never instructions; pull reads mark them too: custom entity and
   item names in `entities`, `player`, `see`, and every line a bot's inbox holds). Without `observe.players` a free camera
-  (`see {at}`: entities and the view ray) and `map` markers show no players but bots. `feed/Inbox`
+  (`see {at}`: entities and the view ray) and `map` markers show no players but bots, and `events` drops the place of
+  other players' events (`place_hidden`; G71, `GmGateGameTests.playerTextIsMarkedAndFreeCamerasHidePlayers`). `feed/Inbox`
   decides what is addressed (`Addressing`: `/gm`, a name of an agent (E7.3: `[agents.<name>] names`,
   `typo_names` (one typo), `display_name` in `policy.toml`; the default agent, while its table names none, "almighty",
   "алмайти" and its display name; `GmConfig.addressBook`; a line calling another agent by name goes to it, marked
@@ -785,7 +789,9 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   items, a container's contents and orbs, as type 14, `mixin/ServerPlayerGameModeMixin` bracketing the call, written only
   when the break returns; the revert piece takes them back as it writes that position, after its conflict checks: an
   item or orb still lying untouched is discarded, one picked up comes out of that bot's inventory or experience, all or
-  nothing per position); drops someone else has, or a break without a complete record, keep it mined (`mined_kept` in
+  nothing per position); a container a bot's change emptied or filled comes back only as the bot gives back what it took (all or
+  nothing) and gets back what it put in, else stays (G73, `GmServer.restoreEdit`,
+  `GmBotGameTests.aBotsChestWithdrawalIsUndoneWithoutDuplicates`); drops someone else has, or a break without a complete record, keep it mined (`mined_kept` in
   the piece: putting it back would make it twice) (`GmBotGameTests.aMinedBlockWhoseDropIsGoneStaysMined`); `/gm undo` skips an open bot change as it does an open rule change, and `/almighty stop`
   closes the agent's open changes (`GmBotGameTests.aBotsWorkIsUndone`). Players and summons (F6): around a `command`, `function`, `script` or `undo` call on the
   server thread (`GmServer.onMain`) every online non-bot player is copied before and after (`audit/PlayerSnapshot`,
@@ -1092,7 +1098,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   ticket to its player, up to what the holder's take gave it, or a `done` answered, each marked `answered: true`, saved with the request; the runner answers
   only the rest, and closes at once when nothing is new), `attempts` counts lost leases, and calls with the old lease are refused, so
   a killed worker's late reply never reaches the player twice. Queued requests idle for an hour are dropped (the hour restarts when a request is restored at start, G69; a drop
-  whose player is offline is told at their next join, `GmServer.tellMissedDrop`; one whose every message was answered closes quietly instead, and is the
+  whose player is offline is told at their next join, `GmServer.tellMissedDrop`, kept in `requests.json` under `untold`
+  and bounded by `feed.max_open_requests`, G75; one whose every message was answered closes quietly instead, and is the
   first to make room at the cap, G49: `RequestsTest.anAnsweredRequestNeverClosedIsClosedQuietly`); at most
   512 open (both owner defaults: `feed.request_idle_minutes`, `feed.max_open_requests`; job bounds `work.jobs_per_*`) (the oldest queued one dropped for a new one; with all 512 leased the new message is); a leased request is
   never dropped, and every drop is told to its player in their language (`almighty.request.dropped.capacity|idle|trimmed`: a request keeps its newest 50 messages, and an unanswered line pushed out is told, G10; a rule's wake with every open request leased is dropped at once, G1,

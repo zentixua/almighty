@@ -455,6 +455,18 @@ public final class ConfigFiles {
                 files.add(f);
             }
         }
+        // The GM's datapacks (E6.3, G27): listed under the path file reads and writes them by, datapacks/<name>.
+        if (dataPacks != null) {
+            for (String name : dataPacks.names()) {
+                Path p = dataPacks.declared(name).root().resolve(ua.zentix.almighty.packs.DataPacks.doc(name));
+                if (!Files.isRegularFile(p)) continue;
+                JsonObject f = new JsonObject();
+                f.addProperty("path", ua.zentix.almighty.packs.DataPacks.DIR + name);
+                f.addProperty("bytes", Files.size(p));
+                f.addProperty("world", true);
+                files.add(f);
+            }
+        }
         JsonObject out = new JsonObject();
         out.add("files", files);
         out.addProperty("history", history().size());

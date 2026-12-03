@@ -307,7 +307,7 @@ public final class RightsTable {
      */
     public static final Set<String> CONTENT = Set.of("blocks.data", "blocks.never_build", "items.custom", "items.never_give",
             "items.spawn_egg", "summon.never_summon", "world.place", "loot.table", "entities.items", "execute.passengers",
-            "content.unchecked", "speak.clicks");
+            "content.unchecked", "speak.clicks", "others.claims");
 
     /**
      * Whether a grant row allows {@code kind} to the subject wholly inside zone {@code z} (an {@code agent_may} or a

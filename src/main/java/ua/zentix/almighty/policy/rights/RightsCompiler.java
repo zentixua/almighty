@@ -49,6 +49,14 @@ public final class RightsCompiler {
         return NODE + k;
     }
 
+    /** The source the owner's own copy of a profile ({@code config/almighty/profiles/}) gives its rows (G35). */
+    public static final String OWNER_COPY = " (owner's copy)";
+
+    /** A profile's rows' source: {@code profile <name>}, marked when it is the owner's own copy. */
+    static String profileSource(Profiles.Profile p) {
+        return "profile " + p.name() + ("config".equals(p.source()) ? OWNER_COPY : "");
+    }
+
     public static String node(Node n) {
         return NODE + n.id();
     }
@@ -91,20 +99,25 @@ public final class RightsCompiler {
         }
         // 4. The profile: kinds per role (cumulative), the command level per role, the reset question, owner limits.
         if (profile != null) {
+            // G35: the owner's own copy says so in each row's source, so its lifts are told to the players they concern.
+            String source = profileSource(profile);
             int max = 0;
             for (Role r : Role.values()) {
                 Profiles.RoleKinds k = profile.roles().get(r.id());
                 if (k == null) continue;
-                for (String kind : k.kinds()) rows.add(Row.allow(new AtLeast(r), kind, "profile " + profile.name()));
+                for (String kind : k.kinds()) rows.add(Row.allow(new AtLeast(r), kind, source));
                 max = Math.max(max, k.maxLevel());
                 rows.add(new Row(new AtLeast(r), "*", new RightsTable.Anywhere(), new HowMuch("max", "level", max, 0), null, null,
-                        "profile " + profile.name(), 0, false));
+                        source, 0, false));
             }
             // An unclassified mod command is never refused by kind: a hard rule in RightsTable.evaluate (design 2.5).
             // Principle 5's default row (E3.9, ADR-2): below the owner, what undo cannot restore on others or the world
             // asks an owner first; a profile where that is normal play (minigames) lifts it.
             if (profile.ownerDecidesUnrestorable()) rows.add(new Row(new Below(Role.OWNER), ua.zentix.almighty.policy.effect.Effect.UNRESTORABLE,
-                    new RightsTable.Anywhere(), null, null, new RightsTable.Ask(RightsTable.Ask.ON_ALLOW, "owner"), "profile " + profile.name(), 0, false));
+                    new RightsTable.Anywhere(), null, null, new RightsTable.Ask(RightsTable.Ask.ON_ALLOW, "owner"), source, 0, false));
+            // Lifted (G35): a grant row in its place, read by nothing that decides (only the ask row is), so the one view
+            // and the players it concerns see the lift with its source. Not on a profile where nobody below the owner acts.
+            else if (!profile.roles().isEmpty()) rows.add(Row.allow(new Below(Role.OWNER), ua.zentix.almighty.policy.effect.Effect.UNRESTORABLE, source));
             for (var e : profile.limits().entrySet()) {
                 boolean isLive = e.getKey().startsWith("live_mobs");
                 rows.add(new Row(new Below(Role.OWNER), "*", new RightsTable.Anywhere(),
@@ -122,7 +135,7 @@ public final class RightsCompiler {
                 new RightsTable.Ask(RightsTable.Ask.ON_REFUSE, ASK_ADMIN), "policy.toml ask_admin", 0, false));
         if (profile != null && "ask_owner_now".equals(profile.aboveRights())) {
             rows.add(new Row(new Below(Role.OWNER), "*", new RightsTable.Anywhere(), null, null,
-                    new RightsTable.Ask(RightsTable.Ask.ON_REFUSE, ASK_OWNER), "profile " + profile.name() + " above_rights", 0, false));
+                    new RightsTable.Ask(RightsTable.Ask.ON_REFUSE, ASK_OWNER), profileSource(profile) + " above_rights", 0, false));
         }
         // 4c. Each agent's own rows (E2.11, layer 4): kinds refused through it below the owner, granted through it to a
         // role and up, refused through it where a named zone meets the call.

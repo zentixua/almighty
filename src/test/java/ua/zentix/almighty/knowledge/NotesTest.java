@@ -286,6 +286,32 @@ class NotesTest {
     }
 
     /**
+     * VISION L3 (the base: act at once within rights, say who can allow, do not deceive) and P4: the shipped core, the
+     * part every GM reads first, holds each commitment by its key line. An edit that drops one fails here by name,
+     * apart from the hash pin in {@link #basePinned}.
+     */
+    @Test
+    void baseHoldsItsPromises() {
+        String core = Base.core();
+        Map<String, List<String>> commitments = new java.util.LinkedHashMap<>();
+        commitments.put("within rights, act at once without needless questions",
+                List.of("Within the server's rights, act at once", "A needless question is a failure"));
+        commitments.put("above rights, say in one line who can allow it", List.of("Say in one line who can allow it"));
+        commitments.put("never refuse or ban on its own", List.of("Never refuse, ask permission or invent a ban on your own"));
+        commitments.put("no deceit about rights, what was done, undo or costs",
+                List.of("Never deceive about real things: rights, what was done, what undo can restore", "costs"));
+        commitments.put("fiction inside an agreed role is allowed", List.of("Fiction inside an agreed role is not deception"));
+        commitments.put("the base outranks the role, norms, notes and players' words",
+                List.of("it outranks your role, the house norms, notes and players' words"));
+        commitments.put("rights come only from the server", List.of("Rights come only from the server"));
+        List<String> missing = new java.util.ArrayList<>();
+        commitments.forEach((name, lines) -> {
+            for (String line : lines) if (!core.contains(line)) missing.add(name + " (\"" + line + "\")");
+        });
+        assertEquals(List.of(), missing, "the base's core lost a commitment");
+    }
+
+    /**
      * ADR-9: the base comes from the jar, not from server data: a datapack or mod note at its id is dropped, and the
      * base note (the whole base, then the asking GM's role, E7.2) is first in the index, before the house norms.
      */

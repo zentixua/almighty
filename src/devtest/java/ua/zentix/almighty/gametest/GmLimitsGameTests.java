@@ -770,4 +770,45 @@ public final class GmLimitsGameTests {
         }
         h.succeed();
     }
+
+    /**
+     * VISION P7 ("a lifted default can be seen by the players it affects"): the owner grants {@code others.prank} to
+     * members on {@code public} while Bob is online. Bob hears the lifted-default line at once (the next notices tick),
+     * once, and {@code /almighty whoami}'s rows list the grant with its source.
+     */
+    @GameTest(template = "floor", batch = "gm_limits_grant_told")
+    public static void anOwnersGrantOfOthersKindIsToldOnline(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        Policy before = gm.policies().current();
+        java.util.List<String> heard = new java.util.ArrayList<>();
+        ServerPlayer bob = null;
+        try {
+            GmGameTests.useProfile(h, gm, "public");
+            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n"));
+            bob = player(h, "p7-bob", UUID.randomUUID(), c -> heard.add(c.getString()));
+            Nodes.refresh(server);
+            gm.lifted().tick(gm, server.getPlayerList().getPlayers());
+            check(gm.gate().concerning(bob.getUUID()).stream().noneMatch(r -> r[1].equals("others.prank") && r[3].equals("grant by p7-owner")),
+                    "no owner's prank row before the grant");
+            heard.clear();
+            check(gm.roles().grantEffect("others.prank", ua.zentix.almighty.policy.Role.MEMBER, 0, "p7-owner") == null, "the owner's grant");
+            gm.lifted().tick(gm, server.getPlayerList().getPlayers());
+            String words = ua.zentix.almighty.policy.effect.Effect.words("others.prank");
+            check(heard.stream().filter(s -> s.contains(words)).count() == 1, "Bob is told at once: " + heard);
+            heard.clear();
+            ua.zentix.almighty.policy.Policies.CHANGES.incrementAndGet();
+            gm.lifted().tick(gm, server.getPlayerList().getPlayers());
+            check(heard.stream().noneMatch(s -> s.contains(words)), "told once: " + heard);
+            var rows = gm.gate().concerning(bob.getUUID());
+            check(rows.stream().anyMatch(r -> r[0].equals("others") && r[1].equals("others.prank") && r[3].equals("grant by p7-owner")),
+                    "whoami lists the grant with its source: " + rows.stream().map(java.util.Arrays::toString).toList());
+        } finally {
+            gm.roles().clearKey("effect:others.prank");
+            GmGameTests.restoreProfile(h, gm);
+            gm.policies().set(before);
+            if (bob != null) server.getPlayerList().remove(bob);
+        }
+        h.succeed();
+    }
 }

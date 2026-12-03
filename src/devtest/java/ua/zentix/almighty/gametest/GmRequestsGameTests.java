@@ -130,6 +130,45 @@ public final class GmRequestsGameTests {
         h.succeed();
     }
 
+    /**
+     * VISION S4 ("If a worker fails, another picks it up and continues from what was already said, so nothing is lost or
+     * repeated"): worker A takes Ann's request, tells her it is building under its lease, places a block and then its
+     * lease lapses. Worker B's take carries what A did: the message A answered ({@code answered: 1}), A's line in the
+     * context ("you: Building the lighthouse now") and that A already acted ({@code acted: true}), so B checks the
+     * world before doing it again.
+     */
+    @GameTest(template = "floor", batch = "gm_requests_taken_over", timeoutTicks = 100)
+    public static void aTakenOverRequestCarriesWhatWasSaid(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = friends(h, gm);
+        ServerPlayer ann = player(h, "s4-ann", UUID.randomUUID());
+        BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
+        try {
+            drain(gm);
+            gmCommand(h, ann, "build me a lighthouse");
+            JsonObject a = call(gm, "requests.take", params("{\"worker\":\"a\"}"));
+            check(a.get("player").getAsString().equals("s4-ann") && !a.has("answered") && !a.has("acted"), "worker a takes it fresh: " + a);
+            String lease = a.get("lease").getAsString();
+            call(gm, "say", params("{\"text\":\"Building the lighthouse now\",\"to\":[\"s4-ann\"],\"for\":\"%s\",\"lease\":\"%s\"}",
+                    a.get("ticket").getAsString(), lease));
+            gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"setblock %d %d %d minecraft:stone\"],\"lease\":\"%s\"}",
+                    at.getX(), at.getY(), at.getZ(), lease)).join();
+            check(h.getLevel().getBlockState(at).is(net.minecraft.world.level.block.Blocks.STONE), "worker a placed the block");
+            // Worker a dies: no heartbeat; its lease ends.
+            gm.requests().tick(System.currentTimeMillis() + Requests.LEASE_MS + 1);
+            JsonObject b = call(gm, "requests.take", params("{\"worker\":\"b\"}"));
+            check(b.get("request").getAsString().equals(a.get("request").getAsString()), "worker b takes the same request: " + b);
+            check(b.has("answered") && b.get("answered").getAsInt() == 1, "the message a answered is marked: " + b);
+            check(b.get("context").getAsString().contains("you: Building the lighthouse now"), "what a said is in the context: " + b.get("context"));
+            check(b.has("acted") && b.get("acted").getAsBoolean(), "and that a acted: " + b);
+            call(gm, "requests.done", params("{\"lease\":\"%s\"}", b.get("lease").getAsString()));
+        } finally {
+            h.getLevel().setBlockAndUpdate(at, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState());
+            restore(h, gm, before, ann);
+        }
+        h.succeed();
+    }
+
     /** ADR-6 (E0.4): a request nobody took within the idle time is dropped, and its player is told in their language. */
     @GameTest(template = "floor", batch = "gm_requests_idle_drop", timeoutTicks = 100)
     public static void anIdleDropIsToldToThePlayer(GameTestHelper h) throws Exception {

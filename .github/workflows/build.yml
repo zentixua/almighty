@@ -213,9 +213,13 @@ jobs:
           if [ -z "$last" ] || [ "$last" = "v$v" ]; then
             echo "no earlier release: only this version's radar is checked"
             python3 tools/replay/analyze.py --check "$now"
+          elif [ ! -f "tools/replay/radar/$last.json" ]; then
+            # A release from before the radar existed has nothing to compare with: the first radar sets the baseline.
+            echo "::notice::$last has no radar (released before the gate): only this version's radar is checked"
+            python3 tools/replay/analyze.py --check "$now"
           else
             python3 tools/replay/analyze.py --check "$now" --compare "$last" \
-              || { echo "::error::the radar v$v is worse than $last's, or $last's radar is missing (see the lines above)"; exit 1; }
+              || { echo "::error::the radar v$v is worse than $last's (see the lines above)"; exit 1; }
           fi
 
   release:

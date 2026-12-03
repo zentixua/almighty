@@ -176,8 +176,8 @@ class DispatchTest {
     }
 
     /**
-     * G39, never two answers: a turn whose lease ended cannot answer by ticket ({@code for}) once another worker holds
-     * the request; while the request is queued the ticket still answers (other harnesses work by ticket), and the
+     * G39, never two answers: a turn whose lease ended cannot answer, even with the ticket ({@code for}) beside it, once
+     * another worker holds the request; a ticket alone still answers (harnesses that work by ticket), and the
      * holder's own lease and the requests methods are untouched. Wires the real Requests as GmServer does.
      */
     @Test
@@ -213,12 +213,12 @@ class DispatchTest {
         // w1's turn stalls past its lease; w2 takes the request again.
         now.addAndGet(ua.zentix.almighty.feed.Requests.LEASE_MS + 1);
         String second = rq.take("gm", null, "w2", 0, (a, p) -> true).get("lease").getAsString();
-        RpcException late = assertThrows(RpcException.class, () -> d.invoke(gm, "say", json(say)));
-        assertEquals(409, late.status(), "the lost turn's answer by ticket alone");
-        assertEquals("lease", late.code());
         RpcException stale = assertThrows(RpcException.class,
                 () -> d.invoke(gm, "say", json("{\"text\":\"done\",\"for\":\"" + id + "\",\"lease\":\"" + first + "\"}")));
         assertEquals(409, stale.status(), "the lost turn's old lease beside the ticket");
+        assertEquals("lease", stale.code());
+        // A harness that works by ticket alone (no lease) answers as before: it is its own single worker.
+        d.invoke(gm, "say", json(say)).get();
         d.invoke(gm, "say", json("{\"text\":\"done\",\"for\":\"" + id + "\",\"lease\":\"" + second + "\"}")).get();
         d.invoke(gm, "say", json("{\"text\":\"done\",\"lease\":\"" + second + "\"}")).get();
         d.invoke(Caller.INTERNAL, "say", json(say)).get();

@@ -170,16 +170,14 @@ public final class Dispatch {
     /**
      * A call carrying {@code lease} acts only as that request's player (scaling X2): {@code for} is derived from the
      * lease (the request's newest ticket); a {@code for} naming another player's message is 400
-     * {@code wrong_requester}; an ended lease is refused, so a worker whose lease ran out cannot answer twice. A call
-     * whose {@code for} is a message of a request another lease holds now is 409 {@code lease} too (G39): a turn that
-     * lost its lease cannot answer by ticket beside the worker that took the request again.
+     * {@code wrong_requester}; an ended lease is refused, so a worker whose lease ran out cannot answer twice, and an old
+     * lease beside a ticket of the request another lease holds now is 409 {@code lease} too (G39). A call with no lease
+     * answers by ticket as before: a harness that works by ticket (the chat channel takes and answers in one session)
+     * is its own single worker, and the runner's turns always carry their lease and never see the ticket.
      */
     private JsonObject bindLease(Caller caller, String method, JsonObject p) throws RpcException {
         if (caller.agent() == null || LEASE_SUBJECT.contains(method)) return p;
-        if (!p.has("lease") || p.get("lease").isJsonNull()) {
-            heldElsewhere(p, null);
-            return p;
-        }
+        if (!p.has("lease") || p.get("lease").isJsonNull()) return p;
         if (!p.get("lease").isJsonPrimitive() || !p.get("lease").getAsJsonPrimitive().isString()) {
             throw RpcException.badRequest("lease: the lease string requests.take gave");
         }

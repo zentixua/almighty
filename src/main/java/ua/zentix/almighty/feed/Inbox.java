@@ -175,10 +175,10 @@ public final class Inbox {
             }
         }
         if (via != null && !heard(player, to)) {
-            // Named or in an open conversation, the player clearly meant the GM: told (throttled), not left in silence
-            // (P19, G37). A solo player's unaddressed chat stays quiet.
+            // Named, the player clearly meant the GM: told (throttled), not left in silence (P19). A conversation line
+            // stays quiet here: the GM's own line to a player it does not hear (a rule's welcome) opens one, and the
+            // player then chats with others, not with it (review of G37). A solo player's chat stays quiet too.
             if (via == Addressing.Via.NAME) drop(player, NOT_HEARD, "chat");
-            else if (via == Addressing.Via.CONVERSATION) drop(player, NOT_HEARD, "conversation");
             via = null;
         }
         if (via == null) {

@@ -224,16 +224,16 @@ public final class GmInboxGameTests {
             check(drops.size() == 1 && drops.get(0).get("input").getAsString().equals("conversation")
                     && drops.get(0).get("retry_minutes").getAsLong() == 60, "one limit drop of the conversation: " + drops);
             check(gm.inbox().toldAt(a.getUUID(), "almighty.gm.slow_down_for") > 0, "the player was told to slow down");
-            // Below the agent's floor: an open conversation's line is "not heard", told.
+            // Below the agent's floor: an open conversation's line stays quiet (the GM's own line opens conversations
+            // with players it does not hear, who then chat with others); naming the GM is told "not heard".
             gm.inbox().chat(b, base(b, name + ", hello"), name + ", hello");
             gm.policies().set(Policy.parse("preset = \"private\"\nidentity = \"proxy\""));
             after = end(gm);
             gm.inbox().chat(b, base(b, "and the plan?"), "and the plan?");
             List<JsonObject> bs = of(gm, after, "conv-b");
-            check(bs.stream().anyMatch(e -> e.get("type").getAsString().equals("gm_dropped")
-                    && e.get("reason").getAsString().equals(Inbox.NOT_HEARD) && e.get("input").getAsString().equals("conversation")),
-                    "the conversation line was dropped as not heard: " + bs);
-            check(gm.inbox().toldAt(b.getUUID(), "almighty.gm.not_heard") > 0, "and the player was told why");
+            check(bs.stream().noneMatch(e -> e.get("type").getAsString().equals("gm_dropped")), "a conversation line is not nagged: " + bs);
+            gm.inbox().chat(b, base(b, name + ", the plan?"), name + ", the plan?");
+            check(gm.inbox().toldAt(b.getUUID(), "almighty.gm.not_heard") > 0, "naming the GM is told why");
         } finally {
             GmGameTests.endPauseOfAll(gm, kept);
             gm.policies().set(before);

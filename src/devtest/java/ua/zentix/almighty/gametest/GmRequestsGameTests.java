@@ -110,10 +110,11 @@ public final class GmRequestsGameTests {
             } catch (RpcException e) {
                 check(e.status() == 409 && e.code().equals("lease"), "refused as an ended lease: " + e.getMessage());
             }
-            // G39: nor by the request's ticket alone, while worker b holds the request.
+            // G39: nor with the request's ticket beside its old lease, while worker b holds the request.
             try {
-                gm.dispatch().invoke(GM, "say", params("{\"text\":\"On it!\",\"to\":[\"x1-ann\"],\"for\":\"%s\"}", a.get("ticket").getAsString()));
-                throw new GameTestAssertException("the dead worker's late reply by ticket ran");
+                gm.dispatch().invoke(GM, "say", params("{\"text\":\"On it!\",\"to\":[\"x1-ann\"],\"for\":\"%s\",\"lease\":\"%s\"}",
+                        a.get("ticket").getAsString(), dead));
+                throw new GameTestAssertException("the dead worker's late reply with its ticket ran");
             } catch (RpcException e) {
                 check(e.status() == 409 && e.code().equals("lease"), "refused: another lease holds it: " + e.getMessage());
             }

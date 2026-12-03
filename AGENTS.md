@@ -403,7 +403,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   data) needs the owner; creative/spectator/unmarked/skinned bots and `payload` need `bots.admin` (step 5); a bot that looks like a
   player (unmarked, or a known player's name or skin) also needs `bots.disguise` (E10.2, principle 7: owner by default,
   checked in `Bots.check` on the server thread; `GmBotGameTests.disguiseIsARowSeenAtJoin`); a blank `[bots] marker` is the default `[bot]`, never an unlabelled server, G60, `Bots.marker`; a marked bot
-  without a team of its own wears it over its head as the prefix of the scoreboard team `almighty_bots`, G76). A lifted default that
+  wears it over its head as the prefix of the scoreboard team `almighty_bots`, G76, put back once a second if a command empties the prefix or moves the bot, G90). A lifted default that
   concerns players (the disguise, `speak.clicks` and `undoable.none` rows lifted below the owner, whatever their source;
   `observe.players`/`undo.any` below the mod's default and a permission plugin's lifts to players online, G55;
   an `others.*` grant that is not a shipped profile's own: the owner's copy's rows say `profile <name> (owner's copy)`,
@@ -413,7 +413,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   Datapacks may add to the tags. `BuildPlan` keeps a refusal's status (403) and details instead of turning it into 400.
   Liftable defaults (E2.6): every refusal names a content kind (`content_kind`: `blocks.data`, `blocks.never_build`,
   `items.custom`, `items.never_give`, `items.spawn_egg`, `summon.never_summon`, `world.place`, `loot.table`,
-  `entities.items`, `execute.passengers`, `content.unchecked`, `speak.clicks` (E2.10), `others.claims` (G30); `RightsTable.CONTENT`). No row grants one by default,
+  `entities.items`, `execute.passengers`, `content.unchecked`, `speak.clicks` (E2.10), `others.claims` (G30), `packs.server_text` (G92: a resource pack whose language files define `almighty.*` keys, `Packs.definesServerText`); `RightsTable.CONTENT`). No row grants one by default,
   so below the owner they are refused as described here; a row that names one (a profile role's `kinds`, the owner's
   copy) lifts it for that role and up, and a profile's `*` never does. The checks run inside
   `ContentLimits.lifting(Gate.contentLifted(rights))` (commands, functions, rules as their creator, `build`,
@@ -559,7 +559,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   {"data/<ns>/…": text}}`, at most 512 files and 1 MB; its history lives there, outside the pack, where vanilla would
   load it); the reloader writes it out to `<world>/datapacks/almighty-<name>/` with the running version's
   `pack.mcmeta` and, while the pack is enabled, reloads off the tick (E6.2), a removed pack disabled first. Writing
-  needs `almighty.packs.write` (owner by default: a pack's functions run every tick at level 2; a request holding the
+  needs `almighty.packs.write` and, below the owner, the kinds the pack defines decided with the writer's rights (G91, `GmServer.decideKinds`: content kinds unless lifted, effect kinds by the allowance; `content.unchecked` refused) (owner by default: a pack's functions run every tick at level 2; a request holding the
   row, or the owner's; the agent unasked never). The fence refuses Almighty's own data (`data/almighty/…`: every
   classifier tag, the base, notes; `data/<ns>/almighty/…`: effect tables, rights, profiles) and anything outside
   `data/`. Enabling is the reload lever's `datapack enable "file/almighty-<name>"`; a pack written but not enabled is put on the
@@ -856,7 +856,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   stands, else it stays dead (`killed.kept`: someone has the loot); deaths nest (a stack per thread); one the change
   itself summoned is not recorded; a death a mod cancels is not recorded; an
   unloaded chunk leaves the change revertible; players are never recorded (their death drops their inventory); a
-  non-living entity killed (`EntityKillMixin`: an item, a minecart) makes the undo partial
+  non-living entity killed (`EntityKillMixin`: an item, a minecart) makes the undo partial unless the change kept it whole before its command (G53): such a target is recorded as removed and an undo summons it again under its own UUID while nothing stands in its place (G89, `GmJournalGameTests.aKilledArmourStandComesBack`)
   (`GmJournalGameTests.killedEntitiesComeBackWhileTheirDropsLie`).
   Global settings (E3.2, `world/Globals`): a `command` or `function` line the global lane parses as time, weather, a game rule,
   difficulty or the world border records (type 9) the fingerprint it left and the vanilla commands that restore the value

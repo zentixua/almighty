@@ -1516,6 +1516,14 @@ public final class Api {
                     if (!a.raw().get("files").isJsonObject()) throw RpcException.badRequest("files: an object of path → text or {base64}");
                     zip = ua.zentix.almighty.packs.Packs.zip(a.raw().getAsJsonObject("files"));
                 }
+                // G92: below the owner a pack may not redefine the server's own lines (a content kind the owner lifts).
+                if (a.caller().agent() != null && ua.zentix.almighty.packs.Packs.definesServerText(zip)) {
+                    var rights = gm.gate().rights(a.caller(), a.raw());
+                    if (rights.effective() != ua.zentix.almighty.policy.Role.OWNER && !gm.gate().contentLifted(rights).test(ua.zentix.almighty.policy.ContentLimits.SERVER_TEXT)) {
+                        throw ua.zentix.almighty.policy.ContentLimits.refusal(ua.zentix.almighty.policy.ContentLimits.SERVER_TEXT,
+                                "Not added: the pack's language files redefine the server's own lines (almighty.* keys): prompts, facts and notices");
+                    }
+                }
                 boolean required = a.bool("required", false);
                 String prompt = a.string("prompt", null);
                 JsonElement who = a.raw().get("players");

@@ -157,7 +157,7 @@ class EffectTableTest {
         assertEquals("journal", u(t, self, "setblock"));
         assertEquals("none", u(t, none, "fillbiome"));
         assertEquals("journal", u(t, none, "summon"));
-        assertEquals("partial", u(t, ent, "kill"));
+        assertEquals("journal", u(t, ent, "kill"), "G89: a killed or removed entity comes back from its record");
         assertEquals("none", u(t, others, "kill"), "a player's death is not recorded");
         assertEquals("journal", u(t, others, "gamemode"));
         assertEquals("journal", u(t, others, "teleport"));

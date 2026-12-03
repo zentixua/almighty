@@ -354,6 +354,29 @@ public final class Packs {
         }
     }
 
+    /**
+     * G92: whether a pack's language files define one of the server's own keys ({@code almighty.*}): a client takes a
+     * resource pack's translation before the server's fallback, so such a pack rewrites prompts, facts and notices.
+     */
+    public static boolean definesServerText(byte[] zip) {
+        try (ZipInputStream in = new ZipInputStream(new ByteArrayInputStream(zip))) {
+            for (ZipEntry e; (e = in.getNextEntry()) != null; ) {
+                String n = e.getName();
+                if (!n.startsWith("assets/") || !n.contains("/lang/") || !n.endsWith(".json")) continue;
+                JsonElement lang;
+                try {
+                    lang = com.google.gson.JsonParser.parseString(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+                } catch (RuntimeException bad) {
+                    return true;   // unreadable here, read by the client somehow: not let through below the owner
+                }
+                if (lang instanceof JsonObject o && o.keySet().stream().anyMatch(k -> k.startsWith("almighty."))) return true;
+            }
+        } catch (IOException | IllegalArgumentException e) {
+            return false;   // checkZip refuses a broken zip
+        }
+        return false;
+    }
+
     /** A resource pack: a zip with {@code pack.mcmeta} at its root, within the client's size bound. */
     static void checkZip(byte[] zip) throws RpcException {
         if (zip.length == 0 || zip.length > MAX_BYTES) throw RpcException.badRequest("zip: a resource pack of 1 byte to 250 MB");

@@ -647,6 +647,32 @@ public final class GmBotGameTests {
         h.succeed();
     }
 
+    /**
+     * G90: the bot label is a default only the disguise row lifts: a command emptying the marker team's prefix or moving
+     * the bot to another team is undone within a second.
+     */
+    @GameTest(template = "floor", batch = "gm_bot_label_kept", timeoutTicks = 200)
+    public static void aBotsLabelComesBackAfterACommandStripsIt(GameTestHelper h) {
+        Bot bot = spawn(h, "GmTestLabel", 10.5, 10.5, "");
+        var server = h.getLevel().getServer();
+        var src = server.createCommandSourceStack().withSuppressedOutput();
+        server.getCommands().performPrefixedCommand(src, "team modify almighty_bots prefix \"\"");
+        server.getCommands().performPrefixedCommand(src, "team add g90red");
+        server.getCommands().performPrefixedCommand(src, "team join g90red GmTestLabel");
+        h.startSequence()
+                .thenExecuteAfter(25, () -> {
+                    var team = bot.player().getTeam();
+                    check(team != null && team.getName().equals("almighty_bots"), "back in the marker team: " + team);
+                    check(((net.minecraft.world.scores.PlayerTeam) team).getPlayerPrefix().getString().equals("[bot] "), "the marker is back");
+                    check(bot.player().getDisplayName().getString().contains("[bot]"), "chat marks it again: " + bot.player().getDisplayName().getString());
+                })
+                .thenExecute(() -> {
+                    server.getCommands().performPrefixedCommand(src, "team remove g90red");
+                    leave(h, "GmTestLabel");
+                })
+                .thenSucceed();
+    }
+
     /** Dirt the bot holds plus dirt lying near the test. */
     private static int dirt(GameTestHelper h, Bot bot) {
         int n = bot.player().getInventory().countItem(Items.DIRT);

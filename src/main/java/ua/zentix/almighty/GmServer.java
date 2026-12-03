@@ -324,6 +324,11 @@ public final class GmServer {
         dataPacks.classifier(files -> onMain(() -> ua.zentix.almighty.packs.PackKinds.classify(server, effects, files)).join());
         this.files = new ua.zentix.almighty.policy.ConfigFiles(almightyConfig, policies, gate, ua.zentix.almighty.policy.ConfigFiles.digest(decisions))
                 .world(norms, profiles).datapacks(dataPacks);
+        // G91: what a GM datapack defines is decided by kind with the writer's rights, as their own calls are.
+        files.kindCheck((r, kinds) -> onMain(() -> {
+            decideKinds(r, kinds, "Not written");
+            return null;
+        }).join());
         // Read the profiles once now (server thread), so a profile can be chosen before anything asks for one.
         profiles.refresh(server.getResourceManager(), System.currentTimeMillis());
         // F10, E2.7: what a request beyond the player's rights does on this world's profile is a row of the ask column.
@@ -2125,7 +2130,42 @@ public final class GmServer {
         if (params.has(Gate.ZONE_ONLY) || params.has(Gate.ZONE_GRANT)) return;
         var d = ua.zentix.almighty.policy.effect.Decide.decide(list, allowance);
         if (d.outcome() != ua.zentix.almighty.policy.effect.Decide.Outcome.REFUSE) return;
-        RpcException e = new RpcException(403, "policy", "Not built: " + d.reason());
+        throw kindRefusal(d, profile, r, "Not built");
+    }
+
+    /**
+     * G91: kinds something defines (a GM datapack's classified kinds), decided with these rights as a command call's are:
+     * content kinds unless a row lifts them, effect kinds by the allowance in the world's profile (the owner's grants,
+     * agent rows, a permission plugin). The owner passes. Server thread.
+     */
+    public void decideKinds(Gate.Rights r, java.util.Set<String> kinds, String verb) throws RpcException {
+        ua.zentix.almighty.policy.Role role = r.effective();
+        if (role == ua.zentix.almighty.policy.Role.OWNER || kinds.isEmpty()) return;
+        var lifted = gate.contentLifted(r);
+        for (String k : kinds) {
+            if (ua.zentix.almighty.policy.rights.RightsTable.CONTENT.contains(k) && !lifted.test(k)) {
+                throw ua.zentix.almighty.policy.ContentLimits.refusal(k, verb + ": it holds " + k + ", which no right of " + role.id() + " here lifts");
+            }
+        }
+        java.util.List<String> effectKinds = new ArrayList<>();
+        for (String k : kinds) if (ua.zentix.almighty.policy.Profiles.KINDS.contains(k)) effectKinds.add(k);
+        if (effectKinds.isEmpty()) return;
+        java.util.UUID requester = r.ticket() == null ? null : r.ticket().player();
+        net.minecraft.server.level.ServerPlayer player = requester == null ? null : server.getPlayerList().getPlayer(requester);
+        int op = player == null ? 0 : Mc.opLevel(server, player.getGameProfile());
+        var effect = new ua.zentix.almighty.policy.effect.Effect(verb, true, java.util.List.of("datapack"), "datapack", effectKinds.getFirst(),
+                java.util.Set.copyOf(effectKinds.subList(1, effectKinds.size())), ua.zentix.almighty.policy.effect.EffectTable.Target.NONE,
+                java.util.Map.of(), false, "minecraft:overworld", java.util.List.of(), ua.zentix.almighty.policy.ContentLimits.Amounts.NONE,
+                0, 1, null, 0, 0, "journal");
+        var profile = profile();
+        var d = ua.zentix.almighty.policy.effect.Decide.decide(java.util.List.of(effect), allowance(profile, role, op, r.ceiling(), 0, requester, r.agent()));
+        if (d.outcome() == ua.zentix.almighty.policy.effect.Decide.Outcome.REFUSE) throw kindRefusal(d, profile, r, verb);
+    }
+
+    /** A refusal by kind: the layer, the missing kinds in plain words and who could allow them (G18). */
+    private RpcException kindRefusal(ua.zentix.almighty.policy.effect.Decide.Decision d, ua.zentix.almighty.policy.Profiles.Profile profile,
+                                     Gate.Rights r, String verb) {
+        RpcException e = new RpcException(403, "policy", verb + ": " + d.reason());
         e.detail("layer", d.layer());
         if (!d.missing().isEmpty()) {
             com.google.gson.JsonArray m = new com.google.gson.JsonArray();
@@ -2139,7 +2179,7 @@ public final class GmServer {
             e.detail("kinds", m);
             gate.notYours(e, r, String.join(", ", words), needed);
         }
-        throw e;
+        return e;
     }
 
     /** A live mob with AI the GM summoned: its summon tags, level and chunk. */
@@ -3099,7 +3139,7 @@ public final class GmServer {
             JsonObject kills = only == null && !rec.killed().isEmpty() ? revertKills(rec.killed()) : null;
             if (kills != null) others.add("killed", kills);
             // Entities its commands moved or rewrote (G53): back while each is still what the change left.
-            if (only == null && !rec.moved().isEmpty()) others.add("moved", ua.zentix.almighty.audit.EntitySnapshots.restore(server, rec.moved()));
+            if (only == null && !rec.moved().isEmpty()) others.add("moved", ua.zentix.almighty.audit.EntitySnapshots.restore(server, rec.moved(), id, journal));
             // Global settings it set (E3.2), newest first, each only while it still holds what the change left.
             if (only == null && !rec.globals().isEmpty()) others.add("globals", revertGlobals(rec.globals()));
             // Documents it wrote, newest first, each only while it still holds what the change left (E4.3).

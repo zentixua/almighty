@@ -9,10 +9,8 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -140,8 +138,8 @@ public final class GmUndoKindGameTests {
     }
 
     /**
-     * What the journal does not record is never called journal: a player's ender chest, a harmful effect raised to {@code others.harm} (the damage stays), a border setting other
-     * than its center and size.
+     * What the journal does not record is never called journal: a player moved (only items are recorded of players), an
+     * effect on a player, a player's ender chest, a border setting other than its center and size.
      */
     @GameTest(template = "floor", batch = "gm_undo_kinds_not_journal")
     public static void whatTheJournalCannotRestoreIsNotJournal(GameTestHelper h) {
@@ -153,7 +151,7 @@ public final class GmUndoKindGameTests {
             BlockPos at = h.absolutePos(new BlockPos(4, 2, 4));
             CommandSourceStack source = h.getLevel().getServer().createCommandSourceStack().withLevel(h.getLevel()).withPosition(Vec3.atBottomCenterOf(at));
             Map<String, String> expected = new java.util.LinkedHashMap<>();
-            expected.put("tp e38not ~ ~ ~", "journal");
+            expected.put("tp e38not ~ ~ ~", "none");
             // A mob moved is not put back: the journal records no entity's before.
             expected.put("tp @e[tag=e38rex] ~ ~ ~", "none");
             expected.put("item replace entity e38not enderchest.0 with minecraft:stone", "partial");
@@ -163,7 +161,10 @@ public final class GmUndoKindGameTests {
             *///?} else {
             expected.put("item replace entity e38not hotbar.0 with minecraft:stone", "journal");
             //?}
-            expected.put("effect give e38not minecraft:slowness 10", "journal");
+            expected.put("effect give e38not minecraft:slowness 10", "none");
+            expected.put("gamemode creative e38not", "none");
+            expected.put("xp add e38not 7 levels", "none");
+            expected.put("give e38not minecraft:diamond", "journal");
             expected.put("effect give e38not minecraft:wither 60 2", "none");
             expected.put("worldborder damage amount 5", "none");
             expected.put("worldborder set 1000", "journal");
@@ -190,8 +191,8 @@ public final class GmUndoKindGameTests {
      * Undo reverts only what the GM's own operations recorded: a mob it moved, rewrote or killed is not put back (the
      * journal records no entity's before), its commands read {@code undoable: none}, and below the owner that still does
      * not ask the owner (the world's mobs are the GM's to play with; only others' things and the world are). Another
-     * player's pet or a named mob is not put back either and, being someone's, asks the owner; another player moved
-     * stays journaled. The change records nothing of the mob, so there is nothing for an undo to put back.
+     * player's pet or a named mob is not put back either and, being someone's, asks the owner; so does another player
+     * moved (only their items are recorded). The change records nothing of the mob, so there is nothing for an undo to put back.
      */
     @GameTest(template = "floor", batch = "gm_undo_kind_entities", timeoutTicks = 100)
     public static void movedAndRewrittenMobsStayAsTheyAre(GameTestHelper h) throws Exception {
@@ -207,7 +208,7 @@ public final class GmUndoKindGameTests {
                         + ", owner asked " + e.unrestorable());
             }
             // Someone's entity (another player's tamed wolf, a named mob) is not put back either, and it is theirs: below
-            // the owner that asks the owner. Another player moved is still journaled (their snapshot).
+            // the owner that asks the owner. So does another player moved: only a player's items are recorded.
             ServerPlayer bob = player(h, "g53bob", UUID.randomUUID());
             var server = h.getLevel().getServer();
             BlockPos wolfAt = h.absolutePos(new BlockPos(6, 2, 6));
@@ -228,7 +229,8 @@ public final class GmUndoKindGameTests {
                 }
                 Effect moved = gm.effects().read(source.withPosition(Vec3.atBottomCenterOf(h.absolutePos(new BlockPos(4, 2, 4)))),
                         List.of("tp g53bob ~ ~ ~"), null).get(0);
-                check("journal".equals(moved.undoable()), "another player moved is journaled: " + moved.undoable());
+                check("none".equals(moved.undoable()) && moved.unrestorable(), "another player moved is not undoable and asks the owner: "
+                        + moved.undoable() + " " + moved.unrestorable());
             } finally {
                 named.discard();
                 for (var w : h.getLevel().getEntities((net.minecraft.world.entity.Entity) null, new net.minecraft.world.phys.AABB(wolfAt).inflate(4),
@@ -247,62 +249,6 @@ public final class GmUndoKindGameTests {
                     "a mob moved and tagged records nothing: " + gm.journal().list(1, e -> e.get("agent").getAsString().equals("g53own")));
         } finally {
             a.discard();
-        }
-        h.succeed();
-    }
-
-    /** self.move: a player's own teleport goes back. */
-    @UndoCase(kind = "self.move", command = "tp {p} ~ ~ ~", self = true)
-    @GameTest(template = "floor", batch = "gm_undo_kind_self_move", timeoutTicks = 100)
-    public static void selfMoveUndone(GameTestHelper h) throws Exception {
-        GmServer gm = gm(h);
-        ServerPlayer p = player(h, "e38move", UUID.randomUUID());
-        try {
-            BlockPos from = h.absolutePos(new BlockPos(1, 2, 1)), to = h.absolutePos(new BlockPos(6, 2, 6));
-            Mc.teleport(p, h.getLevel(), from.getX() + 0.5, from.getY(), from.getZ() + 0.5, 0, 0);
-            command(gm, String.format(Locale.ROOT, "tp e38move %d %d %d", to.getX(), to.getY(), to.getZ()));
-            check(p.blockPosition().equals(to), "moved: " + p.blockPosition());
-            JsonObject r = undo(gm, newest(gm));
-            check(p.blockPosition().equals(from), "back: " + p.blockPosition() + " " + r);
-            check(restoredParts(r) >= 1, "reported restored: " + r);
-        } finally {
-            leave(h, p);
-        }
-        h.succeed();
-    }
-
-    /** self.state: an effect on oneself is taken back. */
-    @UndoCase(kind = "self.state", command = "effect give {p} minecraft:glowing 60", self = true)
-    @GameTest(template = "floor", batch = "gm_undo_kind_self_state", timeoutTicks = 100)
-    public static void selfStateUndone(GameTestHelper h) throws Exception {
-        GmServer gm = gm(h);
-        ServerPlayer p = player(h, "e38state", UUID.randomUUID());
-        try {
-            command(gm, "effect give e38state minecraft:glowing 60");
-            check(p.hasEffect(MobEffects.GLOWING), "given");
-            JsonObject r = undo(gm, newest(gm));
-            check(!p.hasEffect(MobEffects.GLOWING), "taken back: " + r);
-            check(restoredParts(r) >= 1, "reported restored: " + r);
-        } finally {
-            leave(h, p);
-        }
-        h.succeed();
-    }
-
-    /** self.creative: creative mode for oneself goes back to survival. */
-    @UndoCase(kind = "self.creative", command = "gamemode creative {p}", self = true)
-    @GameTest(template = "floor", batch = "gm_undo_kind_self_creative", timeoutTicks = 100)
-    public static void selfCreativeUndone(GameTestHelper h) throws Exception {
-        GmServer gm = gm(h);
-        ServerPlayer p = player(h, "e38mode", UUID.randomUUID());
-        try {
-            p.setGameMode(GameType.SURVIVAL);
-            command(gm, "gamemode creative e38mode");
-            check(p.gameMode.getGameModeForPlayer() == GameType.CREATIVE, "creative");
-            JsonObject r = undo(gm, newest(gm));
-            check(p.gameMode.getGameModeForPlayer() == GameType.SURVIVAL, "survival again: " + r);
-        } finally {
-            leave(h, p);
         }
         h.succeed();
     }
@@ -338,24 +284,6 @@ public final class GmUndoKindGameTests {
             JsonObject r = undo(gm, newest(gm));
             check(count(p, Items.BREAD) == 7 && p.getInventory().getItem(2).is(Items.BREAD), "back in its slot: " + r);
             check(restoredParts(r) >= 1, "reported restored: " + r);
-        } finally {
-            leave(h, p);
-        }
-        h.succeed();
-    }
-
-    /** others.prank: a short harmful effect on another player is taken back. */
-    @UndoCase(kind = "others.prank", command = "effect give {p} minecraft:slowness 10")
-    @GameTest(template = "floor", batch = "gm_undo_kind_others_prank", timeoutTicks = 100)
-    public static void othersPrankUndone(GameTestHelper h) throws Exception {
-        GmServer gm = gm(h);
-        ServerPlayer p = player(h, "e38prank", UUID.randomUUID());
-        try {
-            check(p.getActiveEffects().isEmpty(), "no effect before");
-            command(gm, "effect give e38prank minecraft:slowness 10");
-            check(!p.getActiveEffects().isEmpty(), "slowed");
-            JsonObject r = undo(gm, newest(gm));
-            check(p.getActiveEffects().isEmpty(), "taken back: " + r);
         } finally {
             leave(h, p);
         }

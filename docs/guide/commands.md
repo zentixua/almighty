@@ -17,8 +17,8 @@ player's game language.
 | `/almighty check <player> <command>` | What a command would do if that player asked for it (its kind, whom it targets, what it takes) and how it is decided in the world's profile, every layer named, and whether `confirm_first` or `ask_admin` lists it. Nothing runs. |
 | `/almighty grants [clear <right>]` | The rights the owner gave to whole roles by answering an ask ([Members, tonight] or [Members, always]), and until when; `clear` takes one back (a node, such as `area`, or `effect:<kind>`). Console or a verified owner. |
 | `/almighty undo <change>` | Undo a change the game master made at your request. Clicking `[Undo]` in the receipt runs it. |
-| `/gm restore` | What was done to you in the last 24 hours, at anyone's request: your inventory, effects or place, blocks in a claim you belong to or where your own requests built, creatures summoned next to you. Each line has `[Restore]`. The `/gm` menu's `[Done to me]` runs it. |
-| `/almighty restore <change>` | Put back your part of that change (your slots and effects, where you stood, your blocks, the creatures near you). What changed since stays. Nobody is asked, and the player who asked for the change is not told. `[Restore]` runs it. |
+| `/gm restore` | What was done to you in the last 24 hours, at anyone's request: items given to you or taken from you, blocks in a claim you belong to or where your own requests built, creatures summoned next to you. Each line has `[Restore]`. The `/gm` menu's `[Done to me]` runs it. |
+| `/almighty restore <change>` | Put back your part of that change (your inventory slots, your blocks, the creatures near you). What changed since stays. Nobody is asked, and the player who asked for the change is not told. `[Restore]` runs it. |
 
 Players can also address the game master in public chat by its name (`names` in its `[agents.<name>]` table of `policy.toml`); see
 [Game master mode](game-master.md).

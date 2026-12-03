@@ -219,8 +219,23 @@ class EffectTableTest {
         // rewritten stays as the change left it.
         assertEquals("none", u(t, ent, "kill"), "a killed or removed entity does not come back");
         assertEquals("none", u(t, others, "kill"), "a player's death is not recorded");
-        assertEquals("journal", u(t, others, "gamemode"));
-        assertEquals("journal", u(t, others, "teleport"));
+        // Of a player only the items the GM gave or took are recorded: a move, an effect, a game mode, experience or a
+        // trigger stays as the change left it, for every target.
+        for (String[] p : List.of(new String[] {"teleport"}, new String[] {"spreadplayers"}, new String[] {"rotate"}, new String[] {"ride"},
+                new String[] {"effect", "give"}, new String[] {"effect", "clear"}, new String[] {"gamemode"}, new String[] {"gamemode", "creative"},
+                new String[] {"gamemode", "spectator"}, new String[] {"experience"}, new String[] {"trigger"})) {
+            for (EffectTable.Target who : List.of(self, others, none)) assertEquals("none", u(t, who, p), who + ": " + String.join(" ", p));
+        }
+        for (String kind : List.of("self.move", "self.state", "self.creative", "others.move", "others.prank")) {
+            assertEquals("none", t.undoable(kind).id(), "kind default: " + kind);
+        }
+        // Items for players stay journaled: their slots are recorded.
+        for (String[] p : List.of(new String[] {"give"}, new String[] {"clear"}, new String[] {"item", "replace", "entity"},
+                new String[] {"item", "modify", "entity"}, new String[] {"loot", "give"}, new String[] {"loot", "replace", "entity"},
+                new String[] {"enchant"})) {
+            assertEquals("journal", u(t, others, p), "others: " + String.join(" ", p));
+            assertEquals("journal", u(t, self, p), "self: " + String.join(" ", p));
+        }
         for (String[] p : List.of(new String[] {"teleport"}, new String[] {"spreadplayers"}, new String[] {"rotate"},
                 new String[] {"data", "merge", "entity"}, new String[] {"data", "modify", "entity"}, new String[] {"data", "remove", "entity"},
                 new String[] {"attribute"}, new String[] {"effect", "give"}, new String[] {"effect", "clear"}, new String[] {"tag"},

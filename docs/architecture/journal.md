@@ -67,8 +67,14 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   never puts a chest back full beside its contents (`GmJournalGameTests.aDestroyedChestIsNotUndoneAndDuplicatesNothing`;
   a neighbour that pops off with drops because of a command's write is likewise left as it is). Players and summons (F6): around a `command`, `function`, `script` or `undo` call on the
   server thread (`GmServer.onMain`) every online non-bot player is copied before and after (`audit/PlayerSnapshot`,
-  about 8 µs per player); what changed (slots, effects, experience, game mode, place) is one delta record per
-  player, and the index lists `players`. Fresh entities (`mixin/ServerLevelMixin` on `addFreshEntity`: not loaded or
+  about 8 µs per player); only inventory slots are copied (the GM gives and takes items; nothing else about a player
+  is its to put back), what changed is one delta record per player, and the index lists `players`. A player's
+  effects, experience, game mode and place are not recorded: `teleport`, `spreadplayers`, `rotate`, `ride`, `effect`,
+  `gamemode`, `experience` and `trigger` read `undoable: none` for every target, as do the kinds `self.move`,
+  `self.state`, `self.creative`, `others.move` and `others.prank` by default (items for players stay journal: `give`,
+  `clear`, `item replace|modify entity`, `loot give|replace entity`, `enchant`). Below the owner, teleporting,
+  pranking, giving effects to or changing the game mode of another player asks the owner (`Effect.unrestorable`,
+  `GmUndoGameTests.onlyItemsComeBackAndMovingOthersAsksTheOwner`); one's own teleport or effect does not. Fresh entities (`mixin/ServerLevelMixin` on `addFreshEntity`: not loaded or
   re-dimensioned ones; not players, item drops, experience) get the tag `almighty.c<change>` and a record with a
   fingerprint of what they hold (`Journal.held`: every `/item` slot through `Entity.getSlot`). Undo
   (`GmServer.revertOthers`; entities once, `entities_undone`; each player once, `restored`) discards loaded tagged
@@ -79,7 +85,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   pending (`incomplete`; the change is not marked undone); a player who died in the call is not recorded (drops).
   The victim's restore (F7, `audit/Affected`, `feed/Restore`): the index keeps each change's `area` (chunks per
   dimension, a box beyond 64; left out of `changes`); `/gm restore` (menu `[Done to me]`) lists the last 24 h of
-  changes not made for that player that touched them: their delta, blocks in a claim they belong to
+  changes not made for that player that touched them: their slots, blocks in a claim they belong to
   (`Claims.claimedFor`: strangers kept out, they may build), blocks in chunks their own requests built in, entities
   tagged near them (32 blocks). `/almighty restore <change>` (their own typing or click) reverts only their part
   (`GmServer.revert` with a `Journal.Part`: their delta, blocks in those chunks, entities near them or in them),
@@ -101,11 +107,11 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   (a conflict, never a duplicate; `fallenSandIsKeptAndNothingDuplicated`). A GM bot that lights or places an
   explosive, sets fire or empties a full bucket meets the same row at its act (`Bots.useSpreads`).
   Entities the GM kills, moves or rewrites are not recorded and do not come back (undo reverts only what the GM's own
-  operations recorded): `kill`, `damage`, `tp`, `spreadplayers`, `rotate`, `data … entity`, `attribute`, `effect`,
+  operations recorded): `kill`, `damage`, `data … entity`, `attribute`,
   `enchant`, `item|loot replace entity` and `tag` of entities read `undoable: none`; whatever the table says, a command
   that changes any target that is not an online player (a pet, a named mob, a vehicle, a GM bot: `EffectReader`'s
   `entityChanged`, leaving out where a teleport lands, a ride's vehicle, a damage's attacker and an item or loot
-  source) reads `none`, since only players are snapshotted. Below the owner a mob's kill or move still runs without
+  source) reads `none`, since only players' slots are snapshotted. Below the owner a mob's kill or move still runs without
   asking (`Effect.unrestorable`: entities are not others' things nor the world); another player's pet or a named mob
   (target `others`) asks the owner (`GmUndoKindGameTests.movedAndRewrittenMobsStayAsTheyAre`). A command call that ran one marks its change partial (`effects`, below). What the change
   summoned is still removed by its undo (its tag), and what it summoned hurts as its requester's blow (G110, G118:

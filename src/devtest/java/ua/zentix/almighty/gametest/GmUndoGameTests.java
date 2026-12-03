@@ -7,12 +7,10 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -152,48 +150,45 @@ public final class GmUndoGameTests {
         h.succeed();
     }
 
-    /** A teleport is undone: the player is back where they stood. */
-    @UndoCase(kind = "others.move", command = "tp {p} ~ ~ ~")
-    @GameTest(template = "floor", batch = "gm_undo_tp", timeoutTicks = 100)
-    public static void tpUndoReturnsPlayer(GameTestHelper h) throws Exception {
+    /**
+     * Only items are the GM's to give back: one change that teleports a player, gives them an effect and diamonds is
+     * undone as far as the diamonds; the player stays where they were sent with the effect, and the change says it is
+     * partial (their commands are undoable none). Below the owner, a member's teleport of another player asks the owner
+     * (undoable.none landing on others, Effect.unrestorable), and nothing moves; their own teleport runs at once.
+     */
+    @GameTest(template = "floor", batch = "gm_undo_players", timeoutTicks = 200)
+    public static void onlyItemsComeBackAndMovingOthersAsksTheOwner(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        UUID owner = UUID.randomUUID();
         ServerPlayer alex = player(h, "f6tp", UUID.randomUUID());
+        ServerPlayer artem = player(h, "f6owner", owner);
+        ServerPlayer bob = player(h, "f6bob", UUID.randomUUID());
         try {
             BlockPos from = h.absolutePos(new BlockPos(1, 2, 1)), to = h.absolutePos(new BlockPos(7, 2, 7));
             Mc.teleport(alex, h.getLevel(), from.getX() + 0.5, from.getY(), from.getZ() + 0.5, 90, 0);
-            long id = command(gm, String.format(Locale.ROOT, "tp f6tp %d %d %d", to.getX(), to.getY(), to.getZ()));
-            check(alex.blockPosition().equals(to), "teleported: " + alex.blockPosition());
-            // A step after landing is expected; the undo still takes them back.
-            Mc.teleport(alex, h.getLevel(), to.getX() + 1.5, to.getY(), to.getZ() + 0.5, 0, 0);
+            long id = command(gm, String.format(Locale.ROOT, "tp f6tp %d %d %d", to.getX(), to.getY(), to.getZ()),
+                    "effect give f6tp minecraft:glowing 60", "give f6tp minecraft:diamond 5");
+            check(alex.blockPosition().equals(to) && alex.hasEffect(MobEffects.GLOWING) && count(alex, Items.DIAMOND) == 5, "sent, glowing, given");
+            JsonObject meta = gm.journal().describe(id);
+            check(meta.has("unrestorable") && "partial".equals(meta.has("undo") ? meta.get("undo").getAsString() : null),
+                    "the change is partial: " + meta);
             JsonObject r = undo(gm, id);
-            check(alex.blockPosition().equals(from) && Math.abs(alex.getYRot() - 90) < 0.01, "back where they stood: " + alex.blockPosition() + " " + r);
-        } finally {
-            leave(h, alex);
-        }
-        h.succeed();
-    }
+            check(count(alex, Items.DIAMOND) == 0, "the diamonds went back: " + r);
+            check(alex.blockPosition().equals(to) && alex.hasEffect(MobEffects.GLOWING), "place and effect stay: " + alex.blockPosition() + " " + r);
 
-    /** Effects the GM gave go; the player's own effect from before comes back; game mode and experience too. */
-    @UndoCase(kind = "others.harm", command = "gamemode creative {p}")
-    @GameTest(template = "floor", batch = "gm_undo_effect", timeoutTicks = 100)
-    public static void effectUndoClears(GameTestHelper h) throws Exception {
-        GmServer gm = gm(h);
-        ServerPlayer alex = player(h, "f6effect", UUID.randomUUID());
-        try {
-            alex.addEffect(new MobEffectInstance(MobEffects.NIGHT_VISION, 2000, 0));
-            alex.setGameMode(GameType.SURVIVAL);
-            long id = command(gm, "effect give f6effect minecraft:glowing 60", "effect give f6effect minecraft:night_vision 30 3",
-                    "gamemode creative f6effect", "xp add f6effect 7 levels");
-            check(alex.hasEffect(MobEffects.GLOWING) && alex.getEffect(MobEffects.NIGHT_VISION).getAmplifier() == 3, "given");
-            check(alex.gameMode.getGameModeForPlayer() == GameType.CREATIVE && alex.experienceLevel == 7, "mode and levels");
-            JsonObject r = undo(gm, id);
-            check(!alex.hasEffect(MobEffects.GLOWING), "glowing cleared: " + r);
-            MobEffectInstance speed = alex.getEffect(MobEffects.NIGHT_VISION);
-            check(speed != null && speed.getAmplifier() == 0, "own night vision back: " + speed);
-            check(alex.gameMode.getGameModeForPlayer() == GameType.SURVIVAL, "survival again");
-            check(alex.experienceLevel == 0, "levels taken back: " + alex.experienceLevel);
+            GmDecideGameTests.byEffect(h, gm, "survival-friends", owner);
+            BlockPos bobAt = bob.blockPosition();
+            ua.zentix.almighty.bridge.RpcException asked = GmDecideGameTests.refused(gm, "command",
+                    GmDecideGameTests.commands(GmDecideGameTests.ticket(h, gm, alex, "bring bob to me"), "tp f6bob f6tp"));
+            check(asked.status() == 202 && asked.getMessage().contains("f6owner"), "the owner online is asked: " + asked.getMessage());
+            check(bob.blockPosition().equals(bobAt), "Bob did not move: " + bob.blockPosition());
+            check(GmDecideGameTests.allOk(GmDecideGameTests.run(gm, GmDecideGameTests.commands(GmDecideGameTests.ticket(h, gm, alex, "take me back"),
+                    String.format(Locale.ROOT, "tp @s %d %d %d", from.getX(), from.getY(), from.getZ())))) && alex.blockPosition().equals(from),
+                    "their own teleport runs at once: " + alex.blockPosition());
         } finally {
-            leave(h, alex);
+            GmDecideGameTests.restore(h, gm, before);
+            leave(h, alex, artem, bob);
         }
         h.succeed();
     }
@@ -290,7 +285,8 @@ public final class GmUndoGameTests {
     }
 
     /**
-     * Cost of watching players: 20 players with 36 full stacks each, watched around one call that changes nothing.
+     * Cost of watching players' inventory slots (the only part of a player recorded): 20 players with 36 full stacks
+     * each, watched around one call that changes nothing.
      * Logged for the PR; bounded loosely here (CI machines vary).
      */
     @GameTest(template = "floor", batch = "gm_undo_cost", timeoutTicks = 100)

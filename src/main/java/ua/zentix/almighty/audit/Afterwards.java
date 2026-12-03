@@ -95,6 +95,20 @@ public final class Afterwards {
         }
     }
 
+    /**
+     * G119: an entity a change made (its tag) acts on its own tick: a falling block landing where it lands. What it
+     * writes records into that change, as a tagged blast's does.
+     */
+    public static void tagged(Entity e) {
+        Journal.Change ext = null;
+        if (Journal.current() == null && e.level() instanceof ServerLevel level) {
+            long id = changeOf(e);
+            GmServer gm = id > 0 ? GmServer.of(level.getServer()) : null;
+            if (gm != null) ext = gm.journal().extend(id);
+        }
+        push(ext);
+    }
+
     private static void push(Journal.Change ext) {
         FRAMES.get().push(ext == null ? new Frame(null, false) : new Frame(Journal.enter(ext), true));
     }

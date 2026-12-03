@@ -879,9 +879,9 @@ class Master(Base):
             if s.lane == "master":
                 inner = s.turn
 
-                async def turn(text, timeout):
+                async def turn(text, timeout, lease=None):
                     await gate.wait()
-                    return await inner(text, timeout)
+                    return await inner(text, timeout, lease)
                 s.turn = turn
             return s
         self.factory.session = session
@@ -1537,3 +1537,15 @@ class SuspendOrder(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LeaseHookTest(unittest.TestCase):
+    """G120: the held lease is written into Almighty tool calls by code, never left to the model."""
+
+    def test_lease_written_into_almighty_calls(self):
+        from sessions import with_lease
+        self.assertEqual(with_lease("mcp__almighty__say", {"text": "hi", "to": "Bob"}, "L1"), {"text": "hi", "to": "Bob", "lease": "L1"})
+        self.assertIsNone(with_lease("mcp__almighty__say", {"text": "hi", "lease": "L0"}, "L1"), "the model's own lease stays")
+        self.assertIsNone(with_lease("mcp__almighty__say", {"text": "hi", "for": "t"}, "L1"), "a ticket stays as given")
+        self.assertIsNone(with_lease("mcp__runner__handoff", {"task": "x"}, "L1"), "the runner's own tool is left alone")
+        self.assertIsNone(with_lease("mcp__almighty__status", {}, None), "no request held: nothing written")

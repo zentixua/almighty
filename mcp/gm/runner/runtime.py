@@ -343,7 +343,7 @@ class Runner:
                 if acted:
                     text = INTERRUPTED + text
                 c.session.player = item.player
-                res = await c.session.turn(text, self.s.front_timeout)
+                res = await c.session.turn(text, self.s.front_timeout, lease=item.lease)
             except Exception as e:   # a start that throws ("initialize" timeout) is a failed attempt too
                 res = TurnResult(err=f"{type(e).__name__}: {e}"[:300])
                 t1 = self.clock()
@@ -695,7 +695,7 @@ class Runner:
                     try:
                         await s.start()
                         t1 = self.clock()
-                        res = await s.turn(msg, self.s.master_timeout)
+                        res = await s.turn(msg, self.s.master_timeout, lease=item.lease)
                     except Exception as e:
                         res = TurnResult(err=f"{type(e).__name__}: {e}"[:300], model_limit=model_limited(str(e)))
                     finally:

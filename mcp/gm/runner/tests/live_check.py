@@ -33,7 +33,7 @@ class StubSession:
     async def start(self):
         self.alive = True
 
-    async def turn(self, text, timeout):
+    async def turn(self, text, timeout, lease=None):
         self.f.texts.append((self.lane, self.player, text))
         if self.lane == "master":
             lease = text.split("(lease ", 1)[1].split(";", 1)[0]

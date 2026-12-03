@@ -64,6 +64,13 @@ public final class Almighty {
         return gm != null && gm.bots().refusal(p, act, l, pos, target) != null;
     }
 
+    /** G62: damage a GM bot deals (its blow, arrow, potion or lit TNT) that the rights table refuses; false for anyone else's. */
+    public static boolean botDamageRefused(net.minecraft.world.entity.LivingEntity victim, net.minecraft.world.damagesource.DamageSource source) {
+        if (!(source.getEntity() instanceof net.minecraft.server.level.ServerPlayer) || !(victim.level() instanceof net.minecraft.server.level.ServerLevel l)) return false;
+        GmServer gm = GmServer.of(l.getServer());
+        return gm != null && gm.bots().damageRefusal(victim, source) != null;
+    }
+
     /** A player used the block at {@code pos} (the loader's event): a container's copy is stale (F8b). */
     public static void playerUsed(net.minecraft.world.level.Level level, net.minecraft.core.BlockPos pos) {
         GmServer gm = level instanceof net.minecraft.server.level.ServerLevel l ? GmServer.of(l.getServer()) : null;

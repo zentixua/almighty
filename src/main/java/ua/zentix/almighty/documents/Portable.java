@@ -80,7 +80,7 @@ public final class Portable {
     }
 
     /** {@code imported} with the target's own {@link #MACHINE_KEYS} ({@code target}: its file now, or null). */
-    static String merged(String imported, String target) {
+    public static String merged(String imported, String target) {
         var c = new com.electronwill.nightconfig.toml.TomlParser().parse(imported);
         for (List<String> k : MACHINE_KEYS) c.remove(k);
         if (target != null) {

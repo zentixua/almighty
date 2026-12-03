@@ -439,7 +439,7 @@ public final class Inbox {
         return ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm && gm.bots().of(p) != null;
     }
 
-    static String lang(ServerPlayer p) {
+    public static String lang(ServerPlayer p) {
         return p.clientInformation().language();
     }
 

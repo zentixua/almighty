@@ -352,6 +352,50 @@ public final class ConfigFiles {
 
     static final String APPROVED = "scripts/approved.json";
 
+    /** G63: the mod's settings file, {@code config/almighty-common.toml}, by the name {@code file} knows it. */
+    public static final String SETTINGS = "settings.toml";
+
+    /**
+     * {@code file} on {@code settings.toml} (G63, principle 6): the mod's settings in words, with history and undo through
+     * the document store beside the file. Read by any agent; written and walked back only when the owner asks (a
+     * request holding {@code almighty.file.settings}, the owner's by default: owner defaults such as rule wakes, the
+     * journal's bounds and message limits live here). Checked against the declared settings; the machine's own keys
+     * keep their current values. Both loaders read the file again when it changes.
+     */
+    private JsonObject settingsFile(Args a, String action) throws IOException, RpcException,
+            ua.zentix.almighty.documents.DocumentStore.Invalid, ua.zentix.almighty.documents.DocumentStore.Conflict {
+        Path root = dir.getParent();
+        var store = ua.zentix.almighty.documents.DocumentStore.at(root).declare(ua.zentix.almighty.documents.Settings.FILE, false);
+        Path p = root.resolve(ua.zentix.almighty.documents.Settings.FILE);
+        String current = Files.exists(p) ? Files.readString(p) : "";
+        switch (action) {
+            case "read" -> {
+                JsonObject out = new JsonObject();
+                out.addProperty("path", SETTINGS);
+                out.addProperty("text", current);
+                return out;
+            }
+            case "write" -> {
+                if (!owner(a) && !may(a, Node.FILE_SETTINGS)) {
+                    throw new RpcException(403, "policy", SETTINGS + " holds the owner's defaults: written only when the owner asks (or a role holding "
+                            + Node.FILE_SETTINGS.key() + ")");
+                }
+                String text = ua.zentix.almighty.documents.Settings.withMachineKeys(a.string("text"), current.isEmpty() ? null : current);
+                String why = ua.zentix.almighty.documents.Settings.error(text,
+                        ua.zentix.almighty.voice.VoiceConfig.with(ua.zentix.almighty.GmConfig.ALL));
+                if (why != null) throw RpcException.badRequest(SETTINGS + " refused, the current one stays: " + why);
+                store.write(ua.zentix.almighty.documents.Settings.FILE, text);
+                return done(SETTINGS, "write", "applied (the loader reads it again within seconds; the machine's own keys kept as they were)");
+            }
+            case "undo" -> {
+                if (!owner(a)) throw new RpcException(403, "policy", SETTINGS + " is walked back only when the owner asks");
+                store.undo(ua.zentix.almighty.documents.Settings.FILE);
+                return done(SETTINGS, "undo", "the text before the last write is back");
+            }
+            default -> throw RpcException.badRequest("action: read, write or undo");
+        }
+    }
+
     /**
      * G23: one example of every path this class writes into {@code config/almighty} through the store, and the path
      * patterns {@code file} accepts there; {@code PortableTest} checks each pattern has an example here and each example
@@ -398,6 +442,7 @@ public final class ConfigFiles {
             String path = a.has("path") ? a.string("path") : null;
             if (NORMS.equals(path) || WORLD.equals(path)) return worldFile(a, action, path);
             if (path != null && path.startsWith(ua.zentix.almighty.packs.DataPacks.DIR)) return packFile(a, action, path);
+            if (SETTINGS.equals(path)) return settingsFile(a, action);
             return switch (action) {
                 case "list" -> list();
                 case "read" -> read(a, a.string("path"));

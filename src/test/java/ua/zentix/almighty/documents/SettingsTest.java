@@ -1,0 +1,31 @@
+package ua.zentix.almighty.documents;
+
+import org.junit.jupiter.api.Test;
+import ua.zentix.almighty.GmConfig;
+import ua.zentix.almighty.voice.VoiceConfig;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** G63: the settings file written in words is checked against the declared settings, and the machine's keys stay. */
+class SettingsTest {
+    @Test
+    void knownSettingsInRangePassOthersAreNamed() {
+        var declared = VoiceConfig.with(GmConfig.ALL);
+        assertNull(Settings.error("[scripts]\nwakes_per_hour = 60\n[journal]\nmax_days = 90\n", declared));
+        String bad = Settings.error("[scripts]\nwakes_per_hour = \"many\"\nnonsense = 1\n", declared);
+        assertTrue(bad.contains("scripts.wakes_per_hour") && bad.contains("scripts.nonsense: no such setting"), bad);
+        assertTrue(Settings.error("[journal]\nmax_days = -5\n", declared).contains("journal.max_days"));
+        assertTrue(Settings.error("not toml [", declared).startsWith("not TOML"));
+    }
+
+    @Test
+    void theMachinesKeysKeepTheirValues() {
+        String now = "[bridge]\nhost = \"127.0.0.1\"\nport = 25650\n[scripts]\nenabled = true\nwakes_per_hour = 20\n";
+        String asked = "[bridge]\nhost = \"0.0.0.0\"\nport = 1\n[scripts]\nenabled = false\nwakes_per_hour = 60\n";
+        String merged = Settings.withMachineKeys(asked, now);
+        assertTrue(merged.contains("127.0.0.1") && merged.contains("25650") && merged.contains("wakes_per_hour = 60"), merged);
+        assertFalse(merged.contains("0.0.0.0") || merged.contains("enabled = false"), merged);
+    }
+}

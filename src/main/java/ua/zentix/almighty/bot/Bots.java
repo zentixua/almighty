@@ -479,7 +479,9 @@ public final class Bots {
         if (agent == null || ua.zentix.almighty.bridge.Agents.RESERVED.equals(agent)) return null;
         java.util.UUID requester = bot.requester();
         String kind = switch (act) {
-            case BREAK, PLACE -> "blocks";
+            case BREAK -> "blocks";
+            // G65: placing TNT (#almighty:explosive blocks) is an explosion waiting for a spark, not plain building.
+            case PLACE -> explosivePlacement(player.getMainHandItem(), level.getBlockState(pos)) ? "world.explosive" : "blocks";
             // G33: whose the target is, read as the effect reader reads a command's targets: another player, their pet
             // or vehicle, or a named mob is someone's. Hitting it is what `damage` does to others (others.harm), using it
             // (mounting someone's horse) what `ride` does (others.move); mobs, bots and the requester's own are play.
@@ -512,6 +514,12 @@ public final class Bots {
         if (why == null) why = gm.claimRefusal(gm.gate().subject(agent, requester), requester, level, at[0], at[2], at[0], at[2]);
         if (why != null) refused(bot, act.name().toLowerCase(java.util.Locale.ROOT) + " at " + at[0] + " " + at[1] + " " + at[2], why, requester);
         return why;
+    }
+
+    /** G65: the block a bot places (in hand, or already where it lands) is an explosive one. */
+    public static boolean explosivePlacement(net.minecraft.world.item.ItemStack held, net.minecraft.world.level.block.state.BlockState at) {
+        return at.is(ua.zentix.almighty.policy.effect.EffectReader.EXPLOSIVE_BLOCK)
+                || held.getItem() instanceof net.minecraft.world.item.BlockItem b && b.getBlock().defaultBlockState().is(ua.zentix.almighty.policy.effect.EffectReader.EXPLOSIVE_BLOCK);
     }
 
     /**

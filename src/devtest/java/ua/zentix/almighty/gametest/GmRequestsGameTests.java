@@ -154,6 +154,34 @@ public final class GmRequestsGameTests {
         h.succeed();
     }
 
+    /** G69: a request dropped while its player was offline is told when they join next, once. */
+    @GameTest(template = "floor", batch = "gm_requests_offline_drop", timeoutTicks = 100)
+    public static void anOfflineDropIsToldAtTheNextJoin(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = friends(h, gm);
+        UUID id = UUID.randomUUID();
+        ServerPlayer ann = null;
+        try {
+            long now = System.currentTimeMillis();
+            gm.requests().message(id, "g69-ann", "gm", new Requests.Message(null, "build me a mill", now - Requests.IDLE_MS - 1,
+                    "gm", null, "minecraft:overworld", new int[] {0, 64, 0}), true, false);
+            gm.requests().tick(now);
+            gm.tellDrops();
+            check(gm.inbox().toldAt(id, "almighty.request.dropped.idle") == 0, "nobody told while offline");
+            // Joining runs the login hook (FeedListeners.onLogin), which tells the missed drop.
+            ann = player(h, "g69-ann", id);
+            if (gm.inbox().toldAt(id, "almighty.request.dropped.idle") == 0) gm.tellMissedDrop(ann);
+            long told = gm.inbox().toldAt(id, "almighty.request.dropped.idle");
+            check(told > 0, "told at the join");
+            gm.tellMissedDrop(ann);
+            check(gm.inbox().toldAt(id, "almighty.request.dropped.idle") == told, "told once");
+        } finally {
+            if (ann != null) restore(h, gm, before, ann);
+            else restore(h, gm, before);
+        }
+        h.succeed();
+    }
+
     /**
      * E0.3: a harness that works through requests and never reads events is not reported away: /gm, then
      * requests.take, and no away notice is pending for the player; a message nobody takes still awaits one. GameTest

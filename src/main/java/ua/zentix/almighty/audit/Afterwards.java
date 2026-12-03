@@ -75,21 +75,21 @@ public final class Afterwards {
     }
 
     /**
-     * Lava at {@code pos} ticks (its flow, or the random tick that lights fire nearby; G54): if a GM change poured it,
-     * the lava it spreads and the fire it lights record into that change, and are known in turn.
+     * A fluid at {@code pos} ticks (its flow, or lava's random tick that lights fire nearby; G54, G67): if a GM change
+     * poured it, what it spreads and the fire it lights record into that change, and are known in turn.
      */
-    public static void lava(ServerLevel level, BlockPos pos) {
+    public static void fluid(ServerLevel level, BlockPos pos) {
         fire(level, pos);
     }
 
-    /** The fire or lava tick at {@code pos} ended: forget the position if it no longer burns or holds lava. */
+    /** The fire or fluid tick at {@code pos} ended: forget the position if it no longer burns or holds a fluid. */
     public static void fireEnded(ServerLevel level, BlockPos pos) {
         end();
         GmServer gm = GmServer.of(level.getServer());
         // The map first, the world only for a known position: lava ticks everywhere (review of #458).
         if (gm != null && gm.journal().anyLit() && gm.journal().litAt(level, pos.asLong()) != null
                 && !(level.getBlockState(pos).getBlock() instanceof net.minecraft.world.level.block.BaseFireBlock)
-                && !level.getFluidState(pos).is(net.minecraft.tags.FluidTags.LAVA)) {
+                && level.getFluidState(pos).isEmpty()) {
             gm.journal().out(level, pos.asLong());
         }
     }

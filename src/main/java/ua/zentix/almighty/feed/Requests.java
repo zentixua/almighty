@@ -52,7 +52,7 @@ public final class Requests {
     public static final long IDLE_MS = 60 * 60_000L;
     public static final String DEFAULT_LANE = "talk";
     /** The default ceiling of open requests (E8.5: the owner's {@code feed.max_open_requests}). */
-    static final int MAX_OPEN = 512;
+    public static final int MAX_OPEN = 512;
     public static final int MAX_MESSAGES = 50;
     static final int TEXT = 2000;
     /** The owner's ceilings ({@link #ceilings}); the defaults until set. */
@@ -203,8 +203,16 @@ public final class Requests {
             this.created = created;
         }
 
+        /** When the request was restored from the last run (G69: downtime never counts toward its idle hour), or 0. */
+        long loaded;
+
         long last() {
             return messages.isEmpty() ? created : messages.getLast().time();
+        }
+
+        /** Since when it has been idle: its last message, or its restore, whichever is later. */
+        long idleSince() {
+            return Math.max(last(), loaded);
         }
 
         String ticket() {
@@ -955,11 +963,11 @@ public final class Requests {
                 r.attempts++;
                 requeued++;
                 back = true;
-            } else if (r.lease == null && now - r.last() > idleMs && answeredAll(r)) {
+            } else if (r.lease == null && now - r.idleSince() > idleMs && answeredAll(r)) {
                 // G49: every message was answered (a ticket's say, an earlier holder's seen) but nobody sent done: it
                 // closes as answered, never told "could not get to your request".
                 closeAnswered(r);
-            } else if (r.lease == null && now - r.last() > idleMs) {
+            } else if (r.lease == null && now - r.idleSince() > idleMs) {
                 // Only a queued request: a leased one is never dropped (its lease ending puts it back in the queue).
                 remove(r);
                 drop(new Drop(r.player, r.name, r.id, "idle"));
@@ -1239,6 +1247,7 @@ public final class Requests {
                 r.prank = o.has("prank");
                 r.verified = o.has("verified");
                 r.named = o.has("named");
+                r.loaded = clock.getAsLong();
                 for (JsonElement me : o.getAsJsonArray("messages")) {
                     JsonObject j = me.getAsJsonObject();
                     int[] pos = null;

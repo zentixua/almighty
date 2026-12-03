@@ -300,6 +300,22 @@ class RequestsTest {
         assertNotEquals(a.get("request").getAsString(), say(two, "Cid", "x"), "new ids after a restart do not collide");
     }
 
+    /** G69: downtime never counts toward a restored request's idle hour; its clock starts again at the load. */
+    @Test
+    void aRestoredRequestsIdleHourStartsAtTheLoad(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("requests.json");
+        Requests one = new Requests(clock::get, file);
+        say(one, "Ann", "a tower");
+        one.save(true);
+        clock.addAndGet(2 * Requests.IDLE_MS);
+        Requests two = new Requests(clock::get, file);
+        assertEquals(1, two.load((player, name, agent, created, verified, named) -> "t"));
+        two.tick(clock.get() + 1000);
+        assertEquals(List.of(), two.drops(), "two hours down are not two hours idle");
+        two.tick(clock.get() + Requests.IDLE_MS + 1000);
+        assertEquals(1, two.drops().size(), "an hour after the load nobody took it: dropped and told");
+    }
+
     /**
      * G40: opening a request or adding a message schedules the write (within {@link Requests#SAVE_COALESCE_MS}, off the
      * caller's thread), so a crash right after loses neither; a burst of messages shares the write.

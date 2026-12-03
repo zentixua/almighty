@@ -47,6 +47,8 @@ public final class FeedListeners {
             net.minecraft.network.chat.Component lifted = liftedLine(gm, p);
             if (lifted != null) p.sendSystemMessage(lifted);
         }
+        // G69: a request dropped while this player was offline is told at their join.
+        if (gm != null && gm.bots().of(p) == null) gm.tellMissedDrop(p);
         // E6.6: vanilla re-sends no resource pack on reconnect: the packs active for this player go again.
         if (gm != null) gm.packs().joined(p);
         // A single-player world opened to LAN: the first guest makes the agent ask the host once (F16).

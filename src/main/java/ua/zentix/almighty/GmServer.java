@@ -614,7 +614,20 @@ public final class GmServer {
         for (var d : requests.drops()) {
             var p = server.getPlayerList().getPlayer(d.player());
             if (p != null) inbox.notice(p, "almighty.request.dropped." + d.reason());
+            else if (untoldDrops.size() < ua.zentix.almighty.feed.Requests.MAX_OPEN || untoldDrops.containsKey(d.player())) untoldDrops.put(d.player(), d.reason());
         }
+    }
+
+    /**
+     * Drops of requests whose player was offline (G69: never silence), told at their next join; the newest reason per
+     * player, at most as many players as requests may be open. Server thread.
+     */
+    private final java.util.Map<java.util.UUID, String> untoldDrops = new java.util.HashMap<>();
+
+    /** A player joined: a drop they missed while offline is told now. Server thread. */
+    public void tellMissedDrop(net.minecraft.server.level.ServerPlayer p) {
+        String reason = untoldDrops.remove(p.getUUID());
+        if (reason != null) inbox.notice(p, "almighty.request.dropped." + reason);
     }
 
     /** A call's ticket ({@code for}), or null. */
@@ -2048,6 +2061,53 @@ public final class GmServer {
             if (live > 0) liveCaps(requester, caller.name(), list, source);
         }
         return new ByEffect(new ua.zentix.almighty.act.CommandRunner.As(d.level(), player), takes, list, d, explosions, size);
+    }
+
+    /**
+     * G66: a build below the owner decided by kind as a command's block writes are (one mechanism, the allowance by
+     * kind and its zones): {@code blocks} over the plan's box in the world's profile, the owner's kind grants, agent
+     * rows and a permission plugin's {@code almighty.kind.blocks}; a plan placing an explosive block (G65,
+     * {@code #almighty:explosive}) also {@code world.explosive}, charged to the owner's {@code explosives} limit by the
+     * caller. Refused: 403 {@code policy} with the layer, the missing kinds and who could allow it. Server thread.
+     */
+    public void decideBuild(Gate.Rights r, JsonObject params, net.minecraft.server.level.ServerLevel level, int[] lo, int[] hi, long explosives) throws RpcException {
+        ua.zentix.almighty.policy.Role role = r.effective();
+        if (role == ua.zentix.almighty.policy.Role.OWNER) return;
+        java.util.UUID requester = r.ticket() == null ? null : r.ticket().player();
+        net.minecraft.server.level.ServerPlayer player = requester == null ? null : server.getPlayerList().getPlayer(requester);
+        int op = player == null ? 0 : Mc.opLevel(server, player.getGameProfile());
+        String dim = ua.zentix.almighty.world.Dims.id(level);
+        var effect = new ua.zentix.almighty.policy.effect.Effect("build", true, java.util.List.of("build"), "build", "blocks",
+                explosives > 0 ? java.util.Set.of("world.explosive") : java.util.Set.of(), ua.zentix.almighty.policy.effect.EffectTable.Target.NONE,
+                java.util.Map.of(), false, dim, java.util.List.of(lo.clone(), hi.clone()), ua.zentix.almighty.policy.ContentLimits.Amounts.NONE,
+                explosives, 1, null, 0, 0, "journal");
+        var list = java.util.List.of(effect);
+        var profile = profile();
+        var allowance = allowance(profile, role, op, r.ceiling(), 0, requester, r.agent());
+        var source = ua.zentix.almighty.act.CommandRunner.sourceFor(server, level, net.minecraft.world.phys.Vec3.atCenterOf(
+                new net.minecraft.core.BlockPos(lo[0], lo[1], lo[2])), new ua.zentix.almighty.act.CommandRunner.As(0, player));
+        allowance = kindZones(profile, allowance, new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, requester,
+                requester == null || ua.zentix.almighty.policy.Identity.verified(requester), r.agent(), r.ceiling(), op), list, source);
+        // A build the gate let through for a zone that grants it (agent_may, a plugin's almighty:zone) is that grant:
+        // only the zones' denies by kind (thrown above) still hold.
+        if (params.has(Gate.ZONE_ONLY) || params.has(Gate.ZONE_GRANT)) return;
+        var d = ua.zentix.almighty.policy.effect.Decide.decide(list, allowance);
+        if (d.outcome() != ua.zentix.almighty.policy.effect.Decide.Outcome.REFUSE) return;
+        RpcException e = new RpcException(403, "policy", "Not built: " + d.reason());
+        e.detail("layer", d.layer());
+        if (!d.missing().isEmpty()) {
+            com.google.gson.JsonArray m = new com.google.gson.JsonArray();
+            java.util.List<String> words = new java.util.ArrayList<>();
+            ua.zentix.almighty.policy.Role needed = ua.zentix.almighty.policy.Role.GUEST;
+            for (String k : d.missing()) {
+                m.add(k);
+                words.add(ua.zentix.almighty.policy.effect.Effect.words(k));
+                needed = ua.zentix.almighty.policy.Role.values()[Math.max(needed.ordinal(), lowestHolding(profile, k).ordinal())];
+            }
+            e.detail("kinds", m);
+            gate.notYours(e, r, String.join(", ", words), needed);
+        }
+        throw e;
     }
 
     /** A live mob with AI the GM summoned: its summon tags, level and chunk. */

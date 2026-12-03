@@ -45,6 +45,11 @@ import java.util.function.Predicate;
  */
 public final class EffectReader {
     public static final TagKey<EntityType<?>> EXPLOSIVE = TagKey.create(Registries.ENTITY_TYPE, ResourceLocation.fromNamespaceAndPath(Almighty.ID, "explosive"));
+    /** Blocks that are an explosion waiting for a spark (G65: TNT a command, a build or a bot places). */
+    public static final TagKey<net.minecraft.world.level.block.Block> EXPLOSIVE_BLOCK = TagKey.create(Registries.BLOCK,
+            ResourceLocation.fromNamespaceAndPath(Almighty.ID, "explosive"));
+    /** A creeper's own radius when NBT ignites it without naming one. */
+    static final double CREEPER_SIZE = 3;
     /** Harmful effects that are harm on another player whatever their length (design 2.2: not a prank). */
     static final Set<String> HARM_EFFECTS = Set.of("minecraft:instant_damage");
     /** Harmful effects that are harm on another player above level 1. */
@@ -88,6 +93,10 @@ public final class EffectReader {
         Map<String, Double> numbers = new java.util.HashMap<>();
         long[] live = {0};
         Object[] summoned = {null};
+        double[] nbtSize = {0};
+        // G65: a summoned explosive is counted by its type; its NBT then only names the size (review of #476).
+        boolean[] explosiveSummon = {false};
+        boolean[] tntBlock = {false};
         CommandWalk.Walked w;
         try {
             w = CommandWalk.walk(dispatcher, CommandWalk.full(source), text, new CommandWalk.Visitor() {
@@ -101,6 +110,7 @@ public final class EffectReader {
                     if (v instanceof Holder<?> h && h.value() instanceof EntityType<?>) {
                         @SuppressWarnings("unchecked") Holder<EntityType<?>> type = (Holder<EntityType<?>>) h;
                         if (type.is(EXPLOSIVE)) explosives[0] += at.sources().size();
+                        explosiveSummon[0] = type.is(EXPLOSIVE);
                         // A living entity type (mobs; villagers and golems are MISC but alive): it counts toward the live caps
                         // unless NoAI. Not an item, arrow, boat or TNT. Every summon resets which one a NoAI tag belongs to.
                         summoned[0] = null;
@@ -111,6 +121,21 @@ public final class EffectReader {
                         }
                         // execute summon <type>: the summon is the call's too, whatever runs after it.
                         if (at.inExecute()) also.add(type.is(EXPLOSIVE) ? "world.explosive" : "spawn");
+                    }
+                    // G65: an explosive block (TNT) a setblock or fill places is an explosion waiting for a spark.
+                    if (v instanceof net.minecraft.commands.arguments.blocks.BlockInput b && b.getState().is(EXPLOSIVE_BLOCK)) {
+                        explosives[0] += Math.max(1, at.sources().size());
+                        tntBlock[0] = true;
+                        also.add("world.explosive");
+                    }
+                    // G65: an entity's NBT that explodes (explosive passengers, an ignited creeper, a radius or power).
+                    if (v instanceof net.minecraft.nbt.CompoundTag tag) {
+                        double blast = explosiveNbt(server, tag, 0);
+                        if (blast >= 0) {
+                            if (!explosiveSummon[0]) explosives[0] += Math.max(1, at.sources().size());
+                            nbtSize[0] = Math.max(nbtSize[0], blast);
+                            also.add("world.explosive");
+                        }
                     }
                     if (v instanceof net.minecraft.nbt.CompoundTag tag && summoned[0] instanceof Long forks) {
                         // summon <mob> <pos> {NoAI:1b}: the mob just summoned stands still and costs the server little.
@@ -163,6 +188,8 @@ public final class EffectReader {
         String dim = Dims.id(source.getLevel());
         // E2.10: what its fill, clone or fillbiome write, read from this parse over every fork (whatever the level).
         if (w != null) amounts = amounts.withVolume(ua.zentix.almighty.act.CommandVolume.of(w));
+        // A fill of TNT is as many explosives as blocks it writes (as a build of it is), not one per fork.
+        if (tntBlock[0]) explosives[0] = Math.max(explosives[0], amounts.volume());
         if (w == null) {
             return new Effect(text, refusal != null, List.of(firstWord(text)), null, Effect.MODS, java.util.Set.of(), EffectTable.Target.NONE,
                     Map.of(), false, dim, List.of(), amounts, 0, 1, refusal);
@@ -198,6 +225,7 @@ public final class EffectReader {
         also.remove(kind);
         double size = 0;
         if (match != null && match.entry().size() != null) size = numbers.getOrDefault(match.entry().size(), 0.0);
+        size = Math.max(size, nbtSize[0]);
         return new Effect(text, true, List.copyOf(path), match == null ? null : match.prefix(), kind, java.util.Set.copyOf(also), target,
                 Map.copyOf(others), unknown[0], dim, List.copyOf(places), amounts, explosives[0], w.sources().size(), refusal, size,
                 Math.max(0, live[0]), undoable(table, match, target, kind,
@@ -214,6 +242,36 @@ public final class EffectReader {
         if (match != null && !kind.equals(match.entry().kind(target))) u = EffectTable.Undoable.min(u, table.undoable(kind));
         if (unrecorded && u == EffectTable.Undoable.JOURNAL) u = EffectTable.Undoable.PARTIAL;
         return u;
+    }
+
+    /**
+     * G65: the largest explosion an entity's NBT sets up, -1 for none: {@code ExplosionRadius} (creepers) and
+     * {@code ExplosionPower} (fireballs) as named, an ignited creeper at its default radius, an explosive passenger
+     * ({@code #almighty:explosive}) without a size of its own (0, as a summoned one), passengers' own NBT read the same
+     * way (depth 16 at most).
+     */
+    static double explosiveNbt(MinecraftServer server, net.minecraft.nbt.CompoundTag tag, int depth) {
+        if (depth > 16) return -1;
+        double size = -1;
+        for (String key : Mc.keys(tag)) {
+            net.minecraft.nbt.Tag v = tag.get(key);
+            if ((key.equals("ExplosionRadius") || key.equals("ExplosionPower")) && Mc.intValue(v) instanceof Integer n && n > 0) {
+                size = Math.max(size, n);
+            } else if (key.equals("ignited") && Mc.intValue(v) instanceof Integer n && n != 0) {
+                size = Math.max(size, CREEPER_SIZE);
+            } else if (key.equals("Passengers") && v instanceof net.minecraft.nbt.ListTag list) {
+                for (net.minecraft.nbt.Tag t : list) {
+                    if (!(t instanceof net.minecraft.nbt.CompoundTag p)) continue;
+                    ResourceLocation id = ResourceLocation.tryParse(Mc.string(p, "id"));
+                    if (id != null && server.registryAccess().lookupOrThrow(Registries.ENTITY_TYPE)
+                            .get(net.minecraft.resources.ResourceKey.create(Registries.ENTITY_TYPE, id)).map(h -> h.is(EXPLOSIVE)).orElse(false)) {
+                        size = Math.max(size, 0);
+                    }
+                    size = Math.max(size, explosiveNbt(server, p, depth + 1));
+                }
+            }
+        }
+        return size;
     }
 
     /**

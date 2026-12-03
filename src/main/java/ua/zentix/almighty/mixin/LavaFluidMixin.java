@@ -13,7 +13,7 @@ import ua.zentix.almighty.audit.Afterwards;
 
 /**
  * Fire lava a GM change poured lights (G54): while lava the journal knows as that change's takes its random tick (the
- * one that sets fire to flammable blocks nearby), the fire it lights records into the change ({@link Afterwards#lava}),
+ * one that sets fire to flammable blocks nearby), the fire it lights records into the change ({@link Afterwards#fluid}),
  * and that fire is known in turn ({@code FireBlockMixin}). Why a mixin: no loader event brackets a fluid's random tick
  * (NeoForge's {@code fireFluidPlaceBlockEvent} fires inside it, without an end, and Fabric has none). One emptiness
  * check per lava random tick while no GM lava or fire is known.
@@ -23,7 +23,7 @@ abstract class LavaFluidMixin {
     //? if >=26.1 {
     /*@Inject(method = "randomTick", at = @At("HEAD"))
     private void almighty$begin(ServerLevel level, BlockPos pos, FluidState state, RandomSource random, CallbackInfo ci) {
-        Afterwards.lava(level, pos);
+        Afterwards.fluid(level, pos);
     }
 
     @Inject(method = "randomTick", at = @At("RETURN"))
@@ -33,7 +33,7 @@ abstract class LavaFluidMixin {
     *///?} else {
     @Inject(method = "randomTick", at = @At("HEAD"))
     private void almighty$begin(net.minecraft.world.level.Level level, BlockPos pos, FluidState state, RandomSource random, CallbackInfo ci) {
-        if (level instanceof ServerLevel server) Afterwards.lava(server, pos);
+        if (level instanceof ServerLevel server) Afterwards.fluid(server, pos);
     }
 
     @Inject(method = "randomTick", at = @At("RETURN"))

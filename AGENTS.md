@@ -331,7 +331,10 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   call's box and denying its node refuses it (`Gate.zone`, called by `build` with the plan's bounds, `area.prepare`,
   `bot.spawn`, and commands at their source position); unasked above the floor, `build`/`area.prepare`/`bot.spawn`
   pass the gate only with an internal marker (`Gate.ZONE_ONLY`, dropped from incoming parameters) and must lie
-  wholly inside a zone whose `agent_may` lists the node. `deny` and `agent_may` take effect kinds too (E2.4, rows of the
+  wholly inside a zone whose `agent_may` lists the node. Below the owner `build` is also decided by kind as a fill is
+  (G66, `GmServer.decideBuild`: `blocks` over the plan's box, `world.explosive` and the `explosives` limit for TNT in
+  the plan, through the allowance and kind zones; a zone-granted build keeps only the kind zones' denies; a bot
+  placing TNT is `world.explosive`, `Bots.explosivePlacement`; `GmDecideGameTests.buildsAndPlacedExplosivesAreDecidedByKind`). `deny` and `agent_may` take effect kinds too (E2.4, rows of the
   rights table keyed by kind): a command decided by effect is refused below owner where a zone denies a kind it has
   and meets the box it acts in (what it writes, `CommandZones.shape`: a fill across the zone counts; else the hull of
   its named coordinates, else its source; `GmServer.kindZones`, layer `zone`; rules' commands too), and unasked a kind
@@ -436,7 +439,9 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   (`EffectTable`: longest prefix, kinds by target self|others|entities|none, later files and datapacks override;
   vanilla's in `data/minecraft/almighty/effects/vanilla.json`; none → `mods`), whom it targets (selectors and game
   profiles resolved per fork: the requester and their pets or vehicle, another player and theirs, a named mob counts
-  as someone's, else entities; bots are entities), places, quota amounts, explosives (`#almighty:explosive`), a
+  as someone's, else entities; bots are entities), places, quota amounts, explosives (`#almighty:explosive` summoned; G65: a block in the block tag
+  `#almighty:explosive` placed by setblock or fill, and an entity's NBT that explodes: explosive `Passengers`, `ignited`,
+  `ExplosionRadius`/`ExplosionPower` as the size, `EffectReader.explosiveNbt`), a
   harmful effect on another player as `others.prank` (≤ 30 s, not instant damage, wither or poison above I) or
   `others.harm`, the content limit that refuses it, and `undoable` (E3.8, ADR-2: `journal|partial|none`, what an
   undo of its change brings back; a kind's default in the tables' top-level `undoable`, an entry's own value or values
@@ -806,9 +811,9 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   Afterwards (F8, `audit/Afterwards`): an explosion whose direct source carries `almighty.c<change>`
   (`mixin/ExplosionMixin`: 1.21.1 `Explosion.finalizeExplosion`, 26.x `ServerExplosion.interactWithBlocks` and
   `createFire`, never the entity damage, so what a blast kills drops its loot), the ticks of
-  fire a change lit (`mixin/FireBlockMixin`) and of lava it poured (G54: its flow, `mixin/FlowingFluidMixin` on
-  `FlowingFluid.tick` for lava only, and the random tick that lights fire nearby, `mixin/LavaFluidMixin`; lava and
-  fire it writes are known in turn; lit and poured positions kept in `Journal.litAt`, 65 536 at most) record into
+  fire a change lit (`mixin/FireBlockMixin`) and of any fluid it poured (G54, G67: its flow, `mixin/FlowingFluidMixin`
+  on `FlowingFluid.tick`, so water washing a torch or crop away is the change's, its drop suppressed; and lava's random
+  tick that lights fire nearby, `mixin/LavaFluidMixin`; fluid and fire it writes are known in turn; lit and poured positions kept in `Journal.litAt`, 65 536 at most) record into
   that change through `Journal.extend` (`<id>.<k>.bin` beside `<id>.bin`, read after it, closed after 100 idle
   ticks; the index's `positions` grows, `afterwards` counts the files, and its `area`, `near` and `players` take
   what they touched, so the victim's restore finds a blast); a still-running change takes them itself. Frames a
@@ -1086,7 +1091,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   whole request goes to the next holder with `answered` (E0.5: messages from the first that a `say` with the request's
   ticket to its player, up to what the holder's take gave it, or a `done` answered, each marked `answered: true`, saved with the request; the runner answers
   only the rest, and closes at once when nothing is new), `attempts` counts lost leases, and calls with the old lease are refused, so
-  a killed worker's late reply never reaches the player twice. Queued requests idle for an hour are dropped (one whose every message was answered closes quietly instead, and is the
+  a killed worker's late reply never reaches the player twice. Queued requests idle for an hour are dropped (the hour restarts when a request is restored at start, G69; a drop
+  whose player is offline is told at their next join, `GmServer.tellMissedDrop`; one whose every message was answered closes quietly instead, and is the
   first to make room at the cap, G49: `RequestsTest.anAnsweredRequestNeverClosedIsClosedQuietly`); at most
   512 open (both owner defaults: `feed.request_idle_minutes`, `feed.max_open_requests`; job bounds `work.jobs_per_*`) (the oldest queued one dropped for a new one; with all 512 leased the new message is); a leased request is
   never dropped, and every drop is told to its player in their language (`almighty.request.dropped.capacity|idle|trimmed`: a request keeps its newest 50 messages, and an unanswered line pushed out is told, G10; a rule's wake with every open request leased is dropped at once, G1,
@@ -1210,7 +1216,8 @@ a hard bound in bursts too, counting masters and consolidations; `session_mode =
 (`auto`: from free memory within `max_live`; while every process is spoken for, held requests not yet on one counted, the
 dispatcher takes nothing and reports `capacity`, G48), `/clear`ed between requests, the mod's `context` the only memory (a new conversation waits for a turn to end); 4 process starts at once, 180 s each; a
 resumed session's earlier cost never charged again; any exception a failed attempt retried on a fresh process, a request that keeps failing
-requeued twice then told; text without `say` is sent); `handoff` → `requests.handoff` lane `master` (Opus 5.5 medium,
+requeued twice then told; a provider's rate limit or overload releases the request uncounted and is reported as
+`model_limit`, never retried at once (G68); a master task taken after a lost lease is told to check what is done first (G70); text without `say` is sent); `handoff` → `requests.handoff` lane `master` (Opus 5.5 medium,
 a fresh session that tells the player); the consolidator (Haiku 5.5 low, 3 at once plus 2 urgent; routine ones wait
 while a reply waits for a slot) through `memory.backlog`/`memory.consolidate`; budget per hour (the agent's, shared by its runners through the server's spend sums, G20) and max workers → `requests.limit`, no model turn; only
 Almighty's MCP tools (`tools=[]`, `ENABLE_TOOL_SEARCH=false`), the `almighty:base` note as the byte-stable prefix (re-read when it changes; `system_prompt` preset or plain), the mod's `almighty:requests` note and the GM's role first in each new session (E7.2, E7.4), the budget window read back from the ledger on restart;

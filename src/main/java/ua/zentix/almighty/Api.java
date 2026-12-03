@@ -1396,10 +1396,13 @@ public final class Api {
         // E2.6: block data or a never-built block a row grants these rights (blocks.data, blocks.never_build) is built;
         // what the data holds is still checked by its own kinds, and what it carries is charged per placed block.
         java.util.Map<String, ua.zentix.almighty.policy.ContentLimits.Amounts> carried = new java.util.HashMap<>();
+        // G65: block specs that place an explosive block (TNT), counted per placed block below.
+        java.util.Set<String> explosive = new java.util.HashSet<>();
         BuildPlan<BlockInput> plan = ua.zentix.almighty.policy.ContentLimits.lifting(limited ? gm.gate().contentLifted(buildRights) : k -> false,
                 () -> BuildPlan.parse(a.array("ops"), s -> {
                     try {
                         BlockStateParser.BlockResult r = BlockStateParser.parseForBlock(blocks, s, true);
+                        if (r.blockState().is(ua.zentix.almighty.policy.effect.EffectReader.EXPLOSIVE_BLOCK)) explosive.add(s);
                         if (limited) {
                             var held = ua.zentix.almighty.policy.ContentLimits.block(server, s, r.blockState(), r.nbt());
                             if (!held.equals(ua.zentix.almighty.policy.ContentLimits.Amounts.NONE)) carried.put(s, held);
@@ -1419,6 +1422,14 @@ public final class Api {
             while (count.next(at)) if (at.block != null) held = held.plus(at.block);
         }
         final ua.zentix.almighty.policy.ContentLimits.Amounts carriedTotal = held;
+        long explosives = 0;
+        if (limited && !explosive.isEmpty()) {
+            BuildPlan<Boolean> count = BuildPlan.parse(a.array("ops"), explosive::contains,
+                    Mc.minBuildHeight(level), Mc.maxBuildHeight(level) - 1, GmConfig.BUILD_MAX_BLOCKS.get());
+            BuildPlan.Placement<Boolean> at = new BuildPlan.Placement<>();
+            while (count.next(at)) if (Boolean.TRUE.equals(at.block)) explosives++;
+        }
+        final long explosiveBlocks = explosives;
         int[] b = plan.bounds();
         gm.gate().zone(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.BUILD, Dims.id(level),
                 new int[]{b[0], b[1], b[2]}, new int[]{b[3], b[4], b[5]});
@@ -1430,13 +1441,15 @@ public final class Api {
             if (limited) {
                 String claimed = gm.claimRefusal(ua.zentix.almighty.policy.Gate.subject(buildRights), requester, level, b[0], b[2], b[3], b[5]);
                 if (claimed != null) throw ua.zentix.almighty.policy.ContentLimits.refusal(ua.zentix.almighty.policy.ContentLimits.CLAIMS, "Not built: " + claimed);
+                // G66: decided by kind (blocks; world.explosive for TNT, G65) where it builds, as a command's fill is.
+                gm.decideBuild(buildRights, a.raw(), level, new int[]{b[0], b[1], b[2]}, new int[]{b[3], b[4], b[5]}, explosiveBlocks);
             }
             // Box hold (VISION V22): another request's running or recent work in this box refuses it as busy.
             gm.consistency().claim(a.caller(), a.raw(), !limited, List.of(new ua.zentix.almighty.world.Consistency.Box("build",
                     Dims.id(level), new int[]{b[0], b[1], b[2]}, new int[]{b[3], b[4], b[5]})));
             // Charged only once nothing refuses it (a busy box charges nothing).
             if (limited) gm.gate().charge(a.caller().name(), requester,
-                    new ua.zentix.almighty.policy.ContentLimits.Amounts(carriedTotal.items(), plan.size(), carriedTotal.summons()));
+                    new ua.zentix.almighty.policy.ContentLimits.Amounts(carriedTotal.items(), plan.size(), carriedTotal.summons()), explosiveBlocks, 0);
             return BuildJob.build(level, gm.areas(), plan, CHUNK_WAIT_TICKS);
         }, waitSeconds(a));
     }

@@ -519,7 +519,7 @@ public final class GmJournalGameTests {
         h.succeedWhen(() -> {
             check(undone.isDone(), "still undoing");
             var back = h.getLevel().getEntity(id);
-            check(back != null && back.getTags().contains("g89"), "it is back, as it was: " + back + " " + undone.join());
+            check(back != null && ua.zentix.almighty.platform.Mc.tags(back).contains("g89"), "it is back, as it was: " + back + " " + undone.join());
         });
     }
 

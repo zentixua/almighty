@@ -119,6 +119,11 @@ public final class GmEffectsGameTests {
             check(read(gm, alex, "execute as fx-bob3 run say hi").kind().equals("others.prank"), "speaking as Bob");
             check(read(gm, alex, "say hi").kind().equals("chat.all"), "speaking as oneself");
             check(read(gm, alex, "execute as fx-bob3 run trigger fx_shop set 5").kind().equals("others.take"), "Bob's trigger");
+            check(read(gm, alex, "execute as fx-bob3 run msg fx-alex3 hi").kind().equals("others.prank"), "whispering as Bob");
+            check(read(gm, alex, "msg fx-bob3 hi").kind().equals("chat.all"), "whispering to Bob");
+            // Review of #519: forks over every player running a command with its own targets act on those targets only.
+            Effect clear = read(gm, alex, "execute as @a at @s run kill @e[type=minecraft:item,distance=..3]");
+            check(!clear.kind().startsWith("others.") && clear.others().isEmpty(), "an item clear around everyone: " + clear.json());
             // G107: a function an execute condition runs is the function command (mods).
             check(read(gm, alex, "execute if function minecraft:fx_none").kinds().contains("mods"), "execute if function");
             check(read(gm, alex, "experience set fx-bob3 0 levels").kind().equals("others.take"), "Bob's levels set to 0");

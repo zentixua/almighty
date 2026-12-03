@@ -27,7 +27,8 @@ import java.util.TreeMap;
  * {@code reach} is how far from the places the command names its strike can change blocks (F8b: the strike window's
  * box, {@code Journal.STRIKE_REACH} when absent; at most {@link #MAX_REACH}); {@code "caps": {"<argument>": <max>}} (in either
  * form) bounds a numeric argument, summed over the forks, past which the command is refused below the owner as a content
- * limit (G101: a particle count that freezes every client that sees it). Vanilla's
+ * limit (G101: a particle count that freezes every client that sees it); {@code "as_others": "<kind>"} is the kind when
+ * an {@code execute} makes another player run it (G109: speaking or spending as them). Vanilla's
  * table ships as {@code data/minecraft/almighty/effects/vanilla.json}; a mod or datapack adds its own file (Incoming's
  * strikes as {@code world.explosive}) or overrides one by the same path in a higher pack, as notes are overridden.
  * Files apply in id order, so a later file's path replaces an earlier one's. The longest path prefix decides
@@ -99,9 +100,9 @@ public final class EffectTable {
      * (empty: the default).
      */
     public record Entry(String kind, Map<Target, String> byTarget, String size, int reach, Map<Target, Undoable> undoable, Integer lane,
-                        Boolean holds, Map<String, Double> caps) {
+                        Boolean holds, Map<String, Double> caps, String asOthers) {
         public Entry(String kind, Map<Target, String> byTarget) {
-            this(kind, byTarget, null, 0, Map.of(), null, null, Map.of());
+            this(kind, byTarget, null, 0, Map.of(), null, null, Map.of(), null);
         }
 
         /** The entry's own undoable for a target; null: the kind's default. */
@@ -324,8 +325,8 @@ public final class EffectTable {
         if (v.getAsJsonObject().has("kind")) {
             JsonObject o = v.getAsJsonObject();
             for (String k : o.keySet()) {
-                if (!Set.of("kind", "size", "reach", "undoable", "lane", "holds", "caps").contains(k)) {
-                    throw new IllegalArgumentException("unknown key " + k + " (kind, size, reach, undoable, lane, holds, caps)");
+                if (!Set.of("kind", "size", "reach", "undoable", "lane", "holds", "caps", "as_others").contains(k)) {
+                    throw new IllegalArgumentException("unknown key " + k + " (kind, size, reach, undoable, lane, holds, caps, as_others)");
                 }
             }
             if (!o.get("kind").isJsonPrimitive()) throw new IllegalArgumentException("kind: a kind");
@@ -343,14 +344,19 @@ public final class EffectTable {
             }
             return new Entry(kind(o.get("kind").getAsString()), Map.of(), size, reach, o.has("undoable") ? undoable(o.get("undoable")) : Map.of(),
                     o.has("lane") ? lane(o.get("lane")) : null, o.has("holds") ? holds(o.get("holds")) : null,
-                    o.has("caps") ? caps(o.get("caps")) : Map.of());
+                    o.has("caps") ? caps(o.get("caps")) : Map.of(), o.has("as_others") ? asOthers(o.get("as_others")) : null);
         }
         Map<Target, String> by = new java.util.EnumMap<>(Target.class);
         Map<Target, Undoable> undo = Map.of();
         Integer lane = null;
         Boolean holds = null;
         Map<String, Double> caps = Map.of();
+        String asOthers = null;
         for (Map.Entry<String, JsonElement> t : v.getAsJsonObject().entrySet()) {
+            if (t.getKey().equals("as_others")) {
+                asOthers = asOthers(t.getValue());
+                continue;
+            }
             if (t.getKey().equals("caps")) {
                 caps = caps(t.getValue());
                 continue;
@@ -372,7 +378,12 @@ public final class EffectTable {
             by.put(target, kind(t.getValue().getAsString()));
         }
         if (by.isEmpty()) throw new IllegalArgumentException("no kinds");
-        return new Entry(null, by, null, 0, undo, lane, holds, caps);
+        return new Entry(null, by, null, 0, undo, lane, holds, caps, asOthers);
+    }
+
+    private static String asOthers(JsonElement v) {
+        if (!v.isJsonPrimitive()) throw new IllegalArgumentException("as_others: a kind");
+        return kind(v.getAsString());
     }
 
     private static Map<String, Double> caps(JsonElement v) {

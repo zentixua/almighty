@@ -451,8 +451,8 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   entities it targets (`targetPlaces`, G95: the claims they stand in, per dimension), what an `execute store result|success` writes
   into as the command that writes there (G102, G106: `data modify entity` on that entity, `scoreboard players set`, `data
   modify storage`, `bossbar set`; only the store's own first argument, `EffectReader.storeInto`), a function an `execute
-  if|unless function` runs as `function` (G107), whoever an `execute as` makes run a command as acted on (G109: `say`,
-  `me`, `teammsg` as another player `others.prank`, `trigger` `others.take`), every fork's destination and an entity destination's place for a
+  if|unless function` runs as `function` (G107), another player an `execute as` makes run a command as acted on (G109,
+  G113: an entry's `as_others` kind; `say`, `me`, `teammsg`, `msg` as another player `others.prank`, `trigger` `others.take`), every fork's destination and an entity destination's place for a
   fall (G105), making someone an operator as
   `server.op` (G100: in no template, as `server.restart`), lowering another player's experience as
   `others.take` (G77), a reading another player's data (`data get entity`) as `others.observe` (G78: admins in every template, as `observe.players`),

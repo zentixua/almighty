@@ -268,13 +268,18 @@ public final class EffectReader {
                     Map.of(), false, dim, List.of(), amounts, 0, 1, refusal);
         }
         // No target argument: the command acts on whoever runs it (kill, clear, gamemode creative): each fork's entity.
-        // G109: and whoever an execute made run it is acted on too, target arguments or not: execute as Bob run say …
-        // speaks as Bob, … run trigger spends Bob's score.
+        if (!targeted[0]) {
+            for (CommandSourceStack src : w.sources()) if (src.getEntity() != null) whom(src.getEntity(), requester, isBot, others, seen);
+        }
+        // G109: another player an execute made run it (execute as Bob run say|msg|trigger …): speaking or acting as them.
+        boolean[] asSeen = new boolean[4];
+        Map<UUID, String> asWhom = new LinkedHashMap<>();
         Entity origin = source.getEntity();
         for (CommandSourceStack src : w.sources()) {
             Entity e = src.getEntity();
-            if (e != null && (!targeted[0] || e != origin)) whom(e, requester, isBot, others, seen);
+            if (e instanceof net.minecraft.server.level.ServerPlayer && e != origin) whom(e, requester, isBot, asWhom, asSeen);
         }
+        boolean asOther = asSeen[EffectTable.Target.OTHERS.ordinal()];
         EffectTable.Target target = EffectTable.Target.NONE;
         for (EffectTable.Target t : EffectTable.Target.values()) if (seen[t.ordinal()]) target = t;
         List<String> path = new ArrayList<>(w.path());
@@ -287,6 +292,11 @@ public final class EffectReader {
             // A classified command's strings are messages and names the parse already resolved, not hidden targets.
             unknown[0] = false;
             kind = match.entry().kind(target);
+        }
+        if (match != null && asOther && match.entry().asOthers() != null) {
+            kind = match.entry().asOthers();
+            others.putAll(asWhom);
+            target = EffectTable.Target.OTHERS;
         }
         if (explosives[0] > 0 && (kind.equals("spawn") || kind.equals(Effect.READ))) kind = "world.explosive";
         if (match != null && match.prefix().startsWith("effect.give") && target == EffectTable.Target.OTHERS && effect[0] instanceof Holder<?> h

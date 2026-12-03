@@ -184,7 +184,7 @@ public final class GmEffectsGameTests {
             Effect ret = read(gm, alex, "return run kill fx-bob5");
             check(ret.dotted().equals("kill") && ret.kind().equals("others.harm"), "return run is the command it runs: " + ret.json());
             Effect summon = read(gm, alex, "execute summon minecraft:wither run say hi");
-            check(summon.kinds().contains("spawn") && summon.refusal() != null, "execute summon is a summon: " + summon.json());
+            check(summon.kinds().contains("spawn") && summon.content().containsKey("summon.never_summon"), "execute summon is a summon: " + summon.json());
             Effect own = read(gm, alex, "execute as fx-alex5 run tp @s ~ ~1 ~");
             check(own.forks() == 1 && own.kind().equals("self.move"), "execute as oneself: " + own.json());
         } finally {
@@ -208,7 +208,7 @@ public final class GmEffectsGameTests {
             Effect bolt = read(gm, alex, "summon minecraft:lightning_bolt " + xyz(a));
             check(bolt.kind().equals("world.explosive") && !"journal".equals(bolt.undoable()), "lightning: " + bolt.json());
             Effect spawner = read(gm, alex, "setblock " + xyz(a) + " minecraft:spawner");
-            check(spawner.refusal() != null && spawner.refusal().contains("never_build"), "a content limit is named: " + spawner.json());
+            check(spawner.content().containsKey("blocks.never_build"), "a content limit is named: " + spawner.json());
         } finally {
             h.getLevel().getServer().getPlayerList().remove(alex);
         }

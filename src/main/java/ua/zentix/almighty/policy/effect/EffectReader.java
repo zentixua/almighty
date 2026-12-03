@@ -69,8 +69,11 @@ public final class EffectReader {
         String text = command.startsWith("/") ? command.substring(1) : command;
         String refusal = null;
         ContentLimits.Amounts amounts = ContentLimits.Amounts.NONE;
+        Map<String, String> content = Map.of();
         try {
-            amounts = ContentLimits.command(dispatcher, server, source, text, table);
+            var checked = ContentLimits.check(dispatcher, server, source, text, table);
+            amounts = checked.value();
+            content = checked.found();
         } catch (RpcException e) {
             refusal = e.getMessage();
         }
@@ -292,7 +295,7 @@ public final class EffectReader {
         String dim = Dims.id(w != null && !w.sources().isEmpty() ? w.sources().get(0).getLevel() : source.getLevel());
         if (w == null) {
             return new Effect(text, refusal != null, List.of(firstWord(text)), null, Effect.MODS, java.util.Set.of(), EffectTable.Target.NONE,
-                    Map.of(), false, dim, List.of(), amounts, 0, 1, refusal);
+                    Map.of(), false, dim, List.of(), amounts, 0, 1, refusal, 0, amounts.summons(), null, List.of(), true, content);
         }
         // No target argument: the command acts on whoever runs it (kill, clear, gamemode creative): each fork's entity.
         if (!targeted[0]) {
@@ -455,7 +458,7 @@ public final class EffectReader {
                 entityTargets[0] > ua.zentix.almighty.audit.EntitySnapshots.MAX_PER_CHANGE || oddSlot[0] && playerTarget[0] && path.contains("entity"))
                 : EffectTable.Undoable.min(storedUndo, undoable(table, match, target, runKind,
                 entityTargets[0] > ua.zentix.almighty.audit.EntitySnapshots.MAX_PER_CHANGE || oddSlot[0] && playerTarget[0] && path.contains("entity")))).id(),
-                List.copyOf(targetPlaces), hitsPlayers[0]);
+                List.copyOf(targetPlaces), hitsPlayers[0], content);
     }
 
     private static final java.lang.reflect.Field SELECTOR_TYPE = ua.zentix.almighty.platform.Reflect.field(EntitySelector.class, "type");

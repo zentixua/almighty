@@ -1429,7 +1429,7 @@ public final class Api {
         java.util.Set<String> explosive = new java.util.HashSet<>();
         // G117: block specs that kill whoever stands in them (lava, fire, a solid block), checked against players below.
         java.util.Set<String> smothering = new java.util.HashSet<>();
-        BuildPlan<BlockInput> plan = ua.zentix.almighty.policy.ContentLimits.lifting(limited ? gm.gate().contentLifted(buildRights) : k -> false,
+        BuildPlan<BlockInput> plan = ua.zentix.almighty.policy.ContentLimits.collect(
                 () -> BuildPlan.parse(a.array("ops"), s -> {
                     try {
                         BlockStateParser.BlockResult r = BlockStateParser.parseForBlock(blocks, s, true);
@@ -1443,7 +1443,8 @@ public final class Api {
                     } catch (CommandSyntaxException e) {
                         throw RpcException.badRequest("block \"" + s + "\": " + e.getMessage());
                     }
-                }, Mc.minBuildHeight(level), Mc.maxBuildHeight(level) - 1, GmConfig.BUILD_MAX_BLOCKS.get()));
+                }, Mc.minBuildHeight(level), Mc.maxBuildHeight(level) - 1, GmConfig.BUILD_MAX_BLOCKS.get()))
+                .within(limited ? gm.gate().contentLifted(buildRights) : k -> false);
         // Only where block data with items or mobs was let through: walk the plan once more to count each placed block.
         ua.zentix.almighty.policy.ContentLimits.Amounts held = ua.zentix.almighty.policy.ContentLimits.Amounts.NONE;
         if (!carried.isEmpty()) {

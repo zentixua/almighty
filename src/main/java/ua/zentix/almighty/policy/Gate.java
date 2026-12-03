@@ -93,8 +93,8 @@ public final class Gate implements Dispatch.Check {
 
     /**
      * The content kinds these rights lift (E2.6): a kind a row of the table grants the subject anywhere. Nothing by
-     * default (no default row grants a content kind), so the content limits refuse as before. For
-     * {@link ContentLimits#lifting}.
+     * default (no default row grants a content kind). What {@link ContentLimits#collect} found is refused unless held
+     * ({@code Collected.within}); a command's effects meet the same rows in the allowance ({@code Effects.allowance}).
      */
     public java.util.function.Predicate<String> contentLifted(Rights r) {
         return contentLifted(subject(r));

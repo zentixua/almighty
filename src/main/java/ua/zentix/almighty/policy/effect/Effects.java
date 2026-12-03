@@ -183,6 +183,8 @@ public final class Effects {
         } else {
             Set<String> held = new java.util.LinkedHashSet<>();
             for (String k : EffectTable.KINDS) if (t.holds(s, k, null, now)) held.add(k);
+            // Content kinds a row lifts for the subject (E2.6; none by default): Decide's content layer reads them here.
+            for (String k : ua.zentix.almighty.policy.rights.RightsTable.CONTENT) if (t.evaluate(s, Set.of(k), null, now).allowed()) held.add(k);
             kinds = Set.copyOf(held);
             var level = t.limits(s, Set.of("*"), null, now).get("level");
             max = level == null ? 0 : (int) level.n();

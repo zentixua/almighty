@@ -30,8 +30,8 @@ import java.util.TreeMap;
  * a loot function that writes components or data ({@code set_components}, {@code set_custom_data}, {@code set_nbt},
  * {@code copy_*}) is {@code items.custom};</li>
  * <li>function lines: each line parsed by vanilla's dispatcher with an owner's source, read into effect kinds
- * ({@link Effects#read}) and through {@link ContentLimits#command} for the content kinds it carries (every one: each
- * kind found is lifted and the line read again, so a line naming two is counted twice); a macro line ({@code $}) is
+ * ({@link Effects#read}) and through {@link ContentLimits#check} for every content kind it carries (one pass collects
+ * them all); a macro line ({@code $}) is
  * {@code content.unchecked}: its text is known only when it runs;</li>
  * <li>function tags the pack joins: {@code minecraft:tick} and {@code minecraft:load} name which functions run on
  * their own ({@code runs}).</li>
@@ -235,7 +235,7 @@ public final class PackKinds {
                 break;
             }
             lines.add(line);
-            all(kinds, () -> ContentLimits.command(dispatcher, server, source, line, table));
+            all(kinds, () -> ContentLimits.check(dispatcher, server, source, line, table));
         }
         for (Effect e : effects.read(source, lines, null)) {
             if (e.kind() != null) kinds.add(e.kind());
@@ -260,22 +260,25 @@ public final class PackKinds {
         }
     }
 
-    /** Run a content check until it passes, lifting each kind it refuses with, so every kind is named. */
+    /**
+     * Every content kind a check finds (one pass, {@link ContentLimits#collect}); a check a hard bound stops (text the
+     * server never sends, too many forks) is also unchecked, and keeps the kinds found before it stopped.
+     */
     private static void all(Set<String> kinds, ContentLimits.Body<?> check) {
-        Set<String> found = new LinkedHashSet<>();
-        for (int i = 0; i < 32; i++) {
-            try {
-                ContentLimits.lifting(found::contains, check);
-                break;
-            } catch (RpcException e) {
-                JsonElement k = e.details() == null ? null : e.details().get("content_kind");
-                if (k == null || !found.add(k.getAsString())) {
-                    if (k == null) found.add(ContentLimits.UNCHECKED);
-                    break;
+        try {
+            var c = ContentLimits.collect(() -> {
+                try {
+                    check.run();
+                    return false;
+                } catch (RpcException e) {
+                    return true;
                 }
-            }
+            });
+            kinds.addAll(c.found().keySet());
+            if (c.value()) kinds.add(ContentLimits.UNCHECKED);
+        } catch (RpcException e) {
+            kinds.add(ContentLimits.UNCHECKED);
         }
-        kinds.addAll(found);
     }
 
     private static JsonElement json(String text) {

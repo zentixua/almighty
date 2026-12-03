@@ -564,6 +564,19 @@ public final class Api {
                 // A kept message shows the agent it belongs to now: the reader's own once its agent is away (its
                 // ticket moves on use), or the agent it moved to (lead's N6); kept_for names the agent it first went to.
                 com.google.gson.JsonArray events = page.getAsJsonArray("events");
+                // G71: where another player is (their join, leave, death, chat or /gm place) only for a caller who may
+                // observe players; the requester's own events keep their place.
+                boolean sees = seesPlayers(gm, a, "where other players are in the feed");
+                java.util.UUID self = a.caller().requester();
+                for (int i = 0; !sees && i < events.size(); i++) {
+                    JsonObject e = events.get(i).getAsJsonObject();
+                    if (!e.has("uuid") || !e.has("x") || self != null && self.toString().equals(e.get("uuid").getAsString())) continue;
+                    JsonObject copy = e.deepCopy();
+                    for (String k : new String[]{"dimension", "x", "y", "z"}) copy.remove(k);
+                    copy.addProperty("place_hidden", true);
+                    if (moved.containsKey(e)) moved.put(copy, moved.get(e));
+                    events.set(i, copy);
+                }
                 for (int i = 0; i < events.size(); i++) {
                     JsonObject e = events.get(i).getAsJsonObject();
                     String holder = moved.get(e);

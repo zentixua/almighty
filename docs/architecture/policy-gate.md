@@ -93,7 +93,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   out: they count as friction only (E2.8 deleted the `/gm` cool-down; `GmInboxGameTests.refusalsNeverCoolGmDown`).
 
 - Presets, zones, roles, quotas, claims (step 9): a fresh install writes `policy.toml` with `preset = "friends"`
-  (decision D1); GameTest gets `private` (its world is on a profile, see Checks). `[zones.<name>] dim, from, to, deny, agent_may` (`Policy.Zone`): below owner, a zone meeting a
+  (decision D1); GameTest gets `private` (its world is on a profile, see [testing](testing.md)). `[zones.<name>] dim, from, to, deny, agent_may` (`Policy.Zone`): below owner, a zone meeting a
   call's box and denying its node refuses it (`Gate.zone`, called by `build` with the plan's bounds, `area.prepare`,
   `bot.spawn`, and commands at their source position); unasked above the floor, `build`/`area.prepare`/`bot.spawn`
   pass the gate only with an internal marker (`Gate.ZONE_ONLY`, dropped from incoming parameters) and must lie

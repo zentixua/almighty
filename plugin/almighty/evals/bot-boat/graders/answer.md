@@ -1,5 +1,5 @@
 ---
 type: regex
-pattern: 'bot\.act|act'
+pattern: 'bot\.act|"actions"|\bact\b'
 flags: i
 ---

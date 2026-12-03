@@ -2,7 +2,7 @@
 
 Almighty's own harness for running the game master when many players talk to it at once. It needs nothing beside
 the server's mod and Claude credentials (API credits or a Claude subscription, see "Credentials"), and it uses only the mod's
-public methods: any other harness can do the same through `requests.*` and `memory.*` (AGENTS.md, "Methods").
+public methods: any other harness can do the same through `requests.*` and `memory.*` ([methods](../../../docs/architecture/bridge-and-mcp.md#methods)).
 
 ```sh
 cp mcp/gm/runner/runner.example.toml runner.toml   # edit: token_file, budget_per_hour

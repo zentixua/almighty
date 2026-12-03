@@ -14,7 +14,8 @@ paths:
 # Players' and agents' text
 
 - Player-facing text exists in English and Russian: the public docs (README, `docs/guide`, release notes, store pages)
-  as `<name>.md` and `<name>.ru.md`, the interface as `en_us`/`ru_ru` lang keys. No mixing inside one file. Change both.
+  as `<name>.md` and `<name>.ru.md`, the interface as `en_us`/`ru_ru` lang keys: change both. No mixing inside one file.
+- Notes, the base, roles, the plugin and `docs/store/listing.md` are agent or internal text: English only.
 - Every player-facing string is a lang key; numbers in game text use `Locale.ROOT`.
 - Store pages are assembled from `docs/store/description.md` and `description.ru.md` by `scripts/store.py` (CI `--check`).
 - `plugin/almighty/skills/` is generated from the notes in `src/main/resources/data/almighty/almighty/notes/` and

@@ -11,7 +11,7 @@ the `store-pages` skill.
 
 1. Bump `mod_version` in `gradle.properties` and the version in both `plugin/almighty` manifests
    (`plugin.json`, `.claude-plugin/plugin.json`); CI checks they match.
-2. Write `docs/releases/<version>.md` (English, then Russian; player-facing).
+2. Write `docs/releases/<version>.md` (English; the GitHub release notes) and `<version>.ru.md` (Russian).
 3. Run the character replay for the version and commit its radar `tools/replay/radar/v<version>.json`
    (`tools/replay/README.md`, "Radar and the release gate"); the radar gate runs
    `tools/replay/analyze.py --check … --compare v<last>` offline.

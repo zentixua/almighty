@@ -13,14 +13,14 @@ Conventions for writing tests are in `.claude/rules/tests.md`; what each suite c
 - All nodes: `./gradlew runGameTestServer`; one node: `./gradlew :<node>:runGameTestServer` (nodes: `ls versions`).
 - Each run writes `run/<node>/gametest/logs/latest.log` and `report.xml` and exits with the number of failed tests
   (NeoForge and Fabric alike). Read failures from `report.xml`, details from the log.
-- Unit tests: `./gradlew :<node>:test` (26.x nodes run them under moddev's `unitTest`; Fabric unit tests bootstrap the
+- Unit tests: `./gradlew :<node>:test` (26.x NeoForge nodes run them under moddev's `unitTest`, Fabric nodes under Loom's `test`; Fabric unit tests bootstrap the
   game first through `fabric/GameBootstrap`).
 - CI runs build, unit tests and GameTest for every node in parallel; the required check is "Сборка и тесты".
 
 ## Add a test
 
 1. Put it in an existing `Gm*GameTests` class of its area, or a new class in `src/devtest/java/ua/zentix/almighty/gametest/`.
-2. A new class goes into the registrar's list (26.x: `gametest/v26/GmTestRegistry`, handed over by `v26/NeoForgeTests`
+2. Annotate a new class `@GameTestHolder(Almighty.ID)` as the others are (1.21.1 finds it so), and add it to the registrar's list (26.x: `gametest/v26/GmTestRegistry`, handed over by `v26/NeoForgeTests`
    or, on Fabric, `gametest/fabric/FabricTests` in the `almighty_gametest` test mod).
 3. Version and loader differences of test setup go in `gametest/Gt` (rule event names, the break event, entity type
    constants). Tests of a mod without a build for a node sit in its compat constant (`//? if ia`).

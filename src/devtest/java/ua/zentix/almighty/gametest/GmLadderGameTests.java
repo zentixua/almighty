@@ -89,7 +89,8 @@ public final class GmLadderGameTests {
     public static void theOwnerMakesBobABuilder(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
-        ServerPlayer owner = player(h, "role-owner", UUID.randomUUID()), bob = player(h, "role-bob", UUID.randomUUID());
+        ServerPlayer owner = player(h, "role-owner", UUID.randomUUID()), bob = player(h, "role-bob", UUID.randomUUID()),
+                admin = player(h, "role-admin", UUID.randomUUID());
         try {
             gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + owner.getUUID() + "\"]"));
             Nodes.refresh(h.getLevel().getServer());
@@ -113,6 +114,15 @@ public final class GmLadderGameTests {
             }
             check(wait.status() == 202, "an unasked grant waits for the owner: " + wait.status() + " " + wait.getMessage());
             check(Nodes.role(bob.getUUID()) == Role.BUILDER, "nothing granted while waiting");
+            // G128 (principle 3): an admin approving it (a delegated almighty.policy.approve) cannot give admin.
+            var asked = gm.decisions().confirmations().waitingForAdmins().stream().filter(p -> p.method.equals("role")).findFirst().orElseThrow();
+            check(asked.needed == Role.OWNER, "a grant of admin needs an owner to approve: " + asked.needed);
+            UUID adminId = admin.getUUID();
+            check(gm.roles().set(adminId, "role-admin", Role.ADMIN, null, Role.OWNER, "test") == null, "an admin");
+            Nodes.refresh(h.getLevel().getServer());
+            String why = gm.decisions().confirmations().decide(asked, adminId, "role-admin", true, n -> true);
+            check(why != null && why.contains("needs owner"), "an admin cannot approve it: " + why);
+            check(gm.decisions().confirmations().decide(asked, owner.getUUID(), "role-owner", false, n -> true) == null, "the owner says no");
             gm.dispatch().invoke(GM, "role", params("{\"player\":\"role-bob\",\"role\":\"clear\"}")).get(1, java.util.concurrent.TimeUnit.SECONDS);
             check(Nodes.role(bob.getUUID()) == Role.MEMBER, "cleared: back to the friends role: " + Nodes.role(bob.getUUID()));
             // A member's request cannot give roles.
@@ -121,6 +131,8 @@ public final class GmLadderGameTests {
                     "a member gives no roles");
         } finally {
             gm.roles().set(bob.getUUID(), "role-bob", null, null, Role.OWNER, "test");
+            gm.roles().set(admin.getUUID(), "role-admin", null, null, Role.OWNER, "test");
+            h.getLevel().getServer().getPlayerList().remove(admin);
             gm.policies().set(before);
             h.getLevel().getServer().getPlayerList().remove(owner);
             h.getLevel().getServer().getPlayerList().remove(bob);

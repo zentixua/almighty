@@ -214,7 +214,7 @@ public final class AlmightyCommand {
             source.sendSuccess(() -> Component.literal("  " + f.getKey() + ": " + f.getValue()), false);
         }
         for (var r : c.getAsJsonObject("runs").entrySet()) {
-            source.sendSuccess(() -> Component.literal("  runs every " + r.getKey() + ": " + r.getValue()), false);
+            source.sendSuccess(() -> Component.literal("  runs on " + r.getKey() + ": " + r.getValue()), false);
         }
         return 1;
     }
@@ -520,7 +520,7 @@ public final class AlmightyCommand {
         // An agent's name, or a player's (the calls made for their requests).
         java.util.UUID player = null;
         if (who != null) {
-            var online = source.getServer().getPlayerList().getPlayerByName(who);
+            var online = Mc.playerByName(source.getServer(), who);
             if (online != null) {
                 player = online.getUUID();
             } else if (gm.audit().recent(1, e -> e.get("agent").getAsString().equals(who)).isEmpty()) {
@@ -739,8 +739,7 @@ public final class AlmightyCommand {
         var p = gm.decisions().confirmations().byNonce(nonce, id);
         boolean may = p != null && (id == null ? source.getEntity() == null && Mc.has(source, 4)
                 : p.kind == ua.zentix.almighty.policy.Confirmations.Kind.REQUESTER ? id.equals(p.confirmer)
-                : ua.zentix.almighty.policy.Identity.verified(id) && ua.zentix.almighty.policy.Nodes.holds(id, p.node)
-                && (p.node == ua.zentix.almighty.policy.Node.POLICY_APPROVE || ua.zentix.almighty.policy.Nodes.holds(id, ua.zentix.almighty.policy.Node.APPROVE)));
+                : ua.zentix.almighty.policy.Decisions.mayDecide(id, p));
         if (!may) {
             source.sendFailure(ua.zentix.almighty.policy.Prompts.line("almighty.decide.gone", ua.zentix.almighty.feed.GmMessages.language(by)));
             return 0;
@@ -758,8 +757,7 @@ public final class AlmightyCommand {
         String lang = ua.zentix.almighty.feed.GmMessages.language(source.getEntity() instanceof net.minecraft.server.level.ServerPlayer q ? q : null);
         int n = 0;
         for (var p : gm.decisions().confirmations().waitingForAdmins()) {
-            if (id == null ? !Mc.has(source, 4) : !(ua.zentix.almighty.policy.Identity.verified(id) && ua.zentix.almighty.policy.Nodes.holds(id, p.node)
-                    && (p.node == ua.zentix.almighty.policy.Node.POLICY_APPROVE || ua.zentix.almighty.policy.Nodes.holds(id, ua.zentix.almighty.policy.Node.APPROVE)))) continue;
+            if (id == null ? !Mc.has(source, 4) : !ua.zentix.almighty.policy.Decisions.mayDecide(id, p)) continue;
             // The console and Bedrock players cannot click: the typed commands and the exact call written out.
             Component line = ua.zentix.almighty.policy.Prompts.inboxLine(p, lang, id == null || ua.zentix.almighty.policy.Identity.bedrock(id));
             source.sendSuccess(() -> line, false);
@@ -830,6 +828,7 @@ public final class AlmightyCommand {
                             ua.zentix.almighty.work.Job job = gm.jobs().get(j.getAsLong());
                             if (job != null) jobs.add(job);
                         }
+                        tellLeft(source, lang, List.of(started.getAsJsonObject()), jobs);
                         java.util.concurrent.CompletableFuture.allOf(jobs.stream().map(ua.zentix.almighty.work.Job::done)
                                 .toArray(java.util.concurrent.CompletableFuture[]::new)).thenRun(() -> server.execute(() -> {
                             for (ua.zentix.almighty.work.Job job : jobs) {
@@ -849,6 +848,28 @@ public final class AlmightyCommand {
         }
         gm.audit().owner(source.getTextName(), "undo", "changes " + todo);
         return 1;
+    }
+
+    /**
+     * G123: once a revert's pieces end, the player who asked is told in one line what stayed as it was (changed since:
+     * a block built over, drops someone took) and what it could not reach (unloaded, offline, not recorded), from the
+     * revert's own report; nothing when everything came back.
+     */
+    private static void tellLeft(CommandSourceStack source, String lang, List<com.google.gson.JsonObject> results, List<ua.zentix.almighty.work.Job> jobs) {
+        java.util.concurrent.CompletableFuture.allOf(jobs.stream().map(ua.zentix.almighty.work.Job::done)
+                .toArray(java.util.concurrent.CompletableFuture[]::new)).thenRun(() -> source.getServer().execute(() -> {
+            List<com.google.gson.JsonObject> ds = new java.util.ArrayList<>();
+            for (ua.zentix.almighty.work.Job j : jobs) ds.add(j.describe());
+            long kept = 0, missed = 0;
+            for (com.google.gson.JsonObject r : results) {
+                long[] l = ua.zentix.almighty.audit.RevertReport.left(ua.zentix.almighty.audit.RevertReport.of(r, ds, null));
+                kept += l[0];
+                missed += l[1];
+            }
+            if (kept + missed == 0) return;
+            long k = kept, m = missed;
+            source.sendSuccess(() -> ua.zentix.almighty.policy.Prompts.line("almighty.undo.left", lang, String.valueOf(k), String.valueOf(m)), false);
+        }));
     }
 
     private static int undo(CommandSourceStack source, int id) {
@@ -915,15 +936,19 @@ public final class AlmightyCommand {
             }
             source.sendSuccess(() -> ua.zentix.almighty.policy.Prompts.line("almighty.undo.started", lang), false);
             // Its pieces run over later ticks: a piece that fails (a timeout) is told when it ends.
+            List<ua.zentix.almighty.work.Job> jobs = new java.util.ArrayList<>();
             for (com.google.gson.JsonElement j : started.getAsJsonObject().getAsJsonArray("jobs")) {
                 ua.zentix.almighty.work.Job job = gm.jobs().get(j.getAsLong());
-                if (job != null) job.done().thenAccept(d -> source.getServer().execute(() -> {
+                if (job == null) continue;
+                jobs.add(job);
+                job.done().thenAccept(d -> source.getServer().execute(() -> {
                     if (job.state() != ua.zentix.almighty.work.Job.State.DONE) {
                         source.sendFailure(undoFailure("almighty.undo.partial", lang, source,
                                 "#" + job.id() + ", " + job.state().id() + (d.has("error") ? ": " + d.get("error").getAsString() : "")));
                     }
                 }));
             }
+            tellLeft(source, lang, List.of(started.getAsJsonObject()), jobs);
         }));
         gm.audit().owner(source.getTextName(), "undo", "change " + id);
         return 1;
@@ -942,7 +967,7 @@ public final class AlmightyCommand {
 
     /** A player by name: online, else the server's profile cache (players who joined before). */
     private static com.mojang.authlib.GameProfile profile(CommandSourceStack source, String name) {
-        var online = source.getServer().getPlayerList().getPlayerByName(name);
+        var online = Mc.playerByName(source.getServer(), name);
         if (online != null) return online.getGameProfile();
         return Mc.cachedProfile(source.getServer(), name);
     }

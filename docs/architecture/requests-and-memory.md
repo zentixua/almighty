@@ -14,16 +14,18 @@ Requests and leases for many workers, lease-bound rights, and the GM's memory an
   got (or, with `seen`, the count of messages from the first it answered: one never answered) stays open. A lease not renewed in time ends (`tick` every second): the request goes back at its place (its order), the
   whole request goes to the next holder with `answered` (E0.5: messages from the first that a `say` with the request's
   ticket to its player, up to what the holder's take gave it, or a `done` answered, each marked `answered: true`, saved with the request; the runner answers
-  only the rest, and closes at once when nothing is new), `attempts` counts lost leases, and calls with the old lease are refused, so
+  only the rest, and closes at once when nothing is new), `attempts` counts lost leases, `acted` says a call with effects other than `say` succeeded under one of its leases (G129:
+  `Dispatch.leaseActed`; saved; cleared by a handoff to another lane or a `done` that leaves follow-ups; the runner
+  prefixes its "interrupted" line for it), and calls with the old lease are refused, so
   a killed worker's late reply never reaches the player twice. Queued requests idle for an hour are dropped (the hour restarts when a request is restored at start, G69; a drop
   whose player is offline is told at their next join, `GmServer.tellMissedDrop`, kept in `requests.json` under `untold`
   and bounded by `feed.max_open_requests`, G75; G87: so are a receipt and the GM's reply to a requester who left, the
-  newest 8 per player, the request's [Undo] group recorded all the same, and `say` answers `kept_for_join`; one whose every message was answered closes quietly instead, and is the
+  newest `feed.kept_lines` (8) per player, the first of them counting what was cut (`almighty.request.kept_cut`, G132), the request's [Undo] group recorded all the same, and `say` answers `kept_for_join`; one whose every message was answered closes quietly instead, and is the
   first to make room at the cap, G49: `RequestsTest.anAnsweredRequestNeverClosedIsClosedQuietly`); at most
   512 open (both owner defaults: `feed.request_idle_minutes`, `feed.max_open_requests`; job bounds `work.jobs_per_*`) (the oldest queued one dropped for a new one; with all 512 leased the new message is); a leased request is
   never dropped, and every drop is told to its player in their language (`almighty.request.dropped.capacity|idle|trimmed`: a request keeps its newest 50 messages, and an unanswered line pushed out is told, G10; a rule's wake with every open request leased is dropped at once, G1,
-  `GmServer.tellDrops`, through the notices' throttle; `dropped` by reason in `status.requests`). Open requests are saved to `<world>/almighty/requests.json` (within 200 ms of a request opening or taking a message,
-  G40, `RequestsTest.aNewRequestIsWrittenWithoutWaitingForTheTick`; every 5 s for other changes; at stop; no ticket
+  `GmServer.tellDrops`, through the notices' throttle; `dropped` by reason in `status.requests`). Open requests are saved to `<world>/almighty/requests.json` (within 200 ms of any change, `Requests.changed`:
+  G40, G131, `RequestsTest.aNewRequestIsWrittenWithoutWaitingForTheTick`, `anAnswerIsSavedAtOnce`; at stop; no ticket
   on disk) and restored queued, each message's ticket minted again with its original time and held
   while the request is open (`Tickets.restore`). `requests` in `status`, `/almighty requests` (owner). The `requests.*` methods and
   `memory.search` are read-only for the journal, audit and pause (they change the queue, not the world); node

@@ -425,7 +425,7 @@ public final class GmServer {
                     if (to.isEmpty() && asker != null) status.end(asker, !bar);
                     else if (to.isEmpty()) server.getPlayerList().getPlayers().forEach(pl -> status.end(pl.getUUID(), !bar));
                     for (String name : to) {
-                        var pl = server.getPlayerList().getPlayerByName(name);
+                        var pl = Mc.playerByName(server, name);
                         if (pl != null) status.end(pl.getUUID(), !bar);
                     }
                 });
@@ -492,7 +492,7 @@ public final class GmServer {
         status.requests(requests::view);
         requests.tickets(tickets);
         // E8.5: the owner's ceilings; the tickets of every open request stay held whatever the ceiling.
-        requests.ceilings(GmConfig.MAX_OPEN_REQUESTS.get(), GmConfig.REQUEST_IDLE_MINUTES.get() * 60_000L);
+        requests.ceilings(GmConfig.MAX_OPEN_REQUESTS.get(), GmConfig.REQUEST_IDLE_MINUTES.get() * 60_000L, GmConfig.KEPT_LINES.get());
         if (requests.maxOpen() > 512) tickets.capacity(requests.maxOpen() * ua.zentix.almighty.feed.Requests.MAX_MESSAGES + 8192);
         int restored = requests.load(tickets::restore);
         if (restored > 0) LOG.info("Almighty: {} open requests from the last run are back in the queue", restored);
@@ -505,6 +505,10 @@ public final class GmServer {
             // The request holds its tickets while open, and bound() mints one if none lives (ADR-6).
             return new Dispatch.Binding(b.player(), b.name(), b.ticket() != null && tickets.peek(b.ticket()) != null ? b.ticket() : null,
                     b.system() && b.creator() == null);
+        });
+        // A reply is no work that could stand half done; any other call with effects is (G129).
+        dispatch.leaseActed((lease, method) -> {
+            if (!method.equals("say")) requests.acted(lease);
         });
         // G39: a ticket of a request another lease holds answers only through that lease. A call the server runs again
         // after its player's confirmation is the player's own yes, whoever holds the request now.
@@ -544,7 +548,7 @@ public final class GmServer {
             // The player list is read on the server thread.
             server.execute(() -> {
                 for (String n : to) {
-                    var online = server.getPlayerList().getPlayerByName(n);
+                    var online = Mc.playerByName(server, n);
                     java.util.UUID id = online != null ? online.getUUID() : memory.uuidOf(n);
                     if (id != null) memory.said(id, online != null ? Mc.name(online.getGameProfile()) : n, line, now);
                 }
@@ -966,6 +970,7 @@ public final class GmServer {
         sendReceipts();
         decisions.tick(server.getTickCount());
         if (server.getTickCount() % 20 == 0) {
+            lifted.tick(this, server.getPlayerList().getPlayers());
             Nodes.refresh(server);
             ua.zentix.almighty.policy.rights.MethodDefaults.refresh(server.getResourceManager(), rightsDir, System.currentTimeMillis());
         }
@@ -1178,6 +1183,13 @@ public final class GmServer {
 
     public ua.zentix.almighty.policy.Roles roles() {
         return roles;
+    }
+
+    private final ua.zentix.almighty.feed.LiftedNotices lifted = new ua.zentix.almighty.feed.LiftedNotices();
+
+    /** G130: the lifted rows each online player was told; new ones are told as they are lifted. */
+    public ua.zentix.almighty.feed.LiftedNotices lifted() {
+        return lifted;
     }
 
     public ua.zentix.almighty.packs.Packs packs() {
@@ -1460,7 +1472,10 @@ public final class GmServer {
         java.util.List<String> cmds = java.util.List.of(command);
         net.minecraft.commands.CommandSourceStack probe = ua.zentix.almighty.act.CommandRunner.sourceFor(server, level, pos,
                 new ua.zentix.almighty.act.CommandRunner.As(0, player));
-        var list = effects.read(probe, cmds, c.player());
+        var list = new java.util.ArrayList<>(effects.read(probe, cmds, c.player()));
+        // G126: a rule's change never records players, so what it does to another player undo cannot bring back.
+        list.replaceAll(e -> e.target() == ua.zentix.almighty.policy.effect.EffectTable.Target.OTHERS && e.kind() != null
+                && e.kind().startsWith("others.") && !e.kind().equals("others.observe") ? e.withUndoable("none") : e);
         // A rule's fill runs in one go each fire, as a command call's: the same volume bound, from the parse (E2.10).
         ua.zentix.almighty.act.CommandVolume.check(ua.zentix.almighty.act.CommandVolume.of(list));
         // The owner's [safety] confirm_first: nobody is there to confirm when a rule fires.
@@ -1699,7 +1714,7 @@ public final class GmServer {
         } else if (a.has("until")) {
             until = ua.zentix.almighty.policy.RoleCalls.until(a.string("until"), policies.current().timezone(), java.time.Instant.now());
         }
-        net.minecraft.server.level.ServerPlayer online = server.getPlayerList().getPlayerByName(name);
+        net.minecraft.server.level.ServerPlayer online = Mc.playerByName(server, name);
         // The cache lookup (which may ask Mojang) ran on the bridge thread: `looked`.
         com.mojang.authlib.GameProfile profile = online != null ? online.getGameProfile() : looked;
         if (profile == null) throw RpcException.notFound("No player " + name + " (they must have joined this server)");
@@ -1714,9 +1729,14 @@ public final class GmServer {
         if (ownerApproved && (!a.raw().has(ROLE_PLAYER) || !a.raw().get(ROLE_PLAYER).getAsString().equals(id.toString()))) {
             throw RpcException.conflict(name + " is not the player this was proposed for: not applied");
         }
-        if (a.caller().agent() == null || ownerApproved) {
+        if (ownerApproved) {
+            // G128: an approval gives what its decider could give themself, never more (an admin holding a delegated
+            // almighty.policy.approve gives roles below their own, bound by their own grant's end).
+            granter = Nodes.role(approved.decider);
+            by = approved.deciderName + " (approved)";
+        } else if (a.caller().agent() == null) {
             granter = ua.zentix.almighty.policy.Role.OWNER;
-            by = ownerApproved ? approved.deciderName + " (approved)" : a.caller().name();
+            by = a.caller().name();
         } else if (a.caller().requester() != null) {
             Gate.Rights r = gate.rights(a.caller(), a.raw());
             granter = r.effective();
@@ -1733,13 +1753,18 @@ public final class GmServer {
                 proposal.addProperty(ROLE_PLAYER, id.toString());
                 Confirmations.Pending pending = decisions.confirmations().ask(Confirmations.Kind.ADMIN, a.caller(), "role", proposal,
                         null, ua.zentix.almighty.policy.Node.POLICY_APPROVE, null, "the agent", text);
+                // G128 (principle 3): whoever approves it holds a role above both the one given and the one replaced.
+                ua.zentix.almighty.policy.Role reach = role == null ? ua.zentix.almighty.policy.Role.GUEST : role;
+                if (before != null && before.role().compareTo(reach) > 0) reach = before.role();
+                pending.needed = ua.zentix.almighty.policy.Role.values()[Math.min(reach.ordinal() + 1, ua.zentix.almighty.policy.Role.OWNER.ordinal())];
                 if (pending.count() == 1) decisions.prompt(pending);
                 throw Confirmations.waiting(pending, "the owner (it grants a role)");
             }
             granter = ua.zentix.almighty.policy.Role.OWNER;
         }
         String why = roles.setUntil(id, Mc.name(profile), role, until, granter,
-                a.caller().agent() != null && !ownerApproved ? ua.zentix.almighty.policy.Roles.boundBy(a.caller().requester(), granter) : null, by);
+                ownerApproved ? ua.zentix.almighty.policy.Roles.boundBy(approved.decider, granter)
+                        : a.caller().agent() != null ? ua.zentix.almighty.policy.Roles.boundBy(a.caller().requester(), granter) : null, by);
         if (why != null) throw new RpcException(403, "policy", why);
         Nodes.refresh(server);
         // G52: a grant on a ticket applies at once (an owner or admin asked), and the requester gets the server's own
@@ -1825,6 +1850,8 @@ public final class GmServer {
             proposal.addProperty(GRANT_UNTIL, until);
             Confirmations.Pending pending = decisions.confirmations().ask(Confirmations.Kind.ADMIN, a.caller(), "grant", proposal,
                     null, ua.zentix.almighty.policy.Node.POLICY_APPROVE, null, "the agent", "grant: the agent proposes " + words);
+            // G128: a right lifted for a role is the owner's table: only an owner approves it.
+            pending.needed = ua.zentix.almighty.policy.Role.OWNER;
             if (pending.count() == 1) decisions.prompt(pending);
             throw Confirmations.waiting(pending, "the owner (it grants a right)");
         }
@@ -2193,6 +2220,12 @@ public final class GmServer {
                 throw ua.zentix.almighty.policy.ContentLimits.refusal(k, verb + ": it holds " + k + ", which no right of " + role.id() + " here lifts");
             }
         }
+        // G121: what undo cannot restore (or explodes without bound) is the owner's first, as a command's would be.
+        if (kinds.contains(ua.zentix.almighty.policy.effect.Effect.UNRESTORABLE)) {
+            String named = kinds.stream().filter(k -> k.startsWith("others.") || k.startsWith("world.")).findFirst().orElse("world.rules");
+            String why = gate.unrestorableRefusal(r.agent(), r.ticket() == null ? null : r.ticket().player(), named);
+            if (why != null) throw new RpcException(403, "policy", verb + ": a function in it does what " + why);
+        }
         java.util.List<String> effectKinds = new ArrayList<>();
         for (String k : kinds) if (ua.zentix.almighty.policy.Profiles.KINDS.contains(k)) effectKinds.add(k);
         if (effectKinds.isEmpty()) return;
@@ -2495,10 +2528,24 @@ public final class GmServer {
             // somewhere is not (claim mods let people in).
             if (claimed) {
                 for (var e : effects.read(source, java.util.List.of(t), requester)) {
-                    if (java.util.Collections.disjoint(e.kinds(), CLAIM_KINDS)) continue;
-                    // Its own places (where it summons, sets off) in the dimension it runs in, its targets where they stand.
-                    java.util.List<ua.zentix.almighty.policy.effect.Effect.At> at = new java.util.ArrayList<>(e.targetPlaces());
-                    for (int[] p : e.places()) at.add(new ua.zentix.almighty.policy.effect.Effect.At(e.dim(), p[0], p[1], p[2]));
+                    java.util.List<ua.zentix.almighty.policy.effect.Effect.At> at = new java.util.ArrayList<>();
+                    if (java.util.Collections.disjoint(e.kinds(), CLAIM_KINDS)) {
+                        // G122: a command that only reads still meets the claim where it names a container (data get
+                        // block; an execute condition's place is not among its places): what someone keeps in a claimed
+                        // chest is theirs to show.
+                        net.minecraft.server.level.ServerLevel level = ua.zentix.almighty.world.Dims.level(server, e.dim());
+                        for (int[] p : e.places()) {
+                            var chunk = level.getChunkSource().getChunkNow(p[0] >> 4, p[2] >> 4);
+                            if (chunk != null && chunk.getBlockEntity(new net.minecraft.core.BlockPos(p[0], p[1], p[2])) instanceof net.minecraft.world.Container) {
+                                at.add(new ua.zentix.almighty.policy.effect.Effect.At(e.dim(), p[0], p[1], p[2]));
+                            }
+                        }
+                        if (at.isEmpty()) continue;
+                    } else {
+                        // Its own places (where it summons, sets off) in the dimension it runs in, its targets where they stand.
+                        at.addAll(e.targetPlaces());
+                        for (int[] p : e.places()) at.add(new ua.zentix.almighty.policy.effect.Effect.At(e.dim(), p[0], p[1], p[2]));
+                    }
                     for (var p : at) {
                         String refusal = claimRefusal(subject, requester, ua.zentix.almighty.world.Dims.level(server, p.dim()), p.x(), p.z(), p.x(), p.z());
                         if (refusal != null) throw ua.zentix.almighty.policy.ContentLimits.refusal(ua.zentix.almighty.policy.ContentLimits.CLAIMS, "Not run: " + refusal);

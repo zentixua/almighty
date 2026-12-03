@@ -235,6 +235,13 @@ public final class GmRuleGameTests {
                 RpcException startUp = assertRefused(() -> gm.dispatch().invoke(ua.zentix.almighty.bridge.Caller.INTERNAL, "file", fenced).join());
                 check(startUp.status() == 400 && startUp.getMessage().contains("reloads live"), "start-up data: " + startUp.getMessage());
             }
+            // G125: a function line the deny list refuses (stop, forceload, a crash-sized game rule) is refused in a pack too,
+            // whoever writes it.
+            for (String line : new String[] {"stop", "forceload add 0 0", "gamerule randomTickSpeed 100000"}) {
+                fenced.addProperty("text", "{\"files\":{\"data/e63/function/load.mcfunction\":\"" + line + "\"}}");
+                RpcException denied = assertRefused(() -> gm.dispatch().invoke(ua.zentix.almighty.bridge.Caller.INTERNAL, "file", fenced).join());
+                check(denied.status() == 400, "a pack's " + line + ": " + denied.getMessage());
+            }
         } finally {
             gm.policies().set(before);
             server.getPlayerList().remove(member);
@@ -321,6 +328,13 @@ public final class GmRuleGameTests {
                 + "\"result\":{\"id\":\"minecraft:command_block\",\"count\":1}}");
         files.addProperty("data/e64/function/tick.mcfunction", "# every tick\nsummon minecraft:wither ~ ~300 ~\nkill @a[tag=e64nobody]\n");
         files.addProperty("data/minecraft/tags/function/tick.json", "{\"values\":[\"e64:tick\"]}");
+        // G127: an item modifier and an advancement's rewards are what the pack gives too.
+        files.addProperty("data/e64/item_modifier/god.json", "{\"function\":\"minecraft:set_enchantments\",\"enchantments\":{\"minecraft:sharpness\":255}}");
+        files.addProperty("data/e64/advancement/free.json", "{\"criteria\":{\"t\":{\"trigger\":\"minecraft:tick\"}},"
+                + "\"rewards\":{\"loot\":[\"minecraft:chests/end_city_treasure\"],\"experience\":100000,\"function\":\"e64:each\"}}");
+        // A function runs as whoever calls it: @s may be a player (review of #542); an item kill stays the runner's own.
+        files.addProperty("data/e64/function/each.mcfunction", "kill @s\n");
+        files.addProperty("data/e64/function/tidy.mcfunction", "kill @e[type=minecraft:item]\n");
         JsonObject pack = new JsonObject();
         pack.add("files", files);
         JsonObject write = new JsonObject();
@@ -336,8 +350,17 @@ public final class GmRuleGameTests {
             check(kinds.contains("summon.never_summon"), "a wither from a function: " + c);
             // Whoever is online when it is written, a selector over players may hit others when it runs (review of E6.4).
             check(kinds.contains("others.harm"), "kill @a matching nobody now still harms others later: " + c);
+            // G121: what undo cannot restore in a pack is principle 5's, decided by the owner's row as a command's is.
+            check(kinds.contains("undoable.none"), "a kill of others in a pack is the owner's first: " + c);
             check(c.getAsJsonObject("files").get("data/e64/recipe/cb.json").toString().contains("items.never_give"), "per file: " + c);
             check(c.getAsJsonObject("runs").get("tick").toString().contains("e64:tick"), "runs every tick: " + c);
+            check(c.getAsJsonObject("runs").get("reward").toString().contains("e64:each"), "runs as a reward: " + c);
+            check(c.getAsJsonObject("files").get("data/e64/function/each.mcfunction").toString().contains("undoable.none"), "kill @s in a function: " + c);
+            var tidy = c.getAsJsonObject("files").get("data/e64/function/tidy.mcfunction");
+            check(tidy == null || !tidy.toString().contains("undoable.none"), "an item kill is the runner's own: " + c);
+            check(c.getAsJsonObject("files").get("data/e64/item_modifier/god.json").toString().contains("items.custom"), "an item modifier: " + c);
+            String adv = c.getAsJsonObject("files").get("data/e64/advancement/free.json").toString();
+            check(adv.contains("loot.table") && adv.contains("others.give"), "an advancement's rewards: " + c);
             JsonObject read = new JsonObject();
             read.addProperty("action", "read");
             read.addProperty("path", "datapacks/e64");
@@ -750,6 +773,7 @@ public final class GmRuleGameTests {
         Policy before = gm.policies().current();
         UUID id = UUID.randomUUID();
         ServerPlayer alex = player(h, "rule-member", id);
+        ServerPlayer bob = player(h, "rule-other", UUID.randomUUID());
         BlockPos mine = h.absolutePos(new BlockPos(3, 2, 3)), gold = h.absolutePos(new BlockPos(5, 2, 5));
         String when = String.format(Locale.ROOT, "{\"pos.1\":%d}", mine.getY());
         java.nio.file.Path file = gm.profiles().ownerDir().resolve("rules-test.toml");
@@ -763,6 +787,11 @@ public final class GmRuleGameTests {
                     + "\"defaultgamemode survival\"}],\"for\":\"" + t + "\"}");
             check(lacks.status() == 403 && lacks.details().has("kinds") && lacks.details().get("kinds").toString().contains("world.rules"),
                     "refused at add for world.rules: " + lacks.getMessage() + " " + lacks.details());
+            // G126: what a rule does to another player is never recorded (a rule's change keeps no player), so even a kind
+            // the member holds (others.give) is what undo cannot restore: the owner's, with nobody to ask at a fire.
+            RpcException toBob = refused(gm, "rule.add", "{\"event\":\"" + Gt.BREAK_EVENT + "\",\"name\":\"fire\",\"then\":[{\"command\":"
+                    + "\"give rule-other minecraft:bread\"}],\"for\":\"" + t + "\"}");
+            check(toBob.status() == 403, "a rule giving to another player: " + toBob.getMessage());
             // What the owner wants confirmed each time (confirm_first) has nobody to confirm it in a rule: refused.
             GmDecideGameTests.byEffect(h, gm, "survival-friends", UUID.randomUUID(), "[safety]\nconfirm_first = [\"blocks\"]");
             RpcException first = refused(gm, "rule.add", String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"gold\",\"then\":[{\"command\":"
@@ -803,6 +832,7 @@ public final class GmRuleGameTests {
             java.nio.file.Files.deleteIfExists(file);
             GmDecideGameTests.restore(h, gm, before);
             h.getLevel().getServer().getPlayerList().remove(alex);
+            h.getLevel().getServer().getPlayerList().remove(bob);
         }
         h.succeed();
     }

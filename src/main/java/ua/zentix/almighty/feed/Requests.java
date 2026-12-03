@@ -116,7 +116,7 @@ public final class Requests {
                 String text = r.wakeKeys <= MAX_WAKE_KEYS ? last.text() + "\n- " + key
                         : last.text().replaceAll("\n\\(and \\d+ more\\)$", "") + "\n(and " + (r.wakeKeys - MAX_WAKE_KEYS) + " more)";
                 r.messages.add(new Message(last.ticket(), text, time, last.via(), null, null, null));
-                dirty = true;
+                changed();
                 arrived.signalAll();
                 return r.id;
             }
@@ -145,7 +145,7 @@ public final class Requests {
             hold(m);   // the creator's ticket lives as long as the wake's request (ADR-6)
             r.messages.add(m);
             trim(r, false);
-            dirty = true;
+            changed();
             arrived.signalAll();
             return r.id;
         } finally {
@@ -180,6 +180,8 @@ public final class Requests {
         String lease, worker, leaseAgent;
         long expires;
         int attempts;
+        /** G129: a call with effects ran under one of its leases since it was last closed by done (saved). */
+        boolean acted;
         /** When its last lease ended without a heartbeat (0: none since it was last taken). */
         long lostAt;
         boolean secret, prank;
@@ -229,6 +231,15 @@ public final class Requests {
     private final Map<String, Request> byLease = new LinkedHashMap<>();
     private long nextOrder = 1;
     private boolean dirty;
+
+    /**
+     * Every change to what is saved: written within {@link #SAVE_COALESCE_MS} on the writer's thread (G40 for opening,
+     * G131 for answers, seen, done and every other change: a crash right after a reply never answers it again).
+     */
+    private void changed() {
+        dirty = true;
+        saveSoon();
+    }
     private long taken, closed, requeued;
     /** Drops not told to their players yet ({@link #drops}), and how many of each reason this run. */
     private final List<Drop> drops = new ArrayList<>();
@@ -254,10 +265,11 @@ public final class Requests {
      * The owner's ceilings (E8.5, {@code feed.max_open_requests}, {@code feed.request_idle_minutes}): how many requests
      * may be open at once (bounded: every one is memory and a line in requests.json) and how long a queued one waits.
      */
-    public void ceilings(int maxOpen, long idleMs) {
-        if (maxOpen < 1 || idleMs < 60_000) throw new IllegalArgumentException("at least one request and one minute");
+    public void ceilings(int maxOpen, long idleMs, int kept) {
+        if (maxOpen < 1 || idleMs < 60_000 || kept < 2) throw new IllegalArgumentException("at least one request, one minute and two lines");
         this.maxOpen = maxOpen;
         this.idleMs = idleMs;
+        this.keptPerPlayer = kept;
     }
 
     public int maxOpen() {
@@ -319,7 +331,7 @@ public final class Requests {
             trim(r, true);
             r.verified = verified;
             r.named |= named;
-            dirty = true;
+            changed();
             arrived.signalAll();
             return r.id;
         } finally {
@@ -404,12 +416,15 @@ public final class Requests {
     /** The drops since the last call, each once, to tell their players (ADR-6: no request vanishes silently). */
     /**
      * G69, G75, G87: what a player was told while offline, kept for their next join: a drop ({@code key} of its
-     * notice), a receipt ({@code key} and {@code args}), the GM's reply ({@code text}). The newest {@link #KEPT_PER_PLAYER}
-     * per player; saved with the open requests (a restart in between loses none) and bounded by the owner's
+     * notice), a receipt ({@code key} and {@code args}), the GM's reply ({@code text}). The newest
+     * {@code feed.kept_lines} per player (G132: older ones go, counted in one {@link #CUT} line first, so nothing goes
+     * silently); saved with the open requests (a restart in between loses none) and bounded by the owner's
      * {@code feed.max_open_requests} players.
      */
     private final java.util.LinkedHashMap<UUID, java.util.ArrayDeque<JsonObject>> untold = new java.util.LinkedHashMap<>();
-    static final int KEPT_PER_PLAYER = 8;
+    private int keptPerPlayer = 8;
+    /** The key of the line counting what was cut ({@code args}: how many). */
+    public static final String CUT = "almighty.request.kept_cut";
 
     /** Keep a line for a player who is offline now. */
     public void untold(UUID player, JsonObject line) {
@@ -418,14 +433,28 @@ public final class Requests {
             var lines = untold.remove(player);
             if (lines == null) lines = new java.util.ArrayDeque<>();
             lines.addLast(line);
-            while (lines.size() > KEPT_PER_PLAYER) lines.removeFirst();
+            if (lines.size() > keptPerPlayer) {
+                // The oldest go; the first line counts them (one of the kept, so the bound holds).
+                JsonObject first = lines.peekFirst();
+                int cut = first.has("key") && CUT.equals(first.get("key").getAsString())
+                        ? lines.removeFirst().getAsJsonArray("args").get(0).getAsInt() : 0;
+                while (lines.size() > keptPerPlayer - 1) {
+                    lines.removeFirst();
+                    cut++;
+                }
+                JsonObject counted = new JsonObject();
+                counted.addProperty("key", CUT);
+                JsonArray args = new JsonArray();
+                args.add(cut);
+                counted.add("args", args);
+                lines.addFirst(counted);
+            }
             untold.put(player, lines);
             while (untold.size() > maxOpen) untold.remove(untold.keySet().iterator().next());
-            dirty = true;
+            changed();
         } finally {
             lock.unlock();
         }
-        saveSoon();
     }
 
     /** Keep a drop's notice for a player who is offline now. */
@@ -441,11 +470,10 @@ public final class Requests {
         try {
             var r = untold.remove(player);
             if (r == null) return List.of();
-            dirty = true;
+            changed();
             return List.copyOf(r);
         } finally {
             lock.unlock();
-            saveSoon();
         }
     }
 
@@ -468,7 +496,7 @@ public final class Requests {
         recentlyClosed.addLast(new Closed(r.id, r.player, r.secret, r.prank, clock.getAsLong()));
         while (recentlyClosed.size() > maxOpen) recentlyClosed.removeFirst();
         if (r.lease != null) byLease.remove(r.lease);
-        dirty = true;
+        changed();
     }
 
     /** The open request of this player with this agent, its id; null if none. */
@@ -590,7 +618,7 @@ public final class Requests {
             }
             r.secret |= f.secret();
             r.prank |= f.prank();
-            dirty = true;
+            changed();
         } finally {
             lock.unlock();
         }
@@ -636,7 +664,7 @@ public final class Requests {
                     next.lostAt = 0;
                     byLease.put(next.lease, next);
                     taken++;
-                    dirty = true;
+                    changed();
                     JsonObject out = describe(next, false);
                     next.delivered = next.messages.size();
                     next.given = next.delivered;
@@ -679,7 +707,7 @@ public final class Requests {
             int now = seen - r.trimmedSinceTake;   // the holder's count, on the messages held now
             if (now > r.answered) {
                 r.answered = Math.max(r.answered, Math.min(now, r.delivered));
-                dirty = true;
+                changed();
             }
             r.expires = clock.getAsLong() + LEASE_MS;
             served.put(agent, clock.getAsLong());
@@ -698,6 +726,20 @@ public final class Requests {
         }
     }
 
+    /** G129: a call with effects ran under this lease (any thread); an ended lease is ignored. */
+    public void acted(String lease) {
+        lock.lock();
+        try {
+            Request r = lease == null ? null : byLease.get(lease);
+            if (r != null && !r.acted) {
+                r.acted = true;
+                changed();
+            }
+        } finally {
+            lock.unlock();
+        }
+    }
+
     /** Pass the request to another lane with a note: it goes back to the queue at its place, the lease ends. */
     public JsonObject handoff(String lease, String agent, String lane, String note) throws RpcException {
         lock.lock();
@@ -707,6 +749,8 @@ public final class Requests {
                 r.notes.add(clip(note));
                 while (r.notes.size() > 10) r.notes.removeFirst();
             }
+            // Another lane's task is its own: what this lane did is not an interrupted attempt of it (G129).
+            if (!lane.equals(r.lane)) r.acted = false;
             r.lane = lane;
             release(r);
             arrived.signalAll();
@@ -747,6 +791,8 @@ public final class Requests {
                 r.messages.clear();
                 r.messages.addAll(rest);
                 r.answered = 0;
+                // The follow-ups are a new ask: what was done for the answered ones is finished, not half done.
+                r.acted = false;
                 release(r);
                 arrived.signalAll();
                 out.addProperty("closed", false);
@@ -771,7 +817,7 @@ public final class Requests {
         r.delivered = 0;
         r.given = 0;
         r.trimmedSinceTake = 0;
-        dirty = true;
+        changed();
     }
 
     /**
@@ -792,7 +838,7 @@ public final class Requests {
                     int k = r.lease != null ? Math.min(i + 1, r.given) : i + 1;
                     if (k > r.answered) {
                         r.answered = k;
-                        dirty = true;
+                        changed();
                     }
                     return r.answered;
                 }
@@ -1037,6 +1083,8 @@ public final class Requests {
         o.addProperty("ticket", r.ticket());
         o.addProperty("created", r.created);
         if (r.attempts > 0) o.addProperty("attempts", r.attempts);
+        // G129: an earlier holder acted before it handed the request back or failed: check before doing it again.
+        if (r.acted) o.addProperty("acted", true);
         // Messages an earlier holder already answered (each marked answered: true): reply only to the rest.
         if (r.answered > 0) o.addProperty("answered", Math.min(r.answered, r.messages.size()));
         if (r.system) {
@@ -1161,8 +1209,8 @@ public final class Requests {
 
     /**
      * Write the open requests on a thread of their own if they changed, within {@link #SAVE_COALESCE_MS} (any thread;
-     * never writes on the caller's, never waits for a write). Called when a request opens or takes a message (G40: a
-     * crash loses at most that window, not the 5 s between the tick's saves) and from the tick for everything else.
+     * never writes on the caller's, never waits for a write). Called on every change ({@link #changed}; G40, G131: a
+     * crash loses at most that window, not the 5 s between the tick's saves).
      */
     public void saveSoon() {
         if (file == null || !writeQueued.compareAndSet(false, true)) return;
@@ -1227,6 +1275,7 @@ public final class Requests {
                 o.addProperty("created", r.created);
                 o.addProperty("attempts", r.attempts + (r.lease != null ? 1 : 0));
                 if (r.answered > 0) o.addProperty("answered", r.answered);
+                if (r.acted) o.addProperty("acted", true);
                 if (r.secret) o.addProperty("secret", true);
                 if (r.prank) o.addProperty("prank", true);
                 if (r.verified) o.addProperty("verified", true);
@@ -1297,6 +1346,7 @@ public final class Requests {
                 r.lane = o.get("lane").getAsString();
                 r.attempts = o.get("attempts").getAsInt();
                 r.answered = o.has("answered") ? o.get("answered").getAsInt() : 0;
+                r.acted = o.has("acted");
                 r.secret = o.has("secret");
                 r.prank = o.has("prank");
                 r.verified = o.has("verified");

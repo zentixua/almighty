@@ -29,7 +29,8 @@ abstract class LevelChunkMixin {
     *///?} else {
     private void almighty$record(BlockPos pos, BlockState state, boolean moved, CallbackInfoReturnable<BlockState> cir) {
     //?}
-        if (!Journal.recording()) return;
+        // A build, undo or revert records its own writes (BuildJob.record): never twice.
+        if (!Journal.recording() || ua.zentix.almighty.building.BuildJob.writing()) return;
         Journal.Change c = Journal.current();
         if (c == null) return;
         try {

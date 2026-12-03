@@ -11,6 +11,7 @@ import net.minecraft.world.Clearable;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import ua.zentix.almighty.audit.Journal;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.work.Budget;
@@ -309,17 +310,12 @@ public final class BuildJob extends Job {
         // conflict, left as it is, unless the undo puts the same block back (its contents then are the snapshot's).
         if (plan == null && be instanceof net.minecraft.world.Container box && !box.isEmpty()
                 && Block.stateById(restore.state[restoreAt]).getBlock() != old.getBlock()
-                && !(restore.contents.containsKey(restoreAt) && restore.contents.get(restoreAt) == nonZero(contents(box)))) {
+                && !(restore.contents.containsKey(restoreAt) && restore.contents.get(restoreAt) == Journal.contents(box))) {
             conflicts++;
             return false;
         }
         CompoundTag oldTag = be != null ? be.saveWithFullMetadata(level.registryAccess()) : null;
-        if (be instanceof Clearable container) {
-            // The journal records this write after the clear: give it the full contents, so its undo restores them.
-            ua.zentix.almighty.audit.Journal.Change change = ua.zentix.almighty.audit.Journal.current();
-            if (change != null && ua.zentix.almighty.audit.Journal.recording()) change.cleared(Mc.id(level.dimension()).toString(), pos, oldTag);
-            container.clearContent();
-        }
+        if (be instanceof Clearable container) container.clearContent();
         boolean changed;
         // Lead's F4: replacing one half of a door, bed or tall plant breaks the other half through its shape update,
         // with a drop (vanilla clears UPDATE_SUPPRESS_DROPS for neighbour updates). Without shape updates here the
@@ -330,9 +326,12 @@ public final class BuildJob extends Job {
         if (plan == null && partnerWritten(old, pos)) flags |= Block.UPDATE_KNOWN_SHAPE;
         if (plan != null) {
             changed = cursor.block.place(level, pos, flags);
+            record(pos, old, oldTag);
         } else {
             BlockState target = Block.stateById(restore.state[restoreAt]);
             changed = level.setBlock(pos, target, flags);
+            // Recorded before its entity is put back: that replacement is then this write's, not an edit of its own.
+            record(pos, old, oldTag);
             CompoundTag tag = restore.nbt.get(restoreAt);
             BlockEntity restored = tag != null ? level.getBlockEntity(pos) : null;
             if (restored != null) {
@@ -350,9 +349,7 @@ public final class BuildJob extends Job {
             // items): undoing it later is not "someone filled it since".
             // Recorded in the journal (record type 8), the one undo's container rule (E3.1).
             ua.zentix.almighty.audit.Journal.Change jc = ua.zentix.almighty.audit.Journal.current();
-            if (jc != null && ua.zentix.almighty.audit.Journal.recording()) {
-                jc.left(dim, pos, level.getBlockEntity(pos) instanceof net.minecraft.world.Container left && !left.isEmpty() ? nonZero(contents(left)) : 0);
-            }
+            if (jc != null) jc.left(dim, pos, level.getBlockEntity(pos) instanceof net.minecraft.world.Container left ? Journal.contents(left) : 0);
             placed++;
         } else {
             unchanged++;
@@ -360,18 +357,17 @@ public final class BuildJob extends Job {
         return changed;
     }
 
-    private static int contents(net.minecraft.world.Container box) {
-        int h = 1;
-        for (int i = 0; i < box.getContainerSize(); i++) {
-            net.minecraft.world.item.ItemStack stack = box.getItem(i);
-            h = 31 * h + (stack.isEmpty() ? 0 : net.minecraft.world.item.ItemStack.hashItemAndComponents(stack) * 31 + stack.getCount());
-        }
-        return h;
-    }
-
-    /** A contents hash never 0 (0 records "left none"). */
-    private static int nonZero(int h) {
-        return h == 0 ? 1 : h;
+    /**
+     * The journal's record of this write, made by the job itself (not by a hook on the chunk): the state before, the
+     * state it left and the block entity data from before its clear, so an undo brings a chest back full. Neighbours a
+     * placement changes through shape updates are not recorded: a door's other half is in the plan anyway, and any state
+     * of the same block passes the conflict check.
+     */
+    private void record(BlockPos pos, BlockState old, CompoundTag oldTag) {
+        Journal.Change jc = Journal.current();
+        if (jc == null) return;
+        BlockState now = level.getBlockState(pos);
+        if (now != old || oldTag != null) jc.record(dim, pos, old, now, oldTag);
     }
 
     /** Whether {@code now} is still the block a write left (any state of it). */

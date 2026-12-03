@@ -720,6 +720,20 @@ public final class Journal {
         }
     }
 
+    /**
+     * What a container holds, as record type 8 keeps it ({@link Change#left}): 0 when empty, else a hash of every slot's
+     * item, components and count (never 0).
+     */
+    public static int contents(net.minecraft.world.Container box) {
+        if (box.isEmpty()) return 0;
+        int h = 1;
+        for (int i = 0; i < box.getContainerSize(); i++) {
+            net.minecraft.world.item.ItemStack stack = box.getItem(i);
+            h = 31 * h + (stack.isEmpty() ? 0 : net.minecraft.world.item.ItemStack.hashItemAndComponents(stack) * 31 + stack.getCount());
+        }
+        return h == 0 ? 1 : h;
+    }
+
     /** The scoreboard tag of entities summoned by change {@code id}. */
     public static String summonTag(long id) {
         return "almighty.c" + id;

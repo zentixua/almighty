@@ -221,6 +221,7 @@
   "almighty.voice.cancelled": "Голосовое сообщение отменено",
   "almighty.voice.unavailable": "Голос на этом сервере недоступен",
   "almighty.voice.hint.title": "Almighty: голос",
+  "almighty.voice.hint.key": "Держите %s и говорите, чтобы обратиться к Almighty (сменить — в управлении)",
   "almighty.voice.hint.text": "Назначьте клавишу «Говорить с Almighty» в управлении",
   "almighty.voice.error.no_mic": "Микрофон недоступен",
   "almighty.voice.error.network": "Нет связи с сервисом распознавания речи",

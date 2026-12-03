@@ -20,7 +20,11 @@ import java.util.List;
  */
 public final class AlmightyClient {
     public static final String SOURCE = "voice";
-    public static final KeyMapping TALK = ClientMc.keyMapping("key.almighty.talk");
+    /**
+     * Push-to-talk, V by default (Artem, #493): a letter vanilla leaves free. Vanilla's Controls screen marks a clash
+     * with another mod's key, and players rebind there.
+     */
+    public static final KeyMapping TALK = ClientMc.keyMapping("key.almighty.talk", com.mojang.blaze3d.platform.InputConstants.KEY_V);
 
     private static ClientHooks hooks;
     private static VoiceController voice;
@@ -101,9 +105,10 @@ public final class AlmightyClient {
         // The server turned voice off mid-utterance: the key is no longer read, so drop what runs now.
         if (had && feature == null && voice != null) voice.reset();
         if (feature != null && ClientConfig.SHOW_HINT.get()) {
-            if (TALK.isUnbound()) {
-                ClientMc.toast(Component.translatable("almighty.voice.hint.title"), Component.translatable("almighty.voice.hint.text"));
-            }
+            // Once: which key talks (V unless the player changed it), or where to set one if they unbound it.
+            ClientMc.toast(Component.translatable("almighty.voice.hint.title"), TALK.isUnbound()
+                    ? Component.translatable("almighty.voice.hint.text")
+                    : Component.translatable("almighty.voice.hint.key", TALK.getTranslatedKeyMessage()));
             ClientConfig.SHOW_HINT.set(false);
             ClientConfig.save.run();
         }

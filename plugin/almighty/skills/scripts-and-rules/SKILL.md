@@ -14,8 +14,8 @@ without you.
 
 ## Variables
 `server` (MinecraftServer); `gm`: `gm.command('...')`, `gm.commandAs(entity, '...')`, `gm.emit(data)` (an `emit`
-event in the feed), `gm.fields(event)`, `gm.player(name)`, `gm.level('minecraft:the_nether')`, `gm.bot(name).act(steps)`,
-`gm.ship(name)` for Sable ships; `state`, a map shared by scripts and rules until the server stops; `args` in a
+event in the feed), `gm.fields(event)`, `gm.player(name)`, `gm.level('minecraft:the_nether')`, `gm.bot(name).act(steps)`
+(a mod's own levers, where it has any, are in that mod's note); `state`, a map shared by scripts and rules until the server stops; `args` in a
 script; `event` and `rule` in a rule. Common classes are imported (BlockPos, Blocks, Items, ServerPlayer, Vec3, AABB,
 Component, BuiltInRegistries...). The returned value comes back as JSON; `println` goes to `output`.
 
@@ -27,8 +27,10 @@ Component, BuiltInRegistries...). The returned value comes back as JSON; `printl
   distant place.
 - Never sleep or wait on the server thread; never exit the JVM or start processes.
 - `timeout_ms` (up to 10000; 50 below owner, and a rule below owner has budget_ms at most 2.5) interrupts loops; what was done stays. Its block writes are recorded in
-  the change journal (`build {undo_change}` reverts them), as are what it does to online players and the entities it
-  spawns; container contents and entities it kills or moves are not. Large block changes belong in `build`.
+  the change journal (`build {undo_change}` reverts them), as are container edits, what it does to online players, the
+  entities it spawns and the living entities it kills (one comes back while its drops still lie). Not recorded: entities
+  it moves, the ender chest and global settings its commands set (time, weather, game rules, the border); a mod's
+  container edit or a non-living entity it kills makes the undo partial. Large block changes belong in `build`.
 
 ## Rules
 - `event`: on NeoForge an event class by short name (`BlockEvent.BreakEvent`, `LivingDamageEvent.Pre`,

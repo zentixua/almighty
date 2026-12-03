@@ -107,6 +107,17 @@ public final class Gate implements Dispatch.Check {
         return kind -> t.evaluate(s, Set.of(kind), null, now).allowed();
     }
 
+    /**
+     * The table's subject for an act an agent does with no call (a bot's world act, a rule's fire): the requester's role
+     * under the agent's ceiling, else the agent unasked at its floor.
+     */
+    public ua.zentix.almighty.policy.rights.RightsTable.Subject subject(String agent, UUID requester) {
+        Policy pol = policies.current();
+        Role ceiling = pol.ceiling(agent);
+        Role role = requester == null ? pol.floor(agent) : Role.min(Nodes.role(requester), ceiling);
+        return new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, requester, requester == null || Identity.verified(requester), agent, ceiling, 0);
+    }
+
     /** Whether these rights hold {@code node} (at {@code place}; null: anywhere the call has no box yet). */
     boolean holds(Rights r, Node node, ua.zentix.almighty.policy.rights.RightsTable.Place place) {
         return table().evaluate(subject(r), Set.of(ua.zentix.almighty.policy.rights.RightsCompiler.node(node)), place, now()).allowed();
@@ -182,9 +193,9 @@ public final class Gate implements Dispatch.Check {
         try {
             quotas.chargeAll(who, charges);
         } catch (RpcException e) {
-            if (e.code().equals("limit")) {
-                // Who can raise it: the owner's profile, so the owners (names to friends; nobody named on public is fine:
-                // the owner is the server's).
+            if (ua.zentix.almighty.bridge.Dispatch.ownerDefault(e)) {
+                // Who can raise it (G34: an hourly quota as much as a limit): the owner's policy or profile, so the owners
+                // (names to friends; nobody named on public is fine: the owner is the server's).
                 JsonArray names = new JsonArray();
                 java.util.List<String> d = Nodes.deciders(Role.OWNER, requester);
                 for (String n : d) if (n != null) names.add(n);
@@ -802,11 +813,9 @@ public final class Gate implements Dispatch.Check {
      * unasked at its floor. Null when allowed; else why. {@code kind} null: only the place's zones deny (a use).
      */
     public String actorRefusal(String agent, UUID requester, String kind, Node node, String dim, int[] pos) {
-        Policy pol = policies.current();
-        Role ceiling = pol.ceiling(agent);
-        Role role = requester == null ? pol.floor(agent) : Role.min(Nodes.role(requester), ceiling);
+        var s = subject(agent, requester);
+        Role role = s.role();
         if (role == Role.OWNER) return null;
-        var s = new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, requester, requester == null || Identity.verified(requester), agent, ceiling, 0);
         var place = new ua.zentix.almighty.policy.rights.RightsTable.Place(dim, pos, pos);
         ua.zentix.almighty.policy.rights.RightsTable t = table();
         long now = now();

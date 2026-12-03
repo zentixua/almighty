@@ -50,7 +50,8 @@ import java.util.regex.Pattern;
  * {@code <i>}, {@code <u>}, {@code <newline>}/{@code <br>}, {@code <hover:show_text:'text'>},
  * {@code <click:open_url|copy_to_clipboard|suggest_command:'value'>}, {@code <reset>}, our
  * {@code <action:tp x y z [dimension]>label</action>}, {@code <action:undo>} and {@code <coords:x y z [dimension]>}.
- * Below owner suggest_command only suggests {@code /gm …}; the owner also gets run_command, any suggestion,
+ * Below owner suggest_command only suggests {@code /gm …} (run_command and any suggestion too where a row lifts
+ * {@code speak.clicks} for the speaker, G36); the owner also gets run_command, any suggestion,
  * {@code <st>}, {@code <obf>} and {@code <insert:text>}. A tag that is unknown, not allowed or
  * malformed stays in the line as literal text: never run, never a 400 (a sloppy line still reads). {@code \<} is a
  * literal {@code <}. Text without any tag is shown exactly as written.
@@ -91,7 +92,15 @@ public final class Markup {
      * each action tag in order of appearance (null: the tag stays literal).
      */
     public static Component render(String text, boolean owner, String lang, Function<Spec, String> idFor) {
-        return new Parser(text, owner, lang == null ? "en_us" : lang, idFor).parse();
+        return render(text, owner, owner, lang, idFor);
+    }
+
+    /**
+     * As {@link #render(String, boolean, String, Function)}; {@code clicks}: the speaker may give clicks that act as
+     * whoever clicks (run or suggest any command): the owner, or a speaker for whom a row lifts {@code speak.clicks} (G36).
+     */
+    public static Component render(String text, boolean owner, boolean clicks, String lang, Function<Spec, String> idFor) {
+        return new Parser(text, owner, clicks, lang == null ? "en_us" : lang, idFor).parse();
     }
 
     /** Whether the text has anything that looks like a tag (plain text skips the parser and stays exactly as written). */
@@ -105,13 +114,13 @@ public final class Markup {
     private static final ThreadLocal<Prepared> LAST = new ThreadLocal<>();
 
     /** {@code byLang}: the line rendered once per reader's language (a parse per recipient would cost the tick). */
-    private record Prepared(String text, boolean owner, List<String> ids, Component shown, java.util.Map<String, Component> byLang) {}
+    private record Prepared(String text, boolean owner, boolean clicks, List<String> ids, Component shown, java.util.Map<String, Component> byLang) {}
 
     /**
      * {@code say}'s text as a component: plain text unchanged; marked-up text parsed with the caller's rights, its
      * actions minted for the line's recipients ({@code to}, else everyone online) and the agent that spoke.
      */
-    public static Component text(MinecraftServer server, Args args, boolean owner) throws RpcException {
+    public static Component text(MinecraftServer server, Args args, boolean owner, boolean clicks) throws RpcException {
         String text = args.string("text");
         LAST.remove();
         // Only an agent's own say: a rule's say line is filled from event fields (a player's chat), and an in-process
@@ -136,8 +145,8 @@ public final class Markup {
         if (recipients.size() == 1 && server.getPlayerList().getPlayer(recipients.get(0)) instanceof ServerPlayer only) {
             lang = GmMessages.language(only);
         }
-        Component shown = new Parser(text, owner, lang == null ? "en_us" : lang, mint).parse();
-        LAST.set(new Prepared(text, owner, List.copyOf(ids), shown, new java.util.HashMap<>()));
+        Component shown = new Parser(text, owner, clicks, lang == null ? "en_us" : lang, mint).parse();
+        LAST.set(new Prepared(text, owner, clicks, List.copyOf(ids), shown, new java.util.HashMap<>()));
         return shown;
     }
 
@@ -150,7 +159,7 @@ public final class Markup {
         if (p == null || !contains(line, p.shown)) return line;
         Component again = p.byLang.computeIfAbsent(GmMessages.language(player), lang -> {
             java.util.Iterator<String> ids = p.ids.iterator();
-            return render(p.text, p.owner, lang, spec -> ids.hasNext() ? ids.next() : null);
+            return render(p.text, p.owner, p.clicks, lang, spec -> ids.hasNext() ? ids.next() : null);
         });
         return replace(line, p.shown, again);
     }
@@ -177,6 +186,8 @@ public final class Markup {
     private static final class Parser {
         private final String src;
         private final boolean owner;
+        /** Clicks that act as whoever clicks (run or suggest any command): the owner, or a lifted speak.clicks (G36). */
+        private final boolean clicks;
         private final String lang;
         private final Function<Spec, String> idFor;
         /** The clicks of the buttons this line made: inside a labelled button they win over the label's own tags. */
@@ -185,9 +196,10 @@ public final class Markup {
         private final java.util.Map<ClickEvent<?>, ua.zentix.almighty.lib.adventure.text.Component> labels = new java.util.HashMap<>();
         private int actions;
 
-        Parser(String src, boolean owner, String lang, Function<Spec, String> idFor) {
+        Parser(String src, boolean owner, boolean clicks, String lang, Function<Spec, String> idFor) {
             this.src = src;
             this.owner = owner;
+            this.clicks = clicks;
             this.lang = lang;
             this.idFor = idFor;
         }
@@ -309,8 +321,8 @@ public final class Markup {
                 }
                 case "copy_to_clipboard", "copy" -> ClickEvent.copyToClipboard(value);
                 // Below owner a suggestion only puts a message to the game master in the chat box.
-                case "suggest_command" -> owner || value.equals("/gm") || value.startsWith("/gm ") ? ClickEvent.suggestCommand(value) : null;
-                case "run_command" -> owner && value.startsWith("/") ? ClickEvent.runCommand(value) : null;
+                case "suggest_command" -> clicks || value.equals("/gm") || value.startsWith("/gm ") ? ClickEvent.suggestCommand(value) : null;
+                case "run_command" -> clicks && value.startsWith("/") ? ClickEvent.runCommand(value) : null;
                 default -> null;
             };
             return event == null ? null : Tag.styling(event);

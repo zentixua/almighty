@@ -178,7 +178,10 @@ public final class Roles {
     /** Give every one of {@code kindsToGive}, or none of them (one ask's kinds). Returns null, or why not. */
     public synchronized String grantEffects(java.util.List<String> kindsToGive, Role role, long until, String by) {
         for (String kind : kindsToGive) {
-            if (!Profiles.KINDS.contains(kind) || NEVER_GRANTED.contains(kind)) return kind + " is never granted to a role by a click";
+            if (!Profiles.KINDS.contains(kind)) return kind + " is never granted to a role by a click";
+            // Principle 2 (G27): no hard-wired ban, so the refusal names where the owner lifts it (a profile's role kinds).
+            if (NEVER_GRANTED.contains(kind)) return kind + " is never granted to a role by a click: the owner lifts it in their copy of"
+                    + " the world's profile (file path profiles/<name>.toml, that role's kinds)";
         }
         if (role == null || role == Role.OWNER || role == Role.GUEST) return "a right is granted to a role between member and admin";
         for (String kind : kindsToGive) kinds.put(EFFECT + kind, new KindGrant(EFFECT + kind, role, until, by));

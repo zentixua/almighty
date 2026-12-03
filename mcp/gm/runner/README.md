@@ -54,7 +54,8 @@ TPS 20; about 1 GM core-second per request).
   the front replies in the language of the player's own words.
 - **Tools**: only Almighty's MCP tools (the server's `web.read` through `call`, allowed by the server's policy) and the
   runner's `handoff`. No Bash, no file access, no web fetch of its own, no subagents, no settings files; every tool
-  definition is sent upfront. The base is the server's `almighty:base` note (`gm/base.md`), the whole system prompt's own text,
+  definition is sent upfront. This is on purpose, the strictest isolation: everything the GM does goes through the
+  bridge's rights and journal; `tools = "workshop"` gives the built-in tools inside a sandbox (see "Workshop"). The base is the server's `almighty:base` note (`gm/base.md`), the whole system prompt's own text,
   read at start and again when it changes (checked every 5 minutes; new sessions take the new one), so every session
   shares one byte-stable prompt prefix (cached); how to work a request is the mod's note `almighty:requests` (E7.4),
   sent first in each new session with the runner's few lines of its own (a mod before E7.4: the runner's words stay

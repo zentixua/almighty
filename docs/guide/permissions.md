@@ -341,7 +341,9 @@ owner pause, and the game master is told which.
 ## Claims
 
 With Open Parties and Claims or FTB Chunks installed, a build below the owner runs only on chunks the requesting
-player may build in; an unasked build only on unclaimed chunks.
+player may build in; an unasked build only on unclaimed chunks. The same holds for commands, rules and bots. This is a
+default you can lift: name `others.claims` in a role's `kinds` in your copy of the world's profile, and that role and
+the roles above it may build in others' claims. Players are told of it when they join.
 
 ## Content limits
 
@@ -370,7 +372,8 @@ Datapacks may add entries to all three tags.
 
 Each limit has a name, and a refusal names it (`content_kind`): `blocks.data`, `blocks.never_build`, `items.custom`,
 `items.never_give`, `items.spawn_egg`, `summon.never_summon`, `world.place`, `loot.table`, `entities.items`,
-`execute.passengers`, `content.unchecked` and `speak.clicks` (chat buttons that run or suggest a command, dialogs). Nothing lifts them by default. To lift one for a role and the roles
+`execute.passengers`, `content.unchecked`, `speak.clicks` (chat buttons that run or suggest a command, dialogs, in
+commands and in the game master's own lines) and `others.claims` (building in others' claims). Nothing lifts them by default. To lift one for a role and the roles
 above it, name it in that role's `kinds` in your own copy of the world's profile (`config/almighty/profiles/`).
 For example, `kinds = ["items.custom", …]` under `[roles.builder]` lets builders receive enchanted or named items
 beyond survival. `"*"` never lifts a limit: only its name does. Undoing an undo (a redo) replays block data, so it

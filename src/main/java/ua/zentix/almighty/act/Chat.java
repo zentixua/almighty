@@ -149,16 +149,19 @@ public final class Chat {
 
     private static Component text(MinecraftServer server, Args args) throws RpcException {
         boolean owner = owner(server, args);
+        // G36 (principle 2): clicks that act as whoever clicks are the content kind speak.clicks, refused below the owner
+        // by default and kept where a row lifts it for the speaker, as for a command's components.
+        boolean clicks = owner || clicksLifted(server, args);
         Component c;
         if (args.has("component")) {
             JsonElement json = args.raw().get("component").deepCopy();
             // Below owner (plan 4.8): no buttons that run or type commands as the clicker (on 1.21.1 a run_command
             // click runs without a prompt). Stripped in the JSON, so translation arguments are covered too.
-            if (!owner) strip(json);
+            if (!clicks) strip(json);
             c = ComponentSerialization.CODEC.parse(server.registryAccess().createSerializationContext(JsonOps.INSTANCE), json)
                     .getOrThrow(error -> RpcException.badRequest("component: " + error));
         } else {
-            c = Markup.text(server, args, owner);
+            c = Markup.text(server, args, owner, clicks);
         }
         if (!owner && ua.zentix.almighty.policy.Forgery.prefix(c.getString())) {
             throw new RpcException(403, "policy", "Text may not contain " + RESERVED + " (reserved for the server's own messages)");
@@ -177,6 +180,12 @@ public final class Chat {
         if (args.caller().agent() == null) return true;
         GmServer gm = GmServer.of(server);
         return gm != null && gm.gate().rights(args.caller(), args.raw()).effective() == ua.zentix.almighty.policy.Role.OWNER;
+    }
+
+    /** Whether a row of the rights table lifts {@code speak.clicks} for this call's speaker (G36). */
+    private static boolean clicksLifted(MinecraftServer server, Args args) throws RpcException {
+        GmServer gm = GmServer.of(server);
+        return gm != null && gm.gate().contentLifted(gm.gate().rights(args.caller(), args.raw())).test(ua.zentix.almighty.policy.ContentLimits.CLICKS);
     }
 
     /** Click actions that never act as whoever clicks: everything else (run_command, suggest_command, show_dialog, custom) goes. */

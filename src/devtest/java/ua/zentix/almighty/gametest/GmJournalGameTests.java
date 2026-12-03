@@ -501,6 +501,31 @@ public final class GmJournalGameTests {
     }
 
     /**
+     * G82: the GM's own undo calls are its work too: agent since-a undoes since-b's block, and the owner's undo since
+     * of since-a brings that block back.
+     */
+    @GameTest(template = "floor", batch = "gm_journal_since_undo", timeoutTicks = 4000)
+    public static void undoSinceWalksBackTheGmsOwnUndo(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Caller a = new Caller(SINCE.get("since-a"), "test"), b = new Caller(SINCE.get("since-b"), "test");
+        BlockPos p = h.absolutePos(new BlockPos(6, 2, 3));
+        set(gm, b, p, "minecraft:emerald_block");
+        long built = gm.journal().list(1, e -> e.get("agent").getAsString().equals("since-b")).get(0).getAsJsonObject().get("id").getAsLong();
+        long since = System.currentTimeMillis() - 1;
+        gm.dispatch().invoke(a, "undo", params("{\"change\":%d,\"wait\":0}", built)).get(1, java.util.concurrent.TimeUnit.SECONDS);
+        java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CompletableFuture<JsonObject>> undone = new java.util.concurrent.atomic.AtomicReference<>();
+        h.startSequence()
+                .thenWaitUntil(() -> check(h.getLevel().getBlockState(p).isAir(), "since-a's undo took the block: " + h.getLevel().getBlockState(p)))
+                .thenExecute(() -> undone.set(gm.undoSince(since, "since-a", false)))
+                .thenWaitUntil(() -> {
+                    check(undone.get().isDone(), "still undoing");
+                    check(undone.get().join().getAsJsonArray("reverted").size() >= 1, "the GM's undo is reverted: " + undone.get().join());
+                    check(h.getLevel().getBlockState(p).is(Blocks.EMERALD_BLOCK), "the block is back: " + h.getLevel().getBlockState(p));
+                })
+                .thenSucceed();
+    }
+
+    /**
      * G4 (#372): undo since closes the open minute-changes first (a bot's here; rules' and GM datapacks' alike), so what
      * they wrote so far is reverted, not silently skipped.
      */

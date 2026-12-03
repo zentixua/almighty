@@ -24,6 +24,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class Restart {
     private static final Logger LOG = LoggerFactory.getLogger("Almighty");
     private static final AtomicBoolean SCHEDULED = new AtomicBoolean();
+    /** The running countdown, so the owner's stop can call it off (G84). */
+    private static final java.util.concurrent.atomic.AtomicReference<Thread> COUNTDOWN = new java.util.concurrent.atomic.AtomicReference<>();
 
     private Restart() {}
 
@@ -60,24 +62,53 @@ public final class Restart {
         }
         if (!SCHEDULED.compareAndSet(false, true)) throw RpcException.conflict("Not stopped again: the server is already stopping");
         LOG.info("Almighty: stop in {} s ({})", plan.seconds(), plan.supervised() ? "supervised, exit code " + plan.exitCode() : "not supervised");
+        countdown(plan.seconds(), server, say, () -> stopNow(server, plan, say));
+        return plan;
+    }
+
+    /**
+     * The countdown itself (package-visible for its test): each line through {@code onMain}, then {@code stop} there;
+     * called off by {@link #cancel}, it says -1 (the stop is off) instead and never stops.
+     */
+    static void countdown(int seconds, java.util.concurrent.Executor onMain, java.util.function.IntConsumer say, Runnable stop) {
         Thread countdown = new Thread(() -> {
             try {
-                for (int left = plan.seconds(); left > 0; left--) {
+                for (int left = seconds; left > 0; left--) {
                     if (left <= 5 || left % 10 == 0) {
                         int l = left;
-                        server.execute(() -> say.accept(l));
+                        onMain.execute(() -> say.accept(l));
                     }
                     Thread.sleep(1000);
                 }
             } catch (InterruptedException e) {
-                SCHEDULED.set(false);
+                onMain.execute(() -> say.accept(-1));
                 return;
             }
-            server.execute(() -> stopNow(server, plan, say));
+            // Called off between the last line and here: the flag is down, nothing stops.
+            onMain.execute(() -> {
+                if (SCHEDULED.get()) stop.run();
+            });
         }, "almighty-stop-countdown");
         countdown.setDaemon(true);
+        COUNTDOWN.set(countdown);
         countdown.start();
-        return plan;
+    }
+
+    /**
+     * G84: the owner's {@code /almighty stop} calls off a stop still counting down (the countdown tells players it is
+     * off). True when one was pending. Any thread.
+     */
+    public static boolean cancel() {
+        if (!SCHEDULED.compareAndSet(true, false)) return false;
+        Thread t = COUNTDOWN.getAndSet(null);
+        if (t != null) t.interrupt();
+        LOG.info("Almighty: the pending stop was called off by the owner");
+        return true;
+    }
+
+    /** Test hook: mark a stop as scheduled, as {@link #schedule} does after its server checks. */
+    static boolean arm() {
+        return SCHEDULED.compareAndSet(false, true);
     }
 
     private static void stopNow(MinecraftServer server, Plan plan, java.util.function.IntConsumer say) {

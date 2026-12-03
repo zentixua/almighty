@@ -233,6 +233,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   owner's undo runs during a pause of all (E0.8, `PauseTest`, `GmAuditGameTests.ownersUndoRunsDuringPauseOfAll`).
   `/almighty stop [agent]` (E0.9, `GmServer.stop`): pause, cancel that agent's jobs (every agent's: all but `internal`),
   which closes their changes so `/almighty undo` reverts them, stop its bots and turn its rules off (`Rules.turnOffAgents`);
+  a server stop still counting down is called off and players told (G84, `Restart.cancel`, `RestartTest`);
   `resume` lifts the pause only. `/almighty cancel <job|all>` ends any job, or every job, now
   (`PauseTest.pauseSurvivesAReload`, `GmAuditGameTests.stopEndsJobsRulesAndBots`).
   `Dispatch.current()` is the caller of the running call; `GmServer.onMain` carries it to the server thread, so jobs
@@ -267,7 +268,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   verification and role, and what concerns the player in the rights table (E10.1, principle 7; `RightsView.concerning`,
   `Gate.concerning`): every grant of a kind others may use on them (`others.*`; `observe.players` and `undo.any` lowered
   below the mod's default, G55), what a permission plugin gives the players online that concerns others (`Nodes.pluginLifts`:
-  an explicit `almighty.kind.others.*` or a protecting node, read per player online, never compiled), every click grant lifted for them, each
+  an explicit `almighty.kind.others.*` or a protecting node of `RightsView.PROTECTING`, `bots.disguise` included (G83), read per player online, never compiled), every click grant lifted for them, each
   with who it is for and its `source`, and the claim they stand in (theirs or someone else's)
   (`GmGateGameTests.whoamiShowsWhatOthersMayDoToYou`).
 - Origins and confirmations (step 6): `command`/`function` run as `GmServer.commandAs(rights)`: in-process level 4;
@@ -902,7 +903,7 @@ procedure: `docs/store/listing.md`. Store pages are assembled from `docs/store/d
   all or nothing, and the change is marked undone only when every piece finished. A block whose mod is gone is never written as air: its positions
   are skipped as conflicts named in `missing_mod` and the rest reverts (E0.10, `Journal.Records.missing`); the owner's
   force (`/almighty undo since … force`) also reverts positions whose new block is gone. `/almighty undo since <30m|12.30>
-  [agent|all] [force]` (level 4, `GmServer.undoSince`; a change with skipped blocks is not marked undone, so it stays revertible) reverts every change of that agent (all: every agent's and
+  [agent|all] [force]` (level 4, `GmServer.undoSince`; a change with skipped blocks is not marked undone, so it stays revertible) reverts every change of that agent, its own `undo` calls included (G82; all: every agent's and
   the GM datapacks' functions', not the owner's own) since then, first closing the open minute-changes of rules, bots and packs (G4; a change still being
   written, as a running job, is named in the summary as `open`), newest first, each after the one before finished, with one summary line (conflicts,
   missing_mod, failed) (`GmJournalGameTests.undoSinceRevertsOnlyThatAgentNewestFirst`, `aMissingModsBlockIsSkippedTheRestReverts`). Caveat: work the server thread runs inside a GM call (a script that loads a chunk drains queued

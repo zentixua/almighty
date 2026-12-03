@@ -1229,6 +1229,7 @@ public final class GmServer {
                 if (p instanceof ua.zentix.almighty.bot.BotPlayer) continue;
                 String lang = ua.zentix.almighty.feed.GmMessages.language(p);
                 p.sendSystemMessage(left > 0 ? ua.zentix.almighty.policy.Prompts.line(key + ".countdown", lang, left)
+                        : left < 0 ? ua.zentix.almighty.policy.Prompts.line("almighty.stop.cancelled", lang)
                         : ua.zentix.almighty.policy.Prompts.line(key + ".now", lang));
             }
         });
@@ -2391,7 +2392,6 @@ public final class GmServer {
         // job or call) is named.
         closeRuleChanges(true);
         java.util.function.Predicate<JsonObject> concerned = e -> e.get("time").getAsLong() >= since && !e.has("undone_by")
-                && !e.get("method").getAsString().equals("undo")
                 && (agent != null ? e.get("agent").getAsString().equals(agent)
                         // every agent: not the owner's own in-process changes, but the GM's datapacks' functions (E6.3)
                         : !e.get("agent").getAsString().equals(ua.zentix.almighty.bridge.Caller.INTERNAL.name())
@@ -3407,6 +3407,8 @@ public final class GmServer {
      */
     public JsonObject stop(String agent) {
         JsonObject out = new JsonObject();
+        // G84: a server stop still counting down is the GM's work too: the owner's stop calls it off.
+        if (ua.zentix.almighty.work.Restart.cancel()) out.addProperty("restart_cancelled", true);
         out.addProperty("bots_stopped", pause(agent));
         out.addProperty("jobs_cancelled", cancelJobs(agent, false));
         out.add("rules_off", rules.turnOffAgents(agent, "stopped by the owner (/almighty stop)"));

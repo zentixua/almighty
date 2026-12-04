@@ -240,7 +240,7 @@ public final class OwnerAsks {
      * {@code plain}: one sentence to pass on. Never a command that grants it (a result is the agent's to read, and
      * an executable grant would be one copy away from being run).
      */
-    void notYours(RpcException e, Rights r, Node node) {
+    public void notYours(RpcException e, Rights r, Node node) {
         notYours(e, r, node.description(), gate.lowestHolding(node), !gate.ceilingHolds(r, node));
     }
 

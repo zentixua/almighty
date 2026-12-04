@@ -264,23 +264,28 @@ public final class Undo {
         // request holding the area's almighty.file.<area> row (#590, ConfigFiles.walksBack; owner by default). An undo
         // is no way around the write's own rule.
         if (victim == null && caller != null && caller.agent() != null) {
-            String ownerDoc;
+            java.util.List<ua.zentix.almighty.documents.DocumentChanges.Doc> docs;
             try {
-                ownerDoc = documents.ownerOnly(id);
+                docs = documents.restricted(id);
             } catch (java.io.IOException e) {
                 throw RpcException.notFound("Change " + id + "'s documents cannot be read: " + e.getMessage());
             }
-            if (ownerDoc != null) {
-                ua.zentix.almighty.policy.Node row = ua.zentix.almighty.policy.ConfigFiles.walksBack(ownerDoc);
-                Gate.Rights rr = gate.rights(caller, params);
-                if (!rr.owner() && (row == null || rr.ticket() == null || !gate.holds(rr, row, null))) {
-                    String what = row == null ? "putting back an earlier " + ownerDoc + " (a step back may grant)" : row.description();
-                    RpcException e = new RpcException(403, "policy", "Change " + id + " wrote " + ownerDoc + ": putting it back needs "
-                            + (row == null ? "the owner" : row.key() + " at a player's request"));
-                    if (row != null) e.detail("node", row.key());
-                    gate.asks().notYours(e, rr, what, row == null ? ua.zentix.almighty.policy.Role.OWNER : row.defaultRole());
-                    throw e;
+            Gate.Rights rr = docs.isEmpty() ? null : gate.rights(caller, params);
+            // Every document the change wrote, each by its own rule (review of #602): one the owner's alone refuses all.
+            for (var doc : docs) {
+                if (rr.owner()) break;
+                ua.zentix.almighty.policy.Node row = doc.world() && !doc.path().equals("norms.md") ? null
+                        : ua.zentix.almighty.policy.ConfigFiles.walksBack(doc.path());
+                if (row != null && rr.ticket() != null && gate.holds(rr, row, null)) continue;
+                RpcException e = new RpcException(403, "policy", "Change " + id + " wrote " + doc.path() + ": putting it back needs "
+                        + (row == null ? "the owner" : row.key() + " at a player's request"));
+                if (row != null) {
+                    e.detail("node", row.key());
+                    gate.asks().notYours(e, rr, row);
+                } else {
+                    gate.asks().notYours(e, rr, "putting back an earlier " + doc.path() + " (a step back may grant)", ua.zentix.almighty.policy.Role.OWNER);
                 }
+                throw e;
             }
             // A rule of the owner's would come back with the owner's rights (E5.2 review): the owner's to restore. Not a
             // row: what it would hand back is the owner's identity, which no right gives.

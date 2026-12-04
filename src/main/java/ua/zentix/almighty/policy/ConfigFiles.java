@@ -601,8 +601,13 @@ public final class ConfigFiles {
      * One rule for {@code file {action: undo}} and an undo of a change that wrote the file ({@code audit/Undo}).
      */
     public static Node walksBack(String path) {
-        if (path.equals("policy.toml") || path.equals(WORLD) || OWNER_DOCUMENTS.contains(path) || TABLE.matcher(path).matches()) return null;
-        return area(path);
+        // Only the areas named here; anything else (the policy, the profile, approvals, grants, the rights tables,
+        // settings, the GM's datapacks, a path this list does not know) is the owner's (review of #602).
+        if (path.equals(NORMS)) return Node.FILE_NORMS;
+        if (ROLE.matcher(path).matches()) return Node.FILE_ROLES;
+        if (NOTE.matcher(path).matches()) return Node.FILE_NOTES;
+        if (SCRIPT.matcher(path).matches() && !OWNER_DOCUMENTS.contains(path)) return Node.FILE_SCRIPTS;
+        return null;
     }
 
     /** The area (its {@code almighty.file.<area>} row) a path of {@code file} belongs to. */

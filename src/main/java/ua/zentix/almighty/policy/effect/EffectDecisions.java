@@ -356,8 +356,12 @@ public final class EffectDecisions {
                     // F10: the owner's one line for these kinds; [Members, tonight/always] give them to the asker's role
                     // only where a role up to a builder holds every one of them here, and never the kinds no click gives.
                     if (mayAsk && deciderOp < 0 && d.layer().equals(ua.zentix.almighty.policy.effect.Decide.ALLOWANCE)) {
-                        boolean grantable = needed.compareTo(ua.zentix.almighty.policy.Role.BUILDER) <= 0;
-                        for (String k : d.missing()) if (ua.zentix.almighty.policy.Roles.NEVER_GRANTED.contains(k)) grantable = false;
+                        // The bound is the world's profile (Roles.grantEffects), not live grants: a grant left from an
+                        // earlier profile never makes a kind grantable again (review of #602).
+                        boolean grantable = true;
+                        for (String k : d.missing()) {
+                            if (ua.zentix.almighty.policy.Roles.NEVER_GRANTED.contains(k) || !profileHeldUpToBuilder(profile, k)) grantable = false;
+                        }
                         gm.gate().asks().ownerAsk(caller, method, params, r, needed, "effect:" + String.join(",", d.missing()),
                                 String.join(", ", words), grantable ? java.util.List.copyOf(d.missing()) : null, e);
                     }
@@ -608,6 +612,15 @@ public final class EffectDecisions {
     }
 
     /** The lowest role that holds {@code kind} in {@code profile}; the owner when none does. */
+    /** Whether a role up to a builder holds {@code kind} in the world's profile: the bound of what a click may give. */
+    private static boolean profileHeldUpToBuilder(ua.zentix.almighty.policy.Profiles.Profile profile, String kind) {
+        for (ua.zentix.almighty.policy.Role r : ua.zentix.almighty.policy.Role.values()) {
+            if (r.compareTo(ua.zentix.almighty.policy.Role.BUILDER) > 0) return false;
+            if (profile.kinds(r.id()).contains(kind)) return true;
+        }
+        return false;
+    }
+
     /** Put a question to whoever decides it; one waiting for a player's answer chimes so it is not lost in busy chat (P25). */
     public void prompt(Confirmations.Pending p) {
         gm.decisions().prompt(p);

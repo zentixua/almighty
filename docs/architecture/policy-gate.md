@@ -227,8 +227,9 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   `GmDecideGameTests.tableDecidesAHundredForkExecute` logs it). GameTest `GmGateGameTests.dataRowsChangeMethodDefaults`.
   One decision path (#590): what was a direct role check is a row or reads the table. A rule that cancels an event with
   no place (chat, a command) everywhere needs `almighty.rules.everywhere` (owner by default; `rule.add` and each fire,
-  `RuleActions.cancel`). An undo of a change that wrote a file follows `ConfigFiles.walksBack` (the area's
-  `file.<area>` row at a request, or the owner where a step back may grant). Whether the agent's ceiling allows a node
+  `RuleActions.cancel`). An undo of a change that wrote files checks every document it wrote
+  (`ConfigFiles.walksBack`): norms, roles, the owner's notes and scripts by the area's `file.<area>` row at a request;
+  anything else, a path the list does not name included, only the owner (a step back may grant). Whether the agent's ceiling allows a node
   (an ask can be offered; "beyond what this game master may ever do") is the compiled table's answer for the ceiling's
   role through that agent (`Gate.ceilingHolds`: its own `grant`/`deny` rows count; `GateTest.theCeilingIsReadFromTheTable`),
   and "who can allow it" names the lowest role holding the node or kind in the table (`Gate.lowestHolding`, kind

@@ -493,23 +493,17 @@ public final class EffectReader {
                 target == EffectTable.Target.OTHERS && !othersChanged[0]);
     }
 
-    private static final java.lang.reflect.Field SELECTOR_TYPE = ua.zentix.almighty.platform.Reflect.field(EntitySelector.class, "type");
-
     /**
      * G121: whether a selector may match a player, whoever is online: any but one limited to a non-player entity type
      * ({@code @e[type=item]}); {@code @s} may (a pack's function runs as whoever calls it). Read from the parsed
-     * selector (its type test has no getter: {@code Reflect}); unknown means it may.
+     * selector (its type test has no getter: {@code mixin/EntitySelectorAccess}).
      */
     static boolean mayHitPlayers(EntitySelector s) {
         // @s too: a pack's function runs as whoever calls it (execute as @a run function, an advancement's reward), so
         // only a type that is not a player keeps a selector off players (review of #542).
         if (!s.includesEntities()) return true;
-        try {
-            if (SELECTOR_TYPE != null && SELECTOR_TYPE.get(s) instanceof EntityType<?> type) {
-                return net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(type).getPath().equals("player");
-            }
-        } catch (IllegalAccessException e) {
-            return true;
+        if (((ua.zentix.almighty.mixin.EntitySelectorAccess) s).almighty$type() instanceof EntityType<?> type) {
+            return "minecraft:player".equals(String.valueOf(net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(type)));
         }
         return true;
     }

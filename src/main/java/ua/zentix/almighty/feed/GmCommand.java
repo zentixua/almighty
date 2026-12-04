@@ -180,7 +180,7 @@ public final class GmCommand {
             player.sendSystemMessage(t("almighty.gm.undo_running", player).copy().withStyle(ChatFormatting.GRAY));
             return 0;
         }
-        return ua.zentix.almighty.command.AlmightyCommand.undo(source, (int) c.get("id").getAsLong(), GmMessages.language(player));
+        return ua.zentix.almighty.command.UndoCommands.undo(source, (int) c.get("id").getAsLong(), GmMessages.language(player));
     }
 
     /** {@code /gm mute|unmute}: the GM's lines to everyone stop or start reaching this player (kept with the world). */

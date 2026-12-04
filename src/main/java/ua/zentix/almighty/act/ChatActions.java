@@ -197,7 +197,7 @@ public final class ChatActions {
                 source.sendFailure(GmMessages.get("almighty.markup.nothing_to_undo", GmMessages.language(player)));
                 return;
             }
-            ua.zentix.almighty.command.AlmightyCommand.undo(source, (int) change, GmMessages.language(player));
+            ua.zentix.almighty.command.UndoCommands.undo(source, (int) change, GmMessages.language(player));
         }
     };
 

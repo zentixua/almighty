@@ -199,7 +199,7 @@ public final class GmAuditGameTests {
                     JsonObject meta = change[0] > 0 ? gm.journal().describe(change[0]) : null;
                     check(meta != null && !meta.has("open"), "the cancelled build's change is still open: " + meta);
                     check(change[0] > 0, "the build's change: " + gm.journal().list(5));
-                    ua.zentix.almighty.command.AlmightyCommand.undo(h.getLevel().getServer().createCommandSourceStack(), (int) change[0], "en_us");
+                    ua.zentix.almighty.command.UndoCommands.undo(h.getLevel().getServer().createCommandSourceStack(), (int) change[0], "en_us");
                 })
                 .thenWaitUntil(() -> {
                     check(program.isDone(), "the bot's program still runs");

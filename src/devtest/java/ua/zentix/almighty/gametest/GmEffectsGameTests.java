@@ -178,6 +178,24 @@ public final class GmEffectsGameTests {
             Effect e = read(gm, alex, "execute as @a run tp @s ~ ~1 ~");
             // @s is each player in turn: Bob too, so it moves others.
             check(e.forks() == online && e.kind().equals("others.move") && e.others().containsKey(bob.getUUID()), "execute as @a: " + e.json());
+            // "as" after another subcommand is still execute's own: @s is each player, not the requester.
+            Effect chained = read(gm, alex, "execute at @s as @a run kill @s");
+            check(chained.kind().equals("others.harm") && chained.others().containsKey(bob.getUUID()), "execute at @s as @a: " + chained.json());
+            Effect afterIf = read(gm, alex, "execute if entity @a as @a run tp @s ~ ~1 ~");
+            // A condition never multiplies the forks: as @a alone decides them.
+            check(afterIf.kind().equals("others.move") && afterIf.forks() == online, "execute if … as @a: " + afterIf.json());
+            for (String c : new String[] {"execute positioned ~ ~ ~ as @a run kill @s", "execute rotated ~ ~ as @a run kill @s",
+                    "execute in minecraft:overworld as @a run kill @s", "execute anchored eyes as @a run kill @s"}) {
+                Effect after = read(gm, alex, c);
+                check(after.kind().equals("others.harm") && after.others().containsKey(bob.getUUID()), c + ": " + after.json());
+            }
+            // positioned as / rotated as move or turn the source: @s stays the requester.
+            Effect posAs = read(gm, alex, "execute positioned as fx-bob5 run tp @s ~ ~1 ~");
+            check(posAs.kind().equals("self.move"), "positioned as: " + posAs.json());
+            // on <relation> runs as the related entity: Bob, who last hit Alex.
+            alex.setLastHurtByMob(bob);
+            Effect onAttacker = read(gm, alex, "execute on attacker run kill @s");
+            check(onAttacker.kind().equals("others.harm") && onAttacker.others().containsKey(bob.getUUID()), "on attacker: " + onAttacker.json());
             // No target argument: the command acts on each fork's entity (kill, clear, gamemode).
             Effect implicit = read(gm, alex, "execute as fx-bob5 run kill");
             check(implicit.kind().equals("others.harm") && implicit.others().containsKey(bob.getUUID()), "execute as Bob run kill: " + implicit.json());

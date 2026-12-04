@@ -13,7 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-/** The memory's files as JSON: a person's file, {@code shared.json} (agreements, projects), and back. */
+/** The memory's files written as JSON (a person's file, {@code shared.json}) and its agreements and projects read back; the loaders and the log codec stay in {@link Memory}. */
 final class MemoryJson {
     private MemoryJson() {}
 

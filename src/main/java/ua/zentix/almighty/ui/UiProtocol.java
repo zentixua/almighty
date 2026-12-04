@@ -206,7 +206,8 @@ public final class UiProtocol {
     public static String askText(Message m) {
         String t = m.string("text");
         if (t == null) return null;
-        String s = ua.zentix.almighty.platform.PlainText.noControls(ua.zentix.almighty.platform.PlainText.noFormatting(t)).strip().replaceAll("\\s+", " ");
+        // A § becomes a space (a transcript's words stay as heard), not a hidden code.
+        String s = ua.zentix.almighty.platform.PlainText.noControls(t.replace('§', ' ')).strip().replaceAll("\\s+", " ");
         return s.isEmpty() ? null : s;
     }
 }

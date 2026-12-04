@@ -787,9 +787,6 @@ public final class EffectDecisions {
      * line) is checked where it runs and, while any zone denies build or command, at every coordinate it names
      * ({@link ua.zentix.almighty.policy.CommandZones}).
      */
-    /** Kinds that change what is at a place (summon, kill or rewrite entities, explode, take, harm): claims guard them (G95). */
-    static final java.util.Set<String> CLAIM_KINDS = java.util.Set.of("spawn", "world.explosive", "others.take", "others.harm", "others.prank");
-
     /** Commands that move their source (aliases are named by their target: {@code tp} is {@code teleport}). */
     private static final java.util.Set<String> MOVES = java.util.Set.of("teleport", "spreadplayers", "ride", "spectate");
 
@@ -851,12 +848,12 @@ public final class EffectDecisions {
             }
             ua.zentix.almighty.policy.CommandZones.check(dispatcher, source, t, check);
             // G95: what it acts on beyond blocks (entities it targets, where it summons) is checked against claims too,
-            // for the kinds that change what is there (CLAIM_KINDS), as a GM bot's act on the same entity is; going
+            // for the kinds that change what is there (the effect tables' claims), as a GM bot's act on the same entity is; going
             // somewhere is not (claim mods let people in).
             if (claimed) {
                 for (var e : gm.effects().read(source, java.util.List.of(t), requester)) {
                     java.util.List<ua.zentix.almighty.policy.effect.Effect.At> at = new java.util.ArrayList<>();
-                    if (java.util.Collections.disjoint(e.kinds(), CLAIM_KINDS)) {
+                    if (!gm.effects().table().claimed(e.kinds())) {
                         // G122: a command that only reads still meets the claim where it names a container (data get
                         // block; an execute condition's place is not among its places): what someone keeps in a claimed
                         // chest is theirs to show.

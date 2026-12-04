@@ -117,18 +117,6 @@ public final class Setup {
         return creative ? "creative-friends" : "survival-friends";
     }
 
-    /** Plain words for each kind, as the owner reads them in a setup summary. */
-    static final Map<String, String> PLAIN = Map.ofEntries(
-            Map.entry("read", "look things up"), Map.entry("chat.reply", "get replies"), Map.entry("chat.all", "have the GM speak to everyone"),
-            Map.entry("blocks", "build and change blocks"), Map.entry("self.move", "teleport themselves"),
-            Map.entry("self.state", "get effects, XP, healing"), Map.entry("self.creative", "switch themselves to creative"),
-            Map.entry("self.items", "get items"), Map.entry("spawn", "summon mobs"), Map.entry("world.shared", "change time and weather"),
-            Map.entry("world.explosive", "use explosives and fire"), Map.entry("others.give", "give to others"),
-            Map.entry("others.move", "teleport others"), Map.entry("others.prank", "prank others"),
-            Map.entry("others.take", "take others' items"), Map.entry("others.observe", "look into others' places and inventories"), Map.entry("others.harm", "hurt or kill others"),
-            Map.entry("world.rules", "change game rules"), Map.entry("server.admin", "op, ban, kick, whitelist"),
-            Map.entry("code", "run code"), Map.entry("mods", "run unknown mod commands"), Map.entry("*", "everything"));
-
     /**
      * What the new profile lets people do that the old did not, in plain words, one line per role; null when it only
      * restricts (then it applies at once). Rendered by the server from the parsed profiles: the agent's words never
@@ -181,7 +169,14 @@ public final class Setup {
     }
 
     private static String plain(Set<String> kinds) {
-        return kinds.stream().map(k -> PLAIN.getOrDefault(k, k)).collect(Collectors.joining(", "));
+        return kinds.stream().map(Setup::plain).collect(Collectors.joining(", "));
+    }
+
+    /** A kind in plain words, as the owner reads it in a setup summary ({@code Kinds}; the id when it has none). */
+    private static String plain(String kind) {
+        if (kind.equals("*")) return "everything";
+        var k = ua.zentix.almighty.policy.effect.Kinds.get(kind);
+        return k != null && k.plain() != null ? k.plain() : kind;
     }
 
     /** The vanilla level {@code role} runs at in {@code p}: the highest {@code max_level} up to it (4 for every kind). */

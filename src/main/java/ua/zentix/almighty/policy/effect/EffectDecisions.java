@@ -1,7 +1,6 @@
 package ua.zentix.almighty.policy.effect;
 
 import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import net.minecraft.server.MinecraftServer;
 import ua.zentix.almighty.GmServer;

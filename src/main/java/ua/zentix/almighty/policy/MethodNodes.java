@@ -95,7 +95,10 @@ public final class MethodNodes {
         return self ? Node.OBSERVE_SELF : node;
     }
 
-    /** A private reply to the requester alone (chat or actionbar): the only {@code say} below {@code speak.all}. */
+    /**
+     * A private reply to the requester alone (chat or actionbar): the only {@code say} below {@code speak.all}. A rule's
+     * say is classified apart and more narrowly ({@code Declarative.speaksToAll}: chat only), on purpose.
+     */
     static boolean replyToRequester(JsonObject p, Tickets.Ticket t) throws RpcException {
         Args a = new Args(p);
         if (t == null || !a.has("to")) return false;

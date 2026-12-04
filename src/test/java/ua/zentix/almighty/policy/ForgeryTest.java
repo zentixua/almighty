@@ -138,7 +138,7 @@ class ForgeryTest {
     @Test
     void sayIsJustWordsInText() {
         assertNull(Forgery.text("say hi"), "a bot's chat line that starts with the word say is just words");
-        assertTrue(Forgery.markerName("Almighty") && !Forgery.markerName("Merlin"));
+        assertTrue(Forgery.spellsMarker(Forgery.fold("Al-mighty")) && !Forgery.spellsMarker(Forgery.fold("Merlin")));
     }
 
     /** A function line ending in a backslash continues on the next: the deny list reads the joined command. */

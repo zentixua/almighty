@@ -720,6 +720,8 @@ public final class Bots {
                 || Character.getType(c) == Character.PRIVATE_USE || Character.getType(c) == Character.UNASSIGNED)) return false;
         // Read as forged text is read (look-alike letters, accents, separators): the marker word, a GM speaking.
         if (ua.zentix.almighty.policy.Forgery.text(m) != null) return false;
+        // Kept beside Forgery's spelling check, not in it: the mod's Russian name is refused only where the marker stands
+        // (before a name, where the server's own label goes); Russian chat may name the mod.
         return !m.toLowerCase(java.util.Locale.ROOT).replaceAll("[^\\p{L}]", "").contains("алмайти");
     }
 

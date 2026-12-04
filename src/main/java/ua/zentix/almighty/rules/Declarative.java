@@ -108,7 +108,13 @@ public final class Declarative {
         }
     }
 
-    /** Whether a say speaks to everyone: anything but a chat line to the creator player themself (G133: by who it reaches). */
+    /**
+     * Whether a say speaks to everyone: anything but a chat line to the creator player themself (G133: by who it reaches).
+     * Deliberately not {@code MethodNodes.replyToRequester}, which also counts an actionbar line to the requester as a
+     * private reply: that reads one call's parameters, this a rule's stored action that speaks at every matching event,
+     * and a creator's rule saying to their own actionbar has needed {@code speak.all} since rules were bound to their
+     * creator (#58). Folding them would change which rules a member may add.
+     */
     public static boolean speaksToAll(String to, String style, Creator c) {
         return to == null || !style.equals("chat") || c.name() == null || !ua.zentix.almighty.policy.Nodes.isSelf(c.player(), c.name(), to);
     }

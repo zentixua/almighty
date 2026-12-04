@@ -44,7 +44,7 @@ public final class ComponentCheck {
         StringBuilder shown = new StringBuilder();
         walk(e, 0, shown);
         String folded = Forgery.fold(shown.toString());
-        if (Forgery.lettersOf(folded).contains("almighty")) {
+        if (Forgery.spellsMarker(folded)) {
             throw RpcException.hard("Below owner, commands may not carry [Almighty] (reserved for the server's own messages)");
         }
         if (Forgery.speakerAny(folded)) {

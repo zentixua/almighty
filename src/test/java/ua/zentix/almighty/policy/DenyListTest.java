@@ -106,15 +106,9 @@ class DenyListTest {
         assertEquals("denied", e.code());
     }
 
-    /** E6.2: only a plain reload line goes to the off-tick wrapper; every other shape is read on the parse. */
+    /** E6.1: only the exact stop line reaches the restart wrapper (reload lines are read on the parse: GmSafetyGameTests). */
     @Test
-    void plainReloadLines() {
-        for (String c : new String[]{"reload", "/reload", "datapack enable \"file/x\"", "datapack disable \"file/x\""}) {
-            org.junit.jupiter.api.Assertions.assertTrue(DenyList.plainReload(c), c);
-        }
-        for (String c : new String[]{" reload", "\u0001reload", "execute run reload", "reloadx"}) {
-            org.junit.jupiter.api.Assertions.assertFalse(DenyList.plainReload(c), c);
-        }
+    void plainStopLines() {
         org.junit.jupiter.api.Assertions.assertTrue(DenyList.plainStop("stop") && DenyList.plainStop("/stop"));
         for (String c : new String[]{" /STOP ", "STOP", " stop", "stop ", "$stop", "//stop", "\u0001stop"}) {
             org.junit.jupiter.api.Assertions.assertFalse(DenyList.plainStop(c), "only the exact line reaches the wrapper: " + c);

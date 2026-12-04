@@ -740,6 +740,9 @@ public final class EffectDecisions {
     /** Kinds that change what is at a place (summon, kill or rewrite entities, explode, take, harm): claims guard them (G95). */
     static final java.util.Set<String> CLAIM_KINDS = java.util.Set.of("spawn", "world.explosive", "others.take", "others.harm", "others.prank");
 
+    /** Commands that move their source (aliases are named by their target: {@code tp} is {@code teleport}). */
+    private static final java.util.Set<String> MOVES = java.util.Set.of("teleport", "spreadplayers", "ride", "spectate");
+
     public void commandZone(ua.zentix.almighty.bridge.Args a, ua.zentix.almighty.act.CommandRunner.As as, boolean function) throws RpcException {
         if (a.caller().agent() == null || gm.gate().rights(a.caller(), a.raw()).effective() == ua.zentix.almighty.policy.Role.OWNER) return;
         net.minecraft.commands.CommandSourceStack source = ua.zentix.almighty.act.CommandRunner.sourceFor(server, a, as);
@@ -769,13 +772,28 @@ public final class EffectDecisions {
         // they are now: after a command that moves them, relative places are refused (send them in a later call).
         boolean moved = false;
         for (String line : a.strings(function ? "lines" : "commands")) {
-            String low = line.strip().replaceFirst("^/", "").toLowerCase(java.util.Locale.ROOT);
-            if (!function && moved && (low.contains("~") || low.contains("^"))) {
-                throw new RpcException(403, "policy", "Not run: a command with relative places after one that moves you, while zones or"
-                        + " claims protect places; send it in a separate call");
-            }
-            if (!function && low.matches("(minecraft:)?(tp|teleport|spreadplayers|ride|spectate)\\b.*")) moved = true;
             String t = line.strip();
+            if (!function) {
+                // Read on vanilla's parse: a place written relative (~ or ^) anywhere in the line, and whether the
+                // command that finally runs (aliases and execute … run resolved) moves its source.
+                var parsed = dispatcher.parse(ua.zentix.almighty.policy.CommandWalk.unslash(t), ua.zentix.almighty.policy.CommandWalk.full(source));
+                if (ua.zentix.almighty.policy.CommandWalk.complete(parsed)) {
+                    boolean[] relative = {false};
+                    ua.zentix.almighty.policy.CommandWalk.read(dispatcher, parsed, new ua.zentix.almighty.policy.CommandWalk.Reader() {
+                        @Override
+                        public void argument(String name, Object value, com.mojang.brigadier.context.StringRange range, boolean inExecute) {
+                            if (value instanceof net.minecraft.commands.arguments.coordinates.Coordinates c
+                                    && (c.isXRelative() || c.isYRelative() || c.isZRelative())) relative[0] = true;
+                        }
+                    });
+                    if (moved && relative[0]) {
+                        throw new RpcException(403, "policy", "Not run: a command with relative places after one that moves you, while zones or"
+                                + " claims protect places; send it in a separate call");
+                    }
+                    java.util.List<String> path = ua.zentix.almighty.policy.CommandWalk.path(dispatcher, parsed);
+                    if (!path.isEmpty() && MOVES.contains(path.get(0))) moved = true;
+                }
+            }
             if (function && (t.isEmpty() || t.startsWith("#"))) continue;
             if (function) {
                 String why = ua.zentix.almighty.policy.CommandZones.unchecked(t);

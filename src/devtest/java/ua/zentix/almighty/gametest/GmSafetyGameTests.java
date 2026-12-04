@@ -133,7 +133,14 @@ public final class GmSafetyGameTests {
                 one.add("commands", cs);
                 check(DenyList.commandsReason(dispatcher, source, "command", one) != null, "only the exact line reaches the wrapper: " + loose);
             }
-            check(DenyList.commandsReason(dispatcher, source, "command", params("{\"commands\":[\"reload\"]}")) == null, "a plain reload line");
+            for (String plain : new String[]{"reload", "/reload", "datapack enable \"file/x\"", "datapack disable \"file/x\""}) {
+                check(DenyList.commandsReason(dispatcher, source, "command", params("{\"commands\":[" + new com.google.gson.JsonPrimitive(plain) + "]}")) == null,
+                        "a reload line goes to the off-tick wrapper: " + plain);
+            }
+            for (String other : new String[]{" reload", "\u0001reload", "execute run reload"}) {
+                check(DenyList.commandsReason(dispatcher, source, "command", params("{\"commands\":[" + new com.google.gson.JsonPrimitive(other) + "]}")) != null,
+                        "any other shape is read on the parse: " + other);
+            }
             check(DenyList.commandsReason(dispatcher, source, "function", params("{\"lines\":[\"say hi\",\"reload\"]}")) != null, "reload in a function");
             check(DenyList.commandsReason(dispatcher, source, "function", params("{\"lines\":[\"sto\\\\\",\"p\"]}")) != null, "a continued line");
             check(DenyList.commandsReason(dispatcher, source, "function", params("{\"lines\":[\"$tick rate $(r)\"],\"args\":{\"r\":500}}")) != null, "a macro filled in");

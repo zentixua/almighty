@@ -213,7 +213,7 @@ public final class Memory {
 
     private static JsonObject agreementEntry(String op, Agreement a) {
         JsonObject e = undoEntry(op);
-        e.add("agreement", agreementJson(a));
+        e.add("agreement", MemoryJson.agreementJson(a));
         return e;
     }
 
@@ -446,14 +446,14 @@ public final class Memory {
             projects.put(key, made);
             JsonObject e = undoEntry("project");
             e.addProperty("name", key);
-            if (old != null) e.add("before", projectJson(old));
-            e.add("after", projectJson(made));
+            if (old != null) e.add("before", MemoryJson.projectJson(old));
+            e.add("after", MemoryJson.projectJson(made));
             undo.add(e);
             int bound = sizes.get().projects(), dropped = 0;
             while (projects.size() > bound) {
                 Project gone = projects.remove(projects.keySet().iterator().next());
                 JsonObject g = undoEntry("project_dropped");
-                g.add("project", projectJson(gone));
+                g.add("project", MemoryJson.projectJson(gone));
                 undo.add(g);
                 dropped++;
             }
@@ -549,7 +549,7 @@ public final class Memory {
                         if (agreements.removeIf(a -> a.id.equals(id))) removed.add("agreement " + id);
                     }
                     case "agreement_dropped" -> {
-                        Agreement a = agreementFrom(e.getAsJsonObject("agreement"));
+                        Agreement a = MemoryJson.agreementFrom(e.getAsJsonObject("agreement"));
                         String id = a.id;
                         if (agreements.stream().anyMatch(x -> x.id.equals(id))) continue;
                         if (!a.secret && (secretRequest(a.request) || secretSince(a.owner, a.time))) {
@@ -580,20 +580,20 @@ public final class Memory {
                     case "project" -> {
                         String name = e.get("name").getAsString();
                         Project now = projects.get(name);
-                        if (now == null || !projectJson(now).equals(e.getAsJsonObject("after"))) {
+                        if (now == null || !MemoryJson.projectJson(now).equals(e.getAsJsonObject("after"))) {
                             conflicts.add("project " + name + " (" + (now == null ? "gone since" : "written since: kept") + ")");
                             continue;
                         }
                         projects.remove(name);
                         if (e.has("before")) {
-                            projects.put(name, guarded(projectFrom(e.getAsJsonObject("before"))));
+                            projects.put(name, guarded(MemoryJson.projectFrom(e.getAsJsonObject("before"))));
                             restored.add("project " + name);
                         } else {
                             removed.add("project " + name);
                         }
                     }
                     case "project_dropped" -> {
-                        Project x = projectFrom(e.getAsJsonObject("project"));
+                        Project x = MemoryJson.projectFrom(e.getAsJsonObject("project"));
                         if (projects.containsKey(x.name)) {
                             conflicts.add("project " + x.name + " (written since: kept)");
                             continue;
@@ -1123,7 +1123,7 @@ public final class Memory {
             saveQueued = false;
             for (UUID id : dirtyPeople) {
                 Person p = people.get(id);
-                if (p != null) writes.put(dir.resolve("players").resolve(id + ".json"), personJson(p).toString());
+                if (p != null) writes.put(dir.resolve("players").resolve(id + ".json"), MemoryJson.personJson(p).toString());
             }
             dirtyPeople.clear();
             // Copied under the lock (agreements and projects are immutable records), serialized outside it: the
@@ -1132,7 +1132,7 @@ public final class Memory {
             if (dirtyLog) writes.put(dir.resolve("log.json"), logJson().toString());
             dirtyShared = dirtyLog = false;
         }
-        if (shared != null) writes.put(dir.resolve("shared.json"), sharedJson(shared).toString());
+        if (shared != null) writes.put(dir.resolve("shared.json"), MemoryJson.sharedJson(shared).toString());
         for (var w : writes.entrySet()) {
             try {
                 Files.createDirectories(w.getKey().getParent());
@@ -1154,93 +1154,8 @@ public final class Memory {
         }
     }
 
-    private static JsonObject personJson(Person p) {
-        JsonObject o = new JsonObject();
-        o.addProperty("id", p.id.toString());
-        o.addProperty("name", p.name);
-        JsonArray t = new JsonArray();
-        for (Line l : p.transcript) {
-            JsonObject j = new JsonObject();
-            j.addProperty("time", l.time);
-            j.addProperty("in", l.in);
-            j.addProperty("text", l.text);
-            t.add(j);
-        }
-        o.add("transcript", t);
-        JsonArray obs = new JsonArray();
-        for (Observation x : p.observations) {
-            JsonObject j = new JsonObject();
-            j.addProperty("time", x.time);
-            j.addProperty("text", x.text);
-            obs.add(j);
-        }
-        o.add("observations", obs);
-        if (p.language != null) o.addProperty("language", p.language);
-        if (p.consolidated > 0) o.addProperty("consolidated", p.consolidated);
-        return o;
-    }
-
     /** What {@code shared.json} holds, copied under the lock. */
-    private record SharedState(long nextAgreement, List<Agreement> agreements, List<Project> projects, Map<UUID, Long> secretAt) {}
-
-    private static JsonObject sharedJson(SharedState st) {
-        JsonObject o = new JsonObject();
-        o.addProperty("next_agreement", st.nextAgreement());
-        JsonArray a = new JsonArray();
-        for (Agreement x : st.agreements()) a.add(agreementJson(x));
-        o.add("agreements", a);
-        JsonArray pr = new JsonArray();
-        for (Project x : st.projects()) pr.add(projectJson(x));
-        o.add("projects", pr);
-        JsonObject flags = new JsonObject();
-        st.secretAt().forEach((k, v) -> flags.addProperty(k.toString(), v));
-        o.add("secret_at", flags);
-        return o;
-    }
-
-    private static JsonObject agreementJson(Agreement x) {
-        JsonObject j = new JsonObject();
-        j.addProperty("id", x.id);
-        j.addProperty("owner", x.owner.toString());
-        j.addProperty("owner_name", x.ownerName);
-        j.addProperty("text", x.text);
-        j.addProperty("scope", x.scope.id());
-        JsonArray names = new JsonArray();
-        x.players.forEach(names::add);
-        j.add("players", names);
-        j.addProperty("time", x.time);
-        if (x.secret) j.addProperty("secret", true);
-        if (x.request != null) j.addProperty("request", x.request);
-        return j;
-    }
-
-    private static Agreement agreementFrom(JsonObject j) {
-        List<String> names = new ArrayList<>();
-        j.getAsJsonArray("players").forEach(n -> names.add(n.getAsString()));
-        return new Agreement(j.get("id").getAsString(), UUID.fromString(j.get("owner").getAsString()),
-                j.get("owner_name").getAsString(), j.get("text").getAsString(), Scope.of(j.get("scope").getAsString()),
-                List.copyOf(names), j.get("time").getAsLong(), j.has("secret"),
-                j.has("request") ? j.get("request").getAsString() : null);
-    }
-
-    private static JsonObject projectJson(Project x) {
-        JsonObject j = new JsonObject();
-        j.addProperty("name", x.name);
-        j.addProperty("text", x.text);
-        if (x.owner != null) j.addProperty("owner", x.owner.toString());
-        if (x.ownerName != null) j.addProperty("owner_name", x.ownerName);
-        if (x.secret) j.addProperty("secret", true);
-        if (x.request != null) j.addProperty("request", x.request);
-        j.addProperty("time", x.time);
-        return j;
-    }
-
-    private static Project projectFrom(JsonObject j) {
-        return new Project(j.get("name").getAsString(), j.get("text").getAsString(),
-                j.has("owner") ? UUID.fromString(j.get("owner").getAsString()) : null,
-                j.has("owner_name") ? j.get("owner_name").getAsString() : null, j.has("secret"),
-                j.has("request") ? j.get("request").getAsString() : null, j.get("time").getAsLong());
-    }
+    record SharedState(long nextAgreement, List<Agreement> agreements, List<Project> projects, Map<UUID, Long> secretAt) {}
 
     private JsonObject logJson() {
         JsonArray a = new JsonArray();
@@ -1329,10 +1244,10 @@ public final class Memory {
         // The counter first (a file failing later still keeps new ids past the old); the rest is read whole before any is kept.
         nextAgreement = shared.get("next_agreement").getAsLong();
         List<Agreement> as = new ArrayList<>();
-        for (JsonElement e : shared.getAsJsonArray("agreements")) as.add(agreementFrom(e.getAsJsonObject()));
+        for (JsonElement e : shared.getAsJsonArray("agreements")) as.add(MemoryJson.agreementFrom(e.getAsJsonObject()));
         Map<String, Project> ps = new LinkedHashMap<>();
         for (JsonElement e : shared.getAsJsonArray("projects")) {
-            Project x = projectFrom(e.getAsJsonObject());
+            Project x = MemoryJson.projectFrom(e.getAsJsonObject());
             ps.put(x.name, x);
         }
         Map<UUID, Long> flags = new HashMap<>();

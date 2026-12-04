@@ -38,7 +38,7 @@ Requests and leases for many workers, lease-bound rights, and the GM's memory an
   request's ticket still answers; a confirmed call's rerun is the player's own yes; `DispatchTest.aTicketOfARequestAnotherLeaseHoldsIsRefused`);
   the runner hands its sessions the lease, never the ticket, and writes it into every Almighty tool call by a PreToolUse hook (G120, `sessions.with_lease`).
 
-- Memory (`memory/`, the memory study's E′; `Memory` ports its `memstore.py`): `<world>/almighty/memory/`
+- Memory (`memory/`, the memory study's E′; `Memory` ports its `memstore.py`; `MemoryJson` is the files' JSON codec): `<world>/almighty/memory/`
   (`players/<uuid>.json`: transcript of the player's messages and the GM's lines to them; dated
   observations; how many of each, the context's exchanges, the log and the projects are owner settings `[memory]`
   `transcript` 200, `observations` 100, `exchanges` 10, `log` 2000, `projects` 200 (G38, `Memory.Sizes`, read at each

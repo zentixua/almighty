@@ -109,7 +109,7 @@ public final class ChatActions {
      * command, run as the clicking player's own request through {@code Dispatch} with a ticket minted for the click, so
      * the table decides it as theirs (kinds, level, zones, content limits, confirmations, receipt, journal). The hover
      * shows the exact command. Never more than the button's sender could do: what its own call would be refused
-     * ({@code GmServer.senderRefusal}: forgery, content limits, kinds, level, mod commands at its own level) refuses the
+     * ({@code EffectDecisions.senderRefusal}: forgery, content limits, kinds, level, mod commands at its own level) refuses the
      * click, so a button cannot lend an admin's click to an agent's own wish.
      */
     static final Kind RUN = new Kind() {
@@ -155,7 +155,7 @@ public final class ChatActions {
      */
     static void runCommand(GmServer gm, Action action, ServerPlayer player, CommandSourceStack source, String command, boolean teleport) {
         String lang = GmMessages.language(player);
-        if (!teleport && gm.senderRefusal(action.caller(), source, command) != null) {
+        if (!teleport && gm.effectDecisions().senderRefusal(action.caller(), source, command) != null) {
             source.sendFailure(GmMessages.get("almighty.markup.beyond_sender", lang));
             return;
         }

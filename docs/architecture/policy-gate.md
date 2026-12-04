@@ -35,7 +35,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   with who it is for and its `source`, and the claim they stand in (theirs or someone else's)
   (`GmGateGameTests.whoamiShowsWhatOthersMayDoToYou`).
 
-- Origins and confirmations (step 6): `command`/`function` run as `GmServer.commandAs(rights)`: in-process level 4;
+- Origins and confirmations (step 6): `command`/`function` run as `EffectDecisions.commandAs(rights)`: in-process level 4;
   unasked at the floor's level (`Role.commandLevel`: owner 4, admin 3, builder 2, else 0); for a request as that
   player's own source (`withSource` keeps output captured and the feed quiet) at max(op level, role level) capped by
   the ceiling; the requester must be online. So node `command` is guest and vanilla's `requires` decide; a command that fails only for its level gets
@@ -83,7 +83,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   and the `dialog` command are the content kind `speak.clicks` (refused by default, liftable by name, E2.6); parts that
   show the world's own text (a `selector` that can match non-players, `nbt`, `keybind`), translation format codes and
   shown text spelling the marker or the GM's name as a speaker are hard. `policy/Forgery` keeps the hard letters half,
-  read on the command's parse where it is decided (`GmServer.decide`, a button's `senderRefusal`, a rule's template
+  read on the command's parse where it is decided (`EffectDecisions.decide`, a button's `senderRefusal`, a rule's template
   and filled command): the marker in each argument's folded letters as written (messages, components, NBT, items,
   names; never a literal or a plain resource id, so `function almighty_test:god` passes) after undoing every escape
   (`\u`, `\U`, `\x`, `\N{}`), the speaker shape, vanilla say or me under the marker's name, behind `execute` too
@@ -102,12 +102,12 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   `bot.spawn`, and commands at their source position); unasked above the floor, `build`/`area.prepare`/`bot.spawn`
   pass the gate only with an internal marker (`Gate.ZONE_ONLY`, dropped from incoming parameters) and must lie
   wholly inside a zone whose `agent_may` lists the node. Below the owner `build` is also decided by kind as a fill is
-  (G66, `GmServer.decideBuild`: `blocks` over the plan's box, `world.explosive` and the `explosives` limit for TNT in
+  (G66, `EffectDecisions.decideBuild`: `blocks` over the plan's box, `world.explosive` and the `explosives` limit for TNT in
   the plan, through the allowance and kind zones; a zone-granted build keeps only the kind zones' denies; a bot
   placing TNT is `world.explosive`, `Bots.explosivePlacement`; `GmDecideGameTests.buildsAndPlacedExplosivesAreDecidedByKind`). `deny` and `agent_may` take effect kinds too (E2.4, rows of the
   rights table keyed by kind): a command decided by effect is refused below owner where a zone denies a kind it has
   and meets the box it acts in (what it writes, `CommandZones.shape`: a fill across the zone counts; else the hull of
-  its named coordinates, else its source; `GmServer.kindZones`, layer `zone`; rules' commands too), and unasked a kind
+  its named coordinates, else its source; `EffectDecisions.kindZones`, layer `zone`; rules' commands too), and unasked a kind
   the agent lacks is held for that call when that box lies wholly inside a zone whose `agent_may` lists it and the
   command neither moves nor forks; a zone denying or granting a kind guards like `build` (moving `execute` refused;
   `GmDecideGameTests.zoneDeniesExplosivesAtSpawn`).
@@ -176,10 +176,10 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
 
 - The owner's one-line answer (feedback F10, `Gate.ownerAsk`): on a profile whose `above_rights` is `ask_owner_now`
   (never public profiles or a public preset, single-player), a verified player's request beyond their rights
-  (a node refusal in `Gate.check`, or the allowance layer in `GmServer.decide`) goes at once to the owners online and
+  (a node refusal in `Gate.check`, or the allowance layer in `EffectDecisions.decide`) goes at once to the owners online and
   the admins online who hold the right, its role and `approve` (`Nodes.onlineDeciders`), as one line
   (`Prompts.adminQuestion`): [Allow] runs it once with the decider's role and level as the asker's own source
-  (`Pending.decider`; by effect, `GmServer.decide` swaps the asker back in); [Members, tonight|always] (owners only,
+  (`Pending.decider`; by effect, `EffectDecisions.decide` swaps the asker back in); [Members, tonight|always] (owners only,
   `/almighty grant <nonce> tonight|always`) also give the right to the requester's role (`Roles.grantKind` for a node
   up to a builder's, `Roles.grantEffect` for effect kinds a role up to a builder holds in the profile, never
   `Roles.NEVER_GRANTED`; never to guests; until 06:00 in the policy's time zone or until `/almighty grants clear`;
@@ -218,7 +218,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   own policy and role changes, apart from `engine`. `LiveTable` is the server's table, rebuilt when `Policies.CHANGES`
   (policy, roles, grants, defaults), the policy or the profile changes; the gate (`Gate.holds`, `zone`,
   `zoneDenies`, `charge`; a `Gate` without the server's table compiles the policy alone), the allowance by effect
-  (`GmServer.allowance` → `Effects.allowance` over the table: kinds, `max_level`, the reset ask row; `Decide` reads it)
+  (`EffectDecisions.allowance` → `Effects.allowance` over the table: kinds, `max_level`, the reset ask row; `Decide` reads it)
   and `/almighty check` (`rights:` lines, the deciding row per kind) use it. `RightsTableDiffTest` is the zero-diff gate
   over 1.29 million cases against a frozen copy of the decisions before the table (`BeforeTable`): a compiled table and
   the gate wired to the live table (120 000 calls), whole allowances (13 440) and quota charges; the one intended

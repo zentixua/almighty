@@ -8,6 +8,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class UndoSinceTest {
     @Test
     void undoSinceReachesEveryKeptChange() {
-        assertTrue(GmServer.UNDO_SINCE_MAX >= ua.zentix.almighty.audit.Journal.MAX_CHANGES);
+        assertTrue(ua.zentix.almighty.audit.Undo.UNDO_SINCE_MAX >= ua.zentix.almighty.audit.Journal.MAX_CHANGES);
     }
 }

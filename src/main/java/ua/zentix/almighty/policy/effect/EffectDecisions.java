@@ -1,0 +1,820 @@
+package ua.zentix.almighty.policy.effect;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import net.minecraft.server.MinecraftServer;
+import ua.zentix.almighty.GmServer;
+import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.policy.Confirmations;
+import ua.zentix.almighty.policy.DenyList;
+import ua.zentix.almighty.policy.Gate;
+import ua.zentix.almighty.policy.Nodes;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+
+/**
+ * Deciding by effect on the server: a call's commands (who they run as, what they take, what they do), a build's
+ * kinds, a rule's commands at every fire, a run button's sender, and the claims and zones their places meet. The
+ * classifiers read ({@link EffectReader}), the rights table decides ({@link Decide}); this class gathers the call's
+ * subject and asks. Split out of {@link GmServer}.
+ */
+public final class EffectDecisions {
+    private final GmServer gm;
+    private final MinecraftServer server;
+
+    public EffectDecisions(GmServer gm, MinecraftServer server) {
+        this.gm = gm;
+        this.server = server;
+    }
+
+    /**
+     * Why {@code sender} (an agent speaking for its requester, or unasked at its floor) could not run {@code command}
+     * itself, or null (E2.15: a run button is never more than its sender may do). The same layers its own call would
+     * meet, without asking anyone: the forgery guard, then the decision by effect (content limits, kinds, the command
+     * level, mod commands only at the player's own level, what undo cannot restore); the sender's rights as they are now. Server thread.
+     */
+    public String senderRefusal(ua.zentix.almighty.bridge.Caller sender, net.minecraft.commands.CommandSourceStack source, String command) {
+        var policy = gm.policies().current();
+        String agent = sender.name();
+        java.util.UUID requester = sender.requester();
+        ua.zentix.almighty.policy.Role ceiling = policy.ceiling(agent);
+        ua.zentix.almighty.policy.Role role = requester == null ? policy.floor(agent)
+                : ua.zentix.almighty.policy.Role.min(Nodes.role(requester), ceiling);
+        if (role == ua.zentix.almighty.policy.Role.OWNER) return null;
+        String forged = ua.zentix.almighty.policy.Forgery.refusal(server.getCommands().getDispatcher(), source, command);
+        if (forged != null) return forged;
+        java.util.List<String> cmds = java.util.List.of(command);
+        var list = gm.effects().read(source, cmds, requester);
+        net.minecraft.server.level.ServerPlayer player = requester == null ? null : server.getPlayerList().getPlayer(requester);
+        int op = player == null ? 0 : Mc.opLevel(server, player.getGameProfile());
+        var d = ua.zentix.almighty.policy.effect.Decide.decide(list, allowance(gm.profile(), role, op, ceiling, gm.effects().levelNeeded(source, cmds), requester, agent));
+        // An owner's question (principle 5) is not the sender's refusal: the click asks it as the clicker's own request.
+        return d.outcome() == ua.zentix.almighty.policy.effect.Decide.Outcome.REFUSE ? d.reason() : null;
+    }
+
+    /**
+     * The allowance a command call runs with in {@code profile} (E2.2: from the rights table): {@code role} the requester's under the ceiling, or the agent's floor ({@code requester} null),
+     * the requester's own op level, the level the commands need.
+     */
+    public ua.zentix.almighty.policy.effect.Decide.Allowance allowance(ua.zentix.almighty.policy.Profiles.Profile profile,
+                                                                       ua.zentix.almighty.policy.Role role, int op,
+                                                                       ua.zentix.almighty.policy.Role ceiling, int needed,
+                                                                       java.util.UUID requester, String agent) {
+        var s = new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, requester,
+                requester == null || ua.zentix.almighty.policy.Identity.verified(requester), agent, ceiling, op);
+        return ua.zentix.almighty.policy.effect.Effects.allowance(gm.rights().table(profile), profile, s, needed, gm.rights().now());
+    }
+
+    /**
+     * E2.4, the {@code where} column by kind: below the owner, a zone denying a kind the command has where it acts (its
+     * named coordinates, else its source's place) refuses it (403 {@code policy}, layer {@code zone}); unasked, a kind
+     * the agent lacks is held for this call when every place of every effect with it lies wholly inside a zone whose
+     * {@code agent_may} lists it. Commands that move where they run are refused before this while a zone denies a kind
+     * ({@code Policy.Zone.guards}, {@code CommandZones}). Server thread.
+     */
+    ua.zentix.almighty.policy.effect.Decide.Allowance kindZones(ua.zentix.almighty.policy.Profiles.Profile profile,
+                                                                ua.zentix.almighty.policy.effect.Decide.Allowance a,
+                                                                ua.zentix.almighty.policy.rights.RightsTable.Subject s,
+                                                                java.util.List<ua.zentix.almighty.policy.effect.Effect> list,
+                                                                net.minecraft.commands.CommandSourceStack source) throws RpcException {
+        if (a.owner() || gm.policies().current().zones().isEmpty()) return a;
+        var t = gm.rights().table(profile);
+        long now = gm.rights().now();
+        net.minecraft.world.phys.Vec3 at = source.getPosition();
+        int[] here = {(int) Math.floor(at.x), (int) Math.floor(at.y), (int) Math.floor(at.z)};
+        java.util.Set<String> held = new java.util.LinkedHashSet<>(a.kinds());
+        java.util.Map<String, Boolean> inside = new java.util.HashMap<>();
+        var dispatcher = server.getCommands().getDispatcher();
+        // The shape is read as the parse alone sees it (level 4: a level-2 summon parses), with the call's own source.
+        var parseAs = Mc.withLevel(source, 4);
+        for (var e : list) {
+            if (!e.parsed()) continue;
+            // Where it acts, as one box: what it writes (CommandZones.shape: fill/clone/place extents), else the hull of
+            // the points it names, else its source. A deny meets the box; an agent_may grant must hold all of it.
+            var shape = ua.zentix.almighty.policy.CommandZones.shape(dispatcher, parseAs, e.command(), ua.zentix.almighty.policy.effect.EffectTable.EMPTY);
+            int[] lo, hi;
+            if (shape != null && shape.lo() != null) {
+                lo = shape.lo();
+                hi = shape.hi();
+            } else {
+                java.util.List<int[]> pts = shape != null && !shape.points().isEmpty() ? shape.points()
+                        : !e.places().isEmpty() ? e.places() : java.util.List.of(here);
+                lo = pts.get(0).clone();
+                hi = pts.get(0).clone();
+                for (int[] p : pts) {
+                    for (int i = 0; i < 3; i++) {
+                        lo[i] = Math.min(lo[i], p[i]);
+                        hi[i] = Math.max(hi[i], p[i]);
+                    }
+                }
+            }
+            // A command that moves where it runs or forks is not known to stay in the box: never granted by a zone.
+            boolean pinned = shape != null && !shape.moved() && e.forks() <= 1;
+            var place = new ua.zentix.almighty.policy.rights.RightsTable.Place(e.dim(), lo, hi);
+            for (String k : e.kinds()) {
+                var row = t.refusedHere(s, k, place, now);
+                if (row != null) {
+                    String zone = row.where() instanceof ua.zentix.almighty.policy.rights.RightsTable.Meets m ? m.z().name() : row.source();
+                    RpcException x = new RpcException(403, "policy", "Not allowed: zone " + zone + " denies "
+                            + ua.zentix.almighty.policy.effect.Effect.words(k) + " (" + k + ") at " + lo[0] + " " + lo[1] + " " + lo[2]
+                            + (java.util.Arrays.equals(lo, hi) ? "" : " .. " + hi[0] + " " + hi[1] + " " + hi[2]));
+                    x.detail("layer", "zone");
+                    com.google.gson.JsonArray kinds = new com.google.gson.JsonArray();
+                    kinds.add(k);
+                    x.detail("kinds", kinds);
+                    x.detail("zone", zone);
+                    throw x;
+                }
+                if (s.player() == null && !held.contains(k)) {
+                    inside.merge(k, pinned && t.evaluate(s, java.util.Set.of(k), place, now).allowed(), Boolean::logicalAnd);
+                }
+            }
+        }
+        boolean more = false;
+        for (var e : inside.entrySet()) if (e.getValue() && held.add(e.getKey())) more = true;
+        return !more ? a : new ua.zentix.almighty.policy.effect.Decide.Allowance(a.profile(), a.role(), false, java.util.Set.copyOf(held),
+                a.maxLevel(), a.opLevel(), a.ceilingLevel(), a.levelNeeded(), a.ownerDecidesUnrestorable());
+    }
+
+    /**
+     * Declarative rules act for their creator (plan 4.12), asked again at every fire: rules need almighty.rules now;
+     * a cancel only where the creator may build (zones, claims; an event without a place: only the owner); say and
+     * commands with the creator's own rights, commands at the creator's level and through zones.
+     */
+    /** A rule's zones and claims: its commands' boxes where the creator's role is denied, or a claim they may not build in. */
+    public void ruleZones(ua.zentix.almighty.rules.Declarative.Creator c, ua.zentix.almighty.policy.Role role,
+                           net.minecraft.commands.CommandSourceStack source, String command) throws RpcException {
+        var subject = gm.creator(c, role);
+        ua.zentix.almighty.policy.CommandZones.check(server.getCommands().getDispatcher(), source, command, (node, dim, lo, hi) -> {
+            String d = gm.gate().zoneDenies(role, c.agent(), node, dim, lo, hi);
+            if (d != null) throw new RpcException(403, "policy", d);
+            // A rule's block edits go only where its creator may build (claims, unless others.claims is lifted), as its cancels do.
+            if (node == ua.zentix.almighty.policy.Node.BUILD) {
+                String refusal = gm.claimRefusal(subject, c.player(), source.getLevel(), lo[0], lo[2], hi[0], hi[2]);
+                if (refusal != null) throw ua.zentix.almighty.policy.ContentLimits.refusal(ua.zentix.almighty.policy.ContentLimits.CLAIMS, "Not run: " + refusal);
+            }
+        });
+    }
+
+    /** A rule's command decided by effect: who it runs as, what it takes, what it does. */
+    public record RuleDecision(ua.zentix.almighty.act.CommandRunner.As as, ua.zentix.almighty.policy.ContentLimits.Amounts takes,
+                        java.util.List<ua.zentix.almighty.policy.effect.Effect> effects, long explosions, double size) {}
+
+    /**
+     * E1.2: a rule's (filled) command decided by effect as its creator below the owner, at add time and at each fire: the
+     * creator's own source (the agent at its floor unasked), the allowance by kind in the world's profile (with the
+     * owner's kind grants), the role's level under the ceiling, content limits; what undo cannot restore and the owner's {@code
+     * confirm_first} kinds are refused (nobody is there to ask when a rule fires). A refusal for rights (allowance,
+     * level, reset) carries {@link ua.zentix.almighty.rules.Guard#TURNS_OFF}: a command without fields then turns the
+     * rule off at that fire, as when its creator loses {@code almighty.rules}. The amounts are read at the decided level (E0.6). Server thread.
+     */
+    public RuleDecision decideRule(ua.zentix.almighty.rules.Declarative.Creator c, ua.zentix.almighty.policy.Role role,
+                            net.minecraft.server.level.ServerLevel level, net.minecraft.world.phys.Vec3 pos, String command) throws RpcException {
+        net.minecraft.server.level.ServerPlayer player = c.player() == null ? null : server.getPlayerList().getPlayer(c.player());
+        if (c.player() != null && player == null) throw RpcException.conflict(c.name() + " is offline: the rule's command runs as them");
+        java.util.List<String> cmds = java.util.List.of(command);
+        net.minecraft.commands.CommandSourceStack probe = ua.zentix.almighty.act.CommandRunner.sourceFor(server, level, pos,
+                new ua.zentix.almighty.act.CommandRunner.As(0, player));
+        var list = new java.util.ArrayList<>(gm.effects().read(probe, cmds, c.player()));
+        // G126: a rule's change never records players, so what it does to another player undo cannot bring back.
+        list.replaceAll(e -> e.target() == ua.zentix.almighty.policy.effect.EffectTable.Target.OTHERS && e.kind() != null
+                && e.kind().startsWith("others.") && !e.kind().equals("others.observe") ? e.withUndoable("none") : e);
+        // A rule's fill runs in one go each fire, as a command call's: the same volume bound, from the parse (E2.10).
+        ua.zentix.almighty.act.CommandVolume.check(ua.zentix.almighty.act.CommandVolume.of(list));
+        // The owner's [safety] confirm_first: nobody is there to confirm when a rule fires.
+        String listed = ua.zentix.almighty.policy.effect.Effects.listed(gm.gate().confirmFirst(), list);
+        if (listed != null) {
+            throw new RpcException(403, "policy", "Not in a rule: \"" + command + "\" is something the owner wants confirmed each time (confirm_first: " + listed + ")");
+        }
+        int op = player == null ? 0 : Mc.opLevel(server, player.getGameProfile());
+        var profile = gm.profile();
+        var allowance = allowance(profile, role, op, gm.policies().current().ceiling(c.agent()), gm.effects().levelNeeded(probe, cmds), c.player(), c.agent());
+        allowance = kindZones(profile, allowance, new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, c.player(),
+                c.player() == null || ua.zentix.almighty.policy.Identity.verified(c.player()), c.agent(), gm.policies().current().ceiling(c.agent()), op),
+                list, ua.zentix.almighty.act.CommandRunner.sourceFor(server, level, pos, new ua.zentix.almighty.act.CommandRunner.As(0, player)));
+        var d = ua.zentix.almighty.policy.effect.Decide.decide(list, allowance);
+        if (d.outcome() != ua.zentix.almighty.policy.effect.Decide.Outcome.RUN) {
+            boolean reset = d.outcome() == ua.zentix.almighty.policy.effect.Decide.Outcome.ASK_OWNER;
+            RpcException e = new RpcException(403, "policy", reset
+                    ? "Not in a rule: \"" + command + "\" is " + d.reason() + " each time"
+                    : "Not allowed: " + d.reason() + " (\"" + command + "\")");
+            e.detail("layer", d.layer());
+            if (!d.missing().isEmpty()) {
+                com.google.gson.JsonArray m = new com.google.gson.JsonArray();
+                d.missing().forEach(m::add);
+                e.detail("kinds", m);
+            }
+            if (reset || !d.layer().equals(ua.zentix.almighty.policy.effect.Decide.CONTENT)) {
+                e.detail(ua.zentix.almighty.rules.Guard.TURNS_OFF, new com.google.gson.JsonPrimitive(true));
+            }
+            throw e;
+        }
+        ua.zentix.almighty.act.CommandRunner.As as = new ua.zentix.almighty.act.CommandRunner.As(d.level(), player);
+        net.minecraft.commands.CommandSourceStack runs = ua.zentix.almighty.act.CommandRunner.sourceFor(server, level, pos, as);
+        ua.zentix.almighty.policy.ContentLimits.Amounts takes = ua.zentix.almighty.policy.ContentLimits.check(server.getCommands().getDispatcher(), server, runs, command, gm.effects().table()).value();
+        long explosions = 0;
+        double size = 0;
+        for (var x : list) {
+            explosions += x.explosions();
+            size += x.size();
+        }
+        return new RuleDecision(as, takes, list, explosions, size);
+    }
+
+    /**
+     * E1.2: a new rule's command templates decided by effect as its creator at add time, where the creator stands (or at
+     * the world spawn): a template without {@code {fields}} is the command that will run, so a kind the creator lacks is
+     * refused now; one with fields is decided at each fire, once filled. Only below the owner. Server thread.
+     */
+    public void decideRuleTemplates(ua.zentix.almighty.rules.Declarative.Creator c, java.util.List<String> templates) throws RpcException {
+        ua.zentix.almighty.policy.Role role = c.agent() == null ? ua.zentix.almighty.policy.Role.OWNER : gm.gate().role(c.agent(), c.player());
+        if (role == ua.zentix.almighty.policy.Role.OWNER) return;
+        net.minecraft.server.level.ServerPlayer player = c.player() == null ? null : server.getPlayerList().getPlayer(c.player());
+        net.minecraft.server.level.ServerLevel level = player == null ? server.overworld() : (net.minecraft.server.level.ServerLevel) player.level();
+        net.minecraft.world.phys.Vec3 pos = player == null ? net.minecraft.world.phys.Vec3.atBottomCenterOf(Mc.spawnPos(level)) : player.position();
+        net.minecraft.commands.CommandSourceStack at = ua.zentix.almighty.act.CommandRunner.sourceFor(server, level, pos,
+                new ua.zentix.almighty.act.CommandRunner.As(0, player));
+        for (String t : templates) {
+            // The same forgery guard a command call gets below owner, on the template's parse (one with fields that do
+            // not parse yet is read again filled, each time it runs).
+            String forged = ua.zentix.almighty.policy.Forgery.refusal(server.getCommands().getDispatcher(), at, t);
+            if (forged != null) throw new RpcException(403, "policy", forged);
+            if (ua.zentix.almighty.rules.Declarative.hasFields(t)) continue;
+            decideRule(c, role, level, pos, t);
+        }
+    }
+
+    /**
+     * Who a command runs as (plan 4.3): in-process at level 4; unasked at the trust floor's level; for a request, as
+     * that player (their entity, at the higher of their op level and their role's level, capped by the ceiling).
+     */
+    public ua.zentix.almighty.act.CommandRunner.As commandAs(Gate.Rights r) throws RpcException {
+        if (r == null) return ua.zentix.almighty.act.CommandRunner.As.GM;
+        if (r.ticket() == null) return new ua.zentix.almighty.act.CommandRunner.As(r.floor().commandLevel(), null);
+        Confirmations.Pending approved = Confirmations.running();
+        if (approved != null && approved.kind == Confirmations.Kind.ADMIN && approved.decider != null) {
+            // An admin approved this one command: it runs as the player who asked, with the admin's level.
+            net.minecraft.server.level.ServerPlayer asker = server.getPlayerList().getPlayer(approved.requester);
+            net.minecraft.server.level.ServerPlayer admin = server.getPlayerList().getPlayer(approved.decider);
+            if (asker == null) throw RpcException.conflict(approved.requesterName + " is offline");
+            int level = Math.max(admin == null ? 0 : Mc.opLevel(server, admin.getGameProfile()), Nodes.role(approved.decider).commandLevel());
+            return new ua.zentix.almighty.act.CommandRunner.As(Math.min(level, r.ceiling().commandLevel()), asker);
+        }
+        net.minecraft.server.level.ServerPlayer p = server.getPlayerList().getPlayer(r.ticket().player());
+        if (p == null) throw RpcException.conflict(r.ticket().name() + " is offline: a request runs as its player, who must be online");
+        int level = Math.max(Mc.opLevel(server, p.getGameProfile()), Nodes.role(p.getUUID()).commandLevel());
+        return new ua.zentix.almighty.act.CommandRunner.As(Math.min(level, r.ceiling().commandLevel()), p);
+    }
+
+
+    /** A call's commands decided by effect: who they run as, what they take from the quotas, and the decision. */
+    public record ByEffect(ua.zentix.almighty.act.CommandRunner.As as, ua.zentix.almighty.policy.ContentLimits.Amounts takes,
+                           java.util.List<ua.zentix.almighty.policy.effect.Effect> effects,
+                           ua.zentix.almighty.policy.effect.Decide.Decision decision, long explosions, double size) {}
+
+    /** The server tick of the last decision by effect (GameTest: decided and run in the same task). */
+    private volatile int decidedAt = -1;
+
+    public int decidedAt() {
+        return decidedAt;
+    }
+
+    /**
+     * Feedback F5 (design 3.1): {@code commands} decided by effect on the server thread, in the task that then runs
+     * them (selectors are resolved once; nothing changes between the check and the run). Content limits, the allowance
+     * by kind in the world's profile, the command level (the role's {@code max_level}, never below the player's own op
+     * level, under the ceiling; an unclassified mod command only at the player's own level), then what undo cannot
+     * restore on others or the world asks an owner first (principle 5, E3.9); everything else runs at once as the requester's own source, or the agent at its floor unasked.
+     * Refused: 403 {@code policy} with the deciding layer and the missing kinds.
+     */
+    public ByEffect decide(ua.zentix.almighty.bridge.Caller caller, Gate.Rights r, String method, JsonObject params,
+                           java.util.List<String> commands, boolean mayAsk) throws RpcException {
+        ua.zentix.almighty.policy.Role role = r.effective();
+        java.util.UUID requester = r.ticket() == null ? null : r.ticket().player();
+        // F10: the one call an owner or admin allowed ([Allow] on an ask) is decided with the decider's role and level,
+        // but it is the asker's request: their effects, their own source (as commandAs).
+        Confirmations.Pending approved = Confirmations.running();
+        int deciderOp = -1;
+        if (approved != null && approved.kind == Confirmations.Kind.ADMIN && approved.decider != null
+                && r.ticket() != null && approved.decider.equals(r.ticket().player())) {
+            // Never as the decider's own entity: an approved call with no asker runs nowhere (as commandAs).
+            if (approved.requester == null) throw RpcException.conflict("Not run: an approved call without the player who asked");
+            requester = approved.requester;
+            var admin = server.getPlayerList().getPlayer(approved.decider);
+            deciderOp = admin == null ? 0 : Mc.opLevel(server, admin.getGameProfile());
+        }
+        net.minecraft.server.level.ServerPlayer player = requester == null ? null : server.getPlayerList().getPlayer(requester);
+        if (requester != null && player == null) {
+            throw RpcException.conflict((deciderOp >= 0 ? approved.requesterName : r.ticket().name()) + " is offline: a request runs as its player, who must be online");
+        }
+        ua.zentix.almighty.act.CommandRunner.As probe = new ua.zentix.almighty.act.CommandRunner.As(0, player);
+        net.minecraft.commands.CommandSourceStack source = ua.zentix.almighty.act.CommandRunner.sourceFor(server,
+                new ua.zentix.almighty.bridge.Args(params, caller), probe);
+        // Plan 4.8: below owner no command fakes the server's prefix or the GM as a speaker (tellraw, title, signs,
+        // books, data, say under the marker's name): a forged "[Almighty] … [Allow]" would run as the admin who clicks
+        // it. Read on each command's parse, before anyone is asked.
+        if (role != ua.zentix.almighty.policy.Role.OWNER) {
+            for (String c : commands) {
+                String forged = ua.zentix.almighty.policy.Forgery.refusal(server.getCommands().getDispatcher(), source, c);
+                if (forged != null) throw new RpcException(403, "policy", forged);
+            }
+        }
+        var list = gm.effects().read(source, commands, requester);
+        // E2.10: one call's fill/clone volume from the parse, every fork counted (the owner's too: the bound is the tick's).
+        ua.zentix.almighty.act.CommandVolume.check(ua.zentix.almighty.act.CommandVolume.of(list));
+        int op = deciderOp >= 0 ? deciderOp : player == null ? 0 : Mc.opLevel(server, player.getGameProfile());
+        var profile = gm.profile();
+        var allowance = allowance(profile, role, op, r.ceiling(), gm.effects().levelNeeded(source, commands), requester, r.agent());
+        allowance = kindZones(profile, allowance, new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, requester,
+                requester == null || ua.zentix.almighty.policy.Identity.verified(requester), r.agent(), r.ceiling(), op), list, source);
+        var d = ua.zentix.almighty.policy.effect.Decide.decide(list, allowance);
+        decidedAt = server.getTickCount();
+        switch (d.outcome()) {
+            case REFUSE -> {
+                // [safety] ask_admin (E1.6): a listed kind beyond the requester's rights or level waits for an admin, who
+                // decides with their own rights for that one call.
+                if (mayAsk && deciderOp < 0 && r.ticket() != null && Confirmations.running() == null
+                        && (d.layer().equals(ua.zentix.almighty.policy.effect.Decide.ALLOWANCE) || d.layer().equals(ua.zentix.almighty.policy.effect.Decide.LEVEL))
+                        && ua.zentix.almighty.policy.effect.Effects.listed(gm.gate().askAdmin(), list) != null) {
+                    gm.gate().askAdmins(caller, method, params, r, ua.zentix.almighty.policy.Node.APPROVE);
+                }
+                RpcException e = new RpcException(403, "policy", "Not allowed: " + d.reason());
+                e.detail("layer", d.layer());
+                if (!d.missing().isEmpty()) {
+                    com.google.gson.JsonArray m = new com.google.gson.JsonArray();
+                    d.missing().forEach(m::add);
+                    e.detail("kinds", m);
+                    // F10's fields: the right in plain words and who could give it (the lowest role holding it here).
+                    java.util.List<String> words = new java.util.ArrayList<>();
+                    ua.zentix.almighty.policy.Role needed = ua.zentix.almighty.policy.Role.GUEST;
+                    for (String k : d.missing()) {
+                        words.add(ua.zentix.almighty.policy.effect.Effect.words(k));
+                        needed = ua.zentix.almighty.policy.Role.values()[Math.max(needed.ordinal(), lowestHolding(profile, k).ordinal())];
+                    }
+                    gm.gate().notYours(e, r, String.join(", ", words), needed);
+                    // F10: the owner's one line for these kinds; [Members, tonight/always] give them to the asker's role
+                    // only where a role up to a builder holds every one of them here, and never the kinds no click gives.
+                    if (mayAsk && deciderOp < 0 && d.layer().equals(ua.zentix.almighty.policy.effect.Decide.ALLOWANCE)) {
+                        boolean grantable = needed.compareTo(ua.zentix.almighty.policy.Role.BUILDER) <= 0;
+                        for (String k : d.missing()) if (ua.zentix.almighty.policy.Roles.NEVER_GRANTED.contains(k)) grantable = false;
+                        gm.gate().ownerAsk(caller, method, params, r, needed, "effect:" + String.join(",", d.missing()),
+                                String.join(", ", words), grantable ? java.util.List.copyOf(d.missing()) : null, e);
+                    }
+                }
+                if (d.layer().equals(ua.zentix.almighty.policy.effect.Decide.LEVEL)) {
+                    e.detail("needs_level", new com.google.gson.JsonPrimitive(allowance.levelNeeded()));
+                    // Who could allow it: the lowest role whose level reaches it here.
+                    gm.gate().notYours(e, r, "commands at permission level " + allowance.levelNeeded(), lowestLevel(profile, allowance.levelNeeded()));
+                }
+                throw e;
+            }
+            case ASK_OWNER -> {
+                // The owner asking is the permission: a request whose player is an owner runs, whatever the agent's
+                // ceiling caps its role to (the allowance was decided with the capped role). So does an owner's [Allow]
+                // from the inbox, whose run carries the deciding owner's ticket. Otherwise only an owner's yes to this very
+                // call passes (a requester's or an admin's answer to another question does not).
+                Confirmations.Pending running = Confirmations.running();
+                boolean ownersOwn = r.ticket() != null && Nodes.role(r.ticket().player()) == ua.zentix.almighty.policy.Role.OWNER;
+                boolean ownersYes = running != null && method.equals(running.method) && running.kind == Confirmations.Kind.REQUESTER
+                        && running.confirmer != null && Nodes.role(running.confirmer) == ua.zentix.almighty.policy.Role.OWNER;
+                if (!ownersOwn && !ownersYes) {
+                    if (!mayAsk) throw RpcException.conflict("Not run: " + d.reason() + ", and a function asks only before its first line; send it as a call of its own");
+                    askOwner(caller, r, method, params, d);
+                }
+            }
+            case RUN -> {}
+        }
+        confirmFirst(caller, r, method, params, list, mayAsk);
+        ua.zentix.almighty.policy.ContentLimits.Amounts takes = ua.zentix.almighty.policy.ContentLimits.Amounts.NONE;
+        long explosions = 0, live = 0;
+        double size = 0;
+        if (role != ua.zentix.almighty.policy.Role.OWNER) {
+            // The effects were read with a probe source at level 0, where a level-2 command (give, fill, setblock, clone,
+            // summon) cannot run, so its amounts read as nothing (ContentLimits.check charges only what the source can
+            // run). What it takes is what it takes as it will run: read the amounts again at the decided level (E0.6).
+            var dispatcher = server.getCommands().getDispatcher();
+            net.minecraft.commands.CommandSourceStack runs = d.level() == probe.level() ? source
+                    : ua.zentix.almighty.act.CommandRunner.sourceFor(server, new ua.zentix.almighty.bridge.Args(params, caller),
+                    new ua.zentix.almighty.act.CommandRunner.As(d.level(), player));
+            for (var e : list) {
+                takes = takes.plus(runs == source ? e.amounts() : ua.zentix.almighty.policy.ContentLimits.check(dispatcher, server, runs, e.command(), gm.effects().table()).value());
+                explosions += e.explosions();
+                size += e.size();
+                live += e.liveSummons();
+            }
+            if (live > 0) liveCaps(requester, caller.name(), list, source);
+        }
+        return new ByEffect(new ua.zentix.almighty.act.CommandRunner.As(d.level(), player), takes, list, d, explosions, size);
+    }
+
+    /**
+     * G66: a build below the owner decided by kind as a command's block writes are (one mechanism, the allowance by
+     * kind and its zones): {@code blocks} over the plan's box in the world's profile, the owner's kind grants, agent
+     * rows and a permission plugin's {@code almighty.kind.blocks}; a plan placing an explosive block (G65,
+     * {@code #almighty:explosive}) also {@code world.explosive}, charged to the owner's {@code explosives} limit by the
+     * caller. Refused: 403 {@code policy} with the layer, the missing kinds and who could allow it. Server thread.
+     */
+    public void decideBuild(Gate.Rights r, JsonObject params, net.minecraft.server.level.ServerLevel level, int[] lo, int[] hi, long explosives) throws RpcException {
+        ua.zentix.almighty.policy.Role role = r.effective();
+        if (role == ua.zentix.almighty.policy.Role.OWNER) return;
+        java.util.UUID requester = r.ticket() == null ? null : r.ticket().player();
+        net.minecraft.server.level.ServerPlayer player = requester == null ? null : server.getPlayerList().getPlayer(requester);
+        int op = player == null ? 0 : Mc.opLevel(server, player.getGameProfile());
+        String dim = ua.zentix.almighty.world.Dims.id(level);
+        var effect = new ua.zentix.almighty.policy.effect.Effect("build", true, java.util.List.of("build"), "build", "blocks",
+                explosives > 0 ? java.util.Set.of("world.explosive") : java.util.Set.of(), ua.zentix.almighty.policy.effect.EffectTable.Target.NONE,
+                java.util.Map.of(), false, dim, java.util.List.of(lo.clone(), hi.clone()), ua.zentix.almighty.policy.ContentLimits.Amounts.NONE,
+                explosives, 1, null, 0, 0, "journal");
+        var list = java.util.List.of(effect);
+        var profile = gm.profile();
+        var allowance = allowance(profile, role, op, r.ceiling(), 0, requester, r.agent());
+        var source = ua.zentix.almighty.act.CommandRunner.sourceFor(server, level, net.minecraft.world.phys.Vec3.atCenterOf(
+                new net.minecraft.core.BlockPos(lo[0], lo[1], lo[2])), new ua.zentix.almighty.act.CommandRunner.As(0, player));
+        allowance = kindZones(profile, allowance, new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, requester,
+                requester == null || ua.zentix.almighty.policy.Identity.verified(requester), r.agent(), r.ceiling(), op), list, source);
+        // A build the gate let through for a zone that grants it (agent_may, a plugin's almighty:zone) is that grant:
+        // only the zones' denies by kind (thrown above) still hold.
+        if (params.has(Gate.ZONE_ONLY) || params.has(Gate.ZONE_GRANT)) return;
+        var d = ua.zentix.almighty.policy.effect.Decide.decide(list, allowance);
+        if (d.outcome() != ua.zentix.almighty.policy.effect.Decide.Outcome.REFUSE) return;
+        throw kindRefusal(d, profile, r, "Not built");
+    }
+
+    /**
+     * G91: kinds something defines (a GM datapack's classified kinds), decided with these rights as a command call's are:
+     * content kinds unless a row lifts them, effect kinds by the allowance in the world's profile (the owner's grants,
+     * agent rows, a permission plugin). The owner passes. Server thread.
+     */
+    public void decideKinds(Gate.Rights r, java.util.Set<String> kinds, String verb) throws RpcException {
+        ua.zentix.almighty.policy.Role role = r.effective();
+        if (role == ua.zentix.almighty.policy.Role.OWNER || kinds.isEmpty()) return;
+        var lifted = gm.gate().contentLifted(r);
+        for (String k : kinds) {
+            if (ua.zentix.almighty.policy.rights.RightsTable.CONTENT.contains(k) && !lifted.test(k)) {
+                throw ua.zentix.almighty.policy.ContentLimits.refusal(k, verb + ": it holds " + k + ", which no right of " + role.id() + " here lifts");
+            }
+        }
+        // G121: what undo cannot restore (or explodes without bound) is the owner's first, as a command's would be.
+        if (kinds.contains(ua.zentix.almighty.policy.effect.Effect.UNRESTORABLE)) {
+            String named = kinds.stream().filter(k -> k.startsWith("others.") || k.startsWith("world.")).findFirst().orElse("world.rules");
+            String why = gm.gate().unrestorableRefusal(r.agent(), r.ticket() == null ? null : r.ticket().player(), named);
+            if (why != null) throw new RpcException(403, "policy", verb + ": a function in it does what " + why);
+        }
+        java.util.List<String> effectKinds = new ArrayList<>();
+        for (String k : kinds) if (ua.zentix.almighty.policy.Profiles.KINDS.contains(k)) effectKinds.add(k);
+        if (effectKinds.isEmpty()) return;
+        java.util.UUID requester = r.ticket() == null ? null : r.ticket().player();
+        net.minecraft.server.level.ServerPlayer player = requester == null ? null : server.getPlayerList().getPlayer(requester);
+        int op = player == null ? 0 : Mc.opLevel(server, player.getGameProfile());
+        var effect = new ua.zentix.almighty.policy.effect.Effect(verb, true, java.util.List.of("datapack"), "datapack", effectKinds.getFirst(),
+                java.util.Set.copyOf(effectKinds.subList(1, effectKinds.size())), ua.zentix.almighty.policy.effect.EffectTable.Target.NONE,
+                java.util.Map.of(), false, "minecraft:overworld", java.util.List.of(), ua.zentix.almighty.policy.ContentLimits.Amounts.NONE,
+                0, 1, null, 0, 0, "journal");
+        var profile = gm.profile();
+        var d = ua.zentix.almighty.policy.effect.Decide.decide(java.util.List.of(effect), allowance(profile, role, op, r.ceiling(), 0, requester, r.agent()));
+        if (d.outcome() == ua.zentix.almighty.policy.effect.Decide.Outcome.REFUSE) throw kindRefusal(d, profile, r, verb);
+    }
+
+    /** A refusal by kind: the layer, the missing kinds in plain words and who could allow them (G18). */
+    private RpcException kindRefusal(ua.zentix.almighty.policy.effect.Decide.Decision d, ua.zentix.almighty.policy.Profiles.Profile profile,
+                                     Gate.Rights r, String verb) {
+        RpcException e = new RpcException(403, "policy", verb + ": " + d.reason());
+        e.detail("layer", d.layer());
+        if (!d.missing().isEmpty()) {
+            com.google.gson.JsonArray m = new com.google.gson.JsonArray();
+            java.util.List<String> words = new java.util.ArrayList<>();
+            ua.zentix.almighty.policy.Role needed = ua.zentix.almighty.policy.Role.GUEST;
+            for (String k : d.missing()) {
+                m.add(k);
+                words.add(ua.zentix.almighty.policy.effect.Effect.words(k));
+                needed = ua.zentix.almighty.policy.Role.values()[Math.max(needed.ordinal(), lowestHolding(profile, k).ordinal())];
+            }
+            e.detail("kinds", m);
+            gm.gate().notYours(e, r, String.join(", ", words), needed);
+        }
+        return e;
+    }
+
+    /** A live mob with AI the GM summoned: its summon tags, level and chunk. */
+    private record GmMob(java.util.Set<String> tags, net.minecraft.server.level.ServerLevel level, int cx, int cz) {}
+
+    private int gmMobsTick = Integer.MIN_VALUE;
+    private java.util.List<GmMob> gmMobs = java.util.List.of();
+
+    /**
+     * Loaded mobs with AI that carry a GM summon tag, scanned at most once per tick and again after a call that passed
+     * the caps (it summons): refused calls in a tick share one scan. Server thread.
+     */
+    private java.util.List<GmMob> gmMobs() {
+        int tick = server.getTickCount();
+        if (tick == gmMobsTick) return gmMobs;
+        java.util.List<GmMob> out = new ArrayList<>();
+        for (net.minecraft.server.level.ServerLevel level : server.getAllLevels()) {
+            for (net.minecraft.world.entity.Entity e : level.getAllEntities()) {
+                if (!(e instanceof net.minecraft.world.entity.Mob m) || !m.isAlive() || m.isNoAi()) continue;
+                java.util.Set<String> tags = null;
+                for (String t : Mc.tags(e)) {
+                    if (!t.startsWith("almighty.c")) continue;
+                    if (tags == null) tags = new java.util.HashSet<>();
+                    tags.add(t);
+                }
+                if (tags != null) out.add(new GmMob(tags, level, net.minecraft.core.SectionPos.blockToSectionCoord(e.getX()),
+                        net.minecraft.core.SectionPos.blockToSectionCoord(e.getZ())));
+            }
+        }
+        gmMobsTick = tick;
+        gmMobs = out;
+        return out;
+    }
+
+    /**
+     * F9 (design 3.5): the caps on live mobs the GM summoned, counted from the summon tags (loaded mobs with AI):
+     * {@code live_mobs} for one requester's requests (the agent's own, unasked, count as its), and
+     * {@code live_mobs_area} for anyone's within the 4×4 chunks around where each command summons (its own place and
+     * dimension, not the caller's). Over: 429 {@code limit} with the alternative ({@code try}: fewer, or NoAI ones,
+     * which do not count). The caps are the rights table's {@code live} rows for this subject (E2.5: the profile's
+     * {@code [limits]}, the most specific {@code who}). Server thread; only for calls that summon mobs below the owner.
+     */
+    public void liveCaps(java.util.UUID requester, String agent,
+                  java.util.List<ua.zentix.almighty.policy.effect.Effect> effects, net.minecraft.commands.CommandSourceStack source) throws RpcException {
+        long adding = 0;
+        for (var e : effects) adding += e.liveSummons();
+        if (adding <= 0) return;
+        Integer perPlayer = null, perArea = null;
+        for (var h : gm.gate().amounts(agent, requester).values()) {
+            if (!h.type().equals("live")) continue;
+            int n = (int) Math.min(Integer.MAX_VALUE, h.n());
+            if (h.counter().equals("live_mobs")) perPlayer = n;
+            else if (h.counter().equals("live_mobs_area")) perArea = n;
+        }
+        if (perPlayer == null && perArea == null) return;
+        java.util.List<GmMob> mobs = gmMobs();
+        if (perPlayer != null) {
+            java.util.Set<String> mine = gm.journal().summonTags(requester, agent);
+            long ofMine = 0;
+            for (GmMob m : mobs) if (!java.util.Collections.disjoint(m.tags(), mine)) ofMine++;
+            if (ofMine + adding > perPlayer) throw liveRefusal(perPlayer, ofMine, adding, "for one player's requests");
+        }
+        if (perArea != null) {
+            for (var e : effects) {
+                if (e.liveSummons() <= 0) continue;
+                net.minecraft.server.level.ServerLevel level = source.getLevel();
+                for (net.minecraft.server.level.ServerLevel l : server.getAllLevels()) if (ua.zentix.almighty.world.Dims.id(l).equals(e.dim())) level = l;
+                double x = source.getPosition().x, z = source.getPosition().z;
+                if (!e.places().isEmpty()) {
+                    x = e.places().get(0)[0];
+                    z = e.places().get(0)[2];
+                }
+                int cx = net.minecraft.core.SectionPos.blockToSectionCoord(x), cz = net.minecraft.core.SectionPos.blockToSectionCoord(z);
+                long inArea = 0;
+                // Any GM summon counts here (also changes that left the journal's index).
+                for (GmMob m : mobs) if (m.level() == level && Math.abs(m.cx() - cx) < 2 && Math.abs(m.cz() - cz) < 2) inArea++;
+                if (inArea + e.liveSummons() > perArea) throw liveRefusal(perArea, inArea, e.liveSummons(), "in this area (4×4 chunks)");
+            }
+        }
+        // This call will summon: the next one scans again (a summoning call is itself bounded by the summons limit).
+        gmMobsTick = Integer.MIN_VALUE;
+    }
+
+    private static RpcException liveRefusal(int cap, long live, long adding, String where) {
+        long room = Math.max(0, cap - live);
+        RpcException e = new RpcException(429, "limit", cap + " live mobs the game master summoned " + where + " is this server's limit ("
+                + live + " alive; this call adds " + adding + ")");
+        e.detail("limit", new com.google.gson.JsonPrimitive(cap));
+        e.detail("used", new com.google.gson.JsonPrimitive(live));
+        e.detail("needs", new com.google.gson.JsonPrimitive(adding));
+        e.detail("try", new com.google.gson.JsonPrimitive((room > 0 ? "summon at most " + room + " more here, " : "")
+                + "or summon them with {NoAI:1b} (they stand still and do not count), or remove some first"));
+        return e;
+    }
+
+    /** Whether the world's profile gives {@code kind} to the player's role (any thread: the last profile read). */
+    public boolean profileHolds(java.util.UUID id, String kind) {
+        ua.zentix.almighty.policy.Role role = Nodes.role(id);
+        if (role == ua.zentix.almighty.policy.Role.OWNER) return true;
+        var held = gm.profiles().active().kinds(role.id());
+        return held.contains(kind) || held.contains("*");
+    }
+
+    /** The lowest role whose {@code max_level} in {@code profile} reaches {@code level}; the owner when none does. */
+    private static ua.zentix.almighty.policy.Role lowestLevel(ua.zentix.almighty.policy.Profiles.Profile profile, int level) {
+        for (ua.zentix.almighty.policy.Role r : ua.zentix.almighty.policy.Role.values()) {
+            if (r == ua.zentix.almighty.policy.Role.OWNER) break;
+            var k = profile.roles().get(r.id());
+            if (k != null && k.maxLevel() >= level) return r;
+        }
+        return ua.zentix.almighty.policy.Role.OWNER;
+    }
+
+    /** The lowest role that holds {@code kind} in {@code profile}; the owner when none does. */
+    private static ua.zentix.almighty.policy.Role lowestHolding(ua.zentix.almighty.policy.Profiles.Profile profile, String kind) {
+        for (ua.zentix.almighty.policy.Role r : ua.zentix.almighty.policy.Role.values()) {
+            if (r != ua.zentix.almighty.policy.Role.OWNER && profile.kinds(r.id()).contains(kind)) return r;
+        }
+        return ua.zentix.almighty.policy.Role.OWNER;
+    }
+
+    /** Put a question to whoever decides it; one waiting for a player's answer chimes so it is not lost in busy chat (P25). */
+    public void prompt(Confirmations.Pending p) {
+        gm.decisions().prompt(p);
+        if (p.kind == Confirmations.Kind.REQUESTER) server.execute(() -> {
+            var who = server.getPlayerList().getPlayer(p.confirmer);
+            if (who != null) ua.zentix.almighty.feed.Status.chime(who, true);
+        });
+    }
+
+    /**
+     * The owner's {@code [safety] confirm_first} (ADR-4, E1.5): a request whose effects include a listed kind (or, as
+     * written before kinds, a listed command name) waits for its requester's yes to the exact call; owners and unasked
+     * calls are not asked, and the confirmed call itself runs. Server thread, in the task that then runs it.
+     */
+    private void confirmFirst(ua.zentix.almighty.bridge.Caller caller, Gate.Rights r, String method, JsonObject params,
+                              java.util.List<ua.zentix.almighty.policy.effect.Effect> list, boolean mayAsk) throws RpcException {
+        java.util.Set<String> first = gm.gate().confirmFirst();
+        if (first.isEmpty() || r.ticket() == null || Nodes.role(r.ticket().player()) == ua.zentix.almighty.policy.Role.OWNER) return;
+        String listed = ua.zentix.almighty.policy.effect.Effects.listed(first, list);
+        if (listed == null) return;
+        // The confirmed call itself: the requester's own yes, or an owner's or admin's [Allow] on an ask (that run carries
+        // the decider's ticket; the decider read the facts and the exact call, as the requester would have).
+        Confirmations.Pending running = Confirmations.running();
+        if (running != null && method.equals(running.method)
+                && (running.kind == Confirmations.Kind.ADMIN || r.ticket().player().equals(running.requester))) return;
+        if (!mayAsk) throw RpcException.conflict("Not run: \"" + listed + "\" waits for the player's yes (confirm_first) and a function asks only for its first line; send it as a call of its own");
+        Confirmations.Pending p = gm.decisions().confirmations().ask(Confirmations.Kind.REQUESTER, caller, method, params, r.ticket().player(),
+                ua.zentix.almighty.policy.Node.COMMAND, r.ticket().player(), r.ticket().name());
+        // What undo covers, from the effects read: the requester's [Undo] reverts block writes, so the question says so
+        // only for those (no destroy mode, whose drops stay; no execute store, which writes what the journal does not keep).
+        // A function is decided line by line, so its first line's effects say nothing of the rest: no claim for it.
+        if (method.equals("command") && !list.isEmpty() && list.stream().allMatch(e -> "blocks".equals(e.kind()) && e.also().isEmpty() && !e.path().contains("destroy")
+                && !e.command().toLowerCase(java.util.Locale.ROOT).matches(".*\\bstore\\b.*"))) p.undo = Confirmations.Undo.REVERTIBLE;
+        prompt(p);
+        throw Confirmations.waiting(p, r.ticket().name());
+    }
+
+    /**
+     * Principle 5 (E3.9, ADR-2): what undo cannot restore on others or the world is the owner's to decide. One question
+     * to the first owner online, whose yes runs this very call; with no owner online, a refusal that names them and says
+     * they are not online now, the ask kept in their inbox and the player told ({@link Gate#ownerDecidesOffline}).
+     */
+    private void askOwner(ua.zentix.almighty.bridge.Caller caller, Gate.Rights r, String method, JsonObject params,
+                          ua.zentix.almighty.policy.effect.Decide.Decision d) throws RpcException {
+        java.util.UUID owner = null;
+        String ownerName = null;
+        for (java.util.UUID id : gm.policies().current().owners()) {
+            var p = server.getPlayerList().getPlayer(id);
+            if (p != null) {
+                owner = id;
+                ownerName = Mc.name(p.getGameProfile());
+                break;
+            }
+        }
+        if (owner == null) {
+            RpcException e = new RpcException(403, "policy", "Not run yet: " + d.reason());
+            e.detail("layer", d.layer());
+            gm.gate().ownerDecidesOffline(caller, method, params, r, d.reason(), e);
+            throw e;
+        }
+        Confirmations.Pending p = gm.decisions().confirmations().ask(Confirmations.Kind.REQUESTER, caller, method, params, owner,
+                ua.zentix.almighty.policy.Node.COMMAND, r.ticket() == null ? null : r.ticket().player(),
+                r.ticket() == null ? "agent " + r.agent() : r.ticket().name());
+        prompt(p);
+        throw Confirmations.waiting(p, ownerName);
+    }
+
+    /**
+     * The deny list's commands (a command call's lines, a function's, a bot's typed commands) read on vanilla's parse
+     * on the server thread, before anyone is asked: 403 {@code denied}. One to four Brigadier parses per line (raw,
+     * trimmed, each with and without its slash), bounded by the call's line caps ({@code DenyList.check}). If the server
+     * does not answer in time the call is refused (fail closed): nothing ran.
+     */
+    public void denyCommands(String method, JsonObject params) throws RpcException {
+        CompletableFuture<Object> checked = gm.onMain(() -> {
+            DenyList.commands(server.getCommands().getDispatcher(), server.createCommandSourceStack(), method, params);
+            return null;
+        });
+        try {
+            checked.get(10, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (java.util.concurrent.ExecutionException e) {
+            if (e.getCause() instanceof RpcException r) throw r;
+        } catch (java.util.concurrent.TimeoutException e) {
+            checked.cancel(false);
+            throw new RpcException(503, "busy", "The server did not read the commands in time; nothing ran. Try again.");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new RpcException(503, "busy", "Interrupted before the commands were read; nothing ran.");
+        }
+    }
+
+    /**
+     * Content limits for commands (feedback F2), server thread, before anything runs: below owner, every command (or
+     * function line, macros filled in) is parsed with the source it will run with and refused if it names a
+     * never-built block, block data, a never-given or component item, a never-summoned entity or such NBT
+     * ({@link ua.zentix.almighty.policy.ContentLimits#check}); returns what the call takes from the hourly quotas,
+     * charged with {@link Gate#charge} just before it runs. Owners and in-process calls: nothing.
+     */
+    public ua.zentix.almighty.policy.ContentLimits.Amounts commandContent(ua.zentix.almighty.bridge.Caller caller, Gate.Rights r,
+            String method, JsonObject params, ua.zentix.almighty.act.CommandRunner.As as) throws RpcException {
+        if (caller.agent() == null || r == null || r.effective() == ua.zentix.almighty.policy.Role.OWNER) {
+            return ua.zentix.almighty.policy.ContentLimits.Amounts.NONE;
+        }
+        net.minecraft.commands.CommandSourceStack source = ua.zentix.almighty.act.CommandRunner.sourceFor(server,
+                new ua.zentix.almighty.bridge.Args(params, caller), as);
+        var dispatcher = server.getCommands().getDispatcher();
+        // E2.6: a content kind a row of the rights table grants these rights is not refused (none by default).
+        var held = gm.gate().contentLifted(r);
+        ua.zentix.almighty.policy.ContentLimits.Amounts total = ua.zentix.almighty.policy.ContentLimits.Amounts.NONE;
+        for (String c : Confirmations.commands(method, params)) {
+            String t = c.strip();
+            if (t.isEmpty() || t.startsWith("#")) continue;
+            total = total.plus(ua.zentix.almighty.policy.ContentLimits.check(dispatcher, server, source, t, gm.effects().table()).within(held));
+        }
+        return total;
+    }
+
+    /**
+     * Zones for commands (plan 4.7), server thread, before anything runs: below owner, each command (or function
+     * line) is checked where it runs and, while any zone denies build or command, at every coordinate it names
+     * ({@link ua.zentix.almighty.policy.CommandZones}).
+     */
+    /** Kinds that change what is at a place (summon, kill or rewrite entities, explode, take, harm): claims guard them (G95). */
+    static final java.util.Set<String> CLAIM_KINDS = java.util.Set.of("spawn", "world.explosive", "others.take", "others.harm", "others.prank");
+
+    public void commandZone(ua.zentix.almighty.bridge.Args a, ua.zentix.almighty.act.CommandRunner.As as, boolean function) throws RpcException {
+        if (a.caller().agent() == null || gm.gate().rights(a.caller(), a.raw()).effective() == ua.zentix.almighty.policy.Role.OWNER) return;
+        net.minecraft.commands.CommandSourceStack source = ua.zentix.almighty.act.CommandRunner.sourceFor(server, a, as);
+        // Claims too (rights audit M6): a command's block edits below owner go only where the requester may build
+        // (unasked: unclaimed only), as a build's do.
+        // A row lifting others.claims for these rights (G30) leaves claims out of it.
+        var subject = Gate.subject(gm.gate().rights(a.caller(), a.raw()));
+        boolean claimed = gm.claims().active() && !gm.claimsLifted(subject);
+        java.util.UUID requester = a.caller().requester();
+        ua.zentix.almighty.policy.CommandZones.Check check = (node, dim, lo, hi) -> {
+            gm.gate().zone(a.caller(), a.raw(), node, dim, lo, hi);
+            if (claimed && node == ua.zentix.almighty.policy.Node.BUILD) {
+                // The dimension the write lands in (execute in), not the caller's.
+                String refusal = gm.claimRefusal(subject, requester, ua.zentix.almighty.world.Dims.level(server, dim), lo[0], lo[2], hi[0], hi[2]);
+                if (refusal != null) throw ua.zentix.almighty.policy.ContentLimits.refusal(ua.zentix.almighty.policy.ContentLimits.CLAIMS, "Not run: " + refusal);
+            }
+        };
+        if (!gm.policies().current().guardsPlaces() && !claimed) {
+            // Nothing guards places: only the source position matters (a zone may still deny other nodes there).
+            net.minecraft.world.phys.Vec3 v = source.getPosition();
+            int[] p = {(int) Math.floor(v.x), (int) Math.floor(v.y), (int) Math.floor(v.z)};
+            check.zone(ua.zentix.almighty.policy.Node.COMMAND, ua.zentix.almighty.world.Dims.id(source.getLevel()), p, p);
+            return;
+        }
+        var dispatcher = server.getCommands().getDispatcher();
+        // Each command of a request starts from where the requester is when it runs, but all are checked from where
+        // they are now: after a command that moves them, relative places are refused (send them in a later call).
+        boolean moved = false;
+        for (String line : a.strings(function ? "lines" : "commands")) {
+            String low = line.strip().replaceFirst("^/", "").toLowerCase(java.util.Locale.ROOT);
+            if (!function && moved && (low.contains("~") || low.contains("^"))) {
+                throw new RpcException(403, "policy", "Not run: a command with relative places after one that moves you, while zones or"
+                        + " claims protect places; send it in a separate call");
+            }
+            if (!function && low.matches("(minecraft:)?(tp|teleport|spreadplayers|ride|spectate)\\b.*")) moved = true;
+            String t = line.strip();
+            if (function && (t.isEmpty() || t.startsWith("#"))) continue;
+            if (function) {
+                String why = ua.zentix.almighty.policy.CommandZones.unchecked(t);
+                if (why != null) throw new RpcException(403, "policy", "Not run: " + why + ", and zones or claims protect places on this server");
+            }
+            ua.zentix.almighty.policy.CommandZones.check(dispatcher, source, t, check);
+            // G95: what it acts on beyond blocks (entities it targets, where it summons) is checked against claims too,
+            // for the kinds that change what is there (CLAIM_KINDS), as a GM bot's act on the same entity is; going
+            // somewhere is not (claim mods let people in).
+            if (claimed) {
+                for (var e : gm.effects().read(source, java.util.List.of(t), requester)) {
+                    java.util.List<ua.zentix.almighty.policy.effect.Effect.At> at = new java.util.ArrayList<>();
+                    if (java.util.Collections.disjoint(e.kinds(), CLAIM_KINDS)) {
+                        // G122: a command that only reads still meets the claim where it names a container (data get
+                        // block; an execute condition's place is not among its places): what someone keeps in a claimed
+                        // chest is theirs to show.
+                        net.minecraft.server.level.ServerLevel level = ua.zentix.almighty.world.Dims.level(server, e.dim());
+                        for (int[] p : e.places()) {
+                            var chunk = level.getChunkSource().getChunkNow(p[0] >> 4, p[2] >> 4);
+                            if (chunk != null && chunk.getBlockEntity(new net.minecraft.core.BlockPos(p[0], p[1], p[2])) instanceof net.minecraft.world.Container) {
+                                at.add(new ua.zentix.almighty.policy.effect.Effect.At(e.dim(), p[0], p[1], p[2]));
+                            }
+                        }
+                        if (at.isEmpty()) continue;
+                    } else {
+                        // Its own places (where it summons, sets off) in the dimension it runs in, its targets where they stand.
+                        at.addAll(e.targetPlaces());
+                        for (int[] p : e.places()) at.add(new ua.zentix.almighty.policy.effect.Effect.At(e.dim(), p[0], p[1], p[2]));
+                    }
+                    for (var p : at) {
+                        String refusal = gm.claimRefusal(subject, requester, ua.zentix.almighty.world.Dims.level(server, p.dim()), p.x(), p.z(), p.x(), p.z());
+                        if (refusal != null) throw ua.zentix.almighty.policy.ContentLimits.refusal(ua.zentix.almighty.policy.ContentLimits.CLAIMS, "Not run: " + refusal);
+                    }
+                }
+            }
+        }
+    }
+}

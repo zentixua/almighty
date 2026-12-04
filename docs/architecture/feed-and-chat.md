@@ -16,7 +16,7 @@ Running commands and functions, chat markup and buttons, the feed, `/gm`, the pl
   scenario) carries one command of at most 256 characters, shown exactly on hover, run as the clicker's own request and
   decided by the table; it is never more than its sender may do: what the sending agent's own call would be refused
   when it is clicked (for the player it spoke for, or unasked at its floor: forgery, content limits, kinds, level, mod
-  commands at its own level; `GmServer.senderRefusal`) refuses the click; no formatting, control or format characters
+  commands at its own level; `EffectDecisions.senderRefusal`) refuses the click; no formatting, control or format characters
   in the command (`GmMarkupGameTests.aRunButtonIsTheClickersRequest`). A tp button's click is decided
   as the clicker's own command (`self.move` at the role's level; refused, the clicker is told who can allow it;
   `GmMarkupGameTests.aTeleportButtonIsDecidedByEffect`). Markup over 8192 characters, a tag over 512

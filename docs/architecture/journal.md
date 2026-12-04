@@ -101,7 +101,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   a block a recorded command's knock-on update breaks inside its box drops nothing, `CommandRecord.restores`, so
   putting it back duplicates nothing). Players and summons (F6): around an item command (`ITEMS` above) the players it targets
   are copied before and after (`audit/PlayerSnapshot`, about 8 µs per player), and an undo records its own slot
-  changes the same way (`GmServer.revertOthers`, so a redo gives them back); only inventory slots are copied (the GM
+  changes the same way (`Undo.revertOthers`, so a redo gives them back); only inventory slots are copied (the GM
   gives and takes items; nothing else about a player is its to put back), what changed is one delta record per
   player, and the index lists `players`. A player's
   effects, experience, game mode and place are not recorded: `teleport`, `spreadplayers`, `rotate`, `ride`, `effect`,
@@ -113,7 +113,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   a visit (`tp @s Bob`: Bob is only the destination, `Effect.visit`; a bot mounting someone's horse empty-handed likewise; any other use of someone's entity, a lead, bucket, name tag or shears, asks the owner below the owner). Entities a command spawned (`AT` above: new near its spawn place, passengers
   included; not players) get the tag `almighty.c<change>` and a record with a
   fingerprint of what they hold (`Journal.held`: every `/item` slot through `Entity.getSlot`). Undo
-  (`GmServer.revertOthers`; entities once, `entities_undone`; each player once, `restored`) discards loaded tagged
+  (`Undo.revertOthers`; entities once, `entities_undone`; each player once, `restored`) discards loaded tagged
   entities that still hold what they held (`missing`, `kept` for the rest: a dressed armour stand stays) and
   restores players as one plan per change (`PlayerSnapshot.restore`): a slot goes back only where it still holds
   what the change left (more of the same item keeps the later count, `slotBack`), and what the change took comes
@@ -124,7 +124,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   changes not made for that player that touched them: their slots, blocks in a claim they belong to
   (`Claims.claimedFor`: strangers kept out, they may build), blocks in chunks their own requests built in, entities
   tagged near them (32 blocks). `/almighty restore <change>` (their own typing or click) reverts only their part
-  (`GmServer.revert` with a `Journal.Part`: their delta, blocks in those chunks, entities near them or in them),
+  (`Undo.revert` with a `Journal.Part`: their delta, blocks in those chunks, entities near them or in them),
   asking and telling nobody, never marking the change undone; items it took from them come back only with what it
   gave others (`PlayerSnapshot.restore` with a victim; those slots are `taken` and skipped by a later undo). An
   agent's `undo {change, for}` with the victim's ticket and no `undo.any` falls back to that part (`part_of`).
@@ -181,7 +181,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   all or nothing, and the change is marked undone only when every piece finished. A block whose mod is gone is never written as air: its positions
   are skipped as conflicts named in `missing_mod` and the rest reverts (E0.10, `Journal.Records.missing`); the owner's
   force (`/almighty undo since … force`) also reverts positions whose new block is gone. `/almighty undo since <30m|12.30>
-  [agent|all] [force]` (level 4, `GmServer.undoSince`; a change with skipped blocks is not marked undone, so it stays revertible) reverts every change of that agent, its own `undo` calls included (G82; an undo whose target is in the window cancels out with it and both are left; all: every agent's,
+  [agent|all] [force]` (level 4, `Undo.undoSince`; a change with skipped blocks is not marked undone, so it stays revertible) reverts every change of that agent, its own `undo` calls included (G82; an undo whose target is in the window cancels out with it and both are left; all: every agent's,
   not the owner's own) since then, first closing the open minute-changes of rules (G4; a change still being
   written, as a running job, is named in the summary as `open`), newest first, each after the one before finished, with one summary line (conflicts,
   missing_mod, failed) (`GmJournalGameTests.undoSinceRevertsOnlyThatAgentNewestFirst`, `aMissingModsBlockIsSkippedTheRestReverts`).

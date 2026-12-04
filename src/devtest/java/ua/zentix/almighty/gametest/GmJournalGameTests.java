@@ -525,7 +525,7 @@ public final class GmJournalGameTests {
             var parse = dispatcher.parse(typed, h.getLevel().getServer().createCommandSourceStack());
             check(!parse.getReader().canRead() && parse.getExceptions().isEmpty() && parse.getContext().getCommand() != null, "does not parse: " + typed);
         }
-        java.util.concurrent.CompletableFuture<JsonObject> undone = gm.undoSince(since, "since-a", false);
+        java.util.concurrent.CompletableFuture<JsonObject> undone = gm.undo().undoSince(since, "since-a", false);
         h.succeedWhen(() -> {
             check(undone.isDone(), "still undoing");
             JsonObject r = undone.join();
@@ -554,7 +554,7 @@ public final class GmJournalGameTests {
         java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CompletableFuture<JsonObject>> undone = new java.util.concurrent.atomic.AtomicReference<>();
         h.startSequence()
                 .thenWaitUntil(() -> check(h.getLevel().getBlockState(p).isAir(), "since-a's undo took the block: " + h.getLevel().getBlockState(p)))
-                .thenExecute(() -> undone.set(gm.undoSince(since, "since-a", false)))
+                .thenExecute(() -> undone.set(gm.undo().undoSince(since, "since-a", false)))
                 .thenWaitUntil(() -> {
                     check(undone.get().isDone(), "still undoing");
                     check(undone.get().join().getAsJsonArray("reverted").size() >= 1, "the GM's undo is reverted: " + undone.get().join());
@@ -579,7 +579,7 @@ public final class GmJournalGameTests {
         java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CompletableFuture<JsonObject>> undone = new java.util.concurrent.atomic.AtomicReference<>();
         h.startSequence()
                 .thenWaitUntil(() -> check(h.getLevel().getBlockState(p).isAir(), "the agent's own undo took its block"))
-                .thenExecute(() -> undone.set(gm.undoSince(since, "since-a", false)))
+                .thenExecute(() -> undone.set(gm.undo().undoSince(since, "since-a", false)))
                 .thenWaitUntil(() -> {
                     check(undone.get().isDone(), "still undoing");
                     check(undone.get().join().getAsJsonArray("changes").isEmpty(), "the pair cancels out: " + undone.get().join());
@@ -600,7 +600,7 @@ public final class GmJournalGameTests {
         var change = gm.ruleChange(new ua.zentix.almighty.rules.Declarative.Creator("since-c", null, null), "since-rule");
         within(h, change, "setblock " + p.getX() + " " + p.getY() + " " + p.getZ() + " minecraft:gold_block");
         check(gm.journal().describe(change.id) instanceof JsonObject d && d.has("open"), "the rule's change is open");
-        java.util.concurrent.CompletableFuture<JsonObject> undone = gm.undoSince(since, "since-c", false);
+        java.util.concurrent.CompletableFuture<JsonObject> undone = gm.undo().undoSince(since, "since-c", false);
         h.succeedWhen(() -> {
             check(undone.isDone(), "still undoing");
             JsonObject r = undone.join();
@@ -636,7 +636,7 @@ public final class GmJournalGameTests {
                 check(at >= 0, "the change file names the diamond block");
                 System.arraycopy(to, 0, bytes, at, to.length);
                 java.nio.file.Files.write(file, bytes);
-                reverted.set(gm.revert(change, null, new JsonObject(), 0));
+                reverted.set(gm.undo().revert(change, null, new JsonObject(), 0));
             } catch (java.io.IOException | RpcException e) {
                 throw new GameTestAssertException("revert: " + e);
             }
@@ -754,7 +754,7 @@ public final class GmJournalGameTests {
             GmGameTests.call(h, "command", p).get(1, java.util.concurrent.TimeUnit.SECONDS);
             change = newest(gm);
             for (String k : kinds) check(!ua.zentix.almighty.world.Globals.fingerprint(server, k).equals(before.get(k)) || k.equals("time"), "not set: " + k);
-            result = gm.revert(change, null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
+            result = gm.undo().revert(change, null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
         } finally {
             gm.consistency().testLaneQuiet(false, owner);
             // Whatever happened, the world goes back now (tests beside this one share it).
@@ -801,7 +801,7 @@ public final class GmJournalGameTests {
             GmGameTests.call(h, "command", params("{\"commands\":[\"team add g17kept\"]}")).get(1, java.util.concurrent.TimeUnit.SECONDS);
             long change = newest(gm);
             server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "team join g17kept G17Someone");
-            result = gm.revert(change, null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
+            result = gm.undo().revert(change, null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
             check(ua.zentix.almighty.world.Globals.teams(server).contains("g17kept"), "a team joined since stays: " + result);
             check(result.getAsJsonObject("globals").has("conflicts"), "said as a conflict: " + result);
         } finally {
@@ -824,7 +824,7 @@ public final class GmJournalGameTests {
         try {
             GmGameTests.call(h, "function", params("{\"lines\":[\"difficulty %s\"]}", difficulty)).get(1, java.util.concurrent.TimeUnit.SECONDS);
             check(ua.zentix.almighty.world.Globals.fingerprint(server, "difficulty").equals(difficulty), "the function set the difficulty");
-            result = gm.revert(newest(gm), null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
+            result = gm.undo().revert(newest(gm), null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
         } finally {
             gm.consistency().testLaneQuiet(false, owner);
             if (!ua.zentix.almighty.world.Globals.fingerprint(server, "difficulty").equals(before)) {
@@ -869,7 +869,7 @@ public final class GmJournalGameTests {
         check(edited.getItem(0).is(net.minecraft.world.item.Items.EMERALD) && edited.getCustomName() != null && !barrel.isEmpty(),
                 "edited: " + edited.getItem(0) + " " + edited.getCustomName() + ", barrel empty " + barrel.isEmpty());
         long change = newest(gm);
-        JsonObject result = gm.revert(change, null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
+        JsonObject result = gm.undo().revert(change, null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
         var back = (net.minecraft.world.level.block.entity.ChestBlockEntity) h.getLevel().getBlockEntity(at);
         check(result.getAsJsonObject("block_entities").get("restored").getAsInt() == 2, "restored: " + result);
         check(back.getItem(0).is(net.minecraft.world.item.Items.DIAMOND) && back.getItem(0).getCount() == 4, "contents: " + back.getItem(0));
@@ -880,7 +880,7 @@ public final class GmJournalGameTests {
                 at.getX(), at.getY(), at.getZ())).get(1, java.util.concurrent.TimeUnit.SECONDS);
         long second = newest(gm);
         ((net.minecraft.world.level.block.entity.ChestBlockEntity) h.getLevel().getBlockEntity(at)).setItem(0, net.minecraft.world.item.ItemStack.EMPTY);
-        JsonObject refused = gm.revert(second, null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
+        JsonObject refused = gm.undo().revert(second, null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
         check(refused.getAsJsonObject("block_entities").get("conflicts").getAsInt() == 1, "a changed chest is a conflict: " + refused);
         check(((net.minecraft.world.level.block.entity.ChestBlockEntity) h.getLevel().getBlockEntity(at)).getItem(0).isEmpty(),
                 "the diamonds came back beside the taken emeralds");
@@ -909,7 +909,7 @@ public final class GmJournalGameTests {
         java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CompletableFuture<com.google.gson.JsonElement>> reverted = new java.util.concurrent.atomic.AtomicReference<>();
         h.runAfterDelay(2, () -> {
             try {
-                reverted.set(gm.revert(change, null, new JsonObject(), 0));
+                reverted.set(gm.undo().revert(change, null, new JsonObject(), 0));
             } catch (RpcException e) {
                 throw new GameTestAssertException("revert: " + e);
             }
@@ -960,7 +960,7 @@ public final class GmJournalGameTests {
         java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CompletableFuture<com.google.gson.JsonElement>> reverted = new java.util.concurrent.atomic.AtomicReference<>();
         h.runAfterDelay(2, () -> {
             try {
-                reverted.set(gm.revert(change, null, new JsonObject(), 0));
+                reverted.set(gm.undo().revert(change, null, new JsonObject(), 0));
             } catch (RpcException e) {
                 throw new GameTestAssertException("revert: " + e);
             }
@@ -1012,7 +1012,7 @@ public final class GmJournalGameTests {
         java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CompletableFuture<com.google.gson.JsonElement>> reverted = new java.util.concurrent.atomic.AtomicReference<>();
         h.runAfterDelay(2, () -> {
             try {
-                reverted.set(gm.revert(change, null, new JsonObject(), 0));
+                reverted.set(gm.undo().revert(change, null, new JsonObject(), 0));
             } catch (RpcException e) {
                 throw new GameTestAssertException("revert: " + e);
             }
@@ -1043,7 +1043,7 @@ public final class GmJournalGameTests {
             if (reverted.get() == null) {
                 check(h.getLevel().getBlockState(landed).is(Blocks.SAND), "the sand has not landed yet");
                 try {
-                    reverted.set(gm.revert(change, null, new JsonObject(), 0));
+                    reverted.set(gm.undo().revert(change, null, new JsonObject(), 0));
                 } catch (RpcException e) {
                     throw new GameTestAssertException("revert: " + e);
                 }

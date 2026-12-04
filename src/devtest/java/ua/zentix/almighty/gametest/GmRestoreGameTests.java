@@ -332,7 +332,7 @@ public final class GmRestoreGameTests {
         }
         h.succeedWhen(() -> {
             check(count(bob.player(), Items.EMERALD) == 5 && count(alex.player(), Items.EMERALD) == 0, "the emeralds went back from Alex to Bob");
-            check(!gm.reverting(id[1]), "the second restore has not run yet");
+            check(!gm.undo().reverting(id[1]), "the second restore has not run yet");
             check(count(bob.player(), Items.GOLD_INGOT) == 0, "no gold out of nothing while Alex's cannot be taken back");
             check(Affected.one(gm, bob.player(), id[1]) != null, "the gold stays Bob's to restore later");
             check(Affected.one(gm, bob.player(), id[0]) == null, "the emeralds are done");
@@ -384,7 +384,7 @@ public final class GmRestoreGameTests {
             check(h.getLevel().getBlockState(out).is(Blocks.GOLD_BLOCK), "the block outside his claim stays");
             check(!gm.journal().describe(id[0]).has("undone_by"), "the change is not marked undone");
             check(Affected.one(gm, bob.player(), id[0]) == null, "Bob's part is not offered again");
-            check(!gm.reverting(id[0]), "done");
+            check(!gm.undo().reverting(id[0]), "done");
             Claims.testSource(null);
             leave(h, bob, carol);
         });

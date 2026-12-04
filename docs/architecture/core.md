@@ -62,7 +62,7 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   owner default, `quota`, `areas`, `max_rules` and `max_world_notes` (429 `limit`), `rate`, `jobs` and the admin asks' `ask_limit` too
   (G34, G56; a player's 3 waiting questions and 1000 in all are stability caps marked `hard`: "No right on this server
   allows it") (`Dispatch.ownerDefault`, `DispatchTest.everyPolicyRefusalSaysWhoCanAllowIt`). Live caps
-  (`GmServer.liveCaps`, at decision time when a call or a rule's filled command summons living entities, by default
+  (`EffectDecisions.liveCaps`, at decision time when a call or a rule's filled command summons living entities, by default
   attributes, armor stands aside): `live_mobs` per requester (`Journal.summonTags`) and `live_mobs_area` per 4×4
   chunks around each command's own place and dimension (any GM summon tag), over loaded mobs with AI (scanned once
   per tick, again after a call that passed); NoAI ones (and `{NoAI:1b}` summons) do not count; over → 429 `limit`
@@ -78,6 +78,6 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   positions in all (`act/CommandVolume`, 400 "use build"): larger work uses `build`. The volume is read from the parse
   (E2.10): each box from its parsed corners per `execute` fork, summed over the forks (`CommandWalk.Walked.volume`
   of the two arguments the command's effect-table entry names as its `box`: fill, clone, fillbiome, setblock, a mod's by
-  its own table; `Amounts.volume`, set by `EffectReader`; the same box charges the blocks quota in `ContentLimits.check`), so a write repeated per entity counts once per entity it runs for; checked in `GmServer.decide` for
+  its own table; `Amounts.volume`, set by `EffectReader`; the same box charges the blocks quota in `ContentLimits.check`), so a write repeated per entity counts once per entity it runs for; checked in `EffectDecisions.decide` for
   the owner too, a function's lines cumulatively as they are decided, and a rule's command at each fire
   (`GmLimitsGameTests.fillVolumeCountsEveryFork`).

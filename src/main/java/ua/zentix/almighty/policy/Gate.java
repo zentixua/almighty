@@ -319,7 +319,7 @@ public final class Gate implements Dispatch.Check {
     /**
      * The owner's {@code [safety] confirm_first} for a method that is not a command ({@code build}, {@code give} …): the
      * requester confirms the exact call. Commands and functions are asked by their effect kinds where they are decided
-     * ({@code GmServer.decide}); nothing else asks the requester (ADR-4, E1.5: a needless question is a bug).
+     * ({@code EffectDecisions.decide}); nothing else asks the requester (ADR-4, E1.5: a needless question is a bug).
      */
     private void ownersConfirm(Caller caller, String method, JsonObject params, Rights r, Node node, boolean decided) throws RpcException {
         if (decided || confirmations == null || r.ticket == null || method.equals("command") || method.equals("function")) return;
@@ -404,7 +404,7 @@ public final class Gate implements Dispatch.Check {
         node = selfScoped(method, params, r.ticket, node);
         boolean decided = Confirmations.running() != null;
         // Below owner a command's forged "[Almighty] … [Allow]" is read on its parse where it is decided
-        // (GmServer.decide, Forgery.refusal). A bot's chat and sign lines are not commands but text others read: the
+        // (EffectDecisions.decide, Forgery.refusal). A bot's chat and sign lines are not commands but text others read: the
         // letters check reads them whole here.
         if (method.equals("bot.act") && r.effective() != Role.OWNER && params.get("actions") instanceof JsonArray actions) {
             for (JsonElement a : actions) {
@@ -453,7 +453,7 @@ public final class Gate implements Dispatch.Check {
         // limited as a player's are (one per 10 minutes each, the hourly total shared).
         if (!decided && confirmations != null && r.ceiling.atLeast(node.defaultRole())) {
             java.util.Set<String> ask = askAdmin();
-            // A command or function is asked by its effect kinds where it is decided (GmServer.decide); a method by its name.
+            // A command or function is asked by its effect kinds where it is decided (EffectDecisions.decide); a method by its name.
             if (!method.equals("command") && !method.equals("function") && ask.contains(method)) {
                 contentFirst(caller, method, params, r);
                 askAdmins(caller, method, params, r, node);
@@ -473,7 +473,7 @@ public final class Gate implements Dispatch.Check {
     /**
      * The owner's {@code [safety] ask_admin}: a request above the requester's rights (or the agent's own call above its
      * floor) of a listed kind waits for an admin who holds {@code node} (202 {@code pending}); for commands the kinds are
-     * the effects' ({@code GmServer.decide}, E1.6), for other methods the method. Limited and merged as admin asks are.
+     * the effects' ({@code EffectDecisions.decide}, E1.6), for other methods the method. Limited and merged as admin asks are.
      */
     public void askAdmins(Caller caller, String method, JsonObject params, Rights r, Node node) throws RpcException {
         Confirmations.Pending p = confirmations.ask(Confirmations.Kind.ADMIN, caller, method, params, null, node,
@@ -842,7 +842,7 @@ public final class Gate implements Dispatch.Check {
     /**
      * Principle 5 at the bot's decision point (G5): what undo cannot bring back, done to another player, is the owner's to
      * decide first unless the profile lifts that row ({@code owner_decides_unrestorable}). Null for the owner's own
-     * request (the requester's own role, whatever the agent's ceiling caps it to, as in {@code GmServer.decide}) and
+     * request (the requester's own role, whatever the agent's ceiling caps it to, as in {@code EffectDecisions.decide}) and
      * where the row does not ask; else why the act is refused.
      */
     public String unrestorableRefusal(String agent, UUID requester, String kind) {

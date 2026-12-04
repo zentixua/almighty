@@ -25,7 +25,7 @@ import java.util.UUID;
  *   <li>{@link Why#CLAIM}: blocks in chunks that were claimed when written, that they belong to now and where the
  *       change's requester may not build (a claim made afterwards, or the claim owner's own requests, never count);</li>
  *   <li>{@link Why#BUILD}: chunks where their own earlier requests built; the restore then puts back only the
- *       positions where the change overwrote exactly what their own change left ({@code GmServer.revert}).</li>
+ *       positions where the change overwrote exactly what their own change left ({@code Undo.revert}).</li>
  * </ul>
  * Server thread (claims are read there). The work is bounded: at most {@link #MAX_CHECKS} chunk checks per lookup;
  * each change lists at most 64 chunks per dimension (a larger one only by its box, which never counts here).

@@ -1367,6 +1367,8 @@ public final class Journal {
 
     private void load() {
         Path f = dir.resolve("index.json");
+        // A crash mid-save leaves its temporary file behind; the index itself is whole either way.
+        ua.zentix.almighty.platform.AtomicFiles.removeLeftovers(f);
         // No index yet (a crash before any change ended and the index was first saved): change files still count.
         if (!Files.isRegularFile(f)) {
             recover();

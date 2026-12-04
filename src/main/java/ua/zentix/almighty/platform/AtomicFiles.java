@@ -14,11 +14,14 @@ import java.nio.file.attribute.PosixFilePermissions;
  * full disk mid-write never leaves half a file. The JDK has no atomic write of its own, and vanilla's
  * {@code Util.safeReplaceFile} (level.dat) keeps a backup copy beside each file and is several renames, not one; so
  * every file the mod saves goes through here. The temporary name is unique ({@link Files#createTempFile}), so two
- * writers of one file never share it; on POSIX it is created readable by the server's OS user alone, and the saved
- * file keeps that.
+ * writers of one file never share it. On POSIX a replaced file keeps its mode, a new one gets the usual mode (less the
+ * umask), and a secret is readable by the server's OS user alone.
  */
 public final class AtomicFiles {
     private AtomicFiles() {}
+
+    private static final java.util.Set<java.nio.file.attribute.PosixFilePermission> OWNER_ONLY = PosixFilePermissions.fromString("rw-------");
+    private static final java.util.Set<java.nio.file.attribute.PosixFilePermission> USUAL = PosixFilePermissions.fromString("rw-r--r--");
 
     /** What goes into the file, written to the stream (closed afterwards). */
     @FunctionalInterface
@@ -42,14 +45,22 @@ public final class AtomicFiles {
     public static void write(Path file, boolean secret, Body body) throws IOException {
         Path dir = file.toAbsolutePath().getParent();
         Files.createDirectories(dir);
-        Path tmp = Files.createTempFile(dir, file.getFileName().toString(), ".tmp");
+        Path tmp;
         try {
-            if (secret) {
+            // Created with its mode, so no other user can open it between creation and a later chmod: a secret is
+            // owner-only (the umask can only take away), anything else gets the usual rw-r--r-- less the umask.
+            tmp = Files.createTempFile(dir, file.getFileName().toString(), ".tmp", PosixFilePermissions.asFileAttribute(secret ? OWNER_ONLY : USUAL));
+        } catch (UnsupportedOperationException noPosix) {
+            // Non-POSIX (Windows): the directory's default permissions.
+            tmp = Files.createTempFile(dir, file.getFileName().toString(), ".tmp");
+        }
+        try {
+            if (!secret && Files.exists(file)) {
                 try {
-                    // Restricted before anything is written: the secret never sits in a world-readable file.
-                    Files.setPosixFilePermissions(tmp, PosixFilePermissions.fromString("rw-------"));
-                } catch (UnsupportedOperationException ignored) {
-                    // Non-POSIX (Windows): the directory's default permissions.
+                    // A mode the owner gave the file stays.
+                    Files.setPosixFilePermissions(tmp, Files.getPosixFilePermissions(file));
+                } catch (UnsupportedOperationException noPosix) {
+                    // Nothing to keep.
                 }
             }
             try (OutputStream out = Files.newOutputStream(tmp)) {
@@ -63,6 +74,17 @@ public final class AtomicFiles {
             }
         } finally {
             Files.deleteIfExists(tmp);
+        }
+    }
+
+    /** Temporary files a crash left beside {@code file} (its name, then anything, then {@code .tmp}): removed. */
+    public static void removeLeftovers(Path file) {
+        Path dir = file.toAbsolutePath().getParent();
+        if (!Files.isDirectory(dir)) return;
+        try (var stale = Files.newDirectoryStream(dir, file.getFileName() + "*.tmp")) {
+            for (Path p : stale) Files.deleteIfExists(p);
+        } catch (IOException | RuntimeException e) {
+            // Left for the next start: they are only disk space.
         }
     }
 }

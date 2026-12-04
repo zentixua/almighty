@@ -629,11 +629,9 @@ public final class SignIn {
         return s.endsWith("/") ? s.substring(0, s.length() - 1) : s;
     }
 
+    /** {@code redirect_uris}: an array only (RFC 7591); a lone string is not one and gives none. */
     private static List<String> strings(JsonElement e) {
-        List<String> out = new ArrayList<>();
-        if (e == null || !e.isJsonArray()) return out;
-        for (JsonElement x : e.getAsJsonArray()) if (x.isJsonPrimitive()) out.add(x.getAsString());
-        return out;
+        return e != null && e.isJsonArray() ? ua.zentix.almighty.platform.JsonFields.strings(e) : List.of();
     }
 
     private static String param(String k, String v) {

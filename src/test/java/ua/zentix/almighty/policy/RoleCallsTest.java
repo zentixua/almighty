@@ -36,6 +36,10 @@ class RoleCallsTest {
         assertEquals(ZonedDateTime.of(2026, 11, 29, 6, 0, 0, 0, WARSAW).toInstant().toEpochMilli(),
                 RoleCalls.end(args("{\"until\": \"Tonight\"}"), WARSAW, evening));
         assertEquals(0, RoleCalls.end(args("{}"), WARSAW, evening), "neither: for good");
+        // role took only HH:MM before #592; role and grant now read until alike, "tonight" included.
+        assertEquals(ZonedDateTime.of(2026, 11, 29, 6, 0, 0, 0, WARSAW).toInstant().toEpochMilli(),
+                RoleCalls.end(args("{\"player\": \"Bob\", \"role\": \"builder\", \"until\": \"tonight\"}"), WARSAW, evening),
+                "a role call's until: tonight");
         assertThrows(RpcException.class, () -> RoleCalls.end(args("{\"duration\": \"soon\"}"), WARSAW, evening));
     }
 

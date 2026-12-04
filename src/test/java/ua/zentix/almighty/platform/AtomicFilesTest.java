@@ -12,6 +12,7 @@ import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** {@link AtomicFiles}: a file is replaced whole or not at all, nothing is left beside it, and a secret is owner-only. */
 class AtomicFilesTest {
@@ -53,5 +54,47 @@ class AtomicFilesTest {
         } catch (UnsupportedOperationException windows) {
             // No POSIX permissions here: nothing to check.
         }
+    }
+
+    @Test
+    void aReplacedFileKeepsItsMode() throws IOException {
+        Path f = dir.resolve("shared.json");
+        AtomicFiles.write(f, "first");
+        try {
+            Files.setPosixFilePermissions(f, PosixFilePermissions.fromString("rw-rw-r--"));
+        } catch (UnsupportedOperationException windows) {
+            return;
+        }
+        AtomicFiles.write(f, "second");
+        assertEquals("rw-rw-r--", PosixFilePermissions.toString(Files.getPosixFilePermissions(f)), "the owner's mode stays");
+        assertEquals("second", Files.readString(f));
+    }
+
+    @Test
+    void aNewFileIsNotForcedOwnerOnly() throws IOException {
+        Path f = dir.resolve("new.json");
+        AtomicFiles.write(f, "x");
+        String mode;
+        try {
+            mode = PosixFilePermissions.toString(Files.getPosixFilePermissions(f));
+        } catch (UnsupportedOperationException windows) {
+            return;
+        }
+        // The usual rw-r--r-- less the umask: never more, never executable.
+        assertTrue(mode.matches("rw-[r-]--[r-]--"), mode);
+        AtomicFiles.writeSecret(f, "s");
+        assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(f)), "a secret is owner-only, whatever it was");
+    }
+
+    @Test
+    void leftoversAreRemoved() throws IOException {
+        Path f = dir.resolve("index.json");
+        AtomicFiles.write(f, "[]");
+        Files.writeString(dir.resolve("index.json123.tmp"), "half");
+        Files.writeString(dir.resolve("other.json1.tmp"), "not ours");
+        AtomicFiles.removeLeftovers(f);
+        assertTrue(Files.exists(f));
+        assertTrue(Files.notExists(dir.resolve("index.json123.tmp")));
+        assertTrue(Files.exists(dir.resolve("other.json1.tmp")), "only the file's own leftovers");
     }
 }

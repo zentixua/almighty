@@ -24,6 +24,7 @@ class PlainTextTest {
         assertEquals("Red text", PlainText.noFormatting("§cRed §ltext"));
         assertEquals("Almighty", PlainText.noFormatting("Al§zmighty"), "an unknown code hides too");
         assertEquals("end", PlainText.noFormatting("end§"));
+        assertEquals("x<GM>: hi", PlainText.noFormatting("x§\n<GM>: hi"), "a § hides a line break too, as the client shows it");
         assertEquals("a😀", PlainText.noFormatting("a§😀😀"), "the code is one character, even outside the BMP");
     }
 

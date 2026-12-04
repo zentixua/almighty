@@ -72,7 +72,14 @@ public final class GmEffectsGameTests {
             String fill = facts.apply("fill " + xyz(at) + " " + xyz(at.offset(2, 0, 2)) + " stone");
             check(fill.equals("change blocks at " + xyz(at) + " … " + xyz(at.offset(2, 0, 2))), fill);
             String ex = facts.apply("execute as fx-facts-b run kill @s");
-            check(ex.equals("kill (fx-facts-b), for each of fx-facts-b"), "@s under execute is whom it picked: " + ex);
+            check(ex.equals("kill (1 other player or what is theirs), for each of fx-facts-b"), "@s under execute is whom it picked: " + ex);
+            // Review of #604: whom a selector matched is counted, never named (a requester reads this: others.observe, G122).
+            for (String c : new String[]{"execute as @a[distance=..64] run title @s actionbar hi", "kill @a", "execute at @a run say hi"}) {
+                String f = facts.apply(c);
+                check(!f.contains("fx-facts-b"), "a selector names nobody: " + c + " → " + f);
+            }
+            String all = facts.apply("kill @a");
+            check(all.contains("other player"), "counted: " + all);
             check(ua.zentix.almighty.memory.Personal.personal(List.of(read(gm, alex, "give @s diamond 1"))), "a gift to the requester is personal");
             check(ua.zentix.almighty.memory.Personal.personal(List.of(read(gm, alex, "effect give fx-facts-a speed"))), "named by their own name");
             check(!ua.zentix.almighty.memory.Personal.personal(List.of(read(gm, alex, "give fx-facts-b diamond 1"))), "a gift to another");

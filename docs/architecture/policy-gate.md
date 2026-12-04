@@ -49,7 +49,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   so [Undo] still reverts the whole request after a restart; the request's own `undo` calls are no members, G85: the newest change holds the list, members name it in
   `group_of`, E3.11); `/almighty undo
   <job>` works for that player or level 4, answering in their language, once (N7, N8). `policy/Confirmations` + `Decisions` + `Prompts`: the one requester
-  question (ADR-4, E1.5; the default questions, `SAFE`/`SELF_ONLY`, the teleport partner and the level pre-check are
+  question (ADR-4, E1.5; the old default questions, the teleport partner and the level pre-check are
   deleted) is the owner's `[safety] confirm_first`: effect kinds or methods (a command name is a parse error naming
   `/almighty check`, PURGE-345); a command call meeting it is asked where it is decided
   (`EffectDecisions.confirmFirst`, `Effects.listed` over the effects read: a kind or a kind beside it), a function only for its first line (a later one 409), a rule's command refused,
@@ -59,8 +59,8 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   line of at most 80 characters, no formatting, brackets or quotes, dropped when it spells the mod's name or its own
   labels in either language) in quotes, marked as the agent's words, then always the server's own facts
   (`policy/Facts`: the action in plain words and its target; a command's from the effects its decision read from the
-  parse, `Effect.args`: whom its selectors and names matched, the blocks its places resolve to, an `execute`'s as and
-  at by name; without effects (an ask made before the call is decided) the number of commands; other methods from
+  parse, `Effect.args`: whom it acts on (a player the command names by name, those a selector matched counted, so a
+  requester is never told who stands where), the blocks its places resolve to, an `execute`'s as and at; without effects (an ask made before the call is decided) the number of commands; other methods from
   their parameters), `[Allow]`/`[Deny]`/`[Details]` (the line ends there for clients that click; the typed `/almighty confirm|deny|show
   <nonce>`, 8 hex characters, five unknown ones in 10 minutes lock that player's lookups, and the exact call written
   out only without clicks: Bedrock, the console); the exact call on hover and behind `show`; the requester's question

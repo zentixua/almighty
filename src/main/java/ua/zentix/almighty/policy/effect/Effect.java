@@ -55,14 +55,15 @@ public record Effect(String command, boolean parsed, List<String> path, String m
     }
 
     /**
-     * Whom a selector or player name matched when it was read: the requester (or what is theirs), other players (or
-     * what is theirs, a named mob) by name, and how many other entities.
+     * Whom a selector or player name matched when it was read: the requester (or what is theirs), other players (or what
+     * is theirs, a named mob) by name where the command named them ({@code players}), counted where a selector matched
+     * them ({@code others}: a requester is never told who stands where), and how many other entities.
      */
-    public record Who(boolean self, List<String> players, int entities) {
+    public record Who(boolean self, List<String> players, int others, int entities) {
         public Who plus(Who o) {
             java.util.LinkedHashSet<String> names = new java.util.LinkedHashSet<>(players);
             names.addAll(o.players);
-            return new Who(self || o.self, List.copyOf(names), entities + o.entities);
+            return new Who(self || o.self, List.copyOf(names), others + o.others, entities + o.entities);
         }
     }
 

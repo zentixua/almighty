@@ -244,7 +244,7 @@ master's own short summary in quotes, marked as its words, then what really runs
 and its target, taken from the call itself), with `[Allow]`, `[Deny]` and `[Details]`:
 
 ```
-[Almighty] Almighty asks to “clear the arena”. Will run: kill (every player). [Allow] [Deny] [Details] (answer within 2 min)
+[Almighty] Almighty asks to “clear the arena”. Will run: kill (2 other players or what is theirs). [Allow] [Deny] [Details] (answer within 2 min)
 ```
 
 The summary is optional, at most 80 characters, and can never hide or change the server's part. The question ends

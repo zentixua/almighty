@@ -53,7 +53,9 @@ public final class Facts {
     static final String MORE = "almighty.fact.more";
     /** "run N commands" (no effects read): its key takes a plural ending. */
     static final String COMMANDS = "almighty.fact.commands";
-    private static final Set<String> PLURAL = Set.of(MORE, COMMANDS);
+    /** "N other players or what is theirs" (a selector's matches, counted): its key takes a plural ending. */
+    static final String OTHERS = "almighty.fact.others";
+    private static final Set<String> PLURAL = Set.of(MORE, COMMANDS, OTHERS);
 
     /** Parts shown one after another, joined with ", " (the who and where of an execute chain). */
     public record Join(List<Object> parts) {}
@@ -102,9 +104,19 @@ public final class Facts {
      * order (a function asked before its first line: that line's alone, the rest counted); null when none was read.
      */
     public static List<Fact> of(String method, JsonObject p, String requesterName, List<Effect> effects) {
+        Described d = null;
+        if (effects != null && !effects.isEmpty()) {
+            d = new Described();
+            for (Effect e : effects) d.add(e, requesterName);
+        }
+        return of(method, p, d);
+    }
+
+    /** The facts of a call whose commands' effects were described as they were decided ({@code d}; null: none read). */
+    public static List<Fact> of(String method, JsonObject p, Described d) {
         List<Fact> out = new ArrayList<>();
         switch (method) {
-            case "command", "function" -> commands(method, p, requesterName, effects, out);
+            case "command", "function" -> commands(method, p, d, out);
             case "build" -> out.add(build(p));
             case "script" -> out.add(p.has("name") ? new Fact("almighty.fact.script_named", word(JsonFields.string(p, "name", "?")))
                     : new Fact("almighty.fact.script_code"));
@@ -124,7 +136,44 @@ public final class Facts {
         return out;
     }
 
-    private static void commands(String method, JsonObject p, String requesterName, List<Effect> effects, List<Fact> out) {
+    /** Distinct risky commands one call's facts keep in words, at most (the rest counted in "and N more"). */
+    static final int MAX_RISKY = 8;
+
+    /**
+     * A call's commands described one effect at a time, as they are decided (a function's lines at their turn), in
+     * bounded memory: the distinct risky ones up to {@link #MAX_RISKY}, the first {@link #MAX_COMMANDS} distinct quiet
+     * ones, and a count of the rest. Anything but a plainly harmless command comes first and is never folded into
+     * "and N more" while there is room (review: a kill behind three harmless lines). Thread-safe.
+     */
+    public static final class Described {
+        private final Map<String, Fact> risky = new LinkedHashMap<>(), quiet = new LinkedHashMap<>();
+        private long folded, read;
+
+        public synchronized void add(Effect e, String requesterName) {
+            read++;
+            Fact f = command(e, requesterName);
+            Map<String, Fact> into = quiet(e) ? quiet : risky;
+            String key = english(List.of(f));
+            if (into.containsKey(key)) return;
+            if (into.size() >= (into == risky ? MAX_RISKY : MAX_COMMANDS)) folded++;
+            else into.put(key, f);
+        }
+
+        /** The facts of a call with {@code lines} commands: those described, then "and N more" for the rest. */
+        synchronized void facts(long lines, List<Fact> out) {
+            out.addAll(risky.values());
+            int shown = 0;
+            for (Fact f : quiet.values()) {
+                if (out.size() >= MAX_COMMANDS) break;
+                out.add(f);
+                shown++;
+            }
+            long more = quiet.size() - shown + folded + Math.max(0, lines - read);
+            if (more > 0) out.add(new Fact(MORE, String.valueOf(more)));
+        }
+    }
+
+    private static void commands(String method, JsonObject p, Described d, List<Fact> out) {
         // Comments and blank lines run nothing.
         int lines = 0;
         for (String c : Confirmations.commands(method, p)) {
@@ -135,26 +184,11 @@ public final class Facts {
             out.add(new Fact("almighty.fact.method", method));
             return;
         }
-        if (effects == null || effects.isEmpty()) {
+        if (d == null) {
             out.add(new Fact(COMMANDS, String.valueOf(lines)));
             return;
         }
-        // Anything but a plainly harmless command comes first and is never folded into "and N more" (review: a kill
-        // behind three harmless lines).
-        Map<String, Fact> risky = new LinkedHashMap<>(), safe = new LinkedHashMap<>();
-        for (Effect e : effects) {
-            Fact f = command(e, requesterName);
-            (quiet(e) ? safe : risky).putIfAbsent(english(List.of(f)), f);
-        }
-        out.addAll(risky.values());
-        int shown = 0;
-        for (Fact f : safe.values()) {
-            if (out.size() >= MAX_COMMANDS) break;
-            out.add(f);
-            shown++;
-        }
-        long more = safe.size() - shown + Math.max(0, lines - effects.size());
-        if (more > 0) out.add(new Fact(MORE, String.valueOf(more)));
+        d.facts(lines, out);
     }
 
     /** All facts in one line, joined with "; ". */
@@ -258,12 +292,17 @@ public final class Facts {
         return requesterName != null ? word(requesterName) : new Fact("almighty.fact.sel.s");
     }
 
-    /** Whom a selector or name matched, in words: the requester, other players by name (the first few), other entities counted. */
+    /**
+     * Whom a selector or name matched, in words: the requester, other players the command named by name (the first
+     * few), those a selector matched and other entities counted.
+     */
     static Object who(Effect.Who w, String requesterName) {
         List<Object> parts = new ArrayList<>();
         if (w.self()) parts.add(requesterName != null ? word(requesterName) : new Fact("almighty.fact.sel.s"));
         for (int i = 0; i < Math.min(MAX_NAMES, w.players().size()); i++) parts.add(word(w.players().get(i)));
         if (w.players().size() > MAX_NAMES) parts.add(new Fact("almighty.fact.players_more", String.valueOf(w.players().size() - MAX_NAMES)));
+        // Players a selector matched are counted, never named: a requester reads this (others.observe, G122).
+        if (w.others() > 0) parts.add(new Fact(OTHERS, String.valueOf(w.others())));
         if (w.entities() > 0) parts.add(new Fact("almighty.fact.entities", String.valueOf(w.entities())));
         if (parts.isEmpty()) return new Fact("almighty.fact.nobody");
         return parts.size() == 1 ? parts.get(0) : new Join(parts);

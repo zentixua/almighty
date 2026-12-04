@@ -568,7 +568,7 @@ public final class GmServer {
             dim = m.dim();
         }
         // Personal by the effects its commands were decided on (their targets all the requester's own); no other call is.
-        boolean personal = player != null && ua.zentix.almighty.memory.Personal.personal(effectDecisions.decided(change));
+        boolean personal = player != null && effectDecisions.decided().personal(change);
         memory.log(new ua.zentix.almighty.memory.Memory.Entry(now, player, name, request, method,
                 ua.zentix.almighty.policy.Summary.of(params), detail, dim, pos, personal, flags));
     }
@@ -750,8 +750,8 @@ public final class GmServer {
             if (!exact.isEmpty()) exact.append('\n');
             exact.append(Confirmations.render(c.method(), c.params()));
         }
-        // A command call's facts come from the effects it was decided on (read with the requester's own source).
-        var facts = ua.zentix.almighty.policy.Facts.of(lead.method(), lead.params(), Mc.name(p.getGameProfile()), effectDecisions.decided(lead.change()));
+        // A command call's facts were described from the effects it was decided on (read with the requester's own source).
+        var facts = ua.zentix.almighty.policy.Facts.of(lead.method(), lead.params(), effectDecisions.decided().facts(lead.change()));
         // A change of it that is not fully undoable (truncated, failed: E0.11) is said beside [Undo].
         boolean partial = false;
         for (var c : done.calls()) {

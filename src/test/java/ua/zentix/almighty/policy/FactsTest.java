@@ -47,11 +47,11 @@ class FactsTest {
     }
 
     static Effect.Arg who(String... players) {
-        return new Effect.Arg("@x", false, new Effect.Who(false, List.of(players), 0));
+        return new Effect.Arg("@x", false, new Effect.Who(false, List.of(players), 0, 0));
     }
 
     static Effect.Arg self() {
-        return new Effect.Arg("@s", false, new Effect.Who(true, List.of(), 0));
+        return new Effect.Arg("@s", false, new Effect.Who(true, List.of(), 0, 0));
     }
 
     static Effect.Arg text(String t) {
@@ -97,13 +97,47 @@ class FactsTest {
     void whomTheParseMatched() {
         assertEquals("kill (nobody right now)", en(fx("kill", "spawn", NONE, "targets", who())));
         assertEquals("kill (3 creatures and objects)", en(fx("kill", "spawn", EffectTable.Target.ENTITIES,
-                "targets", new Effect.Arg("@e", false, new Effect.Who(false, List.of(), 3)))));
+                "targets", new Effect.Arg("@e", false, new Effect.Who(false, List.of(), 0, 3)))));
         assertEquals("kill (Alex, A, B, C, D, E, 2 more)", en(fx("kill", "others.harm", OTHERS,
-                "targets", new Effect.Arg("@a", false, new Effect.Who(true, List.of("A", "B", "C", "D", "E", "F", "G"), 0)))));
+                "targets", new Effect.Arg("@a", false, new Effect.Who(true, List.of("A", "B", "C", "D", "E", "F", "G"), 0, 0)))));
         // A command no effect table classifies (a mod's) is named as the parse named it.
         Effect mod = new Effect("explode big", true, List.of("explode"), null, Effect.MODS, Set.of(), NONE, Map.of(), true, "minecraft:overworld",
                 List.of(), ua.zentix.almighty.policy.ContentLimits.Amounts.NONE, 0, 1, null);
         assertEquals("run the command /explode", en(List.of(mod), "explode big"));
+    }
+
+    /**
+     * Review of #604: players a selector matched are counted, never named, so a requester's question or receipt never
+     * tells them who stands where (others.observe, G122); a player the command names is named.
+     */
+    @Test
+    void aSelectorsPlayersAreCountedNotNamed() {
+        Effect.Arg near = new Effect.Arg("@a[distance=..30]", false, new Effect.Who(true, List.of(), 2, 0));
+        String s = en(fx("title", "chat.all", OTHERS, "execute.as", near, "targets", new Effect.Arg("@s", false, new Effect.Who(true, List.of(), 2, 0))));
+        assertEquals("show a title (Alex, 2 other players or what is theirs), for each of Alex, 2 other players or what is theirs", s);
+        assertEquals("kill (1 other player or what is theirs)", en(fx("kill", "others.harm", OTHERS, "targets",
+                new Effect.Arg("@p", false, new Effect.Who(false, List.of(), 1, 0)))));
+        var ru = Facts.of("command", cmd("kill @a"), "Alex", List.of(fx("kill", "others.harm", OTHERS, "targets",
+                new Effect.Arg("@a", false, new Effect.Who(false, List.of(), 3, 0)))));
+        assertEquals("убить (3 других игрока или их вещи)", fallbacks(Facts.component(ru, "ru_ru")));
+    }
+
+    /** A long call is described in bounded memory: a few risky commands named, the rest counted, quiet ones folded. */
+    @Test
+    void aLongCallIsDescribedInBoundedMemory() {
+        Facts.Described d = new Facts.Described();
+        String[] lines = new String[10_000];
+        for (int i = 0; i < lines.length; i++) {
+            lines[i] = "kill P" + i;
+            d.add(fx("kill", "others.harm", OTHERS, "targets", who("P" + i)), "Alex");
+        }
+        JsonObject fn = new JsonObject();
+        com.google.gson.JsonArray a = new com.google.gson.JsonArray();
+        for (String l : lines) a.add(l);
+        fn.add("lines", a);
+        var facts = Facts.of("function", fn, d);
+        assertEquals(Facts.MAX_RISKY + 1, facts.size(), "the risky ones up to the bound, then a count");
+        assertTrue(Facts.english(facts).endsWith("and " + (10_000 - Facts.MAX_RISKY) + " more commands"), Facts.english(facts));
     }
 
     /** Under execute, whom it runs as and at is named, and @s of the command it runs is whom execute picked. */

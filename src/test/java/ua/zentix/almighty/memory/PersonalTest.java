@@ -25,7 +25,7 @@ class PersonalTest {
     }
 
     private static Effect.Arg who(boolean self, int entities, String... players) {
-        return new Effect.Arg("@x", false, new Effect.Who(self, List.of(players), entities));
+        return new Effect.Arg("@x", false, new Effect.Who(self, List.of(players), 0, entities));
     }
 
     private static final EffectTable.Target SELF = EffectTable.Target.SELF, OTHERS = EffectTable.Target.OTHERS, NONE = EffectTable.Target.NONE;
@@ -44,7 +44,7 @@ class PersonalTest {
             assertFalse(Personal.personal(List.of(e)), e.command());
         }
         assertFalse(Personal.personal(List.of(fx("give", "self.items", SELF), fx("give", "others.give", OTHERS))), "one command for another");
-        assertFalse(Personal.personal(null), "not a command call");
+        assertFalse(Personal.personal((List<Effect>) null), "not a command call");
         assertFalse(Personal.personal(List.of()), "nothing read");
     }
 }

@@ -156,6 +156,8 @@
   "almighty.fact.entities": "%s creatures and objects",
   "almighty.fact.nobody": "nobody right now",
   "almighty.fact.players_more": "%s more",
+  "almighty.fact.others.one": "%s other player or what is theirs",
+  "almighty.fact.others.many": "%s other players or what is theirs",
   "almighty.fact.function": "run the function %s",
   "almighty.fact.function_later": "schedule the function %s",
   "almighty.undo.started": "Undoing it. Blocks changed since then stay as they are.",

@@ -140,6 +140,38 @@ public final class GmDecideGameTests {
         h.succeed();
     }
 
+    /**
+     * #586: a command call's receipt facts and the memory's privacy label are kept by its change from the effects it was
+     * decided on (EffectDecisions.record), and the memory's log reads the label: a gift to oneself is theirs alone.
+     */
+    @GameTest(template = "floor", batch = "gm_decide_facts")
+    public static void aCallsFactsAndPrivacyAreKeptByItsChange(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "dc-facts1", UUID.randomUUID());
+        try {
+            byEffect(h, gm, "survival-friends", UUID.randomUUID());
+            String t = ticket(h, gm, alex, "a shell please");
+            JsonObject p = commands(t, "give @s minecraft:nautilus_shell 2");
+            check(allOk(run(gm, p)), "ran");
+            JsonObject latest = gm.journal().latestFor(alex.getUUID());
+            check(latest != null, "a change for the player");
+            long change = latest.get("id").getAsLong();
+            var described = gm.effectDecisions().decided().facts(change);
+            check(described != null, "facts kept by the change " + change);
+            String facts = ua.zentix.almighty.policy.Facts.english(ua.zentix.almighty.policy.Facts.of("command", p, described));
+            check(facts.equals("give 2 × minecraft:nautilus_shell to dc-facts1"), "the receipt's facts: " + facts);
+            check(gm.effectDecisions().decided().personal(change), "a gift to oneself is personal");
+            String own = gm.memory().context(alex.getUUID(), "dc-facts1", null, null, null);
+            String other = gm.memory().context(UUID.randomUUID(), "someone", null, null, null);
+            check(own.contains("nautilus_shell") && !other.contains("nautilus_shell"), "the memory's log shows it to them alone: " + own + " | " + other);
+        } finally {
+            restore(h, gm, before);
+            remove(h, alex);
+        }
+        h.succeed();
+    }
+
     /** 29.11 R27/R41: data get asked twice; by effect it is a read and runs. */
     @GameTest(template = "floor", batch = "gm_decide_data")
     public static void dataGetUnasked(GameTestHelper h) throws Exception {

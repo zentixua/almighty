@@ -271,7 +271,8 @@ public final class EffectDecisions {
     /** A call's commands decided by effect: who they run as, what they take from the quotas, and the decision. */
     public record ByEffect(ua.zentix.almighty.act.CommandRunner.As as, ua.zentix.almighty.policy.ContentLimits.Amounts takes,
                            java.util.List<ua.zentix.almighty.policy.effect.Effect> effects,
-                           ua.zentix.almighty.policy.effect.Decide.Decision decision, long explosions, double size) {}
+                           ua.zentix.almighty.policy.effect.Decide.Decision decision, long explosions, double size,
+                           String requesterName) {}
 
     /** The server tick of the last decision by effect (GameTest: decided and run in the same task). */
     private volatile int decidedAt = -1;
@@ -409,42 +410,24 @@ public final class EffectDecisions {
             }
             if (live > 0) liveCaps(requester, caller.name(), list, source);
         }
-        decided(list);
-        return new ByEffect(new ua.zentix.almighty.act.CommandRunner.As(d.level(), player), takes, list, d, explosions, size);
+        String requesterName = deciderOp >= 0 ? approved.requesterName : r.ticket() == null ? null : r.ticket().name();
+        return new ByEffect(new ua.zentix.almighty.act.CommandRunner.As(d.level(), player), takes, list, d, explosions, size, requesterName);
     }
 
-    /** Changes whose decided effects are kept ({@link #decided(long)}): the newest calls, far more than wait for a receipt. */
-    static final int MAX_DECIDED = 512;
+    /** What recent calls' commands were decided on, by change: their receipts' facts and the memory's privacy label. */
+    private final DecidedCalls decided = new DecidedCalls();
+
+    public DecidedCalls decided() {
+        return decided;
+    }
 
     /**
-     * The effects each recent call's commands were decided on, by the call's change (a function's lines in order):
-     * what its receipt's facts ({@code policy/Facts}) and the memory's privacy label ({@code memory/Personal}) read, so
-     * neither reads command text. The oldest go first past {@link #MAX_DECIDED}.
+     * Keep what {@code d}'s commands were decided on for the receipt and the memory, under the running call's change:
+     * called once nothing more can stop them (zones, holds, volume), just before they run.
      */
-    private final java.util.Map<Long, java.util.List<ua.zentix.almighty.policy.effect.Effect>> decided = java.util.Collections.synchronizedMap(
-            new java.util.LinkedHashMap<>() {
-                @Override
-                protected boolean removeEldestEntry(java.util.Map.Entry<Long, java.util.List<ua.zentix.almighty.policy.effect.Effect>> eldest) {
-                    return size() > MAX_DECIDED;
-                }
-            });
-
-    private void decided(java.util.List<ua.zentix.almighty.policy.effect.Effect> list) {
+    public void record(ByEffect d) {
         ua.zentix.almighty.audit.Journal.Change change = ua.zentix.almighty.audit.Journal.current();
-        if (change == null || list.isEmpty()) return;
-        decided.merge(change.id, java.util.List.copyOf(list), (before, more) -> {
-            java.util.List<ua.zentix.almighty.policy.effect.Effect> all = new java.util.ArrayList<>(before);
-            all.addAll(more);
-            return java.util.List.copyOf(all);
-        });
-    }
-
-    /**
-     * What the commands of the call that made change {@code change} were decided on, in order; null when none was
-     * (not a command call, an in-process one, or gone from the {@link #MAX_DECIDED} newest). Any thread.
-     */
-    public java.util.List<ua.zentix.almighty.policy.effect.Effect> decided(long change) {
-        return change <= 0 ? null : decided.get(change);
+        if (change != null) decided.record(change.id, d.effects(), d.requesterName());
     }
 
     /**

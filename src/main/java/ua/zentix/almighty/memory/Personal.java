@@ -21,14 +21,18 @@ public final class Personal {
      */
     public static boolean personal(List<Effect> effects) {
         if (effects == null || effects.isEmpty()) return false;
-        for (Effect e : effects) {
-            if (!e.parsed() || e.refusal() != null || e.unknownTargets() || e.target() != EffectTable.Target.SELF || !e.others().isEmpty()) return false;
-            for (String k : e.kinds()) if (!k.startsWith("self.") && !k.equals("chat.reply")) return false;
-            // The target class is the widest seen (the requester's own outranks a mob): any other entity a selector or an
-            // execute matched makes it no longer theirs alone.
-            for (Effect.Arg a : e.args().values()) {
-                if (a.who() != null && (a.who().entities() > 0 || !a.who().players().isEmpty())) return false;
-            }
+        for (Effect e : effects) if (!personal(e)) return false;
+        return true;
+    }
+
+    /** One command's share of {@link #personal(List)}: it acts on its requester alone. */
+    public static boolean personal(Effect e) {
+        if (!e.parsed() || e.refusal() != null || e.unknownTargets() || e.target() != EffectTable.Target.SELF || !e.others().isEmpty()) return false;
+        for (String k : e.kinds()) if (!k.startsWith("self.") && !k.equals("chat.reply")) return false;
+        // The target class is the widest seen (the requester's own outranks a mob): any other entity or player a
+        // selector or an execute matched makes it no longer theirs alone.
+        for (Effect.Arg a : e.args().values()) {
+            if (a.who() != null && (a.who().entities() > 0 || a.who().others() > 0 || !a.who().players().isEmpty())) return false;
         }
         return true;
     }

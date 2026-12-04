@@ -224,6 +224,24 @@ public final class GmSafetyGameTests {
     }
 
     /**
+     * #591: "ran: false" (no branch ran, so no undo mark and no lane check) is read on the parse: only an execute whose
+     * branch is not a function or return, since a function that never returns reports no result although it ran.
+     */
+    @GameTest(template = "floor", batch = "gm_safety")
+    public static void onlyAnExecuteMayRunNothing(GameTestHelper h) {
+        var server = gm(h).server();
+        var dispatcher = server.getCommands().getDispatcher();
+        var source = server.createCommandSourceStack();
+        java.util.function.Predicate<String> may = c -> ua.zentix.almighty.act.CommandRunner.mayRunNothing(server, dispatcher.parse(c, source));
+        check(may.test("execute if entity @e[tag=nobody_here] run say hi"), "an execute branch");
+        check(may.test("execute as @a at @s run setblock ~ ~ ~ stone"), "an execute branch into setblock");
+        check(!may.test("function almighty_test:anything"), "a function runs without a result");
+        check(!may.test("execute as @a run function almighty_test:anything"), "an execute into a function");
+        check(!may.test("time set day"), "a plain command reports its result");
+        h.succeed();
+    }
+
+    /**
      * #591: a selector in shown text passes below owner only where vanilla's selector parser says it matches players
      * only (a mob's or item's name could spell the marker): read on the game's parse, not a pattern over the text.
      */

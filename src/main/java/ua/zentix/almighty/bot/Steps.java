@@ -460,6 +460,10 @@ final class Steps {
                 }
                 if (denied != null) {
                     out.addProperty("refused", denied);
+                    // As every refused act (G64): who can allow it in the bot's inbox, and the requester told.
+                    if (ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm) {
+                        gm.bots().refused(bot, "chat /" + command, denied, bot.requester());
+                    }
                     return true;
                 }
                 if (unsigned && SignableCommand.hasSignableArguments(server.getCommands().getDispatcher().parse(command, source))) {

@@ -130,7 +130,11 @@ public final class FeedListeners {
         // Only commands typed by the player: a GM command as the player (commandAs) is not their command.
         if (!(Mc.typedBy(parse.getContext().getSource()) instanceof ServerPlayer p)) return;
         String command = parse.getReader().getString();
-        if (privateCommand(Mc.server(p).getCommands().getDispatcher(), parse)) return;
+        var dispatcher = Mc.server(p).getCommands().getDispatcher();
+        if (privateCommand(dispatcher, parse)) return;
+        // A root the player's source may not reach (a permission layer on msg) parses to nothing: read it again with
+        // the server's source, so private words never fall into the feed.
+        if (ua.zentix.almighty.policy.CommandWalk.roots(dispatcher, parse).isEmpty() && privateCommand(Mc.server(p), command)) return;
         // Player-authored text: each agent reads it only if the player may reach it (ApiRequests.heardBy, by trust floor).
         JsonObject d = player(p);
         d.addProperty("command", command);

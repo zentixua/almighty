@@ -598,7 +598,7 @@ public final class Bots {
      * A refused act (G64): the bot's inbox holds why and who can allow it, as a refused call's 403 says, and the player
      * the bot works for hears that plain line once a minute per bot.
      */
-    private void refused(Bot bot, String act, String why, java.util.UUID requester) {
+    void refused(Bot bot, String act, String why, java.util.UUID requester) {
         java.util.List<String> who = ua.zentix.almighty.policy.Nodes.deciders(ua.zentix.almighty.policy.Role.OWNER, requester);
         String names = who.isEmpty() ? "the server owner" : who.size() == 1 ? who.get(0)
                 : String.join(", ", who.subList(0, who.size() - 1)) + " or " + who.get(who.size() - 1);

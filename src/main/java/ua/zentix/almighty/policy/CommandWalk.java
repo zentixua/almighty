@@ -10,9 +10,6 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.tree.LiteralCommandNode;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.arguments.coordinates.Coordinates;
-import net.minecraft.commands.arguments.selector.EntitySelector;
-import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.entity.Entity;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.platform.Mc;
 
@@ -186,9 +183,11 @@ public final class CommandWalk {
         CommandContextBuilder<CommandSourceStack> last = null;
         for (CommandContextBuilder<CommandSourceStack> c = parsed.getContext(); c != null; c = c.getChild()) {
             last = c;
+            String sub = null;
             for (ParsedCommandNode<CommandSourceStack> n : c.getNodes()) {
                 if (n.getNode() instanceof LiteralCommandNode<CommandSourceStack> l) {
                     String lit = lits.add(dispatcher, l);
+                    if (sub == null && lits.inExecute && !lit.equals("execute")) sub = lit;
                     v.literal(lit, new Step(lits.inExecute, List.copyOf(lits.list), sources));
                     continue;
                 }
@@ -196,50 +195,53 @@ public final class CommandWalk {
                 if (a == null) continue;
                 Step step = new Step(lits.inExecute, List.copyOf(lits.list), sources);
                 v.argument(n.getNode().getName(), a.getResult(), n.getRange(), step);
-                if (lits.inExecute) sources = fork(sources, step, a.getResult());
+            }
+            // positioned over <heightmap> reads the world's height there (a chunk load): its sources stay as they are.
+            if (sub != null && lits.inExecute && c.getChild() != null && SOURCE_ONLY.contains(sub) && !literalIn(c, "over")) {
+                sources = redirect(c, text, sources);
             }
         }
         return new Walked(text, parsed, List.copyOf(lits.list), lits.start, last, sources);
     }
 
-    /** The sources after one execute argument: a fork per matched entity, or each source moved. */
-    private static List<CommandSourceStack> fork(List<CommandSourceStack> sources, Step step, Object value) throws RpcException {
-        String last = step.last(), before = step.beforeLast();
-        if (value instanceof EntitySelector s && last != null && (last.equals("as") || last.equals("at") || last.equals("entity"))) {
-            List<CommandSourceStack> out = new ArrayList<>();
-            for (CommandSourceStack src : sources) {
-                List<? extends Entity> found;
-                try {
-                    found = s.findEntities(src);
-                } catch (CommandSyntaxException e) {
-                    found = List.of();
-                }
-                for (Entity e : found) {
-                    if (out.size() >= MAX_FORKS) {
-                        throw RpcException.hard("This execute would run its command more than " + MAX_FORKS
-                                + " times; below the owner, narrow the selector");
-                    }
-                    CommandSourceStack next;
-                    // "as" after positioned or rotated moves or turns the source; any other "as" is execute's own, after
-                    // any subcommand before it (execute at @s as @a: the literal before is "at", it still forks per entity).
-                    if (last.equals("as") && !"positioned".equals(before) && !"rotated".equals(before)) next = src.withEntity(e);
-                    else if (last.equals("at")) {
-                        next = src.withPosition(e.position()).withRotation(e.getRotationVector());
-                        if (e.level() instanceof ServerLevel level) next = next.withLevel(level);
-                    } else if (last.equals("as") && "positioned".equals(before)) next = src.withPosition(e.position());
-                    else if (last.equals("as")) next = src.withRotation(e.getRotationVector());
-                    else next = src;
-                    out.add(next);
-                }
+    /**
+     * Execute subcommands that only move, turn or switch the source (or read an entity's relation): the walk applies
+     * vanilla's own redirect modifier for them, so the forks are exactly the sources the command would run with
+     * ({@code execute at @s as @a}, {@code positioned ~ ~ ~ as @a}, {@code on attacker}). Conditions ({@code if},
+     * {@code unless}) keep the sources (a condition never adds a target; G122 reads its selector), and {@code summon},
+     * {@code store} or {@code if function} are never applied: they would act.
+     */
+    private static final java.util.Set<String> SOURCE_ONLY = java.util.Set.of("as", "at", "positioned", "rotated", "facing", "on",
+            "anchored", "align", "in");
+
+    private static boolean literalIn(CommandContextBuilder<CommandSourceStack> c, String literal) {
+        for (ParsedCommandNode<CommandSourceStack> n : c.getNodes()) {
+            if (n.getNode() instanceof LiteralCommandNode<CommandSourceStack> l && l.getLiteral().equals(literal)) return true;
+        }
+        return false;
+    }
+
+    /** The sources after one execute subcommand, by vanilla's own modifier; past {@link #MAX_FORKS} refused. */
+    private static List<CommandSourceStack> redirect(CommandContextBuilder<CommandSourceStack> c, String text, List<CommandSourceStack> sources)
+            throws RpcException {
+        com.mojang.brigadier.context.CommandContext<CommandSourceStack> ctx = c.build(text);
+        com.mojang.brigadier.RedirectModifier<CommandSourceStack> modifier = ctx.getRedirectModifier();
+        if (modifier == null) return sources;
+        List<CommandSourceStack> out = new ArrayList<>();
+        for (CommandSourceStack src : sources) {
+            java.util.Collection<CommandSourceStack> next;
+            try {
+                next = modifier.apply(ctx.copyFor(src));
+            } catch (CommandSyntaxException e) {
+                next = List.of(); // vanilla drops a source its subcommand fails for (no entity, an unloaded position)
             }
-            return List.copyOf(out);
+            if (out.size() + next.size() > MAX_FORKS) {
+                throw RpcException.hard("This execute would run its command more than " + MAX_FORKS
+                        + " times; below the owner, narrow the selector");
+            }
+            out.addAll(next);
         }
-        if (value instanceof Coordinates co && "positioned".equals(last)) {
-            List<CommandSourceStack> out = new ArrayList<>(sources.size());
-            for (CommandSourceStack src : sources) out.add(src.withPosition(co.getPosition(src)));
-            return out;
-        }
-        return sources;
+        return List.copyOf(out);
     }
 
     /** The parse source at level 4 (parse only: a limit holds whatever level the command later runs at). */

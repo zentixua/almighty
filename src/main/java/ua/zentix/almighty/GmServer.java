@@ -107,6 +107,10 @@ public final class GmServer {
     /** Shared by all scripts and rules until server shutdown (the {@code state} variable); server thread only. */
     private final Map<String, Object> state = new LinkedHashMap<>();
     private final Rules rules;
+    /** What rules do in the world, checked as their creators. */
+    private final ua.zentix.almighty.rules.RuleActions ruleActions = new ua.zentix.almighty.rules.RuleActions(this);
+    /** The role and grant methods. */
+    private final ua.zentix.almighty.policy.RoleChanges roleChanges = new ua.zentix.almighty.policy.RoleChanges(this);
     private final Bots bots;
     private final ua.zentix.almighty.policy.effect.Effects effects;
     /** The journal's record of each GM command, at the command (undo reverts what the GM's own operations recorded). */
@@ -304,7 +308,7 @@ public final class GmServer {
                 Api::readOnly);
         decisions.dispatch(dispatch);
         decisions.owners(() -> policies.current().owners());
-        rules.guard(ruleGuard(), System::currentTimeMillis);
+        rules.guard(ruleActions, System::currentTimeMillis);
         Path almightyConfig = GmServer.configDir == null ? server.getServerDirectory().resolve("config").resolve("almighty") : GmServer.configDir;
         Path worldAlmighty = server.getWorldPath(LevelResource.ROOT).resolve("almighty");
         this.norms = new ua.zentix.almighty.knowledge.Norms(worldAlmighty);
@@ -1296,8 +1300,13 @@ public final class GmServer {
         return decisions;
     }
 
-    /** The last wake event told per request and rule (server thread): a burst within the merge window is told once. */
-    private final java.util.Map<String, Long> wakesTold = new java.util.LinkedHashMap<>();
+    public ua.zentix.almighty.rules.RuleActions ruleActions() {
+        return ruleActions;
+    }
+
+    public ua.zentix.almighty.policy.RoleChanges roleChanges() {
+        return roleChanges;
+    }
 
     /** G13: whether a call is the owner's own work (its rights are the owner's), so holds never stop it. */
     private boolean ownersWork(ua.zentix.almighty.bridge.Caller caller, JsonObject params) {
@@ -1307,337 +1316,6 @@ public final class GmServer {
             return false;
         }
     }
-
-    /** G22: when each player was last told that a rule stopped them (player and rule), at most once a minute. */
-    private final Map<String, Long> canceledTold = new java.util.concurrent.ConcurrentHashMap<>();
-
-    /** Whether {@code player} was told within the minute that rule {@code rule} stopped them (G22; tests). */
-    public boolean toldCanceled(java.util.UUID player, String rule) {
-        return canceledTold.containsKey(player + "\u0000" + rule);
-    }
-
-    private ua.zentix.almighty.rules.Guard ruleGuard() {
-        return new ua.zentix.almighty.rules.Guard() {
-            /** G22 (principle 7): the player a rule stopped hears which rule and whose, at most once a minute per rule. */
-            public void canceled(ua.zentix.almighty.rules.Declarative.Creator c, Object event, String rule) {
-                if (!ua.zentix.almighty.platform.Platform.present()) return;
-                var who = ua.zentix.almighty.platform.Platform.get().events().player(event);
-                if (!(who instanceof net.minecraft.server.level.ServerPlayer p) || bots.of(p) != null) return;
-                long now = System.currentTimeMillis();
-                String key = p.getUUID() + "\u0000" + rule;
-                Long last = canceledTold.get(key);
-                if (last != null && now - last < 60_000) return;
-                canceledTold.put(key, now);
-                if (canceledTold.size() > 4096) canceledTold.entrySet().removeIf(e -> now - e.getValue() >= 60_000);
-                p.sendSystemMessage(ua.zentix.almighty.feed.GmMessages.get("almighty.rule.canceled",
-                        ua.zentix.almighty.feed.GmMessages.language(p), rule, c.describe()));
-            }
-
-            /** E5.3: a wake is a system request of the creator's agent; a player's rule carries a ticket of the creator. */
-            public void wake(ua.zentix.almighty.rules.Declarative.Creator c, String rule, String note, String key, JsonObject fields, int used,
-                             int perHour) {
-                String agent = c.agent() != null ? c.agent() : GmConfig.FEED_DEFAULT_AGENT.get();
-                // Minted only when the wake starts a new message (Requests.system): never one per fire.
-                java.util.function.Supplier<String> ticket = c.player() == null ? null : () -> {
-                    String id = ua.zentix.almighty.policy.Tickets.newId();
-                    tickets.mint(id, c.player(), c.name(), agent, 0, ua.zentix.almighty.policy.Identity.verified(c.player()), true);
-                    return id;
-                };
-                String event = fields == null ? "" : fields.toString();
-                String text = note + "\nEvent: " + (event.length() > 1500 ? event.substring(0, 1500) + "…" : event);
-                long now = System.currentTimeMillis();
-                String request = requests.system(rule, agent, c.agent(), c.player(), c.name(), ticket, text, key, now, used, perHour);
-                if (request == null) return;   // dropped (every open request is being worked on): nothing to take
-                // E5.6: a harness that follows the feed (the chat channel) wakes its session on this; the request itself
-                // is taken with requests.take (only by this agent). A burst merged into one request wakes it once.
-                String last = request + "@" + rule;
-                Long seen = wakesTold.put(last, now);
-                if (seen != null && now - seen < ua.zentix.almighty.feed.Requests.WAKE_MERGE_MS) return;
-                wakesTold.keySet().removeIf(k -> !k.equals(last) && wakesTold.size() > 256);
-                JsonObject e = new JsonObject();
-                e.addProperty("agent", agent);
-                e.addProperty("rule", rule);
-                e.addProperty("request", request);
-                feed.add("wake", e);
-            }
-
-            /** E3.5: every fire, a script's included, writes into the rule's minute change (stability M9). */
-            public <T> T recorded(ua.zentix.almighty.rules.Declarative.Creator c, String rule, java.util.function.Supplier<T> work) {
-                return Journal.with(ruleChange(c, rule), work::get);
-            }
-
-            public boolean owner(ua.zentix.almighty.rules.Declarative.Creator c) {
-                return c.agent() == null || gate.role(c.agent(), c.player()) == ua.zentix.almighty.policy.Role.OWNER;
-            }
-
-            public String lacks(ua.zentix.almighty.rules.Declarative.Creator c, ua.zentix.almighty.policy.Node node) {
-                return gate.holds(c.agent(), c.player(), node) ? null : "no " + node.key() + " any more";
-            }
-
-            /** The event's place: a block event's position, else its entity's; null for an event without one. */
-            private Object[] place(Object e) {
-                ua.zentix.almighty.platform.GameEvents.Place at = ua.zentix.almighty.platform.Platform.get().events().place(e);
-                return at == null ? null : new Object[]{at.level(), at.pos()};
-            }
-
-            public String cancel(ua.zentix.almighty.rules.Declarative.Creator c, Object e) {
-                if (owner(c)) return null;
-                Object[] at = place(e);
-                if (at == null) return "this event has no place in the world; server-wide cancels need the owner";
-                if (!gate.holds(c.agent(), c.player(), ua.zentix.almighty.policy.Node.BUILD)) return c.describe() + " may not build";
-                net.minecraft.server.level.ServerLevel level = (net.minecraft.server.level.ServerLevel) at[0];
-                net.minecraft.core.BlockPos pos = (net.minecraft.core.BlockPos) at[1];
-                int[] p = {pos.getX(), pos.getY(), pos.getZ()};
-                String zone = gate.zoneDenies(gate.role(c.agent(), c.player()), c.agent(), ua.zentix.almighty.policy.Node.BUILD,
-                        ua.zentix.almighty.world.Dims.id(level), p, p);
-                if (zone != null) return zone;
-                return claimRefusal(creator(c, gate.role(c.agent(), c.player())), c.player(), level, p[0], p[2], p[0], p[2]);
-            }
-
-            public void say(ua.zentix.almighty.rules.Declarative.Creator c, String text, String to, String style) throws RpcException {
-                // Only a chat line to the creator themself is a reply; anyone else, or a title, speaks to all.
-                boolean all = ua.zentix.almighty.rules.Declarative.speaksToAll(to, style, c);
-                if (!owner(c)) {
-                    if (ua.zentix.almighty.policy.Forgery.prefix(text)) throw new RpcException(403, "policy", "Rule text may not carry " + ua.zentix.almighty.act.Chat.RESERVED);
-                    ua.zentix.almighty.policy.Node node = all ? ua.zentix.almighty.policy.Node.SPEAK_ALL : ua.zentix.almighty.policy.Node.SPEAK_REPLY;
-                    if (!gate.holds(c.agent(), c.player(), node)) throw new RpcException(403, "policy", c.describe() + " may not " + node.description());
-                }
-                JsonObject p = new JsonObject();
-                p.addProperty("text", text);
-                p.addProperty("style", style);
-                if (to != null) p.addProperty("to", to);
-                ua.zentix.almighty.act.Chat.say(server, new ua.zentix.almighty.bridge.Args(p));
-            }
-
-            public void command(ua.zentix.almighty.rules.Declarative.Creator c, Object e, String command, String rule) throws RpcException {
-                Object[] at = place(e);
-                if (at == null) {
-                    // A player event's commands run where the player stands (checked there); only a cancel ignores it.
-                    ua.zentix.almighty.platform.GameEvents.Place actor = ua.zentix.almighty.platform.Platform.get().events().actor(e);
-                    if (actor != null) at = new Object[]{actor.level(), actor.pos()};
-                }
-                net.minecraft.server.level.ServerLevel level = at == null ? server.overworld() : (net.minecraft.server.level.ServerLevel) at[0];
-                net.minecraft.world.phys.Vec3 pos = net.minecraft.world.phys.Vec3.atBottomCenterOf(at == null ? Mc.spawnPos(level) : (net.minecraft.core.BlockPos) at[1]);
-                ua.zentix.almighty.policy.Role role = c.agent() == null ? ua.zentix.almighty.policy.Role.OWNER : gate.role(c.agent(), c.player());
-                // The owner's rule: as the GM, or as the owner's own player at level 4 while they are online. Below the
-                // owner the decision by effect picks the source and level (decideRule).
-                ua.zentix.almighty.act.CommandRunner.As as = c.player() == null || server.getPlayerList().getPlayer(c.player()) == null
-                        ? ua.zentix.almighty.act.CommandRunner.As.GM : new ua.zentix.almighty.act.CommandRunner.As(4, server.getPlayerList().getPlayer(c.player()));
-                if (role != ua.zentix.almighty.policy.Role.OWNER) {
-                    // The filled command, not only the template: plain-name fills could still complete a forged prefix.
-                    String forged = ua.zentix.almighty.policy.Forgery.refusal(server.getCommands().getDispatcher(),
-                            ua.zentix.almighty.act.CommandRunner.sourceFor(server, level, pos, as), command);
-                    if (forged != null) throw new RpcException(403, "policy", forged);
-                    // E1.2, E1.3 (every world): by effect the filled command is decided as the creator's own request (allowance
-                    // by kind, the role's level under the ceiling, content limits), its zones and claims checked, its amounts
-                    // and owner limits charged; it runs at the decided level.
-                    ua.zentix.almighty.policy.effect.EffectDecisions.RuleDecision d = effectDecisions.decideRule(c, role, level, pos, command);
-                    net.minecraft.commands.CommandSourceStack source = ua.zentix.almighty.act.CommandRunner.sourceFor(server, level, pos, d.as());
-                    effectDecisions.ruleZones(c, role, source, command);
-                    effectDecisions.liveCaps(c.player(), c.agent(), d.effects(), source);
-                    gate.charge(c.agent(), c.player(), d.takes(), d.explosions(), d.size());
-                    final ua.zentix.almighty.act.CommandRunner.As decided = d.as();
-                    Journal.with(ruleChange(c, rule), () -> {
-                        ua.zentix.almighty.act.CommandRunner.runAs(server, level, pos, java.util.List.of(command), decided);
-                        return null;
-                    });
-                    return;
-                }
-                // Stability M9: the rule's block writes are journaled like a call's, so `changes` lists them and
-                // `undo {change}` reverts them. A change collects one rule's writes for up to a minute (a rule may
-                // fire every tick; one change per fire would push agents' own changes out of the index).
-                final ua.zentix.almighty.act.CommandRunner.As runAs = as;
-                Journal.with(ruleChange(c, rule), () -> {
-                    ua.zentix.almighty.act.CommandRunner.runAs(server, level, pos, java.util.List.of(command), runAs);
-                    return null;
-                });
-            }
-        };
-    }
-
-    /**
-     * {@code role {player, role, duration? | until?}} (plan 4.10, O17): give a player a role of the ladder (or
-     * {@code clear}) in {@code config/almighty/roles.json}, as {@code /almighty role} does. Friction follows origin:
-     * in-process (the console) as the owner; for a request, with that player's rights (admins and owners only, and
-     * only roles below their own); the agent's own initiative applies at once only when it restricts (owners online
-     * are told), and a grant waits for the owner's approval (a holder of {@code almighty.policy.approve}). Server thread.
-     */
-    public JsonObject role(ua.zentix.almighty.bridge.Args a, com.mojang.authlib.GameProfile looked) throws RpcException {
-        String name = a.string("player");
-        String roleName = a.string("role").toLowerCase(java.util.Locale.ROOT);
-        ua.zentix.almighty.policy.Role role = roleName.equals("clear") ? null : ua.zentix.almighty.policy.Role.parse(roleName);
-        if (role == null && !roleName.equals("clear")) throw RpcException.badRequest("role: guest, member, builder, admin, or clear");
-        if (a.has("duration") && a.has("until")) throw RpcException.badRequest("duration or until, not both");
-        long until = 0;
-        if (a.has("duration")) {
-            java.time.Duration d = ua.zentix.almighty.policy.Roles.parse(a.string("duration"));
-            if (d == null) throw RpcException.badRequest("duration such as 30m, 3h, 2d");
-            until = System.currentTimeMillis() + d.toMillis();
-        } else if (a.has("until")) {
-            until = ua.zentix.almighty.policy.RoleCalls.until(a.string("until"), policies.current().timezone(), java.time.Instant.now());
-        }
-        net.minecraft.server.level.ServerPlayer online = Mc.playerByName(server, name);
-        // The cache lookup (which may ask Mojang) ran on the bridge thread: `looked`.
-        com.mojang.authlib.GameProfile profile = online != null ? online.getGameProfile() : looked;
-        if (profile == null) throw RpcException.notFound("No player " + name + " (they must have joined this server)");
-        java.util.UUID id = Mc.id(profile);
-        ua.zentix.almighty.policy.Roles.Grant before = roles.grant(id);
-        ua.zentix.almighty.policy.Role granter;
-        String by;
-        Confirmations.Pending approved = Confirmations.running();
-        boolean ownerApproved = approved != null && approved.kind == Confirmations.Kind.ADMIN && approved.method.equals("role")
-                && approved.node == ua.zentix.almighty.policy.Node.POLICY_APPROVE && approved.decider != null;
-        // An approval is bound to the player it was shown for, not to whoever holds that name now.
-        if (ownerApproved && (!a.raw().has(ROLE_PLAYER) || !a.raw().get(ROLE_PLAYER).getAsString().equals(id.toString()))) {
-            throw RpcException.conflict(name + " is not the player this was proposed for: not applied");
-        }
-        if (ownerApproved) {
-            // G128: an approval gives what its decider could give themself, never more (an admin holding a delegated
-            // almighty.policy.approve gives roles below their own, bound by their own grant's end).
-            granter = Nodes.role(approved.decider);
-            by = approved.deciderName + " (approved)";
-        } else if (a.caller().agent() == null) {
-            granter = ua.zentix.almighty.policy.Role.OWNER;
-            by = a.caller().name();
-        } else if (a.caller().requester() != null) {
-            Gate.Rights r = gate.rights(a.caller(), a.raw());
-            granter = r.effective();
-            by = r.ticket().name() + " via " + a.caller().name();
-            if (!ua.zentix.almighty.policy.RoleCalls.givesRoles(granter)) throw new RpcException(403, "policy", "Only admins and owners give roles");
-        } else {
-            by = a.caller().name() + " (on its own)";
-            if (ua.zentix.almighty.policy.RoleCalls.grants(before, role, until)) {
-                // A grant on the agent's own initiative: one owner's approval, as for a granting policy edit.
-                String text = "role: the agent proposes " + Mc.name(profile) + " → " + roleName
-                        + (until == 0 ? "" : " until " + java.time.Instant.ofEpochMilli(until).atZone(policies.current().timezone())
-                        .toLocalDateTime().withSecond(0).withNano(0));
-                JsonObject proposal = a.raw().deepCopy();
-                proposal.addProperty(ROLE_PLAYER, id.toString());
-                Confirmations.Pending pending = decisions.confirmations().ask(Confirmations.Kind.ADMIN, a.caller(), "role", proposal,
-                        null, ua.zentix.almighty.policy.Node.POLICY_APPROVE, null, "the agent", text);
-                // G128 (principle 3): whoever approves it holds a role above both the one given and the one replaced.
-                ua.zentix.almighty.policy.Role reach = role == null ? ua.zentix.almighty.policy.Role.GUEST : role;
-                if (before != null && before.role().compareTo(reach) > 0) reach = before.role();
-                pending.needed = ua.zentix.almighty.policy.Role.values()[Math.min(reach.ordinal() + 1, ua.zentix.almighty.policy.Role.OWNER.ordinal())];
-                if (pending.count() == 1) decisions.prompt(pending);
-                throw Confirmations.waiting(pending, "the owner (it grants a role)");
-            }
-            granter = ua.zentix.almighty.policy.Role.OWNER;
-        }
-        String why = roles.setUntil(id, Mc.name(profile), role, until, granter,
-                ownerApproved ? ua.zentix.almighty.policy.Roles.boundBy(approved.decider, granter)
-                        : a.caller().agent() != null ? ua.zentix.almighty.policy.Roles.boundBy(a.caller().requester(), granter) : null, by);
-        if (why != null) throw new RpcException(403, "policy", why);
-        Nodes.refresh(server);
-        // G52: a grant on a ticket applies at once (an owner or admin asked), and the requester gets the server's own
-        // rendering of it with [Undo], as grant's receipt: the GM's reading of their words, which others' text could steer.
-        if (a.caller().agent() != null && a.caller().requester() != null && !ownerApproved
-                && ua.zentix.almighty.policy.RoleCalls.grants(before, role, until)) {
-            String words = "the " + roleName + " role for " + Mc.name(profile) + (until == 0 ? ", always" : ", until "
-                    + java.time.Instant.ofEpochMilli(until).atZone(policies.current().timezone()).toLocalDateTime().withSecond(0).withNano(0)
-                    .toString().replace('T', ' '));
-            decisions.grantReceipt(List.of(a.caller().requester()), words, by);
-        }
-        if (a.caller().agent() != null && a.caller().requester() == null && !ownerApproved) {
-            decisions.tellOwners("The agent " + a.caller().name() + " changed " + Mc.name(profile) + "'s role on its own (only restricting): "
-                    + roleName + ". Change back: /almighty role " + Mc.name(profile) + " " + (before == null ? "clear" : before.role().id()));
-        }
-        JsonObject out = new JsonObject();
-        out.addProperty("player", Mc.name(profile));
-        out.addProperty("uuid", id.toString());
-        out.addProperty("role", roleName);
-        if (until != 0) out.addProperty("until", java.time.Instant.ofEpochMilli(until).atZone(policies.current().timezone()).toOffsetDateTime().toString());
-        JsonObject undo = new JsonObject();
-        undo.addProperty("player", Mc.name(profile));
-        undo.addProperty("role", before == null ? "clear" : before.role().id());
-        if (before != null && before.until() != 0) {
-            out.addProperty("previous_until", java.time.Instant.ofEpochMilli(before.until()).atZone(policies.current().timezone()).toOffsetDateTime().toString());
-        }
-        out.addProperty("previous", before == null ? "none" : before.role().id());
-        out.add("undo", undo);
-        return out;
-    }
-
-    /**
-     * {@code grant {kind, role, until? ("HH:MM" | "tonight") | duration? | always?}} (E2.14, L4 "words never grant
-     * rights"): the agent proposes a time-bound row of the rights table from the owner's words ("members may use
-     * explosives tonight"), stored in {@code kind-grants.json} beside the owner's clicked grants. {@code kind} is an
-     * effect kind or a method node; never one of {@link ua.zentix.almighty.policy.Roles#NEVER_GRANTED}, never to guests
-     * or owners. Origin friction: from the console, an in-process call or the owner's own request it applies at once,
-     * and the owner always gets a server-rendered receipt of the row with [Undo] (the row is the GM's reading of the
-     * words, which others' text in its context could steer); from any other origin it waits for the owner's click on a
-     * server-rendered summary ({@code almighty.policy.approve}). Server thread.
-     */
-    public JsonObject grant(ua.zentix.almighty.bridge.Args a) throws RpcException {
-        String kind = a.string("kind");
-        ua.zentix.almighty.policy.Role role = ua.zentix.almighty.policy.Role.parse(a.string("role").toLowerCase(java.util.Locale.ROOT));
-        if (role == null || role == ua.zentix.almighty.policy.Role.GUEST || role == ua.zentix.almighty.policy.Role.OWNER) {
-            throw RpcException.badRequest("role: member, builder or admin (that role and up)");
-        }
-        ua.zentix.almighty.policy.Node node = null;
-        if (!ua.zentix.almighty.policy.Profiles.KINDS.contains(kind)) {
-            node = ua.zentix.almighty.policy.Nodes.node(ua.zentix.almighty.policy.rights.RightsCompiler.NODE + kind);
-            if (node == null) throw RpcException.badRequest("kind: an effect kind (" + String.join(", ", ua.zentix.almighty.policy.Profiles.KINDS)
-                    + ") or a method node such as web.read");
-        }
-        int given = (a.has("until") ? 1 : 0) + (a.has("duration") ? 1 : 0) + (a.bool("always", false) ? 1 : 0);
-        if (given != 1) throw RpcException.badRequest("one of until (\"HH:MM\" or \"tonight\"), duration (30m, 3h, 2d) or always: true");
-        long until = 0;
-        java.time.ZoneId zone = policies.current().timezone();
-        if (a.has("until")) {
-            String u = a.string("until");
-            until = ua.zentix.almighty.policy.RoleCalls.until(u.equalsIgnoreCase("tonight") ? "06:00" : u, zone, java.time.Instant.now());
-        } else if (a.has("duration")) {
-            java.time.Duration d = ua.zentix.almighty.policy.Roles.parse(a.string("duration"));
-            if (d == null) throw RpcException.badRequest("duration such as 30m, 3h, 2d");
-            until = System.currentTimeMillis() + d.toMillis();
-        }
-        Confirmations.Pending approved = Confirmations.running();
-        boolean ownerApproved = approved != null && approved.kind == Confirmations.Kind.ADMIN && approved.method.equals("grant")
-                && approved.node == ua.zentix.almighty.policy.Node.POLICY_APPROVE && approved.decider != null;
-        // The end the owner was shown, fixed when it was proposed (server-set; never from the agent's own call).
-        if (ownerApproved && a.raw().get(GRANT_UNTIL) instanceof com.google.gson.JsonPrimitive u) until = u.getAsLong();
-        String words = (node == null ? ua.zentix.almighty.policy.effect.Effect.words(kind) + " (" + kind + ")" : node.description() + " (" + node.key() + ")")
-                + " for " + role.id() + "s and up, " + (until == 0 ? "always" : "until "
-                + java.time.Instant.ofEpochMilli(until).atZone(zone).toLocalDateTime().withSecond(0).withNano(0).toString().replace('T', ' '));
-        boolean ownersRequest = a.caller().requester() != null
-                && gate.rights(a.caller(), a.raw()).effective() == ua.zentix.almighty.policy.Role.OWNER;
-        String by;
-        if (a.caller().agent() == null) by = a.caller().name();
-        else if (ownerApproved) by = approved.deciderName + " (approved)";
-        else if (ownersRequest) by = gate.rights(a.caller(), a.raw()).ticket().name() + "'s words via " + a.caller().name();
-        else {
-            // Any other origin: the owner's own click on the server's summary, never the agent's words.
-            JsonObject proposal = a.raw().deepCopy();
-            proposal.addProperty(GRANT_UNTIL, until);
-            Confirmations.Pending pending = decisions.confirmations().ask(Confirmations.Kind.ADMIN, a.caller(), "grant", proposal,
-                    null, ua.zentix.almighty.policy.Node.POLICY_APPROVE, null, "the agent", "grant: the agent proposes " + words);
-            // G128: a right lifted for a role is the owner's table: only an owner approves it.
-            pending.needed = ua.zentix.almighty.policy.Role.OWNER;
-            if (pending.count() == 1) decisions.prompt(pending);
-            throw Confirmations.waiting(pending, "the owner (it grants a right)");
-        }
-        String why = node == null ? roles.grantEffect(kind, role, until, by) : roles.grantKind(node, role, until, by);
-        if (why != null) throw new RpcException(403, "policy", why);
-        Nodes.refresh(server);
-        // The receipt: the server's own rendering of the row, with [Undo] (the call's journal change restores the file).
-        Journal.Change change = Journal.current();
-        decisions.grantReceipt(ownersRequest ? List.of(a.caller().requester()) : policies.current().owners(), words, by);
-        LOG.info("Almighty: granted {} (by {})", words, by);
-        JsonObject out = new JsonObject();
-        out.addProperty("kind", kind);
-        out.addProperty("role", role.id());
-        if (until != 0) out.addProperty("until", java.time.Instant.ofEpochMilli(until).atZone(zone).toOffsetDateTime().toString());
-        out.addProperty("receipt", words);
-        if (change != null) out.addProperty("change", change.id);
-        return out;
-    }
-
-    /** The end of a proposed grant as the owner was shown it (set by the server at ask time, read at the approved replay). */
-    static final String GRANT_UNTIL = "_grant_until";
-
-    /** The UUID a role proposal was made for (set by the server at ask time, checked at the approved replay). */
-    static final String ROLE_PLAYER = "_role_player";
 
     /** How long one journal change collects a rule's writes before the next fire opens a new one. */
     static final long RULE_CHANGE_TICKS = 1200;
@@ -1656,7 +1334,7 @@ public final class GmServer {
         Journal.Change change = journal.begin(c.agent() == null ? ua.zentix.almighty.bridge.Caller.INTERNAL.name() : c.agent(),
                 "rule " + rule, c.player());
         // G13: a rule's commands meet other requests' holds (its creator owns what it writes); the owner's rules pass.
-        change.guarded = c.agent() != null && !ruleGuard().owner(c);
+        change.guarded = c.agent() != null && !ruleActions.owner(c);
         ruleChanges.put(key, change);
         ruleChangeOpened.put(key, (long) server.getTickCount());
         return change;

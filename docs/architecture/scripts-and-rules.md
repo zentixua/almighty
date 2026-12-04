@@ -41,7 +41,7 @@ commands only with plain names, ids and numbers (`Declarative.Unsafe`: chat text
 is bound to its creator (`creator` and `expires` in its saved spec, set by the server, never by parameters): the
 requester of the `rule.add` call, or the agent unasked; the owner's rules (console, internal, an owner's request,
 an agent whose floor is owner) have no TTL and no re-checks. Below owner the TTL is at most `[defaults] rule_ttl_days_below_owner` (7) days, and every
-fire asks `Guard` (`GmServer.ruleGuard`) again: no `almighty.rules` any more → the rule turns off; a cancel only
+fire asks `Guard` (`rules/RuleActions`) again: no `almighty.rules` any more → the rule turns off; a cancel only
 where the creator may build (`build`, zones, claims; an event without a block or entity place needs the owner at
 add time); say with `speak.reply` or `speak.all`; commands as the creator (their own source and level under the
 ceiling, the agent at its floor's level at the event's place), through the deny list and `CommandZones`; on a

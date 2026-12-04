@@ -17,7 +17,7 @@ Which files agents may change, friction by origin, the document store with histo
   `documents/Settings`, the machine's own keys kept as they are; `SettingsTest`). `PortableTest.everyStoreWriterIsExported` (G23) fails on a
   writer path that does not travel unless `ConfigFiles.STAYS` names it.
   Roles by asking: `role`
-  (`GmServer.role`, `policy/RoleCalls`; node `policy`): the console at once; a request with that player's rights
+  (`policy/RoleChanges.role`, `policy/RoleCalls`; node `policy`): the console at once; a request with that player's rights
   (admin or owner, roles below their own); the agent's own initiative applies only clearing or narrowing an existing
   grant (a role no higher, ending no later; owners told), since a stored grant outlives op levels and presets;
   anything else waits for an `almighty.policy.approve` holder, bound to the player's UUID. A grant applied at once on a ticket

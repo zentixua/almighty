@@ -611,7 +611,6 @@ public final class EffectDecisions {
         return ua.zentix.almighty.policy.Role.OWNER;
     }
 
-    /** The lowest role that holds {@code kind} in {@code profile}; the owner when none does. */
     /** Whether a role up to a builder holds {@code kind} in the world's profile: the bound of what a click may give. */
     private static boolean profileHeldUpToBuilder(ua.zentix.almighty.policy.Profiles.Profile profile, String kind) {
         for (ua.zentix.almighty.policy.Role r : ua.zentix.almighty.policy.Role.values()) {

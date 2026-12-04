@@ -231,7 +231,7 @@ public final class GmConfirmGameTests {
         check(plain.contains("Almighty asks to kill (every player).") && !plain.contains("nothing"),
                 "a forged summary is dropped and the facts read alone: " + plain);
         // The last line is true in both languages: undo for journaled block writes (set from the effects where the call is
-        // decided, GmServer.confirmFirst), nothing for a confirm_first teleport or a kill.
+        // decided, EffectDecisions.confirmFirst), nothing for a confirm_first teleport or a kill.
         UUID sam = UUID.randomUUID();
         Confirmations.Pending fill = c.ask(Confirmations.Kind.REQUESTER, GM, "command", params("{\"commands\": \"fill 0 64 0 9 64 9 stone\"}"),
                 sam, null, sam, "Sam");

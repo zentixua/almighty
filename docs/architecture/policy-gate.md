@@ -52,7 +52,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   question (ADR-4, E1.5; the default questions, `SAFE`/`SELF_ONLY`, the teleport partner and the level pre-check are
   deleted) is the owner's `[safety] confirm_first`: effect kinds or methods (a command name is a parse error naming
   `/almighty check`, PURGE-345); a command call meeting it is asked where it is decided
-  (`GmServer.confirmFirst`, `Effects.confirmFirst` over the effects read: a kind or a kind beside it), a function only for its first line (a later one 409), a rule's command refused,
+  (`EffectDecisions.confirmFirst`, `Effects.confirmFirst` over the effects read: a kind or a kind beside it), a function only for its first line (a later one 409), a rule's command refused,
   other methods in the gate (`Gate.ownersConfirm`); never an owner's request or an unasked call (`ConfirmFirstTest`,
   `GmDecideGameTests.ownersConfirmFirstStillAsks`). Function macros are expanded in the prompt. → 202 `pending` with an id; the server asks
   that player in a sentence (`policy/Prompts`): the agent's optional `summary` (any call; `policy/Summary`: one
@@ -63,7 +63,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   <nonce>`, 8 hex characters, five unknown ones in 10 minutes lock that player's lookups, and the exact call written
   out only without clicks: Bedrock, the console); the exact call on hover and behind `show`; the requester's question
   ends with "You can undo it." for a `build` or a command whose every effect is `blocks` (no `destroy`, no `execute
-  store`; set by `GmServer.confirmFirst`), nothing otherwise (`Confirmations.undo`; E3.8 makes it data per kind); on 26.x also a vanilla confirmation dialog with the same
+  store`; set by `EffectDecisions.confirmFirst`), nothing otherwise (`Confirmations.undo`; E3.8 makes it data per kind); on 26.x also a vanilla confirmation dialog with the same
   buttons and the exact call, `Mc.confirmDialog`, except for Bedrock players; never clipped: a call too long to show
   is refused). Outcomes name the call the same way; a receipt shows the summary alone ("Done for you: <summary>
   [Undo]", lead's note) with the facts and exact call on hover, or the facts when there is no summary (`FactsTest`, `SummaryTest`,
@@ -160,7 +160,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   `policy/Roles`); `/almighty owner add|remove <player>` (level 4) edits `owners` in place, validated
   (`policy/PolicyFile`). `Nodes.handler` stands in for a permission handler in GameTest (the LuckPerms path).
   Claims (`world/Claims`, `compat/opac/OpacClaims`, `compat/ftbchunks/FtbChunksClaims`, `compat/cpa/CommonProtectionClaims` on Fabric through
-  Patbox's Common Protection API (any protection mod registered with it), compile only, loaded only when installed): below owner a build, a command's block edits (and, G95, the places a command summons, kills, explodes, takes or harms at: its entity targets' places, `GmServer.CLAIM_KINDS`) and a rule's commands run only on chunks the requester (or
+  Patbox's Common Protection API (any protection mod registered with it), compile only, loaded only when installed): below owner a build, a command's block edits (and, G95, the places a command summons, kills, explodes, takes or harms at: its entity targets' places, `EffectDecisions.CLAIM_KINDS`) and a rule's commands run only on chunks the requester (or
   creator) may build in (unasked: unclaimed only; with claims, `execute` moves are refused as with guarding zones),
   checked on the server thread through each mod's own read-only API. Others' claims are a liftable default (G30,
   `GmServer.claimRefusal`): the content kind `others.claims`, which no default row grants; a row naming it lifts it at

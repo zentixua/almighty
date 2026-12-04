@@ -100,7 +100,7 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   with no entity target, `Effect.unrestorable`, asks an owner first: the rights table's row `undoable.none`, compiled
   from the profile's `owner_decides_unrestorable`, which minigames and single-player lift; never the owner's own request;
   a cow killed or `time set` runs at once; chat kinds never, G57: a message, title or sound to another player or everyone runs within the speaker's rights) → run). The ask goes to the first owner online, whose yes runs that very call
-  (`GmServer.askOwner`); with none online it is a 403 naming them in `who_can_allow` with `not_online`, a player's
+  (`EffectDecisions.askOwner`); with none online it is a 403 naming them in `who_can_allow` with `not_online`, a player's
   request kept in the owners' inbox (an ask only an owner decides) and the player told, their request closed
   (`Gate.ownerDecidesOffline`; `GmDecideGameTests.whatUndoCannotRestoreAsksTheOwner`, `CheckCommandTest`). The owner's own tables `config/almighty/effects/*.json` load after the data ones and win (read again when a
   file changes). Every world decides by effect from its profile (ADR-4); a world without one gets setup's suggestion

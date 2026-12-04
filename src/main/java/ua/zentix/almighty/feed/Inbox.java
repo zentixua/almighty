@@ -142,7 +142,7 @@ public final class Inbox {
 
     /**
      * A public chat line: addressed to the GM or not, always in the feed. An agent reads it only if its author may
-     * reach that agent (the feed read filters by trust floor, {@code Api.heardBy}); below the default agent's floor
+     * reach that agent (the feed read filters by trust floor, {@code ApiRequests.heardBy}); below the default agent's floor
      * the line is never addressed (no ticket).
      */
     public void chat(ServerPlayer player, JsonObject d, String text) {

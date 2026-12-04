@@ -156,7 +156,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   before it (commands, not the settings' Java APIs, which differ between 1.21.1 and 26.x); an objective, a team or a boss bar it
   adds records its removal (G17: `team add` and `bossbar add` are journal in the vanilla table); an undo runs them newest first while the setting still holds what the change left (`globals.restored`,
   `conflicts`); score edits and other team and boss bar edits make the change's undo partial (`unrecorded`). A command call that ran an
-  effect whose table `undoable` is none or partial (not a read or chat) marks its change partial too (`effects`, G59, `Api.markUnrestorable`;
+  effect whose table `undoable` is none or partial (not a read or chat) marks its change partial too (`effects`, G59, `ApiCommands.markUnrestorable`;
   the receipt then says "not fully undoable"; `GmJournalGameTests.anUnrestorableEffectLeavesItsChangePartial`). Rules' and scripts' commands
   are not recorded, and one that changes a lane setting, objective, team or boss bar marks its change `unrecorded` (G51,
   `Consistency.unrecordedGlobal` on the lane's parse; `GmJournalGameTests.aScriptsGlobalSettingLeavesItsChangePartial`); a function the owner runs in one go records the settings its lines name, read around the whole run

@@ -2,7 +2,7 @@
 paths:
   - "src/main/java/ua/zentix/almighty/mcp/**"
   - "src/main/java/ua/zentix/almighty/bridge/**"
-  - "src/main/java/ua/zentix/almighty/Api.java"
+  - "src/main/java/ua/zentix/almighty/Api*.java"
   - "src/main/resources/assets/almighty/mcp/**"
   - "mcp/almighty.py"
   - "src/test/java/ua/zentix/almighty/mcp/**"

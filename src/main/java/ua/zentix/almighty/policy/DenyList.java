@@ -16,6 +16,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import static ua.zentix.almighty.platform.JsonFields.string;
+import static ua.zentix.almighty.platform.JsonFields.strings;
 
 /**
  * Built-in deny list: calls and commands known to crash, freeze or stop the server, refused for every agent and every
@@ -346,18 +348,6 @@ public final class DenyList {
         }
         if (pending != null) out.add(pending.toString());
         return out;
-    }
-
-    private static List<String> strings(JsonElement e) {
-        List<String> out = new ArrayList<>();
-        if (e == null || e.isJsonNull()) return out;
-        if (e.isJsonPrimitive()) out.add(e.getAsString());
-        else if (e.isJsonArray()) for (JsonElement x : e.getAsJsonArray()) if (x.isJsonPrimitive()) out.add(x.getAsString());
-        return out;
-    }
-
-    private static String string(JsonElement e) {
-        return e != null && e.isJsonPrimitive() ? e.getAsString() : null;
     }
 
     private static String clip(String s) {

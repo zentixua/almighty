@@ -6,6 +6,11 @@ import com.google.gson.JsonObject;
 
 import java.util.List;
 
+import static ua.zentix.almighty.platform.JsonFields.array;
+import static ua.zentix.almighty.platform.JsonFields.number;
+import static ua.zentix.almighty.platform.JsonFields.object;
+import static ua.zentix.almighty.platform.JsonFields.string;
+
 /**
  * What one revert actually did (E3.8, ADR-2): {@code restored} (put back), {@code kept} (left as it is because it changed
  * since: a conflict, a player's later items, a summoned entity a player dressed)
@@ -26,15 +31,15 @@ public final class RevertReport {
      */
     public static JsonObject of(JsonObject result, List<JsonObject> jobs, String partial) {
         JsonObject restored = new JsonObject(), kept = new JsonObject(), missed = new JsonObject(), pending = new JsonObject();
-        long positions = num(result, "positions");
+        long positions = number(result, "positions", 0);
         if (positions > 0) {
             long back = 0, conflicts = 0, done = 0;
             boolean finished = !jobs.isEmpty();
             for (JsonObject j : jobs) {
-                back += num(j, "changed") + num(j, "unchanged");
-                conflicts += num(j, "conflicts");
-                done += num(j, "done");
-                String state = j.has("state") ? j.get("state").getAsString() : "";
+                back += number(j, "changed", 0) + number(j, "unchanged", 0);
+                conflicts += number(j, "conflicts", 0);
+                done += number(j, "done", 0);
+                String state = string(j, "state", "");
                 if (!state.equals("done") && !state.equals("failed") && !state.equals("cancelled")) finished = false;
             }
             add(restored, "blocks", back);
@@ -43,29 +48,29 @@ public final class RevertReport {
             if (finished) add(missed, "blocks", positions - done);
             else add(pending, "blocks", positions - back - conflicts);
         }
-        add(missed, "blocks_of_missing_mods", num(result, "skipped"));
-        JsonObject e = obj(result, "entities");
-        add(restored, "summoned_removed", num(e, "removed"));
-        add(kept, "summoned", num(e, "kept"));
-        add(missed, "summoned", num(e, "missing"));
+        add(missed, "blocks_of_missing_mods", number(result, "skipped", 0));
+        JsonObject e = object(result, "entities");
+        add(restored, "summoned_removed", number(e, "removed", 0));
+        add(kept, "summoned", number(e, "kept", 0));
+        add(missed, "summoned", number(e, "missing", 0));
         if (result.get("players") instanceof JsonArray players) {
             long back = 0, conflicts = 0;
             for (JsonElement p : players) {
                 if (!(p instanceof JsonObject o)) continue;
-                back += num(o, "restored");
-                conflicts += num(o, "conflicts");
+                back += number(o, "restored", 0);
+                conflicts += number(o, "conflicts", 0);
             }
             add(restored, "player_parts", back);
             add(kept, "player_parts", conflicts);
         }
         if (result.get("incomplete") instanceof JsonArray offline) add(missed, "players_offline", offline.size());
-        JsonObject g = obj(result, "globals");
-        if (g.get("restored") instanceof JsonArray a) add(restored, "globals", a.size());
-        if (g.get("conflicts") instanceof JsonArray a) add(kept, "globals", a.size());
-        JsonObject be = obj(result, "block_entities");
-        add(restored, "block_entities", num(be, "restored"));
-        add(kept, "block_entities", num(be, "conflicts"));
-        add(missed, "block_entities", num(be, "unloaded"));
+        JsonObject g = object(result, "globals");
+        if (array(g, "restored") instanceof JsonArray a) add(restored, "globals", a.size());
+        if (array(g, "conflicts") instanceof JsonArray a) add(kept, "globals", a.size());
+        JsonObject be = object(result, "block_entities");
+        add(restored, "block_entities", number(be, "restored", 0));
+        add(kept, "block_entities", number(be, "conflicts", 0));
+        add(missed, "block_entities", number(be, "unloaded", 0));
         if (partial != null) missed.addProperty("unrecorded", partial);
         JsonObject out = new JsonObject();
         out.add("restored", restored);
@@ -81,8 +86,9 @@ public final class RevertReport {
      */
     public static long[] left(JsonObject report) {
         long kept = 0, missed = 0;
-        for (var e : obj(report, "kept").entrySet()) if (e.getValue().isJsonPrimitive() && e.getValue().getAsJsonPrimitive().isNumber()) kept += e.getValue().getAsLong();
-        for (var e : obj(report, "missed").entrySet()) {
+        JsonObject k = object(report, "kept"), m = object(report, "missed");
+        if (k != null) for (var e : k.entrySet()) if (e.getValue().isJsonPrimitive() && e.getValue().getAsJsonPrimitive().isNumber()) kept += e.getValue().getAsLong();
+        if (m != null) for (var e : m.entrySet()) {
             if (e.getValue().isJsonPrimitive() && e.getValue().getAsJsonPrimitive().isNumber()) missed += e.getValue().getAsLong();
             else missed += 1;   // "unrecorded": a part the journal never had
         }
@@ -91,14 +97,5 @@ public final class RevertReport {
 
     private static void add(JsonObject o, String key, long n) {
         if (n > 0) o.addProperty(key, n);
-    }
-
-    private static JsonObject obj(JsonObject o, String key) {
-        return o.get(key) instanceof JsonObject x ? x : new JsonObject();
-    }
-
-    private static long num(JsonObject o, String key) {
-        JsonElement v = o.get(key);
-        return v != null && v.isJsonPrimitive() && v.getAsJsonPrimitive().isNumber() ? v.getAsLong() : 0;
     }
 }

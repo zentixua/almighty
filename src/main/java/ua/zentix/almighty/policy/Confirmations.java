@@ -202,9 +202,7 @@ public final class Confirmations {
         JsonElement e = p.get(method.equals("command") ? "commands" : "lines");
         if (e == null) return out;
         JsonObject args = method.equals("function") && p.get("args") instanceof JsonObject o ? o : new JsonObject();
-        List<String> raw = new ArrayList<>();
-        if (e.isJsonPrimitive()) raw.add(e.getAsString());
-        else if (e.isJsonArray()) for (JsonElement x : e.getAsJsonArray()) if (x.isJsonPrimitive()) raw.add(x.getAsString());
+        List<String> raw = ua.zentix.almighty.platform.JsonFields.strings(e);
         if (method.equals("function")) raw = DenyList.logicalLines(raw);
         for (String c : raw) {
             // A macro line ($…) runs with its arguments filled in and without its $.

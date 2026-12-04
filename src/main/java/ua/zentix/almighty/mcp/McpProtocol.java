@@ -111,9 +111,7 @@ public final class McpProtocol {
             // notifications/initialized and any other notification: accepted, nothing to answer.
             return new Prepared(null, false, method, null, new Reply(202, null));
         }
-        JsonObject meta = params.has("_meta") && params.get("_meta").isJsonObject() ? params.getAsJsonObject("_meta") : null;
-        String metaVersion = meta != null && meta.has(META_VERSION) && meta.get(META_VERSION).isJsonPrimitive()
-                ? meta.get(META_VERSION).getAsString() : null;
+        String metaVersion = ua.zentix.almighty.platform.JsonFields.string(ua.zentix.almighty.platform.JsonFields.object(params, "_meta"), META_VERSION);
         boolean modern = !method.equals("initialize") && (metaVersion != null || method.equals("server/discover"));
 
         if (modern) {
@@ -133,8 +131,7 @@ public final class McpProtocol {
 
         switch (method) {
             case "initialize" -> {
-                JsonElement v = params.get("protocolVersion");
-                String asked = v != null && v.isJsonPrimitive() ? v.getAsString() : LEGACY.get(0);
+                String asked = ua.zentix.almighty.platform.JsonFields.string(params, "protocolVersion", LEGACY.get(0));
                 JsonObject r = new JsonObject();
                 r.addProperty("protocolVersion", LEGACY.contains(asked) ? asked : LEGACY.get(0));
                 r.add("capabilities", capabilities());
@@ -161,7 +158,7 @@ public final class McpProtocol {
                 return done(id, modern, 200, result(id, modern ? modernResult(r, settings) : r));
             }
             case "tools/call" -> {
-                String name = params.has("name") && params.get("name").isJsonPrimitive() ? params.get("name").getAsString() : null;
+                String name = ua.zentix.almighty.platform.JsonFields.string(params, "name");
                 if (name == null || !Tools.exists(settings.profile(), name)) {
                     return done(id, modern, modern ? 400 : 200, error(id, INVALID_PARAMS, "Unknown tool: " + name, null));
                 }
@@ -295,8 +292,7 @@ public final class McpProtocol {
             String headerName = headers.get("mcp-name");
             if (headerName == null) return mismatch(id, "Missing Mcp-Name header");
             String decoded = decodeHeader(headerName);
-            JsonElement bodyName = params.get(method.equals("resources/read") ? "uri" : "name");
-            String expected = bodyName != null && bodyName.isJsonPrimitive() ? bodyName.getAsString() : null;
+            String expected = ua.zentix.almighty.platform.JsonFields.string(params, method.equals("resources/read") ? "uri" : "name");
             if (decoded == null || !decoded.equals(expected)) {
                 return mismatch(id, "Mcp-Name header does not match body value " + expected);
             }

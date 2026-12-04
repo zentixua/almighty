@@ -130,8 +130,8 @@ final class ApiCommands {
             Map<String, String> by = new java.util.HashMap<>();
             for (var e : effects) if (e.undoable() != null) by.putIfAbsent(bare(e.command()), e.undoable());
             for (JsonElement r : list) {
-                if (r instanceof JsonObject o && o.has("command") && o.get("command").isJsonPrimitive()) {
-                    String u = by.get(bare(o.get("command").getAsString()));
+                if (r instanceof JsonObject o && ua.zentix.almighty.platform.JsonFields.string(o, "command") instanceof String command) {
+                    String u = by.get(bare(command));
                     if (u != null) o.addProperty("undoable", u);
                 }
             }

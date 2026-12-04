@@ -173,11 +173,9 @@ public final class Declarative {
     }
 
     private static String string(JsonObject o, String key) throws RpcException {
-        JsonElement e = o.get(key);
-        if (e == null || !e.isJsonPrimitive() || e.getAsString().isBlank() || e.getAsString().length() > MAX_TEXT) {
-            throw RpcException.badRequest(key + ": text of 1 to " + MAX_TEXT + " characters");
-        }
-        return e.getAsString();
+        String s = ua.zentix.almighty.platform.JsonFields.string(o, key);
+        if (s == null || s.isBlank() || s.length() > MAX_TEXT) throw RpcException.badRequest(key + ": text of 1 to " + MAX_TEXT + " characters");
+        return s;
     }
 
     /**

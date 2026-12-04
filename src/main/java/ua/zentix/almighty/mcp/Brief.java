@@ -10,6 +10,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+import static ua.zentix.almighty.platform.JsonFields.array;
+import static ua.zentix.almighty.platform.JsonFields.object;
+import static ua.zentix.almighty.platform.JsonFields.string;
+
 /**
  * One plain line in front of a tool result's JSON, so the model reads the outcome before the dump (Anthropic's
  * "Writing effective tools for agents": return high-signal, readable context first). The JSON stays whole beside it,
@@ -32,7 +36,7 @@ final class Brief {
                 case "entities" -> entities(result.getAsJsonObject());
                 case "job", "build", "undo", "cancel", "area.prepare", "map", "look", "see" -> job(result);
                 case "jobs", "rules", "bots", "areas", "changes" -> count(method, result);
-                case "memory.share" -> result.getAsJsonObject().has("result") ? str(result.getAsJsonObject(), "result") : null;
+                case "memory.share" -> result.getAsJsonObject().has("result") ? string(result.getAsJsonObject(), "result", "?") : null;
                 default -> null;
             };
         } catch (RuntimeException e) {
@@ -42,41 +46,41 @@ final class Brief {
 
     private static String status(JsonObject s) {
         StringBuilder out = new StringBuilder("Server: ");
-        JsonArray players = arr(s, "players");
+        JsonArray players = array(s, "players");
         out.append(players == null ? 0 : players.size()).append(players != null && players.size() == 1 ? " player online" : " players online");
         if (players != null && !players.isEmpty()) out.append(" (").append(names(players, 8)).append(")");
         if (s.has("tps")) out.append(", ").append(num(s, "tps")).append(" TPS, mspt ").append(num(s, "mspt"));
-        JsonObject gm = obj(s, "gm");
+        JsonObject gm = object(s, "gm");
         if (gm != null) {
             out.append("; your work: jobs running ").append(num(gm, "jobs")).append(", chunks held ").append(num(gm, "chunks_held"));
             if (gm.has("lag_guard") && gm.get("lag_guard").getAsBoolean()) out.append(", LAG GUARD ON (budget cut)");
             if (gm.has("paused")) out.append(", paused: ").append(gm.get("paused").isJsonPrimitive() ? gm.get("paused").getAsString() : gm.get("paused").toString());
         }
-        JsonObject conn = obj(s, "connection");
-        JsonArray problems = conn == null ? null : arr(conn, "problems");
+        JsonObject conn = object(s, "connection");
+        JsonArray problems = conn == null ? null : array(conn, "problems");
         if (problems != null && !problems.isEmpty()) {
             out.append("; ").append(problems.size()).append(problems.size() == 1 ? " setup problem" : " setup problems")
                     .append(" in connection.problems (tell the owner)");
         }
-        if (s.has("setup")) out.append("; SETUP NOT DONE: ").append(str(obj(s, "setup"), "hint"));
+        if (s.has("setup")) out.append("; SETUP NOT DONE: ").append(string(object(s, "setup"), "hint", "?"));
         return out.append('.').toString();
     }
 
     private static String player(JsonObject p) {
-        StringBuilder out = new StringBuilder(str(p, "name"));
+        StringBuilder out = new StringBuilder(string(p, "name", "?"));
         if (p.has("dead")) out.append(" (dead)");
-        out.append(" in ").append(str(p, "dimension"));
-        JsonArray pos = arr(p, "pos");
+        out.append(" in ").append(string(p, "dimension", "?"));
+        JsonArray pos = array(p, "pos");
         if (pos != null && pos.size() == 3) {
             out.append(" at ").append(String.format(Locale.ROOT, "%.0f %.0f %.0f", pos.get(0).getAsDouble(), pos.get(1).getAsDouble(), pos.get(2).getAsDouble()));
         }
-        out.append(", ").append(str(p, "gamemode")).append(", health ").append(num(p, "health")).append(", food ").append(num(p, "food"));
-        if (p.has("vehicle")) out.append(", riding ").append(str(p, "vehicle"));
+        out.append(", ").append(string(p, "gamemode", "?")).append(", health ").append(num(p, "health")).append(", food ").append(num(p, "food"));
+        if (p.has("vehicle")) out.append(", riding ").append(string(p, "vehicle", "?"));
         return out.append('.').toString();
     }
 
     private static String events(JsonObject page) {
-        JsonArray events = arr(page, "events");
+        JsonArray events = array(page, "events");
         int n = events == null ? 0 : events.size();
         StringBuilder out = new StringBuilder();
         if (n == 0) out.append("No new events");
@@ -93,9 +97,9 @@ final class Brief {
         }
         out.append("; next after = ").append(num(page, "next"));
         if (page.has("dropped") && page.get("dropped").getAsLong() > 0) out.append("; ").append(num(page, "dropped")).append(" older events were dropped");
-        JsonObject norms = obj(page, "norms");
+        JsonObject norms = object(page, "norms");
         if (norms != null) out.append(norms.has("set") && norms.get("set").getAsBoolean() ? "; house norms beside them (norms)" : "; no house norms yet");
-        if (page.has("setup")) out.append("; SETUP NOT DONE: ").append(str(obj(page, "setup"), "hint"));
+        if (page.has("setup")) out.append("; SETUP NOT DONE: ").append(string(object(page, "setup"), "hint", "?"));
         return out.append('.').toString();
     }
 
@@ -106,7 +110,7 @@ final class Brief {
             JsonObject r = e.getAsJsonObject();
             if (r.has("ok") && !r.get("ok").getAsBoolean()) {
                 failed++;
-                if (first == null) first = str(r, "command");
+                if (first == null) first = string(r, "command", "?");
             }
         }
         if (failed == 0) return results.size() == 1 ? "The command ran." : "All " + results.size() + " commands ran.";
@@ -116,11 +120,11 @@ final class Brief {
 
     private static String function(JsonObject f) {
         boolean ok = !f.has("ok") || f.get("ok").getAsBoolean();
-        return ok ? "The function ran (" + str(f, "function") + ")." : "The function failed (" + str(f, "function") + "); see errors.";
+        return ok ? "The function ran (" + string(f, "function", "?") + ")." : "The function failed (" + string(f, "function", "?") + "); see errors.";
     }
 
     private static String entities(JsonObject r) {
-        JsonObject counts = obj(r, "by_type");
+        JsonObject counts = object(r, "by_type");
         if (counts == null || !r.has("total")) return null;
         long total = r.get("total").getAsLong();
         Map<String, Integer> types = new LinkedHashMap<>();
@@ -134,10 +138,10 @@ final class Brief {
         if (!result.isJsonObject()) return null;
         JsonObject j = result.getAsJsonObject();
         if (!j.has("state") || !j.has("id")) return null;
-        String state = str(j, "state");
+        String state = string(j, "state", "?");
         StringBuilder out = new StringBuilder();
-        out.append(j.has("kind") ? str(j, "kind") : "Job").append(" job ").append(num(j, "id")).append(": ").append(state);
-        if (j.has("error")) out.append(" - ").append(clip(str(j, "error"), 120));
+        out.append(j.has("kind") ? string(j, "kind", "?") : "Job").append(" job ").append(num(j, "id")).append(": ").append(state);
+        if (j.has("error")) out.append(" - ").append(clip(string(j, "error", "?"), 120));
         if (j.has("change")) out.append("; change ").append(num(j, "change"));
         if (state.equals("running") || state.equals("waiting")) {
             out.append("; still going: job {id: ").append(num(j, "id")).append(", wait: 30}");
@@ -159,7 +163,7 @@ final class Brief {
         if (method.equals("jobs")) {
             int running = 0;
             for (JsonElement e : list) {
-                String state = e.isJsonObject() ? str(e.getAsJsonObject(), "state") : "";
+                String state = e.isJsonObject() ? string(e.getAsJsonObject(), "state", "?") : "";
                 if (state.equals("running") || state.equals("waiting")) running++;
             }
             line += " (" + running + " running, the rest finished)";
@@ -190,18 +194,6 @@ final class Brief {
     private static String clip(String s, int max) {
         if (s == null) return "?";
         return s.length() <= max ? s : s.substring(0, max - 1) + "…";
-    }
-
-    private static JsonObject obj(JsonObject o, String k) {
-        return o.has(k) && o.get(k).isJsonObject() ? o.getAsJsonObject(k) : null;
-    }
-
-    private static JsonArray arr(JsonObject o, String k) {
-        return o.has(k) && o.get(k).isJsonArray() ? o.getAsJsonArray(k) : null;
-    }
-
-    private static String str(JsonObject o, String k) {
-        return o.has(k) && o.get(k).isJsonPrimitive() ? o.get(k).getAsString() : "?";
     }
 
     private static String num(JsonObject o, String k) {

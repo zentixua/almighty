@@ -90,7 +90,7 @@ public final class Audit {
         e.addProperty("method", method);
         e.addProperty("params", paramsText);
         if (change > 0) e.addProperty("change", change);
-        if (params.has("for") && params.get("for").isJsonPrimitive()) e.addProperty("ticket", params.get("for").getAsString());
+        if (ua.zentix.almighty.platform.JsonFields.string(params, "for") instanceof String ticket) e.addProperty("ticket", ticket);
         if (error == null && gameRefused(method, result)) {
             // F12: the call went through but the game itself refused every command: not "ok" in the owner's record.
             e.addProperty("outcome", "game_refused");

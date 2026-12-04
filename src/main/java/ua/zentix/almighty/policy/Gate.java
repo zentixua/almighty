@@ -569,7 +569,7 @@ public final class Gate implements Dispatch.Check {
         out.add("allowed", allowed(r));
         // E2.13: the rows behind the answer, from the same view as /almighty rights, when asked (status {rows: true}).
         if (params != null && params.get("rows") instanceof com.google.gson.JsonPrimitive p && p.isBoolean() && p.getAsBoolean()) {
-            out.add("rows", ua.zentix.almighty.policy.rights.RightsView.json(table(), subject(r), MethodNodes.str(params, "kind"), now()));
+            out.add("rows", ua.zentix.almighty.policy.rights.RightsView.json(table(), subject(r), new ua.zentix.almighty.bridge.Args(params).string("kind", null), now()));
         }
         return out;
     }

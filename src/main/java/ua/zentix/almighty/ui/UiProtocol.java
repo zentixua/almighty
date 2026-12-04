@@ -192,8 +192,7 @@ public final class UiProtocol {
     public static String offKey(Message welcome) {
         if (welcome == null) return "almighty.voice.off.no_server";
         JsonObject f = welcome.object("features");
-        JsonElement r = f == null ? null : f.get("voice_off");
-        String reason = r != null && r.isJsonPrimitive() ? r.getAsString() : "unavailable";
+        String reason = ua.zentix.almighty.platform.JsonFields.string(f, "voice_off", "unavailable");
         return "almighty.voice.off." + (OFF_REASONS.contains(reason) ? reason : "unavailable");
     }
 

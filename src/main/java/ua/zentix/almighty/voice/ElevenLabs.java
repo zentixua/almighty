@@ -96,8 +96,7 @@ public final class ElevenLabs {
         if (status != 200) throw new MintException("provider_error", "the provider answered HTTP " + status);
         try {
             JsonElement e = JsonParser.parseString(body == null ? "" : body);
-            JsonElement t = e != null && e.isJsonObject() ? e.getAsJsonObject().get("token") : null;
-            String token = t != null && t.isJsonPrimitive() ? t.getAsString() : null;
+            String token = e instanceof com.google.gson.JsonObject o ? ua.zentix.almighty.platform.JsonFields.string(o, "token") : null;
             if (token != null && TOKEN.matcher(token).matches()) return token;
         } catch (RuntimeException ignored) {
             // Falls through: no token.

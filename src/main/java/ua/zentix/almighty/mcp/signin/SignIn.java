@@ -30,6 +30,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.LongSupplier;
 import java.util.regex.Pattern;
+import static ua.zentix.almighty.platform.JsonFields.string;
 
 /**
  * Keyless sign-in: the mod as a minimal OAuth 2.1 authorization server (the MCP authorization profile: authorization
@@ -253,11 +254,6 @@ public final class SignIn {
         String n = raw == null ? "" : raw.replaceAll("\\p{Cntrl}", " ").strip();
         if (n.isEmpty()) n = fallback == null ? "an MCP client" : fallback;
         return n.length() > 80 ? n.substring(0, 80) : n;
-    }
-
-    private static String string(JsonObject o, String key) {
-        JsonElement e = o.get(key);
-        return e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isString() ? e.getAsString() : null;
     }
 
     public synchronized Client client(String id) {

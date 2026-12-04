@@ -338,7 +338,8 @@ public final class GmServer {
         ua.zentix.almighty.world.UnsafeRegions.set(ua.zentix.almighty.compat.Compat.unsafeRegions());
         dispatch.requester((caller, params) -> {
             try {
-                return params.get("for").isJsonPrimitive() ? tickets.check(params.get("for").getAsString(), caller.name()).player() : null;
+                String ticket = ua.zentix.almighty.platform.JsonFields.string(params, "for");
+                return ticket != null ? tickets.check(ticket, caller.name()).player() : null;
             } catch (RpcException e) {
                 return null;
             }
@@ -400,9 +401,7 @@ public final class GmServer {
                 // A reply: the "thinking" line stops (blanked unless the reply is itself on the actionbar), and the
                 // request it answers may now give its receipt.
                 boolean bar = params.get("style") instanceof com.google.gson.JsonPrimitive st && st.getAsString().equals("actionbar");
-                java.util.List<String> to = new ArrayList<>();
-                if (params.get("to") instanceof com.google.gson.JsonArray a) a.forEach(e -> { if (e.isJsonPrimitive()) to.add(e.getAsString()); });
-                else if (params.get("to") instanceof com.google.gson.JsonPrimitive one) to.add(one.getAsString());
+                java.util.List<String> to = ua.zentix.almighty.platform.JsonFields.strings(params.get("to"));
                 String ticket = caller.requester() != null ? ticket(params) : null;
                 if (ticket != null) inbox.friction().replied(ticket);
                 // The request's messages up to this one are answered: a new holder after a lost lease never repeats it.
@@ -532,9 +531,7 @@ public final class GmServer {
         if (method.equals("say")) {
             String line = params.get("text") instanceof com.google.gson.JsonPrimitive tx ? tx.getAsString()
                     : params.has("component") ? params.get("component").toString() : "";
-            java.util.List<String> to = new ArrayList<>();
-            if (params.get("to") instanceof com.google.gson.JsonArray a) a.forEach(e -> { if (e.isJsonPrimitive()) to.add(e.getAsString()); });
-            else if (params.get("to") instanceof com.google.gson.JsonPrimitive one) to.add(one.getAsString());
+            java.util.List<String> to = ua.zentix.almighty.platform.JsonFields.strings(params.get("to"));
             // A line joins the transcripts of those who got it: the requester's when it names no one (a reply), else
             // each player named (at most 8), the requester only if named; never someone it was not sent to.
             if (to.isEmpty()) {

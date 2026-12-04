@@ -3,6 +3,7 @@ package ua.zentix.almighty.policy;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import ua.zentix.almighty.bridge.Args;
 import ua.zentix.almighty.bridge.RpcException;
 import java.util.Set;
 import java.util.function.Predicate;
@@ -15,25 +16,11 @@ import java.util.function.Predicate;
 public final class MethodNodes {
     private MethodNodes() {}
 
-    /** A parameter present and not JSON null (as {@code Args.has}). */
-    static boolean has(JsonObject p, String key) {
+    /** A flag parameter, read conservatively: present and anything but {@code false} counts as set (never a 400, never under-classified). */
+    private static boolean bool(JsonObject p, String key) {
         JsonElement e = p.get(key);
-        return e != null && !e.isJsonNull();
-    }
-
-    /** A flag parameter, read conservatively: present and anything but {@code false} counts as set. */
-    static boolean bool(JsonObject p, String key) {
-        if (!has(p, key)) return false;
-        JsonElement e = p.get(key);
+        if (e == null || e.isJsonNull()) return false;
         return !(e.isJsonPrimitive() && e.getAsJsonPrimitive().isBoolean() && !e.getAsBoolean());
-    }
-
-    /** A string parameter, or null if absent; 400 if it is not a string (never a 500 from a malformed call). */
-    static String str(JsonObject p, String key) throws RpcException {
-        if (!has(p, key)) return null;
-        JsonElement e = p.get(key);
-        if (!e.isJsonPrimitive()) throw RpcException.badRequest(key + ": expected a string");
-        return e.getAsString();
     }
 
     /**
@@ -41,20 +28,22 @@ public final class MethodNodes {
      * {@code speak.all}: only a reply to the requester alone, checked with the rights ({@link #check}), needs less.
      */
     public static Node node(String method, JsonObject p, Predicate<String> isBot) throws RpcException {
+        // Strings as the method itself reads them: a malformed one is a 400 here too, never a 500.
+        Args a = new Args(p);
         return switch (method) {
             case "status", "map", "look", "blocks", "ships", "jobs", "job", "areas", "bots", "bot", "rules", "pending", "changes" -> Node.OBSERVE_WORLD;
             case "entities" -> {
                 // Players are among entities: listing them needs observe.players unless the call asks for another type.
-                String type = str(p, "type");
+                String type = a.string("type", null);
                 yield type == null || type.equals("player") || type.equals("minecraft:player") ? Node.OBSERVE_PLAYERS : Node.OBSERVE_WORLD;
             }
             case "see" -> {
-                String name = str(p, "name");
+                String name = a.string("name", null);
                 // A bot's eyes are the agent's own; another player's view is theirs.
-                yield (name != null && !isBot.test(name)) || has(p, "uuid") ? Node.OBSERVE_PLAYERS : Node.OBSERVE_WORLD;
+                yield (name != null && !isBot.test(name)) || a.has("uuid") ? Node.OBSERVE_PLAYERS : Node.OBSERVE_WORLD;
             }
             case "players", "player" -> Node.OBSERVE_PLAYERS;
-            case "notes" -> has(p, "text") ? Node.NOTES_WRITE : Node.KNOWLEDGE;
+            case "notes" -> a.has("text") ? Node.NOTES_WRITE : Node.KNOWLEDGE;
             case "events", "event.types" -> Node.KNOWLEDGE;
             // Scaling X1: taking requests reads the messages (as events); the memory is read with the requester's
             // rights; writing it (a project, the consolidator's observations and agreements) is a note's write.
@@ -66,14 +55,14 @@ public final class MethodNodes {
             case "build", "undo", "cancel" -> Node.BUILD;
             case "area.prepare", "area.release" -> Node.AREA;
             case "command", "function" -> Node.COMMAND;
-            case "script" -> has(p, "code") || !has(p, "name") ? Node.ENGINE : Node.SCRIPTS_RUN;
-            case "rule.add" -> has(p, "script") ? Node.ENGINE : Node.RULES;
+            case "script" -> a.has("code") || !a.has("name") ? Node.ENGINE : Node.SCRIPTS_RUN;
+            case "rule.add" -> a.has("script") ? Node.ENGINE : Node.RULES;
             case "rule.remove" -> Node.RULES;
             case "bot.spawn" -> {
-                String mode = str(p, "gamemode");
-                boolean unmarked = has(p, "marker") && !(p.get("marker").isJsonPrimitive() && p.get("marker").getAsJsonPrimitive().isBoolean()
+                String mode = a.string("gamemode", null);
+                boolean unmarked = a.has("marker") && !(p.get("marker").isJsonPrimitive() && p.get("marker").getAsJsonPrimitive().isBoolean()
                         && p.get("marker").getAsBoolean());
-                yield has(p, "skin") || unmarked || mode != null && Set.of("creative", "spectator").contains(mode.toLowerCase(java.util.Locale.ROOT))
+                yield a.has("skin") || unmarked || mode != null && Set.of("creative", "spectator").contains(mode.toLowerCase(java.util.Locale.ROOT))
                         ? Node.BOTS_ADMIN : Node.BOTS;
             }
             case "bot.act" -> payload(p) ? Node.BOTS_ADMIN : Node.BOTS;
@@ -82,7 +71,7 @@ public final class MethodNodes {
             case "file", "role", "grant" -> Node.POLICY;
             // E6.6: listing packs is a look; a required pack (declining disconnects) is its own, the owner's by default.
             case "pack" -> {
-                String action = str(p, "action");
+                String action = a.string("action", null);
                 yield "list".equals(action) ? Node.OBSERVE_WORLD : bool(p, "required") ? Node.PACKS_REQUIRED : Node.PACKS;
             }
             default -> null;
@@ -96,10 +85,11 @@ public final class MethodNodes {
      */
     static Node selfScoped(String method, JsonObject p, Tickets.Ticket t, Node node) throws RpcException {
         if (t == null || node != Node.OBSERVE_PLAYERS) return node;
+        Args a = new Args(p);
         boolean self = switch (method) {
-            case "player" -> Nodes.isSelf(t.player(), t.name(), str(p, "name"));
-            case "see" -> has(p, "uuid") ? t.player().toString().equalsIgnoreCase(str(p, "uuid"))
-                    : Nodes.isSelf(t.player(), t.name(), str(p, "name")) && !has(p, "at");
+            case "player" -> Nodes.isSelf(t.player(), t.name(), a.string("name", null));
+            case "see" -> a.has("uuid") ? t.player().toString().equalsIgnoreCase(a.string("uuid", null))
+                    : Nodes.isSelf(t.player(), t.name(), a.string("name", null)) && !a.has("at");
             default -> false;
         };
         return self ? Node.OBSERVE_SELF : node;
@@ -107,8 +97,9 @@ public final class MethodNodes {
 
     /** A private reply to the requester alone (chat or actionbar): the only {@code say} below {@code speak.all}. */
     static boolean replyToRequester(JsonObject p, Tickets.Ticket t) throws RpcException {
-        if (t == null || !has(p, "to")) return false;
-        String style = str(p, "style");
+        Args a = new Args(p);
+        if (t == null || !a.has("to")) return false;
+        String style = a.string("style", null);
         if (style != null && !Set.of("chat", "actionbar").contains(style.toLowerCase(java.util.Locale.ROOT))) return false;
         JsonElement to = p.get("to");
         if (to.isJsonPrimitive()) return Nodes.isSelf(t.player(), t.name(), to.getAsString());

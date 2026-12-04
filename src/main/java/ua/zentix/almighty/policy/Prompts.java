@@ -13,7 +13,7 @@ import java.util.List;
  * What players see of confirmations (plan 4.8) and every other line the server itself sends about the game master:
  * rendered by the server from the parsed call ({@link Facts}, beside the agent's optional, cleaned {@link Summary};
  * the exact call on hover, in the dialog and behind {@code /almighty show}), marked with the reserved {@value #PREFIX}
- * (agent text can never carry it, {@code ua.zentix.almighty.act.Chat}), with clickable buttons that type
+ * (agent text can never carry it, {@code Forgery.text}), with clickable buttons that type
  * {@code /almighty confirm <nonce>}. Typing the command works too (Bedrock players, the console).
  *
  * <p>One shape for all of them (Artem, 29.11): the marker in light purple, then plain text in normal weight, white for
@@ -22,7 +22,7 @@ import java.util.List;
  * words are in quotes after "asks to", the server's facts after "Will run", the buttons say what they do. Server thread.
  */
 public final class Prompts {
-    public static final String PREFIX = ua.zentix.almighty.act.Chat.RESERVED;
+    public static final String PREFIX = "[Almighty]";
 
     private Prompts() {}
 

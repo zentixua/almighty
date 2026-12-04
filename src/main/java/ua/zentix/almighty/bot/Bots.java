@@ -721,7 +721,7 @@ public final class Bots {
         if (m.codePoints().anyMatch(c -> Character.isISOControl(c) || Character.getType(c) == Character.FORMAT
                 || Character.getType(c) == Character.PRIVATE_USE || Character.getType(c) == Character.UNASSIGNED)) return false;
         // Read as forged text is read (look-alike letters, accents, separators): the marker word, a GM speaking.
-        if (ua.zentix.almighty.policy.Forgery.prefix(m) || ua.zentix.almighty.policy.Forgery.speaker(m)) return false;
+        if (ua.zentix.almighty.policy.Forgery.text(m) != null) return false;
         return !m.toLowerCase(java.util.Locale.ROOT).replaceAll("[^\\p{L}]", "").contains("алмайти");
     }
 

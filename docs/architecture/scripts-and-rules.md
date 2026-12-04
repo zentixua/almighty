@@ -52,7 +52,8 @@ refusal for rights turns the rule off at that fire (`Guard.TURNS_OFF`; E1.2, `Gm
 rules made for you. The creator's rights are
 cached per rule for a second or until the policy or a role changes (`Policies.CHANGES`); a script rule needs
 `engine` again, a rule with commands `command`. A rule's command template gets a command call's checks at add time
-(no `run_command`/`suggest_command`/`[Almighty]`; by effect a template without `{fields}` is decided as the creator, so a kind they lack is refused at add); a say is a
+(no `run_command`/`suggest_command`/`[Almighty]`; by effect a template without `{fields}` is decided as the creator, so a kind they lack is refused at add); a say's text gets the GM's own say check, at add and at each fire
+(`Forgery.text`: no `[Almighty]`, no game master's name as a speaker; #593, `GmRuleGameTests.aRuleSayMayNotSpeakAsAGameMaster`); a say is a
 reply only as a chat line to the creator themself. A cancel tells the player it stopped which rule and whose, at most once a minute per rule (G22,
 `almighty.rule.canceled`; `GameEvents.player`), and `/almighty whoami` lists the live rules that cancel
 (`Rules.cancelling`; `GmRuleGameTests`). Pause of one agent stops its rules; pause of all stops every rule an agent made. A rule is never made

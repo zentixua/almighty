@@ -20,7 +20,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   releasing another agent's prepared area `undo.any`, and a build's or bot's lease is never released by `area.release`.
   Below owner, `say` components keep only `open_url`, `copy_to_clipboard`
   and `change_page` clicks (JSON-level, translation arguments included; `show_dialog`, `custom` go too) unless a row lifts
-  `speak.clicks` for the speaker (G36: markup's run and suggest clicks too; `GmLimitsGameTests.sayKeepsClicksWhereSpeakClicksIsLifted`), and may not contain `[Almighty]`. Parameters are read
+  `speak.clicks` for the speaker (G36: markup's run and suggest clicks too; `GmLimitsGameTests.sayKeepsClicksWhereSpeakClicksIsLifted`), and may not contain `[Almighty]` nor a game master's name as a speaker (`Forgery.text`, the one check for shown text: say, a rule's say, a pack prompt, a bot's lines). Parameters are read
   null-safe (null = absent, as `Args`) and a malformed one is 400. The gate never reads server lists off the server
   thread: bot names (`Bots.isBotName`), ops and online players (`Nodes.refresh`, once a second) are snapshots.
   `Identity`: in `auto`/`mojang` nothing is verified when `online-mode=false` (use `proxy` behind Velocity).

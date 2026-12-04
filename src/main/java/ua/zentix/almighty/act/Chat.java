@@ -168,9 +168,6 @@ public final class Chat {
                 .append(ua.zentix.almighty.feed.GmMessages.get("almighty.say.to_you", lang)).append(text);
     }
 
-    /** The prefix of the server's own confirmations and receipts; agent text below owner may not carry it. */
-    public static final String RESERVED = "[Almighty]";
-
     private static Component text(MinecraftServer server, Args args) throws RpcException {
         boolean owner = owner(server, args);
         // G36 (principle 2): clicks that act as whoever clicks are the content kind speak.clicks, refused below the owner
@@ -187,15 +184,11 @@ public final class Chat {
         } else {
             c = Markup.text(server, args, owner, clicks);
         }
-        if (!owner && ua.zentix.almighty.policy.Forgery.prefix(c.getString())) {
-            throw new RpcException(403, "policy", "Text may not contain " + RESERVED + " (reserved for the server's own messages)");
-        }
-        // The server writes the name before the agent's text; text that writes it again ("Almighty: …", "Almighty →
-        // you: …") would read as a second, separate line of the game master's (a forged private answer).
-        if (!owner && ua.zentix.almighty.policy.Forgery.speaker(c.getString())) {
-            throw new RpcException(403, "policy", "Text may not write a game master's name as a speaker (" + GmConfig.name()
-                    + ": or " + GmConfig.name() + " →): the server adds it");
-        }
+        // The server's marker, or a GM's name as a speaker: the server writes the name before the agent's text, and
+        // text that writes it again ("Almighty: …", "Almighty → you: …") would read as a second, separate line of the
+        // game master's (a forged private answer). One check for every shown text (#593).
+        String forged = owner ? null : ua.zentix.almighty.policy.Forgery.text(c.getString());
+        if (forged != null) throw new RpcException(403, "policy", forged);
         return c;
     }
 

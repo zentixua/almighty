@@ -421,10 +421,10 @@ public final class Api {
                 }
                 if (spec.decl().cancels()) gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.BUILD, "a rule that cancels acts where its creator may build");
                 if (spec.decl().saysToAll(creator)) gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.SPEAK_ALL, "a rule that speaks to anyone but its creator");
+                // The same shown-text check as the GM's own say (#593), again when the rule fires (RuleActions.say).
                 for (ua.zentix.almighty.rules.Declarative.Action s : spec.decl().actions("say")) {
-                    if (ua.zentix.almighty.policy.Forgery.prefix(s.text())) {
-                        throw new RpcException(403, "policy", "Rule text may not carry " + ua.zentix.almighty.act.Chat.RESERVED);
-                    }
+                    String forged = ua.zentix.almighty.policy.Forgery.text(s.text());
+                    if (forged != null) throw new RpcException(403, "policy", "Rule text: " + forged);
                 }
                 if (spec.decl().commands()) {
                     // The same checks a command call gets below owner, on the template (fields fill only plain names and
@@ -696,9 +696,8 @@ public final class Api {
                 // (the marker, a GM's name as a speaker), as say may not.
                 if (prompt != null && a.caller().agent() != null
                         && gm.gate().rights(a.caller(), a.raw()).effective() != ua.zentix.almighty.policy.Role.OWNER
-                        && (ua.zentix.almighty.policy.Forgery.prefix(prompt) || ua.zentix.almighty.policy.Forgery.speaker(prompt))) {
-                    throw new RpcException(403, "policy", "prompt: below the owner it may not speak as the server or a game master ("
-                            + ua.zentix.almighty.act.Chat.RESERVED + ", a game master's name as a speaker)");
+                        && ua.zentix.almighty.policy.Forgery.text(prompt) != null) {
+                    throw new RpcException(403, "policy", "prompt: " + ua.zentix.almighty.policy.Forgery.text(prompt));
                 }
                 JsonElement who = a.raw().get("players");
                 java.util.List<String> names;

@@ -28,6 +28,8 @@ public final class GlobalLane {
         public final long seq;
         public final String kind;
         public final String command;
+        /** The command as its parse reads it ({@code CommandWalk.signature}): equal means same setting, same value. */
+        final String same;
         public final String owner;
         public final UUID requester;
         /** The ticket of the request it was made for ({@code for}), or null (unasked). */
@@ -40,10 +42,11 @@ public final class GlobalLane {
         /** Whether this request has been answered ({@link #answered}): a later override is a notice at once then. */
         public boolean told;
 
-        Entry(long seq, String kind, String command, String owner, UUID requester, String ticket, String player, String agent, long time) {
+        Entry(long seq, String kind, String command, String same, String owner, UUID requester, String ticket, String player, String agent, long time) {
             this.seq = seq;
             this.kind = kind;
             this.command = command;
+            this.same = same;
             this.owner = owner;
             this.requester = requester;
             this.ticket = ticket;
@@ -79,11 +82,12 @@ public final class GlobalLane {
     /**
      * A global change has run. Returns it, and marks earlier changes of the same kind by other owners within the
      * window as overridden by it; those the caller must tell ({@link Entry#overriddenBy}) are returned through {@code tell}.
+     * {@code same}: the command as its parse reads it (literals and parsed values, {@code CommandWalk.signature}; #591).
      */
-    public Entry changed(String kind, String command, String owner, UUID requester, String ticket, String player, String agent,
+    public Entry changed(String kind, String command, String same, String owner, UUID requester, String ticket, String player, String agent,
                          List<Entry> tell) {
         long now = clock.getAsLong();
-        Entry e = new Entry(next++, kind, command, owner, requester, ticket, player, agent, now);
+        Entry e = new Entry(next++, kind, command, same, owner, requester, ticket, player, agent, now);
         long window = windowMs.getAsLong();
         for (Entry before : entries) {
             if (!before.kind.equals(kind) || now - before.time > window) continue;
@@ -93,7 +97,7 @@ public final class GlobalLane {
                 continue;
             }
             // Same setting, same value: nothing the earlier player was told became false.
-            if (normalize(before.command).equals(normalize(command))) {
+            if (before.same.equals(same)) {
                 before.overriddenBy = null;
                 continue;
             }
@@ -146,10 +150,4 @@ public final class GlobalLane {
         return out;
     }
 
-    static String normalize(String command) {
-        String c = command.strip();
-        c = ua.zentix.almighty.policy.CommandWalk.unslash(c);
-        if (c.startsWith("minecraft:")) c = c.substring("minecraft:".length());
-        return c.replaceAll("\\s+", " ").toLowerCase(java.util.Locale.ROOT);
-    }
 }

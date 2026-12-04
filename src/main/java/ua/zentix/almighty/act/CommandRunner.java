@@ -101,13 +101,20 @@ public final class CommandRunner {
         }
 
         JsonObject describe(String key, String what) {
+            return describe(key, what, false);
+        }
+
+        /** {@code mayRunNothing}: the parse is an {@code execute} whose branch is not a function (see the call site). */
+        JsonObject describe(String key, String what, boolean mayRunNothing) {
             JsonObject out = new JsonObject();
             out.addProperty(key, what);
             // A function without return reports no result: success means execution without errors.
             out.addProperty("ok", !Boolean.FALSE.equals(success) && errors.isEmpty());
             out.addProperty("result", result);
-            // An execute whose condition matched nothing ran no branch: the callback never came (the global lane skips it).
-            if (success == null && errors.isEmpty() && key.equals("command") && what.strip().replaceFirst("^/", "").startsWith("execute ")) {
+            // No result came back and nothing failed in an execute (read on its parse, #591): its condition matched nothing
+            // and no branch ran (the global lane skips it). A function or return reports no result although it ran
+            // (FunctionCommand calls the callback only on a return), so a branch into one never says "ran: false".
+            if (success == null && errors.isEmpty() && mayRunNothing) {
                 out.addProperty("ran", false);
             }
             if (!output.isEmpty()) out.add("output", strings(output));
@@ -167,6 +174,14 @@ public final class CommandRunner {
     public static int levelNeeded(MinecraftServer server, Args args, As who, String command) throws RpcException {
         String text = ua.zentix.almighty.policy.CommandWalk.unslash(command);
         return levelNeeded(server, sourceFor(server, args, who), text, who.level());
+    }
+
+    /** An {@code execute} whose last command is not {@code function}/{@code return}: no result back means no branch ran. */
+    public static boolean mayRunNothing(MinecraftServer server, com.mojang.brigadier.ParseResults<CommandSourceStack> parsed) {
+        java.util.List<String> roots = ua.zentix.almighty.policy.CommandWalk.roots(server.getCommands().getDispatcher(), parsed);
+        if (roots.isEmpty() || !roots.get(0).equals("execute")) return false;
+        String last = roots.get(roots.size() - 1);
+        return !last.equals("function") && !last.equals("return");
     }
 
     private static boolean complete(com.mojang.brigadier.ParseResults<CommandSourceStack> parse) {
@@ -285,7 +300,7 @@ public final class CommandRunner {
             try {
                 outsideCurrentExecution(() -> server.getCommands().performCommand(parsed, text));
             } finally {
-                result = capture.describe("command", command);
+                result = capture.describe("command", command, mayRunNothing(server, parsed));
                 if (recording != null) recording.after(result.get("ok").getAsBoolean() && !result.has("ran"));
             }
             if (!laneRecords && guarded != null && globalCheck != null && result.get("ok").getAsBoolean() && !result.has("ran")

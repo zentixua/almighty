@@ -624,7 +624,7 @@ public final class Rules {
             // A script alone is the owner's code; any other action (emit, say, command) could carry the text out.
             if (spec.script() == null || spec.decl().needsFields()) {
                 String command = bus.command(event);
-                if (command != null && ua.zentix.almighty.feed.FeedListeners.privateCommand(command)) return;
+                if (command != null && ua.zentix.almighty.feed.FeedListeners.privateCommand(server, command)) return;
             }
             JsonObject fields = null;
             if (spec.decl() != null && !spec.decl().when().isEmpty()) {

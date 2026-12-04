@@ -119,19 +119,17 @@ public final class ComponentCheck {
     }
 
     /**
-     * Whether a selector part shows players only: {@code @a}, {@code @p}, {@code @r} (without a non-player type), {@code @s}
-     * typed player, or a player's account name (letters, digits, underscore). Plain tokens, not syntax: the pattern was
-     * already parsed by the game, and only its variable and {@code type} are read.
+     * Whether a selector part shows players only, as vanilla's own selector parser reads it (#591): {@code @a}, {@code @p},
+     * {@code @r}, a selector limited to players ({@code type=player}, {@code level}, {@code gamemode}) or a player's
+     * name; not {@code @e}, a UUID or what does not parse.
      */
     static boolean playersOnly(String sel) {
-        String s = sel.strip().toLowerCase(Locale.ROOT);
-        if (!s.startsWith("@")) return s.matches("[a-z0-9_]{1,16}");
-        if (s.length() < 2) return false;
-        char kind = s.charAt(1);
-        String args = s.length() > 2 && s.charAt(2) == '[' ? s.substring(2) : "";
-        boolean typedPlayer = args.matches(".*[\\[,]\\s*type\\s*=\\s*(minecraft:)?player\\s*[],].*");
-        boolean typed = args.matches(".*[\\[,]\\s*type\\s*=.*");
-        boolean players = kind == 'a' || kind == 'p' || kind == 'r' || kind == 's' && typedPlayer;
-        return players && (!typed || typedPlayer);
+        try {
+            var reader = new com.mojang.brigadier.StringReader(sel.strip());
+            var parsed = new net.minecraft.commands.arguments.selector.EntitySelectorParser(reader, true).parse();
+            return !reader.canRead() && !parsed.includesEntities();
+        } catch (com.mojang.brigadier.exceptions.CommandSyntaxException | RuntimeException e) {
+            return false;
+        }
     }
 }

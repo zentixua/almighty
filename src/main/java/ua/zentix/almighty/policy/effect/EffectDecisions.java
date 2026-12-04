@@ -620,6 +620,33 @@ public final class EffectDecisions {
         return false;
     }
 
+    /**
+     * A bot's own slash command below the owner (#591): the content limits a GM command gets (clicks that act as whoever
+     * clicks, the marker, items and blocks beyond the limits), read on the command's parse with the source it runs with,
+     * lifted where the rights table lifts them for the bot's requester (or its agent unasked). The refusal, or null.
+     * Server thread, as the bot's step runs.
+     */
+    public String botCommand(String agent, java.util.UUID requester, net.minecraft.commands.CommandSourceStack source, String command) {
+        // The console's and in-process callers' bots act with the owner's rights (Bots.refusal).
+        if (agent == null || ua.zentix.almighty.bridge.Agents.RESERVED.equals(agent)) return null;
+        var subject = gm.gate().subject(agent, requester);
+        if (subject.role() == ua.zentix.almighty.policy.Role.OWNER) return null;
+        try {
+            ua.zentix.almighty.policy.ContentLimits.check(server.getCommands().getDispatcher(), server, source, command, gm.effects().table())
+                    .within(gm.gate().contentLifted(subject));
+            return null;
+        } catch (RpcException e) {
+            return e.getMessage();
+        }
+    }
+
+    /** Whether a command stores its result ({@code execute store}), read on its parse (#591), not its text. */
+    private boolean stores(String command) {
+        var dispatcher = server.getCommands().getDispatcher();
+        var parsed = dispatcher.parse(ua.zentix.almighty.policy.CommandWalk.unslash(command), server.createCommandSourceStack());
+        return ua.zentix.almighty.policy.CommandWalk.literals(dispatcher, parsed).contains("store");
+    }
+
     /** Put a question to whoever decides it; one waiting for a player's answer chimes so it is not lost in busy chat (P25). */
     public void prompt(Confirmations.Pending p) {
         gm.decisions().prompt(p);
@@ -652,7 +679,7 @@ public final class EffectDecisions {
         // only for those (no destroy mode, whose drops stay; no execute store, which writes what the journal does not keep).
         // A function is decided line by line, so its first line's effects say nothing of the rest: no claim for it.
         if (method.equals("command") && !list.isEmpty() && list.stream().allMatch(e -> "blocks".equals(e.kind()) && e.also().isEmpty() && !e.path().contains("destroy")
-                && !e.command().toLowerCase(java.util.Locale.ROOT).matches(".*\\bstore\\b.*"))) p.undo = Confirmations.Undo.REVERTIBLE;
+                && !stores(e.command()))) p.undo = Confirmations.Undo.REVERTIBLE;
         prompt(p);
         throw Confirmations.waiting(p, r.ticket().name());
     }

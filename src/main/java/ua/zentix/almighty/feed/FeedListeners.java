@@ -15,7 +15,6 @@ import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.Identity;
 
-import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -25,7 +24,8 @@ import java.util.Set;
  */
 public final class FeedListeners {
     /** Players' private messages to each other are hidden from the GM; {@code /gm} has its own event ({@link GmCommand}). */
-    private static final Set<String> PRIVATE = Set.of("msg", "tell", "w", "teammsg", "tm", GmCommand.NAME, "almighty");
+    /** Roots whose text is a player's private words (aliases are read as their target: tell, w, tm). */
+    private static final Set<String> PRIVATE = Set.of("msg", "teammsg", GmCommand.NAME, "almighty");
 
     private FeedListeners() {}
 
@@ -113,10 +113,16 @@ public final class FeedListeners {
     }
 
     /** A private message between players, /gm or /almighty: never in the feed, nor in a rule's output (plan 4.6). */
-    public static boolean privateCommand(String command) {
-        String root = command.strip().split("\\s+", 2)[0].toLowerCase(Locale.ROOT);
-        root = ua.zentix.almighty.policy.CommandWalk.unslash(root);
-        return PRIVATE.contains(root);
+    public static boolean privateCommand(com.mojang.brigadier.CommandDispatcher<CommandSourceStack> dispatcher, ParseResults<CommandSourceStack> parse) {
+        // Read on the parse (#591): aliases by their target (tell, w: msg) and a private message behind execute … run.
+        for (String root : ua.zentix.almighty.policy.CommandWalk.roots(dispatcher, parse)) if (PRIVATE.contains(root)) return true;
+        return false;
+    }
+
+    /** As {@link #privateCommand(com.mojang.brigadier.CommandDispatcher, ParseResults)} for a command's text, parsed here (server thread). */
+    public static boolean privateCommand(net.minecraft.server.MinecraftServer server, String command) {
+        var dispatcher = server.getCommands().getDispatcher();
+        return privateCommand(dispatcher, dispatcher.parse(ua.zentix.almighty.policy.CommandWalk.unslash(command.strip()), server.createCommandSourceStack()));
     }
 
     /** A command about to run (the loader's command event, before execution). */
@@ -124,7 +130,11 @@ public final class FeedListeners {
         // Only commands typed by the player: a GM command as the player (commandAs) is not their command.
         if (!(Mc.typedBy(parse.getContext().getSource()) instanceof ServerPlayer p)) return;
         String command = parse.getReader().getString();
-        if (privateCommand(command)) return;
+        var dispatcher = Mc.server(p).getCommands().getDispatcher();
+        if (privateCommand(dispatcher, parse)) return;
+        // A root the player's source may not reach (a permission layer on msg) parses to nothing: read it again with
+        // the server's source, so private words never fall into the feed.
+        if (ua.zentix.almighty.policy.CommandWalk.roots(dispatcher, parse).isEmpty() && privateCommand(Mc.server(p), command)) return;
         // Player-authored text: each agent reads it only if the player may reach it (ApiRequests.heardBy, by trust floor).
         JsonObject d = player(p);
         d.addProperty("command", command);

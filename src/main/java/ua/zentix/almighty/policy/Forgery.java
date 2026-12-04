@@ -72,13 +72,6 @@ public final class Forgery {
         return null;
     }
 
-    /** Whether text names a click action that acts as whoever clicks (plain tokens, after undoing escapes and folding). */
-    public static boolean clickToken(String text) {
-        String flat = fold(decode(text)).replace("\\", "").replaceAll("[\\s\u00ad\u200b]", "");
-        return flat.contains("run_command") || flat.contains("suggest_command") || flat.contains("show_dialog") || flat.contains("\"custom\"")
-                || flat.contains(":custom");
-    }
-
     /** Whether a name, folded, spells the server's marker word (vanilla say would print it as "[Almighty]"). */
     static boolean markerName(String name) {
         return lettersOf(fold(name)).contains("almighty");

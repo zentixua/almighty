@@ -253,11 +253,11 @@ public final class AlmightyCommand {
         for (String t : gm.rights().table(profile).trace(subject, kinds, null, gm.rights().now())) {
             source.sendSuccess(() -> Component.literal("  rights: " + t), false);
         }
-        String first = ua.zentix.almighty.policy.effect.Effects.listed(gm.gate().confirmFirst(), list);
+        String first = ua.zentix.almighty.policy.effect.Effects.listed(gm.gate().asks().confirmFirst(), list);
         if (first != null && role != ua.zentix.almighty.policy.Role.OWNER) {
             source.sendSuccess(() -> Component.literal("  asks " + name + " first (confirm_first: " + first + ")"), false);
         }
-        String admin = ua.zentix.almighty.policy.effect.Effects.listed(gm.gate().askAdmin(), list);
+        String admin = ua.zentix.almighty.policy.effect.Effects.listed(gm.gate().asks().askAdmin(), list);
         if (admin != null && decision.outcome() == ua.zentix.almighty.policy.effect.Decide.Outcome.REFUSE) {
             source.sendSuccess(() -> Component.literal("  refused, so it waits for an admin (ask_admin: " + admin + ")"), false);
         }

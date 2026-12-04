@@ -20,7 +20,7 @@ export and import).
 - Read commands, components, NBT and scripts with their real parser (Brigadier walk, `ComponentSerialization`,
   `TagParser`, the Groovy AST), never with regular expressions over text. Checks that hold whoever runs a command
   (the deny list, the forgery guard) read it with `CommandWalk.read`, which resolves nothing.
-- Every 403 `policy` says who can allow it and a plain line (`Gate.explain`, `DispatchTest.everyPolicyRefusalSaysWhoCanAllowIt`).
+- Every 403 `policy` says who can allow it and a plain line (`OwnerAsks.explain`, `DispatchTest.everyPolicyRefusalSaysWhoCanAllowIt`).
 - The gate never reads server lists off the server thread: bot names, ops and online players are snapshots.
 - A policy edit an agent makes on its own that grants anything is friction (`PolicyEdits.grants`); words never grant rights.
 - The `RightsTableDiffTest` zero-diff gate guards the table against the decisions before it.

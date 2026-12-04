@@ -163,7 +163,7 @@ Steps at point (a):
 | `Confirmations.SAFE`/`SELF_ONLY`, `needsRequester`, `onlySelf`, requester questions, level pre-check, `ADMIN_ONLY`, `askAdmin` | **D** with the legacy path. |
 | Teleport partner (P10) | **D** with legacy. An `ask → target` kind is deferred until a second use exists. |
 | `confirm_first`, `ask_admin` | **A**: the `ask` column; keyed by effect kinds (migrated from command roots/method names). |
-| `Gate.ownerAsk`, `Decisions`, `Prompts` (one-line owner ask, digest, inbox) | **K** as the delivery of `ask` outcomes. Fixed flows generalise: `[Members, tonight\|always]` become duration buttons whose values are a row's `until`; `[Deny]` until 06:00, the 10-minute digest and 6 asks per hour become named defaults. No decider online → refusal + inbox (B3). |
+| `OwnerAsks.ownerAsk`, `Decisions`, `Prompts` (one-line owner ask, digest, inbox) | **K** as the delivery of `ask` outcomes. Fixed flows generalise: `[Members, tonight\|always]` become duration buttons whose values are a row's `until`; `[Deny]` until 06:00, the 10-minute digest and 6 asks per hour become named defaults. No decider online → refusal + inbox (B3). |
 | Map reset question | **A**: the `undoable = none → owner` default row. |
 | `ContentLimits` (never_* tags, NBT, components, `data … block`, place, loot) | **A**: the classifier stays (parser-based), it emits kinds (`blocks.data`, `items.custom`, `summon.boss`, `world.place` …) instead of refusals; the table decides. Tags stay as classifier data, fenced from GM packs. |
 | `[quotas]` + profile `[limits]` + live caps | **A**: one `how_much` column: `rate(counter, n, window)`, `max`, `live(counter, n)`. |
@@ -244,7 +244,7 @@ Steps at point (a):
   Requester questions are deleted; `confirm_first` stays as the owner's own opt-in.
 - **Evidence.** Q5: globals, block entities, living kills and rule writes journal for µs; the default then fires mainly
   on harm to players, datapack effects and entity moves, not on `kill a cow`, `time set` or a chest edit. Q7: "owner asks
-  to wipe, GM asks back" fails the vision in every arm. `Gate.ownerAsk` reaches online deciders only (AGENTS).
+  to wipe, GM asks back" fails the vision in every arm. `OwnerAsks.ownerAsk` reaches online deciders only (AGENTS).
 - **Rejected.** A hand-kept list of irreversible commands (today's `Confirmations.undo` regex); asking the requester;
   "derived, never authored" (cannot hold: coverage depends on kind and runtime); an ask that waits for an absent owner.
 - **Test.** GameTest: a member's `none`-undoable act on another player with no owner online → 403 with

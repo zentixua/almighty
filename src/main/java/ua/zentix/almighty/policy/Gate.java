@@ -41,6 +41,7 @@ public final class Gate implements Dispatch.Check {
     private final Predicate<String> isBot;
     private Confirmations confirmations;
     private Prompter prompter = p -> {};
+    private final OwnerAsks asks = new OwnerAsks(this);
 
     public Gate(Policies policies, Tickets tickets, Holder holder, Predicate<String> isBot) {
         this.policies = policies;
@@ -54,6 +55,15 @@ public final class Gate implements Dispatch.Check {
     public void confirmations(Confirmations c, Prompter prompter) {
         this.confirmations = c;
         this.prompter = prompter;
+    }
+
+    /** Asking whoever can allow a refused call, and who-can-allow on every refusal. */
+    public OwnerAsks asks() {
+        return asks;
+    }
+
+    Prompter prompter() {
+        return prompter;
     }
 
     public Confirmations confirmations() {
@@ -143,7 +153,6 @@ public final class Gate implements Dispatch.Check {
     /** The window of the owner's limits (F9, design 3.6): a sliding 10 minutes. */
     public static final long LIMIT_WINDOW_MS = 600_000;
 
-
     /**
      * As {@link #charge(String, UUID, ContentLimits.Amounts)}, and the profile's owner limits (F9): {@code explosives}
      * ({@code explosions} of the call), {@code explosive_size} ({@code size}, a mod strike's yield), {@code blocks} and
@@ -226,80 +235,6 @@ public final class Gate implements Dispatch.Check {
     private static final java.util.List<String> CHARGE_ORDER = java.util.List.of("give.items", "build.blocks", "summons", "bot_minutes",
             "~explosives", "~explosive_size", "~blocks", "~summons");
 
-    /** A parameter present and not JSON null (as {@code Args.has}). */
-    static boolean has(JsonObject p, String key) {
-        JsonElement e = p.get(key);
-        return e != null && !e.isJsonNull();
-    }
-
-    /** A flag parameter, read conservatively: present and anything but {@code false} counts as set. */
-    static boolean bool(JsonObject p, String key) {
-        if (!has(p, key)) return false;
-        JsonElement e = p.get(key);
-        return !(e.isJsonPrimitive() && e.getAsJsonPrimitive().isBoolean() && !e.getAsBoolean());
-    }
-
-    /** A string parameter, or null if absent; 400 if it is not a string (never a 500 from a malformed call). */
-    static String str(JsonObject p, String key) throws RpcException {
-        if (!has(p, key)) return null;
-        JsonElement e = p.get(key);
-        if (!e.isJsonPrimitive()) throw RpcException.badRequest(key + ": expected a string");
-        return e.getAsString();
-    }
-
-    /**
-     * The node a call needs; null for a method without one (refused: deny by default). {@code say} starts at
-     * {@code speak.all}: only a reply to the requester alone, checked with the rights ({@link #check}), needs less.
-     */
-    public static Node node(String method, JsonObject p, Predicate<String> isBot) throws RpcException {
-        return switch (method) {
-            case "status", "map", "look", "blocks", "ships", "jobs", "job", "areas", "bots", "bot", "rules", "pending", "changes" -> Node.OBSERVE_WORLD;
-            case "entities" -> {
-                // Players are among entities: listing them needs observe.players unless the call asks for another type.
-                String type = str(p, "type");
-                yield type == null || type.equals("player") || type.equals("minecraft:player") ? Node.OBSERVE_PLAYERS : Node.OBSERVE_WORLD;
-            }
-            case "see" -> {
-                String name = str(p, "name");
-                // A bot's eyes are the agent's own; another player's view is theirs.
-                yield (name != null && !isBot.test(name)) || has(p, "uuid") ? Node.OBSERVE_PLAYERS : Node.OBSERVE_WORLD;
-            }
-            case "players", "player" -> Node.OBSERVE_PLAYERS;
-            case "notes" -> has(p, "text") ? Node.NOTES_WRITE : Node.KNOWLEDGE;
-            case "events", "event.types" -> Node.KNOWLEDGE;
-            // Scaling X1: taking requests reads the messages (as events); the memory is read with the requester's
-            // rights; writing it (a project, the consolidator's observations and agreements) is a note's write.
-            case "requests.take", "requests.heartbeat", "requests.handoff", "requests.done", "requests.limit", "memory.search", "memory.keep_private" -> Node.KNOWLEDGE;
-            // The consolidator's read (memory.backlog) holds every player's words: as strong as its write.
-            case "memory.project", "memory.share", "memory.consolidate", "memory.backlog" -> Node.NOTES_WRITE;
-            case "web.read" -> Node.WEB_READ;
-            case "say" -> Node.SPEAK_ALL;
-            case "build", "undo", "cancel" -> Node.BUILD;
-            case "area.prepare", "area.release" -> Node.AREA;
-            case "command", "function" -> Node.COMMAND;
-            case "script" -> has(p, "code") || !has(p, "name") ? Node.ENGINE : Node.SCRIPTS_RUN;
-            case "rule.add" -> has(p, "script") ? Node.ENGINE : Node.RULES;
-            case "rule.remove" -> Node.RULES;
-            case "bot.spawn" -> {
-                String mode = str(p, "gamemode");
-                boolean unmarked = has(p, "marker") && !(p.get("marker").isJsonPrimitive() && p.get("marker").getAsJsonPrimitive().isBoolean()
-                        && p.get("marker").getAsBoolean());
-                yield has(p, "skin") || unmarked || mode != null && Set.of("creative", "spectator").contains(mode.toLowerCase(java.util.Locale.ROOT))
-                        ? Node.BOTS_ADMIN : Node.BOTS;
-            }
-            case "bot.act" -> payload(p) ? Node.BOTS_ADMIN : Node.BOTS;
-            case "bot.remove" -> Node.BOTS;
-            case "audit" -> Node.AUDIT;
-            case "file", "role", "grant" -> Node.POLICY;
-            // E6.6: listing packs is a look; a required pack (declining disconnects) is its own, the owner's by default.
-            case "pack" -> {
-                String action = str(p, "action");
-                yield "list".equals(action) ? Node.OBSERVE_WORLD : bool(p, "required") ? Node.PACKS_REQUIRED : Node.PACKS;
-            }
-            default -> null;
-        };
-    }
-
     /** Content limits of a call's commands before anyone is asked (server's check; nothing in tests). */
     public interface ContentCheck {
         void check(Caller caller, String method, JsonObject params, Rights r) throws RpcException;
@@ -323,46 +258,11 @@ public final class Gate implements Dispatch.Check {
      */
     private void ownersConfirm(Caller caller, String method, JsonObject params, Rights r, Node node, boolean decided) throws RpcException {
         if (decided || confirmations == null || r.ticket == null || method.equals("command") || method.equals("function")) return;
-        if (Nodes.role(r.ticket.player()) == Role.OWNER || !confirmFirst().contains(method)) return;
+        if (Nodes.role(r.ticket.player()) == Role.OWNER || !asks.confirmFirst().contains(method)) return;
         Confirmations.Pending p = confirmations.ask(Confirmations.Kind.REQUESTER, caller, method, params,
                 r.ticket.player(), node, r.ticket.player(), r.ticket.name());
         prompter.prompt(p);
         throw Confirmations.waiting(p, r.ticket.name());
-    }
-
-    /**
-     * F3: a look at the ticket's own player ({@code player {name}}, {@code see {name | uuid}} naming them) needs only
-     * {@link Node#OBSERVE_SELF}: a player may always have the GM look at themself (where they stand, what they hold,
-     * what they see). Anything naming someone else, or no ticket, keeps {@code node}.
-     */
-    static Node selfScoped(String method, JsonObject p, Tickets.Ticket t, Node node) throws RpcException {
-        if (t == null || node != Node.OBSERVE_PLAYERS) return node;
-        boolean self = switch (method) {
-            case "player" -> Nodes.isSelf(t.player(), t.name(), str(p, "name"));
-            case "see" -> has(p, "uuid") ? t.player().toString().equalsIgnoreCase(str(p, "uuid"))
-                    : Nodes.isSelf(t.player(), t.name(), str(p, "name")) && !has(p, "at");
-            default -> false;
-        };
-        return self ? Node.OBSERVE_SELF : node;
-    }
-
-    /** A private reply to the requester alone (chat or actionbar): the only {@code say} below {@code speak.all}. */
-    static boolean replyToRequester(JsonObject p, Tickets.Ticket t) throws RpcException {
-        if (t == null || !has(p, "to")) return false;
-        String style = str(p, "style");
-        if (style != null && !Set.of("chat", "actionbar").contains(style.toLowerCase(java.util.Locale.ROOT))) return false;
-        JsonElement to = p.get("to");
-        if (to.isJsonPrimitive()) return Nodes.isSelf(t.player(), t.name(), to.getAsString());
-        if (to.isJsonArray() && to.getAsJsonArray().size() == 1 && to.getAsJsonArray().get(0).isJsonPrimitive()) {
-            return Nodes.isSelf(t.player(), t.name(), to.getAsJsonArray().get(0).getAsString());
-        }
-        return false;
-    }
-
-    private static boolean payload(JsonObject p) {
-        if (!(p.get("actions") instanceof JsonArray actions)) return false;
-        for (JsonElement a : actions) if (a instanceof JsonObject o && o.has("payload")) return true;
-        return false;
     }
 
     /** The rights a call runs with. */
@@ -397,11 +297,11 @@ public final class Gate implements Dispatch.Check {
         // Only the gate sets this marker: whatever the agent sent under the name is dropped.
         params.remove(ZONE_ONLY);
         params.remove(ZONE_GRANT);
-        Node node = node(method, params, isBot);
+        Node node = MethodNodes.node(method, params, isBot);
         if (node == null) throw RpcException.hard("No permission node for " + method + ": refused by default");
         Rights r = rights(caller, params);
-        if (method.equals("say") && replyToRequester(params, r.ticket)) node = Node.SPEAK_REPLY;
-        node = selfScoped(method, params, r.ticket, node);
+        if (method.equals("say") && MethodNodes.replyToRequester(params, r.ticket)) node = Node.SPEAK_REPLY;
+        node = MethodNodes.selfScoped(method, params, r.ticket, node);
         boolean decided = Confirmations.running() != null;
         // Below owner a command's forged "[Almighty] … [Allow]" is read on its parse where it is decided
         // (EffectDecisions.decide, Forgery.refusal). A bot's chat and sign lines are not commands but text others read: the
@@ -452,11 +352,11 @@ public final class Gate implements Dispatch.Check {
         // only kinds the owner listed in ask_admin may go to an admin; the rest is refused. The agent's own asks are
         // limited as a player's are (one per 10 minutes each, the hourly total shared).
         if (!decided && confirmations != null && r.ceiling.atLeast(node.defaultRole())) {
-            java.util.Set<String> ask = askAdmin();
+            java.util.Set<String> ask = asks.askAdmin();
             // A command or function is asked by its effect kinds where it is decided (EffectDecisions.decide); a method by its name.
             if (!method.equals("command") && !method.equals("function") && ask.contains(method)) {
                 contentFirst(caller, method, params, r);
-                askAdmins(caller, method, params, r, node);
+                asks.askAdmins(caller, method, params, r, node);
             }
         }
         String as = r.ticket == null ? "unasked, agent " + r.agent + " acts as " + r.floor.id() + " (trust floor)"
@@ -465,271 +365,10 @@ public final class Gate implements Dispatch.Check {
         RpcException e = new RpcException(403, "policy", "Not allowed: " + node.key() + " (" + node.description() + "); " + as);
         e.detail("node", node.key());
         e.detail("allowed", allowed(r));
-        notYours(e, r, node);
-        if (!decided) ownerAsk(caller, method, params, r, node, e);
+        asks.notYours(e, r, node);
+        if (!decided) asks.ownerAsk(caller, method, params, r, node, e);
         throw e;
     }
-
-    /**
-     * The owner's {@code [safety] ask_admin}: a request above the requester's rights (or the agent's own call above its
-     * floor) of a listed kind waits for an admin who holds {@code node} (202 {@code pending}); for commands the kinds are
-     * the effects' ({@code EffectDecisions.decide}, E1.6), for other methods the method. Limited and merged as admin asks are.
-     */
-    public void askAdmins(Caller caller, String method, JsonObject params, Rights r, Node node) throws RpcException {
-        Confirmations.Pending p = confirmations.ask(Confirmations.Kind.ADMIN, caller, method, params, null, node,
-                r.ticket == null ? null : r.ticket.player(), r.ticket == null ? "agent " + r.agent : r.ticket.name());
-        if (p.count == 1) prompter.prompt(p);
-        throw Confirmations.waiting(p, "an admin");
-    }
-
-    /**
-     * Told when an ask finds nobody online who could allow it (E2.7): the server tells the player in their language
-     * that {@code names} can allow it and are not online, ends their status line, and closes their request if no
-     * worker holds it; returns whether it closed one. A worker's held request is closed by its own {@code done}.
-     */
-    public interface NotOnline {
-        boolean tell(Tickets.Ticket ticket, String names);
-    }
-
-    private NotOnline notOnline = (t, names) -> false;
-
-    public void notOnline(NotOnline n) {
-        this.notOnline = n;
-    }
-
-    /** The owner's {@code [safety] confirm_first}, read from the table's ask column (E2.7): what the requester confirms. */
-    public Set<String> confirmFirst() {
-        return table().askKeys(ua.zentix.almighty.policy.rights.RightsTable.Ask.ON_ALLOW, ua.zentix.almighty.policy.rights.RightsCompiler.ASK_REQUESTER);
-    }
-
-    /** The owner's {@code [safety] ask_admin}, from the ask column: what an admin may decide when it is refused. */
-    public Set<String> askAdmin() {
-        return table().askKeys(ua.zentix.almighty.policy.rights.RightsTable.Ask.ON_REFUSE, ua.zentix.almighty.policy.rights.RightsCompiler.ASK_ADMIN);
-    }
-
-    /** Whether the ask column puts anything refused to the owners at once (the profile's {@code above_rights = "ask_owner_now"}). */
-    boolean asksOwnerNow() {
-        return table().askKeys(ua.zentix.almighty.policy.rights.RightsTable.Ask.ON_REFUSE, ua.zentix.almighty.policy.rights.RightsCompiler.ASK_OWNER).contains("*");
-    }
-
-    /**
-     * F10, the owner's one line: on a profile whose {@code above_rights} is {@code ask_owner_now} (the friends
-     * templates; never public), a verified player's request beyond their rights is put at once
-     * to the owners online (and admins who hold the right and {@code approve}) as one private line: [Allow] runs this
-     * call once with the decider's rights (the {@code ask_admin} path), [Tonight] and [Always] also give the right to
-     * the requester's role (owners only; only rights up to a builder's), [Deny] quiets that right from that player
-     * for the evening. The refusal stays a 403 for the agent, with {@code asked: true}, {@code asking} and the
-     * {@code id} to poll. Limits are the admin asks' ([defaults] admin_ask_minutes and admin_asks_per_hour, identical asks merged) and at most owner_asks_per_hour
-     * such lines per decider an hour ({@code [defaults] owner_asks_per_hour}, 6); never on a public preset, never to guests.
-     */
-    void ownerAsk(Caller caller, String method, JsonObject params, Rights r, Node node, RpcException e) {
-        ownerAsk(caller, method, params, r, node, node.defaultRole(), node.id(), node.description(), null, e);
-    }
-
-    /**
-     * The same ask for effect kinds (F5): the decider needs {@code command} and the role {@code needed};
-     * {@code grantKinds} the kinds [Members, tonight/always] would give, or null for [Allow]/[Deny] only.
-     */
-    public void ownerAsk(Caller caller, String method, JsonObject params, Rights r, Role needed, String quietKey, String what,
-                         java.util.List<String> grantKinds, RpcException e) {
-        ownerAsk(caller, method, params, r, Node.COMMAND, needed, quietKey, what, grantKinds, e);
-    }
-
-    private void ownerAsk(Caller caller, String method, JsonObject params, Rights r, Node node, Role needed, String quietKey,
-                          String what, java.util.List<String> grantKinds, RpcException e) {
-        if (confirmations == null || r.ticket == null || !r.ticket.verified() || !Nodes.dedicated()) return;
-        if (!asksOwnerNow() || policies.current().preset() == Policy.Preset.PUBLIC) return;
-        if (needed.compareTo(Role.ADMIN) > 0 || !r.ceiling.atLeast(needed)) return;
-        String plain = e.details().get("plain").getAsString();
-        if (confirmations.quieted(r.ticket.player(), quietKey)) {
-            e.detail("asked", new com.google.gson.JsonPrimitive(false));
-            e.detail("plain", plain + " The owner already said no to this tonight.");
-            return;
-        }
-        java.util.List<String> deciders = Nodes.onlineDeciders(node, needed, r.ticket.player());
-        // ADR-2 (E2.7): nobody who could allow it is online. Not a wait for nobody: the refusal says so, the ask waits in
-        // their inbox (/almighty inbox, the digest when they come back), and the player is told and their request closed.
-        // Whoever could allow it are the owners (named once seen this run, else "the server owner") and, for rights an
-        // admin may give, the admins; someone of them online who cannot decide (no approve) is not "away": the plain
-        // refusal stands then, as before.
-        boolean nobodyOnline = deciders.isEmpty();
-        java.util.List<String> offline = new java.util.ArrayList<>();
-        if (nobodyOnline) {
-            java.util.List<String> could = Nodes.deciders(needed, r.ticket.player());
-            if (could.isEmpty()) return;
-            boolean unnamed = false;
-            for (String n : could) {
-                if (n == null) unnamed = true;
-                else if (Nodes.online(n)) return;
-                else offline.add(n);
-            }
-            if (unnamed && offline.isEmpty()) offline.add("the server owner");
-        }
-        Confirmations.Pending p;
-        try {
-            p = confirmations.ask(Confirmations.Kind.ADMIN, caller, method, params, null, node, r.ticket.player(), r.ticket.name());
-        } catch (RpcException limit) {
-            e.detail("asked", new com.google.gson.JsonPrimitive(false));
-            return;
-        }
-        if (p.count == 1) {
-            // Set once, as the owner's line shows them: a merged repeat (another player's identical call, which may
-            // mean other kinds or another role) never changes what [Members, …] or [Deny] act on (review of #156).
-            p.ownerAsk = true;
-            p.quietKey = quietKey;
-            p.what = what;
-            p.needed = needed;
-            // A right is given to a role only up to a builder's, and never to guests: on a public or private preset
-            // the guest floor is every stranger and every guest-floor agent (review of #152).
-            boolean grantable = node != Node.COMMAND ? needed.compareTo(Role.BUILDER) <= 0 : grantKinds != null;
-            if (grantable && r.effective() != Role.GUEST) {
-                p.grantKinds = grantKinds;
-                p.grantRole = r.effective();
-            }
-            prompter.prompt(p);
-        }
-        if (nobodyOnline) {
-            String names = String.join(" or ", offline);
-            // A merged repeat (the agent asking again) neither tells the player again nor closes anything.
-            boolean closed = p.count == 1 && notOnline.tell(r.ticket, names);
-            e.detail("asked", new com.google.gson.JsonPrimitive(false));
-            e.detail("not_online", new com.google.gson.JsonPrimitive(true));
-            e.detail("inbox", new com.google.gson.JsonPrimitive(true));
-            e.detail("id", p.id);
-            e.detail("request_closed", new com.google.gson.JsonPrimitive(closed));
-            e.detail("plain", plain + " " + (offline.size() == 1 ? "They are not" : "None of them is") + " online now; the request waits in "
-                    + (offline.size() == 1 ? "their" : "the") + " inbox, and " + r.ticket.name() + " was told so.");
-            return;
-        }
-        String names = deciders.size() == 1 ? deciders.get(0)
-                : String.join(", ", deciders.subList(0, deciders.size() - 1)) + " and " + deciders.get(deciders.size() - 1);
-        e.detail("asked", new com.google.gson.JsonPrimitive(true));
-        e.detail("asking", names);
-        e.detail("id", p.id);
-        e.detail("plain", plain + " Asked " + names + ".");
-    }
-
-    /**
-     * Principle 4 (G18): a policy refusal raised without saying who can allow it (a zone, a content limit, a claim, a
-     * node) gets {@code who_can_allow} (the owners, {@code owners} as {@link Nodes#deciders} names them: null for one
-     * never seen) and {@code plain} (its own message, then who can allow it). What a refusal says itself is kept. Pure.
-     */
-    public static void explain(RpcException e, java.util.List<String> owners) {
-        JsonObject d = e.details();
-        if (d != null && d.has("hard")) {
-            if (!d.has("who_can_allow")) e.detail("who_can_allow", new JsonArray());
-            if (!d.has("plain")) {
-                String why = e.getMessage() == null ? "Refused" : e.getMessage().strip();
-                e.detail("plain", (why.endsWith(".") ? why : why + ".") + " No right on this server allows it.");
-            }
-            return;
-        }
-        if (d == null || !d.has("who_can_allow")) {
-            JsonArray who = new JsonArray();
-            for (String n : owners) if (n != null) who.add(n);
-            e.detail("who_can_allow", who);
-        }
-        if (e.details().has("plain")) return;
-        java.util.List<String> named = new java.util.ArrayList<>();
-        for (JsonElement n : e.details().getAsJsonArray("who_can_allow")) if (n.isJsonPrimitive()) named.add(n.getAsString());
-        String names = named.isEmpty() ? "The server owner"
-                : named.size() == 1 ? named.get(0) : String.join(", ", named.subList(0, named.size() - 1)) + " or " + named.get(named.size() - 1);
-        String why = e.getMessage() == null ? "Refused" : e.getMessage().strip();
-        if (!why.endsWith(".")) why += ".";
-        e.detail("plain", why + " " + names + " can allow it.");
-    }
-
-    /**
-     * Principle 5 with no owner online (E3.9, ADR-2): what undo cannot restore waits for an owner, and none is here. Not a
-     * wait for nobody: the refusal names the owners ({@code who_can_allow}) and says they are not online now; a player's
-     * request is kept in the owners' inbox (an ask only an owner decides, {@code /almighty inbox}, the digest when they
-     * come back), the player is told and their request closed. The agent's own initiative has nobody to tell: the
-     * refusal alone. A merged repeat neither tells nor closes again.
-     */
-    public void ownerDecidesOffline(Caller caller, String method, JsonObject params, Rights r, String what, RpcException e) {
-        java.util.List<String> could = Nodes.deciders(Role.OWNER, r.ticket == null ? null : r.ticket.player());
-        java.util.List<String> named = new java.util.ArrayList<>();
-        for (String n : could) if (n != null) named.add(n);
-        JsonArray who = new JsonArray();
-        named.forEach(who::add);
-        String names = named.isEmpty() ? "the server owner" : String.join(" or ", named);
-        e.detail("missing", what);
-        e.detail("who_can_allow", who);
-        e.detail("asked", new com.google.gson.JsonPrimitive(false));
-        e.detail("not_online", new com.google.gson.JsonPrimitive(true));
-        boolean closed = false, kept = false;
-        if (r.ticket != null && confirmations != null) {
-            try {
-                Confirmations.Pending p = confirmations.ask(Confirmations.Kind.ADMIN, caller, method, params, null, Node.COMMAND,
-                        r.ticket.player(), r.ticket.name());
-                kept = true;
-                e.detail("id", p.id);
-                if (p.count == 1) {
-                    p.needed = Role.OWNER;
-                    p.what = what;
-                    prompter.prompt(p);
-                    closed = notOnline.tell(r.ticket, names);
-                }
-            } catch (RpcException limit) {
-                // The ask limits (per player, per hour) were reached: the refusal alone.
-            }
-        }
-        e.detail("inbox", new com.google.gson.JsonPrimitive(kept));
-        e.detail("request_closed", new com.google.gson.JsonPrimitive(closed));
-        e.detail("plain", "Undo cannot bring this back (" + what + "), so " + names + " decides first, and "
-                + (named.size() > 1 ? "none of them is" : "they are not") + " online now"
-                + (kept ? "; the request waits in " + (named.size() > 1 ? "the" : "their") + " inbox, and " + r.ticket.name() + " was told so." : "."));
-    }
-
-    /**
-     * F10: what a "not yours" refusal tells the agent to relay. {@code missing}: the right in plain words;
-     * {@code who_can_allow}: who could give it (names of the owners and the admins online on a private or friends
-     * server; {@code ["staff"]} on a public one, whose staff are not named to strangers; nobody in single-player);
-     * {@code plain}: one sentence to pass on. Never a command that grants it (a result is the agent's to read, and
-     * an executable grant would be one copy away from being run).
-     */
-    void notYours(RpcException e, Rights r, Node node) {
-        notYours(e, r, node.description(), node.defaultRole());
-    }
-
-    /**
-     * The same fields for a right by effect (F5): {@code what} in plain words, {@code needed} the lowest role that holds
-     * it in the world's profile.
-     */
-    public void notYours(RpcException e, Rights r, String what, Role needed) {
-        e.detail("missing", what);
-        JsonArray who = new JsonArray();
-        boolean ceiling = !r.ceiling.atLeast(needed);
-        String names;
-        if (!Nodes.dedicated()) {
-            // Single-player or LAN: the host decides (F16), unless it is the host who asks.
-            String host = Nodes.hostName();
-            names = host == null || (r.ticket != null && r.ticket.player().equals(Nodes.host())) ? null : host;
-            if (names != null) who.add(names);
-        } else if (policies.current().preset() == Policy.Preset.PUBLIC) {
-            who.add("staff");
-            names = "The server's staff";
-        } else {
-            // The agent's ceiling and floor are the owner's file, and an unverified player is a guest whatever role an
-            // admin grants: only an owner can change those. Otherwise owners and the admins online.
-            boolean ownerOnly = ceiling || r.ticket == null || !r.ticket.verified();
-            java.util.List<String> d = Nodes.deciders(ownerOnly ? Role.OWNER : needed, r.ticket == null ? null : r.ticket.player());
-            java.util.List<String> named = new java.util.ArrayList<>();
-            for (String n : d) if (n != null) named.add(n);
-            named.forEach(who::add);
-            names = named.isEmpty() ? (d.isEmpty() ? null : "The server owner")
-                    : named.size() == 1 ? named.get(0) : String.join(", ", named.subList(0, named.size() - 1)) + " or " + named.get(named.size() - 1);
-            if (named.size() < d.size() && !named.isEmpty()) names += " or the server owner";
-        }
-        e.detail("who_can_allow", who);
-        String beyond = ceiling ? "This is beyond what this game master may ever do on this server"
-                : r.ticket != null ? "This is beyond " + r.ticket.name() + "'s rights here"
-                : "This is beyond what the game master may do here on its own";
-        String plain = beyond + " (" + what + "). "
-                + (names == null ? "Nobody here can allow it." : names + " can allow it.");
-        e.detail("plain", plain);
-    }
-
 
     /** Set by the gate on a call it let through only for an {@code agent_may} zone; the method then checks the box. */
     public static final String ZONE_ONLY = "\u0000zone_only";
@@ -795,7 +434,7 @@ public final class Gate implements Dispatch.Check {
 
     /** The node a call needs (for methods that check zones themselves). */
     public Node nodeOf(String method, JsonObject params) throws RpcException {
-        return node(method, params, isBot);
+        return MethodNodes.node(method, params, isBot);
     }
 
     /** Refuse unless the call's rights hold {@code node} (checks made inside a method, e.g. another agent's job). */
@@ -806,7 +445,7 @@ public final class Gate implements Dispatch.Check {
         RpcException e = new RpcException(403, "policy", "Not allowed: " + node.key() + " (" + why + ")");
         e.detail("node", node.key());
         e.detail("allowed", allowed(r));
-        notYours(e, r, node);
+        asks.notYours(e, r, node);
         throw e;
     }
 
@@ -896,7 +535,7 @@ public final class Gate implements Dispatch.Check {
         out.add("allowed", allowed(r));
         // E2.13: the rows behind the answer, from the same view as /almighty rights, when asked (status {rows: true}).
         if (params != null && params.get("rows") instanceof com.google.gson.JsonPrimitive p && p.isBoolean() && p.getAsBoolean()) {
-            out.add("rows", ua.zentix.almighty.policy.rights.RightsView.json(table(), subject(r), str(params, "kind"), now()));
+            out.add("rows", ua.zentix.almighty.policy.rights.RightsView.json(table(), subject(r), MethodNodes.str(params, "kind"), now()));
         }
         return out;
     }

@@ -186,8 +186,8 @@ class RightsTableSwitchTest {
         RightsTable onPublic = RightsCompiler.compile(policy, RightsTableDiffTest.template("public"), List.of(), Map.of());
         assertFalse(onPublic.askKeys(RightsTable.Ask.ON_REFUSE, RightsCompiler.ASK_OWNER).contains("*"), "public refuses, never asks the owner at once");
         Gate g = gate(policy, true);
-        assertEquals(policy.safety().confirmFirst(), g.confirmFirst());
-        assertEquals(policy.safety().askAdmin(), g.askAdmin());
+        assertEquals(policy.safety().confirmFirst(), g.asks().confirmFirst());
+        assertEquals(policy.safety().askAdmin(), g.asks().askAdmin());
     }
 
     /** E2.11: an agent's own rows: deny through it, grant through it to a role and up, deny in a zone; edits that widen are grants. */

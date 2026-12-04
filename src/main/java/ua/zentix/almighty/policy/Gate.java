@@ -253,7 +253,7 @@ public final class Gate implements Dispatch.Check {
             java.util.List<String> d = Nodes.deciders(Role.OWNER, requester);
             for (String n : d) if (n != null) names.add(n);
             e.detail("who_can_allow", names);
-            String raise = names.isEmpty() ? "The server owner can raise it." : String.join(" or ", d.stream().filter(java.util.Objects::nonNull).toList()) + " can raise it.";
+            String raise = OwnerAsks.whoCanAllow(d) + " can raise it.";
             e.detail("plain", new com.google.gson.JsonPrimitive(e.getMessage() + ". " + raise));
         }
         return e;

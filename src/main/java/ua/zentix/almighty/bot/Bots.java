@@ -600,9 +600,7 @@ public final class Bots {
      */
     void refused(Bot bot, String act, String why, java.util.UUID requester) {
         java.util.List<String> who = ua.zentix.almighty.policy.Nodes.deciders(ua.zentix.almighty.policy.Role.OWNER, requester);
-        String names = who.isEmpty() ? "the server owner" : who.size() == 1 ? who.get(0)
-                : String.join(", ", who.subList(0, who.size() - 1)) + " or " + who.get(who.size() - 1);
-        String plain = (why.endsWith(".") ? why : why + ".") + " " + Character.toUpperCase(names.charAt(0)) + names.substring(1) + " can allow it.";
+        String plain = ua.zentix.almighty.policy.OwnerAsks.plain(why, who);
         bot.refused(act + ": " + plain);
         if (requester == null) return;
         long now = System.currentTimeMillis();

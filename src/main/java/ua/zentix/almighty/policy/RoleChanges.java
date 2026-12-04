@@ -35,14 +35,7 @@ public final class RoleChanges {
         ua.zentix.almighty.policy.Role role = roleName.equals("clear") ? null : ua.zentix.almighty.policy.Role.parse(roleName);
         if (role == null && !roleName.equals("clear")) throw RpcException.badRequest("role: guest, member, builder, admin, or clear");
         if (a.has("duration") && a.has("until")) throw RpcException.badRequest("duration or until, not both");
-        long until = 0;
-        if (a.has("duration")) {
-            java.time.Duration d = ua.zentix.almighty.policy.Roles.parse(a.string("duration"));
-            if (d == null) throw RpcException.badRequest("duration such as 30m, 3h, 2d");
-            until = System.currentTimeMillis() + d.toMillis();
-        } else if (a.has("until")) {
-            until = ua.zentix.almighty.policy.RoleCalls.until(a.string("until"), gm.policies().current().timezone(), java.time.Instant.now());
-        }
+        long until = RoleCalls.end(a, gm.policies().current().timezone(), java.time.Instant.now());
         net.minecraft.server.level.ServerPlayer online = Mc.playerByName(gm.server(), name);
         // The cache lookup (which may ask Mojang) ran on the bridge thread: `looked`.
         com.mojang.authlib.GameProfile profile = online != null ? online.getGameProfile() : looked;
@@ -149,16 +142,8 @@ public final class RoleChanges {
         }
         int given = (a.has("until") ? 1 : 0) + (a.has("duration") ? 1 : 0) + (a.bool("always", false) ? 1 : 0);
         if (given != 1) throw RpcException.badRequest("one of until (\"HH:MM\" or \"tonight\"), duration (30m, 3h, 2d) or always: true");
-        long until = 0;
         java.time.ZoneId zone = gm.policies().current().timezone();
-        if (a.has("until")) {
-            String u = a.string("until");
-            until = ua.zentix.almighty.policy.RoleCalls.until(u.equalsIgnoreCase("tonight") ? "06:00" : u, zone, java.time.Instant.now());
-        } else if (a.has("duration")) {
-            java.time.Duration d = ua.zentix.almighty.policy.Roles.parse(a.string("duration"));
-            if (d == null) throw RpcException.badRequest("duration such as 30m, 3h, 2d");
-            until = System.currentTimeMillis() + d.toMillis();
-        }
+        long until = RoleCalls.end(a, zone, java.time.Instant.now());
         Confirmations.Pending approved = Confirmations.running();
         boolean ownerApproved = approved != null && approved.kind == Confirmations.Kind.ADMIN && approved.method.equals("grant")
                 && approved.node == ua.zentix.almighty.policy.Node.POLICY_APPROVE && approved.decider != null;

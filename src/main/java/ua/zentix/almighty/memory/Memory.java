@@ -1,15 +1,12 @@
 package ua.zentix.almighty.memory;
 
 import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import com.mojang.logging.LogUtils;
 import org.slf4j.Logger;
 import ua.zentix.almighty.GmConfig;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -126,8 +123,10 @@ public final class Memory {
         }
     }
 
-    /** An agreement: {@code players} are names as written (lower case for matching). */
-    /** {@code request}: the request a turn's {@code memory.share} made it for (null: a consolidation or before E7.7). */
+    /**
+     * An agreement: {@code players} are names as written (lower case for matching); {@code request}: the request a turn's
+     * {@code memory.share} made it for (null: a consolidation or before E7.7).
+     */
     public record Agreement(String id, UUID owner, String ownerName, String text, Scope scope, List<String> players, long time,
                             boolean secret, String request) {}
 
@@ -1128,7 +1127,7 @@ public final class Memory {
             // Copied under the lock (agreements and projects are immutable records), serialized outside it: the
             // server thread takes this lock for every message heard (G14 review: tens of thousands of agreements).
             if (dirtyShared) shared = new SharedState(nextAgreement, List.copyOf(agreements), List.copyOf(projects.values()), Map.copyOf(secretAt));
-            if (dirtyLog) writes.put(dir.resolve("log.json"), logJson().toString());
+            if (dirtyLog) writes.put(dir.resolve("log.json"), MemoryJson.logJson(log).toString());
             dirtyShared = dirtyLog = false;
         }
         if (shared != null) writes.put(dir.resolve("shared.json"), MemoryJson.sharedJson(shared).toString());
@@ -1153,37 +1152,7 @@ public final class Memory {
     /** What {@code shared.json} holds, copied under the lock. */
     record SharedState(long nextAgreement, List<Agreement> agreements, List<Project> projects, Map<UUID, Long> secretAt) {}
 
-    private JsonObject logJson() {
-        JsonArray a = new JsonArray();
-        for (Entry e : log) {
-            JsonObject j = new JsonObject();
-            j.addProperty("time", e.time);
-            if (e.player != null) j.addProperty("player", e.player.toString());
-            if (e.name != null) j.addProperty("name", e.name);
-            if (e.request != null) j.addProperty("request", e.request);
-            j.addProperty("method", e.method);
-            j.addProperty("what", e.what);
-            j.addProperty("detail", e.detail);
-            if (e.dim != null) j.addProperty("dimension", e.dim);
-            if (e.pos != null) {
-                JsonArray p = new JsonArray();
-                for (int v : e.pos) p.add(v);
-                j.add("pos", p);
-            }
-            if (e.personal) j.addProperty("personal", true);
-            if (e.secret) j.addProperty("secret", true);
-            if (e.prank) j.addProperty("prank", true);
-            a.add(j);
-        }
-        JsonObject o = new JsonObject();
-        o.add("entries", a);
-        return o;
-    }
-
-    /**
-     * Each file on its own (#578): a damaged one is set aside as {@code <name>.damaged-<time>} with a warning, so the
-     * rest still loads and the next save never overwrites what could not be read; the owner can repair and put it back.
-     */
+    /** Each file on its own ({@link MemoryJson#load}): a damaged one is set aside and the rest still loads. */
     private void load() {
         Path players = dir.resolve("players");
         if (Files.isDirectory(players)) {
@@ -1194,84 +1163,24 @@ public final class Memory {
                 LOG.warn("Almighty: could not list the memory in {}: {}", players, e.toString());
                 files = List.of();
             }
-            for (Path f : files) loadFile(f, this::loadPerson);
+            for (Path f : files) MemoryJson.load(f, o -> {
+                Person p = MemoryJson.personFrom(o);
+                people.put(p.id, p);
+            });
         }
-        if (!loadFile(dir.resolve("shared.json"), this::loadShared) && nextAgreement == 1) {
+        if (!MemoryJson.load(dir.resolve("shared.json"), this::loadShared) && nextAgreement == 1) {
             // Kept changes may name the old agreements by id (undo of agreement_added): new ids never reuse theirs.
             nextAgreement = System.currentTimeMillis() / 1000;
         }
-        loadFile(dir.resolve("log.json"), this::loadLog);
-    }
-
-    /** Whether {@code f} is absent or loaded; false when it was damaged (and set aside). */
-    private boolean loadFile(Path f, java.util.function.Consumer<JsonObject> into) {
-        try {
-            JsonObject o = read(f);
-            if (o != null) into.accept(o);
-            return true;
-        } catch (IOException | RuntimeException e) {
-            Path aside = f.resolveSibling(f.getFileName() + ".damaged-" + System.currentTimeMillis());
-            LOG.warn("Almighty: could not read the memory file {} ({}); set aside as {}", f, e.toString(), aside.getFileName());
-            try {
-                Files.move(f, aside);
-            } catch (IOException moveFailed) {
-                LOG.warn("Almighty: could not set aside {}: {}", f, moveFailed.toString());
-            }
-            return false;
-        }
-    }
-
-    private void loadPerson(JsonObject o) {
-        Person p = new Person(UUID.fromString(o.get("id").getAsString()), o.get("name").getAsString());
-        for (JsonElement e : o.getAsJsonArray("transcript")) {
-            JsonObject j = e.getAsJsonObject();
-            p.transcript.add(new Line(j.get("time").getAsLong(), j.get("in").getAsBoolean(), j.get("text").getAsString()));
-        }
-        for (JsonElement e : o.getAsJsonArray("observations")) {
-            JsonObject j = e.getAsJsonObject();
-            p.observations.add(new Observation(j.get("time").getAsLong(), j.get("text").getAsString()));
-        }
-        if (o.has("language")) p.language = o.get("language").getAsString();
-        if (o.has("consolidated")) p.consolidated = o.get("consolidated").getAsLong();
-        people.put(p.id, p);
+        MemoryJson.load(dir.resolve("log.json"), o -> log.addAll(MemoryJson.logFrom(o)));
     }
 
     private void loadShared(JsonObject shared) {
         // The counter first (a file failing later still keeps new ids past the old); the rest is read whole before any is kept.
         nextAgreement = shared.get("next_agreement").getAsLong();
-        List<Agreement> as = new ArrayList<>();
-        for (JsonElement e : shared.getAsJsonArray("agreements")) as.add(MemoryJson.agreementFrom(e.getAsJsonObject()));
-        Map<String, Project> ps = new LinkedHashMap<>();
-        for (JsonElement e : shared.getAsJsonArray("projects")) {
-            Project x = MemoryJson.projectFrom(e.getAsJsonObject());
-            ps.put(x.name, x);
-        }
-        Map<UUID, Long> flags = new HashMap<>();
-        if (shared.get("secret_at") instanceof JsonObject f) {
-            f.entrySet().forEach(en -> flags.put(UUID.fromString(en.getKey()), en.getValue().getAsLong()));
-        }
-        agreements.addAll(as);
-        projects.putAll(ps);
-        secretAt.putAll(flags);
-    }
-
-    private void loadLog(JsonObject logFile) {
-        List<Entry> read = new ArrayList<>();
-        for (JsonElement el : logFile.getAsJsonArray("entries")) {
-            JsonObject j = el.getAsJsonObject();
-            int[] pos = null;
-            if (j.get("pos") instanceof JsonArray p) pos = new int[]{p.get(0).getAsInt(), p.get(1).getAsInt(), p.get(2).getAsInt()};
-            read.add(new Entry(j.get("time").getAsLong(), j.has("player") ? UUID.fromString(j.get("player").getAsString()) : null,
-                    j.has("name") ? j.get("name").getAsString() : null, j.has("request") ? j.get("request").getAsString() : null,
-                    j.get("method").getAsString(), j.get("what").getAsString(), j.get("detail").getAsString(),
-                    j.has("dimension") ? j.get("dimension").getAsString() : null, pos, j.has("personal"),
-                    new Privacy.Flags(j.has("secret"), j.has("prank"))));
-        }
-        log.addAll(read);
-    }
-
-    private static JsonObject read(Path f) throws IOException {
-        if (!Files.isRegularFile(f)) return null;
-        return JsonParser.parseString(Files.readString(f, StandardCharsets.UTF_8)).getAsJsonObject();
+        SharedState read = MemoryJson.sharedFrom(shared);
+        agreements.addAll(read.agreements());
+        for (Project x : read.projects()) projects.put(x.name(), x);
+        secretAt.putAll(read.secretAt());
     }
 }

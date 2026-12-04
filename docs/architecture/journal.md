@@ -75,8 +75,8 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
 - `audit/Journal` (step 8): every call with effects opens a change (`Dispatch.Around`); what its operations record on
   the server thread (world calls via `GmServer.onMain`, and its jobs, which retain the change) is appended to
   `<world>/almighty/changes/<id>.bin` (header, block-state palette, position, state before and after, block entity
-  data before), flushed every tick, so a crash mid-build leaves an undoable change (`index.json`, rebuilt from file
-  headers after a crash: `interrupted`). Kept by age and bytes (E3.7, owner settings `journal.max_days` 30 and
+  data before; the record types and the index lines are encoded in `audit/JournalFiles`), flushed every tick, so a crash
+  mid-build leaves an undoable change (`index.json`, rebuilt from file headers after a crash: `interrupted`). Kept by age and bytes (E3.7, owner settings `journal.max_days` 30 and
   `journal.max_mb` 256: change files plus index entries; a safety cap of 20 000 changes, since restore lists, summon
   caps and `status` walk the index on the server thread, so one busy rule's minute changes keep about 14 days, not 17 h), oldest dropped first and counted (`status.gm.journal`: `bytes`, `max_bytes`, `oldest`,
   `dropped_by_age`, `dropped_by_size`, `dropped_by_count`; an INFO line at most hourly; age also pruned once a minute on a quiet server;
@@ -118,7 +118,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   `GmUndoGameTests.onlyItemsComeBackAndMovingOthersAsksTheOwner`); one's own teleport or effect does not, nor does
   a visit (`tp @s Bob`: Bob is only the destination, `Effect.visit`; a bot mounting someone's horse empty-handed likewise; any other use of someone's entity, a lead, bucket, name tag or shears, asks the owner below the owner). Entities a command spawned (`AT` above: new near its spawn place, passengers
   included; not players) get the tag `almighty.c<change>` and a record with a
-  fingerprint of what they hold (`Journal.held`: every `/item` slot through `Entity.getSlot`). Undo
+  fingerprint of what they hold (`Fingerprints.held`: every `/item` slot through `Entity.getSlot`). Undo
   (`Undo.revertOthers`; entities once, `entities_undone`; each player once, `restored`) discards loaded tagged
   entities that still hold what they held (`missing`, `kept` for the rest: a dressed armour stand stays) and
   restores players as one plan per change (`PlayerSnapshot.restore`): a slot goes back only where it still holds
@@ -185,7 +185,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   one after another from the last writes back (`BuildJob.after`: pieces in reverse write order, each bottom up, `BuildJob.Snapshot.bottomUp`;
   over 64 such pieces, as when writes alternate between far places, pieces are 128×128-block regions instead),
   all or nothing, and the change is marked undone only when every piece finished. A block whose mod is gone is never written as air: its positions
-  are skipped as conflicts named in `missing_mod` and the rest reverts (E0.10, `Journal.Records.missing`); the owner's
+  are skipped as conflicts named in `missing_mod` and the rest reverts (E0.10, `JournalFiles.Records.missing`); the owner's
   force (`/almighty undo since … force`) also reverts positions whose new block is gone. `/almighty undo since <30m|12.30>
   [agent|all] [force]` (level 4, `Undo.undoSince`; a change with skipped blocks is not marked undone, so it stays revertible) reverts every change of that agent, its own `undo` calls included (G82; an undo whose target is in the window cancels out with it and both are left; all: every agent's,
   not the owner's own) since then, first closing the open minute-changes of rules (G4; a change still being

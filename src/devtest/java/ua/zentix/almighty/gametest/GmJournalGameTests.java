@@ -13,6 +13,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import ua.zentix.almighty.Almighty;
 import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.audit.Journal;
+import ua.zentix.almighty.audit.JournalFiles;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.bridge.Agents;
 import ua.zentix.almighty.bridge.Caller;
@@ -136,7 +137,7 @@ public final class GmJournalGameTests {
         JsonObject meta = gm.journal().describe(id);
         check(meta.get("method").getAsString().equals("command") && meta.get("positions").getAsLong() == 9, "the fill was recorded: " + meta);
         var blocks = h.getLevel().registryAccess().lookupOrThrow(Registries.BLOCK);
-        Journal.Records r = gm.journal().read(id, tag -> NbtUtils.readBlockState(blocks, tag));
+        JournalFiles.Records r = gm.journal().read(id, tag -> NbtUtils.readBlockState(blocks, tag));
         check(r.size() == 9 && r.after()[0].is(Blocks.STONE) && r.before()[0].isAir(), "on disk, before and after: " + r.size());
         // Someone else changes one of those positions afterwards: the revert leaves it.
         h.getLevel().setBlockAndUpdate(a, Blocks.GOLD_BLOCK.defaultBlockState());
@@ -535,7 +536,7 @@ public final class GmJournalGameTests {
         java.nio.file.Path dir = h.getLevel().getServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
                 .resolve("almighty").resolve("changes");
         var blocks = h.getLevel().registryAccess().lookupOrThrow(Registries.BLOCK);
-        java.util.concurrent.atomic.AtomicReference<Journal.Records> seen = new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.atomic.AtomicReference<JournalFiles.Records> seen = new java.util.concurrent.atomic.AtomicReference<>();
         java.util.concurrent.atomic.AtomicLong id = new java.util.concurrent.atomic.AtomicLong();
         java.util.Set<String> reasons = java.util.Collections.synchronizedSet(new java.util.LinkedHashSet<>());
         h.startSequence()
@@ -566,7 +567,7 @@ public final class GmJournalGameTests {
                             JsonObject meta = restarted.describe(id.get());
                             check(meta != null, "the change is not on disk yet");
                             check(meta.has("interrupted"), "after a restart the change is listed as interrupted: " + meta);
-                            Journal.Records r = restarted.read(id.get(), tag -> NbtUtils.readBlockState(blocks, tag));
+                            JournalFiles.Records r = restarted.read(id.get(), tag -> NbtUtils.readBlockState(blocks, tag));
                             check(r.size() > 0, "no write on disk yet");
                             seen.set(r);
                         } catch (java.io.IOException | RuntimeException e) {

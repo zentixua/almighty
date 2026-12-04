@@ -554,7 +554,7 @@ public final class GmBotGameTests {
                     java.util.Set<Long> at = java.util.Set.of(h.absolutePos(stone).asLong(), h.absolutePos(dirt).asLong());
                     for (JsonElement c : gm.journal().list(1000, c -> true)) {
                         long id = c.getAsJsonObject().get("id").getAsLong();
-                        ua.zentix.almighty.audit.Journal.Records r;
+                        ua.zentix.almighty.audit.JournalFiles.Records r;
                         try {
                             var blocks = h.getLevel().registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.BLOCK);
                             r = gm.journal().read(id, tag -> net.minecraft.nbt.NbtUtils.readBlockState(blocks, tag));

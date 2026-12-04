@@ -1,28 +1,16 @@
 package ua.zentix.almighty.audit;
 
-import com.google.gson.Gson;
-import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import com.mojang.logging.LogUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.NbtAccounter;
-import net.minecraft.nbt.NbtIo;
-import net.minecraft.nbt.NbtUtils;
 import net.minecraft.world.level.block.state.BlockState;
 import org.slf4j.Logger;
 import ua.zentix.almighty.platform.Mc;
 
-import java.io.BufferedOutputStream;
-import java.io.DataInputStream;
 import java.io.DataOutputStream;
-import java.io.EOFException;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -48,8 +36,6 @@ import java.util.function.Function;
  */
 public final class Journal {
     private static final Logger LOG = LogUtils.getLogger();
-    /** One line per change in the index ({@link #save}). */
-    private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
     /**
      * Twice the positions one change records at most: beyond half of it a change is truncated (E0.11), so undoing one
      * change never reads more than 2 million positions (about 36 MB).
@@ -129,12 +115,6 @@ public final class Journal {
             }
         }
     }
-
-    /**
-     * A global setting a change set (record type 9, E3.2): its kind as the global lane names it, the fingerprint the
-     * change left, and the vanilla commands that restore the value before ({@code world/Globals}).
-     */
-    public record Global(String kind, String after, List<String> restore) {}
 
     /** One change: the writes of one GM call and the jobs it started. */
     public final class Change {
@@ -227,11 +207,7 @@ public final class Journal {
             if (closed || failed) return;
             try {
                 open();
-                out.writeByte(9);
-                out.writeUTF(kind);
-                out.writeUTF(after);
-                out.writeByte(restore.size());
-                for (String r : restore) out.writeUTF(r);
+                JournalFiles.global(out, kind, after, restore);
                 count++;
             } catch (IOException e) {
                 failed(e);
@@ -258,10 +234,7 @@ public final class Journal {
                 } else {
                     return;
                 }
-                out.writeByte(10);
-                out.writeByte(d);
-                out.writeLong(pos.asLong());
-                NbtIo.write(before, out);
+                JournalFiles.edited(out, d, pos.asLong(), before);
                 count++;
             } catch (IOException e) {
                 failed(e);
@@ -291,11 +264,7 @@ public final class Journal {
                         now = null;
                     }
                     try {
-                        out.writeByte(11);
-                        out.writeByte(e.getKey());
-                        out.writeLong(at);
-                        out.writeBoolean(now != null);
-                        if (now != null) NbtIo.write(now, out);
+                        JournalFiles.editedAfter(out, e.getKey(), at, now);
                     } catch (IOException x) {
                         failed(x);
                         return;
@@ -383,10 +352,7 @@ public final class Journal {
             try {
                 open();
                 int d = dim(dim);
-                out.writeByte(8);
-                out.writeByte(d);
-                out.writeLong(pos.asLong());
-                out.writeInt(contents);
+                JournalFiles.left(out, d, pos.asLong(), contents);
             } catch (IOException e) {
                 failed(e);
             }
@@ -395,16 +361,7 @@ public final class Journal {
         private void open() throws IOException {
             if (out != null) return;
             Files.createDirectories(dir);
-            out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(file.toFile(), true), 1 << 16));
-            // Who and what, first in the file: after a crash the change is known even if the index never saw it end.
-            JsonObject head = new JsonObject();
-            head.addProperty("id", id);
-            head.addProperty("agent", agent);
-            head.addProperty("method", method);
-            if (requester != null) head.addProperty("requester", requester.toString());
-            head.addProperty("time", time);
-            out.writeByte(4);
-            out.writeUTF(head.toString());
+            out = JournalFiles.append(file, id, agent, method, requester, time);
         }
 
         private int dim(String dim) throws IOException {
@@ -412,8 +369,7 @@ public final class Journal {
             if (d < 0) {
                 dims.add(dim);
                 d = dims.size() - 1;
-                out.writeByte(1);
-                out.writeUTF(dim);
+                JournalFiles.dim(out, dim);
             }
             return d;
         }
@@ -448,12 +404,7 @@ public final class Journal {
                     }
                 }
                 int b = state(before), a = state(after);
-                out.writeByte(tagBefore == null ? 2 : 3);
-                out.writeByte(d);
-                out.writeLong(pos.asLong());
-                out.writeInt(b);
-                out.writeInt(a);
-                if (tagBefore != null) NbtIo.write(tagBefore, out);
+                JournalFiles.block(out, d, pos.asLong(), b, a, tagBefore);
                 touched(d, pos.getX() >> 4, pos.getZ() >> 4);
                 if (writtenCount < WRITTEN_MAX && written.computeIfAbsent(d, k -> new it.unimi.dsi.fastutil.longs.LongOpenHashSet()).add(pos.asLong())) writtenCount++;
                 count++;
@@ -483,8 +434,7 @@ public final class Journal {
             if (closed || failed) return;
             try {
                 open();
-                out.writeByte(5);
-                NbtIo.write(encoded, out);
+                JournalFiles.player(out, encoded);
                 players.add(delta.player());
                 count++;
             } catch (IOException e) {
@@ -504,14 +454,7 @@ public final class Journal {
                 int d = dim(dim);
                 // The player it was summoned at (nearest within Part.NEAR, not a bot): theirs to restore (F7).
                 UUID at = nearest(entity);
-                out.writeByte(7);
-                out.writeByte(d);
-                UUID u = entity.getUUID();
-                out.writeLong(u.getMostSignificantBits());
-                out.writeLong(u.getLeastSignificantBits());
-                out.writeInt(held(entity));
-                out.writeLong(at == null ? 0 : at.getMostSignificantBits());
-                out.writeLong(at == null ? 0 : at.getLeastSignificantBits());
+                JournalFiles.summoned(out, d, entity.getUUID(), Fingerprints.held(entity), at);
                 if (at != null && near.size() < 64) near.add(at);
                 count++;
                 entities++;
@@ -525,8 +468,7 @@ public final class Journal {
             if (i != null) return i;
             int n = palette.size();
             palette.put(s, n);
-            out.writeByte(0);
-            NbtIo.write(NbtUtils.writeBlockState(s), out);
+            JournalFiles.state(out, s);
             return n;
         }
 
@@ -610,7 +552,7 @@ public final class Journal {
      * One player's part of a change (a victim's restore, F7): their player delta; block writes in {@code claim}
      * (dimension → chunk keys of a claim they belong to, claimed when written, where the requester may not build);
      * block positions where the change overwrote exactly what their own earlier changes {@code own} left
-     * ({@code built}, found when the files are read); and the entities summoned at them ({@link Summoned#at}).
+     * ({@code built}, found when the files are read); and the entities summoned at them ({@link JournalFiles.Summoned#at}).
      */
     public record Part(UUID player, Map<String, java.util.Set<Long>> claim, List<Long> own, Map<String, java.util.Set<Long>> built) {
         /** How far from a player a summon counts as "at" them. */
@@ -626,20 +568,6 @@ public final class Journal {
             java.util.Set<Long> b = built.get(d);
             return b != null && b.contains(pos);
         }
-    }
-
-    /**
-     * What a container holds, as record type 8 keeps it ({@link Change#left}): 0 when empty, else a hash of every slot's
-     * item, components and count (never 0).
-     */
-    public static int contents(net.minecraft.world.Container box) {
-        if (box.isEmpty()) return 0;
-        int h = 1;
-        for (int i = 0; i < box.getContainerSize(); i++) {
-            net.minecraft.world.item.ItemStack stack = box.getItem(i);
-            h = 31 * h + (stack.isEmpty() ? 0 : net.minecraft.world.item.ItemStack.hashItemAndComponents(stack) * 31 + stack.getCount());
-        }
-        return h == 0 ? 1 : h;
     }
 
     /** The scoreboard tag of entities summoned by change {@code id}. */
@@ -661,12 +589,6 @@ public final class Journal {
         return 0;
     }
 
-    /**
-     * An entity a change summoned: its dimension, UUID, what it held then ({@link #held}) and the player it was
-     * summoned at ({@link #nearest}; null if none).
-     */
-    public record Summoned(String dim, UUID id, int held, UUID at) {}
-
     /** The online player (not a bot) nearest to {@code e}, within {@link Part#NEAR} blocks; null if none. */
     static UUID nearest(net.minecraft.world.entity.Entity e) {
         UUID best = null;
@@ -681,58 +603,6 @@ public final class Journal {
         }
         return best;
     }
-
-    /** Every slot {@code /item} can reach on an entity (vanilla's own slot names), but a player's ender chest and cursor. */
-    private static volatile int[] entitySlots;
-
-    private static int[] entitySlots() {
-        int[] s = entitySlots;
-        if (s != null) return s;
-        java.util.TreeSet<Integer> all = new java.util.TreeSet<>();
-        net.minecraft.world.inventory.SlotRanges.singleSlotNames().filter(n -> !n.startsWith("enderchest.") && !n.startsWith("player."))
-                .forEach(n -> all.addAll(net.minecraft.world.inventory.SlotRanges.nameToIds(n).slots()));
-        s = all.stream().mapToInt(Integer::intValue).toArray();
-        entitySlots = s;
-        return s;
-    }
-
-    /**
-     * A fingerprint of the items an entity holds (equipment, a frame's item, a horse's saddle and chest, a villager's
-     * inventory, a minecart's contents), through vanilla's slot access ({@code Entity.getSlot}, as {@code /item}).
-     * An undo leaves a summoned entity whose fingerprint changed since: a player dressed the armour stand or loaded
-     * the donkey, and discarding it would destroy their items.
-     */
-    public static int held(net.minecraft.world.entity.Entity e) {
-        int h = 1;
-        for (int slot : entitySlots()) {
-            net.minecraft.world.entity.SlotAccess a = e.getSlot(slot);
-            net.minecraft.world.item.ItemStack st = a == null ? net.minecraft.world.item.ItemStack.EMPTY : a.get();
-            h = 31 * h + (st.isEmpty() ? 0 : net.minecraft.world.item.ItemStack.hashItemAndComponents(st) * 31 + st.getCount());
-        }
-        return h;
-    }
-
-    /**
-     * A change read back for undo: positions with their states, in write order ({@code size} of them); the player
-     * deltas ({@link PlayerSnapshot.Delta}, still encoded) and summoned entities, in record order. A block whose mod is
-     * gone (its saved name no longer in the registry) is a null state in {@code before}/{@code after}; {@code missing}
-     * counts those positions by block name (hole 8, E0.10): the revert skips them as conflicts and reverts the rest.
-     * {@code contents}: per dimension, what its last build write at a position left in a container (a hash; positions it
-     * left empty are absent), for the revert's container rule (E3.1). {@code blockEntities}: block entities it edited
-     * without writing their block (E3.3), their data before; {@code globals}: the global settings it changed, in
-     * order (E3.2).
-     */
-    public record Records(List<String> dims, int[] dim, long[] pos, BlockState[] before, BlockState[] after, CompoundTag[] tag, int size,
-                          List<CompoundTag> players, List<Summoned> entities, Map<String, Integer> missing,
-                          Map<String, it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap> contents, List<Edited> blockEntities, List<Global> globals) {
-        /** Whether anything in it can be undone. */
-        public boolean empty() {
-            return size == 0 && players.isEmpty() && entities.isEmpty() && blockEntities.isEmpty() && globals.isEmpty();
-        }
-    }
-
-    /** A block entity a change edited (a slot, {@code data merge block}): its data before the change's first edit (E3.3). */
-    public record Edited(String dim, long pos, CompoundTag before, CompoundTag after) {}
 
     private final Path dir;
     private final LinkedHashMap<Long, JsonObject> index = new LinkedHashMap<>();
@@ -1180,130 +1050,8 @@ public final class Journal {
     }
 
     /** Read a change's records ({@code states}: block state from its saved form). */
-    public Records read(long id, Function<CompoundTag, BlockState> states) throws IOException {
-        List<String> dims = new ArrayList<>();
-        int cap = 1024, n = 0;
-        int[] dim = new int[cap];
-        long[] pos = new long[cap];
-        BlockState[] before = new BlockState[cap], after = new BlockState[cap];
-        CompoundTag[] tag = new CompoundTag[cap];
-        List<CompoundTag> players = new ArrayList<>();
-        List<Summoned> entities = new ArrayList<>();
-        Map<String, it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap> contents = new java.util.HashMap<>();
-        Map<String, Integer> missing = new java.util.TreeMap<>();
-        List<Global> globals = new ArrayList<>();
-        List<Edited> edits = new ArrayList<>();
-        Path f = dir.resolve(id + ".bin");
-        List<BlockState> palette = new ArrayList<>();
-        List<String> paletteNames = new ArrayList<>();
-        List<Integer> fileDims = new ArrayList<>();
-        try (InputStream raw = Files.newInputStream(f); DataInputStream in = new DataInputStream(new java.io.BufferedInputStream(raw))) {
-            while (true) {
-                int type;
-                try {
-                    type = in.readUnsignedByte();
-                } catch (EOFException end) {
-                    break;
-                }
-                try {
-                    switch (type) {
-                        case 0 -> {
-                            CompoundTag t = NbtIo.read(in, NbtAccounter.unlimitedHeap());
-                            String name = Mc.blockStateName(t);
-                            BlockState st = states.apply(t);
-                            // A block whose mod is gone reads back as air: never write air for it; its positions are
-                            // skipped and named (null here, counted in missing below).
-                            palette.add(st.isAir() && !name.endsWith("air") ? null : st);
-                            paletteNames.add(name);
-                        }
-                        case 1 -> {
-                            String d = in.readUTF();
-                            int g = dims.indexOf(d);
-                            if (g < 0) {
-                                dims.add(d);
-                                g = dims.size() - 1;
-                            }
-                            fileDims.add(g);
-                        }
-                        case 4 -> in.readUTF();
-                        case 9 -> {
-                            String gKind = in.readUTF(), gAfter = in.readUTF();
-                            int gn = in.readUnsignedByte();
-                            List<String> restore = new ArrayList<>();
-                            for (int i = 0; i < gn; i++) restore.add(in.readUTF());
-                            globals.add(new Global(gKind, gAfter, List.copyOf(restore)));
-                        }
-                        case 10 -> {
-                            int d = in.readUnsignedByte();
-                            long at = in.readLong();
-                            CompoundTag before10 = NbtIo.read(in, NbtAccounter.unlimitedHeap());
-                            if (d >= fileDims.size()) throw new IOException("change " + id + " is corrupt");
-                            edits.add(new Edited(dims.get(fileDims.get(d)), at, before10, null));
-                        }
-                        case 11 -> {
-                            int d = in.readUnsignedByte();
-                            long at = in.readLong();
-                            CompoundTag after11 = in.readBoolean() ? NbtIo.read(in, NbtAccounter.unlimitedHeap()) : null;
-                            if (d >= fileDims.size()) throw new IOException("change " + id + " is corrupt");
-                            String where = dims.get(fileDims.get(d));
-                            for (int i = 0; i < edits.size(); i++) {
-                                Edited e = edits.get(i);
-                                if (e.pos() == at && e.dim().equals(where)) edits.set(i, new Edited(e.dim(), e.pos(), e.before(), after11));
-                            }
-                        }
-                        case 8 -> {
-                            int d = in.readUnsignedByte();
-                            long at = in.readLong();
-                            int hash = in.readInt();
-                            if (d >= fileDims.size()) throw new IOException("change " + id + " is corrupt");
-                            var byPos = contents.computeIfAbsent(dims.get(fileDims.get(d)), x -> new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap());
-                            if (hash == 0) byPos.remove(at);
-                            else byPos.put(at, hash);
-                        }
-                        case 5 -> players.add(NbtIo.read(in, NbtAccounter.unlimitedHeap()));
-                        case 6, 7 -> {
-                            int d = in.readUnsignedByte();
-                            long most = in.readLong(), least = in.readLong();
-                            int held = in.readInt();
-                            UUID at = null;
-                            if (type == 7) {
-                                long am = in.readLong(), al = in.readLong();
-                                if (am != 0 || al != 0) at = new UUID(am, al);
-                            }
-                            if (d >= fileDims.size()) throw new IOException("change " + id + " is corrupt");
-                            entities.add(new Summoned(dims.get(fileDims.get(d)), new UUID(most, least), held, at));
-                        }
-                        case 2, 3 -> {
-                            if (n == cap) {
-                                cap *= 2;
-                                dim = java.util.Arrays.copyOf(dim, cap);
-                                pos = java.util.Arrays.copyOf(pos, cap);
-                                before = java.util.Arrays.copyOf(before, cap);
-                                after = java.util.Arrays.copyOf(after, cap);
-                                tag = java.util.Arrays.copyOf(tag, cap);
-                            }
-                            int fd = in.readUnsignedByte();
-                            if (fd >= fileDims.size()) throw new IOException("change " + id + " is corrupt");
-                            dim[n] = fileDims.get(fd);
-                            pos[n] = in.readLong();
-                            int bi = in.readInt(), ai = in.readInt();
-                            if (bi < 0 || bi >= palette.size() || ai < 0 || ai >= palette.size()) throw new IOException("change " + id + " is corrupt");
-                            before[n] = palette.get(bi);
-                            after[n] = palette.get(ai);
-                            if (before[n] == null) missing.merge(paletteNames.get(bi), 1, Integer::sum);
-                            else if (after[n] == null) missing.merge(paletteNames.get(ai), 1, Integer::sum);
-                            tag[n] = type == 3 ? NbtIo.read(in, NbtAccounter.unlimitedHeap()) : null;
-                            n++;
-                        }
-                        default -> throw new IOException("unknown record " + type);
-                    }
-                } catch (EOFException torn) {
-                    // A crash mid-write: everything before the torn record is undoable.
-                    break;
-                }
-            }
-        }
-        return new Records(dims, dim, pos, before, after, tag, n, players, entities, missing, contents, edits, globals);
+    public JournalFiles.Records read(long id, Function<CompoundTag, BlockState> states) throws IOException {
+        return JournalFiles.read(dir.resolve(id + ".bin"), id, states);
     }
 
     /** Records a listed change holds (positions, summoned entities, players). */
@@ -1375,8 +1123,7 @@ public final class Journal {
             return;
         }
         try {
-            JsonArray a = JsonParser.parseString(Files.readString(f, StandardCharsets.UTF_8)).getAsJsonArray();
-            for (var el : a) {
+            for (var el : JournalFiles.readIndex(f)) {
                 JsonObject e = el.getAsJsonObject();
                 long id = e.get("id").getAsLong();
                 if (e.has("open")) {
@@ -1405,9 +1152,9 @@ public final class Journal {
                     continue;
                 }
                 if (index.containsKey(id)) continue;
-                try (DataInputStream in = new DataInputStream(Files.newInputStream(f))) {
-                    if (in.readUnsignedByte() != 4) continue;
-                    JsonObject head = JsonParser.parseString(in.readUTF()).getAsJsonObject();
+                try {
+                    JsonObject head = JournalFiles.header(f);
+                    if (head == null) continue;
                     head.addProperty("interrupted", true);
                     index.put(id, head);
                     next = Math.max(next, id + 1);
@@ -1424,11 +1171,11 @@ public final class Journal {
     private void save(boolean wait) {
         if (dirty) {
             lines.clear();
-            for (var en : index.entrySet()) lines.put(en.getKey(), GSON.toJson(en.getValue()));
+            for (var en : index.entrySet()) lines.put(en.getKey(), JournalFiles.line(en.getValue()));
         } else {
             for (long id : touched) {
                 JsonObject e = index.get(id);
-                if (e != null) lines.put(id, GSON.toJson(e));
+                if (e != null) lines.put(id, JournalFiles.line(e));
             }
         }
         List<String> out = new ArrayList<>(lines.values());
@@ -1446,19 +1193,10 @@ public final class Journal {
         }
     }
 
-    /** The writer thread: one change per line, replaced atomically (saves run in order, one at a time). */
+    /** The writer thread (saves run in order, one at a time). */
     private void write(List<String> entries) {
         try {
-            ua.zentix.almighty.platform.AtomicFiles.write(dir.resolve("index.json"), false, out -> {
-                var w = new java.io.BufferedWriter(new java.io.OutputStreamWriter(out, StandardCharsets.UTF_8));
-                w.write("[\n");
-                for (int i = 0; i < entries.size(); i++) {
-                    w.write(entries.get(i));
-                    w.write(i < entries.size() - 1 ? ",\n" : "\n");
-                }
-                w.write("]\n");
-                w.flush();
-            });
+            JournalFiles.writeIndex(dir.resolve("index.json"), entries);
         } catch (IOException e) {
             LOG.warn("Almighty journal: cannot save the index: {}", e.toString());
         }

@@ -75,7 +75,7 @@ public final class OwnerAsks {
      * such lines per decider an hour ({@code [defaults] owner_asks_per_hour}, 6); never on a public preset, never to guests.
      */
     void ownerAsk(Caller caller, String method, JsonObject params, Rights r, Node node, RpcException e) {
-        ownerAsk(caller, method, params, r, node, node.defaultRole(), node.id(), node.description(), null, e);
+        ownerAsk(caller, method, params, r, node, gate.lowestHolding(node), gate.ceilingHolds(r, node), node.id(), node.description(), null, e);
     }
 
     /**
@@ -84,14 +84,14 @@ public final class OwnerAsks {
      */
     public void ownerAsk(Caller caller, String method, JsonObject params, Rights r, Role needed, String quietKey, String what,
                          java.util.List<String> grantKinds, RpcException e) {
-        ownerAsk(caller, method, params, r, Node.COMMAND, needed, quietKey, what, grantKinds, e);
+        ownerAsk(caller, method, params, r, Node.COMMAND, needed, r.ceiling().atLeast(needed), quietKey, what, grantKinds, e);
     }
 
-    private void ownerAsk(Caller caller, String method, JsonObject params, Rights r, Node node, Role needed, String quietKey,
-                          String what, java.util.List<String> grantKinds, RpcException e) {
+    private void ownerAsk(Caller caller, String method, JsonObject params, Rights r, Node node, Role needed, boolean withinCeiling,
+                          String quietKey, String what, java.util.List<String> grantKinds, RpcException e) {
         if (gate.confirmations() == null || r.ticket() == null || !r.ticket().verified() || !Nodes.dedicated()) return;
         if (!asksOwnerNow() || gate.policies().current().preset() == Policy.Preset.PUBLIC) return;
-        if (needed.compareTo(Role.ADMIN) > 0 || !r.ceiling().atLeast(needed)) return;
+        if (needed.compareTo(Role.ADMIN) > 0 || !withinCeiling) return;
         String plain = e.details().get("plain").getAsString();
         if (gate.confirmations().quieted(r.ticket().player(), quietKey)) {
             e.detail("asked", new com.google.gson.JsonPrimitive(false));
@@ -240,8 +240,8 @@ public final class OwnerAsks {
      * {@code plain}: one sentence to pass on. Never a command that grants it (a result is the agent's to read, and
      * an executable grant would be one copy away from being run).
      */
-    void notYours(RpcException e, Rights r, Node node) {
-        notYours(e, r, node.description(), node.defaultRole());
+    public void notYours(RpcException e, Rights r, Node node) {
+        notYours(e, r, node.description(), gate.lowestHolding(node), !gate.ceilingHolds(r, node));
     }
 
     /**
@@ -249,9 +249,13 @@ public final class OwnerAsks {
      * it in the world's profile.
      */
     public void notYours(RpcException e, Rights r, String what, Role needed) {
+        notYours(e, r, what, needed, !r.ceiling().atLeast(needed));
+    }
+
+    /** {@code ceiling}: whether the agent's ceiling refuses it, so only an owner can change that. */
+    private void notYours(RpcException e, Rights r, String what, Role needed, boolean ceiling) {
         e.detail("missing", what);
         JsonArray who = new JsonArray();
-        boolean ceiling = !r.ceiling().atLeast(needed);
         String names;
         if (!Nodes.dedicated()) {
             // Single-player or LAN: the host decides (F16), unless it is the host who asks.

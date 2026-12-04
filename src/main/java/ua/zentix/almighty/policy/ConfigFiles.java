@@ -132,7 +132,7 @@ public final class ConfigFiles {
                     // G91: below the owner, what the pack defines is decided by kind as the writer's own calls are.
                     if (a.caller().agent() != null && kindCheck != null) {
                         Gate.Rights rights = gate.rights(a.caller(), a.raw());
-                        if (rights.effective() != Role.OWNER) {
+                        if (!rights.owner()) {
                             JsonObject k = dataPacks.classify(a.string("text"));
                             java.util.Set<String> kinds = new java.util.TreeSet<>();
                             if (k != null && k.get("kinds") instanceof com.google.gson.JsonArray arr) arr.forEach(x -> kinds.add(x.getAsString()));
@@ -437,10 +437,10 @@ public final class ConfigFiles {
      * (a revoked approval, an expired role) and scripts are the owner's code. Refused (409) after a hand edit since.
      */
     private JsonObject undoDocument(Args a, String path) throws IOException, RpcException {
-        // Approvals, granted roles and grants to roles: a step back may bring a revoked grant back, so the owner's alone
-        // whatever row is lowered (E4.5 review); notes, roles and scripts follow their area's row.
-        // The owner's rights, effect and profile tables decide rights: a step back may grant, so the owner's alone (G15).
-        if (OWNER_DOCUMENTS.contains(path) || TABLE.matcher(path).matches() ? !owner(a) : !may(a, area(path))) throw new RpcException(403, "policy", path + " is walked back only when the owner asks");
+        // Approvals, granted roles, grants to roles, the profile and the rights tables: a step back may grant, so the
+        // owner's alone whatever row is lowered (E4.5 review, G15); notes, roles and scripts follow their area's row.
+        Node row = walksBack(path);
+        if (row == null ? !owner(a) : !may(a, row)) throw new RpcException(403, "policy", path + " is walked back only when the owner asks");
         try {
             var r = store(path, NOTE.matcher(path).matches() || ROLE.matcher(path).matches() || TABLE.matcher(path).matches()).undo(path);
             if (r == null) throw RpcException.notFound("No earlier " + path + " saved");
@@ -568,7 +568,7 @@ public final class ConfigFiles {
     private boolean owner(Args a) throws RpcException {
         if (a.caller().agent() == null) return true;
         Gate.Rights r = gate.rights(a.caller(), a.raw());
-        return r.ticket() != null && r.effective() == Role.OWNER;
+        return r.ticket() != null && r.owner();
     }
 
     /**
@@ -592,6 +592,22 @@ public final class ConfigFiles {
         if (a.caller().agent() == null) return true;
         Gate.Rights r = gate.rights(a.caller(), a.raw());
         return r.ticket() != null && gate.holds(r, n, null);
+    }
+
+    /**
+     * The row that decides who may put back an earlier text of {@code path} (E4.5, #590): its area's, or null where
+     * only the owner may, because a step back may grant and cannot wait for the owner as a write that grants does: the
+     * policy, the world's profile, approvals, granted roles, grants to roles and the rights, effect and profile tables.
+     * One rule for {@code file {action: undo}} and an undo of a change that wrote the file ({@code audit/Undo}).
+     */
+    public static Node walksBack(String path) {
+        // Only the areas named here; anything else (the policy, the profile, approvals, grants, the rights tables,
+        // settings, the GM's datapacks, a path this list does not know) is the owner's (review of #602).
+        if (path.equals(NORMS)) return Node.FILE_NORMS;
+        if (ROLE.matcher(path).matches()) return Node.FILE_ROLES;
+        if (NOTE.matcher(path).matches()) return Node.FILE_NOTES;
+        if (SCRIPT.matcher(path).matches() && !OWNER_DOCUMENTS.contains(path)) return Node.FILE_SCRIPTS;
+        return null;
     }
 
     /** The area (its {@code almighty.file.<area>} row) a path of {@code file} belongs to. */

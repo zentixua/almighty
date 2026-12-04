@@ -225,6 +225,18 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   difference (576 cases each) is that a kind grant to a role reaches an agent whose ceiling is that role. Cost: about
   0.6 µs per evaluation, the allowance 11–15 µs per call (once per call, not per fork;
   `GmDecideGameTests.tableDecidesAHundredForkExecute` logs it). GameTest `GmGateGameTests.dataRowsChangeMethodDefaults`.
+  One decision path (#590): what was a direct role check is a row or reads the table. A rule that cancels an event with
+  no place (chat, a command) everywhere needs `almighty.rules.everywhere` (owner by default; `rule.add` and each fire,
+  `RuleActions.cancel`). An undo of a change that wrote files checks every document it wrote
+  (`ConfigFiles.walksBack`): norms, roles, the owner's notes and scripts by the area's `file.<area>` row at a request;
+  anything else, a path the list does not name included, only the owner (a step back may grant). Whether the agent's ceiling allows a node
+  (an ask can be offered; "beyond what this game master may ever do") is the compiled table's answer for the ceiling's
+  role through that agent (`Gate.ceilingHolds`: its own `grant`/`deny` rows count; `GateTest.theCeilingIsReadFromTheTable`),
+  and "who can allow it" names the lowest role holding the node or kind in the table (`Gate.lowestHolding`, kind
+  grants and the owner's rights files included). "The owner's call" is `Gate.Rights.owner()` (the requester capped by
+  the ceiling); who a player is, whatever GM they ask through, is `Nodes.role`. Kept as they are, with the reason in
+  #590: a role's vanilla operator level (`Role.commandLevel`, the source a command runs at) beside the profile's
+  `max_level` (what a request may run), and the owner's numeric limits below the owner (`[defaults]`, settings).
   One view (E2.13, `RightsView`): `/almighty rights [player <p> | role <r> | agent <a>] [kind]` (level 4) lists the
   compiled rows that apply (`RightsTable.applying`: who matches, not expired; that kind and `*`), each with what it does,
   who, where, how much, `source` and `until`; `status {rows: true[, kind]}` returns the same rows in `rights.rows`.

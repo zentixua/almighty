@@ -35,7 +35,7 @@ final class ApiBuild {
         HolderLookup<Block> blocks = server.registryAccess().lookupOrThrow(Registries.BLOCK);
         // Below owner: block states only, never #almighty:never_build (plan 4.3).
         var buildRights = a.caller().agent() == null ? null : gm.gate().rights(a.caller(), a.raw());
-        boolean limited = buildRights != null && buildRights.effective() != ua.zentix.almighty.policy.Role.OWNER;
+        boolean limited = buildRights != null && !buildRights.owner();
         // E2.6: block data or a never-built block a row grants these rights (blocks.data, blocks.never_build) is built;
         // what the data holds is still checked by its own kinds, and what it carries is charged per placed block.
         java.util.Map<String, ua.zentix.almighty.policy.ContentLimits.Amounts> carried = new java.util.HashMap<>();

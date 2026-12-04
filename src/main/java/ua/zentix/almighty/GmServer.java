@@ -1311,7 +1311,7 @@ public final class GmServer {
     /** G13: whether a call is the owner's own work (its rights are the owner's), so holds never stop it. */
     private boolean ownersWork(ua.zentix.almighty.bridge.Caller caller, JsonObject params) {
         try {
-            return gate.rights(caller, params).effective() == ua.zentix.almighty.policy.Role.OWNER;
+            return gate.rights(caller, params).owner();
         } catch (RpcException | RuntimeException e) {
             return false;
         }

@@ -15,6 +15,7 @@
     "bots.disguise": "owner",
     "area": "builder",
     "rules": "builder",
+    "rules.everywhere": "owner",
     "scripts.run": "builder",
     "undo.any": "admin",
     "audit": "admin",

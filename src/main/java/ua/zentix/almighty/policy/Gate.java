@@ -128,8 +128,38 @@ public final class Gate implements Dispatch.Check {
         return new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, requester, requester == null || Identity.verified(requester), agent, ceiling, 0);
     }
 
+    /**
+     * Whether the agent's ceiling allows {@code node}, read from the compiled table (#590): the node's default, the
+     * owner's grants to roles and the agent's own {@code grant}/{@code deny} rows, as a call is decided; never only the
+     * node's default role. Decides whether an ask above the requester's rights can be offered at all.
+     */
+    boolean ceilingHolds(Rights r, Node node) {
+        return table().evaluate(new ua.zentix.almighty.policy.rights.RightsTable.Subject(r.ceiling, null, true, r.agent, r.ceiling, 0),
+                Set.of(ua.zentix.almighty.policy.rights.RightsCompiler.node(node)), null, now()).allowed();
+    }
+
+    /**
+     * The lowest role that holds {@code node} in the compiled table (#590): who could allow it. A player's role alone,
+     * through no agent; the owner when no lower role does.
+     */
+    Role lowestHolding(Node node) {
+        return lowestHolding(ua.zentix.almighty.policy.rights.RightsCompiler.node(node));
+    }
+
+    /** As {@link #lowestHolding(Node)} for a key of the table: an effect kind, a content kind. */
+    public Role lowestHolding(String kind) {
+        ua.zentix.almighty.policy.rights.RightsTable t = table();
+        long now = now();
+        Set<String> k = Set.of(kind);
+        for (Role role : Role.values()) {
+            if (role == Role.OWNER) break;
+            if (t.evaluate(new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, null, true, null, Role.OWNER, 0), k, null, now).allowed()) return role;
+        }
+        return Role.OWNER;
+    }
+
     /** Whether these rights hold {@code node} (at {@code place}; null: anywhere the call has no box yet). */
-    boolean holds(Rights r, Node node, ua.zentix.almighty.policy.rights.RightsTable.Place place) {
+    public boolean holds(Rights r, Node node, ua.zentix.almighty.policy.rights.RightsTable.Place place) {
         return table().evaluate(subject(r), Set.of(ua.zentix.almighty.policy.rights.RightsCompiler.node(node)), place, now()).allowed();
     }
 
@@ -245,7 +275,7 @@ public final class Gate implements Dispatch.Check {
 
     /** Commands beyond the content limits are refused before a question: an Allow would only meet the refusal. */
     private void contentFirst(Caller caller, String method, JsonObject params, Rights r) throws RpcException {
-        if ((method.equals("command") || method.equals("function")) && r.effective() != Role.OWNER) contentCheck.check(caller, method, params, r);
+        if ((method.equals("command") || method.equals("function")) && !r.owner()) contentCheck.check(caller, method, params, r);
     }
 
     /**
@@ -267,6 +297,16 @@ public final class Gate implements Dispatch.Check {
         /** The role this call acts with on the ladder (requester capped by the ceiling, or the floor). */
         public Role effective() {
             return ticket == null ? floor : Role.min(Nodes.role(ticket.player()), ceiling);
+        }
+
+        /**
+         * Whether this call acts as the owner: the owner's own request through a GM whose ceiling is the owner (or an
+         * agent whose floor is). The one meaning of "the owner's call" for the gate and the methods; who a player is,
+         * whatever GM they ask through, is their own role ({@code Nodes.role}), used where no GM acts (deciding an ask,
+         * the console's commands).
+         */
+        public boolean owner() {
+            return effective() == Role.OWNER;
         }
     }
 
@@ -303,7 +343,7 @@ public final class Gate implements Dispatch.Check {
         // Below owner a command's forged "[Almighty] … [Allow]" is read on its parse where it is decided
         // (EffectDecisions.decide, Forgery.refusal). A bot's chat and sign lines are not commands but text others read: the
         // letters check reads them whole here.
-        if (method.equals("bot.act") && r.effective() != Role.OWNER && params.get("actions") instanceof JsonArray actions) {
+        if (method.equals("bot.act") && !r.owner() && params.get("actions") instanceof JsonArray actions) {
             for (JsonElement a : actions) {
                 if (!(a instanceof JsonObject o)) continue;
                 java.util.List<String> texts = new java.util.ArrayList<>();
@@ -348,7 +388,7 @@ public final class Gate implements Dispatch.Check {
         // Above the requester's rights, or unasked above the agent's floor (plan 4.8 item 5, the agent's own elevation):
         // only kinds the owner listed in ask_admin may go to an admin; the rest is refused. The agent's own asks are
         // limited as a player's are (one per 10 minutes each, the hourly total shared).
-        if (!decided && confirmations != null && r.ceiling.atLeast(node.defaultRole())) {
+        if (!decided && confirmations != null && ceilingHolds(r, node)) {
             java.util.Set<String> ask = asks.askAdmin();
             // A command or function is asked by its effect kinds where it is decided (EffectDecisions.decide); a method by its name.
             if (!method.equals("command") && !method.equals("function") && ask.contains(method)) {
@@ -358,7 +398,7 @@ public final class Gate implements Dispatch.Check {
         }
         String as = r.ticket == null ? "unasked, agent " + r.agent + " acts as " + r.floor.id() + " (trust floor)"
                 : "this request runs with " + r.ticket.name() + "'s rights";
-        if (r.ticket != null && !r.ceiling.atLeast(node.defaultRole())) as = "agent " + r.agent + "'s ceiling is " + r.ceiling.id();
+        if (r.ticket != null && !ceilingHolds(r, node)) as = "agent " + r.agent + "'s ceiling is " + r.ceiling.id();
         RpcException e = new RpcException(403, "policy", "Not allowed: " + node.key() + " (" + node.description() + "); " + as);
         e.detail("node", node.key());
         e.detail("allowed", allowed(r));
@@ -382,7 +422,7 @@ public final class Gate implements Dispatch.Check {
     public void zone(ua.zentix.almighty.bridge.Caller caller, JsonObject params, Node node, String dim, int[] lo, int[] hi) throws RpcException {
         if (caller.agent() == null) return;
         Rights r = rights(caller, params);
-        if (r.effective() == Role.OWNER) return;
+        if (r.owner()) return;
         ua.zentix.almighty.policy.rights.RightsTable t = table();
         // The table at the call's box (E2.2): a zone's deny refuses whatever else allows; a call the gate let through
         // only for a zone must be allowed here, wholly inside one.

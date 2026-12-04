@@ -52,14 +52,19 @@ public final class DocumentChanges implements DocumentStore.Listener {
         }
     }
 
+    /** A document a change wrote: its path under the world's directory ({@code world}) or the config root. */
+    public record Doc(boolean world, String path) {}
+
     /**
-     * The first document change {@code id} wrote that only the owner may put back (policy, profile, norms, roles,
-     * grants, scripts, approvals, the owner's notes): a step back may grant, and writing them is the owner's. Null
-     * when every document is one others may restore under the usual undo rules (world notes, rules.json).
+     * Every document change {@code id} wrote that others may not put back under the usual undo rules (policy, profile,
+     * norms, roles, grants, scripts, approvals, the owner's notes, settings, datapacks): who may is the caller's rule
+     * per document ({@code ConfigFiles.walksBack}). Empty when every document is one others may restore (world notes,
+     * rules.json, packs.json).
      */
-    public String ownerOnly(long id) throws IOException {
+    public java.util.List<Doc> restricted(long id) throws IOException {
+        java.util.List<Doc> out = new java.util.ArrayList<>();
         Path list = dir.resolve(id + ".files.json");
-        if (!Files.isRegularFile(list)) return null;
+        if (!Files.isRegularFile(list)) return out;
         JsonArray all;
         synchronized (lock) {
             all = read(list);
@@ -70,9 +75,9 @@ public final class DocumentChanges implements DocumentStore.Listener {
             String path = p.get("path").getAsString();
             boolean worldDoc = Path.of(p.get("root").getAsString()).toAbsolutePath().normalize().equals(world);
             // packs.json (E6.6): an undo pops or pushes packs back, under the usual undo rules.
-            if (!(worldDoc && (path.startsWith("notes/") || path.equals("rules.json") || path.equals("packs.json")))) return path;
+            if (!(worldDoc && (path.startsWith("notes/") || path.equals("rules.json") || path.equals("packs.json")))) out.add(new Doc(worldDoc, path));
         }
-        return null;
+        return out;
     }
 
     @Override

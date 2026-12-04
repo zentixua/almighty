@@ -249,7 +249,7 @@ public final class Undo {
                 // A redo replays what the undo took away, block-entity data and any block included: its content kinds
                 // decide (E2.6), which no row grants by default, so below the owner it is refused as before.
                 Gate.Rights rr = gate.rights(caller, params);
-                if (rr.effective() != ua.zentix.almighty.policy.Role.OWNER) {
+                if (!rr.owner()) {
                     var lifted = gate.contentLifted(rr);
                     for (String kind : java.util.List.of(ua.zentix.almighty.policy.ContentLimits.BLOCKS_DATA, ua.zentix.almighty.policy.ContentLimits.NEVER_BUILT)) {
                         if (!lifted.test(kind)) {
@@ -259,26 +259,43 @@ public final class Undo {
                 }
             }
         }
-        // Documents only the owner writes (policy, profile, norms, roles, grants, scripts) come back only for the owner
-        // (E4.3 review): an undo of a console or owner change is no way around their origin rules.
+        // Documents others may not restore (policy, profile, norms, roles, notes, scripts, grants; E4.3 review) come back
+        // only as `file {action: undo}` would put them back: the owner's alone where a step back may grant, else for a
+        // request holding the area's almighty.file.<area> row (#590, ConfigFiles.walksBack; owner by default). An undo
+        // is no way around the write's own rule.
         if (victim == null && caller != null && caller.agent() != null) {
-            String ownerDoc;
+            java.util.List<ua.zentix.almighty.documents.DocumentChanges.Doc> docs;
             try {
-                ownerDoc = documents.ownerOnly(id);
+                docs = documents.restricted(id);
             } catch (java.io.IOException e) {
                 throw RpcException.notFound("Change " + id + "'s documents cannot be read: " + e.getMessage());
             }
-            if (ownerDoc != null && gate.rights(caller, params).effective() != ua.zentix.almighty.policy.Role.OWNER) {
-                throw new RpcException(403, "policy", "Change " + id + " wrote " + ownerDoc + ": putting it back needs the owner");
+            Gate.Rights rr = docs.isEmpty() ? null : gate.rights(caller, params);
+            // Every document the change wrote, each by its own rule (review of #602): one the owner's alone refuses all.
+            for (var doc : docs) {
+                if (rr.owner()) break;
+                ua.zentix.almighty.policy.Node row = doc.world() && !doc.path().equals("norms.md") ? null
+                        : ua.zentix.almighty.policy.ConfigFiles.walksBack(doc.path());
+                if (row != null && rr.ticket() != null && gate.holds(rr, row, null)) continue;
+                RpcException e = new RpcException(403, "policy", "Change " + id + " wrote " + doc.path() + ": putting it back needs "
+                        + (row == null ? "the owner" : row.key() + " at a player's request"));
+                if (row != null) {
+                    e.detail("node", row.key());
+                    gate.asks().notYours(e, rr, row);
+                } else {
+                    gate.asks().notYours(e, rr, "putting back an earlier " + doc.path() + " (a step back may grant)", ua.zentix.almighty.policy.Role.OWNER);
+                }
+                throw e;
             }
-            // A rule of the owner's would come back with the owner's rights (E5.2 review): the owner's to restore.
+            // A rule of the owner's would come back with the owner's rights (E5.2 review): the owner's to restore. Not a
+            // row: what it would hand back is the owner's identity, which no right gives.
             String ownerRule;
             try {
                 ownerRule = ruleUndo.ownerOnly(id, c -> c.agent() == null || gate.role(c.agent(), c.player()) == ua.zentix.almighty.policy.Role.OWNER);
             } catch (java.io.IOException | RuntimeException e) {
                 throw RpcException.notFound("Change " + id + "'s rules cannot be read: " + e.getMessage());
             }
-            if (ownerRule != null && gate.rights(caller, params).effective() != ua.zentix.almighty.policy.Role.OWNER) {
+            if (ownerRule != null && !gate.rights(caller, params).owner()) {
                 throw new RpcException(403, "policy", "Change " + id + " removed the owner's rule " + ownerRule + ": putting it back needs the owner");
             }
         }

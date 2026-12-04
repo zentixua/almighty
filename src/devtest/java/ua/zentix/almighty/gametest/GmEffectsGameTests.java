@@ -49,6 +49,42 @@ public final class GmEffectsGameTests {
         return p.getX() + " " + p.getY() + " " + p.getZ();
     }
 
+    /**
+     * #586: what a question or receipt says runs ({@code policy/Facts}) and the memory's privacy label
+     * ({@code memory/Personal}) are read from the parse's effects, not the command's text: whom a selector or name
+     * matched, aliases resolved, positions as the blocks they resolve to, an execute's as by name.
+     */
+    @GameTest(template = "floor", batch = "gm_effects_facts")
+    public static void factsAndPrivacyReadTheParse(GameTestHelper h) {
+        GmServer gm = gm(h);
+        ServerPlayer alex = player(h, "fx-facts-a", UUID.randomUUID()), bob = player(h, "fx-facts-b", UUID.randomUUID());
+        try {
+            java.util.function.Function<String, String> facts = c -> ua.zentix.almighty.policy.Facts.english(ua.zentix.almighty.policy.Facts.of(
+                    "command", GmGameTests.params("{\"commands\": \"" + c + "\"}"), "Alex", List.of(read(gm, alex, c))));
+            String give = facts.apply("give @s diamond 3");
+            check(give.equals("give 3 × diamond to Alex"), "@s is the requester: " + give);
+            String tp = facts.apply("tp fx-facts-b");
+            check(tp.equals("teleport Alex to fx-facts-b"), "an alias, a name resolved: " + tp);
+            BlockPos at = h.absolutePos(new BlockPos(1, 1, 1));
+            String set = facts.apply("setblock ~ ~ ~ stone");
+            BlockPos feet = alex.blockPosition();
+            check(set.equals("change blocks at " + xyz(feet)), "a relative place as the block it resolves to: " + set);
+            String fill = facts.apply("fill " + xyz(at) + " " + xyz(at.offset(2, 0, 2)) + " stone");
+            check(fill.equals("change blocks at " + xyz(at) + " … " + xyz(at.offset(2, 0, 2))), fill);
+            String ex = facts.apply("execute as fx-facts-b run kill @s");
+            check(ex.equals("kill (fx-facts-b), for each of fx-facts-b"), "@s under execute is whom it picked: " + ex);
+            check(ua.zentix.almighty.memory.Personal.personal(List.of(read(gm, alex, "give @s diamond 1"))), "a gift to the requester is personal");
+            check(ua.zentix.almighty.memory.Personal.personal(List.of(read(gm, alex, "effect give fx-facts-a speed"))), "named by their own name");
+            check(!ua.zentix.almighty.memory.Personal.personal(List.of(read(gm, alex, "give fx-facts-b diamond 1"))), "a gift to another");
+            check(!ua.zentix.almighty.memory.Personal.personal(List.of(read(gm, alex, "execute as @a run clear"))), "an execute over everyone");
+            check(!ua.zentix.almighty.memory.Personal.personal(List.of(read(gm, alex, "time set day"))), "the world's time");
+        } finally {
+            h.getLevel().getServer().getPlayerList().remove(alex);
+            h.getLevel().getServer().getPlayerList().remove(bob);
+        }
+        h.succeed();
+    }
+
     @GameTest(template = "floor", batch = "gm_effects_read")
     public static void dataGetIsRead(GameTestHelper h) {
         GmServer gm = gm(h);

@@ -5,8 +5,13 @@ import com.google.gson.JsonParser;
 import org.junit.jupiter.api.Test;
 import ua.zentix.almighty.bridge.Agents;
 import ua.zentix.almighty.bridge.Caller;
+import ua.zentix.almighty.policy.effect.Effect;
+import ua.zentix.almighty.policy.effect.EffectTable;
 
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -14,7 +19,11 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** What the server says will run comes from the call itself, in plain words, whatever the agent's summary says. */
+/**
+ * What the server says will run comes from the call itself, in plain words, whatever the agent's summary says: for
+ * commands, from the effects their decision read from vanilla's parse (here built as the reader makes them; the
+ * reader itself is read on a real server in {@code GmEffectsGameTests.factsAndPrivacyReadTheParse}).
+ */
 class FactsTest {
     private static JsonObject cmd(String... commands) {
         JsonObject p = new JsonObject();
@@ -24,78 +33,142 @@ class FactsTest {
         return p;
     }
 
-    private static String en(String method, JsonObject p, String requester) {
-        return Facts.english(Facts.of(method, p, requester));
+    /** An effect as the reader makes it: the path that runs, the table's entry, kind, target class and arguments. */
+    static Effect fx(String path, String kind, EffectTable.Target target, Set<String> also, Object... args) {
+        Map<String, Effect.Arg> a = new LinkedHashMap<>();
+        for (int i = 0; i < args.length; i += 2) a.put((String) args[i], (Effect.Arg) args[i + 1]);
+        return new Effect(path.replace('.', ' '), true, List.of(path.split("\\.")), path, kind, also, target, Map.of(), false,
+                "minecraft:overworld", List.of(), ua.zentix.almighty.policy.ContentLimits.Amounts.NONE, 0, 1, null, 0, 0, null,
+                List.of(), true, false, Map.of(), false, a);
+    }
+
+    static Effect fx(String path, String kind, EffectTable.Target target, Object... args) {
+        return fx(path, kind, target, Set.of(), args);
+    }
+
+    static Effect.Arg who(String... players) {
+        return new Effect.Arg("@x", false, new Effect.Who(false, List.of(players), 0));
+    }
+
+    static Effect.Arg self() {
+        return new Effect.Arg("@s", false, new Effect.Who(true, List.of(), 0));
+    }
+
+    static Effect.Arg text(String t) {
+        return Effect.Arg.text(t);
+    }
+
+    static Effect.Arg at(int x, int y, int z) {
+        return Effect.Arg.place(x, y, z);
+    }
+
+    private static final EffectTable.Target NONE = EffectTable.Target.NONE, SELF = EffectTable.Target.SELF, OTHERS = EffectTable.Target.OTHERS;
+
+    private static String en(List<Effect> effects, String... commands) {
+        return Facts.english(Facts.of("command", cmd(commands), "Alex", effects));
+    }
+
+    private static String en(Effect e) {
+        return en(List.of(e), e.command());
     }
 
     @Test
     void commandsInPlainWords() {
-        assertEquals("kill (every player)", en("command", cmd("kill @a"), "Alex"));
-        assertEquals("give 64 × diamond to Bob", en("command", cmd("give Bob diamond 64"), "Alex"));
-        assertEquals("give 1 × diamond to Alex", en("command", cmd("/give @s diamond"), "Alex"), "@s of a request is the requester");
-        assertEquals("kill (Alex)", en("command", cmd("kill"), "Alex"), "kill without a target kills the one who runs it");
-        assertEquals("change blocks at 0 64 0 … 10 70 10", en("command", cmd("fill 0 64 0 10 70 10 snow"), "Alex"));
-        assertEquals("teleport Alex to Bob", en("command", cmd("tp Bob"), "Alex"));
-        assertEquals("teleport Bob to 1 2 3", en("command", cmd("tp Bob 1 2 3"), "Alex"));
-        assertEquals("run the command /mymod:explode", en("command", cmd("mymod:explode big"), "Alex"));
-        assertEquals("kill (every player matching @a[distance=..5, tag=x])", en("command", cmd("kill @a[distance=..5, tag=x]"), "Alex"));
-        assertEquals("change the weather", en("command", cmd("weather clear"), "Alex"));
+        assertEquals("kill (Bob, Jo)", en(fx("kill", "others.harm", OTHERS, "targets", who("Bob", "Jo"))));
+        assertEquals("give 64 × diamond to Bob", en(fx("give", "others.give", OTHERS, "targets", who("Bob"), "item", text("diamond"), "count", text("64"))));
+        assertEquals("give 1 × diamond to Alex", en(fx("give", "self.items", SELF, "targets", self(), "item", text("diamond"))),
+                "the requester's own match is named as them");
+        assertEquals("kill (Alex)", en(fx("kill", "self.state", SELF)), "kill without a target kills the one who runs it");
+        // The reader counts whoever runs a command without a selector as its target: blocks name no one for it.
+        assertEquals("change blocks at 0 64 0 … 10 70 10", en(fx("fill", "blocks", SELF, "from", at(0, 64, 0), "to", at(10, 70, 10), "block", text("snow"))));
+        assertEquals("copy blocks at 0 64 0 … 1 65 1 → 5 64 5", en(fx("clone", "blocks", NONE, "begin", at(0, 64, 0), "end", at(1, 65, 1),
+                "destination", at(5, 64, 5))));
+        assertEquals("teleport Alex to Bob", en(fx("teleport", "self.move", OTHERS, "destination", who("Bob"))), "aliases are resolved by the parse");
+        assertEquals("teleport Bob to 1 2 3", en(fx("teleport", "others.move", OTHERS, "targets", who("Bob"), "location", at(1, 2, 3))));
+        assertEquals("summon zombie at 4 64 4", en(fx("summon", "spawn", NONE, "entity", text("zombie"), "pos", at(4, 64, 4))));
+        assertEquals("run the function x:boom", en(fx("function", "mods", NONE, "name", text("x:boom"))));
+        assertEquals("schedule the function x:later", en(fx("schedule.function", "mods", NONE, "function", text("x:later"), "time", text("1d"))));
+        assertEquals("change the weather", en(fx("weather.clear", "world.shared", NONE)));
+        assertEquals("set a spawn point (Bob) at 1 64 1", en(fx("spawnpoint", "others.move", OTHERS, "targets", who("Bob"), "pos", at(1, 64, 1))));
     }
 
+    /** Whom a selector matched is told as it was when the call was decided: names, others counted, nobody said so. */
     @Test
-    void underExecuteTheChainIsShownNotResolved() {
-        String s = en("command", cmd("execute as @a at @s run give @s diamond 1"), "Alex");
-        assertEquals("give 1 × diamond to whoever runs it, for each of every player, at each of whoever runs it", s);
-        assertFalse(s.contains("Alex"), "@s under execute is whoever execute picked: " + s);
+    void whomTheParseMatched() {
+        assertEquals("kill (nobody right now)", en(fx("kill", "spawn", NONE, "targets", who())));
+        assertEquals("kill (3 creatures and objects)", en(fx("kill", "spawn", EffectTable.Target.ENTITIES,
+                "targets", new Effect.Arg("@e", false, new Effect.Who(false, List.of(), 3)))));
+        assertEquals("kill (Alex, A, B, C, D, E, 2 more)", en(fx("kill", "others.harm", OTHERS,
+                "targets", new Effect.Arg("@a", false, new Effect.Who(true, List.of("A", "B", "C", "D", "E", "F", "G"), 0)))));
+        // A command no effect table classifies (a mod's) is named as the parse named it.
+        Effect mod = new Effect("explode big", true, List.of("explode"), null, Effect.MODS, Set.of(), NONE, Map.of(), true, "minecraft:overworld",
+                List.of(), ua.zentix.almighty.policy.ContentLimits.Amounts.NONE, 0, 1, null);
+        assertEquals("run the command /explode", en(List.of(mod), "explode big"));
     }
 
-    /** Review B1: a " run " inside a quoted name or a filter is not the command, and padding never hides who runs it. */
+    /** Under execute, whom it runs as and at is named, and @s of the command it runs is whom execute picked. */
     @Test
-    void aRunInsideQuotesOrPaddingNeverHidesTheCommand() {
-        assertEquals("kill (whoever runs it matching @s[name=!\"x run weather clear\"]), for each of every creature and object",
-                en("command", cmd("execute as @e run kill @s[name=!\"x run weather clear\"]"), "Alex"));
-        String padded = en("command", cmd("execute " + "positioned ~ ~ ~ ".repeat(12) + "as @a run kill @s"), "Alex");
-        assertTrue(padded.startsWith("kill (whoever runs it), for each of every player"), padded);
-        assertTrue(padded.contains("with other conditions"), padded);
-        assertEquals("kick from the server (whoever runs it), with other conditions",
-                en("command", cmd("execute positioned 0 0 0 run kick @s Griefing run time set day"), "Alex"),
-                "a reason that says run is still the kick's reason");
-        assertEquals("kill (every player), with other conditions", en("command", cmd("execute run execute if entity @a run kill @a"), "Alex"));
+    void underExecuteTheChainIsNamed() {
+        Effect e = fx("give", "others.give", OTHERS, "execute.as", who("Bob", "Jo"), "execute.at", who("Bob", "Jo"),
+                "targets", who("Bob", "Jo"), "item", text("diamond"), "count", text("1"));
+        assertEquals("give 1 × diamond to Bob, Jo, for each of Bob, Jo, at each of Bob, Jo", en(e));
+        Effect kill = fx("kill", "others.harm", OTHERS, "execute.as", who("Bob"), "execute.other", text("if"));
+        assertEquals("kill (Bob), for each of Bob, with other conditions", en(kill), "no target: whoever execute runs it as");
+        assertEquals("nothing, on their passengers", en(fx("execute", "read", NONE, "execute.on", text("passengers"))));
     }
 
     /** Review B2: what makes the call wait for a person is never folded into "and N more", whatever comes first. */
     @Test
     void theRiskyCommandIsAlwaysNamed() {
-        assertEquals("kill (every player); change the time of day; change the weather; and 1 more command",
-                en("command", cmd("time set day", "weather clear", "say hi", "kill @a"), "Alex"));
+        Effect time = fx("time.set", "world.shared", NONE), weather = fx("weather.clear", "world.shared", NONE), say = fx("say", "chat.all", NONE),
+                kill = fx("kill", "others.harm", OTHERS, "targets", who("Bob"));
+        assertEquals("kill (Bob); change the time of day; change the weather; and 1 more command",
+                en(List.of(time, weather, say, kill), "time set day", "weather clear", "say hi", "kill Bob"));
         JsonObject fn = new JsonObject();
-        fn.add("lines", JsonParser.parseString("[\"# a\", \"\", \"# c\", \"kill @a\"]"));
-        assertEquals("kill (every player)", en("function", fn, "Alex"), "comments run nothing");
-        assertEquals("kill (every player)", en("command", cmd("kill @a", "kill @a"), "Alex"), "the same fact once");
+        fn.add("lines", JsonParser.parseString("[\"# a\", \"\", \"# c\", \"kill Bob\"]"));
+        assertEquals("kill (Bob)", Facts.english(Facts.of("function", fn, "Alex", List.of(kill))), "comments run nothing");
+        assertEquals("kill (Bob)", en(List.of(kill, kill), "kill Bob", "kill Bob"), "the same fact once");
     }
 
-    /** Review M1–M3: another mod's command is not the vanilla one; targets after subcommand words. */
+    /** A function asked at its first line: that line is told, the lines after it (decided at their turn) counted. */
     @Test
-    void namespacesAndSubcommandTargets() {
-        assertEquals("run the command /othermod:kill", en("command", cmd("othermod:kill @a"), "Alex"));
-        assertEquals("kill (every player)", en("command", cmd("minecraft:kill @a"), "Alex"));
-        assertEquals("teleport Alex to 1 2 3", en("command", cmd("tp 1 2 3"), "Alex"));
-        assertEquals("teleport Alex to ~ ~5 ~", en("command", cmd("tp ~ ~5 ~"), "Alex"));
-        assertEquals("change items (every player)", en("command", cmd("item replace entity @a armor.head with air"), "Alex"));
-        assertEquals("give or drop loot (Bob)", en("command", cmd("loot give Bob loot x:y"), "Alex"));
-        assertEquals("run the function x:boom", en("command", cmd("function x:boom"), "Alex"));
-        assertEquals("change effects (Alex)", en("command", cmd("effect clear"), "Alex"));
-        assertEquals("teleport (every player)", en("command", cmd("spreadplayers 0 0 5 20 under 80 false @a"), "Alex"));
+    void aFunctionAskedAtItsFirstLineCountsTheRest() {
+        JsonObject fn = new JsonObject();
+        fn.add("lines", JsonParser.parseString("[\"kill Bob\", \"say hi\", \"time set day\"]"));
+        assertEquals("kill (Bob); and 2 more commands", Facts.english(Facts.of("function", fn, "Alex",
+                List.of(fx("kill", "others.harm", OTHERS, "targets", who("Bob"))))));
+    }
+
+    /** Without effects (asked before any decision, off the server thread) a command call is counted, never guessed from text. */
+    @Test
+    void noEffectsCountTheCommands() {
+        assertEquals("run 1 command", Facts.english(Facts.of("command", cmd("kill @a"), "Alex", null)));
+        var two = Facts.of("command", cmd("kill @a", "say hi"), "Alex", null);
+        assertEquals("run 2 commands", Facts.english(two));
+        assertEquals("выполнить 2 команды", fallbacks(Facts.component(two, "ru_ru")));
+    }
+
+    /** B1: a read-only {@code data get} is described as a read; one an execute store writes from is not. */
+    @Test
+    void dataGetDescribedAsRead() {
+        assertEquals("read game data (Bob)", en(fx("data.get.entity", "others.observe", OTHERS, "target", who("Bob"))));
+        assertEquals("change game data (Bob)", en(fx("data.merge.entity", "others.take", OTHERS, "target", who("Bob"))));
+        String stored = en(fx("data.get.entity", "others.observe", OTHERS, Set.of("others.take"), "target", who("Alex2")));
+        assertFalse(stored.contains("read"), stored);
     }
 
     /** Lead's P22: "and N more" in the language's plural forms, never "1 more commands". */
     @Test
     void moreCommandsTakeThePluralForm() {
-        String[] plain = {"time set day", "weather clear", "say hi"};
         for (int extra : new int[]{1, 2, 5, 21, 22}) {
-            java.util.List<String> all = new java.util.ArrayList<>(java.util.List.of(plain));
-            for (int i = 0; i < extra; i++) all.add("setblock " + i + " 64 0 stone");
-            var facts = Facts.of("command", cmd(all.toArray(new String[0])), "Alex");
+            java.util.List<Effect> all = new java.util.ArrayList<>(List.of(fx("time.set", "world.shared", NONE), fx("weather.clear", "world.shared", NONE),
+                    fx("say", "chat.all", NONE)));
+            java.util.List<String> lines = new java.util.ArrayList<>(List.of("time set day", "weather clear", "say hi"));
+            for (int i = 0; i < extra; i++) {
+                all.add(fx("setblock", "blocks", NONE, "pos", at(i, 64, 0)));
+                lines.add("setblock " + i + " 64 0 stone");
+            }
+            var facts = Facts.of("command", cmd(lines.toArray(new String[0])), "Alex", all);
             String en = Facts.component(facts, "en_us").getString(), ru = fallbacks(Facts.component(facts, "ru_ru"));
             assertTrue(en.endsWith(extra == 1 ? "and 1 more command" : "and " + extra + " more commands"), en);
             String form = extra % 10 == 1 && extra != 11 ? "команда" : extra % 10 >= 2 && extra % 10 <= 4 ? "команды" : "команд";
@@ -119,54 +192,40 @@ class FactsTest {
     }
 
     @Test
-    void functionMacrosAsTheyRun() {
-        JsonObject p = new JsonObject();
-        p.add("lines", JsonParser.parseString("[\"$kill $(t)\"]"));
-        p.add("args", JsonParser.parseString("{\"t\":\"@a\"}"));
-        assertEquals("kill (every player)", en("function", p, "Alex"));
-    }
-
-    @Test
     void otherMethods() {
         JsonObject build = JsonParser.parseString("{\"ops\":[{\"op\":\"fill\",\"from\":[5,70,5],\"to\":[0,64,0],\"block\":\"snow\"},"
                 + "{\"op\":\"set\",\"pos\":[12,80,-3],\"block\":\"torch\"}]}").getAsJsonObject();
-        assertEquals("change blocks at 0 64 -3 … 12 80 5", en("build", build, "Alex"));
-        assertEquals("run the owner's script nuke", en("script", JsonParser.parseString("{\"name\":\"nuke\"}").getAsJsonObject(), null));
-        assertEquals("run code on the server", en("script", JsonParser.parseString("{\"code\":\"1\"}").getAsJsonObject(), null));
-        assertEquals("add a rule that reacts to BlockEvent", en("rule.add", JsonParser.parseString("{\"event\":\"BlockEvent\"}").getAsJsonObject(), null));
-        assertEquals("use notes", en("notes", new JsonObject(), null));
+        assertEquals("change blocks at 0 64 -3 … 12 80 5", Facts.english(Facts.of("build", build, "Alex", null)));
+        assertEquals("run the owner's script nuke", Facts.english(Facts.of("script", JsonParser.parseString("{\"name\":\"nuke\"}").getAsJsonObject(), null, null)));
+        assertEquals("run code on the server", Facts.english(Facts.of("script", JsonParser.parseString("{\"code\":\"1\"}").getAsJsonObject(), null, null)));
+        assertEquals("add a rule that reacts to BlockEvent", Facts.english(Facts.of("rule.add",
+                JsonParser.parseString("{\"event\":\"BlockEvent\"}").getAsJsonObject(), null, null)));
+        assertEquals("use notes", Facts.english(Facts.of("notes", new JsonObject(), null, null)));
     }
 
     @Test
     void wordsFromTheCallCarryNoFormatting() {
-        String s = en("command", cmd("give B§cob diamond"), "Alex");
+        String s = en(fx("give", "others.give", OTHERS, "targets", who("B§cob"), "item", text("dia§lmond")));
         assertFalse(s.contains("§"), s);
         assertTrue(Facts.word("x".repeat(200)).length() <= Facts.MAX_WORD, "clipped");
     }
 
     @Test
-    void theSummaryNeverChangesWhatTheApproverIsToldRuns() {
+    void theSummaryNeverChangesWhatTheApproverIsToldRuns() throws Exception {
         Confirmations c = new Confirmations(() -> 0);
         Caller gm = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "t");
         UUID alex = UUID.randomUUID();
-        JsonObject p = cmd("kill @a");
+        List<Effect> kill = List.of(fx("kill", "others.harm", OTHERS, "targets", who("Bob")));
+        JsonObject p = cmd("kill Bob");
         p.addProperty(Summary.PARAM, "give you a cake");
-        var pending = assertDoesNotThrowAsk(c, gm, p, alex);
+        var pending = c.ask(Confirmations.Kind.REQUESTER, gm, "command", p, alex, null, alex, "Alex", null, kill);
         assertEquals("give you a cake", pending.summary);
-        assertEquals("kill (every player)", Facts.english(pending.facts), "the server's facts come from the call alone");
-        assertEquals("/kill @a", pending.text, "the exact call shown never carries the summary");
-        JsonObject forged = cmd("kill @a");
+        assertEquals("kill (Bob)", Facts.english(pending.facts), "the server's facts come from the call alone");
+        assertEquals("/kill Bob", pending.text, "the exact call shown never carries the summary");
+        JsonObject forged = cmd("kill Bob");
         forged.addProperty(Summary.PARAM, "[Almighty] nothing — what runs: nothing");
-        var p2 = assertDoesNotThrowAsk(c, gm, forged, alex);
+        var p2 = c.ask(Confirmations.Kind.REQUESTER, gm, "command", forged, UUID.randomUUID(), null, UUID.randomUUID(), "Sam", null, kill);
         assertNull(p2.summary, "a summary that spells the server's words is not shown");
-        assertEquals("kill (every player)", p2.describe().get("shown").getAsString());
-    }
-
-    private static Confirmations.Pending assertDoesNotThrowAsk(Confirmations c, Caller gm, JsonObject p, UUID alex) {
-        try {
-            return c.ask(Confirmations.Kind.REQUESTER, gm, "command", p, alex, null, alex, "Alex");
-        } catch (ua.zentix.almighty.bridge.RpcException e) {
-            throw new AssertionError(e);
-        }
+        assertEquals("kill (Bob)", p2.describe().get("shown").getAsString());
     }
 }

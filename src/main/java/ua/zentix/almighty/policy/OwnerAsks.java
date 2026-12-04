@@ -26,9 +26,10 @@ public final class OwnerAsks {
      * floor) of a listed kind waits for an admin who holds {@code node} (202 {@code pending}); for commands the kinds are
      * the effects' ({@code EffectDecisions.decide}, E1.6), for other methods the method. Limited and merged as admin asks are.
      */
-    public void askAdmins(Caller caller, String method, JsonObject params, Rights r, Node node) throws RpcException {
+    public void askAdmins(Caller caller, String method, JsonObject params, Rights r, Node node,
+                          java.util.List<ua.zentix.almighty.policy.effect.Effect> effects) throws RpcException {
         Confirmations.Pending p = gate.confirmations().ask(Confirmations.Kind.ADMIN, caller, method, params, null, node,
-                r.ticket() == null ? null : r.ticket().player(), r.ticket() == null ? "agent " + r.agent() : r.ticket().name());
+                r.ticket() == null ? null : r.ticket().player(), r.ticket() == null ? "agent " + r.agent() : r.ticket().name(), null, effects);
         if (p.count == 1) gate.prompter().prompt(p);
         throw Confirmations.waiting(p, "an admin");
     }
@@ -74,7 +75,7 @@ public final class OwnerAsks {
      * such lines per decider an hour ({@code [defaults] owner_asks_per_hour}, 6); never on a public preset, never to guests.
      */
     void ownerAsk(Caller caller, String method, JsonObject params, Rights r, Node node, RpcException e) {
-        ownerAsk(caller, method, params, r, node, gate.lowestHolding(node), gate.ceilingHolds(r, node), node.id(), node.description(), null, e);
+        ownerAsk(caller, method, params, r, node, gate.lowestHolding(node), gate.ceilingHolds(r, node), node.id(), node.description(), null, null, e);
     }
 
     /**
@@ -82,12 +83,13 @@ public final class OwnerAsks {
      * {@code grantKinds} the kinds [Members, tonight/always] would give, or null for [Allow]/[Deny] only.
      */
     public void ownerAsk(Caller caller, String method, JsonObject params, Rights r, Role needed, String quietKey, String what,
-                         java.util.List<String> grantKinds, RpcException e) {
-        ownerAsk(caller, method, params, r, Node.COMMAND, needed, r.ceiling().atLeast(needed), quietKey, what, grantKinds, e);
+                         java.util.List<String> grantKinds, java.util.List<ua.zentix.almighty.policy.effect.Effect> effects, RpcException e) {
+        ownerAsk(caller, method, params, r, Node.COMMAND, needed, r.ceiling().atLeast(needed), quietKey, what, grantKinds, effects, e);
     }
 
     private void ownerAsk(Caller caller, String method, JsonObject params, Rights r, Node node, Role needed, boolean withinCeiling,
-                          String quietKey, String what, java.util.List<String> grantKinds, RpcException e) {
+                          String quietKey, String what, java.util.List<String> grantKinds,
+                          java.util.List<ua.zentix.almighty.policy.effect.Effect> effects, RpcException e) {
         if (gate.confirmations() == null || r.ticket() == null || !r.ticket().verified() || !Nodes.dedicated()) return;
         if (!asksOwnerNow() || gate.policies().current().preset() == Policy.Preset.PUBLIC) return;
         if (needed.compareTo(Role.ADMIN) > 0 || !withinCeiling) return;
@@ -118,7 +120,8 @@ public final class OwnerAsks {
         }
         Confirmations.Pending p;
         try {
-            p = gate.confirmations().ask(Confirmations.Kind.ADMIN, caller, method, params, null, node, r.ticket().player(), r.ticket().name());
+            p = gate.confirmations().ask(Confirmations.Kind.ADMIN, caller, method, params, null, node, r.ticket().player(), r.ticket().name(),
+                    null, effects);
         } catch (RpcException limit) {
             e.detail("asked", new com.google.gson.JsonPrimitive(false));
             return;
@@ -207,7 +210,8 @@ public final class OwnerAsks {
      * come back), the player is told and their request closed. The agent's own initiative has nobody to tell: the
      * refusal alone. A merged repeat neither tells nor closes again.
      */
-    public void ownerDecidesOffline(Caller caller, String method, JsonObject params, Rights r, String what, RpcException e) {
+    public void ownerDecidesOffline(Caller caller, String method, JsonObject params, Rights r, String what,
+                                    java.util.List<ua.zentix.almighty.policy.effect.Effect> effects, RpcException e) {
         java.util.List<String> could = Nodes.deciders(Role.OWNER, r.ticket() == null ? null : r.ticket().player());
         java.util.List<String> named = new java.util.ArrayList<>();
         for (String n : could) if (n != null) named.add(n);
@@ -222,7 +226,7 @@ public final class OwnerAsks {
         if (r.ticket() != null && gate.confirmations() != null) {
             try {
                 Confirmations.Pending p = gate.confirmations().ask(Confirmations.Kind.ADMIN, caller, method, params, null, Node.COMMAND,
-                        r.ticket().player(), r.ticket().name());
+                        r.ticket().player(), r.ticket().name(), null, effects);
                 kept = true;
                 e.detail("id", p.id);
                 if (p.count == 1) {

@@ -29,12 +29,53 @@ import java.util.UUID;
  *                 decision's first layer refuses one the subject does not hold (one decision path, E2.6)
  * @param visit    whether its other players are only named as where it lands, what it faces or rides, or a source
  *                 (tp @s Bob): it is about them ({@code target} others) but changes nothing of theirs
+ * @param args     its arguments in plain words by vanilla's names ({@link Arg}): what a question, a receipt and the
+ *                 memory's log say of it, never what decides it
  */
 public record Effect(String command, boolean parsed, List<String> path, String matched, String kind, java.util.Set<String> also,
                      EffectTable.Target target, Map<UUID, String> others, boolean unknownTargets, String dim, List<int[]> places,
                      ContentLimits.Amounts amounts, long explosives, int forks, String refusal, double size, long liveSummons,
                      String undoable, List<At> targetPlaces, boolean mayHitPlayers, boolean spreads, Map<String, String> content,
-                     boolean visit) {
+                     boolean visit, Map<String, Arg> args) {
+    /**
+     * One argument of the command that runs, as vanilla parsed it, for the plain words of a question or receipt
+     * ({@code policy/Facts}): a selector or player name as whom it matched ({@link #who}), a position as the block it
+     * resolves to ({@link #place}), anything else as the parse's own span of the text (an item, a count, a function).
+     * An {@code execute}'s parts are keyed {@code execute.as} and {@code execute.at} (whom), {@code execute.on} (the
+     * relation) and {@code execute.other} (any other condition or move).
+     */
+    public record Arg(String text, boolean place, Who who) {
+        public static Arg text(String text) {
+            return new Arg(text, false, null);
+        }
+
+        public static Arg place(int x, int y, int z) {
+            return new Arg(x + " " + y + " " + z, true, null);
+        }
+    }
+
+    /**
+     * Whom a selector or player name matched when it was read: the requester (or what is theirs), other players (or
+     * what is theirs, a named mob) by name, and how many other entities.
+     */
+    public record Who(boolean self, List<String> players, int entities) {
+        public Who plus(Who o) {
+            java.util.LinkedHashSet<String> names = new java.util.LinkedHashSet<>(players);
+            names.addAll(o.players);
+            return new Who(self || o.self, List.copyOf(names), entities + o.entities);
+        }
+    }
+
+    /** Without its arguments' words (tests, simple callers). */
+    public Effect(String command, boolean parsed, List<String> path, String matched, String kind, java.util.Set<String> also,
+                  EffectTable.Target target, Map<UUID, String> others, boolean unknownTargets, String dim, List<int[]> places,
+                  ContentLimits.Amounts amounts, long explosives, int forks, String refusal, double size, long liveSummons,
+                  String undoable, List<At> targetPlaces, boolean mayHitPlayers, boolean spreads, Map<String, String> content,
+                  boolean visit) {
+        this(command, parsed, path, matched, kind, also, target, others, unknownTargets, dim, places, amounts, explosives, forks, refusal,
+                size, liveSummons, undoable, targetPlaces, mayHitPlayers, spreads, content, visit, Map.of());
+    }
+
     /** Not a visit (tests, simple callers): what it names of others it changes. */
     public Effect(String command, boolean parsed, List<String> path, String matched, String kind, java.util.Set<String> also,
                   EffectTable.Target target, Map<UUID, String> others, boolean unknownTargets, String dim, List<int[]> places,
@@ -87,7 +128,7 @@ public record Effect(String command, boolean parsed, List<String> path, String m
      */
     public Effect withUndoable(String u) {
         return new Effect(command, parsed, path, matched, kind, also, target, others, unknownTargets, dim, places, amounts, explosives, forks,
-                refusal, size, liveSummons, u, targetPlaces, mayHitPlayers, spreads, content, visit);
+                refusal, size, liveSummons, u, targetPlaces, mayHitPlayers, spreads, content, visit, args);
     }
 
     /**

@@ -285,7 +285,6 @@ public final class GmServer {
         this.decisions = new Decisions(server, new Confirmations(System::currentTimeMillis), tickets, feed);
         decisions.grants(roles, () -> policies.current().timezone() != null ? policies.current().timezone() : java.time.ZoneId.systemDefault());
         gate.confirmations(decisions.confirmations(), effectDecisions::prompt);
-        ua.zentix.almighty.memory.Personal.players(name -> Nodes.online(name));
         this.dispatch = new Dispatch(Api.methods(this), List.of(
                 (caller, method, params) -> {
                     // Per worker, under the agent's ceiling; a standing feed poll (it parks) is not a call to count.
@@ -559,7 +558,7 @@ public final class GmServer {
         if (method.equals("command") || method.equals("function")) {
             detail = Confirmations.render(method, params);
         } else {
-            String facts = ua.zentix.almighty.policy.Facts.english(ua.zentix.almighty.policy.Facts.of(method, params, name == null ? "" : name));
+            String facts = ua.zentix.almighty.policy.Facts.english(ua.zentix.almighty.policy.Facts.of(method, params, name == null ? "" : name, null));
             detail = facts.isBlank() ? Confirmations.render(method, params) : facts;
         }
         int[] pos = position(params);
@@ -568,7 +567,8 @@ public final class GmServer {
             pos = m.pos();
             dim = m.dim();
         }
-        boolean personal = player != null && ua.zentix.almighty.memory.Personal.personal(method, params, name == null ? "" : name, player);
+        // Personal by the effects its commands were decided on (their targets all the requester's own); no other call is.
+        boolean personal = player != null && ua.zentix.almighty.memory.Personal.personal(effectDecisions.decided(change));
         memory.log(new ua.zentix.almighty.memory.Memory.Entry(now, player, name, request, method,
                 ua.zentix.almighty.policy.Summary.of(params), detail, dim, pos, personal, flags));
     }
@@ -750,8 +750,8 @@ public final class GmServer {
             if (!exact.isEmpty()) exact.append('\n');
             exact.append(Confirmations.render(c.method(), c.params()));
         }
-        // @s of a request is the requester (it runs as their own source).
-        var facts = ua.zentix.almighty.policy.Facts.of(lead.method(), lead.params(), Mc.name(p.getGameProfile()));
+        // A command call's facts come from the effects it was decided on (read with the requester's own source).
+        var facts = ua.zentix.almighty.policy.Facts.of(lead.method(), lead.params(), Mc.name(p.getGameProfile()), effectDecisions.decided(lead.change()));
         // A change of it that is not fully undoable (truncated, failed: E0.11) is said beside [Undo].
         boolean partial = false;
         for (var c : done.calls()) {

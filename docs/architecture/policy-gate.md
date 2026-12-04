@@ -58,8 +58,10 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   that player in a sentence (`policy/Prompts`): the agent's optional `summary` (any call; `policy/Summary`: one
   line of at most 80 characters, no formatting, brackets or quotes, dropped when it spells the mod's name or its own
   labels in either language) in quotes, marked as the agent's words, then always the server's own facts
-  (`policy/Facts`: the action in plain words and its target, from the parsed call; under `execute` the chain is shown,
-  not resolved), `[Allow]`/`[Deny]`/`[Details]` (the line ends there for clients that click; the typed `/almighty confirm|deny|show
+  (`policy/Facts`: the action in plain words and its target; a command's from the effects its decision read from the
+  parse, `Effect.args`: whom its selectors and names matched, the blocks its places resolve to, an `execute`'s as and
+  at by name; without effects (an ask made before the call is decided) the number of commands; other methods from
+  their parameters), `[Allow]`/`[Deny]`/`[Details]` (the line ends there for clients that click; the typed `/almighty confirm|deny|show
   <nonce>`, 8 hex characters, five unknown ones in 10 minutes lock that player's lookups, and the exact call written
   out only without clicks: Bedrock, the console); the exact call on hover and behind `show`; the requester's question
   ends with "You can undo it." for a `build` or a command whose every effect is `blocks` (no `destroy`, no `execute

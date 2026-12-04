@@ -7,10 +7,12 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import ua.zentix.almighty.feed.GmMessages;
 import ua.zentix.almighty.platform.JsonFields;
+import ua.zentix.almighty.policy.effect.Effect;
+import ua.zentix.almighty.policy.effect.EffectTable;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -20,7 +22,14 @@ import java.util.Set;
  * which blocks). Shown next to the agent's optional summary in every confirmation (the decider never reads the
  * summary alone), on the hover of a receipt that shows the summary (lead's note: "Done for you: <summary> [Undo]";
  * a receipt reports what already ran, it decides nothing), and in the receipt line itself when there is no summary;
- * the exact call stays on hover and behind {@code /almighty show}. Pure: no world, any thread.
+ * the exact call stays on hover and behind {@code /almighty show}.
+ *
+ * <p>Commands are described from the {@link Effect}s their decision read from vanilla's parse on the server thread
+ * ({@code EffectDecisions.decide}): the command that runs ({@link Effect#path}, aliases resolved), whom its selectors
+ * and names matched, the blocks its positions resolve to, and the parse's own span of its other arguments
+ * ({@link Effect.Arg}); never the command's text. Without effects (an ask made off the server thread, before any
+ * decision) a command call is told by its number of commands, the exact call beside it. Other methods are told from
+ * their JSON parameters. Pure: no world, any thread.
  */
 public final class Facts {
     /** One fact: a lang key ({@code almighty.fact.*}) and its arguments (strings from the call, or nested facts). */
@@ -34,14 +43,17 @@ public final class Facts {
             Object[] a = new Object[args.size()];
             for (int i = 0; i < a.length; i++) a[i] = arg(args.get(i), lang);
             // "and 1 more command", "и ещё 3 команды": the count picks the language's plural form.
-            String k = key.equals(MORE) && args.size() == 1 && args.get(0) instanceof String n && n.matches("\\d{1,9}")
-                    ? GmMessages.plural(MORE, lang, Long.parseLong(n)) : key;
+            String k = PLURAL.contains(key) && args.size() == 1 && args.get(0) instanceof String n && n.matches("\\d{1,9}")
+                    ? GmMessages.plural(key, lang, Long.parseLong(n)) : key;
             return GmMessages.get(k, lang, a).copy();
         }
     }
 
     /** "and N more commands": its key takes a plural ending ({@link GmMessages#plural}). */
     static final String MORE = "almighty.fact.more";
+    /** "run N commands" (no effects read): its key takes a plural ending. */
+    static final String COMMANDS = "almighty.fact.commands";
+    private static final Set<String> PLURAL = Set.of(MORE, COMMANDS);
 
     /** Parts shown one after another, joined with ", " (the who and where of an execute chain). */
     public record Join(List<Object> parts) {}
@@ -68,116 +80,31 @@ public final class Facts {
     static final int MAX_COMMANDS = 3;
     /** A word taken from the call (a name, an item, a selector) is clipped to this many characters. */
     static final int MAX_WORD = 48;
-
-    /** Verb keys of commands the server knows by name; any other command is "run the command /x". */
-    private static final Map<String, String> VERBS = Map.ofEntries(
-            Map.entry("give", "give"), Map.entry("clear", "clear"), Map.entry("kill", "kill"), Map.entry("tp", "tp"),
-            Map.entry("teleport", "tp"), Map.entry("effect", "effect"), Map.entry("gamemode", "gamemode"),
-            Map.entry("xp", "xp"), Map.entry("experience", "xp"), Map.entry("enchant", "enchant"), Map.entry("summon", "summon"),
-            Map.entry("setblock", "blocks"), Map.entry("fill", "blocks"), Map.entry("clone", "clone"), Map.entry("place", "place"),
-            Map.entry("fillbiome", "biome"), Map.entry("item", "item"), Map.entry("data", "data"), Map.entry("ban", "ban"),
-            Map.entry("ban-ip", "ban"), Map.entry("pardon", "pardon"), Map.entry("kick", "kick"), Map.entry("op", "op"),
-            Map.entry("deop", "op"), Map.entry("whitelist", "whitelist"), Map.entry("spawnpoint", "spawnpoint"),
-            Map.entry("setworldspawn", "worldspawn"), Map.entry("time", "time"), Map.entry("weather", "weather"),
-            Map.entry("function", "function"), Map.entry("schedule", "schedule"), Map.entry("ride", "ride"),
-            Map.entry("attribute", "attribute"), Map.entry("advancement", "advancement"), Map.entry("recipe", "recipe"),
-            Map.entry("title", "title"), Map.entry("say", "message"), Map.entry("me", "message"), Map.entry("msg", "message"),
-            Map.entry("tell", "message"), Map.entry("w", "message"), Map.entry("tellraw", "message"), Map.entry("damage", "damage"),
-            Map.entry("difficulty", "difficulty"), Map.entry("gamerule", "gamerule"), Map.entry("worldborder", "worldborder"),
-            Map.entry("playsound", "sound"), Map.entry("particle", "sound"), Map.entry("loot", "loot"), Map.entry("spreadplayers", "tp"));
+    /** Players named in one target, at most ("Bob, Jo, … 3 more"). */
+    static final int MAX_NAMES = 5;
 
     /**
-     * Where each known command names its target (token index after the command name, 1-based) and whether it
-     * defaults to the one who runs it; {@code coords}: index of the first coordinate and how many triples.
+     * Effect kinds whose lines may fold into "and N more" in a long call's facts: they touch nobody (reads, chat, time
+     * and weather) or only blocks. Display order only, never a decision (rights are decided by effect, E1.5).
      */
-    private record Shape(int target, boolean selfDefault, int coords, int triples) {}
-
-    private static final Map<String, Shape> SHAPES = Map.ofEntries(
-            Map.entry("give", new Shape(1, false, 0, 0)), Map.entry("clear", new Shape(1, true, 0, 0)),
-            Map.entry("kill", new Shape(1, true, 0, 0)), Map.entry("effect", new Shape(2, true, 0, 0)),
-            Map.entry("gamemode", new Shape(2, true, 0, 0)), Map.entry("xp", new Shape(2, false, 0, 0)),
-            Map.entry("experience", new Shape(2, false, 0, 0)), Map.entry("enchant", new Shape(1, false, 0, 0)),
-            Map.entry("spawnpoint", new Shape(1, true, 0, 0)), Map.entry("ride", new Shape(1, false, 0, 0)),
-            Map.entry("attribute", new Shape(1, false, 0, 0)), Map.entry("advancement", new Shape(2, false, 0, 0)),
-            Map.entry("recipe", new Shape(2, false, 0, 0)), Map.entry("title", new Shape(1, false, 0, 0)),
-            Map.entry("kick", new Shape(1, false, 0, 0)), Map.entry("ban", new Shape(1, false, 0, 0)),
-            Map.entry("ban-ip", new Shape(1, false, 0, 0)), Map.entry("pardon", new Shape(1, false, 0, 0)),
-            Map.entry("op", new Shape(1, false, 0, 0)), Map.entry("deop", new Shape(1, false, 0, 0)),
-            Map.entry("damage", new Shape(1, false, 0, 0)), Map.entry("msg", new Shape(1, false, 0, 0)),
-            Map.entry("tell", new Shape(1, false, 0, 0)), Map.entry("w", new Shape(1, false, 0, 0)),
-            Map.entry("tellraw", new Shape(1, false, 0, 0)), Map.entry("setblock", new Shape(0, false, 1, 1)),
-            Map.entry("fill", new Shape(0, false, 1, 2)), Map.entry("clone", new Shape(0, false, 1, 3)),
-            Map.entry("fillbiome", new Shape(0, false, 1, 2)), Map.entry("summon", new Shape(0, false, 2, 1)),
-            Map.entry("setworldspawn", new Shape(0, false, 1, 1)));
+    private static final Set<String> QUIET = Set.of(Effect.READ, "chat.reply", "chat.all", "world.shared", "blocks");
 
     private Facts() {}
 
-    /**
-     * Commands whose lines may fold into "and N more" in a long call's facts: they touch nobody (time, weather, chat,
-     * sounds) or only blocks. Display order only, never a decision (rights are decided by effect, E1.5).
-     */
-    private static final Set<String> QUIET = Set.of("time", "weather", "say", "me", "msg", "tell", "w", "teammsg", "tm", "list",
-            "locate", "playsound", "stopsound", "particle", "help", "trigger", "seed", "setblock", "fill", "clone", "place", "fillbiome");
-
-    /** Whether every command a line runs (an {@code execute} chain's too) is {@link #QUIET}, and no {@code execute} moves it. */
-    private static boolean quiet(String line) {
-        for (String seg : segments(line)) {
-            String r = seg.strip().split("\\s+", 2)[0].toLowerCase(java.util.Locale.ROOT);
-            if (r.contains(":")) r = r.substring(r.indexOf(':') + 1);
-            if (!QUIET.contains(r)) return false;
-        }
-        return true;
+    private static boolean quiet(Effect e) {
+        return e.parsed() && e.refusal() == null && e.target() != EffectTable.Target.OTHERS && !e.unrestorable()
+                && QUIET.containsAll(e.kinds());
     }
-
-    private static final java.util.regex.Pattern RUN = java.util.regex.Pattern.compile("\\brun\\s+");
-    private static final java.util.regex.Pattern EXECUTE = java.util.regex.Pattern.compile("^(execute|return)\\b",
-            java.util.regex.Pattern.CASE_INSENSITIVE);
 
     /**
-     * The command and, for {@code execute … run} chains, each command after a {@code run}, split as text: for the facts'
-     * display order and {@code memory/Personal}'s reading. Decisions (the deny list, the forgery guard, effects) read
-     * vanilla's parse; the asks for commands are made where the effects are read, so these could read them too (#586).
+     * The facts of a call. {@code requesterName}: whose request it is (their selectors' own matches are named so), may
+     * be null. {@code effects}: what the decision of a {@code command} or {@code function} call read from the parse, in
+     * order (a function asked before its first line: that line's alone, the rest counted); null when none was read.
      */
-    public static List<String> segments(String command) {
-        String c = strip(command);
-        List<String> out = new ArrayList<>();
-        out.add(c);
-        if (!EXECUTE.matcher(c).find()) return out;
-        String[] parts = RUN.split(c, -1);
-        for (int i = 1; i < parts.length; i++) out.add(strip(parts[i]));
-        return out;
-    }
-
-    private static String strip(String s) {
-        s = Forgery.trim(s);
-        while (s.startsWith("/") || s.startsWith("$")) s = Forgery.trim(s.substring(1));
-        return s;
-    }
-
-    /** The facts of a call; {@code requesterName} stands for {@code @s} (requests run as the requester) and may be null. */
-    public static List<Fact> of(String method, JsonObject p, String requesterName) {
+    public static List<Fact> of(String method, JsonObject p, String requesterName, List<Effect> effects) {
         List<Fact> out = new ArrayList<>();
         switch (method) {
-            case "command", "function" -> {
-                // Comments and blank lines run nothing; anything but a plainly harmless line comes first and is never
-                // folded into "and N more" (review: a kill behind three harmless lines).
-                List<String> commands = new ArrayList<>();
-                for (String c : Confirmations.commands(method, p)) if (FunctionLines.command(c) != null) commands.add(c);
-                java.util.LinkedHashMap<String, Fact> risky = new java.util.LinkedHashMap<>(), safe = new java.util.LinkedHashMap<>();
-                for (String c : commands) {
-                    Fact f = command(c, requesterName);
-                    (quiet(c) ? safe : risky).putIfAbsent(english(List.of(f)), f);
-                }
-                out.addAll(risky.values());
-                int shown = 0;
-                for (Fact f : safe.values()) {
-                    if (out.size() >= MAX_COMMANDS) break;
-                    out.add(f);
-                    shown++;
-                }
-                if (safe.size() > shown) out.add(new Fact("almighty.fact.more", String.valueOf(safe.size() - shown)));
-                if (commands.isEmpty()) out.add(new Fact("almighty.fact.method", method));
-            }
+            case "command", "function" -> commands(method, p, requesterName, effects, out);
             case "build" -> out.add(build(p));
             case "script" -> out.add(p.has("name") ? new Fact("almighty.fact.script_named", word(JsonFields.string(p, "name", "?")))
                     : new Fact("almighty.fact.script_code"));
@@ -197,6 +124,39 @@ public final class Facts {
         return out;
     }
 
+    private static void commands(String method, JsonObject p, String requesterName, List<Effect> effects, List<Fact> out) {
+        // Comments and blank lines run nothing.
+        int lines = 0;
+        for (String c : Confirmations.commands(method, p)) {
+            String line = c.strip();
+            if (!line.isEmpty() && !line.startsWith("#")) lines++;
+        }
+        if (lines == 0) {
+            out.add(new Fact("almighty.fact.method", method));
+            return;
+        }
+        if (effects == null || effects.isEmpty()) {
+            out.add(new Fact(COMMANDS, String.valueOf(lines)));
+            return;
+        }
+        // Anything but a plainly harmless command comes first and is never folded into "and N more" (review: a kill
+        // behind three harmless lines).
+        Map<String, Fact> risky = new LinkedHashMap<>(), safe = new LinkedHashMap<>();
+        for (Effect e : effects) {
+            Fact f = command(e, requesterName);
+            (quiet(e) ? safe : risky).putIfAbsent(english(List.of(f)), f);
+        }
+        out.addAll(risky.values());
+        int shown = 0;
+        for (Fact f : safe.values()) {
+            if (out.size() >= MAX_COMMANDS) break;
+            out.add(f);
+            shown++;
+        }
+        long more = safe.size() - shown + Math.max(0, lines - effects.size());
+        if (more > 0) out.add(new Fact(MORE, String.valueOf(more)));
+    }
+
     /** All facts in one line, joined with "; ". */
     public static MutableComponent component(List<Fact> facts, String lang) {
         MutableComponent c = Component.empty();
@@ -212,102 +172,101 @@ public final class Facts {
         return component(facts, "en_us").getString();
     }
 
+    /** One command: what runs, and under {@code execute} as and at whom it runs and whether other conditions apply. */
+    private static Fact command(Effect e, String requesterName) {
+        String root = e.path().isEmpty() ? "" : e.path().get(0);
+        Fact main = root.equals("execute") ? new Fact("almighty.fact.exec_nothing") : plain(e, root, requesterName);
+        Map<String, Effect.Arg> a = e.args();
+        List<Object> chain = new ArrayList<>();
+        if (a.get("execute.as") instanceof Effect.Arg as && as.who() != null) chain.add(new Fact("almighty.fact.exec_as", who(as.who(), requesterName)));
+        if (a.get("execute.at") instanceof Effect.Arg at && at.who() != null) chain.add(new Fact("almighty.fact.exec_at", who(at.who(), requesterName)));
+        if (a.get("execute.on") instanceof Effect.Arg on) chain.add(new Fact("almighty.fact.exec_on", word(on.text())));
+        if (a.containsKey("execute.other")) chain.add(new Fact("almighty.fact.exec_other"));
+        return chain.isEmpty() ? main : new Fact("almighty.fact.via_execute", main, new Join(chain));
+    }
+
     /**
-     * One command. Under {@code execute} the chain is read with {@link #tokens} (quotes and brackets whole, so a
-     * " run " inside a name or filter is not a boundary), its {@code as}/{@code at}/{@code on} targets are always
-     * shown in words (never clipped), and {@code @s} of the command it runs is whoever the chain picked.
+     * What the command that runs is called in words: its own lang key ({@code almighty.fact.cmd.<root>}, for a command
+     * an effect table classifies), else "run the command /x" as the parse named it; {@code data get} is a read unless
+     * an {@code execute store} writes what it returns (B1).
      */
-    private static Fact command(String raw, String requesterName) {
-        List<String> t = tokens(raw);
-        if (t.isEmpty() || !root(t.get(0)).equals("execute")) return plain(raw, requesterName, false);
-        List<Object> who = new ArrayList<>();
-        boolean other = false, stores = false;
-        int i = 0;
-        while (i < t.size() && root(t.get(i)).equals("execute")) {
-            i++;
-            while (i < t.size() && !t.get(i).equalsIgnoreCase("run")) {
-                String sub = t.get(i).toLowerCase(Locale.ROOT);
-                if ((sub.equals("as") || sub.equals("at")) && i + 1 < t.size()) {
-                    who.add(new Fact("almighty.fact.exec_" + sub, selector(t.get(i + 1), null)));
-                    i += 2;
-                } else if (sub.equals("on") && i + 1 < t.size()) {
-                    who.add(new Fact("almighty.fact.exec_on", word(t.get(i + 1))));
-                    i += 2;
-                } else {
-                    other = true;
-                    // execute … store writes what the command returns: a data get under it is no read (B1 review).
-                    if (sub.equals("store")) stores = true;
-                    i++;
+    private static Fact verb(Effect e, String root) {
+        if (e.path().size() > 1 && root.equals("data") && e.path().get(1).equals("get") && e.also().isEmpty()) return new Fact("almighty.fact.cmd.data_get");
+        String key = "almighty.fact.cmd." + root;
+        return e.matched() != null && GmMessages.has(key) ? new Fact(key) : new Fact("almighty.fact.cmd", word(root));
+    }
+
+    private static Fact plain(Effect e, String root, String requesterName) {
+        Fact what = verb(e, root);
+        if (!e.parsed() || e.matched() == null) return what;
+        Map<String, Effect.Arg> a = e.args();
+        switch (root) {
+            case "teleport" -> {
+                Object moved = a.get("targets") instanceof Effect.Arg t && t.who() != null ? who(t.who(), requesterName) : runner(e, requesterName);
+                if (a.get("location") instanceof Effect.Arg to) return new Fact("almighty.fact.teleport", moved, word(to.text()));
+                if (a.get("destination") instanceof Effect.Arg to && to.who() != null) return new Fact("almighty.fact.teleport", moved, who(to.who(), requesterName));
+                return new Fact("almighty.fact.target", what, moved);
+            }
+            case "give" -> {
+                if (a.get("item") instanceof Effect.Arg item && a.get("targets") instanceof Effect.Arg to && to.who() != null) {
+                    return new Fact("almighty.fact.give_item", word(item.text()), a.get("count") instanceof Effect.Arg n ? word(n.text()) : "1",
+                            who(to.who(), requesterName));
                 }
             }
-            if (i < t.size()) i++; // run
-        }
-        if (other) who.add(new Fact("almighty.fact.exec_other"));
-        Fact main = i < t.size() ? plain(String.join(" ", t.subList(i, t.size())), null, stores) : new Fact("almighty.fact.exec_nothing");
-        return new Fact("almighty.fact.via_execute", main, new Join(who.isEmpty() ? List.of(new Fact("almighty.fact.exec_other")) : who));
-    }
-
-    private static Fact plain(String c, String requesterName, boolean stored) {
-        List<String> t = tokens(c);
-        String root = t.isEmpty() ? "" : root(t.get(0));
-        String verb = VERBS.get(root);
-        // An unknown command is named as typed (its namespace too: mymod:explode is not explode).
-        // B1: `data get` reads; it is never described as changing game data.
-        if (!stored && root.equals("data") && t.size() > 1 && t.get(1).equalsIgnoreCase("get")) verb = "data_get";
-        Fact what = verb == null ? new Fact("almighty.fact.cmd", word(t.isEmpty() ? "" : t.get(0).toLowerCase(Locale.ROOT)))
-                : new Fact("almighty.fact.cmd." + verb);
-        if (root.equals("tp") || root.equals("teleport")) return teleport(what, t, requesterName);
-        String sub = t.size() > 1 ? t.get(1).toLowerCase(Locale.ROOT) : "";
-        // Commands whose target sits after a subcommand word.
-        if ((root.equals("item") || root.equals("data")) && t.size() > 3 && t.get(2).equalsIgnoreCase("entity")) {
-            return new Fact("almighty.fact.target", what, selector(t.get(3), requesterName));
-        }
-        if (root.equals("loot") && t.size() > 2 && sub.equals("give")) return new Fact("almighty.fact.target", what, selector(t.get(2), requesterName));
-        if (root.equals("function") && t.size() > 1) return new Fact("almighty.fact.function", word(t.get(1)));
-        if (root.equals("schedule") && t.size() > 2 && sub.equals("function")) return new Fact("almighty.fact.function_later", word(t.get(2)));
-        if (root.equals("spreadplayers") && t.size() > 1) return new Fact("almighty.fact.target", what, selector(t.get(t.size() - 1), requesterName));
-        if (root.equals("clone") && t.size() > 1 && sub.equals("from")) return what;
-        Shape s = SHAPES.get(root);
-        if (s == null) return what;
-        if (s.target > 0) {
-            Object target = t.size() > s.target ? selector(t.get(s.target), requesterName) : s.selfDefault ? who(requesterName) : null;
-            if (target != null) {
-                if (root.equals("give") && t.size() > 2) {
-                    return new Fact("almighty.fact.give_item", word(t.get(2)), t.size() > 3 ? word(t.get(3)) : "1", target);
+            case "summon" -> {
+                if (a.get("entity") instanceof Effect.Arg type) {
+                    return a.get("pos") instanceof Effect.Arg at ? new Fact("almighty.fact.summon_at", word(type.text()), word(at.text()))
+                            : new Fact("almighty.fact.target", what, word(type.text()));
                 }
-                return new Fact("almighty.fact.target", what, target);
             }
+            case "function" -> {
+                if (a.get("name") instanceof Effect.Arg f) return new Fact("almighty.fact.function", word(f.text()));
+            }
+            case "schedule" -> {
+                if (a.get("function") instanceof Effect.Arg f) return new Fact("almighty.fact.function_later", word(f.text()));
+            }
+            default -> {}
         }
-        if (s.coords > 0 && t.size() >= s.coords + 3 * s.triples) {
-            List<String> pos = new ArrayList<>();
-            for (int i = 0; i < s.triples; i++) pos.add(word(String.join(" ", t.subList(s.coords + 3 * i, s.coords + 3 * i + 3))));
-            Object where = switch (s.triples) {
-                case 1 -> pos.get(0);
-                case 2 -> new Fact("almighty.fact.box", pos.get(0), pos.get(1));
-                default -> new Fact("almighty.fact.box_to", new Fact("almighty.fact.box", pos.get(0), pos.get(1)), pos.get(2));
-            };
-            if (root.equals("summon") && t.size() > 1) return new Fact("almighty.fact.summon_at", word(t.get(1)), where);
-            return new Fact("almighty.fact.where", what, where);
+        // The first selector or player name is whom it acts on; without one, a command that acts on someone acts on
+        // whoever runs it (kill, clear, effect clear, gamemode creative).
+        Object who = null;
+        List<String> places = new ArrayList<>();
+        for (Effect.Arg arg : a.values()) {
+            if (arg == a.get("execute.as") || arg == a.get("execute.at")) continue;
+            if (who == null && arg.who() != null) who = who(arg.who(), requesterName);
+            if (arg.place()) places.add(word(arg.text()));
         }
-        return what;
+        if (who == null && e.target() != EffectTable.Target.NONE && actsOnSomeone(e.kind())) who = runner(e, requesterName);
+        Fact out = who == null ? what : new Fact("almighty.fact.target", what, who);
+        if (places.isEmpty()) return out;
+        Object where = switch (places.size()) {
+            case 1 -> places.get(0);
+            case 2 -> new Fact("almighty.fact.box", places.get(0), places.get(1));
+            default -> new Fact("almighty.fact.box_to", new Fact("almighty.fact.box", places.get(0), places.get(1)), places.get(2));
+        };
+        return new Fact("almighty.fact.where", out, where);
     }
 
-    private static Fact teleport(Fact what, List<String> t, String requesterName) {
-        if (t.size() == 2) return new Fact("almighty.fact.teleport", who(requesterName), selector(t.get(1), requesterName));
-        // tp x y z [rotation]: the one who runs it goes there.
-        if (t.size() >= 4 && coordinate(t.get(1))) {
-            return new Fact("almighty.fact.teleport", who(requesterName), word(String.join(" ", t.subList(1, 4))));
-        }
-        if (t.size() >= 3) {
-            String to = t.size() >= 5 && !t.get(2).startsWith("@") ? String.join(" ", t.subList(2, 5)) : t.get(2);
-            Object dest = to.equals(t.get(2)) ? selector(to, requesterName) : word(to);
-            return new Fact("almighty.fact.teleport", selector(t.get(1), requesterName), dest);
-        }
-        return what;
+    /** Kinds about whom a command acts on (a player's own, another's, a mob), not blocks, the world or chat. */
+    private static boolean actsOnSomeone(String kind) {
+        return kind.startsWith("self.") || kind.startsWith("others.") || kind.equals("spawn");
     }
 
-    private static boolean coordinate(String w) {
-        return w.matches("[~^]?-?[0-9]*(\\.[0-9]+)?") && !w.isEmpty();
+    /** Whoever runs it: whom an {@code execute as} picked, else the requester (a request runs as its player). */
+    private static Object runner(Effect e, String requesterName) {
+        if (e.args().get("execute.as") instanceof Effect.Arg as && as.who() != null) return who(as.who(), requesterName);
+        return requesterName != null ? word(requesterName) : new Fact("almighty.fact.sel.s");
+    }
+
+    /** Whom a selector or name matched, in words: the requester, other players by name (the first few), other entities counted. */
+    static Object who(Effect.Who w, String requesterName) {
+        List<Object> parts = new ArrayList<>();
+        if (w.self()) parts.add(requesterName != null ? word(requesterName) : new Fact("almighty.fact.sel.s"));
+        for (int i = 0; i < Math.min(MAX_NAMES, w.players().size()); i++) parts.add(word(w.players().get(i)));
+        if (w.players().size() > MAX_NAMES) parts.add(new Fact("almighty.fact.players_more", String.valueOf(w.players().size() - MAX_NAMES)));
+        if (w.entities() > 0) parts.add(new Fact("almighty.fact.entities", String.valueOf(w.entities())));
+        if (parts.isEmpty()) return new Fact("almighty.fact.nobody");
+        return parts.size() == 1 ? parts.get(0) : new Join(parts);
     }
 
     private static Fact build(JsonObject p) {
@@ -369,65 +328,6 @@ public final class Facts {
             return new Fact("almighty.fact.box", word(f.get(0) + " " + f.get(1)), word(t.get(0) + " " + t.get(1)));
         }
         return "?";
-    }
-
-    /** A target in plain words: a selector's meaning (with its filter shown as is), else the name as typed. */
-    static Object selector(String w, String requesterName) {
-        if (w.length() < 2 || w.charAt(0) != '@') return word(w);
-        char kind = w.charAt(1);
-        String filter = w.length() > 2 ? w.substring(2) : "";
-        Object base = switch (kind) {
-            case 'a' -> new Fact("almighty.fact.sel.a");
-            case 'p' -> new Fact("almighty.fact.sel.p");
-            case 'r' -> new Fact("almighty.fact.sel.r");
-            case 'e' -> new Fact("almighty.fact.sel.e");
-            case 'n' -> new Fact("almighty.fact.sel.n");
-            case 's' -> requesterName != null ? word(requesterName) : new Fact("almighty.fact.sel.s");
-            default -> null;
-        };
-        if (base == null) return word(w);
-        return filter.isEmpty() ? base : new Fact("almighty.fact.filtered", base, word(w));
-    }
-
-    private static Object who(String requesterName) {
-        return requesterName != null ? word(requesterName) : new Fact("almighty.fact.sel.s");
-    }
-
-    private static String root(String token) {
-        String r = token.toLowerCase(Locale.ROOT);
-        while (r.startsWith("/") || r.startsWith("$")) r = r.substring(1);
-        // Only the game's own namespace: othermod:kill is another mod's command, not kill.
-        return r.startsWith("minecraft:") ? r.substring("minecraft:".length()) : r;
-    }
-
-    /** Words of a command, keeping {@code [..]}, {@code {..}} and quoted parts whole (a selector with spaces in its filter). */
-    static List<String> tokens(String c) {
-        List<String> out = new ArrayList<>();
-        StringBuilder cur = new StringBuilder();
-        int depth = 0;
-        char quote = 0;
-        String s = c.strip();
-        while (s.startsWith("/") || s.startsWith("$")) s = s.substring(1);
-        for (int i = 0; i < s.length(); i++) {
-            char ch = s.charAt(i);
-            if (quote != 0) {
-                cur.append(ch);
-                if (ch == '\\' && i + 1 < s.length()) cur.append(s.charAt(++i));
-                else if (ch == quote) quote = 0;
-                continue;
-            }
-            if (ch == '"' || ch == '\'') quote = ch;
-            else if (ch == '[' || ch == '{') depth++;
-            else if ((ch == ']' || ch == '}') && depth > 0) depth--;
-            if (Character.isWhitespace(ch) && depth == 0) {
-                if (!cur.isEmpty()) out.add(cur.toString());
-                cur.setLength(0);
-            } else {
-                cur.append(ch);
-            }
-        }
-        if (!cur.isEmpty()) out.add(cur.toString());
-        return out;
     }
 
     /** A word from the call as shown: no formatting codes or line breaks, clipped. */

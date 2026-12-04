@@ -191,7 +191,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   the 403 with `asked`, `asking`, `id`. With nobody online who could allow it (E2.7, ADR-2) the ask is no wait for
   nobody: the 403 has `asked: false`, `not_online`, `inbox`, `id`, `request_closed` and `plain` saying so; the ask waits
   in the inbox and digest; the server tells the player (`almighty.ask.not_online`), ends their status line and closes
-  their request unless a worker holds it (`Gate.NotOnline`, `Requests.closeQueued`). The ask column (E2.7): `[safety]
+  their request unless a worker holds it (`OwnerAsks.NotOnline`, `Requests.closeQueued`). The ask column (E2.7): `[safety]
   confirm_first` (`requester`, on allow), `ask_admin` (`admin`, on refuse) and the profile's `above_rights =
   "ask_owner_now"` (`owner_now`, `*`, on refuse) are rows of the rights table, and their readers take them from it
   (`OwnerAsks.confirmFirst`, `askAdmin`, `asksOwnerNow`, `RightsTable.askKeys`). Tests: `RolesTest`, GameTest

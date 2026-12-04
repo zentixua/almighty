@@ -247,7 +247,7 @@ public final class GmSafetyGameTests {
      */
     @GameTest(template = "floor", batch = "gm_safety_selectors")
     public static void selectorsInTextAreReadOnTheParser(GameTestHelper h) {
-        for (String sel : new String[] {"@e[type=zombie,limit=1]", "@n", "@s", "@a[type=!player]", "@p[type=minecraft:item]",
+        for (String sel : new String[] {"@e[type=zombie,limit=1]", "@n", "@s", "@p[type=minecraft:item]",
                 "1f2e3d4c-0000-4000-8000-000000000001", "@e", "@a[type=zombie]", "@e x"}) {
             try {
                 ua.zentix.almighty.policy.ComponentCheck.check(com.google.gson.JsonParser.parseString("{\"selector\":\"" + sel + "\"}"));
@@ -256,6 +256,7 @@ public final class GmSafetyGameTests {
                 // refused: not players only
             }
         }
+        // @a[type=!player] is not listed: 1.21.1 refuses the option on @a, 26.x accepts it, and either way it names no one.
         for (String sel : new String[] {"@p", "@a", "@r", "@s[type=player]", "@s[type=minecraft:player]", "Steve", "Alex_99",
                 "@a[distance=..10]", "@e[gamemode=survival]"}) {
             try {

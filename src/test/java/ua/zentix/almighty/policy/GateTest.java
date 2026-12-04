@@ -46,10 +46,10 @@ class GateTest {
 
     @Test
     void everyMethodDeclaresANode() throws Exception {
-        for (String m : METHODS) assertNotNull(Gate.node(m, new JsonObject(), n -> false), m);
-        assertEquals(Node.SCRIPTS_RUN, Gate.node("script", json("{\"name\":\"hello\"}"), n -> false), "an approved script by name");
-        assertEquals(Node.ENGINE, Gate.node("script", json("{\"name\":\"hello\",\"code\":\"1\"}"), n -> false), "code is always the engine");
-        assertNull(Gate.node("delete.world", new JsonObject(), n -> false), "unknown methods have none: refused");
+        for (String m : METHODS) assertNotNull(MethodNodes.node(m, new JsonObject(), n -> false), m);
+        assertEquals(Node.SCRIPTS_RUN, MethodNodes.node("script", json("{\"name\":\"hello\"}"), n -> false), "an approved script by name");
+        assertEquals(Node.ENGINE, MethodNodes.node("script", json("{\"name\":\"hello\",\"code\":\"1\"}"), n -> false), "code is always the engine");
+        assertNull(MethodNodes.node("delete.world", new JsonObject(), n -> false), "unknown methods have none: refused");
     }
 
     @Test
@@ -104,18 +104,18 @@ class GateTest {
 
     @Test
     void nodesFollowParameters() throws Exception {
-        assertEquals(Node.OBSERVE_WORLD, Gate.node("see", json("{\"name\":\"Robo\"}"), n -> n.equals("Robo")), "a bot's eyes");
-        assertEquals(Node.OBSERVE_PLAYERS, Gate.node("see", json("{\"name\":\"Bob\"}"), n -> false), "a player's eyes");
-        assertEquals(Node.ENGINE, Gate.node("rule.add", json("{\"script\":\"x\"}"), n -> false));
-        assertEquals(Node.RULES, Gate.node("rule.add", json("{\"event\":\"x\"}"), n -> false));
-        assertEquals(Node.BOTS_ADMIN, Gate.node("bot.spawn", json("{\"gamemode\":\"creative\"}"), n -> false));
-        assertEquals(Node.BOTS_ADMIN, Gate.node("bot.spawn", json("{\"marker\":false}"), n -> false));
-        assertEquals(Node.BOTS, Gate.node("bot.spawn", json("{\"gamemode\":\"survival\"}"), n -> false));
-        assertEquals(Node.BOTS_ADMIN, Gate.node("bot.act", json("{\"actions\":[{\"payload\":\"x:y\"}]}"), n -> false));
-        assertEquals(Node.NOTES_WRITE, Gate.node("notes", json("{\"id\":\"world:a\",\"text\":\"t\"}"), n -> false));
-        assertEquals(Node.SPEAK_ALL, Gate.node("say", json("{\"to\":[\"a\"],\"style\":\"title\"}"), n -> false));
-        assertEquals(Node.OBSERVE_PLAYERS, Gate.node("entities", json("{\"center\":[0,0,0]}"), n -> false), "players are entities");
-        assertEquals(Node.OBSERVE_WORLD, Gate.node("entities", json("{\"type\":\"zombie\"}"), n -> false));
+        assertEquals(Node.OBSERVE_WORLD, MethodNodes.node("see", json("{\"name\":\"Robo\"}"), n -> n.equals("Robo")), "a bot's eyes");
+        assertEquals(Node.OBSERVE_PLAYERS, MethodNodes.node("see", json("{\"name\":\"Bob\"}"), n -> false), "a player's eyes");
+        assertEquals(Node.ENGINE, MethodNodes.node("rule.add", json("{\"script\":\"x\"}"), n -> false));
+        assertEquals(Node.RULES, MethodNodes.node("rule.add", json("{\"event\":\"x\"}"), n -> false));
+        assertEquals(Node.BOTS_ADMIN, MethodNodes.node("bot.spawn", json("{\"gamemode\":\"creative\"}"), n -> false));
+        assertEquals(Node.BOTS_ADMIN, MethodNodes.node("bot.spawn", json("{\"marker\":false}"), n -> false));
+        assertEquals(Node.BOTS, MethodNodes.node("bot.spawn", json("{\"gamemode\":\"survival\"}"), n -> false));
+        assertEquals(Node.BOTS_ADMIN, MethodNodes.node("bot.act", json("{\"actions\":[{\"payload\":\"x:y\"}]}"), n -> false));
+        assertEquals(Node.NOTES_WRITE, MethodNodes.node("notes", json("{\"id\":\"world:a\",\"text\":\"t\"}"), n -> false));
+        assertEquals(Node.SPEAK_ALL, MethodNodes.node("say", json("{\"to\":[\"a\"],\"style\":\"title\"}"), n -> false));
+        assertEquals(Node.OBSERVE_PLAYERS, MethodNodes.node("entities", json("{\"center\":[0,0,0]}"), n -> false), "players are entities");
+        assertEquals(Node.OBSERVE_WORLD, MethodNodes.node("entities", json("{\"type\":\"zombie\"}"), n -> false));
         assertEquals(Set.of(), Set.of());
     }
 
@@ -140,7 +140,7 @@ class GateTest {
     /** F20: web.read is a member's right: friends' agents and members read pages, a public server's guests do not. */
     @Test
     void webReadIsAMembersRight() throws Exception {
-        assertEquals(Node.WEB_READ, Gate.node("web.read", json("{\"url\":\"https://x.example/\"}"), n -> false));
+        assertEquals(Node.WEB_READ, MethodNodes.node("web.read", json("{\"url\":\"https://x.example/\"}"), n -> false));
         assertEquals(Role.MEMBER, Node.WEB_READ.defaultRole());
         gate("preset = \"friends\"").check(gm, "web.read", json("{\"url\":\"https://x.example/\"}"));
         Gate pub = gate("preset = \"public\"");
@@ -225,9 +225,9 @@ class GateTest {
     @Test
     void malformedParametersAre400() {
         for (String[] c : new String[][]{{"see", "{\"name\":{}}"}, {"entities", "{\"type\":[]}"}, {"bot.spawn", "{\"gamemode\":{}}"}}) {
-            RpcException e = assertThrows(RpcException.class, () -> Gate.node(c[0], json(c[1]), n -> false));
+            RpcException e = assertThrows(RpcException.class, () -> MethodNodes.node(c[0], json(c[1]), n -> false));
             assertEquals(400, e.status(), c[0] + " " + c[1]);
         }
-        assertDoesNotThrow(() -> Gate.node("bot.spawn", json("{\"marker\":null}"), n -> false));
+        assertDoesNotThrow(() -> MethodNodes.node("bot.spawn", json("{\"marker\":null}"), n -> false));
     }
 }

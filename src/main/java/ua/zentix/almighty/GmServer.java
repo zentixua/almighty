@@ -350,7 +350,7 @@ public final class GmServer {
         // Undo reverts what the GM's own operations recorded: each command records itself, read from the effect tables.
         ua.zentix.almighty.act.CommandRunner.recorder(commandRecord = new ua.zentix.almighty.audit.CommandRecord(effects::table));
         // Principle 4 (G18): every policy refusal names who can allow it, in plain words.
-        dispatch.explain((caller, e) -> ua.zentix.almighty.policy.Gate.explain(e,
+        dispatch.explain((caller, e) -> ua.zentix.almighty.policy.OwnerAsks.explain(e,
                 ua.zentix.almighty.policy.Nodes.deciders(ua.zentix.almighty.policy.Role.OWNER, caller.requester())));
         dispatch.around(new Dispatch.Around() {
             @Override
@@ -470,7 +470,7 @@ public final class GmServer {
         boolean test = server instanceof net.minecraft.gametest.framework.GameTestServer;
         this.requests = new ua.zentix.almighty.feed.Requests(System::currentTimeMillis, test ? null : worldAlmighty.resolve("requests.json"));
         // E2.7, ADR-2: an ask with nobody online who could allow it: the player hears it at once, their request ends.
-        gate.notOnline((ticket, names) -> {
+        gate.asks().notOnline((ticket, names) -> {
             boolean closed = requests.closeQueued(ticket.player(), ticket.agent());
             server.execute(() -> {
                 var player = server.getPlayerList().getPlayer(ticket.player());

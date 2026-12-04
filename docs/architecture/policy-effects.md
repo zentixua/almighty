@@ -102,14 +102,14 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   a cow killed or `time set` runs at once; chat kinds never, G57: a message, title or sound to another player or everyone runs within the speaker's rights) → run). The ask goes to the first owner online, whose yes runs that very call
   (`EffectDecisions.askOwner`); with none online it is a 403 naming them in `who_can_allow` with `not_online`, a player's
   request kept in the owners' inbox (an ask only an owner decides) and the player told, their request closed
-  (`Gate.ownerDecidesOffline`; `GmDecideGameTests.whatUndoCannotRestoreAsksTheOwner`, `CheckCommandTest`). The owner's own tables `config/almighty/effects/*.json` load after the data ones and win (read again when a
+  (`OwnerAsks.ownerDecidesOffline`; `GmDecideGameTests.whatUndoCannotRestoreAsksTheOwner`, `CheckCommandTest`). The owner's own tables `config/almighty/effects/*.json` load after the data ones and win (read again when a
   file changes). Every world decides by effect from its profile (ADR-4); a world without one gets setup's suggestion
   at start (`GmServer.setupFresh`), and an unreadable or unknown profile is the built-in `locked` one (only the owner
   acts). A command above the decided level is refused before it runs (403 with `needs_level`). The `legacy` template, policy.toml's `version`, `[compat]`, the migration offer and the v1 replay
   gate are deleted (PURGE-345: the mod is unreleased, no compatibility paths). One path (E1.6): an agent's `command`/`function` call is
   always decided by effect (the `BY_EFFECT` marker, `Gate.byEffect`, `askAdmin` and the shadow log are deleted; an
   in-process call runs at level 4). `[safety] ask_admin`, keyed by effect kinds or methods, is the one admin-ask outcome: a call it lists that `Decide` refuses at the allowance or level layer waits
-  for an admin (`Gate.askAdmins`, 202; `GmDecideGameTests.askAdminByKindOnAProfile`), other methods by their node in
+  for an admin (`OwnerAsks.askAdmins`, 202; `GmDecideGameTests.askAdminByKindOnAProfile`), other methods by their node in
   the gate; `/almighty check` shows the decision in the world's own profile and whether `confirm_first` or `ask_admin`
   lists it. No requester is asked anything but what the owner listed in `[safety] confirm_first` (the default
   questions are deleted, E1.5); a `command` call is decided by `EffectDecisions.decide` in the server task that then
@@ -120,7 +120,7 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   that call passes), never after other lines of a function (409). Refusals are 403
   `policy` with `layer`, `kinds` and F10's `missing` (the kinds in plain words, `Effect.WORDS`), `who_can_allow` and
   `plain` (every 403 `policy` does, G18: one raised without them, a zone, a content limit, a claim or a node, gets the
-  owners and a plain line filled in at `Dispatch`, `Gate.explain`, `DispatchTest.everyPolicyRefusalSaysWhoCanAllowIt`).
+  owners and a plain line filled in at `Dispatch`, `OwnerAsks.explain`, `DispatchTest.everyPolicyRefusalSaysWhoCanAllowIt`).
   Methods other than command and function keep their nodes. `/almighty check <player> <command>` shows the
   effect, today's answer and every layer. Tests: `EffectTableTest`, `CheckCommandTest`, `DecideTest`,
   GameTest `GmEffectsGameTests`, `GmDecideGameTests`.

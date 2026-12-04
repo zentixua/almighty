@@ -133,8 +133,10 @@ public final class BuildJob extends Job {
     /** The snapshot index being written now, and the revert's write order ({@link Snapshot#bottomUp}). */
     private int restoreAt, step;
     private int[] order;
-    /** For {@link #pending}: each position's first write in {@link #order}; built on first need. */
+    /** For {@link #pending}: each position's first write in {@link #order}. */
     private it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap firstWrite;
+    /** Positions whose block popped off during this revert before their own write ({@link #pending}); null: none. */
+    private it.unimi.dsi.fastutil.longs.LongOpenHashSet popped;
     /** The positions an undo or revert writes, for {@link #partnerWritten}; built on first need. */
     private it.unimi.dsi.fastutil.longs.LongOpenHashSet restored;
 
@@ -169,6 +171,12 @@ public final class BuildJob extends Job {
         this.restore = restore;
         this.total = plan != null ? plan.size() : restore.size;
         this.order = restore != null ? restore.bottomUp() : null;
+        if (restore != null) {
+            firstWrite = new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap(restore.size);
+            firstWrite.defaultReturnValue(-1);
+            // A position written twice goes back through its latest write first (Snapshot.bottomUp).
+            for (int i = 0; i < restore.size; i++) firstWrite.put(restore.pos[i], i);
+        }
     }
 
     /** Build from a plan; acquire chunks immediately (no lease capacity is a call error). */
@@ -254,19 +262,17 @@ public final class BuildJob extends Job {
     /**
      * Whether this revert has still to write {@code pos}, which holds what the change left there (#587): a block that
      * pops off there (an undo removing a floor before the torch on it, bottom up) drops nothing, because its own write
-     * ends it as it was before the change anyway. One hash lookup per drop while a revert runs; the map (position to
-     * its first write) is built once per revert piece, linear in its positions.
+     * ends it as it was before the change anyway; its write then takes the air it left as the change's block
+     * ({@link #popped}). One hash lookup per drop while a revert runs; the map (position to its first write) is built
+     * with the job, linear in its positions, as the snapshot is.
      */
     private boolean pending(ServerLevel at, BlockPos pos) {
-        if (at != level || restore == null) return false;
-        if (firstWrite == null) {
-            firstWrite = new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap(restore.size);
-            firstWrite.defaultReturnValue(-1);
-            // A position written twice goes back through its latest write first (Snapshot.bottomUp).
-            for (int i = 0; i < restore.size; i++) firstWrite.put(restore.pos[i], i);
-        }
+        if (at != level || firstWrite == null) return false;
         int i = firstWrite.get(pos.asLong());
-        return i >= 0 && (restore.expect == null || holds(level.getBlockState(pos), restore.expect[i]));
+        if (i < 0 || restore.expect != null && !holds(level.getBlockState(pos), restore.expect[i])) return false;
+        if (popped == null) popped = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+        popped.add(pos.asLong());
+        return true;
     }
 
     private void writeSlices(Budget budget) {
@@ -335,7 +341,10 @@ public final class BuildJob extends Job {
         // Any state of the same block passes (wire power, a door opened), except where the state carries what a player
         // put in a block entity that is no container (a lectern's book, has_book): only the exact state passes there,
         // or the clear below would destroy it.
-        if (plan == null && restore.expect != null && (!holds(old, restore.expect[restoreAt])
+        // A block that popped off during this revert (pending) left air where the change's block stood: that is still
+        // the change's block, so a player's block from before the change comes back (review of #600).
+        boolean poppedHere = plan == null && old.isAir() && popped != null && popped.contains(pos.asLong());
+        if (plan == null && restore.expect != null && !poppedHere && (!holds(old, restore.expect[restoreAt])
                 || be instanceof Clearable && !(be instanceof net.minecraft.world.Container) && Block.getId(old) != restore.expect[restoreAt])) {
             // Already as it was before (the world lost the write in a crash, or someone restored it): nothing to do.
             if (Block.getId(old) == restore.state[restoreAt]) unchanged++;
@@ -419,6 +428,7 @@ public final class BuildJob extends Job {
         restore = null;
         order = null;
         firstWrite = null;
+        popped = null;
     }
 
     @Override

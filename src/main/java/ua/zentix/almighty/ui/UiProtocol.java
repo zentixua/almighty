@@ -206,9 +206,7 @@ public final class UiProtocol {
     public static String askText(Message m) {
         String t = m.string("text");
         if (t == null) return null;
-        StringBuilder b = new StringBuilder(t.length());
-        t.codePoints().forEach(c -> b.appendCodePoint(Character.isISOControl(c) || c == '§' ? ' ' : c));
-        String s = b.toString().strip().replaceAll("\\s+", " ");
+        String s = ua.zentix.almighty.platform.PlainText.noControls(ua.zentix.almighty.platform.PlainText.noFormatting(t)).strip().replaceAll("\\s+", " ");
         return s.isEmpty() ? null : s;
     }
 }

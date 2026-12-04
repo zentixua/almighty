@@ -239,8 +239,9 @@ public final class Confirmations {
             shown.remove(Summary.PARAM);
             text = method + " " + Dispatch.clipped(shown, MAX_SHOWN + 1);
         }
-        // Shown verbatim, never styled by the text itself.
-        return text.replace("§", "").replace('\n', ' ').replace('\r', ' ');
+        // Shown verbatim, never styled by the text itself: only the § goes, so a code's letter stays and the line shows
+        // what was written (PlainText.noFormatting would hide it, as the client does).
+        return ua.zentix.almighty.platform.PlainText.noControls(text.replace("§", ""));
     }
 
     /** A call too long to show in full is refused rather than shown clipped (the decider must see all of it). */

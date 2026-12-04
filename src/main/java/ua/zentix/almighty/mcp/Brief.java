@@ -3,6 +3,7 @@ package ua.zentix.almighty.mcp;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import ua.zentix.almighty.platform.PlainText;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -114,7 +115,7 @@ final class Brief {
             }
         }
         if (failed == 0) return results.size() == 1 ? "The command ran." : "All " + results.size() + " commands ran.";
-        return failed + " of " + results.size() + (results.size() == 1 ? " command" : " commands") + " failed (first: " + clip(first, 60)
+        return failed + " of " + results.size() + (results.size() == 1 ? " command" : " commands") + " failed (first: " + PlainText.clip(first, 60)
                 + "); see errors" + (has(results, "needs_level") ? " and needs_level" : "") + ".";
     }
 
@@ -141,7 +142,7 @@ final class Brief {
         String state = string(j, "state", "?");
         StringBuilder out = new StringBuilder();
         out.append(j.has("kind") ? string(j, "kind", "?") : "Job").append(" job ").append(num(j, "id")).append(": ").append(state);
-        if (j.has("error")) out.append(" - ").append(clip(string(j, "error", "?"), 120));
+        if (j.has("error")) out.append(" - ").append(PlainText.clip(string(j, "error", "?"), 120));
         if (j.has("change")) out.append("; change ").append(num(j, "change"));
         if (state.equals("running") || state.equals("waiting")) {
             out.append("; still going: job {id: ").append(num(j, "id")).append(", wait: 30}");
@@ -189,11 +190,6 @@ final class Brief {
         for (int i = 0; i < players.size() && i < max; i++) out.add(players.get(i).getAsString());
         if (players.size() > max) out.add("…");
         return String.join(", ", out);
-    }
-
-    private static String clip(String s, int max) {
-        if (s == null) return "?";
-        return s.length() <= max ? s : s.substring(0, max - 1) + "…";
     }
 
     private static String num(JsonObject o, String k) {

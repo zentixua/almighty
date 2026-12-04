@@ -57,7 +57,7 @@ public final class RuleActions implements Guard {
             return id;
         };
         String event = fields == null ? "" : fields.toString();
-        String text = note + "\nEvent: " + (event.length() > 1500 ? event.substring(0, 1500) + "…" : event);
+        String text = note + "\nEvent: " + ua.zentix.almighty.platform.PlainText.clip(event, 1501);
         long now = System.currentTimeMillis();
         String request = gm.requests().system(rule, agent, c.agent(), c.player(), c.name(), ticket, text, key, now, used, perHour);
         if (request == null) return;   // dropped (every open request is being worked on): nothing to take

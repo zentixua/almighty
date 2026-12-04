@@ -262,7 +262,7 @@ public final class McpEndpoint implements HttpHandler {
             JsonObject n = e.getAsJsonObject();
             String d = n.has("description") ? n.get("description").getAsString()
                     : n.has("text") ? n.get("text").getAsString().lines().findFirst().orElse("") : "";
-            if (d.length() > 120) d = d.substring(0, 119) + "…";
+            d = ua.zentix.almighty.platform.PlainText.clip(d, 120);
             String line = "\n- " + n.get("id").getAsString() + ": " + d;
             if (out.length() + line.length() + 40 > room) break;
             out.append(line);

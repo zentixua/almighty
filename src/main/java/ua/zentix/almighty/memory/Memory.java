@@ -1091,8 +1091,8 @@ public final class Memory {
 
     static String clip(String s, int max) {
         if (s == null) return "";
-        String t = s.replace('\n', ' ').replace('\r', ' ').strip();
-        return t.length() <= max ? t : t.substring(0, max - 1) + "…";
+        String t = ua.zentix.almighty.platform.PlainText.noControls(s).strip();
+        return ua.zentix.almighty.platform.PlainText.clip(t, max);
     }
 
     // ---- files --------------------------------------------------------------------------------------------------

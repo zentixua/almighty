@@ -202,7 +202,7 @@ public final class Declarative {
         String line = who.isEmpty() ? "an event" : String.join(", ", who);
         if (pos != null) line += " at " + pos;
         if (dim != null) line += " in " + dim;
-        return line.length() > 200 ? line.substring(0, 200) : line;
+        return ua.zentix.almighty.platform.PlainText.clip(line, 200);
     }
 
     /** The field at a dotted path (array elements by index); null if absent. */

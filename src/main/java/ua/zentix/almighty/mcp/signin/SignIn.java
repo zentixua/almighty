@@ -249,9 +249,9 @@ public final class SignIn {
 
     /** A display name: printable, one line, at most 80 characters (it reaches logs and chat). */
     static String displayName(String raw, String fallback) {
-        String n = raw == null ? "" : raw.replaceAll("\\p{Cntrl}", " ").strip();
+        String n = raw == null ? "" : ua.zentix.almighty.platform.PlainText.noControls(raw).strip();
         if (n.isEmpty()) n = fallback == null ? "an MCP client" : fallback;
-        return n.length() > 80 ? n.substring(0, 80) : n;
+        return ua.zentix.almighty.platform.PlainText.clip(n, 80);
     }
 
     public synchronized Client client(String id) {

@@ -351,6 +351,6 @@ public final class DenyList {
     }
 
     private static String clip(String s) {
-        return s.length() <= 80 ? s : s.substring(0, 80);
+        return ua.zentix.almighty.platform.PlainText.clip(s, 80);
     }
 }

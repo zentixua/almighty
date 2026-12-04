@@ -121,7 +121,7 @@ public final class Forgery {
         }
         if (key.isEmpty()) return false;
         Pattern p = Pattern.compile("(?<![\\p{L}\\p{N}_])" + key + "\\s*(?::(?=\\s|$)|→|->|⇒|➜)");
-        return p.matcher(folded.replaceAll("§.", "")).find();
+        return p.matcher(ua.zentix.almighty.platform.PlainText.noFormatting(folded)).find();
     }
 
     /** Whether shown text (a say line, a rule's say) passes for the server's prefix, folded as {@link #text} does. */

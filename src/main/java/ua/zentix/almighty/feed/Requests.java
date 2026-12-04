@@ -1382,6 +1382,6 @@ public final class Requests {
 
     private static String clip(String s) {
         if (s == null) return "";
-        return s.length() <= TEXT ? s : s.substring(0, TEXT - 1) + "…";
+        return ua.zentix.almighty.platform.PlainText.clip(s, TEXT);
     }
 }

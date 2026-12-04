@@ -287,7 +287,7 @@ public final class Notes {
     }
 
     static String shorten(String s, int max) {
-        String one = s.replace('\n', ' ').strip();
-        return one.length() <= max ? one : one.substring(0, max - 1) + "…";
+        String one = ua.zentix.almighty.platform.PlainText.noControls(s).strip();
+        return ua.zentix.almighty.platform.PlainText.clip(one, max);
     }
 }

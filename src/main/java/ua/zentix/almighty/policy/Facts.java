@@ -439,7 +439,6 @@ public final class Facts {
     }
 
     static String word(String w, int max) {
-        String s = w.replaceAll("§.?", "").replaceAll("[\\p{Cntrl}]", " ").strip();
-        return s.codePointCount(0, s.length()) <= max ? s : s.substring(0, s.offsetByCodePoints(0, max - 1)) + "…";
+        return ua.zentix.almighty.platform.PlainText.clip(ua.zentix.almighty.platform.PlainText.noControls(ua.zentix.almighty.platform.PlainText.noFormatting(w)).strip(), max);
     }
 }

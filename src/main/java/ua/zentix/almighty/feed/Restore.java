@@ -70,14 +70,11 @@ public final class Restore {
         Component ago = minutes < 60 ? GmMessages.get("almighty.restore.minutes", lang, String.valueOf(minutes))
                 : GmMessages.get("almighty.restore.hours", lang, String.valueOf(minutes / 60));
         String who = null;
-        if (m.has("requester")) {
-            try {
-                java.util.UUID u = java.util.UUID.fromString(m.get("requester").getAsString());
-                ServerPlayer online = gm.server().getPlayerList().getPlayer(u);
-                who = online != null ? Mc.name(online.getGameProfile()) : Mc.cachedName(gm.server(), u);
-            } catch (IllegalArgumentException ignored) {
-                // Not a UUID: shown as the agent's own.
-            }
+        // Not a UUID: shown as the agent's own.
+        java.util.UUID u = ua.zentix.almighty.platform.Uuids.parse(ua.zentix.almighty.platform.JsonFields.string(m, "requester"));
+        if (u != null) {
+            ServerPlayer online = gm.server().getPlayerList().getPlayer(u);
+            who = online != null ? Mc.name(online.getGameProfile()) : Mc.cachedName(gm.server(), u);
         }
         Component by = who != null ? GmMessages.get("almighty.restore.for", lang, who) : GmMessages.get("almighty.restore.unasked", lang);
         MutableComponent what = Component.empty();

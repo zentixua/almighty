@@ -247,10 +247,7 @@ public final class Portable {
         for (Object[] b : binaries) {
             Path target = (Path) b[0];
             if (!Files.exists(target)) {
-                Files.createDirectories(target.getParent());
-                Path tmp = target.resolveSibling(target.getFileName() + ".tmp");
-                Files.write(tmp, (byte[]) b[1]);
-                Files.move(tmp, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                ua.zentix.almighty.platform.AtomicFiles.write(target, (byte[]) b[1]);
             }
             imported.add((String) b[2]);
         }
@@ -285,9 +282,7 @@ public final class Portable {
         for (JsonElement e : list) {
             if (!e.isJsonObject()) continue;
             JsonObject spec = e.getAsJsonObject();
-            JsonElement c = spec.get("creator");
-            JsonElement a = c != null && c.isJsonObject() ? c.getAsJsonObject().get("agent") : null;
-            String agent = a != null && a.isJsonPrimitive() ? a.getAsString() : null;
+            String agent = ua.zentix.almighty.platform.JsonFields.string(ua.zentix.almighty.platform.JsonFields.object(spec, "creator"), "agent");
             if (agent != null && !agents.contains(agent)) {
                 spec.addProperty("unloaded", "its creator, agent " + agent + ", has no token on this server (imported)");
                 unloaded.add(spec.has("name") ? spec.get("name").getAsString() : "#" + unloaded.size());

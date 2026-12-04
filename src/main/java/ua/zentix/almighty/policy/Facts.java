@@ -6,6 +6,7 @@ import com.google.gson.JsonObject;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import ua.zentix.almighty.feed.GmMessages;
+import ua.zentix.almighty.platform.JsonFields;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -161,10 +162,7 @@ public final class Facts {
                 // Comments and blank lines run nothing; anything but a plainly harmless line comes first and is never
                 // folded into "and N more" (review: a kill behind three harmless lines).
                 List<String> commands = new ArrayList<>();
-                for (String c : Confirmations.commands(method, p)) {
-                    String line = c.strip();
-                    if (!line.isEmpty() && !line.startsWith("#")) commands.add(c);
-                }
+                for (String c : Confirmations.commands(method, p)) if (FunctionLines.command(c) != null) commands.add(c);
                 java.util.LinkedHashMap<String, Fact> risky = new java.util.LinkedHashMap<>(), safe = new java.util.LinkedHashMap<>();
                 for (String c : commands) {
                     Fact f = command(c, requesterName);
@@ -181,17 +179,17 @@ public final class Facts {
                 if (commands.isEmpty()) out.add(new Fact("almighty.fact.method", method));
             }
             case "build" -> out.add(build(p));
-            case "script" -> out.add(p.has("name") ? new Fact("almighty.fact.script_named", word(str(p, "name", "?")))
+            case "script" -> out.add(p.has("name") ? new Fact("almighty.fact.script_named", word(JsonFields.string(p, "name", "?")))
                     : new Fact("almighty.fact.script_code"));
-            case "rule.add" -> out.add(new Fact("almighty.fact.rule_add", word(str(p, "event", "?"))));
-            case "rule.remove" -> out.add(new Fact("almighty.fact.rule_remove", word(str(p, "name", str(p, "id", "?")))));
-            case "role" -> out.add(new Fact("almighty.fact.role", word(str(p, "player", "?")), word(str(p, "role", "?"))));
-            case "file" -> out.add(new Fact("almighty.fact.file", word(str(p, "path", "?"))));
-            case "undo" -> out.add(p.has("change") ? new Fact("almighty.fact.undo_change", word(str(p, "change", "?")))
-                    : new Fact("almighty.fact.undo_job", word(str(p, "job", "?"))));
-            case "bot.spawn" -> out.add(new Fact("almighty.fact.bot_spawn", word(str(p, "name", "?"))));
-            case "bot.act" -> out.add(new Fact("almighty.fact.bot_act", word(str(p, "name", "?"))));
-            case "bot.remove" -> out.add(new Fact("almighty.fact.bot_remove", word(str(p, "name", "?"))));
+            case "rule.add" -> out.add(new Fact("almighty.fact.rule_add", word(JsonFields.string(p, "event", "?"))));
+            case "rule.remove" -> out.add(new Fact("almighty.fact.rule_remove", word(JsonFields.string(p, "name", JsonFields.string(p, "id", "?")))));
+            case "role" -> out.add(new Fact("almighty.fact.role", word(JsonFields.string(p, "player", "?")), word(JsonFields.string(p, "role", "?"))));
+            case "file" -> out.add(new Fact("almighty.fact.file", word(JsonFields.string(p, "path", "?"))));
+            case "undo" -> out.add(p.has("change") ? new Fact("almighty.fact.undo_change", word(JsonFields.string(p, "change", "?")))
+                    : new Fact("almighty.fact.undo_job", word(JsonFields.string(p, "job", "?"))));
+            case "bot.spawn" -> out.add(new Fact("almighty.fact.bot_spawn", word(JsonFields.string(p, "name", "?"))));
+            case "bot.act" -> out.add(new Fact("almighty.fact.bot_act", word(JsonFields.string(p, "name", "?"))));
+            case "bot.remove" -> out.add(new Fact("almighty.fact.bot_remove", word(JsonFields.string(p, "name", "?"))));
             case "say" -> out.add(new Fact("almighty.fact.say"));
             case "area.prepare" -> out.add(new Fact("almighty.fact.area", box2(p.get("from"), p.get("to"))));
             default -> out.add(new Fact("almighty.fact.method", word(method)));
@@ -438,12 +436,6 @@ public final class Facts {
     }
 
     static String word(String w, int max) {
-        String s = w.replaceAll("§.?", "").replaceAll("[\\p{Cntrl}]", " ").strip();
-        return s.codePointCount(0, s.length()) <= max ? s : s.substring(0, s.offsetByCodePoints(0, max - 1)) + "…";
-    }
-
-    private static String str(JsonObject p, String k, String fallback) {
-        JsonElement e = p.get(k);
-        return e != null && e.isJsonPrimitive() ? e.getAsString() : fallback;
+        return ua.zentix.almighty.platform.PlainText.clip(ua.zentix.almighty.platform.PlainText.noControls(ua.zentix.almighty.platform.PlainText.noFormatting(w)).strip(), max);
     }
 }

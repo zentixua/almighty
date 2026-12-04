@@ -192,8 +192,7 @@ public final class UiProtocol {
     public static String offKey(Message welcome) {
         if (welcome == null) return "almighty.voice.off.no_server";
         JsonObject f = welcome.object("features");
-        JsonElement r = f == null ? null : f.get("voice_off");
-        String reason = r != null && r.isJsonPrimitive() ? r.getAsString() : "unavailable";
+        String reason = ua.zentix.almighty.platform.JsonFields.string(f, "voice_off", "unavailable");
         return "almighty.voice.off." + (OFF_REASONS.contains(reason) ? reason : "unavailable");
     }
 
@@ -207,9 +206,8 @@ public final class UiProtocol {
     public static String askText(Message m) {
         String t = m.string("text");
         if (t == null) return null;
-        StringBuilder b = new StringBuilder(t.length());
-        t.codePoints().forEach(c -> b.appendCodePoint(Character.isISOControl(c) || c == '§' ? ' ' : c));
-        String s = b.toString().strip().replaceAll("\\s+", " ");
+        // A § becomes a space (a transcript's words stay as heard), not a hidden code.
+        String s = ua.zentix.almighty.platform.PlainText.noControls(t.replace('§', ' ')).strip().replaceAll("\\s+", " ");
         return s.isEmpty() ? null : s;
     }
 }

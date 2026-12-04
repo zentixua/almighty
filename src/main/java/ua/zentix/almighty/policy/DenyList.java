@@ -16,6 +16,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import static ua.zentix.almighty.platform.JsonFields.string;
+import static ua.zentix.almighty.platform.JsonFields.strings;
 
 /**
  * Built-in deny list: calls and commands known to crash, freeze or stop the server, refused for every agent and every
@@ -327,40 +329,7 @@ public final class DenyList {
         return null;
     }
 
-    /**
-     * Function lines as the game reads them: a line ending in a backslash continues on the next (leading spaces of
-     * both are dropped, as {@code CommandFunction.fromLines} trims), so {@code "sto\\"}, {@code "p"} is one command, {@code stop}. Every check reads these.
-     */
-    public static List<String> logicalLines(List<String> lines) {
-        List<String> out = new ArrayList<>();
-        StringBuilder pending = null;
-        for (String raw : lines) {
-            String line = Forgery.trim(raw);
-            if (pending != null) line = pending + line;
-            if (line.endsWith("\\")) {
-                pending = new StringBuilder(line.substring(0, line.length() - 1));
-                continue;
-            }
-            pending = null;
-            out.add(line);
-        }
-        if (pending != null) out.add(pending.toString());
-        return out;
-    }
-
-    private static List<String> strings(JsonElement e) {
-        List<String> out = new ArrayList<>();
-        if (e == null || e.isJsonNull()) return out;
-        if (e.isJsonPrimitive()) out.add(e.getAsString());
-        else if (e.isJsonArray()) for (JsonElement x : e.getAsJsonArray()) if (x.isJsonPrimitive()) out.add(x.getAsString());
-        return out;
-    }
-
-    private static String string(JsonElement e) {
-        return e != null && e.isJsonPrimitive() ? e.getAsString() : null;
-    }
-
     private static String clip(String s) {
-        return s.length() <= 80 ? s : s.substring(0, 80);
+        return ua.zentix.almighty.platform.PlainText.clip(s, 80);
     }
 }

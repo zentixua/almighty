@@ -26,6 +26,27 @@ class RoleCallsTest {
         assertThrows(RpcException.class, () -> RoleCalls.until("11pm", WARSAW, evening));
     }
 
+    /** role and grant read the end of what they give one way: duration, until (also "tonight"), or neither. */
+    @Test
+    void endOfARoleOrAGrant() throws Exception {
+        Instant evening = ZonedDateTime.of(2026, 11, 28, 20, 15, 0, 0, WARSAW).toInstant();
+        assertEquals(evening.toEpochMilli() + 3 * 3_600_000L, RoleCalls.end(args("{\"duration\": \"3h\"}"), WARSAW, evening));
+        assertEquals(ZonedDateTime.of(2026, 11, 28, 23, 0, 0, 0, WARSAW).toInstant().toEpochMilli(),
+                RoleCalls.end(args("{\"until\": \"23:00\"}"), WARSAW, evening));
+        assertEquals(ZonedDateTime.of(2026, 11, 29, 6, 0, 0, 0, WARSAW).toInstant().toEpochMilli(),
+                RoleCalls.end(args("{\"until\": \"Tonight\"}"), WARSAW, evening));
+        assertEquals(0, RoleCalls.end(args("{}"), WARSAW, evening), "neither: for good");
+        // role took only HH:MM before #592; role and grant now read until alike, "tonight" included.
+        assertEquals(ZonedDateTime.of(2026, 11, 29, 6, 0, 0, 0, WARSAW).toInstant().toEpochMilli(),
+                RoleCalls.end(args("{\"player\": \"Bob\", \"role\": \"builder\", \"until\": \"tonight\"}"), WARSAW, evening),
+                "a role call's until: tonight");
+        assertThrows(RpcException.class, () -> RoleCalls.end(args("{\"duration\": \"soon\"}"), WARSAW, evening));
+    }
+
+    private static ua.zentix.almighty.bridge.Args args(String json) {
+        return new ua.zentix.almighty.bridge.Args(com.google.gson.JsonParser.parseString(json).getAsJsonObject());
+    }
+
     /** Review of #97: a stored grant outlives op levels, presets and the old grant's end; only narrowing restricts. */
     @Test
     void onItsOwnTheAgentOnlyClearsOrNarrows() {

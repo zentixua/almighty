@@ -200,7 +200,7 @@ public final class Consistency {
         List<Box> boxes = new ArrayList<>();
         for (String line : lines) {
             String t = line.strip();
-            if (t.isEmpty() || t.startsWith("#") || CommandZones.unchecked(t) != null) {
+            if (ua.zentix.almighty.policy.FunctionLines.command(t) == null || CommandZones.unchecked(t) != null) {
                 shapes.add(null);
                 continue;
             }

@@ -215,8 +215,7 @@ public final class Chat {
         } else if (e instanceof JsonObject o) {
             for (String key : new String[]{"clickEvent", "click_event"}) {
                 if (!o.has(key)) continue;
-                JsonElement action = o.get(key) instanceof JsonObject click ? click.get("action") : null;
-                String id = action != null && action.isJsonPrimitive() ? action.getAsString().toLowerCase(java.util.Locale.ROOT) : "";
+                String id = ua.zentix.almighty.platform.JsonFields.string(ua.zentix.almighty.platform.JsonFields.object(o, key), "action", "").toLowerCase(java.util.Locale.ROOT);
                 if (id.startsWith("minecraft:")) id = id.substring("minecraft:".length());
                 if (!SAFE_CLICKS.contains(id)) o.remove(key);
             }

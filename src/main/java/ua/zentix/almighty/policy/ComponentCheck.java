@@ -44,7 +44,7 @@ public final class ComponentCheck {
         StringBuilder shown = new StringBuilder();
         walk(e, 0, shown);
         String folded = Forgery.fold(shown.toString());
-        if (Forgery.lettersOf(folded).contains("almighty")) {
+        if (Forgery.spellsMarker(folded)) {
             throw RpcException.hard("Below owner, commands may not carry [Almighty] (reserved for the server's own messages)");
         }
         if (Forgery.speakerAny(folded)) {
@@ -85,8 +85,7 @@ public final class ComponentCheck {
         JsonObject o = e.getAsJsonObject();
         for (String k : CLICK_KEYS) {
             if (o.get(k) instanceof JsonObject click) {
-                String action = click.get("action") != null && click.get("action").isJsonPrimitive()
-                        ? click.get("action").getAsString().toLowerCase(Locale.ROOT) : "";
+                String action = ua.zentix.almighty.platform.JsonFields.string(click, "action", "").toLowerCase(Locale.ROOT);
                 if (action.startsWith("minecraft:")) action = action.substring("minecraft:".length());
                 if (!SAFE_CLICKS.contains(action)) {
                     ContentLimits.refuse(ContentLimits.CLICKS, "Below owner, commands may not carry clicks that act as whoever clicks ("

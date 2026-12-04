@@ -90,7 +90,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   (`ComponentCheckTest`, `GmLimitsGameTests.forgedTextIsReadOnTheParse`, `GmSafetyGameTests.forgeryReadsTheParse`).
   A bot's chat and sign lines are text, not commands: the gate reads them whole (`Forgery.text`);
   function continuation lines are joined and lines trimmed as the game trims them
-  (`DenyList.logicalLines`, which the deny list reads too); an agent's function `args` must be a JSON object. `/gm` and
+  (`FunctionLines.logical`, which the deny list reads too); an agent's function `args` must be a JSON object. `/gm` and
   `/almighty confirm|deny` accept only the player's own typing (`source.source == player`); `/gm` is on the deny
   list for GM commands (a GM bot's own `/gm` chat is allowed); `/almighty …` stays out of the feed. The agent
   polls `pending {id, wait?}`; every state change is a `confirmation` feed event. Refusals never shut a player

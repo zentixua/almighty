@@ -757,8 +757,8 @@ public final class EffectDecisions {
         var held = gm.gate().contentLifted(r);
         ua.zentix.almighty.policy.ContentLimits.Amounts total = ua.zentix.almighty.policy.ContentLimits.Amounts.NONE;
         for (String c : Confirmations.commands(method, params)) {
-            String t = c.strip();
-            if (t.isEmpty() || t.startsWith("#")) continue;
+            String t = ua.zentix.almighty.policy.FunctionLines.command(c);
+            if (t == null) continue;
             total = total.plus(ua.zentix.almighty.policy.ContentLimits.check(dispatcher, server, source, t, gm.effects().table()).within(held));
         }
         return total;
@@ -826,7 +826,7 @@ public final class EffectDecisions {
                     if (!path.isEmpty() && MOVES.contains(path.get(0))) moved = true;
                 }
             }
-            if (function && (t.isEmpty() || t.startsWith("#"))) continue;
+            if (function && ua.zentix.almighty.policy.FunctionLines.command(t) == null) continue;
             if (function) {
                 String why = ua.zentix.almighty.policy.CommandZones.unchecked(t);
                 if (why != null) throw new RpcException(403, "policy", "Not run: " + why + ", and zones or claims protect places on this server");

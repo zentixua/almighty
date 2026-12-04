@@ -469,7 +469,7 @@ public final class AlmightyCommand {
                     .append(e.get("outcome").getAsString());
             if (e.has("job")) out.append(" job #").append(e.get("job").getAsLong());
             String params = e.has("params") ? e.get("params").getAsString() : "";
-            if (!params.isEmpty() && !params.equals("{}")) out.append(' ').append(params.length() > 80 ? params.substring(0, 80) + "…" : params);
+            if (!params.isEmpty() && !params.equals("{}")) out.append(' ').append(ua.zentix.almighty.platform.PlainText.clip(params, 81));
         }
         String text = out.toString();
         source.sendSuccess(() -> Component.literal(text), false);

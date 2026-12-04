@@ -14,7 +14,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.HexFormat;
@@ -1315,10 +1314,7 @@ public final class Requests {
             lock.unlock();
         }
         try {
-            Files.createDirectories(file.getParent());
-            Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
-            Files.writeString(tmp, text, StandardCharsets.UTF_8);
-            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            ua.zentix.almighty.platform.AtomicFiles.write(file, text);
         } catch (IOException e) {
             LOG.warn("Almighty: could not write {}: {}", file, e.toString());
         }
@@ -1386,6 +1382,6 @@ public final class Requests {
 
     private static String clip(String s) {
         if (s == null) return "";
-        return s.length() <= TEXT ? s : s.substring(0, TEXT - 1) + "…";
+        return ua.zentix.almighty.platform.PlainText.clip(s, TEXT);
     }
 }

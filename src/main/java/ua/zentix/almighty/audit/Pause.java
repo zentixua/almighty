@@ -11,7 +11,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
@@ -99,15 +98,7 @@ public final class Pause {
         new TreeSet<>(agents).forEach(list::add);
         o.add("agents", list);
         try {
-            Files.createDirectories(file.getParent());
-            Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
-            Files.writeString(tmp, o.toString(), StandardCharsets.UTF_8);
-            try {
-                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-                // Some container volumes have no atomic rename: a plain replace still keeps the pause.
-                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
-            }
+            ua.zentix.almighty.platform.AtomicFiles.write(file, o.toString());
         } catch (IOException e) {
             LOG.error("Almighty: could not save {} ({}): the pause holds until the server stops", file, e.toString());
         }

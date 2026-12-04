@@ -382,8 +382,7 @@ public final class Rules {
      * parses here (scripts off, an event gone).
      */
     String putBack(JsonObject spec) {
-        JsonElement n = spec.get("name");
-        String name = n != null && n.isJsonPrimitive() ? n.getAsString() : null;
+        String name = ua.zentix.almighty.platform.JsonFields.string(spec, "name");
         if (name != null && (byName(name) != null || unloaded.stream().anyMatch(u -> name.equals(savedName(u))))) return "its name is taken now";
         long now = clockMillis.getAsLong();
         try {
@@ -519,8 +518,7 @@ public final class Rules {
     }
 
     private static String savedName(JsonObject unloaded) {
-        JsonElement name = unloaded.getAsJsonObject("spec").get("name");
-        return name != null && name.isJsonPrimitive() ? name.getAsString() : null;
+        return ua.zentix.almighty.platform.JsonFields.string(unloaded.getAsJsonObject("spec"), "name");
     }
 
     private void save() {

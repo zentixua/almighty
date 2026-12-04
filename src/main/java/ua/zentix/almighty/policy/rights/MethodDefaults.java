@@ -122,7 +122,8 @@ public final class MethodDefaults {
                 errs.add(source + ": unknown node " + entry.getKey());
                 continue;
             }
-            Role r = entry.getValue().isJsonPrimitive() ? Role.parse(entry.getValue().getAsString()) : null;
+            String named = ua.zentix.almighty.platform.JsonFields.string(entry.getValue());
+            Role r = named == null ? null : Role.parse(named);
             if (r == null) {
                 errs.add(source + ": " + n.id() + ": a role is guest, member, builder, admin or owner");
                 continue;

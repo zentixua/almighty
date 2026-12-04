@@ -253,7 +253,7 @@ public final class Gate implements Dispatch.Check {
             java.util.List<String> d = Nodes.deciders(Role.OWNER, requester);
             for (String n : d) if (n != null) names.add(n);
             e.detail("who_can_allow", names);
-            String raise = names.isEmpty() ? "The server owner can raise it." : String.join(" or ", d.stream().filter(java.util.Objects::nonNull).toList()) + " can raise it.";
+            String raise = OwnerAsks.whoCanAllow(d) + " can raise it.";
             e.detail("plain", new com.google.gson.JsonPrimitive(e.getMessage() + ". " + raise));
         }
         return e;
@@ -569,7 +569,7 @@ public final class Gate implements Dispatch.Check {
         out.add("allowed", allowed(r));
         // E2.13: the rows behind the answer, from the same view as /almighty rights, when asked (status {rows: true}).
         if (params != null && params.get("rows") instanceof com.google.gson.JsonPrimitive p && p.isBoolean() && p.getAsBoolean()) {
-            out.add("rows", ua.zentix.almighty.policy.rights.RightsView.json(table(), subject(r), MethodNodes.str(params, "kind"), now()));
+            out.add("rows", ua.zentix.almighty.policy.rights.RightsView.json(table(), subject(r), new ua.zentix.almighty.bridge.Args(params).string("kind", null), now()));
         }
         return out;
     }

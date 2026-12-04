@@ -108,7 +108,13 @@ public final class Declarative {
         }
     }
 
-    /** Whether a say speaks to everyone: anything but a chat line to the creator player themself (G133: by who it reaches). */
+    /**
+     * Whether a say speaks to everyone: anything but a chat line to the creator player themself (G133: by who it reaches).
+     * Deliberately not {@code MethodNodes.replyToRequester}, which also counts an actionbar line to the requester as a
+     * private reply: that reads one call's parameters, this a rule's stored action that speaks at every matching event,
+     * and a creator's rule saying to their own actionbar has needed {@code speak.all} since rules were bound to their
+     * creator (#58). Folding them would change which rules a member may add.
+     */
     public static boolean speaksToAll(String to, String style, Creator c) {
         return to == null || !style.equals("chat") || c.name() == null || !ua.zentix.almighty.policy.Nodes.isSelf(c.player(), c.name(), to);
     }
@@ -173,11 +179,9 @@ public final class Declarative {
     }
 
     private static String string(JsonObject o, String key) throws RpcException {
-        JsonElement e = o.get(key);
-        if (e == null || !e.isJsonPrimitive() || e.getAsString().isBlank() || e.getAsString().length() > MAX_TEXT) {
-            throw RpcException.badRequest(key + ": text of 1 to " + MAX_TEXT + " characters");
-        }
-        return e.getAsString();
+        String s = ua.zentix.almighty.platform.JsonFields.string(o, key);
+        if (s == null || s.isBlank() || s.length() > MAX_TEXT) throw RpcException.badRequest(key + ": text of 1 to " + MAX_TEXT + " characters");
+        return s;
     }
 
     /**
@@ -204,7 +208,7 @@ public final class Declarative {
         String line = who.isEmpty() ? "an event" : String.join(", ", who);
         if (pos != null) line += " at " + pos;
         if (dim != null) line += " in " + dim;
-        return line.length() > 200 ? line.substring(0, 200) : line;
+        return ua.zentix.almighty.platform.PlainText.clip(line, 200);
     }
 
     /** The field at a dotted path (array elements by index); null if absent. */

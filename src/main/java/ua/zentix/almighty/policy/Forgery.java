@@ -65,16 +65,22 @@ public final class Forgery {
         // The game master's own command source carries its display name: with the default "Almighty", vanilla say
         // prints "[Almighty] …", the server's own marker (review of the UI pass); me prints "* Almighty …".
         List<String> path = CommandWalk.path(dispatcher, parsed);
-        if (!path.isEmpty() && (path.get(0).equals("say") || path.get(0).equals("me")) && markerName(ua.zentix.almighty.GmConfig.name())) {
+        if (!path.isEmpty() && (path.get(0).equals("say") || path.get(0).equals("me")) && spellsMarker(fold(ua.zentix.almighty.GmConfig.name()))) {
             return "Below owner, say and me print the game master's name in brackets, as the server's own [Almighty] lines read:"
                     + " use the say method instead";
         }
         return null;
     }
 
-    /** Whether a name, folded, spells the server's marker word (vanilla say would print it as "[Almighty]"). */
-    static boolean markerName(String name) {
-        return lettersOf(fold(name)).contains("almighty");
+    /** The server's marker word, as its own lines start ("[Almighty]"), in the letters {@link #lettersOf} keeps. */
+    static final String MARKER = "almighty";
+
+    /**
+     * Whether folded text ({@link #fold}) spells the marker word in its letters, whatever stands between them: the one
+     * spelling check for names, shown text and components ({@link ComponentCheck}).
+     */
+    static boolean spellsMarker(String folded) {
+        return lettersOf(folded).contains(MARKER);
     }
 
     /**
@@ -85,7 +91,7 @@ public final class Forgery {
     public static String text(String shown) {
         String text = fold(decode(shown));
         String flat = text.replace("\\", "");
-        if (names(flat)) return "Below owner, text may not carry [Almighty] (reserved for the server's own messages)";
+        if (spellsMarker(flat)) return "Below owner, text may not carry [Almighty] (reserved for the server's own messages)";
         if (speakerAny(flat)) {
             return "Below owner, text may not write the game master's name as a speaker (" + ua.zentix.almighty.GmConfig.name()
                     + ": or " + ua.zentix.almighty.GmConfig.name() + " →): that is the shape of its own lines";
@@ -121,17 +127,12 @@ public final class Forgery {
         }
         if (key.isEmpty()) return false;
         Pattern p = Pattern.compile("(?<![\\p{L}\\p{N}_])" + key + "\\s*(?::(?=\\s|$)|→|->|⇒|➜)");
-        return p.matcher(folded.replaceAll("§.", "")).find();
+        return p.matcher(ua.zentix.almighty.platform.PlainText.noFormatting(folded)).find();
     }
 
     /** Whether shown text (a say line, a rule's say) passes for the server's prefix, folded as {@link #text} does. */
     public static boolean prefix(String shown) {
-        return lettersOf(fold(decode(shown))).contains("almighty");
-    }
-
-    /** The name in all the letters of the text (what its components show is read on the parse, {@link ComponentCheck}). */
-    private static boolean names(String flat) {
-        return lettersOf(flat).contains("almighty");
+        return spellsMarker(fold(decode(shown)));
     }
 
     private static Map<Character, Character> lookalikes(String pairs) {

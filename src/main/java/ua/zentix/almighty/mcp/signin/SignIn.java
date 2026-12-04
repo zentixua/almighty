@@ -15,8 +15,6 @@ import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
@@ -30,6 +28,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.LongSupplier;
 import java.util.regex.Pattern;
+import static ua.zentix.almighty.platform.JsonFields.string;
 
 /**
  * Keyless sign-in: the mod as a minimal OAuth 2.1 authorization server (the MCP authorization profile: authorization
@@ -250,14 +249,9 @@ public final class SignIn {
 
     /** A display name: printable, one line, at most 80 characters (it reaches logs and chat). */
     static String displayName(String raw, String fallback) {
-        String n = raw == null ? "" : raw.replaceAll("\\p{Cntrl}", " ").strip();
+        String n = raw == null ? "" : ua.zentix.almighty.platform.PlainText.noControls(raw).strip();
         if (n.isEmpty()) n = fallback == null ? "an MCP client" : fallback;
-        return n.length() > 80 ? n.substring(0, 80) : n;
-    }
-
-    private static String string(JsonObject o, String key) {
-        JsonElement e = o.get(key);
-        return e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isString() ? e.getAsString() : null;
+        return ua.zentix.almighty.platform.PlainText.clip(n, 80);
     }
 
     public synchronized Client client(String id) {
@@ -595,17 +589,7 @@ public final class SignIn {
 
     /** Owner-only, atomic: refresh hashes are not secrets, but the file says who may sign in. */
     private static void write(Path file, String text) throws IOException {
-        Files.createDirectories(file.getParent());
-        Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
-        Files.deleteIfExists(tmp);
-        Files.createFile(tmp);
-        try {
-            Files.setPosixFilePermissions(tmp, PosixFilePermissions.fromString("rw-------"));
-        } catch (UnsupportedOperationException ignored) {
-            // Windows.
-        }
-        Files.writeString(tmp, text, StandardCharsets.UTF_8);
-        Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        ua.zentix.almighty.platform.AtomicFiles.writeSecret(file, text);
     }
 
     // ---- helpers ----
@@ -645,11 +629,9 @@ public final class SignIn {
         return s.endsWith("/") ? s.substring(0, s.length() - 1) : s;
     }
 
+    /** {@code redirect_uris}: an array only (RFC 7591); a lone string is not one and gives none. */
     private static List<String> strings(JsonElement e) {
-        List<String> out = new ArrayList<>();
-        if (e == null || !e.isJsonArray()) return out;
-        for (JsonElement x : e.getAsJsonArray()) if (x.isJsonPrimitive()) out.add(x.getAsString());
-        return out;
+        return e != null && e.isJsonArray() ? ua.zentix.almighty.platform.JsonFields.strings(e) : List.of();
     }
 
     private static String param(String k, String v) {

@@ -234,9 +234,10 @@ final class Steps {
         Vec3 resolve(ServerPlayer p) {
             if (point != null) return point;
             Entity target = null;
-            try {
-                target = Mc.level(p).getEntity(UUID.fromString(entity));
-            } catch (IllegalArgumentException notUuid) {
+            UUID id = ua.zentix.almighty.platform.Uuids.parse(entity);
+            if (id != null) {
+                target = Mc.level(p).getEntity(id);
+            } else {
                 ServerPlayer named = Mc.playerByName(Mc.server(p), entity);
                 if (named != null && named.level() == p.level()) target = named;
             }

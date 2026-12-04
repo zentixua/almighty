@@ -59,7 +59,7 @@ public final class PackKinds {
         CommandSourceStack source = server.createCommandSourceStack().withSuppressedOutput();
         for (var f : files.entrySet()) {
             String path = f.getKey();
-            String text = f.getValue().isJsonPrimitive() ? f.getValue().getAsString() : "";
+            String text = java.util.Objects.requireNonNullElse(ua.zentix.almighty.platform.JsonFields.string(f.getValue()), "");
             String[] seg = path.split("/", 4);
             if (seg.length < 4) continue;
             Set<String> kinds = new LinkedHashSet<>();
@@ -77,8 +77,8 @@ public final class PackKinds {
                     if (r.get("experience") instanceof JsonElement x && x.isJsonPrimitive() && x.getAsDouble() > 0) kinds.add("others.give");
                     if (r.get("recipes") instanceof JsonArray rs && !rs.isEmpty()) kinds.add("others.give");
                     // Its function runs as the player who earns it, as a tick or load function runs (review of #542).
-                    if (r.get("function") instanceof JsonElement fn && fn.isJsonPrimitive()) {
-                        runs.computeIfAbsent("reward", k -> new LinkedHashSet<>()).add(fn.getAsString());
+                    if (ua.zentix.almighty.platform.JsonFields.string(r, "function") instanceof String fn) {
+                        runs.computeIfAbsent("reward", k -> new LinkedHashSet<>()).add(fn);
                     }
                 }
             } else if ((folder.equals("function") || folder.equals("functions")) && path.endsWith(".mcfunction")) {
@@ -89,8 +89,7 @@ public final class PackKinds {
                     String when = tag.substring(0, tag.length() - ".json".length());
                     if (json(text) instanceof JsonObject o && o.get("values") instanceof JsonArray values) {
                         for (JsonElement v : values) {
-                            String id = v.isJsonPrimitive() ? v.getAsString()
-                                    : v instanceof JsonObject vo && vo.get("id") != null && vo.get("id").isJsonPrimitive() ? vo.get("id").getAsString() : null;
+                            String id = v.isJsonPrimitive() ? v.getAsString() : v instanceof JsonObject vo ? ua.zentix.almighty.platform.JsonFields.string(vo, "id") : null;
                             if (id != null) runs.computeIfAbsent(when, k -> new LinkedHashSet<>()).add(id);
                         }
                     }
@@ -160,20 +159,18 @@ public final class PackKinds {
         }
         if (!(e instanceof JsonObject o)) return;
         // A function is named by "function" (1.21.1) or "type" (26.x inline modifiers).
-        String function = o.get("function") instanceof JsonElement fn && fn.isJsonPrimitive() ? fn.getAsString()
-                : o.get("type") instanceof JsonElement ty && ty.isJsonPrimitive() ? ty.getAsString() : null;
+        String function = ua.zentix.almighty.platform.JsonFields.string(o, "function", ua.zentix.almighty.platform.JsonFields.string(o, "type"));
         if (function != null && CUSTOM_FUNCTIONS.contains(function.replace("minecraft:", ""))) kinds.add(ContentLimits.ITEMS_CUSTOM);
         // set_item turns the stack into another item: that item is checked as an entry's is.
-        if (function != null && function.replace("minecraft:", "").equals("set_item") && o.get("item") instanceof JsonElement it && it.isJsonPrimitive()) {
+        if (function != null && function.replace("minecraft:", "").equals("set_item") && ua.zentix.almighty.platform.JsonFields.string(o, "item") instanceof String it) {
             JsonObject stack = new JsonObject();
-            stack.addProperty("id", it.getAsString());
+            stack.addProperty("id", it);
             stack.addProperty("count", 1);
             item(server, stack, "set_item", kinds);
         }
-        if (o.get("type") instanceof JsonElement t && t.isJsonPrimitive() && t.getAsString().replace("minecraft:", "").equals("item")
-                && o.get("name") instanceof JsonElement n && n.isJsonPrimitive()) {
+        if (ua.zentix.almighty.platform.JsonFields.string(o, "type", "").replace("minecraft:", "").equals("item") && ua.zentix.almighty.platform.JsonFields.string(o, "name") instanceof String n) {
             JsonObject stack = new JsonObject();
-            stack.addProperty("id", n.getAsString());
+            stack.addProperty("id", n);
             stack.addProperty("count", 1);
             item(server, stack, "loot entry", kinds);
         }
@@ -223,10 +220,10 @@ public final class PackKinds {
         var dispatcher = server.getCommands().getDispatcher();
         var table = effects.table();
         List<String> lines = new ArrayList<>();
-        for (String raw : ua.zentix.almighty.policy.DenyList.logicalLines(List.of(text.split("\n", -1)))) {
-            String line = raw.strip();
-            if (line.isEmpty() || line.startsWith("#")) continue;
-            if (line.startsWith("$")) {
+        for (String raw : ua.zentix.almighty.policy.FunctionLines.of(text)) {
+            String line = ua.zentix.almighty.policy.FunctionLines.command(raw);
+            if (line == null) continue;
+            if (ua.zentix.almighty.policy.FunctionLines.macro(line)) {
                 kinds.add(ContentLimits.UNCHECKED);
                 continue;
             }

@@ -75,7 +75,7 @@ public final class Summary {
             out.appendCodePoint(cp);
         }
         String s = out.toString();
-        if (s.codePointCount(0, s.length()) > MAX) s = s.substring(0, s.offsetByCodePoints(0, MAX - 1)).strip() + "…";
+        s = ua.zentix.almighty.platform.PlainText.clip(s, MAX);
         if (s.isEmpty() || forged(s) != null) return null;
         return s;
     }

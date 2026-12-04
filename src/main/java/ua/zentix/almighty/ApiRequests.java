@@ -299,13 +299,8 @@ final class ApiRequests {
         }
         String who = a.string("player");
         java.util.UUID player = gm.memory().uuidOf(who);
-        if (player == null) {
-            try {
-                player = java.util.UUID.fromString(who);
-            } catch (IllegalArgumentException e) {
-                throw RpcException.notFound("No player " + who + " in the memory (they have not written to the GM yet)");
-            }
-        }
+        if (player == null) player = ua.zentix.almighty.platform.Uuids.parse(who);
+        if (player == null) throw RpcException.notFound("No player " + who + " in the memory (they have not written to the GM yet)");
         List<String> observations = new ArrayList<>();
         if (a.has("observations")) {
             JsonArray obs = a.array("observations");

@@ -11,7 +11,9 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   or attack target, never the acting player, whose position is only where a rule's commands run, `GameEvents.actor`). `platform/` is the seam: `Platform` (one per
   loader, `Platform.get()`; absent in unit tests, so callers there use `Platform.present()`), `GameEvents` (events
   are plain objects to the core: subscribe, cancel, place, base class), `Setting`, `Reflect` (Mojang-named members;
-  no loader remapping helper). Only `neoforge/`, `fabric/` and `compat/` import a loader or another mod.
+  no loader remapping helper), and the small shared helpers every area uses instead of its own copy: `JsonFields`
+  (lenient JSON field reads), `AtomicFiles` (every saved file, replaced whole), `PlainText` (code-point-safe clips,
+  formatting and control characters out), `Uuids` (a UUID or null). Only `neoforge/`, `fabric/` and `compat/` import a loader or another mod.
   `fabric/` is the same seam on Fabric: `AlmightyFabric` (Fabric API callbacks to the core; `SERVER_STOPPING` in an
   early phase, so GM tickets go first), `FabricConfig` (the same `almighty-common.toml` through NightConfig, bundled
   with Groovy as jar-in-jar; reloaded when the file changes, checked every 40 ticks), `FabricPlatform` (permission

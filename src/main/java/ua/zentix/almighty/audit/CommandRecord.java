@@ -79,7 +79,6 @@ public final class CommandRecord implements CommandRunner.Recorder {
     public static final long MAX_POSITIONS = 2 * CommandVolume.MAX_PER_CALL;
     /** How far around a spawn place new entities count as the command's (passengers, a slime split at once). */
     static final double AT_REACH = 2;
-    private static final java.lang.reflect.Field ORDER = orderField();
 
     /**
      * What writes running on this thread will put back on undo or write themselves ({@code mixin/BlockMixin}): the boxes
@@ -188,8 +187,8 @@ public final class CommandRecord implements CommandRunner.Recorder {
         try {
             var dispatcher = source.getServer().getCommands().getDispatcher();
             for (String line : lines) {
-                String t = line.strip();
-                if (t.isEmpty() || t.startsWith("#")) continue;
+                String t = ua.zentix.almighty.policy.FunctionLines.command(line);
+                if (t == null) continue;
                 ParseResults<CommandSourceStack> parsed = dispatcher.parse(ua.zentix.almighty.policy.CommandWalk.unslash(t), source);
                 if (!CommandWalk.complete(parsed)) continue;
                 all.add(plan(parsed, true));
@@ -388,20 +387,7 @@ public final class CommandRecord implements CommandRunner.Recorder {
 
     /** Whether a selector picks at random ({@code @r}, {@code sort=random}): who it picks now is not who it picks when run. */
     private static boolean random(EntitySelector s) {
-        try {
-            return ORDER != null && ORDER.get(s) == EntitySelectorParser.ORDER_RANDOM;
-        } catch (IllegalAccessException e) {
-            return true;
-        }
-    }
-
-    private static java.lang.reflect.Field orderField() {
-        try {
-            return ua.zentix.almighty.platform.Reflect.field(EntitySelector.class, "order");
-        } catch (IllegalStateException e) {
-            LOG.error("Almighty journal: EntitySelector.order not found; commands with a selector are not recorded", e);
-            return null;
-        }
+        return ((ua.zentix.almighty.mixin.EntitySelectorAccess) s).almighty$order() == EntitySelectorParser.ORDER_RANDOM;
     }
 
     /** Copy what {@code plan} names now; the recording records what changed when {@code after} is called. */
@@ -414,7 +400,6 @@ public final class CommandRecord implements CommandRunner.Recorder {
                 if (ran && plan.unrestorable) change.unrestorable();
             };
         }
-        if (ORDER == null && (!plan.ats.isEmpty() || !plan.players.isEmpty())) change.unrecorded();
         List<Copy> copies = copies(plan.boxes);
         Map<At, Set<UUID>> around = new LinkedHashMap<>();
         for (At at : plan.ats) {

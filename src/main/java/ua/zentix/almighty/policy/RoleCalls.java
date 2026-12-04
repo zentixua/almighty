@@ -29,6 +29,23 @@ public final class RoleCalls {
         return at.toInstant().toEpochMilli();
     }
 
+    /**
+     * When a role or a right given by a call ends: {@code duration} (30m, 3h, 2d) from {@code now}, or {@code until}, the
+     * next {@code HH:MM} in {@code zone} ("tonight": 06:00); 0 (never) with neither. The caller checks which may be given.
+     */
+    public static long end(ua.zentix.almighty.bridge.Args a, ZoneId zone, Instant now) throws RpcException {
+        if (a.has("duration")) {
+            java.time.Duration d = Roles.parse(a.string("duration"));
+            if (d == null) throw RpcException.badRequest("duration such as 30m, 3h, 2d");
+            return now.toEpochMilli() + d.toMillis();
+        }
+        if (a.has("until")) {
+            String u = a.string("until");
+            return until(u.equalsIgnoreCase("tonight") ? "06:00" : u, zone, now);
+        }
+        return 0;
+    }
+
     /** Who may give roles: admins and owners (the {@code role} method and {@code /almighty role} alike). */
     public static boolean givesRoles(Role granter) {
         return granter.atLeast(Role.ADMIN);

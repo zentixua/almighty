@@ -27,6 +27,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.platform.PlainText;
 import ua.zentix.almighty.platform.Platform;
 
 import java.lang.reflect.Array;
@@ -233,7 +234,8 @@ public final class Json {
     }
 
     private static JsonPrimitive text(String s) {
-        return new JsonPrimitive(s.length() > MAX_TEXT ? s.substring(0, MAX_TEXT) + "… (" + s.length() + " characters)" : s);
+        String clipped = PlainText.clip(s, MAX_TEXT + 1);
+        return new JsonPrimitive(clipped.equals(s) ? s : clipped + " (" + s.length() + " characters)");
     }
 
     private static JsonArray numbers(Number... values) {

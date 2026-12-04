@@ -6,6 +6,7 @@ import com.google.gson.JsonParser;
 
 import java.util.Base64;
 import java.util.Set;
+import static ua.zentix.almighty.platform.JsonFields.string;
 
 /**
  * The realtime speech-to-text WebSocket messages of ElevenLabs realtime Scribe models (v2 Realtime, v3 Live; API reference, 29.11.2026): the
@@ -72,10 +73,5 @@ public final class Scribe {
 
     private static String nonNull(String s) {
         return s == null ? "" : s;
-    }
-
-    private static String string(JsonObject o, String key) {
-        JsonElement e = o.get(key);
-        return e != null && e.isJsonPrimitive() ? e.getAsString() : null;
     }
 }

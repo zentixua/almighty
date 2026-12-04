@@ -120,10 +120,8 @@ public final class Api {
     /** Whether a call has no effects: idempotency keys are ignored for it. {@code notes} with {@code text} writes a note. */
     public static boolean readOnly(String method, JsonObject params) {
         return READ_ONLY.contains(method) || (method.equals("notes") && !params.has("text"))
-                || (method.equals("file") && params.has("action") && params.get("action").isJsonPrimitive()
-                && java.util.Set.of("list", "read").contains(params.get("action").getAsString()))
-                || (method.equals("pack") && params.has("action") && params.get("action").isJsonPrimitive()
-                && params.get("action").getAsString().equals("list"));
+                || (method.equals("file") && java.util.Set.of("list", "read").contains(ua.zentix.almighty.platform.JsonFields.string(params, "action", "")))
+                || (method.equals("pack") && "list".equals(ua.zentix.almighty.platform.JsonFields.string(params, "action")));
     }
 
     /** Methods without effects on the world, whatever their parameters. */
@@ -706,7 +704,7 @@ public final class Api {
                     if (requester == null) throw RpcException.badRequest("players: \"all\" or names (without a request there is no one asking)");
                     var only = java.util.Set.of(requester);
                     return CompletableFuture.<JsonElement>completedFuture(packs.add(name, zip, only, required, prompt));
-                } else if (who.isJsonPrimitive() && who.getAsString().equals("all")) {
+                } else if ("all".equals(ua.zentix.almighty.platform.JsonFields.string(who))) {
                     names = java.util.List.of();
                 } else {
                     names = a.strings("players");

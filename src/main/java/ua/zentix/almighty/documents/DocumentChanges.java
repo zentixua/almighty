@@ -12,7 +12,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.concurrent.Executor;
 
 /**
@@ -190,13 +189,6 @@ public final class DocumentChanges implements DocumentStore.Listener {
     }
 
     private static void write(Path f, String text) throws IOException {
-        Files.createDirectories(f.toAbsolutePath().getParent());
-        Path tmp = Files.createTempFile(f.toAbsolutePath().getParent(), f.getFileName().toString(), ".tmp");
-        try {
-            Files.writeString(tmp, text, StandardCharsets.UTF_8);
-            Files.move(tmp, f, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } finally {
-            Files.deleteIfExists(tmp);
-        }
+        ua.zentix.almighty.platform.AtomicFiles.write(f, text);
     }
 }

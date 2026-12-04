@@ -1,7 +1,6 @@
 package ua.zentix.almighty.policy;
 
 import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.RpcException;
@@ -182,13 +181,23 @@ public final class OwnerAsks {
             e.detail("who_can_allow", who);
         }
         if (e.details().has("plain")) return;
-        java.util.List<String> named = new java.util.ArrayList<>();
-        for (JsonElement n : e.details().getAsJsonArray("who_can_allow")) if (n.isJsonPrimitive()) named.add(n.getAsString());
-        String names = named.isEmpty() ? "The server owner"
+        e.detail("plain", plain(e.getMessage(), ua.zentix.almighty.platform.JsonFields.strings(e.details().get("who_can_allow"))));
+    }
+
+    /**
+     * Who can allow it, as a sentence starts: the names ("Ann", "Ann, Bob or Cy"; null, an owner never seen, left
+     * out), or "The server owner" when none is named.
+     */
+    public static String whoCanAllow(java.util.List<String> owners) {
+        java.util.List<String> named = owners.stream().filter(java.util.Objects::nonNull).toList();
+        return named.isEmpty() ? "The server owner"
                 : named.size() == 1 ? named.get(0) : String.join(", ", named.subList(0, named.size() - 1)) + " or " + named.get(named.size() - 1);
-        String why = e.getMessage() == null ? "Refused" : e.getMessage().strip();
-        if (!why.endsWith(".")) why += ".";
-        e.detail("plain", why + " " + names + " can allow it.");
+    }
+
+    /** A refusal's plain line: why (null: "Refused"), then who can allow it ({@link #whoCanAllow}). */
+    public static String plain(String why, java.util.List<String> owners) {
+        String w = why == null ? "Refused" : why.strip();
+        return (w.endsWith(".") ? w : w + ".") + " " + whoCanAllow(owners) + " can allow it.";
     }
 
     /**
@@ -273,8 +282,7 @@ public final class OwnerAsks {
             java.util.List<String> named = new java.util.ArrayList<>();
             for (String n : d) if (n != null) named.add(n);
             named.forEach(who::add);
-            names = named.isEmpty() ? (d.isEmpty() ? null : "The server owner")
-                    : named.size() == 1 ? named.get(0) : String.join(", ", named.subList(0, named.size() - 1)) + " or " + named.get(named.size() - 1);
+            names = d.isEmpty() ? null : whoCanAllow(named);
             if (named.size() < d.size() && !named.isEmpty()) names += " or the server owner";
         }
         e.detail("who_can_allow", who);

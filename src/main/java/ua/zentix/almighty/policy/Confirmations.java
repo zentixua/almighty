@@ -202,13 +202,11 @@ public final class Confirmations {
         JsonElement e = p.get(method.equals("command") ? "commands" : "lines");
         if (e == null) return out;
         JsonObject args = method.equals("function") && p.get("args") instanceof JsonObject o ? o : new JsonObject();
-        List<String> raw = new ArrayList<>();
-        if (e.isJsonPrimitive()) raw.add(e.getAsString());
-        else if (e.isJsonArray()) for (JsonElement x : e.getAsJsonArray()) if (x.isJsonPrimitive()) raw.add(x.getAsString());
-        if (method.equals("function")) raw = DenyList.logicalLines(raw);
+        List<String> raw = ua.zentix.almighty.platform.JsonFields.strings(e);
+        if (method.equals("function")) raw = FunctionLines.logical(raw);
         for (String c : raw) {
             // A macro line ($…) runs with its arguments filled in and without its $.
-            out.add(method.equals("function") && c.strip().startsWith("$") ? DenyList.expand(c.strip().substring(1), args) : c);
+            out.add(method.equals("function") && FunctionLines.macro(c.strip()) ? DenyList.expand(c.strip().substring(1), args) : c);
         }
         return out;
     }
@@ -241,8 +239,9 @@ public final class Confirmations {
             shown.remove(Summary.PARAM);
             text = method + " " + Dispatch.clipped(shown, MAX_SHOWN + 1);
         }
-        // Shown verbatim, never styled by the text itself.
-        return text.replace("§", "").replace('\n', ' ').replace('\r', ' ');
+        // Shown verbatim, never styled by the text itself: only the § goes, so a code's letter stays and the line shows
+        // what was written (PlainText.noFormatting would hide it, as the client does).
+        return ua.zentix.almighty.platform.PlainText.noControls(text.replace("§", ""));
     }
 
     /** A call too long to show in full is refused rather than shown clipped (the decider must see all of it). */

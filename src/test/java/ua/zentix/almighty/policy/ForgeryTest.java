@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -110,6 +111,11 @@ class ForgeryTest {
             }
             assertTrue(Forgery.speaker("Merlin → you: hi") && Forgery.speaker("  merlin: x") && !Forgery.speaker("Ask Merlin about it")
                     && !Forgery.speaker("Merlinda: hi"), "say text");
+            // Read as the client shows it: a § hides whatever follows it, a line break too, so "x§\nMerlin: hi" shows as
+            // one line "xMerlin: hi" (not the speaker shape), while a plain break starts a new line "Merlin: hi".
+            assertTrue(Forgery.speaker("x\nMerlin: hi"), "a new line starting with the speaker");
+            assertFalse(Forgery.speaker("x§\nMerlin: hi"), "shown as xMerlin: hi");
+            assertFalse(Forgery.speaker("x§\n<Merlin>: hi"), "shown as x<Merlin>: hi, a player's chat shape, not the GM's");
             for (String c : new String[] {"say Merlin is here", "say ask Merlin", "tellraw @a \"Merlinda: hi\"", "say time: noon",
                     "say Merlin:hi"}) {
                 assertNull(Forgery.text(c), c);
@@ -138,13 +144,13 @@ class ForgeryTest {
     @Test
     void sayIsJustWordsInText() {
         assertNull(Forgery.text("say hi"), "a bot's chat line that starts with the word say is just words");
-        assertTrue(Forgery.markerName("Almighty") && !Forgery.markerName("Merlin"));
+        assertTrue(Forgery.spellsMarker(Forgery.fold("Al-mighty")) && !Forgery.spellsMarker(Forgery.fold("Merlin")));
     }
 
     /** A function line ending in a backslash continues on the next: the deny list reads the joined command. */
     @Test
     void continuedFunctionLinesAreJoined() {
-        assertEquals(List.of("stop"), DenyList.logicalLines(List.of("sto\\", "  p")));
+        assertEquals(List.of("stop"), FunctionLines.logical(List.of("sto\\", "  p")));
     }
 
     /** The default agent's display name as policy.toml sets it (E7.3). */

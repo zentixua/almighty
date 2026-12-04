@@ -25,7 +25,6 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -1368,6 +1367,8 @@ public final class Journal {
 
     private void load() {
         Path f = dir.resolve("index.json");
+        // A crash mid-save leaves its temporary file behind; the index itself is whole either way.
+        ua.zentix.almighty.platform.AtomicFiles.removeLeftovers(f);
         // No index yet (a crash before any change ended and the index was first saved): change files still count.
         if (!Files.isRegularFile(f)) {
             recover();
@@ -1448,17 +1449,16 @@ public final class Journal {
     /** The writer thread: one change per line, replaced atomically (saves run in order, one at a time). */
     private void write(List<String> entries) {
         try {
-            Files.createDirectories(dir);
-            Path tmp = dir.resolve("index.json.tmp");
-            try (var w = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8)) {
+            ua.zentix.almighty.platform.AtomicFiles.write(dir.resolve("index.json"), false, out -> {
+                var w = new java.io.BufferedWriter(new java.io.OutputStreamWriter(out, StandardCharsets.UTF_8));
                 w.write("[\n");
                 for (int i = 0; i < entries.size(); i++) {
                     w.write(entries.get(i));
                     w.write(i < entries.size() - 1 ? ",\n" : "\n");
                 }
                 w.write("]\n");
-            }
-            Files.move(tmp, dir.resolve("index.json"), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+                w.flush();
+            });
         } catch (IOException e) {
             LOG.warn("Almighty journal: cannot save the index: {}", e.toString());
         }

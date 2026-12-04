@@ -63,12 +63,8 @@ final class ApiViews {
                     viewer = Mc.playerByName(server, name);
                     if (viewer == null) throw RpcException.notFound("Not online: " + name);
                 } else {
-                    UUID id;
-                    try {
-                        id = UUID.fromString(uuid);
-                    } catch (IllegalArgumentException e) {
-                        throw RpcException.badRequest("uuid: " + e.getMessage());
-                    }
+                    UUID id = ua.zentix.almighty.platform.Uuids.parse(uuid);
+                    if (id == null) throw RpcException.badRequest("uuid: not a UUID: " + uuid);
                     for (ServerLevel l : server.getAllLevels()) if (viewer == null) viewer = l.getEntity(id);
                     if (viewer == null) throw RpcException.notFound("No loaded entity " + uuid);
                 }

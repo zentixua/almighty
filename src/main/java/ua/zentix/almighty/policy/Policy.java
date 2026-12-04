@@ -350,11 +350,9 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
         Object o = c.get("owners");
         if (o instanceof List<?> list) {
             for (Object x : list) {
-                try {
-                    owners.add(UUID.fromString(String.valueOf(x).strip()));
-                } catch (IllegalArgumentException e) {
-                    errors.add("owners: not a UUID: " + x + " (owners are UUIDs, not names: names can be taken by others)");
-                }
+                UUID owner = ua.zentix.almighty.platform.Uuids.parse(String.valueOf(x));
+                if (owner != null) owners.add(owner);
+                else errors.add("owners: not a UUID: " + x + " (owners are UUIDs, not names: names can be taken by others)");
             }
         } else if (o != null) {
             errors.add("owners: a list of UUIDs");

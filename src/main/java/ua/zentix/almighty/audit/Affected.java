@@ -97,7 +97,7 @@ public final class Affected {
             Set<Why> why = EnumSet.noneOf(Why.class);
             if (listed(e, "players", mine)) why.add(Why.YOU);
             if (listed(e, "near", mine)) why.add(Why.NEARBY);
-            UUID requester = e.has("requester") ? uuid(e.get("requester").getAsString()) : null;
+            UUID requester = e.has("requester") ? ua.zentix.almighty.platform.Uuids.parse(e.get("requester").getAsString()) : null;
             Map<String, Set<Long>> claim = new HashMap<>();
             List<Long> own = new ArrayList<>();
             for (Journal.Area a : Journal.Area.of(e)) {
@@ -130,14 +130,6 @@ public final class Affected {
         if (!e.has(field)) return false;
         for (var u : e.getAsJsonArray(field)) if (u.getAsString().equals(mine)) return true;
         return false;
-    }
-
-    private static UUID uuid(String s) {
-        try {
-            return UUID.fromString(s);
-        } catch (IllegalArgumentException e) {
-            return null;
-        }
     }
 
     private static String requester(JsonObject e) {

@@ -72,13 +72,8 @@ public final class Personal {
             if (prev.equalsIgnoreCase("on")) return false;
             // UUIDs as the game reads them: groups may drop leading zeros (0-0-0-0-1).
             if (w.matches("[0-9a-fA-F]+(-[0-9a-fA-F]+){4}")) {
-                UUID id;
-                try {
-                    id = UUID.fromString(w);
-                } catch (IllegalArgumentException e) {
-                    return false;
-                }
-                if (!id.equals(requester)) return false;
+                UUID id = ua.zentix.almighty.platform.Uuids.parse(w);
+                if (id == null || !id.equals(requester)) return false;
             }
             // Names: offline and Floodgate names can be 1 or 2 characters, Floodgate ones start with a dot or star.
             String name = w.startsWith(".") || w.startsWith("*") ? w.substring(1) : w;

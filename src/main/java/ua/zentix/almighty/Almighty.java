@@ -25,7 +25,7 @@ public final class Almighty {
 
     public static void tickStart(MinecraftServer server) {
         GmServer gm = GmServer.of(server);
-        if (gm != null) gm.tickStart();
+        if (gm != null) gm.ticks().start();
     }
 
     /**

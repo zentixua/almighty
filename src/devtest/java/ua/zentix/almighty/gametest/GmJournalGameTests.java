@@ -12,6 +12,7 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import ua.zentix.almighty.Almighty;
 import ua.zentix.almighty.GmServer;
+import ua.zentix.almighty.work.Ticks;
 import ua.zentix.almighty.audit.Journal;
 import ua.zentix.almighty.audit.JournalFiles;
 import ua.zentix.almighty.bridge.RpcException;
@@ -546,7 +547,7 @@ public final class GmJournalGameTests {
                 .thenExecute(() -> {
                     // 1 ms per call (as other job tests): a few portions per tick, not the whole build at once.
                     // The hold ends with the test at the latest, even if it fails (other batches share the clock).
-                    held[0] = GmServer.testClock(300);
+                    held[0] = Ticks.testClock(300);
                     try {
                         gm.dispatch().invoke(GM, "build", params("{\"ops\":[{\"op\":\"fill\",\"from\":[%d,%d,%d],\"to\":[%d,%d,%d],\"block\":\"minecraft:stone\"}],\"wait\":0}",
                                 a.getX(), a.getY(), a.getZ(), b.getX(), b.getY(), b.getZ()));
@@ -580,7 +581,7 @@ public final class GmJournalGameTests {
                     }
                 })
                 .thenExecute(() -> {
-                    GmServer.releaseTestClock(held[0]);
+                    Ticks.releaseTestClock(held[0]);
                     check(seen.get().size() < total, "what was written so far is on disk, and only that: " + seen.get().size());
                 })
                 .thenSucceed();

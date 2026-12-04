@@ -207,7 +207,7 @@ public final class GmConsistencyGameTests {
         ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
         String ta = ticket(h, gm, alex, "a smaller world"), tb = ticket(h, gm, bob, "a bigger world");
         long feedAt = gm.feed().read(0, 4096, 0).get("next").getAsLong();
-        int sent = gm.receiptsSent();
+        int sent = gm.receiptSender().receiptsSent();
         // As two workers over the bridge: from another thread (the settle applies), both queued at once, in either order.
         var day = new CompletableFuture<JsonElement>();
         var night = new CompletableFuture<JsonElement>();
@@ -273,7 +273,7 @@ public final class GmConsistencyGameTests {
                     call(gm, "say", params("{\"text\":\"done\",\"to\":[\"cons-day\"],\"for\":\"%s\"}", ta));
                     call(gm, "say", params("{\"text\":\"done\",\"to\":[\"cons-night\"],\"for\":\"%s\"}", tb));
                 })
-                .thenWaitUntil(() -> check(apart[0] || gm.receiptsSent() >= sent + 2, "both receipts go: sent " + (gm.receiptsSent() - sent)
+                .thenWaitUntil(() -> check(apart[0] || gm.receiptSender().receiptsSent() >= sent + 2, "both receipts go: sent " + (gm.receiptSender().receiptsSent() - sent)
                         + ", waiting " + gm.receipts().waiting(ta) + "/" + gm.receipts().waiting(tb)))
                 .thenExecute(() -> {
                     GlobalLane.Entry e = gm.consistency().lane().get(firstLane[0]);

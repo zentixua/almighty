@@ -11,6 +11,7 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import ua.zentix.almighty.Almighty;
 import ua.zentix.almighty.GmServer;
+import ua.zentix.almighty.work.Ticks;
 import ua.zentix.almighty.bridge.Agents;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.platform.Mc;
@@ -143,7 +144,7 @@ public final class GmStatusGameTests {
                     }
                 })
                 .thenExecute(() -> {
-                    check(gm.requestChanges(ids[2]).equals(java.util.List.of(ids[2])), "the group is the standing build alone: " + gm.requestChanges(ids[2]));
+                    check(gm.receiptSender().requestChanges(ids[2]).equals(java.util.List.of(ids[2])), "the group is the standing build alone: " + gm.receiptSender().requestChanges(ids[2]));
                     h.getLevel().getServer().getCommands().performPrefixedCommand(alex.createCommandSourceStack(), "gm undo");
                 })
                 .thenWaitUntil(() -> {
@@ -166,14 +167,14 @@ public final class GmStatusGameTests {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
         // 1 ms per job clock reading for at most this test's time: a failure cannot leave it on for later tests.
-        Object clock = GmServer.testClock(3000);
+        Object clock = Ticks.testClock(3000);
         ServerPlayer alex = player(h, "status-alex", UUID.randomUUID()), bob = player(h, "status-bob", UUID.randomUUID());
         gm.policies().set(owners(alex.getUUID()));
         ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
         String ticket = ticket(h, gm, alex, "build me a floor");
         check(gm.status().thinking(alex.getUUID()), "a message the agent took shows the thinking line");
         loadNow(h, 0, 0, 31, 31);
-        int sent = gm.receiptsSent();
+        int sent = gm.receiptSender().receiptsSent();
         build(h, gm, ticket, 0, 0);
         List<Job> mine = jobsFor(gm, alex.getUUID());
         check(mine.size() == 1, "one job for Alex: " + mine.size());
@@ -200,27 +201,27 @@ public final class GmStatusGameTests {
                 .thenExecuteAfter(11, () -> {
                     check(reply.get().isDone() && !reply.get().isCompletedExceptionally(), "reply: " + reply.get());
                     check(second.get().isDone() && !second.get().isCompletedExceptionally(), "second build: " + second.get());
-                    check(gm.receiptsSent() == sent, "no receipt while a job of the request runs");
+                    check(gm.receiptSender().receiptsSent() == sent, "no receipt while a job of the request runs");
                     check(gm.receipts().waiting(ticket), "the request waits for its receipt");
                 })
                 .thenWaitUntil(() -> check(job.state().finished(), "build still running"))
-                .thenWaitUntil(() -> check(gm.receiptsSent() > sent, "no receipt yet; waiting " + gm.receipts().waiting(ticket)
+                .thenWaitUntil(() -> check(gm.receiptSender().receiptsSent() > sent, "no receipt yet; waiting " + gm.receipts().waiting(ticket)
                         + ", second " + second.get().join() + ", jobs " + gm.jobs().describe()))
                 .thenExecuteAfter(11, () -> {
                     check(job.state() == Job.State.DONE, "build: " + job.describe());
-                    check(gm.receiptsSent() == sent + 1, "one receipt per request: " + (gm.receiptsSent() - sent));
+                    check(gm.receiptSender().receiptsSent() == sent + 1, "one receipt per request: " + (gm.receiptSender().receiptsSent() - sent));
                     check(gm.status().bar(alex.getUUID()) == null, "the bar went with the job");
                     // The request's [Undo] covers both builds: /gm undo finds Alex's latest change, its request has two.
                     long newest = second.get().join().getAsJsonObject().get("change").getAsLong();
-                    check(gm.requestChanges(newest).size() == 2, "the receipt's undo covers the request: " + gm.requestChanges(newest));
+                    check(gm.receiptSender().requestChanges(newest).size() == 2, "the receipt's undo covers the request: " + gm.receiptSender().requestChanges(newest));
                     // E3.11: after a restart the group comes from the journal's index (a journal reopened on its folder
                     // reads it), so [Undo] and /gm undo still revert the whole request.
                     gm.journal().saveIndex();
                     java.util.List<Long> reopened = new ua.zentix.almighty.audit.Journal(h.getLevel().getServer()
                             .getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).resolve("almighty").resolve("changes")).groupOf(newest);
                     check(reopened != null && reopened.size() == 2, "the group in the reopened journal: " + reopened);
-                    gm.forgetRequestGroups();
-                    check(gm.requestChanges(newest).size() == 2, "the group after a restart: " + gm.requestChanges(newest));
+                    gm.receiptSender().forgetRequestGroups();
+                    check(gm.receiptSender().requestChanges(newest).size() == 2, "the group after a restart: " + gm.receiptSender().requestChanges(newest));
                     h.assertBlockPresent(net.minecraft.world.level.block.Blocks.STONE, new BlockPos(0, 2, 0));
                     h.assertBlockPresent(net.minecraft.world.level.block.Blocks.GOLD_BLOCK, new BlockPos(20, 10, 20));
                     h.getLevel().getServer().getCommands().performPrefixedCommand(alex.createCommandSourceStack(), "gm undo");
@@ -231,7 +232,7 @@ public final class GmStatusGameTests {
                     h.assertBlockPresent(net.minecraft.world.level.block.Blocks.AIR, new BlockPos(31, 9, 31));
                 })
                 .thenExecute(() -> {
-                    GmServer.releaseTestClock(clock);
+                    Ticks.releaseTestClock(clock);
                     gm.policies().set(before);
                     h.getLevel().getServer().getPlayerList().remove(alex);
                     h.getLevel().getServer().getPlayerList().remove(bob);
@@ -252,7 +253,7 @@ public final class GmStatusGameTests {
         gm.policies().set(owners(alex.getUUID()));
         ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
         String ticket = ticket(h, gm, alex, "a gold block here please");
-        int sent = gm.receiptsSent();
+        int sent = gm.receiptSender().receiptsSent();
         JsonElement set = gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"setblock %d %d %d minecraft:gold_block\"],\"for\":\"%s\"}",
                 h.absolutePos(new BlockPos(1, 2, 1)).getX(), h.absolutePos(new BlockPos(1, 2, 1)).getY(), h.absolutePos(new BlockPos(1, 2, 1)).getZ(), ticket))
                 .join();
@@ -271,7 +272,7 @@ public final class GmStatusGameTests {
         String ticket2 = ticket(h, gm, alex, "build something");
         gm.dispatch().invoke(GM, "say", params("{\"text\":\"Where: here or at spawn?\",\"to\":[\"done-alex\"],\"for\":\"%s\",\"ask\":true}", ticket2)).join();
         h.runAfterDelay(30, () -> {
-            check(gm.receiptsSent() == sent + 1, "one server receipt, for the kept request only: " + (gm.receiptsSent() - sent));
+            check(gm.receiptSender().receiptsSent() == sent + 1, "one server receipt, for the kept request only: " + (gm.receiptSender().receiptsSent() - sent));
             JsonObject mine = null;
             for (var e : gm.inbox().friction().snapshot(3_600_000L).getAsJsonArray("players")) {
                 if (e.getAsJsonObject().get("uuid").getAsString().equals(alex.getUUID().toString())) mine = e.getAsJsonObject();
@@ -289,7 +290,7 @@ public final class GmStatusGameTests {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
         // 1 ms per job clock reading for at most this test's time: a failure cannot leave it on for later tests.
-        Object clock = GmServer.testClock(400);
+        Object clock = Ticks.testClock(400);
         ServerPlayer alex = player(h, "stop-alex", UUID.randomUUID()), bob = player(h, "stop-bob", UUID.randomUUID());
         try {
             gm.policies().set(owners(alex.getUUID(), bob.getUUID()));
@@ -317,7 +318,7 @@ public final class GmStatusGameTests {
             gm.jobs().cancel(b.id());
             gm.jobs().cancel(own.id());
         } finally {
-            GmServer.releaseTestClock(clock);
+            Ticks.releaseTestClock(clock);
             gm.policies().set(before);
             h.getLevel().getServer().getPlayerList().remove(alex);
             h.getLevel().getServer().getPlayerList().remove(bob);

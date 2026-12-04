@@ -31,6 +31,7 @@ import ua.zentix.almighty.Almighty;
 import ua.zentix.almighty.Api;
 import ua.zentix.almighty.GmConfig;
 import ua.zentix.almighty.GmServer;
+import ua.zentix.almighty.work.Ticks;
 import ua.zentix.almighty.bridge.Args;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.script.ScriptApi;
@@ -241,15 +242,15 @@ public final class GmGameTests {
      */
     @GameTest(template = "floor", batch = "gm_test_clock", timeoutTicks = 100)
     public static void testClockHoldEndsByItself(GameTestHelper h) {
-        Object held = GmServer.testClock(3);
-        long a = GmServer.jobNanos(), b = GmServer.jobNanos();
+        Object held = Ticks.testClock(3);
+        long a = Ticks.jobNanos(), b = Ticks.jobNanos();
         check(b - a >= 1_000_000L, "held: 1 ms per reading: " + (b - a));
         h.runAfterDelay(10, () -> {
-            long c = GmServer.jobNanos(), d = GmServer.jobNanos();
+            long c = Ticks.jobNanos(), d = Ticks.jobNanos();
             check(d >= c && c >= b, "never backwards");
             // Another test may hold the clock now (26.x runs batches side by side): then each reading adds 1 ms.
-            check(d - c < 1_000_000L || GmServer.testClockHeld(), "the hold ended by itself, unreleased: " + (d - c));
-            check(!GmServer.testClockHeldBy(held), "the unreleased hold is gone");
+            check(d - c < 1_000_000L || Ticks.testClockHeld(), "the hold ended by itself, unreleased: " + (d - c));
+            check(!Ticks.testClockHeldBy(held), "the unreleased hold is gone");
             h.succeed();
         });
     }
@@ -262,7 +263,7 @@ public final class GmGameTests {
     @GameTest(template = "floor", batch = "gm_build", timeoutTicks = 400, skyAccess = true)
     public static void buildRunsAcrossTicksAndUndoRestores(GameTestHelper h) {
         // 1 ms per job clock reading for at most this test's time: a failure cannot leave it on for later tests.
-        Object clock = GmServer.testClock(400);
+        Object clock = Ticks.testClock(400);
         BlockPos chest = new BlockPos(20, 2, 20), gold = new BlockPos(21, 2, 20);
         h.setBlock(chest, Blocks.CHEST);
         ChestBlockEntity be = Gt.blockEntity(h, chest, ChestBlockEntity.class);
@@ -321,7 +322,7 @@ public final class GmGameTests {
                     JsonObject r = result(redo.get());
                     check(r.get("state").getAsString().equals("done") && !r.has("conflicts"), "redo: " + r);
                     h.assertBlockPresent(Blocks.STONE, chest);
-                    GmServer.releaseTestClock(clock);
+                    Ticks.releaseTestClock(clock);
                 })
                 .thenSucceed();
     }
@@ -438,7 +439,7 @@ public final class GmGameTests {
     @GameTest(template = "floor", batch = "gm_build_air", timeoutTicks = 400, skyAccess = true)
     public static void unchangedPlacesCountTowardUnits(GameTestHelper h) {
         // 1 ms per job clock reading for at most this test's time: a failure cannot leave it on for later tests.
-        Object clock = GmServer.testClock(400);
+        Object clock = Ticks.testClock(400);
         loadNow(h, 16, 16, 31, 31);
         CompletableFuture<JsonElement> build = call(h, "build", params(
                 "{\"ops\":[{\"op\":\"fill\",\"from\":%s,\"to\":%s,\"block\":\"minecraft:air\"}],\"wait\":50}",
@@ -454,7 +455,7 @@ public final class GmGameTests {
                     JsonObject r = result(build);
                     check(r.get("state").getAsString().equals("done") && r.get("unchanged").getAsLong() == 1024 && r.get("changed").getAsLong() == 0,
                             "air build: " + r);
-                    GmServer.releaseTestClock(clock);
+                    Ticks.releaseTestClock(clock);
                 })
                 .thenSucceed();
     }

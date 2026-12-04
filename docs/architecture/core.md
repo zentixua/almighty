@@ -44,7 +44,9 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
 - `view/`: top-down map (`MapView`, like a vanilla map), side/top/bottom view (`LookView`), blocks as text
   (`BlockText`), PNG without AWT (`Png`).
 
-- Server-thread budget: `GmServer.onMain` from another thread queues the call; queued world calls run at tick end
+- Server-thread budget (`work/Ticks`: the budget, the world-call queue, pacing, the lag guard's events and the jobs'
+  clock; `GmServer.tickEnd` runs the tick's other work around it): `GmServer.onMain` from another thread queues the
+  call; queued world calls run at tick end
   before jobs, sharing `work.ms_per_tick` (at least one call per tick, except after a call that ran past the tick
   length: the queue then waits the ticks that repay that overrun, each repaying the tick length less the server's own
   measured work, at least a tenth, `work/Pacer`, BUG-329: vanilla's watchdog measures how far the server is behind its
@@ -54,7 +56,7 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   throw completes the call's future, never the tick. Lag guard (`work/LagGuard`): average tick above the target
   tick length (`/tick rate`; 50 ms at 20) for 10 s → GM budget a quarter until 10 s below, and, on a world deciding by
   effect, rules made below the owner pause and the bots they drive stop at once (`Rules.pauseForLag`, F9);
-  `lag_guard` feed event (`GmServer.lagUpdate`; when on: `paused_rules`, `bots_stopped`, `gm_mobs`),
+  `lag_guard` feed event (`Ticks.lagUpdate`; when on: `paused_rules`, `bots_stopped`, `gm_mobs`),
   `lag_guard` in `status`. Owner limits (F9, design 3.5-3.6): the profile's `[limits]` per player (the
   agent's own: per agent) over a sliding 10 minutes, summed, below owner, charged with the hourly quotas in
   `Gate.charge` (all or nothing, a `Usage.Need` per rate row with its window): `explosives` (`Effect.explosions`: summoned

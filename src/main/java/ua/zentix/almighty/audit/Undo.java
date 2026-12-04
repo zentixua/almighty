@@ -323,8 +323,8 @@ public final class Undo {
 
             // Pieces of consecutive writes, each within one dimension and 128×128 blocks: a change spread over the map is
             // reverted piece by piece, each leasing only its own chunks; the pieces run one after another from the
-            // last writes back, so the whole change is undone in exact reverse write order (a block beside a piece edge,
-            // such as redstone wire, may rewrite itself when its neighbour changes).
+            // last writes back (a block beside a piece edge, such as redstone wire, may rewrite itself when its
+            // neighbour changes), each bottom up (BuildJob.Snapshot.bottomUp, #587).
             List<List<Integer>> groups = new ArrayList<>();
             List<Integer> piece = null;
             int minX = 0, maxX = 0, minZ = 0, maxZ = 0, pieceDim = -1;

@@ -21,9 +21,11 @@ import ua.zentix.almighty.audit.CommandRecord;
  * updates, so the write's own flag does not reach them, and a block back beside its drop would be duplicated. Anywhere
  * else vanilla drops it: nothing records it, so nothing brings it back.
  *
- * <p>The hook is on {@code Block.dropResources}, the one place every such drop goes through: {@code Level.destroyBlock}
+ * <p>The hook is on {@code Block.dropResources}, where a broken block's own drops go: {@code Level.destroyBlock}
  * (lanterns, torches) and blocks that pop off in {@code neighborChanged} themselves (rails, redstone wire, repeaters)
- * both call it. One thread-local read when no change is open. A mixin because Fabric has no event for a block's drops
+ * both call it. Not covered: a container's contents ({@code Containers.dropContents}; writes clear containers before
+ * they replace them), direct {@code popResource} calls, and blocks that break on a later scheduled tick (sugar cane,
+ * cactus, scaffolding), outside the change. One thread-local read when no change is open. A mixin because Fabric has no event for a block's drops
  * before they spawn; NeoForge's {@code BlockDropsEvent} would serve there, but one mixin serves both loaders.
  */
 @Mixin(Block.class)

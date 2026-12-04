@@ -133,6 +133,8 @@ public final class BuildJob extends Job {
     /** The snapshot index being written now, and the revert's write order ({@link Snapshot#bottomUp}). */
     private int restoreAt, step;
     private int[] order;
+    /** For {@link #pending}: each position's first write in {@link #order}; built on first need. */
+    private it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap firstWrite;
     /** The positions an undo or revert writes, for {@link #partnerWritten}; built on first need. */
     private it.unimi.dsi.fastutil.longs.LongOpenHashSet restored;
 
@@ -177,7 +179,7 @@ public final class BuildJob extends Job {
     }
 
     /**
-     * Revert a journal change in {@code level} (plan 4.9; the one undo, E3.1): positions in reverse write order; each
+     * Revert a journal change in {@code level} (plan 4.9; the one undo, E3.1): positions bottom up ({@link Snapshot#bottomUp}); each
      * goes back to its earlier state only while it still holds the block the change put there (any state of it: wire
      * power, a door opened), and a container only while it holds what the change's write left in it
      * ({@code contents}, the journal's record by position; null: none), otherwise it is a conflict and left.
@@ -245,6 +247,29 @@ public final class BuildJob extends Job {
     }
 
     private void slices(Budget budget) {
+        if (plan != null) writeSlices(budget);
+        else ua.zentix.almighty.audit.CommandRecord.writing(this::pending, () -> writeSlices(budget));
+    }
+
+    /**
+     * Whether this revert has still to write {@code pos}, which holds what the change left there (#587): a block that
+     * pops off there (an undo removing a floor before the torch on it, bottom up) drops nothing, because its own write
+     * ends it as it was before the change anyway. One hash lookup per drop while a revert runs; the map (position to
+     * its first write) is built once per revert piece, linear in its positions.
+     */
+    private boolean pending(ServerLevel at, BlockPos pos) {
+        if (at != level || restore == null) return false;
+        if (firstWrite == null) {
+            firstWrite = new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap(restore.size);
+            firstWrite.defaultReturnValue(-1);
+            // A position written twice goes back through its latest write first (Snapshot.bottomUp).
+            for (int i = 0; i < restore.size; i++) firstWrite.put(restore.pos[i], i);
+        }
+        int i = firstWrite.get(pos.asLong());
+        return i >= 0 && (restore.expect == null || holds(level.getBlockState(pos), restore.expect[i]));
+    }
+
+    private void writeSlices(Budget budget) {
         long[] updated = new long[UNIT];
         //? if >=26.1
         /*BlockState[] before = new BlockState[UNIT];*/
@@ -393,6 +418,7 @@ public final class BuildJob extends Job {
         plan = null;
         restore = null;
         order = null;
+        firstWrite = null;
     }
 
     @Override

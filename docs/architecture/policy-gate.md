@@ -167,7 +167,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   every check (build, commands, rules, bots), and the refusal names it (`GmLimitsGameTests.claimsAreALiftableKind`).
 
 - Words propose rows (E2.14, L4 "words never grant rights"): `grant {kind, role, until|duration|always}`
-  (`GmServer.grant`, node `policy`) writes one time-bound row into `kind-grants.json` (the same rows as the owner's
+  (`policy/RoleChanges.grant`, node `policy`) writes one time-bound row into `kind-grants.json` (the same rows as the owner's
   clicked grants: `until`, `by` as the row's source; never `Roles.NEVER_GRANTED`, never guests or owners). From the
   console, an in-process call or the owner's own request it applies at once and the owner always gets a server-rendered
   receipt of the row with [Undo] (`almighty.grant.receipt`; the call's journal change restores the file); from any

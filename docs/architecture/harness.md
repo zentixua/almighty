@@ -6,7 +6,7 @@ Plugin `plugin/almighty/` (README; marketplaces `.claude-plugin/marketplace.json
 GM skills in Claude and Agent Plugins formats, generated from the jar's notes `data/almighty/almighty/notes/`
 (`scripts/export_skills.py`, CI `--check`); edit the notes, not `skills/`. Alongside it, `mcp/gm/` (README): the GM as one Claude Code session, with the `almighty-chat/` chat channel (Node
 plugin; E5.6: it only wakes the session on what the server addressed to the agent (`events {mine: true}`: `gm`,
-addressed `chat`), a rule's `wake` (a feed event beside the system request, `GmServer.ruleGuard`), a rule turned off,
+addressed `chat`), a rule's `wake` (a feed event beside the system request, `rules/RuleActions`), a rule turned off,
 a stall; the server decides addressing, rights, the deny list and the thinking line for every harness, so the hook
 `crash_guard.py`, `recipes.py` and the channel's own router and permission relay are deleted). Tests: `node --test`
 in `mcp/gm/almighty-chat/`.

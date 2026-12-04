@@ -714,7 +714,7 @@ public final class GmRuleGameTests {
             check(added.has("expires") && added.get("for").getAsString().contains("rule-builder"), "bound to its creator, with a TTL: " + added);
             check(!breaks(h, mine, builder), "canceled where the creator may build");
             // G22 (principle 7): the player stopped is told which rule and whose, and whoami lists it.
-            check(gm.toldCanceled(builder.getUUID(), "keep"), "the stopped player is told");
+            check(gm.ruleActions().toldCanceled(builder.getUUID(), "keep"), "the stopped player is told");
             check(gm.rules().cancelling().stream().anyMatch(r -> r[0].equals("keep") && r[2].contains("rule-builder")),
                     "whoami's list names the rule and its creator");
             // In the spawn zone (deny build) the creator may not build: not canceled.

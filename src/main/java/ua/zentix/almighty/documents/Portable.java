@@ -247,10 +247,7 @@ public final class Portable {
         for (Object[] b : binaries) {
             Path target = (Path) b[0];
             if (!Files.exists(target)) {
-                Files.createDirectories(target.getParent());
-                Path tmp = target.resolveSibling(target.getFileName() + ".tmp");
-                Files.write(tmp, (byte[]) b[1]);
-                Files.move(tmp, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                ua.zentix.almighty.platform.AtomicFiles.write(target, (byte[]) b[1]);
             }
             imported.add((String) b[2]);
         }

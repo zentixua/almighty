@@ -22,7 +22,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -277,13 +276,7 @@ public final class Packs {
             Files.createDirectories(dir);
             Path f = dir.resolve(sha + ".zip");
             if (!Files.isRegularFile(f)) {
-                Path tmp = Files.createTempFile(dir, sha, ".tmp");
-                try {
-                    Files.write(tmp, zip);
-                    Files.move(tmp, f, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-                } finally {
-                    Files.deleteIfExists(tmp);
-                }
+                ua.zentix.almighty.platform.AtomicFiles.write(f, zip);
             }
         } catch (IOException e) {
             throw new RpcException(500, "io", "The pack could not be stored: " + e.getMessage());

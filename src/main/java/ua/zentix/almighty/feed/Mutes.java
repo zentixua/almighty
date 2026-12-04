@@ -9,7 +9,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -72,10 +71,7 @@ public final class Mutes {
         JsonArray a = new JsonArray();
         muted.stream().map(UUID::toString).sorted().forEach(a::add);
         try {
-            Files.createDirectories(file.getParent());
-            Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
-            Files.writeString(tmp, a.toString(), StandardCharsets.UTF_8);
-            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            ua.zentix.almighty.platform.AtomicFiles.write(file, a.toString());
         } catch (IOException e) {
             LOG.warn("Almighty: cannot save {} ({})", file, e.toString());
         }

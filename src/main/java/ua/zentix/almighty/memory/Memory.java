@@ -12,7 +12,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -1135,10 +1134,7 @@ public final class Memory {
         if (shared != null) writes.put(dir.resolve("shared.json"), MemoryJson.sharedJson(shared).toString());
         for (var w : writes.entrySet()) {
             try {
-                Files.createDirectories(w.getKey().getParent());
-                Path tmp = w.getKey().resolveSibling(w.getKey().getFileName() + ".tmp");
-                Files.writeString(tmp, w.getValue(), StandardCharsets.UTF_8);
-                Files.move(tmp, w.getKey(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+                ua.zentix.almighty.platform.AtomicFiles.write(w.getKey(), w.getValue());
             } catch (IOException e) {
                 LOG.warn("Almighty: could not write {}: {}", w.getKey(), e.toString());
             }

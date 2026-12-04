@@ -4,8 +4,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.nio.file.attribute.PosixFilePermissions;
 
 /**
  * The owner's speech-to-text key file, {@code config/almighty/voice.key}: {@code <provider> <key>} on one line (a bare
@@ -47,17 +45,7 @@ public final class VoiceKey {
 
     /** Write the key (owner-only, atomic). */
     public static void write(Path file, String provider, Secret secret) throws IOException {
-        Files.createDirectories(file.getParent());
-        Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
-        Files.deleteIfExists(tmp);
-        Files.createFile(tmp);
-        try {
-            Files.setPosixFilePermissions(tmp, PosixFilePermissions.fromString("rw-------"));
-        } catch (UnsupportedOperationException ignored) {
-            // Non-POSIX (Windows): the directory's default permissions.
-        }
-        Files.writeString(tmp, provider + " " + secret.reveal() + "\n", StandardCharsets.UTF_8);
-        Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        ua.zentix.almighty.platform.AtomicFiles.writeSecret(file, provider + " " + secret.reveal() + "\n");
     }
 
     public static void clear(Path file) throws IOException {

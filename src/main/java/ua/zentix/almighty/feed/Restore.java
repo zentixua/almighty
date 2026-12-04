@@ -48,7 +48,7 @@ public final class Restore {
             List<Affected.Entry> out = new java.util.ArrayList<>();
             for (Affected.Entry e : candidates) {
                 boolean onlyBuild = e.why().equals(java.util.EnumSet.of(Affected.Why.BUILD));
-                if (!onlyBuild || gm.overwroteOwn(e.id(), e.part())) out.add(e);
+                if (!onlyBuild || gm.undo().overwroteOwn(e.id(), e.part())) out.add(e);
             }
             return out;
         }).whenComplete((entries, error) -> server.execute(() -> {
@@ -113,14 +113,14 @@ public final class Restore {
             source.sendFailure(GmMessages.get("almighty.restore.not_yours", lang));
             return 0;
         }
-        if (gm.reverting(id)) {
+        if (gm.undo().reverting(id)) {
             source.sendSuccess(() -> GmMessages.get("almighty.undo.running", lang), false);
             return 0;
         }
         var server = source.getServer();
         java.util.concurrent.CompletableFuture.supplyAsync(() -> {
             try {
-                return gm.revert(id, null, new JsonObject(), 0, entry.part());
+                return gm.undo().revert(id, null, new JsonObject(), 0, entry.part());
             } catch (ua.zentix.almighty.bridge.RpcException e) {
                 throw new java.util.concurrent.CompletionException(e);
             }

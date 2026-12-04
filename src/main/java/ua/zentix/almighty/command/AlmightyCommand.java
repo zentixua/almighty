@@ -240,7 +240,7 @@ public final class AlmightyCommand {
         gm.profile();
         var profile = gm.profiles().active();
         var decision = ua.zentix.almighty.policy.effect.Decide.decide(list,
-                gm.allowance(profile, role, op, ceiling, needed, player.getUUID(), agent));
+                gm.effectDecisions().allowance(profile, role, op, ceiling, needed, player.getUUID(), agent));
         String name = Mc.name(player.getGameProfile());
         for (var e : list) source.sendSuccess(() -> Component.literal("Check " + name + ": " + e.plain()), false);
         source.sendSuccess(() -> Component.literal("Decided (" + profile.name() + ", " + role.id() + "): " + decision.outcome().id()
@@ -467,7 +467,7 @@ public final class AlmightyCommand {
         gm.audit().owner(source.getTextName(), "undo since", time + " " + (who == null ? "all" : who) + (force ? " force" : ""));
         String what = (who == null ? "every agent's changes" : "agent " + who + "'s changes") + " since " + time;
         source.sendSuccess(() -> Component.literal("Undoing " + what + ", newest first…"), true);
-        gm.undoSince(since, who, force).whenComplete((r, e) -> source.getServer().execute(() -> {
+        gm.undo().undoSince(since, who, force).whenComplete((r, e) -> source.getServer().execute(() -> {
             if (e != null) {
                 source.sendFailure(Component.literal("Undo since " + time + " stopped: " + e.getMessage()));
                 return;
@@ -779,7 +779,7 @@ public final class AlmightyCommand {
                 source.sendFailure(ua.zentix.almighty.policy.Prompts.line("almighty.undo.not_yours", lang, String.valueOf(shown)));
                 return 0;
             }
-            if (gm.reverting(id)) {
+            if (gm.undo().reverting(id)) {
                 source.sendSuccess(() -> ua.zentix.almighty.policy.Prompts.line("almighty.undo.running", lang, String.valueOf(shown)), false);
                 return 0;
             }
@@ -797,7 +797,7 @@ public final class AlmightyCommand {
                 if (!ok) return java.util.concurrent.CompletableFuture.completedFuture(false);
                 return java.util.concurrent.CompletableFuture.supplyAsync(() -> {
                     try {
-                        return gm.revert(id, null, new com.google.gson.JsonObject(), 0);
+                        return gm.undo().revert(id, null, new com.google.gson.JsonObject(), 0);
                     } catch (ua.zentix.almighty.bridge.RpcException e) {
                         throw new java.util.concurrent.CompletionException(e);
                     }
@@ -900,7 +900,7 @@ public final class AlmightyCommand {
             return 0;
         }
         // Still running (it may yet fail): said as such, not as done.
-        if (gm.reverting(id)) {
+        if (gm.undo().reverting(id)) {
             source.sendSuccess(() -> ua.zentix.almighty.policy.Prompts.line("almighty.undo.running", lang), false);
             return 0;
         }
@@ -909,7 +909,7 @@ public final class AlmightyCommand {
         // Read and grouped off the server thread (a large change would hold the tick), started on it.
         java.util.concurrent.CompletableFuture.supplyAsync(() -> {
             try {
-                return gm.revert(id, null, new com.google.gson.JsonObject(), 0);
+                return gm.undo().revert(id, null, new com.google.gson.JsonObject(), 0);
             } catch (ua.zentix.almighty.bridge.RpcException e) {
                 throw new java.util.concurrent.CompletionException(e);
             }

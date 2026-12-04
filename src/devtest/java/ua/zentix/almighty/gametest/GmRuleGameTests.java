@@ -301,11 +301,11 @@ public final class GmRuleGameTests {
         var agent = ua.zentix.almighty.bridge.Agents.of(java.util.Map.of("gm", "g".repeat(32))).get("gm");
         var member = new ua.zentix.almighty.policy.Gate.Rights("gm", ua.zentix.almighty.policy.Role.OWNER, ua.zentix.almighty.policy.Role.MEMBER, null);
         var owner = new ua.zentix.almighty.policy.Gate.Rights("gm", ua.zentix.almighty.policy.Role.OWNER, ua.zentix.almighty.policy.Role.OWNER, null);
-        gm.decideKinds(member, java.util.Set.of("blocks"), "Not written");
-        gm.decideKinds(owner, java.util.Set.of("items.never_give", "others.harm"), "Not written");
+        gm.effectDecisions().decideKinds(member, java.util.Set.of("blocks"), "Not written");
+        gm.effectDecisions().decideKinds(owner, java.util.Set.of("items.never_give", "others.harm"), "Not written");
         for (String k : java.util.List.of("items.never_give", "others.harm", "content.unchecked")) {
             try {
-                gm.decideKinds(member, java.util.Set.of(k), "Not written");
+                gm.effectDecisions().decideKinds(member, java.util.Set.of(k), "Not written");
                 throw new GameTestAssertException("a member's pack with " + k + " was let through");
             } catch (ua.zentix.almighty.bridge.RpcException e) {
                 if (e.status() != 403) throw new GameTestAssertException(k + ": " + e);

@@ -225,7 +225,7 @@ public final class Confirmations {
     /**
      * What undo covers for a call before its effects are read: a {@code build} is block writes the journal reverts;
      * anything else claims nothing here (the decision path sets {@link Undo#REVERTIBLE} when every effect it read is
-     * {@code blocks}, {@code GmServer.decide}).
+     * {@code blocks}, {@code EffectDecisions.decide}).
      */
     public static Undo undo(String method) {
         return method.equals("build") ? Undo.REVERTIBLE : Undo.UNSTATED;

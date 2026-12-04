@@ -49,7 +49,7 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   Quotas (`build_blocks`, `give_items`, `summons` = 300) are charged by `Gate.charge` whatever the path (`build`,
   `setblock`/`fill`/`clone`, `give`/`item replace`, `summon`), times the entities an `execute as|at` runs it for,
   all or nothing (`Usage.charge`; whether a call fits is the row's, `RightsTable.HowMuch.fits`), and only for a command its own source can run (by effect: the source at the decided level,
-  `GmServer.decide`; `GmDecideGameTests.memberQuotasChargedByEffect`).
+  `EffectDecisions.decide`; `GmDecideGameTests.memberQuotasChargedByEffect`).
 
 - Effects (feedback F4, `policy/effect/`; deciding since F5 on a world with a profile): every command call is read into `Effect`s from
   vanilla's parse (`EffectReader` over `CommandWalk`, with the source it runs with): the literal path of the command
@@ -100,7 +100,7 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   with no entity target, `Effect.unrestorable`, asks an owner first: the rights table's row `undoable.none`, compiled
   from the profile's `owner_decides_unrestorable`, which minigames and single-player lift; never the owner's own request;
   a cow killed or `time set` runs at once; chat kinds never, G57: a message, title or sound to another player or everyone runs within the speaker's rights) → run). The ask goes to the first owner online, whose yes runs that very call
-  (`GmServer.askOwner`); with none online it is a 403 naming them in `who_can_allow` with `not_online`, a player's
+  (`EffectDecisions.askOwner`); with none online it is a 403 naming them in `who_can_allow` with `not_online`, a player's
   request kept in the owners' inbox (an ask only an owner decides) and the player told, their request closed
   (`Gate.ownerDecidesOffline`; `GmDecideGameTests.whatUndoCannotRestoreAsksTheOwner`, `CheckCommandTest`). The owner's own tables `config/almighty/effects/*.json` load after the data ones and win (read again when a
   file changes). Every world decides by effect from its profile (ADR-4); a world without one gets setup's suggestion
@@ -112,7 +112,7 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   for an admin (`Gate.askAdmins`, 202; `GmDecideGameTests.askAdminByKindOnAProfile`), other methods by their node in
   the gate; `/almighty check` shows the decision in the world's own profile and whether `confirm_first` or `ask_admin`
   lists it. No requester is asked anything but what the owner listed in `[safety] confirm_first` (the default
-  questions are deleted, E1.5); a `command` call is decided by `GmServer.decide` in the server task that then
+  questions are deleted, E1.5); a `command` call is decided by `EffectDecisions.decide` in the server task that then
   runs it (selectors resolved once), as the requester's own source at `Decision.level` (a chat button's own tp too:
   the clicker's request, kind `self.move`, E0.7); a `function` below the owner runs line by line (at most `CommandRunner.MAX_LINES`), each line
   decided at its turn: a refused first line refuses the call, a later one stops the rest and the call answers with

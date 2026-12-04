@@ -125,7 +125,7 @@ public final class GmAuditGameTests {
         java.util.Set<String> kept = gm.pause().agents();
         gm.pause().pause(null);
         try {
-            gm.revert(change, null, new JsonObject(), 0);
+            gm.undo().revert(change, null, new JsonObject(), 0);
             for (int i = 0; i < 200 && !h.getLevel().getBlockState(at).isAir(); i++) gm.jobs().tick(5_000_000L);
             check(h.getLevel().getBlockState(at).isAir(), "the owner's undo froze during a pause of all: " + gm.jobs().describe());
         } finally {

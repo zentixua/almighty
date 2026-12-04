@@ -12,7 +12,7 @@ import java.util.regex.Pattern;
 /**
  * Whether an act the GM did for a player is personal (an item, an effect, their own teleport): the memory's action log
  * shows it to that player alone ({@code GmServer.remember}). A privacy label, never a decision: rights are decided by
- * effect ({@code GmServer.decide}). It moved here from the requester questions E1.5 deleted, and is a text-level
+ * effect ({@code EffectDecisions.decide}). It moved here from the requester questions E1.5 deleted, and is a text-level
  * check, a known exception due to move onto the effect reader's targets (AGENTS.md "Parse, do not pattern-match").
  */
 public final class Personal {

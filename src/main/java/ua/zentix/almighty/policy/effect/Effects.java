@@ -144,7 +144,7 @@ public final class Effects {
 
     /**
      * The same for a requesting {@code player} (null: nobody asked), whose permission plugin values are rows (F15): one
-     * table of {@code profile} and {@code granted} compiled for this call (the server's own is {@code GmServer.allowance}).
+     * table of {@code profile} and {@code granted} compiled for this call (the server's own is {@code EffectDecisions.allowance}).
      */
     public static Decide.Allowance allowance(Profiles.Profile profile, Role role, int opLevel, Role ceiling, int levelNeeded, Set<String> granted,
                                              java.util.UUID player) {

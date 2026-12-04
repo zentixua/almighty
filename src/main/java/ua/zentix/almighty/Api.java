@@ -221,15 +221,15 @@ public final class Api {
                 List<String> typed = a.strings("commands");
                 if (typed.size() == 1 && ua.zentix.almighty.policy.DenyList.plainStop(typed.get(0))) {
                     // Decided on the fixed line, never on the agent's text (kind server.restart, review of E6.1).
-                    if (r != null) gm.decide(a.caller(), r, "command", a.raw(), List.of("stop"), true);
+                    if (r != null) gm.effectDecisions().decide(a.caller(), r, "command", a.raw(), List.of("stop"), true);
                     return gm.stopServer();
                 }
                 // An agent's call is decided by effect here (one path, E1.6); a chat button's own tp too, as the clicker's
                 // own request (kind self.move, E0.7).
                 if (r != null) {
                     // F5: decided by effect in this task, then run; no question but a map reset's.
-                    var decided = gm.decide(a.caller(), r, "command", a.raw(), cmds, true);
-                    gm.commandZone(a, decided.as(), false);
+                    var decided = gm.effectDecisions().decide(a.caller(), r, "command", a.raw(), cmds, true);
+                    gm.effectDecisions().commandZone(a, decided.as(), false);
                     // Box holds and the global lane (VISION V22), as on the path below: claimed before anything is charged.
                     List<String> lines = a.strings("commands");
                     var shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, decided.as()), lines,
@@ -238,8 +238,8 @@ public final class Api {
                     return undoable(decided.effects(), commandsRecorded(gm, a, decided.as(), shapes, lines));
                 }
                 // In-process (the console, the server, GameTest): level 4, nothing decided or charged.
-                CommandRunner.As as = gm.commandAs(null);
-                gm.commandZone(a, as, false);
+                CommandRunner.As as = gm.effectDecisions().commandAs(null);
+                gm.effectDecisions().commandZone(a, as, false);
                 // Box holds and the global lane (VISION V22): refuse block edits where another request's work is held,
                 // record global settings in the order they ran.
                 List<String> lines = a.strings("commands");
@@ -260,8 +260,8 @@ public final class Api {
             }
             return gm.onMain(() -> {
                 // In-process: level 4, the whole function at once.
-                CommandRunner.As as = gm.commandAs(null);
-                gm.commandZone(a, as, true);
+                CommandRunner.As as = gm.effectDecisions().commandAs(null);
+                gm.effectDecisions().commandZone(a, as, true);
                 // Box holds (VISION V22): lines whose edit box is known before they run (no macro, no moving execute).
                 var shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, as), a.strings("lines"), true);
                 // E3.2: the global settings its lines change go into its change.
@@ -318,12 +318,12 @@ public final class Api {
                 if (player == null) throw RpcException.badRequest("change: \"latest\" is the requester's latest change; pass for (their ticket)");
                 JsonObject c = gm.journal().latestFor(player);
                 if (c == null) throw RpcException.notFound("No change made for this player to undo");
-                return gm.revert(c.get("id").getAsLong(), a.caller(), a.raw(), waitSeconds(a));
+                return gm.undo().revert(c.get("id").getAsLong(), a.caller(), a.raw(), waitSeconds(a));
             }
-            if (a.has("change")) return gm.revert(a.longValue("change", 0, 1, Long.MAX_VALUE), a.caller(), a.raw(), waitSeconds(a));
+            if (a.has("change")) return gm.undo().revert(a.longValue("change", 0, 1, Long.MAX_VALUE), a.caller(), a.raw(), waitSeconds(a));
             long id = a.integer("job", 1, Integer.MAX_VALUE);
             // One undo (E3.1): a job's undo is the revert of the journal change it wrote into, with the same rules and
-            // rights (another's needs undo.any, a redo the owner: GmServer.revert). The answer keeps the job undo's
+            // rights (another's needs undo.any, a redo the owner: Undo.revert). The answer keeps the job undo's
             // shape: the first revert piece's job description, with undo_of and the reverted change.
             long change;
             try {
@@ -346,7 +346,7 @@ public final class Api {
             final long reverting = change;
             CompletableFuture<JsonElement> reverted;
             try {
-                reverted = gm.revert(change, a.caller(), a.raw(), waitSeconds(a));
+                reverted = gm.undo().revert(change, a.caller(), a.raw(), waitSeconds(a));
             } catch (RpcException e) {
                 // As the job undo answered: a refusal is a failed future, never a throw from the call.
                 return CompletableFuture.failedFuture(e);
@@ -515,7 +515,7 @@ public final class Api {
             if (spec.decl() != null && !owner) for (ua.zentix.almighty.rules.Declarative.Action c : spec.decl().actions("command")) templates.add(c.text());
             return gm.onMain(() -> {
                 // E1.2: by effect, each command template is decided as the creator now (a kind they lack is refused at add).
-                if (!templates.isEmpty()) gm.decideRuleTemplates(mine, templates);
+                if (!templates.isEmpty()) gm.effectDecisions().decideRuleTemplates(mine, templates);
                 return gm.rules().add(spec, c -> admin || sameCreator(c, mine));
             });
         });
@@ -1346,8 +1346,8 @@ public final class Api {
         }
         if (lines.size() > CommandRunner.MAX_LINES) throw RpcException.badRequest("lines: at most " + CommandRunner.MAX_LINES + " lines");
         if (r.effective() == ua.zentix.almighty.policy.Role.OWNER) {
-            var decided = gm.decide(a.caller(), r, "function", a.raw(), lines, true);
-            gm.commandZone(a, decided.as(), true);
+            var decided = gm.effectDecisions().decide(a.caller(), r, "function", a.raw(), lines, true);
+            gm.effectDecisions().commandZone(a, decided.as(), true);
             // Box holds (VISION V22): the owner's own work holds its boxes too (it is not refused by them).
             var shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, decided.as()), lines, true);
             // E3.2: the global settings its lines change go into its change (one go: vanilla runs the function).
@@ -1358,11 +1358,11 @@ public final class Api {
         int ran = 0;
         long volume = 0;
         for (String line : lines) {
-            GmServer.ByEffect decided;
+            ua.zentix.almighty.policy.effect.EffectDecisions.ByEffect decided;
             Args lineArgs = oneLine(a, line);
             List<ua.zentix.almighty.policy.CommandZones.Shape> shapes;
             try {
-                decided = gm.decide(a.caller(), r, "function", a.raw(), java.util.List.of(line), ran == 0);
+                decided = gm.effectDecisions().decide(a.caller(), r, "function", a.raw(), java.util.List.of(line), ran == 0);
                 // The call's volume bound over its lines so far (E2.10): a line that would pass it stops here.
                 volume += CommandVolume.of(decided.effects());
                 CommandVolume.check(volume);
@@ -1383,10 +1383,10 @@ public final class Api {
                 out.add("stopped", stopped);
                 return out;
             }
-            gm.commandZone(lineArgs, decided.as(), false);
+            gm.effectDecisions().commandZone(lineArgs, decided.as(), false);
             // The global lane (VISION V22): this line's setting is recorded once it ran.
             gm.gate().charge(a.caller().name(), a.caller().requester(), decided.takes(), decided.explosions(), decided.size());
-            final GmServer.ByEffect lineDecided = decided;
+            final ua.zentix.almighty.policy.effect.EffectDecisions.ByEffect lineDecided = decided;
             // The lane and the journal (E3.2): the line's global setting is numbered and recorded once it ran.
             for (JsonElement res : undoable(lineDecided.effects(), gm.consistency().runRecorded(a.caller(), a.raw(), shapes, java.util.List.of(line),
                     i -> CommandRunner.commands(server, lineArgs, lineDecided.as()).getAsJsonArray())).getAsJsonArray()) {
@@ -1495,7 +1495,7 @@ public final class Api {
                     }
                 }
                 // G66: decided by kind (blocks; world.explosive for TNT, G65) where it builds, as a command's fill is.
-                gm.decideBuild(buildRights, a.raw(), level, new int[]{b[0], b[1], b[2]}, new int[]{b[3], b[4], b[5]}, explosiveBlocks);
+                gm.effectDecisions().decideBuild(buildRights, a.raw(), level, new int[]{b[0], b[1], b[2]}, new int[]{b[3], b[4], b[5]}, explosiveBlocks);
                 // Principle 5: fire, a fluid or an explosive it places spreads, flows or explodes on later ticks, which
                 // undo cannot take back (a command placing them asks the same row, Effect.spreads): an owner decides first.
                 if (!spreading.isEmpty() || explosiveBlocks > 0) {

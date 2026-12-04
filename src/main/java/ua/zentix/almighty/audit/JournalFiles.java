@@ -35,8 +35,8 @@ import java.util.function.Function;
  *
  * <p>Record types of a change file: 0 a block state of the palette, 1 a dimension, 2 a block write, 3 a block write
  * with block entity data before, 4 the header (who and what), 5 a player delta, 7 a summoned entity with the player it
- * was summoned at (6: the same without that player, still read), 8 what a build write left in a container, 9 a global setting, 10 a block entity's data
- * before an edit, 11 its data at the change's end.
+ * was summoned at (6: the same without that player, still read), 8 what a build write left in a container, 9 a global
+ * setting, 10 a block entity's data before an edit, 11 its data at the change's end.
  */
 public final class JournalFiles {
     /** One line per change in the index ({@link #line}). */

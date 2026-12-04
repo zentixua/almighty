@@ -1178,7 +1178,7 @@ public final class Memory {
     private void loadShared(JsonObject shared) {
         // The counter first (a file failing later still keeps new ids past the old); the rest is read whole before any is kept.
         nextAgreement = shared.get("next_agreement").getAsLong();
-        SharedState read = MemoryJson.sharedFrom(shared);
+        SharedState read = MemoryJson.sharedFrom(shared); // its counter is the one already read above
         agreements.addAll(read.agreements());
         for (Project x : read.projects()) projects.put(x.name(), x);
         secretAt.putAll(read.secretAt());

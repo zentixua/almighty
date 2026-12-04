@@ -63,8 +63,13 @@ public final class Reloads {
      * …)}: a plain reload.
      */
     public static Change asked(MinecraftServer server, CommandSourceStack source, String command) {
+        return asked(server.getCommands().getDispatcher(), source, command);
+    }
+
+    /** {@link #asked(MinecraftServer, CommandSourceStack, String)} on a given dispatcher (the deny list's read). */
+    public static Change asked(com.mojang.brigadier.CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command) {
         String text = ua.zentix.almighty.policy.CommandWalk.unslash(command);
-        var parsed = server.getCommands().getDispatcher().parse(text, source);
+        var parsed = dispatcher.parse(text, source);
         if (!parsed.getExceptions().isEmpty() || parsed.getReader().canRead()) return null;
         CommandContextBuilder<CommandSourceStack> c = parsed.getContext();
         if (c.getChild() != null) return null;

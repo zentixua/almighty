@@ -73,8 +73,6 @@ public final class DenyList {
     /** Commands whose coordinates place, load or move something there: refused in a mod's unsafe region (E2.9). */
     private static final java.util.Set<String> FAR = java.util.Set.of("teleport", "spreadplayers", "fill", "clone", "setblock",
             "place", "forceload");
-    /** The reload wrapper's lines as text (E6.2: {@link #plainReload}, what {@code act/Reloads} takes off the tick). */
-    private static final Pattern PLAIN_RELOAD = Pattern.compile("^(reload|datapack\\s+(enable|disable))\\b", Pattern.CASE_INSENSITIVE);
     /** A number in a JSON string a build or area call carries ("20000000 64 0"): a plain token. */
     private static final Pattern NUMBER = Pattern.compile("(?<![\\w.~^])-?\\d+(?:\\.\\d+)?");
     private static final Pattern MACRO = Pattern.compile("\\$\\((\\w+)\\)");
@@ -139,8 +137,9 @@ public final class DenyList {
                 // The one stop that passes: a command call whose only line is stop (E6.1, the restart wrapper).
                 if (cs.size() == 1 && plainStop(cs.get(0))) return null;
                 for (String c : cs) {
-                    // E6.2: a plain reload or datapack enable|disable line runs off the tick (act/Reloads).
-                    if (plainReload(c)) continue;
+                    // E6.2: a reload or datapack enable|disable line runs off the tick (act/Reloads), read on the same
+                    // parse the wrapper reads; any other shape is checked here and runs as vanilla would.
+                    if (ua.zentix.almighty.act.Reloads.asked(dispatcher, CommandWalk.full(source), c) != null) continue;
                     String why = command(dispatcher, source, c, false);
                     if (why != null) return why;
                 }
@@ -275,17 +274,6 @@ public final class DenyList {
             Double v = numbers.get(name);
             return v == null ? Double.NEGATIVE_INFINITY : v;
         }
-    }
-
-    /**
-     * Whether a command line is a plain {@code reload} or {@code datapack enable|disable …} (E6.2): written as the game
-     * reads it, with no control or format characters and nothing before it, so the reload wrapper's parse sees exactly
-     * what vanilla would run; any other shape is read on the parse and refused (vanilla would run it the blocking way).
-     */
-    static boolean plainReload(String command) {
-        if (command == null || command.codePoints().anyMatch(c -> Character.isISOControl(c) || Character.getType(c) == Character.FORMAT)) return false;
-        String c = CommandWalk.unslash(command);
-        return !c.isEmpty() && !Character.isWhitespace(c.charAt(0)) && PLAIN_RELOAD.matcher(c).find();
     }
 
     /**

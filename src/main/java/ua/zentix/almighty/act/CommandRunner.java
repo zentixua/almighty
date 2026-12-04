@@ -165,7 +165,7 @@ public final class CommandRunner {
      * the command would run (lead's F1: a request is not sent for confirmation when it would fail anyway).
      */
     public static int levelNeeded(MinecraftServer server, Args args, As who, String command) throws RpcException {
-        String text = command.startsWith("/") ? command.substring(1) : command;
+        String text = ua.zentix.almighty.policy.CommandWalk.unslash(command);
         return levelNeeded(server, sourceFor(server, args, who), text, who.level());
     }
 
@@ -234,10 +234,10 @@ public final class CommandRunner {
                 throw new IllegalArgumentException("denied: reload and datapack enable|disable run only through the game master's own reload");
             }
             if (change != null && ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm) {
-                LOG.info("GM: /{} (off the tick)", command.startsWith("/") ? command.substring(1) : command);
+                LOG.info("GM: /{} (off the tick)", ua.zentix.almighty.policy.CommandWalk.unslash(command));
                 gm.reloads().request(change);
                 JsonObject started = new JsonObject();
-                started.addProperty("command", command.startsWith("/") ? command.substring(1) : command);
+                started.addProperty("command", ua.zentix.almighty.policy.CommandWalk.unslash(command));
                 started.addProperty("ok", true);
                 started.addProperty("reload", "started");
                 JsonArray out = new JsonArray();
@@ -247,7 +247,7 @@ public final class CommandRunner {
                 continue;
             }
             Capture capture = new Capture();
-            String text = command.startsWith("/") ? command.substring(1) : command;
+            String text = ua.zentix.almighty.policy.CommandWalk.unslash(command);
             CommandSourceStack source = source(server, level, pos, capture, who);
             if (as != null && as.level() instanceof ServerLevel own) {
                 source = source.withEntity(as).withLevel(own).withPosition(as.position()).withRotation(as.getRotationVector());

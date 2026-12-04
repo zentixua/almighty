@@ -147,7 +147,7 @@ final class PolicyCommands {
             source.sendFailure(Component.literal("Roles are given by admins and the console"));
             return 0;
         }
-        if (!granter.atLeast(ua.zentix.almighty.policy.Role.ADMIN)) {
+        if (!ua.zentix.almighty.policy.RoleCalls.givesRoles(granter)) {
             source.sendFailure(Component.literal("Only admins and owners give roles"));
             return 0;
         }

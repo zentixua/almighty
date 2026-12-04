@@ -39,6 +39,11 @@ public final class Dims {
         return level;
     }
 
+    /** A dimension id as written ({@code the_nether} or {@code minecraft:the_nether}) with its namespace. */
+    public static String id(String written) {
+        return written.contains(":") ? written : "minecraft:" + written;
+    }
+
     public static String id(ServerLevel level) {
         return Mc.id(level.dimension()).toString();
     }

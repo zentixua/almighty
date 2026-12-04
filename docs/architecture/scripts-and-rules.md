@@ -47,8 +47,9 @@ add time); say with `speak.reply` or `speak.all`; commands as the creator (their
 ceiling, the agent at its floor's level at the event's place), through the deny list and `CommandZones`; on a
 by-effect world the filled command is decided by effect as the creator (`EffectDecisions.decideRule`; G126: what it does to another player is unrestorable, a rule keeps no player; kinds in the profile
 with the owner's grants, the role's level, content limits, amounts read at that level; what undo cannot restore is refused, an owner's question at each fire), and a
-refusal for rights turns the rule off at that fire (`Guard.TURNS_OFF`; E1.2, `GmRuleGameTests.ruleCommandsAreDecidedByEffect`). Below
-admin, `rule.remove` (and a same-named `rule.add`) touches only rules made for you. The creator's rights are
+refusal for rights turns the rule off at that fire (`Guard.TURNS_OFF`; E1.2, `GmRuleGameTests.ruleCommandsAreDecidedByEffect`). Without
+`undo.any` (an admin's by default, a row of the rights table), `rule.remove` (and a same-named `rule.add`) touches only
+rules made for you. The creator's rights are
 cached per rule for a second or until the policy or a role changes (`Policies.CHANGES`); a script rule needs
 `engine` again, a rule with commands `command`. A rule's command template gets a command call's checks at add time
 (no `run_command`/`suggest_command`/`[Almighty]`; by effect a template without `{fields}` is decided as the creator, so a kind they lack is refused at add); a say is a

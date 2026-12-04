@@ -479,7 +479,7 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                     if (!Set.of("dim", "from", "to", "deny", "agent_may").contains(k.getKey())) errors.add(key + ": unknown key " + k.getKey());
                 }
                 String dim = t.get("dim") == null ? "minecraft:overworld" : String.valueOf(t.<Object>get("dim"));
-                if (!dim.contains(":")) dim = "minecraft:" + dim;
+                dim = ua.zentix.almighty.world.Dims.id(dim);
                 if (net.minecraft.resources.ResourceLocation.tryParse(dim) == null) errors.add(key + ".dim: a dimension id such as \"overworld\" or \"minecraft:the_nether\"");
                 int[] from = point(t.get("from"), key + ".from", errors), to = point(t.get("to"), key + ".to", errors);
                 Set<String> deny = nodes(t.get("deny"), key + ".deny", errors, Zone.DENIABLE),

@@ -105,7 +105,7 @@ public final class Effects {
         for (String c : commands) {
             String line = c.strip();
             if (line.isEmpty() || line.startsWith("#")) continue;
-            String text = line.startsWith("/") ? line.substring(1) : line;
+            String text = ua.zentix.almighty.policy.CommandWalk.unslash(line);
             for (int l = 0; l <= 4; l++) {
                 if (CommandWalk.complete(dispatcher.parse(text, Mc.withLevel(source, l)))) {
                     max = Math.max(max, l);

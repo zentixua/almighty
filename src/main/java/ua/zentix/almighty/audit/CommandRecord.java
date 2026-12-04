@@ -176,7 +176,7 @@ public final class CommandRecord implements CommandRunner.Recorder {
             for (String line : lines) {
                 String t = line.strip();
                 if (t.isEmpty() || t.startsWith("#")) continue;
-                ParseResults<CommandSourceStack> parsed = dispatcher.parse(t.startsWith("/") ? t.substring(1) : t, source);
+                ParseResults<CommandSourceStack> parsed = dispatcher.parse(ua.zentix.almighty.policy.CommandWalk.unslash(t), source);
                 if (!CommandWalk.complete(parsed)) continue;
                 all.add(plan(parsed, true));
             }

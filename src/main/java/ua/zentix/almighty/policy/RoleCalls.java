@@ -29,6 +29,11 @@ public final class RoleCalls {
         return at.toInstant().toEpochMilli();
     }
 
+    /** Who may give roles: admins and owners (the {@code role} method and {@code /almighty role} alike). */
+    public static boolean givesRoles(Role granter) {
+        return granter.atLeast(Role.ADMIN);
+    }
+
     /**
      * Whether the agent, acting on its own, would grant something by setting {@code neu} (null clears) ending at
      * {@code until} (0: never) over the stored grant {@code granted} (null: none). A stored grant outlives op levels,

@@ -169,7 +169,7 @@ public record Effect(String command, boolean parsed, List<String> path, String m
 
     /** One plain line: {@code /tp Bob ~ ~ ~ → others.move (Bob)}. */
     public String plain() {
-        StringBuilder b = new StringBuilder("/").append(command.startsWith("/") ? command.substring(1) : command).append(" → ");
+        StringBuilder b = new StringBuilder("/").append(ua.zentix.almighty.policy.CommandWalk.unslash(command)).append(" → ");
         if (!parsed) return b.append("does not parse (the game refuses it)").toString();
         b.append(String.join(" + ", kinds()));
         if (!others.isEmpty()) b.append(" (").append(String.join(", ", others.values())).append(')');

@@ -66,7 +66,7 @@ public final class EffectReader {
     public static Effect read(MinecraftServer server, CommandSourceStack source, String command, UUID requester, Predicate<String> isBot,
                               EffectTable table) {
         var dispatcher = server.getCommands().getDispatcher();
-        String text = command.startsWith("/") ? command.substring(1) : command;
+        String text = ua.zentix.almighty.policy.CommandWalk.unslash(command);
         String refusal = null;
         ContentLimits.Amounts amounts = ContentLimits.Amounts.NONE;
         Map<String, String> content = Map.of();

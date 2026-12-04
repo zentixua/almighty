@@ -72,7 +72,7 @@ public final class CommandZones {
      */
     public static Shape shape(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command,
                               ua.zentix.almighty.policy.effect.EffectTable table) {
-        String text = command.startsWith("/") ? command.substring(1) : command;
+        String text = CommandWalk.unslash(command);
         Vec3 at = source.getPosition();
         int[] here = {(int) Math.floor(at.x), (int) Math.floor(at.y), (int) Math.floor(at.z)};
         ParseResults<CommandSourceStack> parsed = dispatcher.parse(text, source);

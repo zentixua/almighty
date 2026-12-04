@@ -359,7 +359,7 @@ public final class Consistency {
         if (testQuiet != null && testQuiet.contains(key)) return;
         String player = player(caller, params);
         String command = line.strip();
-        if (command.startsWith("/")) command = command.substring(1);
+        command = ua.zentix.almighty.policy.CommandWalk.unslash(command);
         List<GlobalLane.Entry> tell = new ArrayList<>();
         String ticket = caller.requester() != null && params.get("for") instanceof com.google.gson.JsonPrimitive t ? t.getAsString() : null;
         GlobalLane.Entry e = lane.changed(s.global(), command, key, caller.requester(), ticket, player, caller.name(), tell);

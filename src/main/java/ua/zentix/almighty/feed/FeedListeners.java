@@ -115,7 +115,7 @@ public final class FeedListeners {
     /** A private message between players, /gm or /almighty: never in the feed, nor in a rule's output (plan 4.6). */
     public static boolean privateCommand(String command) {
         String root = command.strip().split("\\s+", 2)[0].toLowerCase(Locale.ROOT);
-        if (root.startsWith("/")) root = root.substring(1);
+        root = ua.zentix.almighty.policy.CommandWalk.unslash(root);
         return PRIVATE.contains(root);
     }
 

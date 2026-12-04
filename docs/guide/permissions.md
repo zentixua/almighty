@@ -14,7 +14,7 @@ Every player and every agent has one of five roles. Each includes everything bel
 | Role | Who has it without a permission plugin | What it allows by default |
 |---|---|---|
 | owner | Players listed in `owners` (verified), the console | Everything: scripts, rules with scripts, any command |
-| admin | Operators of level 3 or 4 | Look at other players, creative bots, undo anyone's changes, read the audit log, decide requests above a player's rights |
+| admin | Operators of level 3 or 4 | Look at other players, creative bots, undo anyone's changes and remove their rules, read the audit log, decide requests above a player's rights |
 | builder | Operators of level 2 | Keep areas loaded, add rules without scripts, run scripts the owner approved |
 | member | Every verified player on a friends' server, operators of level 1 | Build, give themselves items, bots in survival, speak to everyone, write world notes |
 | guest | Every other verified player on a public server, every unverified player | Look at the world, read notes, get private answers, run commands at their own operator level |
@@ -142,7 +142,7 @@ a node whose default is admin or owner. Changes apply within two seconds.
 | `almighty.observe.players` | admin | Look at other players: where they are and what they see |
 | `almighty.bots.admin` | admin | Creative or spectator bots, client packets, skins |
 | `almighty.bots.disguise` | owner | Bots that look like players: no `[bot]` marker, or a name or skin of a player your server knows. Lower it in your own `config/almighty/rights/` file; joining players are then told |
-| `almighty.undo.any` | admin | Undo other agents' and players' changes |
+| `almighty.undo.any` | admin | Undo other agents' and players' changes; remove or replace rules made for others |
 | `almighty.audit` | admin | Read the audit log |
 | `almighty.approve` | admin | Decide players' commands above their rights (`ask_admin`) |
 | `almighty.engine` | owner | Scripts and rules with scripts: code in the server's Java process |

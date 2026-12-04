@@ -752,6 +752,10 @@ public final class GmRuleGameTests {
             call(gm, "rule.add", "{\"event\":\"" + Gt.BREAK_EVENT + "\",\"name\":\"theirs\",\"when\":" + when + ",\"then\":[\"cancel\"],\"for\":\"" + t + "\"}");
             gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nfloor = \"builder\""));
             check(refused(gm, "rule.remove", "{\"name\":\"theirs\"}").status() == 403, "only its creator or an admin removes it");
+            // Who removes others' rules is the table's undo.any row: granted to the builder floor, the agent may.
+            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nfloor = \"builder\"\n[agents.gm.grant]\nbuilder = [\"undo.any\"]"));
+            call(gm, "rule.remove", "{\"name\":\"theirs\"}");
+            check(state(gm, "theirs").equals("gone"), "undo.any granted: removed: " + state(gm, "theirs"));
         } finally {
             for (String n : new String[]{"keep", "short", "theirs", "probe", "mute", "owners", "click", "ownerShort"}) {
                 try {

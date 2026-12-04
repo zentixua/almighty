@@ -284,7 +284,7 @@ public final class DenyList {
      */
     static boolean plainReload(String command) {
         if (command == null || command.codePoints().anyMatch(c -> Character.isISOControl(c) || Character.getType(c) == Character.FORMAT)) return false;
-        String c = command.startsWith("/") ? command.substring(1) : command;
+        String c = CommandWalk.unslash(command);
         return !c.isEmpty() && !Character.isWhitespace(c.charAt(0)) && PLAIN_RELOAD.matcher(c).find();
     }
 

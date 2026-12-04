@@ -723,7 +723,7 @@ public final class GmGateGameTests {
             java.nio.file.Files.writeString(file, "{\"defaults\": {\"undo.any\": \"builder\"}}");
             ua.zentix.almighty.policy.rights.MethodDefaults.load(server.getResourceManager(), gm.rightsDir());
             line = ua.zentix.almighty.feed.LiftedNotices.line(gm, joiner);
-            check(line != null && line.getString().contains("undo what was made for other players (builder and up)"), "a lowered node is told: " + line);
+            check(line != null && line.getString().contains("undo what was made for other players and remove their rules (builder and up)"), "a lowered node is told: " + line);
             // G130: the online player hears it now, not at their next join, and once.
             gm.lifted().tick(gm, server.getPlayerList().getPlayers());
             check(heard.stream().anyMatch(s -> s.contains("undo what was made for other players")), "told while online: " + heard);

@@ -562,7 +562,7 @@ public final class GmServer {
             detail = facts.isBlank() ? Confirmations.render(method, params) : facts;
         }
         int[] pos = position(params);
-        String dim = params.get("dimension") instanceof com.google.gson.JsonPrimitive d ? (d.getAsString().contains(":") ? d.getAsString() : "minecraft:" + d.getAsString()) : "minecraft:overworld";
+        String dim = params.get("dimension") instanceof com.google.gson.JsonPrimitive d ? ua.zentix.almighty.world.Dims.id(d.getAsString()) : "minecraft:overworld";
         if (pos == null && request != null && requests.lastMessage(request) instanceof ua.zentix.almighty.feed.Requests.Message m && m.pos() != null) {
             pos = m.pos();
             dim = m.dim();
@@ -1503,7 +1503,7 @@ public final class GmServer {
             Gate.Rights r = gate.rights(a.caller(), a.raw());
             granter = r.effective();
             by = r.ticket().name() + " via " + a.caller().name();
-            if (!granter.atLeast(ua.zentix.almighty.policy.Role.ADMIN)) throw new RpcException(403, "policy", "Only admins and owners give roles");
+            if (!ua.zentix.almighty.policy.RoleCalls.givesRoles(granter)) throw new RpcException(403, "policy", "Only admins and owners give roles");
         } else {
             by = a.caller().name() + " (on its own)";
             if (ua.zentix.almighty.policy.RoleCalls.grants(before, role, until)) {

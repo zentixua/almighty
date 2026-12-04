@@ -148,7 +148,7 @@ public final class GlobalLane {
 
     static String normalize(String command) {
         String c = command.strip();
-        if (c.startsWith("/")) c = c.substring(1);
+        c = ua.zentix.almighty.policy.CommandWalk.unslash(c);
         if (c.startsWith("minecraft:")) c = c.substring("minecraft:".length());
         return c.replaceAll("\\s+", " ").toLowerCase(java.util.Locale.ROOT);
     }

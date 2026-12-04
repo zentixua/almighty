@@ -63,7 +63,7 @@ public final class Reloads {
      * …)}: a plain reload.
      */
     public static Change asked(MinecraftServer server, CommandSourceStack source, String command) {
-        String text = command.startsWith("/") ? command.substring(1) : command;
+        String text = ua.zentix.almighty.policy.CommandWalk.unslash(command);
         var parsed = server.getCommands().getDispatcher().parse(text, source);
         if (!parsed.getExceptions().isEmpty() || parsed.getReader().canRead()) return null;
         CommandContextBuilder<CommandSourceStack> c = parsed.getContext();

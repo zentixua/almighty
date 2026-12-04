@@ -174,7 +174,7 @@ final class ApiCommands {
 
     private static String bare(String command) {
         String t = command.strip();
-        return t.startsWith("/") ? t.substring(1) : t;
+        return ua.zentix.almighty.policy.CommandWalk.unslash(t);
     }
 
     /**

@@ -27,7 +27,7 @@ public enum Node {
     AREA("area", "keep areas loaded"),
     RULES("rules", "rules without scripts (declarative: when/then)"),
     SCRIPTS_RUN("scripts.run", "run scripts the owner approved (script {name})"),
-    UNDO_ANY("undo.any", "undo other agents' changes"),
+    UNDO_ANY("undo.any", "undo other agents' changes and remove rules made for others"),
     AUDIT("audit", "read the audit log"),
     APPROVE("approve", "approve players' commands above their rights (ask_admin)"),
     // Commands run as the requester (or at the floor's permission level): vanilla's own checks decide what runs.

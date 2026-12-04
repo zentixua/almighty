@@ -86,7 +86,7 @@ public final class ChatActions {
             List<String> a = action.spec().args();
             String lang = GmMessages.language(player);
             String xyz = String.join(" ", a.subList(0, 3));
-            String dim = a.size() == 4 ? (a.get(3).contains(":") ? a.get(3) : "minecraft:" + a.get(3)) : null;
+            String dim = a.size() == 4 ? ua.zentix.almighty.world.Dims.id(a.get(3)) : null;
             if (dim != null) {
                 try {
                     ua.zentix.almighty.world.Dims.level(source.getServer(), dim);
@@ -146,7 +146,7 @@ public final class ChatActions {
     /** A run button's command without its leading slash. */
     static String command(List<String> a) {
         String c = a.get(0).strip();
-        return c.startsWith("/") ? c.substring(1) : c;
+        return ua.zentix.almighty.policy.CommandWalk.unslash(c);
     }
 
     /**

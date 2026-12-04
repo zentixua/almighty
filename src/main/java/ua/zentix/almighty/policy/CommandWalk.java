@@ -90,6 +90,14 @@ public final class CommandWalk {
         }
     }
 
+    /**
+     * A command line without its one leading {@code /}, as vanilla reads typed and function lines
+     * ({@code Commands.performPrefixedCommand} does the same inline; there is no shared vanilla helper).
+     */
+    public static String unslash(String command) {
+        return command.startsWith("/") ? command.substring(1) : command;
+    }
+
     /** Whether a parse is a whole command that runs (the command sits on the last redirect's context). */
     public static boolean complete(ParseResults<CommandSourceStack> parsed) {
         if (!parsed.getExceptions().isEmpty() || parsed.getReader().canRead()) return false;
@@ -170,7 +178,7 @@ public final class CommandWalk {
 
     private static Walked walkParsed(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command, Visitor v)
             throws RpcException {
-        String text = command.startsWith("/") ? command.substring(1) : command;
+        String text = unslash(command);
         ParseResults<CommandSourceStack> parsed = dispatcher.parse(text, source);
         if (!complete(parsed)) return null;
         Literals lits = new Literals();

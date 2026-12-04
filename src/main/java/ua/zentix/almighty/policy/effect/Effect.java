@@ -148,7 +148,7 @@ public record Effect(String command, boolean parsed, List<String> path, String m
             Map.entry("others.claims", "build in other players' claims"), Map.entry("speak.clicks", "chat buttons that act as whoever clicks"),
             Map.entry(UNRESTORABLE, "what undo cannot restore, without the owner's word"),
             Map.entry("observe.players", "see where other players are and what they see"),
-            Map.entry("undo.any", "undo what was made for other players"));
+            Map.entry("undo.any", "undo what was made for other players and remove their rules"));
 
     public static String words(String kind) {
         return WORDS.getOrDefault(kind, kind);
@@ -169,7 +169,7 @@ public record Effect(String command, boolean parsed, List<String> path, String m
 
     /** One plain line: {@code /tp Bob ~ ~ ~ → others.move (Bob)}. */
     public String plain() {
-        StringBuilder b = new StringBuilder("/").append(command.startsWith("/") ? command.substring(1) : command).append(" → ");
+        StringBuilder b = new StringBuilder("/").append(ua.zentix.almighty.policy.CommandWalk.unslash(command)).append(" → ");
         if (!parsed) return b.append("does not parse (the game refuses it)").toString();
         b.append(String.join(" + ", kinds()));
         if (!others.isEmpty()) b.append(" (").append(String.join(", ", others.values())).append(')');

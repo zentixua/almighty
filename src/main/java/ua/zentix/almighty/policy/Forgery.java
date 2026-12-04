@@ -49,7 +49,7 @@ public final class Forgery {
      * marker. A text vanilla does not parse as a whole command never runs, so it is not refused here.
      */
     public static String refusal(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command) {
-        String text = command.startsWith("/") ? command.substring(1) : command;
+        String text = CommandWalk.unslash(command);
         ParseResults<CommandSourceStack> parsed = dispatcher.parse(text, CommandWalk.full(source));
         if (!CommandWalk.complete(parsed)) return null;
         String input = parsed.getReader().getString();

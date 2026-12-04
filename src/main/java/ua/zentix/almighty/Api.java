@@ -370,7 +370,7 @@ public final class Api {
             if (spec.pos() == null && a.raw().has(ua.zentix.almighty.policy.Gate.ZONE_ONLY)) {
                 throw new RpcException(403, "policy", "A bot spawned on the agent's own initiative needs pos inside its zone");
             }
-            String dim = spec.dimension() == null ? "minecraft:overworld" : spec.dimension().contains(":") ? spec.dimension() : "minecraft:" + spec.dimension();
+            String dim = spec.dimension() == null ? "minecraft:overworld" : Dims.id(spec.dimension());
             int[] at;
             if (spec.pos() != null) {
                 at = new int[]{(int) Math.floor(spec.pos()[0]), (int) Math.floor(spec.pos()[1]), (int) Math.floor(spec.pos()[2])};
@@ -433,7 +433,7 @@ public final class Api {
                 }
             }
             ua.zentix.almighty.rules.Declarative.Creator mine = creator;
-            boolean admin = owner || gm.gate().role(creator.agent(), creator.player()).atLeast(ua.zentix.almighty.policy.Role.ADMIN);
+            boolean admin = owner || gm.gate().holds(creator.agent(), creator.player(), ua.zentix.almighty.policy.Node.UNDO_ANY);
             java.util.List<String> templates = new java.util.ArrayList<>();
             if (spec.decl() != null && !owner) for (ua.zentix.almighty.rules.Declarative.Action c : spec.decl().actions("command")) templates.add(c.text());
             return gm.onMain(() -> {
@@ -443,9 +443,9 @@ public final class Api {
             });
         });
         m.put("rule.remove", a -> {
-            // Below admin, only rules made for you (the same player, or the same agent unasked).
+            // Without undo.any (an admin's by default), only rules made for you (the same player, or the same agent unasked).
             ua.zentix.almighty.rules.Declarative.Creator me = creator(gm, a);
-            boolean admin = me.agent() == null || gm.gate().role(me.agent(), me.player()).atLeast(ua.zentix.almighty.policy.Role.ADMIN);
+            boolean admin = me.agent() == null || gm.gate().holds(me.agent(), me.player(), ua.zentix.almighty.policy.Node.UNDO_ANY);
             return gm.onMain(() -> gm.rules().remove(a, c -> admin || sameCreator(c, me)));
         });
         m.put("rules", a -> gm.onMain(() -> gm.rules().describe()));

@@ -360,7 +360,7 @@ public final class ContentLimits {
 
             @Override
             public void argument(String name, Object v, com.mojang.brigadier.context.StringRange range, CommandWalk.Step at) throws RpcException {
-                String raw = range.get(w0(command));
+                String raw = range.get(CommandWalk.unslash(command));
                 if (v instanceof BlockInput b) {
                     Tag nbt;
                     try {
@@ -488,11 +488,6 @@ public final class ContentLimits {
     private static boolean inlineText(String raw) {
         String t = raw.strip();
         return t.startsWith("{") || t.startsWith("[");
-    }
-
-    /** The command text without its leading slash (argument ranges are positions in it). */
-    private static String w0(String command) {
-        return command.startsWith("/") ? command.substring(1) : command;
     }
 
     /**

@@ -56,8 +56,8 @@ Requests and leases for many workers, lease-bound rights, and the GM's memory an
   (the requester's transcript, or each player in `to`, at most 8), the action listener (`GmServer.remember`: an
   agent's successful call with effects, not bookkeeping, `requests.*`, `memory.*`, `file`, `role`: who it was for,
   the agent's `summary` or the server's facts, the exact commands, where: `pos`, a build's first point, else the
-  requester's last message's place; personal when `memory/Personal` says so: only self-only commands aimed
-  at the requester), and `memory.consolidate {player, observations ≤20, agreements ≤10 [{text, scope:
+  requester's last message's place; personal when `memory/Personal` says so: from the effects the call's commands were decided on
+  (`EffectDecisions.decided()`, `DecidedCalls`: by change, kept once nothing more can stop the call), each one's targets the requester's own alone and its kinds `self.*` or `chat.reply`), and `memory.consolidate {player, observations ≤20, agreements ≤10 [{text, scope:
   self|players|server, players (names as written, also unseen), secret?}], drop?}`: the harness's background
   consolidator, unasked (never with `for` or `lease`), one writer per player (409 `busy`); node `notes.write`; it
   reads what to write with `memory.backlog {player?}` (unasked, node `notes.write`, players the agent's floor hears:

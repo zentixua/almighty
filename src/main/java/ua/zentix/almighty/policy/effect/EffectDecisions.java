@@ -271,7 +271,8 @@ public final class EffectDecisions {
     /** A call's commands decided by effect: who they run as, what they take from the quotas, and the decision. */
     public record ByEffect(ua.zentix.almighty.act.CommandRunner.As as, ua.zentix.almighty.policy.ContentLimits.Amounts takes,
                            java.util.List<ua.zentix.almighty.policy.effect.Effect> effects,
-                           ua.zentix.almighty.policy.effect.Decide.Decision decision, long explosions, double size) {}
+                           ua.zentix.almighty.policy.effect.Decide.Decision decision, long explosions, double size,
+                           String requesterName) {}
 
     /** The server tick of the last decision by effect (GameTest: decided and run in the same task). */
     private volatile int decidedAt = -1;
@@ -337,7 +338,7 @@ public final class EffectDecisions {
                 if (mayAsk && deciderOp < 0 && r.ticket() != null && Confirmations.running() == null
                         && (d.layer().equals(ua.zentix.almighty.policy.effect.Decide.ALLOWANCE) || d.layer().equals(ua.zentix.almighty.policy.effect.Decide.LEVEL))
                         && ua.zentix.almighty.policy.effect.Effects.listed(gm.gate().asks().askAdmin(), list) != null) {
-                    gm.gate().asks().askAdmins(caller, method, params, r, ua.zentix.almighty.policy.Node.APPROVE);
+                    gm.gate().asks().askAdmins(caller, method, params, r, ua.zentix.almighty.policy.Node.APPROVE, list);
                 }
                 RpcException e = new RpcException(403, "policy", "Not allowed: " + d.reason());
                 e.detail("layer", d.layer());
@@ -363,7 +364,7 @@ public final class EffectDecisions {
                             if (ua.zentix.almighty.policy.Roles.NEVER_GRANTED.contains(k) || !profileHeldUpToBuilder(profile, k)) grantable = false;
                         }
                         gm.gate().asks().ownerAsk(caller, method, params, r, needed, "effect:" + String.join(",", d.missing()),
-                                String.join(", ", words), grantable ? java.util.List.copyOf(d.missing()) : null, e);
+                                String.join(", ", words), grantable ? java.util.List.copyOf(d.missing()) : null, list, e);
                     }
                 }
                 if (d.layer().equals(ua.zentix.almighty.policy.effect.Decide.LEVEL)) {
@@ -384,7 +385,7 @@ public final class EffectDecisions {
                         && running.confirmer != null && Nodes.role(running.confirmer) == ua.zentix.almighty.policy.Role.OWNER;
                 if (!ownersOwn && !ownersYes) {
                     if (!mayAsk) throw RpcException.conflict("Not run: " + d.reason() + ", and a function asks only before its first line; send it as a call of its own");
-                    askOwner(caller, r, method, params, d);
+                    askOwner(caller, r, method, params, d, list);
                 }
             }
             case RUN -> {}
@@ -409,7 +410,24 @@ public final class EffectDecisions {
             }
             if (live > 0) liveCaps(requester, caller.name(), list, source);
         }
-        return new ByEffect(new ua.zentix.almighty.act.CommandRunner.As(d.level(), player), takes, list, d, explosions, size);
+        String requesterName = deciderOp >= 0 ? approved.requesterName : r.ticket() == null ? null : r.ticket().name();
+        return new ByEffect(new ua.zentix.almighty.act.CommandRunner.As(d.level(), player), takes, list, d, explosions, size, requesterName);
+    }
+
+    /** What recent calls' commands were decided on, by change: their receipts' facts and the memory's privacy label. */
+    private final DecidedCalls decided = new DecidedCalls();
+
+    public DecidedCalls decided() {
+        return decided;
+    }
+
+    /**
+     * Keep what {@code d}'s commands were decided on for the receipt and the memory, under the running call's change:
+     * called once nothing more can stop them (zones, holds, volume), just before they run.
+     */
+    public void record(ByEffect d) {
+        ua.zentix.almighty.audit.Journal.Change change = ua.zentix.almighty.audit.Journal.current();
+        if (change != null) decided.record(change.id, d.effects(), d.requesterName());
     }
 
     /**
@@ -674,7 +692,7 @@ public final class EffectDecisions {
                 && (running.kind == Confirmations.Kind.ADMIN || r.ticket().player().equals(running.requester))) return;
         if (!mayAsk) throw RpcException.conflict("Not run: \"" + listed + "\" waits for the player's yes (confirm_first) and a function asks only for its first line; send it as a call of its own");
         Confirmations.Pending p = gm.decisions().confirmations().ask(Confirmations.Kind.REQUESTER, caller, method, params, r.ticket().player(),
-                ua.zentix.almighty.policy.Node.COMMAND, r.ticket().player(), r.ticket().name());
+                ua.zentix.almighty.policy.Node.COMMAND, r.ticket().player(), r.ticket().name(), null, list);
         // What undo covers, from the effects read: the requester's [Undo] reverts block writes, so the question says so
         // only for those (no destroy mode, whose drops stay; no execute store, which writes what the journal does not keep).
         // A function is decided line by line, so its first line's effects say nothing of the rest: no claim for it.
@@ -690,7 +708,7 @@ public final class EffectDecisions {
      * they are not online now, the ask kept in their inbox and the player told ({@link OwnerAsks#ownerDecidesOffline}).
      */
     private void askOwner(ua.zentix.almighty.bridge.Caller caller, Gate.Rights r, String method, JsonObject params,
-                          ua.zentix.almighty.policy.effect.Decide.Decision d) throws RpcException {
+                          ua.zentix.almighty.policy.effect.Decide.Decision d, java.util.List<ua.zentix.almighty.policy.effect.Effect> list) throws RpcException {
         java.util.UUID owner = null;
         String ownerName = null;
         for (java.util.UUID id : gm.policies().current().owners()) {
@@ -704,12 +722,12 @@ public final class EffectDecisions {
         if (owner == null) {
             RpcException e = new RpcException(403, "policy", "Not run yet: " + d.reason());
             e.detail("layer", d.layer());
-            gm.gate().asks().ownerDecidesOffline(caller, method, params, r, d.reason(), e);
+            gm.gate().asks().ownerDecidesOffline(caller, method, params, r, d.reason(), list, e);
             throw e;
         }
         Confirmations.Pending p = gm.decisions().confirmations().ask(Confirmations.Kind.REQUESTER, caller, method, params, owner,
                 ua.zentix.almighty.policy.Node.COMMAND, r.ticket() == null ? null : r.ticket().player(),
-                r.ticket() == null ? "agent " + r.agent() : r.ticket().name());
+                r.ticket() == null ? "agent " + r.agent() : r.ticket().name(), null, list);
         prompt(p);
         throw Confirmations.waiting(p, ownerName);
     }

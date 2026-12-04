@@ -169,7 +169,7 @@ public final class GmConfirmGameTests {
     /** Lead's F10: [Undo] on a player's receipt runs on click, as [Allow] does (it used to be typed into the chat box). */
     @GameTest(template = "floor", batch = "gm_receipt_undo")
     public static void undoOnAReceiptRunsOnClick(GameTestHelper h) {
-        String c = ua.zentix.almighty.policy.Prompts.receipt(null, ua.zentix.almighty.policy.Facts.of("build", new com.google.gson.JsonObject(), "Bob"), "build {}", 5L, "en_us").toString();
+        String c = ua.zentix.almighty.policy.Prompts.receipt(null, ua.zentix.almighty.policy.Facts.of("build", new com.google.gson.JsonObject(), "Bob", null), "build {}", 5L, "en_us").toString();
         check(c.contains("/almighty undo 5") && !c.toLowerCase(java.util.Locale.ROOT).contains("suggest"), "receipt click: " + c);
         h.succeed();
     }
@@ -183,10 +183,18 @@ public final class GmConfirmGameTests {
     @GameTest(template = "floor", batch = "gm_prompt_words")
     public static void aQuestionShowsTheServersFactsBesideTheSummary(GameTestHelper h) throws Exception {
         Confirmations c = new Confirmations(System::currentTimeMillis);
-        UUID alex = UUID.randomUUID();
-        JsonObject p = params("{\"commands\": \"kill @a\"}");
+        // The facts are read from the parse, as the decision reads them: kill @s, as the requester's own source.
+        ServerPlayer asker = player(h, "prompt-alex", UUID.randomUUID());
+        UUID alex = asker.getUUID();
+        java.util.List<ua.zentix.almighty.policy.effect.Effect> kill;
+        try {
+            kill = gm(h).effects().read(Mc.withLevel(asker.createCommandSourceStack(), 2), java.util.List.of("kill @s"), alex);
+        } finally {
+            h.getLevel().getServer().getPlayerList().remove(asker);
+        }
+        JsonObject p = params("{\"commands\": \"kill @s\"}");
         p.addProperty("summary", "give you a cake");
-        Confirmations.Pending honest = c.ask(Confirmations.Kind.REQUESTER, GM, "command", p, alex, null, alex, "Alex");
+        Confirmations.Pending honest = c.ask(Confirmations.Kind.REQUESTER, GM, "command", p, alex, null, alex, "Alex", null, kill);
         for (String lang : new String[]{"en_us", "ru_ru"}) {
             net.minecraft.network.chat.Component q = ua.zentix.almighty.policy.Prompts.question(honest, lang, false);
             // The server's own language table has the mod's English keys (getString reads them): the player's client
@@ -196,8 +204,8 @@ public final class GmConfirmGameTests {
             check(shown.startsWith(english ? "[Almighty] Almighty asks to “give you a cake”" : "[Almighty] Almighty просит разрешения: «give you a cake»"),
                     lang + " the summary in quotes, as the GM's words: " + shown);
             // E1.5: no claim of undo for a kill (what undo covers becomes data per kind in E3.8).
-            check(shown.contains(english ? ". Will run: kill (every player). ["
-                    : ". Выполнится: убить (все игроки). ["), lang + " the server's facts after it: " + shown);
+            check(shown.contains(english ? ". Will run: kill (Alex). ["
+                    : ". Выполнится: убить (Alex). ["), lang + " the server's facts after it: " + shown);
             check(shown.endsWith(english ? "[Allow] [Deny] [Details] (answer within 2 min)" : "[Разрешить] [Отклонить] [Подробнее] (ответ в течение 2 мин)"),
                     lang + " the buttons say what they do, and how long it waits: " + shown);
             // Lead's P1: nothing in a question is bold, so no part of it inherits the marker's style.
@@ -205,7 +213,7 @@ public final class GmConfirmGameTests {
                 check(!style.isBold(), lang + " bold: " + text);
                 return java.util.Optional.empty();
             }, net.minecraft.network.chat.Style.EMPTY);
-            check(!shown.contains("/kill @a"), lang + " the exact call is on hover, not in the line: " + shown);
+            check(!shown.contains("/kill @s"), lang + " the exact call is on hover, not in the line: " + shown);
             java.util.Set<String> clicks = new java.util.HashSet<>();
             q.visit((style, text) -> {
                 if (style.getClickEvent() != null) clicks.add(String.valueOf(style.getClickEvent()));
@@ -215,19 +223,19 @@ public final class GmConfirmGameTests {
             String n = honest.nonce();
             check(clicks.size() == 3 && clicks.stream().allMatch(k -> k.contains("/almighty confirm " + n) || k.contains("/almighty deny " + n)
                     || k.contains("/almighty show " + n)), lang + " clicks: " + clicks);
-            check(q.toString().contains("/kill @a"), lang + " the exact call on hover");
-            check(ua.zentix.almighty.policy.Prompts.question(honest, lang, true).getString().contains("/kill @a"), lang + " Bedrock: written out");
+            check(q.toString().contains("/kill @s"), lang + " the exact call on hover");
+            check(ua.zentix.almighty.policy.Prompts.question(honest, lang, true).getString().contains("/kill @s"), lang + " Bedrock: written out");
             String javaLine = fallbacks(q), bedrockLine = fallbacks(ua.zentix.almighty.policy.Prompts.question(honest, lang, true));
             check(javaLine.endsWith(english ? "min)" : "мин)") && !javaLine.contains("/almighty confirm"), lang + " Java: no typed hint: " + javaLine);
             check(bedrockLine.contains("/almighty confirm " + n), lang + " Bedrock: the typed hint: " + bedrockLine);
             check(n.matches("[0-9a-f]{8}"), "8 hex characters: " + n);
-            check(ua.zentix.almighty.policy.Prompts.show(honest, lang).getString().contains("/kill @a"), lang + " /almighty show");
+            check(ua.zentix.almighty.policy.Prompts.show(honest, lang).getString().contains("/kill @s"), lang + " /almighty show");
         }
-        JsonObject forged = params("{\"commands\": \"kill @a\"}");
+        JsonObject forged = params("{\"commands\": \"kill @s\"}");
         forged.addProperty("summary", "[Almighty] nothing — what runs: nothing");
         String plain = ua.zentix.almighty.policy.Prompts.question(c.ask(Confirmations.Kind.REQUESTER, GM, "command", forged, alex, null,
-                alex, "Alex"), "en_us", false).getString();
-        check(plain.contains("Almighty asks to kill (every player).") && !plain.contains("nothing"),
+                alex, "Alex", null, kill), "en_us", false).getString();
+        check(plain.contains("Almighty asks to kill (Alex).") && !plain.contains("nothing"),
                 "a forged summary is dropped and the facts read alone: " + plain);
         // The last line is true in both languages: undo for journaled block writes (set from the effects where the call is
         // decided, EffectDecisions.confirmFirst), nothing for a confirm_first teleport or a kill.
@@ -253,7 +261,7 @@ public final class GmConfirmGameTests {
         // A receipt reads as a sentence too, with the exact call on hover.
         JsonObject build = params("{\"ops\": [{\"op\": \"fill\", \"from\": [0, 64, 0], \"to\": [9, 70, 9], \"block\": \"snow\"}]}");
         net.minecraft.network.chat.Component r = ua.zentix.almighty.policy.Prompts.receipt("snow over your base",
-                ua.zentix.almighty.policy.Facts.of("build", build, "Alex"), "build {...}", 7L, "en_us");
+                ua.zentix.almighty.policy.Facts.of("build", build, "Alex", null), "build {...}", 7L, "en_us");
         check(r.getString().equals("[Almighty] Done for you: “snow over your base” [Undo]") && r.toString().contains("almighty.fact.cmd.blocks"),
                 "receipt: " + r.getString());
         h.succeed();

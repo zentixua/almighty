@@ -51,6 +51,7 @@ final class ApiCommands {
                     var shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, decided.as()), lines,
                             r.owner());
                     gm.gate().charge(a.caller().name(), a.caller().requester(), decided.takes(), decided.explosions(), decided.size());
+                    gm.effectDecisions().record(decided);
                     return undoable(decided.effects(), commandsRecorded(gm, a, decided.as(), shapes, lines));
                 }
                 // In-process (the console, the server, GameTest): level 4, nothing decided or charged.
@@ -200,6 +201,7 @@ final class ApiCommands {
             gm.effectDecisions().commandZone(a, decided.as(), true);
             // Box holds (VISION V22): the owner's own work holds its boxes too (it is not refused by them).
             var shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, decided.as()), lines, true);
+            gm.effectDecisions().record(decided);
             // E3.2: the global settings its lines change go into its change (one go: vanilla runs the function).
             return undoable(decided.effects(), gm.consistency().recordAround(shapes, () -> functionRecorded(gm, a, decided.as())));
         }
@@ -236,6 +238,7 @@ final class ApiCommands {
             gm.effectDecisions().commandZone(lineArgs, decided.as(), false);
             // The global lane (VISION V22): this line's setting is recorded once it ran.
             gm.gate().charge(a.caller().name(), a.caller().requester(), decided.takes(), decided.explosions(), decided.size());
+            gm.effectDecisions().record(decided);
             final ua.zentix.almighty.policy.effect.EffectDecisions.ByEffect lineDecided = decided;
             // The lane and the journal (E3.2): the line's global setting is numbered and recorded once it ran.
             for (JsonElement res : undoable(lineDecided.effects(), gm.consistency().runRecorded(a.caller(), a.raw(), shapes, java.util.List.of(line),

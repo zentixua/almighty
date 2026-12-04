@@ -151,22 +151,6 @@ class ConfirmationsTest {
         assertNull(c.decide(first, verifiedAdmin, "Admin", true, n -> true));
     }
 
-    /** B1: a read-only {@code data get} is described as a read, never as a change that cannot be undone. */
-    @Test
-    void dataGetDescribedAsRead() {
-        for (String c : new String[] {"data get entity Bob Inventory", "minecraft:data get block 0 64 0", "execute as Bob run data get entity @s Pos"}) {
-            String facts = Facts.english(Facts.of("command", cmd(c), "Alex"));
-            assertTrue(facts.contains("read game data"), c + ": " + facts);
-            assertFalse(facts.contains("change"), c + ": " + facts);
-        }
-        assertEquals("read game data (Bob)", Facts.english(Facts.of("command", cmd("data get entity Bob"), "Alex")));
-        // A write stays what it is.
-        assertEquals("change game data (Bob)", Facts.english(Facts.of("command", cmd("data merge entity Bob {Health:1f}"), "Alex")));
-        // execute … store writes the result into Bob: not a read.
-        String store = "execute store result entity Bob Health float 0 run data get entity Alex SelectedItemSlot";
-        assertFalse(Facts.english(Facts.of("command", cmd(store), "Alex")).contains("read"), store);
-    }
-
     /** G47: an allowed call whose run only opens the next question (a 202, even wrapped) is not told as failed. */
     @Test
     void anotherQuestionIsNoFailure() {

@@ -123,12 +123,18 @@ public final class EffectReader {
         Object[] filter = {null};
         // G110: a border command's distance as written (signed: add -100 shrinks).
         double[] distance = {Double.NaN};
+        // Its arguments in plain words (Effect.Arg), in order: what questions, receipts and the memory's log say of it.
+        Map<String, Effect.Arg> args = new LinkedHashMap<>();
         CommandWalk.Walked w;
         try {
             w = CommandWalk.walk(dispatcher, CommandWalk.full(source), text, new CommandWalk.Visitor() {
                 @Override
                 public void literal(String literal, CommandWalk.Step at) {
                     if (!at.inExecute() && literal.equals("infinite")) infinite[0] = true;
+                    if (at.inExecute()) {
+                        if ("on".equals(at.beforeLast())) args.put("execute.on", Effect.Arg.text(literal));
+                        else if (EXECUTE_OTHER.contains(literal)) args.putIfAbsent("execute.other", Effect.Arg.text(literal));
+                    }
                 }
 
                 @Override
@@ -176,6 +182,13 @@ public final class EffectReader {
                     if (name.equals("filter") && !at.inExecute()) filter[0] = v;
                     if (v instanceof Number n && !at.inExecute()) numbers.merge(name, Math.max(0, n.doubleValue()) * Math.max(1, at.sources().size()), Double::sum);
                     if (at.inExecute()) {
+                        // Who an execute runs it as or at, in plain words (not "positioned as" or "rotated as": a place).
+                        String sub = at.last(), before = at.beforeLast();
+                        if (v instanceof EntitySelector s && ("at".equals(sub) || "as".equals(sub) && !"positioned".equals(before) && !"rotated".equals(before))) {
+                            Effect.Who who = who(s, at.sources(), requester, isBot);
+                            args.merge("execute." + sub, new Effect.Arg(range.get(text), false, who),
+                                    (a, b) -> new Effect.Arg(a.text() + ", " + b.text(), false, a.who().plus(b.who())));
+                        }
                         // G102, G106: execute store result|success <entity|score|storage|bossbar> <its target>: a write
                         // there whatever runs after run, read as the command that writes it (data modify entity on that
                         // entity, with its owner, place and claim; scoreboard players set; data modify storage; bossbar
@@ -242,12 +255,15 @@ public final class EffectReader {
                         segments.add(mode.getName());
                     }
                     if (v instanceof EntitySelector || v instanceof GameProfileArgument.Result) targeted[0] = true;
+                    if (!(v instanceof EntitySelector || v instanceof GameProfileArgument.Result || v instanceof Coordinates)) args.put(name, Effect.Arg.text(range.get(text)));
                     // A slot outside a player's own inventory, or one this reader cannot resolve (26.3's slot sources).
                     if ((name.equals("slot") || name.equals("slots")) && !(v instanceof Integer sl && snapshotSlot(sl))) oddSlot[0] = true;
                     if (v instanceof EntitySelector s) {
+                        Whom words = new Whom(!s.usesSelector());
                         for (CommandSourceStack src : at.sources()) {
                             try {
                                 for (Entity e : s.findEntities(src)) {
+                                    words.add(e, requester, isBot);
                                     // G105: an entity as the destination (tp Bob <a strider in lava>, ride Bob mount <it>)
                                     // is where the target lands (and still whom the move is about).
                                     if ((name.equals("destination") || name.equals("vehicle"))
@@ -270,14 +286,23 @@ public final class EffectReader {
                                 // A selector the source may not use matches nothing when it runs either.
                             }
                         }
+                        args.put(name, new Effect.Arg(range.get(text), false, words.who()));
                     } else if (v instanceof GameProfileArgument.Result r) {
                         boolean[] named = new boolean[seen.length];
-                        profiles(server, r, range.get(text), at, source, requester, isBot, others, named);
+                        Map<UUID, String> theirs = new LinkedHashMap<>();
+                        profiles(server, r, range.get(text), at, source, requester, isBot, theirs, named);
+                        others.putAll(theirs);
+                        // Named only when the command names them (a player name); a selector's matches are counted.
+                        boolean byName = !(r instanceof GameProfileArgument.SelectorResult);
+                        args.put(name, new Effect.Arg(range.get(text), false, new Effect.Who(named[EffectTable.Target.SELF.ordinal()],
+                                byName ? List.copyOf(theirs.values()) : List.of(), byName ? 0 : theirs.size(),
+                                named[EffectTable.Target.ENTITIES.ordinal()] ? 1 : 0)));
                         for (int k = 0; k < seen.length; k++) seen[k] |= named[k];
                         if (named[EffectTable.Target.OTHERS.ordinal()]) othersChanged[0] = true;
                     } else if (v instanceof Coordinates c && !name.equals("rotation") && !at.sources().isEmpty()) {
                         BlockPos p = c.getBlockPos(at.sources().get(0));
                         places.add(new int[]{p.getX(), p.getY(), p.getZ()});
+                        args.put(name, Effect.Arg.place(p.getX(), p.getY(), p.getZ()));
                         // A teleport's destination only (vanilla names it location; a rotation is no place), for every
                         // fork: the target ends up at the last one's (G105).
                         if (name.equals("location")) {
@@ -490,7 +515,7 @@ public final class EffectReader {
         return new Effect(text, true, List.copyOf(path), match == null ? null : match.prefix(), kind, java.util.Set.copyOf(also), target,
                 Map.copyOf(others), unknown[0], dim, List.copyOf(places), amounts, explosives[0], w.sources().size(), refusal, size,
                 Math.max(0, live[0]), undo.id(), List.copyOf(targetPlaces), hitsPlayers[0], spreading, content,
-                target == EffectTable.Target.OTHERS && !othersChanged[0]);
+                target == EffectTable.Target.OTHERS && !othersChanged[0], java.util.Collections.unmodifiableMap(args));
     }
 
     /**
@@ -686,6 +711,58 @@ public final class EffectReader {
         EffectTable.Target target = EffectTable.Target.NONE;
         for (EffectTable.Target t : EffectTable.Target.values()) if (seen[t.ordinal()]) target = t;
         return target;
+    }
+
+    /** Execute subcommands that are a condition or a move, not whom it runs as or at: said as "with other conditions". */
+    private static final Set<String> EXECUTE_OTHER = Set.of("if", "unless", "store", "positioned", "rotated", "facing", "align",
+            "anchored", "in", "summon");
+
+    /**
+     * Whom an execute's {@code as} or {@code at} matches from {@code sources}, for the plain words of a question; at
+     * most {@link #MAX_TARGET_PLACES} sources are read (a bound on reads per call; the fork reads them itself).
+     */
+    private static Effect.Who who(EntitySelector s, List<CommandSourceStack> sources, UUID requester, Predicate<String> isBot) {
+        Whom words = new Whom(!s.usesSelector());
+        for (int i = 0; i < Math.min(sources.size(), MAX_TARGET_PLACES); i++) {
+            try {
+                for (Entity e : s.findEntities(sources.get(i))) words.add(e, requester, isBot);
+            } catch (CommandSyntaxException ex) {
+                // A selector the source may not use matches nothing when it runs either.
+            }
+        }
+        return words.who();
+    }
+
+    /**
+     * Whom one selector matched, in words ({@link Effect.Who}): the requester's own; another player (or what is theirs)
+     * by name only when the command named them ({@code byName}: a player name or UUID, not a selector), else counted,
+     * so a question or receipt never tells a requester who stands where (others.observe, G122); other entities counted.
+     */
+    private static final class Whom {
+        private final boolean byName;
+        private boolean self;
+        private final Map<UUID, String> named = new LinkedHashMap<>();
+        private final java.util.Set<UUID> others = new java.util.HashSet<>(), entities = new java.util.HashSet<>();
+
+        Whom(boolean byName) {
+            this.byName = byName;
+        }
+
+        void add(Entity e, UUID requester, Predicate<String> isBot) {
+            switch (whose(e, requester, isBot)) {
+                case SELF -> self = true;
+                case ENTITIES -> entities.add(e.getUUID());
+                case OTHERS -> {
+                    if (byName) whom(e, requester, isBot, named, new boolean[EffectTable.Target.values().length]);
+                    else others.add(e.getUUID());
+                }
+                default -> {}
+            }
+        }
+
+        Effect.Who who() {
+            return new Effect.Who(self, List.copyOf(named.values()), others.size(), entities.size());
+        }
     }
 
     /**

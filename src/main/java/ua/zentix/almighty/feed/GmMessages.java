@@ -34,6 +34,11 @@ public final class GmMessages {
         return Component.translatableWithFallback(key, text, args);
     }
 
+    /** Whether the server's own tables have a line for {@code key} (the English one has every key). */
+    public static boolean has(String key) {
+        return ENGLISH.has(key);
+    }
+
     /** The server's own text for a key (English or Russian by {@code language}), the display name filled in, arguments not. */
     public static String raw(String key, String language) {
         return text(key, language).replace(NAME, ua.zentix.almighty.GmConfig.name());

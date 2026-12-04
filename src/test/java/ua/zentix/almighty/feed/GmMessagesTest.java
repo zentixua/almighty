@@ -20,10 +20,10 @@ class GmMessagesTest {
     @Test
     void bothLanguagesHaveEveryLineAndPlaceholder() throws Exception {
         com.google.gson.JsonObject en = read("en_us"), ru = read("ru_ru");
-        // Russian has one plural form more than English ("и ещё 3 команды"); every other key is in both.
+        // Russian has one plural form more than English ("и ещё 3 команды", "выполнить 3 команды"); every other key is in both.
         java.util.Set<String> ruOnly = new java.util.HashSet<>(ru.keySet());
         ruOnly.removeAll(en.keySet());
-        assertEquals(java.util.Set.of("almighty.fact.more.few"), ruOnly);
+        assertEquals(java.util.Set.of("almighty.fact.more.few", "almighty.fact.commands.few", "almighty.fact.others.few"), ruOnly);
         assertTrue(ru.keySet().containsAll(en.keySet()));
         for (String k : en.keySet()) {
             assertEquals(count(en.get(k).getAsString()), count(ru.get(k).getAsString()), k);

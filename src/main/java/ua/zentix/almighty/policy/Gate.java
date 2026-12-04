@@ -390,7 +390,7 @@ public final class Gate implements Dispatch.Check {
             // A command or function is asked by its effect kinds where it is decided (EffectDecisions.decide); a method by its name.
             if (!method.equals("command") && !method.equals("function") && ask.contains(method)) {
                 contentFirst(caller, method, params, r);
-                asks.askAdmins(caller, method, params, r, node);
+                asks.askAdmins(caller, method, params, r, node, null);
             }
         }
         String as = r.ticket == null ? "unasked, agent " + r.agent + " acts as " + r.floor.id() + " (trust floor)"
@@ -400,6 +400,7 @@ public final class Gate implements Dispatch.Check {
         e.detail("node", node.key());
         e.detail("allowed", allowed(r));
         asks.notYours(e, r, node);
+        // A command refused here by its node is not read yet (the bridge thread, no parse): its question counts the commands.
         if (!decided) asks.ownerAsk(caller, method, params, r, node, e);
         throw e;
     }

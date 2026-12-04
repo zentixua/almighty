@@ -104,11 +104,11 @@ public final class Confirmations {
 
         Pending(Kind kind, Caller caller, String method, JsonObject params, String text, UUID confirmer, Node node,
                 UUID requester, String requesterName, long expires) {
-            this(kind, caller, method, params, text, confirmer, node, requester, requesterName, expires, hex(NONCE_BYTES));
+            this(kind, caller, method, params, text, confirmer, node, requester, requesterName, expires, hex(NONCE_BYTES), null);
         }
 
         Pending(Kind kind, Caller caller, String method, JsonObject params, String text, UUID confirmer, Node node,
-                UUID requester, String requesterName, long expires, String nonce) {
+                UUID requester, String requesterName, long expires, String nonce, List<ua.zentix.almighty.policy.effect.Effect> effects) {
             this.id = hex(6);
             this.nonce = nonce;
             this.kind = kind;
@@ -118,7 +118,7 @@ public final class Confirmations {
             this.params = params.deepCopy();
             this.text = text;
             this.summary = Summary.of(params);
-            this.facts = Facts.of(method, params, requester != null ? requesterName : null);
+            this.facts = Facts.of(method, params, requester != null ? requesterName : null, effects);
             this.confirmer = confirmer;
             this.node = node;
             this.requester = requester;
@@ -263,7 +263,7 @@ public final class Confirmations {
     /** Wait for the requester: 202 {@code pending} with the id (never the nonce). */
     public synchronized Pending ask(Kind kind, Caller caller, String method, JsonObject params, UUID confirmer, Node node,
                                     UUID requester, String requesterName) throws RpcException {
-        return ask(kind, caller, method, params, confirmer, node, requester, requesterName, null);
+        return ask(kind, caller, method, params, confirmer, node, requester, requesterName, null, null);
     }
 
     /**
@@ -272,6 +272,17 @@ public final class Confirmations {
      */
     public synchronized Pending ask(Kind kind, Caller caller, String method, JsonObject params, UUID confirmer, Node node,
                                     UUID requester, String requesterName, String display) throws RpcException {
+        return ask(kind, caller, method, params, confirmer, node, requester, requesterName, display, null);
+    }
+
+    /**
+     * {@code effects}: what the decision of a command or function call read from vanilla's parse (server thread), so
+     * the question tells what runs from the parse ({@link Facts}); null where none was read (an ask before the call is
+     * decided, off the server thread): the question then counts the commands, the exact call beside it.
+     */
+    public synchronized Pending ask(Kind kind, Caller caller, String method, JsonObject params, UUID confirmer, Node node,
+                                    UUID requester, String requesterName, String display,
+                                    List<ua.zentix.almighty.policy.effect.Effect> effects) throws RpcException {
         long now = clockMillis.getAsLong();
         expire(now);
         String text = display != null ? display : render(method, params);
@@ -318,7 +329,7 @@ public final class Confirmations {
         String nonce;
         do nonce = hex(NONCE_BYTES); while (byNonce(nonce) != null);
         Pending p = new Pending(kind, caller, method, params, text, confirmer, node, requester, requesterName,
-                now + (kind == Kind.ADMIN ? ADMIN_TTL_MS : REQUESTER_TTL_MS), nonce);
+                now + (kind == Kind.ADMIN ? ADMIN_TTL_MS : REQUESTER_TTL_MS), nonce, effects);
         byId.put(p.id, p);
         return p;
     }

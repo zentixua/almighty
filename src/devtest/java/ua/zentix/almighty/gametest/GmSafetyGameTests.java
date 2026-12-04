@@ -248,7 +248,7 @@ public final class GmSafetyGameTests {
     @GameTest(template = "floor", batch = "gm_safety_selectors")
     public static void selectorsInTextAreReadOnTheParser(GameTestHelper h) {
         for (String sel : new String[] {"@e[type=zombie,limit=1]", "@n", "@s",
-                "1f2e3d4c-0000-4000-8000-000000000001", "@e", "@a[type=zombie]", "@e x"}) {
+                "1f2e3d4c-0000-4000-8000-000000000001", "@e", "@e x"}) {
             try {
                 ua.zentix.almighty.policy.ComponentCheck.check(com.google.gson.JsonParser.parseString("{\"selector\":\"" + sel + "\"}"));
                 throw new GameTestAssertException("shown: " + sel);
@@ -256,7 +256,7 @@ public final class GmSafetyGameTests {
                 // refused: not players only
             }
         }
-        // @a[type=!player] and @p[type=minecraft:item] are not listed: 1.21.1 refuses a type option on a player selector,
+        // A type option on a player selector (@a[type=zombie], @p[type=minecraft:item]) is not listed: 1.21.1 refuses a type option on a player selector,
         // 26.x reads it as a filter on players only (EntitySelectorParser keeps the PLAYER type); either way no one else.
         for (String sel : new String[] {"@p", "@a", "@r", "@s[type=player]", "@s[type=minecraft:player]", "Steve", "Alex_99",
                 "@a[distance=..10]", "@e[gamemode=survival]"}) {

@@ -50,10 +50,15 @@ public final class EffectReader {
             ResourceLocation.fromNamespaceAndPath(Almighty.ID, "explosive"));
     /** A creeper's own radius when NBT ignites it without naming one. */
     static final double CREEPER_SIZE = 3;
-    /** Harmful effects that are harm on another player whatever their length (design 2.2: not a prank). */
-    static final Set<String> HARM_EFFECTS = Set.of("minecraft:instant_damage");
-    /** Harmful effects that are harm on another player above level 1. */
-    static final Set<String> HARM_ABOVE_ONE = Set.of("minecraft:wither", "minecraft:poison");
+    /** Harmful effects that are harm on another player whatever their length (design 2.2: not a prank; instant damage). */
+    public static final TagKey<MobEffect> HARM = TagKey.create(Registries.MOB_EFFECT, ResourceLocation.fromNamespaceAndPath(Almighty.ID, "harm"));
+    /** Harmful effects that are harm on another player above level I (wither, poison). */
+    public static final TagKey<MobEffect> HARM_ABOVE_ONE = TagKey.create(Registries.MOB_EFFECT,
+            ResourceLocation.fromNamespaceAndPath(Almighty.ID, "harm_above_one"));
+    /** Effects that lift their target, harm when long and strong enough for a deadly fall (G94; levitation). */
+    public static final TagKey<MobEffect> LIFTS = TagKey.create(Registries.MOB_EFFECT, ResourceLocation.fromNamespaceAndPath(Almighty.ID, "lifts"));
+    /** Living entity types that are no mob: never counted toward the live-mob limits (armor stands). */
+    public static final TagKey<EntityType<?>> NOT_A_MOB = TagKey.create(Registries.ENTITY_TYPE, ResourceLocation.fromNamespaceAndPath(Almighty.ID, "not_a_mob"));
     /** A harmful effect on another player lasting longer than this is harm, not a prank (design 2.2). */
     static final int PRANK_SECONDS = 30;
 
@@ -147,8 +152,7 @@ public final class EffectReader {
                         // A living entity type (mobs; villagers and golems are MISC but alive): it counts toward the live caps
                         // unless NoAI. Not an item, arrow, boat or TNT. Every summon resets which one a NoAI tag belongs to.
                         summoned[0] = null;
-                        if (net.minecraft.world.entity.ai.attributes.DefaultAttributes.hasSupplier(type.value())
-                                && !type.unwrapKey().map(k -> Mc.id(k).toString()).orElse("").equals("minecraft:armor_stand")) {
+                        if (net.minecraft.world.entity.ai.attributes.DefaultAttributes.hasSupplier(type.value()) && !type.is(NOT_A_MOB)) {
                             live[0] += at.sources().size();
                             summoned[0] = (long) at.sources().size();
                         }
@@ -383,18 +387,20 @@ public final class EffectReader {
         if (explosives[0] > 0 && (kind.equals("spawn") || kind.equals(Effect.READ))) kind = "world.explosive";
         if (match != null && match.prefix().startsWith("effect.give") && target == EffectTable.Target.OTHERS && effect[0] instanceof Holder<?> h
                 && h.value() instanceof MobEffect me && me.getCategory() == MobEffectCategory.HARMFUL) {
-            String id = h.unwrapKey().map(k -> Mc.id(k).toString()).orElse("");
+            @SuppressWarnings("unchecked") Holder<MobEffect> mob = (Holder<MobEffect>) h;
             int seconds = effect[1] instanceof Integer n ? n : PRANK_SECONDS;
             int amplifier = effect[2] instanceof Integer n ? n : 0;
             // Strong ones (level III and up: levitation 255 kills) are harm whatever their length.
-            boolean harm = infinite[0] || seconds > PRANK_SECONDS || amplifier >= 2 || HARM_EFFECTS.contains(id)
-                    || HARM_ABOVE_ONE.contains(id) && amplifier >= 1
+            boolean harm = infinite[0] || seconds > PRANK_SECONDS || amplifier >= 2 || mob.is(HARM)
+                    || mob.is(HARM_ABOVE_ONE) && amplifier >= 1
                     // G94: levitation long enough to lift someone to a deadly fall (about a block a second per level).
-                    || id.equals("minecraft:levitation") && (amplifier + 1) * seconds >= LETHAL_LIFT;
+                    || mob.is(LIFTS) && (amplifier + 1) * seconds >= LETHAL_LIFT;
             kind = harm ? "others.harm" : "others.prank";
         }
         // G74: moving another player below the world's floor kills them and loses what they carry: harm undo cannot
-        // bring back, whatever the table says of a move.
+        // bring back, whatever the table says of a move. This and the reads below (worldborder, the buried check of
+        // setblock, fill and clone, experience) stay Java: each reads that vanilla command's own arguments and the world
+        // around them, a parse rule no table entry could say.
         if (match != null && target == EffectTable.Target.OTHERS && belowWorld[0]
                 && (match.prefix().startsWith("teleport") || match.prefix().startsWith("spreadplayers") || match.prefix().startsWith("ride"))) {
             kind = "others.harm";
@@ -511,7 +517,7 @@ public final class EffectReader {
         // the owner that asks the owner (undoable.none, Effect.unrestorable).
         boolean spreading = explosives[0] > 0 || spreads[0] || kind.equals("world.explosive") || also.contains("world.explosive");
         if (spreading) undo = EffectTable.Undoable.NONE;
-        if (entityChanged[0] && !kind.equals(Effect.READ) && !kind.equals("others.observe") && !kind.startsWith("chat.")) undo = EffectTable.Undoable.NONE;
+        if (entityChanged[0] && !EffectTable.readLike(kind)) undo = EffectTable.Undoable.NONE;
         return new Effect(text, true, List.copyOf(path), match == null ? null : match.prefix(), kind, java.util.Set.copyOf(also), target,
                 Map.copyOf(others), unknown[0], dim, List.copyOf(places), amounts, explosives[0], w.sources().size(), refusal, size,
                 Math.max(0, live[0]), undo.id(), List.copyOf(targetPlaces), hitsPlayers[0], spreading, content,

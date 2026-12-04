@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    "minecraft:bone_meal",
+    "#minecraft:axes",
+    "#minecraft:hoes",
+    "#minecraft:shovels"
+  ]
+}

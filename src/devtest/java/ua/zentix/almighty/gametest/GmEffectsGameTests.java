@@ -178,6 +178,11 @@ public final class GmEffectsGameTests {
             Effect e = read(gm, alex, "execute as @a run tp @s ~ ~1 ~");
             // @s is each player in turn: Bob too, so it moves others.
             check(e.forks() == online && e.kind().equals("others.move") && e.others().containsKey(bob.getUUID()), "execute as @a: " + e.json());
+            // "as" after another subcommand is still execute's own: @s is each player, not the requester.
+            Effect chained = read(gm, alex, "execute at @s as @a run kill @s");
+            check(chained.kind().equals("others.harm") && chained.others().containsKey(bob.getUUID()), "execute at @s as @a: " + chained.json());
+            Effect afterIf = read(gm, alex, "execute if entity @a as @a run tp @s ~ ~1 ~");
+            check(afterIf.kind().equals("others.move"), "execute if … as @a: " + afterIf.json());
             // No target argument: the command acts on each fork's entity (kill, clear, gamemode).
             Effect implicit = read(gm, alex, "execute as fx-bob5 run kill");
             check(implicit.kind().equals("others.harm") && implicit.others().containsKey(bob.getUUID()), "execute as Bob run kill: " + implicit.json());

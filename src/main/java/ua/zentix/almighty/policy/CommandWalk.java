@@ -220,11 +220,14 @@ public final class CommandWalk {
                                 + " times; below the owner, narrow the selector");
                     }
                     CommandSourceStack next;
-                    if (last.equals("as") && "execute".equals(before)) next = src.withEntity(e);
+                    // "as" after positioned or rotated moves or turns the source; any other "as" is execute's own, after
+                    // any subcommand before it (execute at @s as @a: the literal before is "at", it still forks per entity).
+                    if (last.equals("as") && !"positioned".equals(before) && !"rotated".equals(before)) next = src.withEntity(e);
                     else if (last.equals("at")) {
                         next = src.withPosition(e.position()).withRotation(e.getRotationVector());
                         if (e.level() instanceof ServerLevel level) next = next.withLevel(level);
                     } else if (last.equals("as") && "positioned".equals(before)) next = src.withPosition(e.position());
+                    else if (last.equals("as")) next = src.withRotation(e.getRotationVector());
                     else next = src;
                     out.add(next);
                 }

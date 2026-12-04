@@ -32,10 +32,12 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   (`Job.agent`) and bot programs know which agent acts; the future completes inside the caller's scope, so
   continuations on the server thread act as the same caller.
 
-- `mixin/PlayerListMixin`: respawning a bot with its own class (see Bots and vision for why). `mixin/LevelMixin`: a
-  block that a build, undo or recorded command breaks through its knock-on updates drops nothing where an undo would put
+- `mixin/PlayerListMixin`: respawning a bot with its own class (see Bots and vision for why). `mixin/BlockMixin`: a
+  block that a build, undo or recorded command breaks through its knock-on updates (a lantern or torch losing its support, a rail or
+  redstone wire popping off) drops nothing where an undo would put
   it back (`CommandRecord.restores`: the open change covers it or a running command's copied box holds it; N9);
-  elsewhere vanilla drops it (one thread-local read per `destroyBlock` with no change open). These are the only two common mixins; the journal has no hook on the game.
+  elsewhere vanilla drops it (one thread-local read per `Block.dropResources` with no change open; NeoForge's `BlockDropsEvent` would serve
+  there, Fabric has no such event). These are the only two common mixins; the journal has no hook on the game.
 
 - Recorded at the operation (undo reverts exactly what the GM's own operations recorded, conflict-aware; nothing
   follows what the game does on its own): a build, undo or revert records each position it writes itself
@@ -83,7 +85,8 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   `undo: partial` in the index and `changes`, `undo_partial` in the call's result and its jobs, "not fully undoable" on
   the receipt; `status.gm.journal` gives the pressure; E0.11, `DispatchTest.aPartlyRecordedChangeIsSaidInTheResult`,
   `GmJournalGameTests.anOversizedChangeIsKeptTruncatedAndAFailedOneMarked`). `undo {change}` /
-  `/almighty undo <change>` revert in reverse write order (G123: the player who asked hears in one line what stayed and what could not be reached, `RevertReport.left`), conflict-aware: a position goes back only if it still
+  `/almighty undo <change>` revert pieces in reverse write order, each piece bottom up (#587: a rail or redstone wire
+  finds its support already back; at one height, reverse write order, so a position written twice ends as it was first) (G123: the player who asked hears in one line what stayed and what could not be reached, `RevertReport.left`), conflict-aware: a position goes back only if it still
   holds the block the change put there (any state of it: wire power, a door opened), and a container only while it
   holds what the change's build write left in it (journal record type 8, a contents hash); the rest are `conflicts`
   in the job (`BuildJob.revert`). Every revert result carries `report` (`audit/RevertReport`, E3.8): `restored`,
@@ -179,7 +182,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   (tick end), one line per change, each serialized again only when touched, written by its own thread (50 000 changes:
   under a millisecond of the server thread); a change still running cannot be reverted; a revert is split into
   pieces of consecutive writes within 128×128 blocks (so spread-out changes stay within the chunk budget) that run
-  one after another from the last writes back (`BuildJob.after`: exact reverse write order, also across pieces;
+  one after another from the last writes back (`BuildJob.after`: pieces in reverse write order, each bottom up, `BuildJob.Snapshot.bottomUp`;
   over 64 such pieces, as when writes alternate between far places, pieces are 128×128-block regions instead),
   all or nothing, and the change is marked undone only when every piece finished. A block whose mod is gone is never written as air: its positions
   are skipped as conflicts named in `missing_mod` and the rest reverts (E0.10, `Journal.Records.missing`); the owner's

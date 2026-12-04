@@ -4,7 +4,7 @@ license = "${mod_license}"
 issueTrackerURL = "${mod_url}/issues"
 
 # Two mixins, each where no API exists: respawning a bot with its own class (mixin/PlayerListMixin), and no drops from
-# blocks a GM build, undo or recorded command breaks through its knock-on updates (mixin/LevelMixin).
+# blocks a GM build, undo or recorded command breaks through its knock-on updates (mixin/BlockMixin).
 [[mixins]]
 config = "almighty.mixins.json"
 

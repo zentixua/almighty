@@ -36,7 +36,7 @@ import java.util.Arrays;
  * of job with its own snapshot. Writes carry {@code UPDATE_SUPPRESS_DROPS}: a neighbour a write breaks (a door's
  * other half, a torch on a removed wall) drops no item (lead's F4); a block broken by the knock-on shape update of a
  * write (a lantern under a removed ceiling, where vanilla clears that flag) drops nothing only where an undo would put
- * it back ({@code CommandRecord.restores}, {@code mixin/LevelMixin}, lead's N9). Undo does not restore entities.
+ * it back ({@code CommandRecord.restores}, {@code mixin/BlockMixin}, lead's N9). Undo does not restore entities.
  */
 public final class BuildJob extends Job {
     /** Placement flags, as {@code /fill}. */
@@ -79,6 +79,28 @@ public final class BuildJob extends Job {
             if (tag != null) nbt.put(size, tag);
             size++;
         }
+
+        /**
+         * The order a revert writes in (#587): lowest position first, and at one height in the reverse of the change's
+         * order, so a position written twice goes back to what it held first. Bottom up, a block that needs support (a
+         * rail, redstone wire, a torch) finds it already there: placed first, redstone wire checks its support at once
+         * and removes itself, which would lose it. A stable counting sort by height: linear in the positions.
+         */
+        int[] bottomUp() {
+            int[] order = new int[size];
+            if (size == 0) return order;
+            int min = Integer.MAX_VALUE, max = Integer.MIN_VALUE;
+            for (int i = 0; i < size; i++) {
+                int y = BlockPos.getY(pos[i]);
+                min = Math.min(min, y);
+                max = Math.max(max, y);
+            }
+            int[] start = new int[max - min + 2];
+            for (int i = 0; i < size; i++) start[BlockPos.getY(pos[i]) - min + 1]++;
+            for (int k = 1; k < start.length; k++) start[k] += start[k - 1];
+            for (int i = size - 1; i >= 0; i--) order[start[BlockPos.getY(pos[i]) - min]++] = i;
+            return order;
+        }
     }
 
     private final ServerLevel level;
@@ -88,7 +110,7 @@ public final class BuildJob extends Job {
     private final Areas areas;
     private final int[] bounds;
     private final long timeoutTicks;
-    /** Build uses a plan; a revert uses the snapshot it restores (in reverse). Both are released when the job ends. */
+    /** Build uses a plan; a revert uses the snapshot it restores ({@link Snapshot#bottomUp}). Both are released when the job ends. */
     private BuildPlan<BlockInput> plan;
     private Snapshot restore;
     private final long total;
@@ -98,9 +120,9 @@ public final class BuildJob extends Job {
     /** The journal change this job reverts (0: none). */
     private long revertOf;
     /**
-     * A piece of a revert that must wait for the piece reverting later writes ({@link #after}): writes are undone in
-     * exactly the reverse order they were made, also across pieces (a block next to a piece edge may rewrite itself
-     * when its neighbour changes).
+     * A piece of a revert that must wait for the piece reverting later writes ({@link #after}): pieces are undone in
+     * the reverse order they were made (a block next to a piece edge may rewrite itself when its neighbour changes),
+     * each bottom up ({@link Snapshot#bottomUp}).
      */
     private ua.zentix.almighty.work.Job after;
 
@@ -108,7 +130,9 @@ public final class BuildJob extends Job {
     public void after(ua.zentix.almighty.work.Job job) {
         this.after = job;
     }
-    private int restoreAt;
+    /** The snapshot index being written now, and the revert's write order ({@link Snapshot#bottomUp}). */
+    private int restoreAt, step;
+    private int[] order;
     /** The positions an undo or revert writes, for {@link #partnerWritten}; built on first need. */
     private it.unimi.dsi.fastutil.longs.LongOpenHashSet restored;
 
@@ -142,7 +166,7 @@ public final class BuildJob extends Job {
         this.plan = plan;
         this.restore = restore;
         this.total = plan != null ? plan.size() : restore.size;
-        this.restoreAt = restore != null ? restore.size : 0;
+        this.order = restore != null ? restore.bottomUp() : null;
     }
 
     /** Build from a plan; acquire chunks immediately (no lease capacity is a call error). */
@@ -229,7 +253,7 @@ public final class BuildJob extends Job {
             // A portion is UNIT positions, including unchanged ones (air over air, keep); otherwise an empty box would run in one portion.
             int n = 0;
             boolean more = true;
-            // Lead's N9: a block this change recorded and a knock-on update breaks drops nothing (mixin/LevelMixin).
+            // Lead's N9: a block this change recorded and a knock-on update breaks drops nothing (mixin/BlockMixin).
             for (int k = 0; k < UNIT && (more = advance(pos)); k++) {
                 if (put(pos)) {
                     //? if >=26.1
@@ -259,8 +283,9 @@ public final class BuildJob extends Job {
             pos.set(cursor.x, cursor.y, cursor.z);
             return true;
         }
-        if (restoreAt == 0) return false;
-        pos.set(restore.pos[--restoreAt]);
+        if (step == order.length) return false;
+        restoreAt = order[step++];
+        pos.set(restore.pos[restoreAt]);
         return true;
     }
 
@@ -367,6 +392,7 @@ public final class BuildJob extends Job {
         // Undo lives in the journal (E3.1): nothing of a finished job is kept for it.
         plan = null;
         restore = null;
+        order = null;
     }
 
     @Override

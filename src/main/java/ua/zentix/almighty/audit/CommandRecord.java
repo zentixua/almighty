@@ -81,7 +81,7 @@ public final class CommandRecord implements CommandRunner.Recorder {
     static final double AT_REACH = 2;
     private static final java.lang.reflect.Field ORDER = orderField();
 
-    /** The boxes recorded commands running on this thread copied: what they hold comes back on undo ({@code mixin/LevelMixin}). */
+    /** The boxes recorded commands running on this thread copied: what they hold comes back on undo ({@code mixin/BlockMixin}). */
     private static final ThreadLocal<java.util.ArrayDeque<List<Box>>> WRITING = ThreadLocal.withInitial(java.util.ArrayDeque::new);
 
     private final Supplier<EffectTable> table;

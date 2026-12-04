@@ -24,7 +24,7 @@ import java.util.concurrent.CompletableFuture;
  */
 public final class Undo {
     private static final org.slf4j.Logger LOG = com.mojang.logging.LogUtils.getLogger();
-    /** A revert splits into at most this many pieces of consecutive writes (exact reverse order); more: by region. */
+    /** A revert splits into at most this many pieces of consecutive writes (pieces in reverse order, each bottom up); more: by region. */
     static final int REVERT_PIECES = 64;
     private final GmServer gm;
     private final MinecraftServer server;

@@ -427,6 +427,42 @@ public final class GmJournalGameTests {
     }
 
     /**
+     * #587: a rail and redstone wire in a recorded command's own box pop off in {@code neighborChanged} (through
+     * {@code Block.dropResources}, not {@code destroyBlock}) when the command removes their support. They drop nothing,
+     * and the undo brings both back with their blocks: never an item beside a block the undo restored.
+     */
+    @GameTest(template = "floor", batch = "gm_journal_pop_off", timeoutTicks = 300)
+    public static void railsAndRedstoneThatPopOffAreNotDuplicatedByUndo(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        BlockPos railBase = h.absolutePos(new BlockPos(4, 2, 4)), wireBase = railBase.east(2);
+        BlockPos rail = railBase.above(), wire = wireBase.above();
+        h.getLevel().setBlockAndUpdate(railBase, Blocks.STONE.defaultBlockState());
+        h.getLevel().setBlockAndUpdate(wireBase, Blocks.STONE.defaultBlockState());
+        h.getLevel().setBlockAndUpdate(rail, Blocks.RAIL.defaultBlockState());
+        h.getLevel().setBlockAndUpdate(wire, Blocks.REDSTONE_WIRE.defaultBlockState());
+        // Only the stone is replaced; the rail and the wire are in the box and pop off by their own neighbour checks.
+        gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"fill %d %d %d %d %d %d minecraft:air replace minecraft:stone\"]}",
+                railBase.getX(), railBase.getY(), railBase.getZ(), wire.getX(), wire.getY(), wire.getZ())).join();
+        long id = newest(gm);
+        net.minecraft.world.phys.AABB box = new net.minecraft.world.phys.AABB(railBase).minmax(new net.minecraft.world.phys.AABB(wire)).inflate(3);
+        java.util.function.Supplier<java.util.List<String>> items = () -> h.getLevel()
+                .getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, box).stream()
+                .map(i -> i.getItem().toString()).toList();
+        check(!h.getLevel().getBlockState(rail).is(Blocks.RAIL) && !h.getLevel().getBlockState(wire).is(Blocks.REDSTONE_WIRE),
+                "the rail and the wire popped off");
+        check(items.get().isEmpty(), "nothing dropped where undo restores: " + items.get());
+        gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"wait\":0}", id));
+        h.succeedWhen(() -> {
+            check(gm.journal().describe(id).has("undone_by"), "undone");
+            check(h.getLevel().getBlockState(railBase).is(Blocks.STONE) && h.getLevel().getBlockState(rail).is(Blocks.RAIL)
+                    && h.getLevel().getBlockState(wireBase).is(Blocks.STONE) && h.getLevel().getBlockState(wire).is(Blocks.REDSTONE_WIRE),
+                    "the stone, the rail and the wire come back: " + h.getLevel().getBlockState(railBase) + " " + h.getLevel().getBlockState(rail)
+                            + " " + h.getLevel().getBlockState(wireBase) + " " + h.getLevel().getBlockState(wire) + " " + gm.journal().describe(id));
+            check(items.get().isEmpty(), "no rail or redstone item beside them: " + items.get());
+        });
+    }
+
+    /**
      * A crash mid-build leaves an undoable journal: while a slow build still runs, what it wrote is already on disk,
      * and a journal opened afresh on the same directory (a restart) lists the change as interrupted and reads it.
      */

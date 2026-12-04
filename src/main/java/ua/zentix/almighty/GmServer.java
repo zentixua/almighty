@@ -46,7 +46,6 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeUnit;
-import java.util.function.LongSupplier;
 
 /**
  * The game master for one server run: feed, job queue, chunks and bridge. Lives from {@code ServerStartedEvent} to

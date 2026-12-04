@@ -53,9 +53,11 @@ Which files agents may change, friction by origin, the document store with histo
   owner command) opens a change of its own. `undo {change}` restores its files newest first through the store, each
   only while it still holds that change's text (else `files.conflicts`: a hand edit or a later write stays), and the
   reloaders run (`rules.json`, written by an import: the persisted rules re-created on the server thread, declared by
-  the server's own `Rules`). Putting back an owner-only document (policy, profile, norms, roles, grants, scripts,
-  approvals, the owner's notes) needs the owner; others restore only world notes and `rules.json`, under the usual undo
-  rules. Rules are lever state, not documents (ADR-5, E5.2, `rules/RuleUndo`): `rules.json` saves are unrecorded
+  the server's own `Rules`). Putting back an owner-only document follows `file {action: undo}`'s rule
+  (`ConfigFiles.walksBack`, #590): the policy, the profile, approvals, granted roles, grants to roles and the rights
+  tables only for the owner (a step back may grant and cannot wait for the owner as a granting write does); norms,
+  roles, the owner's notes and scripts for a request holding the area's `almighty.file.<area>` row (owner by default).
+  Others restore world notes and `rules.json` under the usual undo rules. Rules are lever state, not documents (ADR-5, E5.2, `rules/RuleUndo`): `rules.json` saves are unrecorded
   (`DocumentStore.unrecorded`: history, no pointer); each rule a change adds or removes is listed in
   `changes/<id>.rules.json` (the saved spec with creator and expiry, and the rule a same-named add replaced), and
   `undo {change}` applies the inverses newest first (`rules {removed, restored, conflicts}`): an added rule goes while

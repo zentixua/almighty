@@ -181,7 +181,7 @@ public final class Api {
             boolean confirmed = a.caller().agent() == null;
             if (!confirmed && requester != null) {
                 ua.zentix.almighty.policy.Gate.Rights r = gm.gate().rights(a.caller(), a.raw());
-                confirmed = r.ticket() != null && r.effective() == ua.zentix.almighty.policy.Role.OWNER;
+                confirmed = r.ticket() != null && r.owner();
             }
             return Knowledge.notes(gm, a, new Notes.Author(a.caller().name(), requester == null ? null : requester.toString(), confirmed));
         });
@@ -383,7 +383,7 @@ public final class Api {
             }
             gm.gate().zone(a.caller(), a.raw(), gm.gate().nodeOf("bot.spawn", a.raw()), dim, at, at);
             boolean metered = a.caller().agent() != null
-                    && gm.gate().rights(a.caller(), a.raw()).effective() != ua.zentix.almighty.policy.Role.OWNER;
+                    && !gm.gate().rights(a.caller(), a.raw()).owner();
             return gm.bots().spawn(metered ? spec.metered(a.caller().name()) : spec).thenApply(o -> o);
         });
         m.put("bot.remove", a -> {
@@ -417,7 +417,8 @@ public final class Api {
             }
             if (!owner && spec.decl() != null) {
                 if (spec.decl().cancels() && !ua.zentix.almighty.rules.Declarative.placed(spec.event().type())) {
-                    throw new RpcException(403, "policy", spec.event().name() + " has no place in the world: a rule that cancels it everywhere needs the owner");
+                    gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.RULES_EVERYWHERE,
+                            spec.event().name() + " has no place in the world: a rule that cancels it does so everywhere");
                 }
                 if (spec.decl().cancels()) gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.BUILD, "a rule that cancels acts where its creator may build");
                 if (spec.decl().saysToAll(creator)) gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.SPEAK_ALL, "a rule that speaks to anyone but its creator");
@@ -576,7 +577,7 @@ public final class Api {
         // for at most the owner's default (policy.toml [defaults] script_ms_below_owner, E2.8).
         int belowOwner = ua.zentix.almighty.policy.Policy.Defaults.live().scriptMsBelowOwner();
         boolean capped = a.caller().agent() != null && timeout > belowOwner
-                && gm.gate().rights(a.caller(), a.raw()).effective() != ua.zentix.almighty.policy.Role.OWNER;
+                && !gm.gate().rights(a.caller(), a.raw()).owner();
         if (capped) timeout = belowOwner;
         Object args = a.has("args") ? Json.toJava(a.raw().get("args")) : new LinkedHashMap<String, Object>();
         Scripts.Compiled compiled;
@@ -685,7 +686,7 @@ public final class Api {
                 // G92: below the owner a pack may not redefine the server's own lines (a content kind the owner lifts).
                 if (a.caller().agent() != null && ua.zentix.almighty.packs.Packs.definesServerText(zip)) {
                     var rights = gm.gate().rights(a.caller(), a.raw());
-                    if (rights.effective() != ua.zentix.almighty.policy.Role.OWNER && !gm.gate().contentLifted(rights).test(ua.zentix.almighty.policy.ContentLimits.SERVER_TEXT)) {
+                    if (!rights.owner() && !gm.gate().contentLifted(rights).test(ua.zentix.almighty.policy.ContentLimits.SERVER_TEXT)) {
                         throw ua.zentix.almighty.policy.ContentLimits.refusal(ua.zentix.almighty.policy.ContentLimits.SERVER_TEXT,
                                 "Not added: the pack's language files redefine the server's own lines (almighty.* keys): prompts, facts and notices");
                     }
@@ -695,7 +696,7 @@ public final class Api {
                 // G115: the pack screen's prompt is shown as the server's own; below the owner it may not speak as it
                 // (the marker, a GM's name as a speaker), as say may not.
                 String forged = prompt == null || a.caller().agent() == null
-                        || gm.gate().rights(a.caller(), a.raw()).effective() == ua.zentix.almighty.policy.Role.OWNER
+                        || gm.gate().rights(a.caller(), a.raw()).owner()
                         ? null : ua.zentix.almighty.policy.Forgery.text(prompt);
                 if (forged != null) throw new RpcException(403, "policy", "prompt: " + forged);
                 JsonElement who = a.raw().get("players");

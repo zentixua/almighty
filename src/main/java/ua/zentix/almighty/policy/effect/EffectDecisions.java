@@ -350,7 +350,7 @@ public final class EffectDecisions {
                     ua.zentix.almighty.policy.Role needed = ua.zentix.almighty.policy.Role.GUEST;
                     for (String k : d.missing()) {
                         words.add(ua.zentix.almighty.policy.effect.Effect.words(k));
-                        needed = ua.zentix.almighty.policy.Role.values()[Math.max(needed.ordinal(), lowestHolding(profile, k).ordinal())];
+                        needed = ua.zentix.almighty.policy.Role.values()[Math.max(needed.ordinal(), gm.gate().lowestHolding(k).ordinal())];
                     }
                     gm.gate().asks().notYours(e, r, String.join(", ", words), needed);
                     // F10: the owner's one line for these kinds; [Members, tonight/always] give them to the asker's role
@@ -488,7 +488,7 @@ public final class EffectDecisions {
             for (String k : d.missing()) {
                 m.add(k);
                 words.add(ua.zentix.almighty.policy.effect.Effect.words(k));
-                needed = ua.zentix.almighty.policy.Role.values()[Math.max(needed.ordinal(), lowestHolding(profile, k).ordinal())];
+                needed = ua.zentix.almighty.policy.Role.values()[Math.max(needed.ordinal(), gm.gate().lowestHolding(k).ordinal())];
             }
             e.detail("kinds", m);
             gm.gate().asks().notYours(e, r, String.join(", ", words), needed);
@@ -608,13 +608,6 @@ public final class EffectDecisions {
     }
 
     /** The lowest role that holds {@code kind} in {@code profile}; the owner when none does. */
-    private static ua.zentix.almighty.policy.Role lowestHolding(ua.zentix.almighty.policy.Profiles.Profile profile, String kind) {
-        for (ua.zentix.almighty.policy.Role r : ua.zentix.almighty.policy.Role.values()) {
-            if (r != ua.zentix.almighty.policy.Role.OWNER && profile.kinds(r.id()).contains(kind)) return r;
-        }
-        return ua.zentix.almighty.policy.Role.OWNER;
-    }
-
     /** Put a question to whoever decides it; one waiting for a player's answer chimes so it is not lost in busy chat (P25). */
     public void prompt(Confirmations.Pending p) {
         gm.decisions().prompt(p);
@@ -715,7 +708,7 @@ public final class EffectDecisions {
      */
     public ua.zentix.almighty.policy.ContentLimits.Amounts commandContent(ua.zentix.almighty.bridge.Caller caller, Gate.Rights r,
             String method, JsonObject params, ua.zentix.almighty.act.CommandRunner.As as) throws RpcException {
-        if (caller.agent() == null || r == null || r.effective() == ua.zentix.almighty.policy.Role.OWNER) {
+        if (caller.agent() == null || r == null || r.owner()) {
             return ua.zentix.almighty.policy.ContentLimits.Amounts.NONE;
         }
         net.minecraft.commands.CommandSourceStack source = ua.zentix.almighty.act.CommandRunner.sourceFor(server,
@@ -744,7 +737,7 @@ public final class EffectDecisions {
     private static final java.util.Set<String> MOVES = java.util.Set.of("teleport", "spreadplayers", "ride", "spectate");
 
     public void commandZone(ua.zentix.almighty.bridge.Args a, ua.zentix.almighty.act.CommandRunner.As as, boolean function) throws RpcException {
-        if (a.caller().agent() == null || gm.gate().rights(a.caller(), a.raw()).effective() == ua.zentix.almighty.policy.Role.OWNER) return;
+        if (a.caller().agent() == null || gm.gate().rights(a.caller(), a.raw()).owner()) return;
         net.minecraft.commands.CommandSourceStack source = ua.zentix.almighty.act.CommandRunner.sourceFor(server, a, as);
         // Claims too (rights audit M6): a command's block edits below owner go only where the requester may build
         // (unasked: unclaimed only), as a build's do.

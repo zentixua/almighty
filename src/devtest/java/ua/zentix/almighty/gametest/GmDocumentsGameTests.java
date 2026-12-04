@@ -56,7 +56,8 @@ public final class GmDocumentsGameTests {
 
     /**
      * E4.3 review: an owner's document write outside any call opens a change of its own, and putting an owner-only
-     * document back needs the owner: an admin's undo.any is no way around the norms' (or policy's) origin rule.
+     * document back needs its row (the norms': almighty.file.norms, owner by default): an admin's undo.any is no way
+     * around the norms' (or policy's) origin rule.
      */
     @GameTest(template = "floor", batch = "gm_documents_owner", timeoutTicks = 100)
     public static void ownerDocumentsComeBackOnlyForTheOwner(GameTestHelper h) throws Exception {
@@ -69,7 +70,8 @@ public final class GmDocumentsGameTests {
             try {
                 gm.dispatch().invoke(HELPER, "undo", params(String.format(Locale.ROOT, "{\"change\":%d,\"wait\":0}", change))).join();
             } catch (ua.zentix.almighty.bridge.RpcException e) {
-                refused = e.status() == 403 && e.getMessage().contains("needs the owner");
+                // The norms' own row decides (#590, ConfigFiles.walksBack): owner by default, the request needs it.
+                refused = e.status() == 403 && e.getMessage().contains("needs almighty.file.norms") && e.details().has("who_can_allow");
             }
             check(refused, "an admin cannot put the owner's norms back");
             check(gm.norms().text().equals("E43: creative friends."), "nothing changed");

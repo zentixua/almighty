@@ -100,7 +100,8 @@ public final class RuleActions implements Guard {
     public String cancel(ua.zentix.almighty.rules.Declarative.Creator c, Object e) {
         if (owner(c)) return null;
         Object[] at = place(e);
-        if (at == null) return "this event has no place in the world; server-wide cancels need the owner";
+        if (at == null) return lacks(c, ua.zentix.almighty.policy.Node.RULES_EVERYWHERE) == null ? null
+                : "this event has no place in the world; a server-wide cancel needs " + ua.zentix.almighty.policy.Node.RULES_EVERYWHERE.key();
         if (!gm.gate().holds(c.agent(), c.player(), ua.zentix.almighty.policy.Node.BUILD)) return c.describe() + " may not build";
         net.minecraft.server.level.ServerLevel level = (net.minecraft.server.level.ServerLevel) at[0];
         net.minecraft.core.BlockPos pos = (net.minecraft.core.BlockPos) at[1];

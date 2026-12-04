@@ -26,6 +26,8 @@ public enum Node {
     BOTS_DISGUISE("bots.disguise", "bots that look like players: without the marker, or with the name or skin of a player this server knows"),
     AREA("area", "keep areas loaded"),
     RULES("rules", "rules without scripts (declarative: when/then)"),
+    // #590: an event with no place in the world (chat, a command) canceled by a rule is canceled server-wide.
+    RULES_EVERYWHERE("rules.everywhere", "rules that cancel an event with no place in the world (chat, commands) for everyone"),
     SCRIPTS_RUN("scripts.run", "run scripts the owner approved (script {name})"),
     UNDO_ANY("undo.any", "undo other agents' changes and remove rules made for others"),
     AUDIT("audit", "read the audit log"),

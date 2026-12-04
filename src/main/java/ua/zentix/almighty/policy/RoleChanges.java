@@ -168,7 +168,7 @@ public final class RoleChanges {
                 + " for " + role.id() + "s and up, " + (until == 0 ? "always" : "until "
                 + java.time.Instant.ofEpochMilli(until).atZone(zone).toLocalDateTime().withSecond(0).withNano(0).toString().replace('T', ' '));
         boolean ownersRequest = a.caller().requester() != null
-                && gm.gate().rights(a.caller(), a.raw()).effective() == ua.zentix.almighty.policy.Role.OWNER;
+                && gm.gate().rights(a.caller(), a.raw()).owner();
         String by;
         if (a.caller().agent() == null) by = a.caller().name();
         else if (ownerApproved) by = approved.deciderName + " (approved)";

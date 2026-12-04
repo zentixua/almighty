@@ -702,7 +702,7 @@ public final class GmRuleGameTests {
             String t = ticket(h, gm, builder);
             // An event with no place cannot be canceled everywhere below owner.
             check(refused(gm, "rule.add", "{\"event\":\"" + Gt.UNPLACED_EVENT + "\",\"name\":\"mute\",\"then\":[\"cancel\"],\"for\":\"" + t + "\"}")
-                    .getMessage().contains("needs the owner"), "server-wide cancel");
+                    .getMessage().contains("almighty.rules.everywhere"), "server-wide cancel: a row (owner by default)");
             //? if fabric {
             /*// A boolean callback outside Fabric's allow/before convention has no neutral answer: listening alone would
             // change the game (true = "glide without an elytra"), so no rule may subscribe, not even the owner's.

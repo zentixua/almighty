@@ -20,7 +20,7 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   answer: nothing, `InteractionResult.PASS`, `TriState.DEFAULT`, or a boolean in the allow/before convention
   `ALLOW_*`/`BEFORE` — any other boolean callback is refused, since listening alone would change the game; a
   callback's place is a block position or hit or an entity it is about, never the acting player, so chat has no
-  place and a server-wide cancel there needs the owner, as on NeoForge) and mixins for what Fabric API has no
+  place and a server-wide cancel there needs `almighty.rules.everywhere`, owner by default, as on NeoForge) and mixins for what Fabric API has no
   callback for (advancements, player commands).
 
 - `Almighty`: the mod id, version and lifecycle hooks; `GmServer`: state of one server run (`ServerStartedEvent` … `ServerStoppedEvent`):

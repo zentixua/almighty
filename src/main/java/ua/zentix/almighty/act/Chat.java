@@ -196,7 +196,7 @@ public final class Chat {
     private static boolean owner(MinecraftServer server, Args args) throws RpcException {
         if (args.caller().agent() == null) return true;
         GmServer gm = GmServer.of(server);
-        return gm != null && gm.gate().rights(args.caller(), args.raw()).effective() == ua.zentix.almighty.policy.Role.OWNER;
+        return gm != null && gm.gate().rights(args.caller(), args.raw()).owner();
     }
 
     /** Whether a row of the rights table lifts {@code speak.clicks} for this call's speaker (G36). */

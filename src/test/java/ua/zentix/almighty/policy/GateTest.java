@@ -153,6 +153,32 @@ class GateTest {
     }
 
     /**
+     * #590: whether a refusal is the agent's ceiling (only the owner can change it) is read from the compiled table, not
+     * the node's default role: an agent's own {@code deny} row on {@code build} makes a guest's build request "beyond what
+     * this game master may ever do", decided by the owner alone, though its admin ceiling is above build's default.
+     */
+    @Test
+    void theCeilingIsReadFromTheTable() throws Exception {
+        UUID artem = UUID.randomUUID(), carl = UUID.randomUUID();
+        Policy denied = Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + artem + "\"]\n[agents.mod]\ndeny = [\"build\"]\n");
+        try {
+            Nodes.start(null, () -> denied);
+            Nodes.snapshot(Map.of(artem, "Artem", carl, "Carl", guest, "Guest"), Map.of(carl, 3), true);
+            Gate g = new Gate(Policies.of(denied), tickets, holder, name -> false);
+            Caller mod = new Caller(agents.get("mod"), "127.0.0.1");
+            String t = Tickets.newId();
+            tickets.mint(t, guest, "Guest", "mod", 1, true);
+            RpcException e = assertThrows(RpcException.class, () -> g.check(mod, "build", json("{\"for\":\"" + t + "\"}")));
+            assertEquals("[\"Artem\"]", e.details().get("who_can_allow").toString(), "the agent's row: the owner alone");
+            assertTrue(e.details().get("plain").getAsString().startsWith("This is beyond what this game master may ever do"), e.details().get("plain").getAsString());
+            assertTrue(e.getMessage().contains("agent mod's ceiling"), e.getMessage());
+        } finally {
+            Nodes.snapshot(Map.of(), Map.of(), true);
+            Nodes.start(null, Policy::defaults);
+        }
+    }
+
+    /**
      * F10: a "not yours" refusal says what is missing in plain words and who could allow it: the owners and the
      * admins online on a friends server (never the asker), the owners alone for the agent's ceiling or the owner's
      * engine, "staff" on a public server, nobody in single-player; and never a command that would grant it.

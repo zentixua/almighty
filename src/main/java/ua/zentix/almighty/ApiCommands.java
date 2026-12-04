@@ -49,7 +49,7 @@ final class ApiCommands {
                     // Box holds and the global lane (VISION V22), as on the path below: claimed before anything is charged.
                     List<String> lines = a.strings("commands");
                     var shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, decided.as()), lines,
-                            r.effective() == ua.zentix.almighty.policy.Role.OWNER);
+                            r.owner());
                     gm.gate().charge(a.caller().name(), a.caller().requester(), decided.takes(), decided.explosions(), decided.size());
                     return undoable(decided.effects(), commandsRecorded(gm, a, decided.as(), shapes, lines));
                 }
@@ -195,7 +195,7 @@ final class ApiCommands {
             if (!t.isEmpty() && !t.startsWith("#")) lines.add(t);
         }
         if (lines.size() > CommandRunner.MAX_LINES) throw RpcException.badRequest("lines: at most " + CommandRunner.MAX_LINES + " lines");
-        if (r.effective() == ua.zentix.almighty.policy.Role.OWNER) {
+        if (r.owner()) {
             var decided = gm.effectDecisions().decide(a.caller(), r, "function", a.raw(), lines, true);
             gm.effectDecisions().commandZone(a, decided.as(), true);
             // Box holds (VISION V22): the owner's own work holds its boxes too (it is not refused by them).

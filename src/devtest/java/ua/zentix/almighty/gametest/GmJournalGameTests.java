@@ -364,7 +364,7 @@ public final class GmJournalGameTests {
         };
         var source = ua.zentix.almighty.platform.Mc.source(out, net.minecraft.world.phys.Vec3.atCenterOf(a), net.minecraft.world.phys.Vec2.ZERO,
                 h.getLevel(), 4, "Owner", net.minecraft.network.chat.Component.literal("Owner"), h.getLevel().getServer(), null);
-        ua.zentix.almighty.command.AlmightyCommand.undo(source, (int) id, "ru_ru");
+        ua.zentix.almighty.command.UndoCommands.undo(source, (int) id, "ru_ru");
         h.startSequence()
                 // "Undoing" is queued with server.execute when the revert starts; its job can finish before that task
                 // runs (26.x, tests side by side), so wait for the line too, not only for the undo.
@@ -373,7 +373,7 @@ public final class GmJournalGameTests {
                 .thenExecute(() -> {
                     check(said.size() == 1 && said.get(0).equals("[Almighty] Отменяю. Блоки, изменённые после этого, остаются как есть."), "one Russian line once it started, no internal id: " + said);
                     said.clear();
-                    ua.zentix.almighty.command.AlmightyCommand.undo(source, (int) id, "ru_ru");
+                    ua.zentix.almighty.command.UndoCommands.undo(source, (int) id, "ru_ru");
                 })
                 .thenWaitUntil(() -> check(!said.isEmpty(), "the second click answers"))
                 .thenExecute(() -> check(said.size() == 1 && said.get(0).equals("[Almighty] Это уже отменено."),

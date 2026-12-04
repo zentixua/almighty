@@ -195,7 +195,7 @@ public final class CommandZones {
     /** Function lines that cannot be checked before they run: macro lines and continued lines. Null if fine. */
     public static String unchecked(String line) {
         String t = line.strip();
-        if (t.startsWith("$")) return "a macro line ($...) cannot be checked against zones or claims before it runs";
+        if (FunctionLines.macro(t)) return "a macro line ($...) cannot be checked against zones or claims before it runs";
         if (t.endsWith("\\")) return "a continued line (\\) cannot be checked against zones or claims line by line";
         return null;
     }

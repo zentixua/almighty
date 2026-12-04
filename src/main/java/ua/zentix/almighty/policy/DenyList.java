@@ -329,27 +329,6 @@ public final class DenyList {
         return null;
     }
 
-    /**
-     * Function lines as the game reads them: a line ending in a backslash continues on the next (leading spaces of
-     * both are dropped, as {@code CommandFunction.fromLines} trims), so {@code "sto\\"}, {@code "p"} is one command, {@code stop}. Every check reads these.
-     */
-    public static List<String> logicalLines(List<String> lines) {
-        List<String> out = new ArrayList<>();
-        StringBuilder pending = null;
-        for (String raw : lines) {
-            String line = Forgery.trim(raw);
-            if (pending != null) line = pending + line;
-            if (line.endsWith("\\")) {
-                pending = new StringBuilder(line.substring(0, line.length() - 1));
-                continue;
-            }
-            pending = null;
-            out.add(line);
-        }
-        if (pending != null) out.add(pending.toString());
-        return out;
-    }
-
     private static String clip(String s) {
         return ua.zentix.almighty.platform.PlainText.clip(s, 80);
     }

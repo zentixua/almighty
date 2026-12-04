@@ -91,8 +91,8 @@ public final class Effects {
         List<Effect> out = new ArrayList<>();
         EffectTable t = table();
         for (String c : commands) {
-            String line = c.strip();
-            if (line.isEmpty() || line.startsWith("#")) continue;
+            String line = ua.zentix.almighty.policy.FunctionLines.command(c);
+            if (line == null) continue;
             out.add(EffectReader.read(server, source, line, requester, isBot, t));
         }
         return out;
@@ -103,8 +103,8 @@ public final class Effects {
         var dispatcher = server.getCommands().getDispatcher();
         int max = 0;
         for (String c : commands) {
-            String line = c.strip();
-            if (line.isEmpty() || line.startsWith("#")) continue;
+            String line = ua.zentix.almighty.policy.FunctionLines.command(c);
+            if (line == null) continue;
             String text = ua.zentix.almighty.policy.CommandWalk.unslash(line);
             for (int l = 0; l <= 4; l++) {
                 if (CommandWalk.complete(dispatcher.parse(text, Mc.withLevel(source, l)))) {

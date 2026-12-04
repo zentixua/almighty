@@ -220,10 +220,10 @@ public final class PackKinds {
         var dispatcher = server.getCommands().getDispatcher();
         var table = effects.table();
         List<String> lines = new ArrayList<>();
-        for (String raw : ua.zentix.almighty.policy.DenyList.logicalLines(List.of(text.split("\n", -1)))) {
-            String line = raw.strip();
-            if (line.isEmpty() || line.startsWith("#")) continue;
-            if (line.startsWith("$")) {
+        for (String raw : ua.zentix.almighty.policy.FunctionLines.of(text)) {
+            String line = ua.zentix.almighty.policy.FunctionLines.command(raw);
+            if (line == null) continue;
+            if (ua.zentix.almighty.policy.FunctionLines.macro(line)) {
                 kinds.add(ContentLimits.UNCHECKED);
                 continue;
             }

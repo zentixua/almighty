@@ -148,11 +148,11 @@ public final class DataPacks {
             // pack's stop, forceload or crash-sized game rule would run at every start, where no undo reaches.
             MinecraftServer s = parsing;
             if (s != null && seg.length > 3 && seg[2].equals("function") && path.endsWith(".mcfunction")) {
-                for (String line : ua.zentix.almighty.policy.DenyList.logicalLines(List.of(f.getValue().getAsString().split("\n", -1)))) {
-                    String t = line.strip();
-                    if (t.isEmpty() || t.startsWith("#")) continue;
+                for (String line : ua.zentix.almighty.policy.FunctionLines.of(f.getValue().getAsString())) {
+                    String t = ua.zentix.almighty.policy.FunctionLines.command(line);
+                    if (t == null) continue;
                     String why = ua.zentix.almighty.policy.DenyList.command(s.getCommands().getDispatcher(), s.createCommandSourceStack(),
-                            t.startsWith("$") ? t.substring(1) : t);
+                            ua.zentix.almighty.policy.FunctionLines.macro(t) ? t.substring(1) : t);
                     if (why != null) return path + ": " + why;
                 }
             }

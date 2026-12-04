@@ -144,7 +144,7 @@ class ForgeryTest {
     /** A function line ending in a backslash continues on the next: the deny list reads the joined command. */
     @Test
     void continuedFunctionLinesAreJoined() {
-        assertEquals(List.of("stop"), DenyList.logicalLines(List.of("sto\\", "  p")));
+        assertEquals(List.of("stop"), FunctionLines.logical(List.of("sto\\", "  p")));
     }
 
     /** The default agent's display name as policy.toml sets it (E7.3). */

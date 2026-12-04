@@ -162,10 +162,7 @@ public final class Facts {
                 // Comments and blank lines run nothing; anything but a plainly harmless line comes first and is never
                 // folded into "and N more" (review: a kill behind three harmless lines).
                 List<String> commands = new ArrayList<>();
-                for (String c : Confirmations.commands(method, p)) {
-                    String line = c.strip();
-                    if (!line.isEmpty() && !line.startsWith("#")) commands.add(c);
-                }
+                for (String c : Confirmations.commands(method, p)) if (FunctionLines.command(c) != null) commands.add(c);
                 java.util.LinkedHashMap<String, Fact> risky = new java.util.LinkedHashMap<>(), safe = new java.util.LinkedHashMap<>();
                 for (String c : commands) {
                     Fact f = command(c, requesterName);

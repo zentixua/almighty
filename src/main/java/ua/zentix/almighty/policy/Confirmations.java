@@ -203,10 +203,10 @@ public final class Confirmations {
         if (e == null) return out;
         JsonObject args = method.equals("function") && p.get("args") instanceof JsonObject o ? o : new JsonObject();
         List<String> raw = ua.zentix.almighty.platform.JsonFields.strings(e);
-        if (method.equals("function")) raw = DenyList.logicalLines(raw);
+        if (method.equals("function")) raw = FunctionLines.logical(raw);
         for (String c : raw) {
             // A macro line ($…) runs with its arguments filled in and without its $.
-            out.add(method.equals("function") && c.strip().startsWith("$") ? DenyList.expand(c.strip().substring(1), args) : c);
+            out.add(method.equals("function") && FunctionLines.macro(c.strip()) ? DenyList.expand(c.strip().substring(1), args) : c);
         }
         return out;
     }

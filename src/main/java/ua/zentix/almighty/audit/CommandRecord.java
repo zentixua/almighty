@@ -188,8 +188,8 @@ public final class CommandRecord implements CommandRunner.Recorder {
         try {
             var dispatcher = source.getServer().getCommands().getDispatcher();
             for (String line : lines) {
-                String t = line.strip();
-                if (t.isEmpty() || t.startsWith("#")) continue;
+                String t = ua.zentix.almighty.policy.FunctionLines.command(line);
+                if (t == null) continue;
                 ParseResults<CommandSourceStack> parsed = dispatcher.parse(ua.zentix.almighty.policy.CommandWalk.unslash(t), source);
                 if (!CommandWalk.complete(parsed)) continue;
                 all.add(plan(parsed, true));

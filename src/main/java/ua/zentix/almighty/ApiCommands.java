@@ -191,8 +191,8 @@ final class ApiCommands {
         MinecraftServer server = gm.server();
         java.util.List<String> lines = new ArrayList<>();
         for (String l : ua.zentix.almighty.policy.Confirmations.commands("function", a.raw())) {
-            String t = l.strip();
-            if (!t.isEmpty() && !t.startsWith("#")) lines.add(t);
+            String t = ua.zentix.almighty.policy.FunctionLines.command(l);
+            if (t != null) lines.add(t);
         }
         if (lines.size() > CommandRunner.MAX_LINES) throw RpcException.badRequest("lines: at most " + CommandRunner.MAX_LINES + " lines");
         if (r.owner()) {

@@ -70,6 +70,11 @@ yes. A strike command can say how far from the places it names it may break bloc
 "reach": 256}` (blocks, at most 512; none when absent): that area is held for the request while it runs and a minute
 after, so another request's work there is refused as busy. Ship `size` too (the argument that is the strike's yield) for the owners' limits.
 
+With a claims mod installed, claims guard what a command of some kinds acts on beyond blocks (the entities it targets,
+where it summons or sets off): the top-level `"claims"` of the tables names them (`spawn`, `world.explosive`,
+`others.take`, `others.harm`, `others.prank` in vanilla's), and a later file may add or remove a kind
+(`{"claims": {"others.move": true}}`).
+
 ## Tags
 
 | Tag | Use |
@@ -79,3 +84,10 @@ after, so another request's work there is refused as busy. Ship `size` too (the 
 | `almighty:never_give` (items) | Items the game master never gives below the owner; add your admin-only items |
 | `almighty:explosive` (entity types) | Entities that explode when summoned (TNT, end crystals, fireballs): a summon of one is `world.explosive`; add your bombs |
 | `almighty:never_summon` (entity types) | Entities the game master never summons below the owner (wither, ender dragon, command-block and spawner minecarts); add your boss or admin-only entities |
+| `almighty:not_a_mob` (entity types) | Living entities a summon does not count toward the live-mob limits (armor stands) |
+| `almighty:harm` (mob effects) | Effects that hurt another player whatever their length (instant damage): giving one is `others.harm`, not a prank; add your damaging effects |
+| `almighty:harm_above_one` (mob effects) | Effects that hurt another player above level I (wither, poison) |
+| `almighty:lifts` (mob effects) | Effects that lift their target (levitation): long and strong enough for a deadly fall, `others.harm` |
+| `almighty:lighters` (items) | Items that set fire or light TNT when a bot uses them (flint and steel and a fire charge; add your own) |
+| `almighty:explosive` (items) | Items whose use by a bot sets down an explosive (end crystals, TNT minecarts): `world.explosive` |
+| `almighty:changes_blocks` (items) | Items whose use on a block by a bot changes it (bone meal, axes, hoes, shovels): `blocks` |

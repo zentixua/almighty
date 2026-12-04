@@ -130,7 +130,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   cannot wait for an answer (G5, `Gate.unrestorableRefusal`, `GmBotGameTests.aBotsHitOnAPlayerAsksTheOwnerFirst`); a refused act is cancelled and the bot's inbox gets a `refused` line saying why (one per
   refusal, not per repeat of a held key)
   (`GmBotGameTests.botActsAreDecidedAtWorldEvents`; about 2–3 µs per event). Item use takes its kind from the item in hand (G62,
-  `Bots.useKind`: lighting TNT `world.explosive`, a bucket or fire `blocks`; any `world.explosive` act, fire set and a full bucket emptied, `Bots.useSpreads`, spread on their own and meet the `undoable.none` row as a command's would), and damage a bot deals by any means (its arrow,
+  `Bots.useKind`, by item tags: lighting TNT `world.explosive`, a bucket or fire `blocks`; any `world.explosive` act, fire set and a full bucket emptied, `Bots.useSpreads`, spread on their own and meet the `undoable.none` row as a command's would), and damage a bot deals by any means (its arrow,
   potion, lit TNT) is decided as its blow on that target at the loaders' damage events (`Bots.damageRefusal`: NeoForge
   `LivingIncomingDamageEvent`, Fabric `ALLOW_DAMAGE`; G110: so is damage by whatever a GM change summoned, its mobs,
   their arrows, its TNT, decided as that change's requester's blow, `GmServer.summonedDamageRefusal`; G124: a bot's placement and explosive use charge the same quotas and limits a command's would, `Bots.refusal`; G118: also what a summoned mob made (a vex's owner, an arrow's shooter), `GmServer.attributed`; a mob the GM only moved or angered is not attributed; an untagged blast is nobody's); a block use that
@@ -162,7 +162,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   `policy/Roles`); `/almighty owner add|remove <player>` (level 4) edits `owners` in place, validated
   (`policy/PolicyFile`). `Nodes.handler` stands in for a permission handler in GameTest (the LuckPerms path).
   Claims (`world/Claims`, `compat/opac/OpacClaims`, `compat/ftbchunks/FtbChunksClaims`, `compat/cpa/CommonProtectionClaims` on Fabric through
-  Patbox's Common Protection API (any protection mod registered with it), compile only, loaded only when installed): below owner a build, a command's block edits (and, G95, the places a command summons, kills, explodes, takes or harms at: its entity targets' places, `EffectDecisions.CLAIM_KINDS`) and a rule's commands run only on chunks the requester (or
+  Patbox's Common Protection API (any protection mod registered with it), compile only, loaded only when installed): below owner a build, a command's block edits (and, G95, the places a command summons, kills, explodes, takes or harms at: its entity targets' places, the effect tables' `claims`) and a rule's commands run only on chunks the requester (or
   creator) may build in (unasked: unclaimed only; with claims, `execute` moves are refused as with guarding zones),
   checked on the server thread through each mod's own read-only API. Others' claims are a liftable default (G30,
   `GmServer.claimRefusal`): the content kind `others.claims`, which no default row grants; a row naming it lifts it at

@@ -48,17 +48,11 @@ public final class Profiles {
     /** A world without a choice (its world.toml missing or unreadable). */
     public static final String DEFAULT = "survival-friends";
     /**
-     * The effect kinds (design 2.2), the whole vocabulary of what a request does. {@code *} in a role means every
-     * kind (singleplayer's owner).
+     * The effect kinds (design 2.2) a role may hold, the whole vocabulary of what a request does
+     * ({@link ua.zentix.almighty.policy.effect.Kinds}, their one source). {@code *} in a role means every kind
+     * (singleplayer's owner).
      */
-    public static final List<String> KINDS = List.of("read", "chat.reply", "chat.all", "blocks", "self.move", "self.state",
-            "self.creative", "self.items", "spawn", "world.shared", "world.explosive", "others.give", "others.move",
-            "others.prank", "others.take", "others.harm", "others.observe", "world.rules", "server.admin", "code", "mods",
-            // E6.1: stopping the server; no template gives it (the owner's by default), an owner's copy may lift it.
-            "server.restart",
-            // G100: making someone a vanilla operator gives rights beyond every role and outlives the ladder; no
-            // template gives it, an owner's copy may lift it.
-            "server.op");
+    public static final List<String> KINDS = ua.zentix.almighty.policy.effect.Kinds.PROFILE;
     /** Roles, lowest first (the ladder of {@link Role}). */
     static final List<String> ROLES = List.of("guest", "member", "builder", "admin", "owner");
     static final List<String> LIMITS = List.of("explosives", "explosive_size", "blocks", "summons", "live_mobs", "live_mobs_area");

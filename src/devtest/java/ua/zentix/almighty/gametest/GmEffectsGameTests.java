@@ -199,6 +199,35 @@ public final class GmEffectsGameTests {
         h.succeed();
     }
 
+    /**
+     * #592: which harmful effects are harm on another player is read from the mob-effect tags, not Java: instant damage
+     * ({@code #almighty:harm}) whatever its length, wither and poison above level I ({@code #almighty:harm_above_one}),
+     * levitation long and strong enough to lift to a deadly fall ({@code #almighty:lifts}); other short ones are pranks.
+     */
+    @GameTest(template = "floor", batch = "gm_effects_tags")
+    public static void harmfulEffectsAreReadFromTags(GameTestHelper h) {
+        GmServer gm = gm(h);
+        ServerPlayer alex = player(h, "fx-alex9", UUID.randomUUID());
+        ServerPlayer bob = player(h, "fx-bob9", UUID.randomUUID());
+        for (ServerPlayer p : new ServerPlayer[] {alex, bob}) {
+            BlockPos on = h.absolutePos(new BlockPos(p == alex ? 1 : 3, 2, 1));
+            p.teleportTo(on.getX() + 0.5, on.getY(), on.getZ() + 0.5);
+        }
+        try {
+            String give = "effect give fx-bob9 minecraft:";
+            check(read(gm, alex, give + "instant_damage 1 0").kind().equals("others.harm"), "instant damage");
+            check(read(gm, alex, give + "wither 5 1").kind().equals("others.harm"), "wither II");
+            check(read(gm, alex, give + "poison 5 1").kind().equals("others.harm"), "poison II");
+            check(read(gm, alex, give + "wither 5 0").kind().equals("others.prank"), "wither I, short");
+            check(read(gm, alex, give + "levitation 20 0").kind().equals("others.harm"), "20 s of levitation lifts to a deadly fall");
+            check(read(gm, alex, give + "slowness 5 1").kind().equals("others.prank"), "slowness II, short");
+        } finally {
+            h.getLevel().getServer().getPlayerList().remove(alex);
+            h.getLevel().getServer().getPlayerList().remove(bob);
+        }
+        h.succeed();
+    }
+
     @GameTest(template = "floor", batch = "gm_effects_alias")
     public static void teleportAliasResolves(GameTestHelper h) {
         GmServer gm = gm(h);
@@ -446,6 +475,12 @@ public final class GmEffectsGameTests {
             check("blocks".equals(ua.zentix.almighty.bot.Bots.useKind(new net.minecraft.world.item.ItemStack(tool), log)), "changes blocks: " + tool);
         }
         check(ua.zentix.almighty.bot.Bots.useKind(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.BREAD), log) == null, "bread is play");
+        // #592: the item tags decide: what sets down an explosive (#almighty:explosive), a lighter on TNT (#almighty:lighters).
+        for (var boom : new net.minecraft.world.item.Item[] {net.minecraft.world.item.Items.END_CRYSTAL, net.minecraft.world.item.Items.TNT_MINECART}) {
+            check("world.explosive".equals(ua.zentix.almighty.bot.Bots.useKind(new net.minecraft.world.item.ItemStack(boom), log)), "explosive: " + boom);
+        }
+        check("world.explosive".equals(ua.zentix.almighty.bot.Bots.useKind(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.FIRE_CHARGE),
+                net.minecraft.world.level.block.Blocks.TNT.defaultBlockState())), "a fire charge on TNT");
         // Fire set and a fluid poured spread on their own, as a command placing them: the owner's row decides first.
         for (var spreads : new net.minecraft.world.item.Item[] {net.minecraft.world.item.Items.FLINT_AND_STEEL, net.minecraft.world.item.Items.FIRE_CHARGE,
                 net.minecraft.world.item.Items.LAVA_BUCKET, net.minecraft.world.item.Items.WATER_BUCKET}) {

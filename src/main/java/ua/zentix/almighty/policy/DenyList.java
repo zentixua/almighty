@@ -44,7 +44,11 @@ public final class DenyList {
             + " its own line of a command call: the server runs it off the tick";
     private static final String GM_WHY = "/gm is a player's own message to the game master; the GM never speaks in a player's name";
 
-    /** Commands refused by the literals they start with (the command that finally runs, aliases resolved). */
+    /**
+     * Commands refused by the literals they start with (the command that finally runs, aliases resolved). Java, not
+     * data: the deny list holds for every caller, the owner included, so nothing a datapack or the owner's effect tables
+     * load may lift it, and each reason names the mod's own way around (the restart wrapper, area.prepare, Reloads).
+     */
     private static final Map<List<String>, String> DENIED = Map.of(
             List.of("save-off"), "stops or breaks the server; the owner can run it in the console",
             List.of("save-all", "flush"), "stops or breaks the server; the owner can run it in the console",
@@ -62,7 +66,8 @@ public final class DenyList {
      * Numbers past which a setting freezes or crashes the server (G98), for every caller: random ticks per section and
      * how far one function or fork may run (the watchdog stops a tick that never ends). Keyed by the game rule's name
      * folded ({@link #rule}), so 1.21.1's randomTickSpeed and 26.x's minecraft:random_tick_speed are one entry; the
-     * value persists, so a crash would repeat at every start. The tick rate's cap is {@link #TICK_RATE_MAX}.
+     * value persists, so a crash would repeat at every start. The tick rate's cap is {@link #TICK_RATE_MAX}. Java, not
+     * data: crash limits of the game's own code, for every caller, which no datapack may raise.
      */
     private record Cap(double max, String what) {}
 
@@ -72,7 +77,10 @@ public final class DenyList {
             "maxcommandsequencelength", new Cap(1_048_576, "maxCommandChainLength"),
             "maxcommandforkcount", new Cap(1_048_576, "maxCommandForkCount"),
             "maxcommandforks", new Cap(1_048_576, "maxCommandForkCount"));
-    /** Commands whose coordinates place, load or move something there: refused in a mod's unsafe region (E2.9). */
+    /**
+     * Commands whose coordinates place, load or move something there: refused in a mod's unsafe region (E2.9). Java, not
+     * data: a crash guard for every caller as the lists above, and the coordinates it reads are these commands' own.
+     */
     private static final java.util.Set<String> FAR = java.util.Set.of("teleport", "spreadplayers", "fill", "clone", "setblock",
             "place", "forceload");
     /** A number in a JSON string a build or area call carries ("20000000 64 0"): a plain token. */

@@ -63,7 +63,8 @@ public final class Forgery {
         });
         if (why[0] != null) return why[0];
         // The game master's own command source carries its display name: with the default "Almighty", vanilla say
-        // prints "[Almighty] …", the server's own marker (review of the UI pass); me prints "* Almighty …".
+        // prints "[Almighty] …", the server's own marker (review of the UI pass); me prints "* Almighty …". Named here,
+        // not in data: how these two vanilla commands print their source's name is the game's code, not a classification.
         List<String> path = CommandWalk.path(dispatcher, parsed);
         if (!path.isEmpty() && (path.get(0).equals("say") || path.get(0).equals("me")) && spellsMarker(fold(ua.zentix.almighty.GmConfig.name()))) {
             return "Below owner, say and me print the game master's name in brackets, as the server's own [Almighty] lines read:"

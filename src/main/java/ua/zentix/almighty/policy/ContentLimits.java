@@ -348,6 +348,8 @@ public final class ContentLimits {
                             + " below the owner, name one target instead");
                 }
                 // place puts down features and structures (dungeons with spawners, trial chambers): nothing to check first.
+                // These literal checks stay Java: each reads where the literal stands in the parse (the command that runs,
+                // not an execute subcommand) and pairs it with vanilla's own arguments, a parse rule rather than data.
                 // A dialog (26.x) acts as whoever clicks its buttons (E2.10: the parsed literal, not the text).
                 if (lit.equals("dialog") && (!at.inExecute() || at.literals().size() == 1 || "run".equals(at.beforeLast()))) {
                     refuse(CLICKS, "Below owner, commands may not show dialogs (dialog): their buttons act as whoever clicks");
@@ -467,6 +469,7 @@ public final class ContentLimits {
         taken[1] += v;
         taken[0] += perBlock[0].items() * v;
         taken[2] += perBlock[0].summons() * v;
+        // give and item … with: their own count and target arguments (vanilla's argument names), read off the parse.
         if (root != null) {
             switch (root) {
                 case "give" -> taken[0] += intArg(args, "count", 1) * targets(args, "targets", w.sources());

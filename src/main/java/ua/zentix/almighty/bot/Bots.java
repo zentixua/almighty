@@ -531,6 +531,7 @@ public final class Bots {
         // owner's blocks and explosives limits; all or nothing), so a bot is never a way around how much.
         // An explosion is charged once, when it is set off (lighting TNT, hitting a crystal, a bed or anchor that blows):
         // placing TNT or a crystal is a block or an item, not yet a blast (review of #542). The owner is never charged.
+        // The crystal is named rather than the item tag #almighty:explosive: a TNT minecart set down stays charged as a blast.
         boolean explosive = "world.explosive".equals(kind) && act != Act.PLACE
                 && !(act == Act.USE_BLOCK && player.getMainHandItem().getItem() == net.minecraft.world.item.Items.END_CRYSTAL);
         if (why == null && (act == Act.PLACE || explosive) && gm.gate().role(agent, requester) != ua.zentix.almighty.policy.Role.OWNER) {
@@ -550,25 +551,31 @@ public final class Bots {
                 || held.getItem() instanceof net.minecraft.world.item.BlockItem b && b.getBlock().defaultBlockState().is(ua.zentix.almighty.policy.effect.EffectReader.EXPLOSIVE_BLOCK);
     }
 
-    /**
-     * G62: what using the held item on a block does, as a kind: lighting TNT is {@code world.explosive}; a bucket, fire
-     * or a block-changing tool (G111: axes strip, hoes till, shovels make paths, bone meal grows) is {@code blocks};
-     * anything else (food, a bow being drawn) null, play. A bed or anchor that explodes is decided by the block
-     * ({@link Mc#explodesWhenUsed}).
-     */
-    public static String useKind(net.minecraft.world.item.ItemStack held, net.minecraft.world.level.block.state.BlockState on) {
-        var item = held.getItem();
-        boolean lighter = lighter(item);
-        if (lighter && on.getBlock() instanceof net.minecraft.world.level.block.TntBlock) return "world.explosive";
-        if (item == net.minecraft.world.item.Items.END_CRYSTAL || item == net.minecraft.world.item.Items.TNT_MINECART) return "world.explosive";
-        if (lighter || item instanceof net.minecraft.world.item.BucketItem || item == net.minecraft.world.item.Items.BONE_MEAL
-                || held.is(net.minecraft.tags.ItemTags.AXES) || held.is(net.minecraft.tags.ItemTags.HOES) || held.is(net.minecraft.tags.ItemTags.SHOVELS)) return "blocks";
-        return null;
+    /** Items that set fire or light TNT (flint and steel, a fire charge; listed, not vanilla's creeper tag, which mods widen for creepers). */
+    public static final net.minecraft.tags.TagKey<net.minecraft.world.item.Item> LIGHTERS = itemTag("lighters");
+    /** Items whose use sets down an explosive (an end crystal, a TNT minecart). */
+    public static final net.minecraft.tags.TagKey<net.minecraft.world.item.Item> EXPLOSIVE_ITEMS = itemTag("explosive");
+    /** Items whose use on a block changes it (G111: bone meal grows, axes strip, hoes till, shovels make paths). */
+    public static final net.minecraft.tags.TagKey<net.minecraft.world.item.Item> CHANGES_BLOCKS = itemTag("changes_blocks");
+
+    private static net.minecraft.tags.TagKey<net.minecraft.world.item.Item> itemTag(String path) {
+        return net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.ITEM,
+                net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(ua.zentix.almighty.Almighty.ID, path));
     }
 
-    /** Flint and steel or a fire charge: what sets fire (or lights TNT). */
-    private static boolean lighter(net.minecraft.world.item.Item item) {
-        return item == net.minecraft.world.item.Items.FLINT_AND_STEEL || item == net.minecraft.world.item.Items.FIRE_CHARGE;
+    /**
+     * G62: what using the held item on a block does, as a kind: lighting TNT ({@code #almighty:lighters} on it) or an
+     * item in {@code #almighty:explosive} is {@code world.explosive}; a bucket, a lighter or an item in
+     * {@code #almighty:changes_blocks} is {@code blocks}; anything else (food, a bow being drawn) null, play. A bed or
+     * anchor that explodes is decided by the block ({@link Mc#explodesWhenUsed}). Buckets are read by class, not a tag:
+     * every fluid's bucket (a mod's too) is one, and a tag would have to list each.
+     */
+    public static String useKind(net.minecraft.world.item.ItemStack held, net.minecraft.world.level.block.state.BlockState on) {
+        boolean lighter = held.is(LIGHTERS);
+        if (lighter && on.getBlock() instanceof net.minecraft.world.level.block.TntBlock) return "world.explosive";
+        if (held.is(EXPLOSIVE_ITEMS)) return "world.explosive";
+        if (lighter || held.getItem() instanceof net.minecraft.world.item.BucketItem || held.is(CHANGES_BLOCKS)) return "blocks";
+        return null;
     }
 
     /**
@@ -578,7 +585,7 @@ public final class Bots {
      */
     public static boolean useSpreads(net.minecraft.world.item.ItemStack held) {
         var item = held.getItem();
-        return lighter(item) || item instanceof net.minecraft.world.item.BucketItem && item != net.minecraft.world.item.Items.BUCKET;
+        return held.is(LIGHTERS) || item instanceof net.minecraft.world.item.BucketItem && item != net.minecraft.world.item.Items.BUCKET;
     }
 
     /**

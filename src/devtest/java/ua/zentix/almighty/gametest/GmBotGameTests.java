@@ -136,9 +136,25 @@ public final class GmBotGameTests {
         return r;
     }
 
+    /**
+     * Every event after {@code after}, all pages: the feed answers at most 1000 a call, and tests running beside these
+     * (a conversation test's hundreds of chat lines) can fill a page before the bot's own events.
+     */
     private static JsonObject events(GameTestHelper h, long after) {
         try {
-            return gm(h).feed().read(after, 1000, 0);
+            com.google.gson.JsonArray all = new com.google.gson.JsonArray();
+            JsonObject page = gm(h).feed().read(after, 1000, 0);
+            while (true) {
+                com.google.gson.JsonArray got = page.getAsJsonArray("events");
+                all.addAll(got);
+                long next = page.get("next").getAsLong();
+                // A short page is the last (read at the end, the feed starts over from its oldest event).
+                if (got.size() < 1000 || next <= after) break;
+                after = next;
+                page = gm(h).feed().read(after, 1000, 0);
+            }
+            page.add("events", all);
+            return page;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new GameTestAssertException("feed interrupted");

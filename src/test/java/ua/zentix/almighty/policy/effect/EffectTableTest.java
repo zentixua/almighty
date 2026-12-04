@@ -395,6 +395,32 @@ class EffectTableTest {
         assertEquals(6, errors.size(), errors.toString());
     }
 
+    /**
+     * G95: which kinds claims guard beyond blocks is the tables' {@code claims}: the shipped table guards summoning,
+     * explosives, taking, harm and pranks, not moves or reads; a later file widens or narrows it per kind.
+     */
+    @Test
+    void claimsAreData() throws IOException {
+        EffectTable t = vanilla();
+        for (String k : List.of("spawn", "world.explosive", "others.take", "others.harm", "others.prank")) assertTrue(t.claimed(List.of(k)), k);
+        for (String k : List.of("read", "others.move", "blocks", "chat.all", "self.items")) assertTrue(!t.claimed(List.of(k)), k);
+        assertTrue(t.claimed(List.of("read", "spawn")), "any one of the kinds");
+        String text;
+        try (InputStream in = EffectTableTest.class.getResourceAsStream("/data/minecraft/almighty/effects/vanilla.json")) {
+            text = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        Map<String, String> files = new LinkedHashMap<>();
+        files.put("minecraft:almighty/effects/vanilla.json", text);
+        files.put("config:claims.json", """
+                {"claims": {"others.move": true, "others.prank": false}}""");
+        List<String> errors = new ArrayList<>();
+        EffectTable owner = EffectTable.parse(files, errors);
+        assertTrue(errors.isEmpty(), errors.toString());
+        assertTrue(owner.claimed(List.of("others.move")));
+        assertTrue(!owner.claimed(List.of("others.prank")));
+        assertTrue(owner.claimed(List.of("spawn")), "the rest kept");
+    }
+
     private static EffectTable.Conflicts c(EffectTable t, String... path) {
         return t.conflicts(List.of(path));
     }

@@ -6,11 +6,9 @@ import com.google.gson.JsonParser;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
-import ua.zentix.almighty.policy.Profiles;
 
 import java.io.BufferedReader;
 import java.io.IOException;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -53,20 +51,16 @@ import java.util.TreeMap;
  * for their request ({@code world/Holds}). An entry overrides its kind's: {@code "lane": false} keeps it out (scores and
  * teams are many settings, not one), {@code "lane": <n>} puts it in with its first {@code n} parsed nodes (literals or
  * arguments, as typed) naming the setting ({@code gamerule <rule>}; else the root); {@code "holds": true|false}.
+ * {@code "claims": {"<kind>": true}} names the kinds that change what is at a place (summon, kill or rewrite entities,
+ * explode, take, harm): claims guard the entities their commands target and where they summon or set off (G95).
  *
  * <p>Prior art: datapack JSON read through the resource manager, as tags and the mod's notes are; Brigadier's literal
  * path written dotted as FTB Ranks and Vanilla Permissions name command nodes.
  */
 public final class EffectTable {
     public static final String DIR = "almighty/effects";
-    /** Every kind a table may name: the profiles' vocabulary and the map reset. */
-    public static final Set<String> KINDS;
-
-    static {
-        Set<String> k = new HashSet<>(Profiles.KINDS);
-        k.add(Effect.RESET);
-        KINDS = Set.copyOf(k);
-    }
+    /** Every kind a table may name: the profiles' vocabulary and the map reset ({@link Kinds}). */
+    public static final Set<String> KINDS = Kinds.IDS;
 
     /** Whom a command's targets are, most significant last. */
     public enum Target {
@@ -157,16 +151,28 @@ public final class EffectTable {
     private final Map<String, Undoable> kindUndoable;
     private final Map<String, Boolean> kindLane;
     private final Map<String, Boolean> kindHolds;
+    private final Map<String, Boolean> kindClaims;
 
     EffectTable(Map<String, Entry> paths, Map<String, Undoable> kindUndoable) {
-        this(paths, kindUndoable, Map.of(), Map.of());
+        this(paths, kindUndoable, Map.of(), Map.of(), Map.of());
     }
 
-    EffectTable(Map<String, Entry> paths, Map<String, Undoable> kindUndoable, Map<String, Boolean> kindLane, Map<String, Boolean> kindHolds) {
+    EffectTable(Map<String, Entry> paths, Map<String, Undoable> kindUndoable, Map<String, Boolean> kindLane, Map<String, Boolean> kindHolds,
+                Map<String, Boolean> kindClaims) {
         this.paths = Map.copyOf(paths);
         this.kindUndoable = Map.copyOf(kindUndoable);
         this.kindLane = Map.copyOf(kindLane);
         this.kindHolds = Map.copyOf(kindHolds);
+        this.kindClaims = Map.copyOf(kindClaims);
+    }
+
+    /**
+     * Whether claims guard what a command of one of {@code kinds} acts on beyond blocks (G95: the entities it targets,
+     * where it summons or sets off): the kinds that change what is at a place, the tables' top-level {@code claims}.
+     */
+    public boolean claimed(java.util.Collection<String> kinds) {
+        for (String k : kinds) if (kindClaims.getOrDefault(k, false)) return true;
+        return false;
     }
 
     /** How a command (its literal path, after {@code execute … run}) takes part in settling conflicts (E8.6). */
@@ -240,12 +246,10 @@ public final class EffectTable {
      */
     public enum Recorded { NOTHING, BOX, AT, ITEMS, SETTINGS, PARTIAL, UNRECORDED }
 
-    /** Kinds whose commands change nothing undo could bring back: reads, looks and chat. */
+    /** Kinds whose commands change nothing undo could bring back: reads, looks and chat ({@link Kinds.Trait#READS}). */
     public static boolean readLike(String kind) {
-        return kind.equals(Effect.READ) || kind.equals("others.observe") || kind.startsWith("chat.");
+        return Kinds.is(kind, Kinds.Trait.READS);
     }
-
-    private static final Set<String> ITEM_KINDS = Set.of("self.items", "others.give", "others.take");
 
     /** How the journal records the command whose path matched {@code m} (null: unclassified, a mod's). */
     public Recorded recorded(Match m) {
@@ -264,7 +268,7 @@ public final class EffectTable {
         if (e.box() != null) return here == Undoable.NONE ? Recorded.PARTIAL : Recorded.BOX;
         if (e.at() != null) return here == Undoable.NONE ? Recorded.PARTIAL : Recorded.AT;
         for (Target t : List.of(Target.SELF, Target.OTHERS)) {
-            if (ITEM_KINDS.contains(e.kind(t)) && undoable(m, t, e.kind(t)) == Undoable.JOURNAL) return Recorded.ITEMS;
+            if (Kinds.is(e.kind(t), Kinds.Trait.ITEMS) && undoable(m, t, e.kind(t)) == Undoable.JOURNAL) return Recorded.ITEMS;
         }
         if (weakest != Undoable.JOURNAL) return Recorded.PARTIAL;
         return settings ? Recorded.SETTINGS : Recorded.UNRECORDED;
@@ -292,7 +296,7 @@ public final class EffectTable {
     public static EffectTable parse(Map<String, String> files, List<String> errors) {
         Map<String, Entry> out = new LinkedHashMap<>();
         Map<String, Undoable> kinds = new LinkedHashMap<>();
-        Map<String, Boolean> lane = new LinkedHashMap<>(), holds = new LinkedHashMap<>();
+        Map<String, Boolean> lane = new LinkedHashMap<>(), holds = new LinkedHashMap<>(), claims = new LinkedHashMap<>();
         files.forEach((name, text) -> {
             JsonObject root;
             try {
@@ -318,8 +322,9 @@ public final class EffectTable {
             }
             kindFlags(root, "lane", name, lane, errors);
             kindFlags(root, "holds", name, holds, errors);
+            kindFlags(root, "claims", name, claims, errors);
             if (!(root.get("commands") instanceof JsonObject commands)) {
-                if (!root.has("undoable") && !root.has("lane") && !root.has("holds")) errors.add(name + ": no \"commands\" object");
+                if (!root.has("undoable") && !root.has("lane") && !root.has("holds") && !root.has("claims")) errors.add(name + ": no \"commands\" object");
                 return;
             }
             for (Map.Entry<String, JsonElement> c : commands.entrySet()) {
@@ -335,10 +340,10 @@ public final class EffectTable {
                 }
             }
         });
-        return new EffectTable(out, kinds, lane, holds);
+        return new EffectTable(out, kinds, lane, holds, claims);
     }
 
-    /** A top-level {@code {"<kind>": true|false}} object (lane, holds): later files override per kind. */
+    /** A top-level {@code {"<kind>": true|false}} object (lane, holds, claims): later files override per kind. */
     private static void kindFlags(JsonObject root, String key, String name, Map<String, Boolean> into, List<String> errors) {
         if (!root.has(key)) return;
         if (!(root.get(key) instanceof JsonObject o)) {

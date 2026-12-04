@@ -454,6 +454,10 @@ final class Steps {
                 // The deny list at run time, as CommandRunner checks every GM command: a bot's command reaches vanilla
                 // as its player, past the bridge's pre-check (the place it resolves ~ from is the bot's own here).
                 String denied = ua.zentix.almighty.policy.DenyList.botCommand(server.getCommands().getDispatcher(), source, command);
+                // Below the owner, the content limits a GM command gets, on the parse (clicks, the marker; #591).
+                if (denied == null && ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm) {
+                    denied = gm.effectDecisions().botCommand(bot.agent(), bot.requester(), source, command);
+                }
                 if (denied != null) {
                     out.addProperty("refused", denied);
                     return true;

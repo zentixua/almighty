@@ -163,6 +163,64 @@ public final class CommandWalk {
         }
     }
 
+    /**
+     * Every literal of a parse in order, {@code execute}'s modifiers included (aliases named by their target), resolving
+     * nothing; for an incomplete parse, those vanilla read before it stopped.
+     */
+    public static List<String> literals(CommandDispatcher<CommandSourceStack> dispatcher, ParseResults<CommandSourceStack> parsed) {
+        List<String> out = new ArrayList<>();
+        read(dispatcher, parsed, new Reader() {
+            @Override
+            public void literal(String literal, boolean inExecute, boolean restarts) {
+                out.add(literal);
+            }
+        });
+        return out;
+    }
+
+    /**
+     * The roots of the commands a parse runs: its first literal and each one after a redirect to the root ({@code
+     * execute … run msg}), aliases named by their target ({@code tell}, {@code w}: {@code msg}).
+     */
+    public static List<String> roots(CommandDispatcher<CommandSourceStack> dispatcher, ParseResults<CommandSourceStack> parsed) {
+        List<String> out = new ArrayList<>();
+        boolean[] next = {true};
+        read(dispatcher, parsed, new Reader() {
+            @Override
+            public void literal(String literal, boolean inExecute, boolean restarts) {
+                if (next[0]) out.add(literal);
+                next[0] = restarts;
+            }
+        });
+        return out;
+    }
+
+    /**
+     * "The same command with the same values", from the parse (#591): its literals and each argument's parsed value
+     * (numbers, booleans, names as the game read them; the argument's own text for values without a plain form), so
+     * {@code time set 1000} and {@code /minecraft:time  set 1000} are one, and nothing is read as text. Null when vanilla
+     * does not parse it whole.
+     */
+    public static String signature(CommandDispatcher<CommandSourceStack> dispatcher, ParseResults<CommandSourceStack> parsed) {
+        if (!complete(parsed)) return null;
+        String text = parsed.getReader().getString();
+        StringBuilder out = new StringBuilder();
+        read(dispatcher, parsed, new Reader() {
+            @Override
+            public void literal(String literal, boolean inExecute, boolean restarts) {
+                out.append(literal).append(' ');
+            }
+
+            @Override
+            public void argument(String name, Object value, StringRange range, boolean inExecute) {
+                Object v = value instanceof Number || value instanceof Boolean || value instanceof Enum<?> || value instanceof String
+                        ? value : range.get(text);
+                out.append(name).append('=').append(v).append(' ');
+            }
+        });
+        return out.toString().strip();
+    }
+
     /** The literals of the command that finally runs in a parse ({@link Walked#path}), without resolving anything. */
     public static List<String> path(CommandDispatcher<CommandSourceStack> dispatcher, ParseResults<CommandSourceStack> parsed) {
         List<String> out = new ArrayList<>();

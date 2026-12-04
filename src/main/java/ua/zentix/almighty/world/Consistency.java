@@ -362,7 +362,10 @@ public final class Consistency {
         command = ua.zentix.almighty.policy.CommandWalk.unslash(command);
         List<GlobalLane.Entry> tell = new ArrayList<>();
         String ticket = caller.requester() != null && params.get("for") instanceof com.google.gson.JsonPrimitive t ? t.getAsString() : null;
-        GlobalLane.Entry e = lane.changed(s.global(), command, key, caller.requester(), ticket, player, caller.name(), tell);
+        // Same setting, same value, as the parse reads it (#591); a command that ran parses, its text is the fallback.
+        var dispatcher = gm.server().getCommands().getDispatcher();
+        String same = ua.zentix.almighty.policy.CommandWalk.signature(dispatcher, dispatcher.parse(command, gm.server().createCommandSourceStack()));
+        GlobalLane.Entry e = lane.changed(s.global(), command, same != null ? same : command, key, caller.requester(), ticket, player, caller.name(), tell);
         JsonObject g = new JsonObject();
         g.addProperty("kind", e.kind);
         g.addProperty("lane", e.seq);

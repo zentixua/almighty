@@ -106,8 +106,9 @@ public final class CommandRunner {
             // A function without return reports no result: success means execution without errors.
             out.addProperty("ok", !Boolean.FALSE.equals(success) && errors.isEmpty());
             out.addProperty("result", result);
-            // An execute whose condition matched nothing ran no branch: the callback never came (the global lane skips it).
-            if (success == null && errors.isEmpty() && key.equals("command") && what.strip().replaceFirst("^/", "").startsWith("execute ")) {
+            // No result came back and nothing failed: an execute whose condition matched nothing ran no branch (the global
+            // lane skips it). Every other command reports its result, so the callback alone says so (#591), not the text.
+            if (success == null && errors.isEmpty() && key.equals("command")) {
                 out.addProperty("ran", false);
             }
             if (!output.isEmpty()) out.add("output", strings(output));

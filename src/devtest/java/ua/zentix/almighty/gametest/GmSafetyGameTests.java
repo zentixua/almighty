@@ -184,6 +184,71 @@ public final class GmSafetyGameTests {
         h.succeed();
     }
 
+    /**
+     * #591: a bot's own slash command below the owner meets the content limits a GM command gets, read on its parse
+     * when the step runs: a click that acts as whoever clicks is refused however it is spelled; open_url is fine; the
+     * owner's request is not checked.
+     */
+    @GameTest(template = "floor", batch = "gm_safety_bot_commands")
+    public static void aBotsCommandIsReadOnItsParse(GameTestHelper h) {
+        GmServer gm = gm(h);
+        var source = gm.server().createCommandSourceStack();
+        java.util.UUID guest = java.util.UUID.randomUUID();
+        //? if >=26.1 {
+        /*String[] clicks = {"tellraw @a {text:\"x\",click_event:{action:\"run_command\",command:\"/op M\"}}",
+                "tellraw @a {text:\"x\",click_event:{action:\"run_com\\u006dand\",command:\"/op M\"}}"};
+        String url = "tellraw @a {text:\"site\",click_event:{action:\"open_url\",url:\"https://example.org\"}}";
+        *///?} else {
+        String[] clicks = {"tellraw @a {\"text\":\"x\",\"clickEvent\":{\"action\":\"run_command\",\"value\":\"/op M\"}}",
+                "tellraw @a {\"text\":\"x\",\"clickEvent\":{\"action\":\"run_com\\u006dand\",\"value\":\"/op M\"}}"};
+        String url = "tellraw @a {\"text\":\"site\",\"clickEvent\":{\"action\":\"open_url\",\"value\":\"https://example.org\"}}";
+        //?}
+        for (String c : clicks) check(gm.effectDecisions().botCommand("gm", guest, source, c) != null, "a click below the owner: " + c);
+        check(gm.effectDecisions().botCommand("gm", guest, source, url) == null, "open_url: " + gm.effectDecisions().botCommand("gm", guest, source, url));
+        check(gm.effectDecisions().botCommand(ua.zentix.almighty.bridge.Agents.RESERVED, null, source, clicks[0]) == null, "the console's own bot");
+        h.succeed();
+    }
+
+    /** #591: "same setting, same value" for the global lane is read on the parse: 1000 ticks however they are written. */
+    @GameTest(template = "floor", batch = "gm_safety_signature")
+    public static void theLaneReadsSameValueOnTheParse(GameTestHelper h) {
+        GmServer gm = gm(h);
+        var dispatcher = gm.server().getCommands().getDispatcher();
+        var source = gm.server().createCommandSourceStack();
+        java.util.function.Function<String, String> sig = c -> ua.zentix.almighty.policy.CommandWalk.signature(dispatcher, dispatcher.parse(c, source));
+        check(sig.apply("time set 1000").equals(sig.apply("time set 50s")), sig.apply("time set 1000") + " / " + sig.apply("time set 50s"));
+        check(!sig.apply("time set 1000").equals(sig.apply("time set 1001")), "another value");
+        check(!sig.apply("time set day").equals(sig.apply("time add 1000")), "another setting");
+        check(sig.apply("time set") == null, "an incomplete command has none");
+        h.succeed();
+    }
+
+    /**
+     * #591: a selector in shown text passes below owner only where vanilla's selector parser says it matches players
+     * only (a mob's or item's name could spell the marker): read on the game's parse, not a pattern over the text.
+     */
+    @GameTest(template = "floor", batch = "gm_safety_selectors")
+    public static void selectorsInTextAreReadOnTheParser(GameTestHelper h) {
+        for (String sel : new String[] {"@e[type=zombie,limit=1]", "@n", "@s", "@a[type=!player]", "@p[type=minecraft:item]",
+                "1f2e3d4c-0000-4000-8000-000000000001", "@e", "@a[type=zombie]", "@e x"}) {
+            try {
+                ua.zentix.almighty.policy.ComponentCheck.check(com.google.gson.JsonParser.parseString("{\"selector\":\"" + sel + "\"}"));
+                throw new GameTestAssertException("shown: " + sel);
+            } catch (ua.zentix.almighty.bridge.RpcException expected) {
+                // refused: not players only
+            }
+        }
+        for (String sel : new String[] {"@p", "@a", "@r", "@s[type=player]", "@s[type=minecraft:player]", "Steve", "Alex_99",
+                "@a[distance=..10]", "@e[gamemode=survival]"}) {
+            try {
+                ua.zentix.almighty.policy.ComponentCheck.check(com.google.gson.JsonParser.parseString("[\"Hello \",{\"selector\":\"" + sel + "\"},\"!\"]"));
+            } catch (ua.zentix.almighty.bridge.RpcException e) {
+                throw new GameTestAssertException("players only, refused: " + sel + ": " + e.getMessage());
+            }
+        }
+        h.succeed();
+    }
+
     /** A script's own {@code gm.command} meets the same list at run time; the accident guard refuses at compile time. */
     @GameTest(template = "floor", batch = "gm_safety")
     public static void scriptsMeetTheDenyList(GameTestHelper h) {

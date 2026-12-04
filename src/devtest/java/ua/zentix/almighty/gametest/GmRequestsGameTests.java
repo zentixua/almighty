@@ -15,7 +15,6 @@ import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.feed.Requests;
 import ua.zentix.almighty.memory.Memory;
-import ua.zentix.almighty.memory.Privacy;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.Policy;
 

@@ -41,7 +41,6 @@ import java.util.function.Predicate;
  */
 public final class Audit {
     static final int KEEP = 1000;
-    static final int MAX_PARAMS = ua.zentix.almighty.bridge.Dispatch.MAX_PARAMS_TEXT;
     /** Queued after the last line at stop: the writer finishes and exits without being interrupted. */
     private static final String END = "\u0000end";
     private static final Logger LOG = LogUtils.getLogger();

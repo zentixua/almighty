@@ -3,7 +3,6 @@ package ua.zentix.almighty;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonPrimitive;
 import net.minecraft.server.MinecraftServer;
 import ua.zentix.almighty.act.CommandRunner;
 import ua.zentix.almighty.act.CommandVolume;

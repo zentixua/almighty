@@ -35,8 +35,8 @@ import java.util.Arrays;
  * The snapshot of all changed positions enables undo ({@code undo}), which is itself the same kind
  * of job with its own snapshot. Writes carry {@code UPDATE_SUPPRESS_DROPS}: a neighbour a write breaks (a door's
  * other half, a torch on a removed wall) drops no item (lead's F4); a block broken by the knock-on shape update of a
- * write (a lantern under a removed ceiling, where vanilla clears that flag) drops nothing either ({@link #writing},
- * lead's N9). Undo does not restore entities.
+ * write (a lantern under a removed ceiling, where vanilla clears that flag) drops nothing only where an undo would put
+ * it back ({@code CommandRecord.restores}, {@code mixin/LevelMixin}, lead's N9). Undo does not restore entities.
  */
 public final class BuildJob extends Job {
     /** Placement flags, as {@code /fill}. */

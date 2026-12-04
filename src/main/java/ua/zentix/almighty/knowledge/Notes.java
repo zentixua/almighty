@@ -12,7 +12,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -221,20 +220,6 @@ public final class Notes {
             if (all) out.add(n.summary());
         }
         return out;
-    }
-
-    /** One-line summaries for MCP instructions, cut at {@code maxChars} with a pointer to the rest. */
-    public static String brief(List<Note> notes, int maxChars) {
-        StringBuilder out = new StringBuilder();
-        int shown = 0;
-        for (Note n : notes) {
-            String line = "- " + n.id() + ": " + shorten(n.description(), 120) + "\n";
-            if (out.length() + line.length() > maxChars) break;
-            out.append(line);
-            shown++;
-        }
-        if (shown < notes.size()) out.append("- … ").append(notes.size() - shown).append(" more: the notes tool\n");
-        return out.toString();
     }
 
     /**

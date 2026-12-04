@@ -2,11 +2,8 @@ package ua.zentix.almighty.policy;
 
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.ParseResults;
-import com.mojang.brigadier.context.CommandContextBuilder;
 import com.mojang.brigadier.context.ParsedArgument;
-import com.mojang.brigadier.context.ParsedCommandNode;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
-import com.mojang.brigadier.tree.LiteralCommandNode;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.arguments.blocks.BlockInput;
 import net.minecraft.commands.arguments.blocks.BlockStateParser;
@@ -148,9 +145,6 @@ public final class ContentLimits {
             "container", "bundle_contents", "charged_projectiles", "suspicious_stew_effects", "map_color", "pot_decorations",
             "jukebox_playable", "note_block_sound", "ominous_bottle_amplifier", "rarity", "hide_tooltip", "hide_additional_tooltip",
             "tooltip_display", "provides_trim_material", "provides_banner_patterns");
-    /** {@code execute} subcommands whose next selector runs the rest once per matched entity. */
-    static final Set<String> FAN_OUT = Set.of("as", "at", "entity");
-
     private ContentLimits() {}
 
     /**

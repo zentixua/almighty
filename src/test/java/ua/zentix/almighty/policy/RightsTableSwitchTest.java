@@ -127,7 +127,7 @@ class RightsTableSwitchTest {
         Map<String, RightsTable.HowMuch> m = t.limits(s, Set.of("*"), null, 0);
         assertEquals(new RightsTable.HowMuch("rate", "bot_minutes", 7, RightsCompiler.HOUR), m.get("bot_minutes@" + RightsCompiler.HOUR));
         assertEquals(9, m.get("summons@" + RightsCompiler.HOUR).n(), "the hourly summons quota");
-        assertEquals(new RightsTable.HowMuch("rate", "summons", 300, Gate.LIMIT_WINDOW_MS), m.get("summons@" + Gate.LIMIT_WINDOW_MS),
+        assertEquals(new RightsTable.HowMuch("rate", "summons", 300, RightsCompiler.TEN_MIN), m.get("summons@" + RightsCompiler.TEN_MIN),
                 "the profile's 10-minute summons limit is its own row beside the hourly one");
         assertEquals("live", m.get("live_mobs@0").type());
         assertEquals(300, m.get("live_mobs@0").n());

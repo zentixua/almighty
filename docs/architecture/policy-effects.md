@@ -128,7 +128,8 @@ What a call does: content limits, effects read from vanilla's parse and decided 
 - `policy/DenyList`: built-in deny list, refused for every agent and harness. Commands are read on vanilla's parse
   (`CommandWalk.read`, nothing resolved): the command that finally runs after `execute … run` and `return run`,
   aliases named by their target, its numbers and coordinates as parsed; a text vanilla does not parse as a whole
-  command never runs and is not refused (`minecraft:save-off`, `STOP`), and words that only mention a command (`say
+  command never runs and is not refused (`minecraft:save-off`; but any spelling of the bare word `stop`, `STOP` too, is
+  refused rather than left to fail, E6.1), and words that only mention a command (`say
   stop the server`) pass. Lines are read as vanilla reads them: one leading `/` dropped, and trimmed as a function
   line is (control characters too). Refused by their literals (`DenyList.DENIED`): `stop` (but as its own command
   call, E6.1), `save-off`, `save-all flush`, `forceload add`, `gm` (a GM bot's own `/gm` chat is allowed), `almighty

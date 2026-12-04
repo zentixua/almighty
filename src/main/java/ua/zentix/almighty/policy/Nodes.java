@@ -82,11 +82,6 @@ public final class Nodes {
         return owners;
     }
 
-    /** A player's name from the snapshots (online now, or seen this run); null if unknown. Any thread. */
-    public static String knownName(UUID id) {
-        return names.getOrDefault(id, seen.get(id));
-    }
-
     /** Whether this is a dedicated server (false: single-player or LAN, the host alone decides). */
     public static boolean dedicated() {
         return dedicated;
@@ -120,12 +115,6 @@ public final class Nodes {
     public static boolean online(String name) {
         for (ServerPlayer p : online.values()) if (Mc.name(p.getGameProfile()).equalsIgnoreCase(name)) return true;
         return false;
-    }
-
-    /** The UUID of an online player by name (from the snapshot; any thread), or null; as {@link Mc#playerByName}. */
-    public static UUID onlineId(String name) {
-        ServerPlayer p = Mc.playerByName(online.values(), name);
-        return p == null ? null : p.getUUID();
     }
 
     /**

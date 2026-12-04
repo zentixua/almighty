@@ -45,6 +45,8 @@ mistake keeps the current settings, and the log names the key.
 | `journal.max_days` | `30` | Days of changes kept undoable. Older changes are dropped, and the server log says how many. |
 | `journal.max_mb` | `256` | Megabytes of changes kept undoable on disk; beyond it the oldest go first. One change records at most half of it. 4 million changed blocks take about 73 MB. |
 | `scripts.enabled` | `true` | Groovy scripts and rules with a script. Off: both are refused, and saved rules with a script stay in the file but do not load. |
+| `packs.host` | `true` | Serve the game master's resource packs on the game port of a dedicated server (HTTP on the same port as Minecraft; players fetch them at the address they joined with). Off: only `packs.public_url`. |
+| `packs.public_url` | `""` | Where players download packs when they cannot reach the game port over HTTP (behind Velocity or BungeeCord, a Minecraft-only tunnel, a CDN): a base URL serving `<world>/almighty/packs/<sha1>.zip`, for example `"https://packs.example.org/"`. Empty: the game port. |
 | `restart.supervised` | `false` | Whether something starts the server again after it stops (a start script that loops, a systemd unit with `Restart=`, a Docker restart policy, a panel). The server cannot see that itself. `true`: your stop through the game master ends with `restart.exit_code`, so the supervisor starts it again. `false`: it stops as `stop` does, and the game master tells you it stays down. |
 | `restart.exit_code` | `75` | The exit code of a supervised stop (75 is restarted by systemd's `Restart=on-failure` and by loops that stop only on 0). |
 | `restart.countdown_seconds` | `10` | Seconds of countdown in chat before the server stops. |

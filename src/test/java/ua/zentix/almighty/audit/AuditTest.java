@@ -72,12 +72,12 @@ class AuditTest {
     void boundedAndClipped() {
         Audit audit = new Audit(null, 30);
         JsonObject big = new JsonObject();
-        big.add("code", new JsonPrimitive("x".repeat(Audit.MAX_PARAMS * 2)));
+        big.add("code", new JsonPrimitive("x".repeat(ua.zentix.almighty.bridge.Dispatch.MAX_PARAMS_TEXT * 2)));
         for (int i = 0; i < Audit.KEEP + 20; i++) audit.ended(gm, "script", big, ua.zentix.almighty.bridge.Dispatch.clipped(big, 4096), new JsonObject(), null, 1, false, 0);
         JsonArray all = audit.recent(Audit.KEEP * 2, e -> true);
         assertEquals(Audit.KEEP, all.size());
-        assertTrue(all.get(0).getAsJsonObject().get("params").getAsString().length() <= Audit.MAX_PARAMS + 1);
-        assertEquals(Audit.MAX_PARAMS + 1, ua.zentix.almighty.bridge.Dispatch.clipped(big, Audit.MAX_PARAMS).length(), "clipped with …");
+        assertTrue(all.get(0).getAsJsonObject().get("params").getAsString().length() <= ua.zentix.almighty.bridge.Dispatch.MAX_PARAMS_TEXT + 1);
+        assertEquals(ua.zentix.almighty.bridge.Dispatch.MAX_PARAMS_TEXT + 1, ua.zentix.almighty.bridge.Dispatch.clipped(big, ua.zentix.almighty.bridge.Dispatch.MAX_PARAMS_TEXT).length(), "clipped with …");
         assertEquals("{\"a\":1}", ua.zentix.almighty.bridge.Dispatch.clipped(com.google.gson.JsonParser.parseString("{\"a\":1}"), 100));
     }
 

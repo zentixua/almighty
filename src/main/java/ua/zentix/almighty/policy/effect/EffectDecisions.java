@@ -1,6 +1,5 @@
 package ua.zentix.almighty.policy.effect;
 
-import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import net.minecraft.server.MinecraftServer;
 import ua.zentix.almighty.GmServer;
@@ -12,8 +11,6 @@ import ua.zentix.almighty.policy.Gate;
 import ua.zentix.almighty.policy.Nodes;
 
 import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
 /**

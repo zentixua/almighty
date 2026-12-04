@@ -1,13 +1,10 @@
 package ua.zentix.almighty.policy;
 
 import net.minecraft.ChatFormatting;
-import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
-import ua.zentix.almighty.GmConfig;
 import ua.zentix.almighty.platform.Mc;
 
 import java.util.List;

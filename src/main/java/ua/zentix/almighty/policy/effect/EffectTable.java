@@ -511,11 +511,6 @@ public final class EffectTable {
         return k;
     }
 
-    /** The tables in server data (server thread: the resource manager changes on {@code /reload}). */
-    public static EffectTable fromData(ResourceManager resources, List<String> errors) {
-        return parse(dataTexts(resources, errors), errors);
-    }
-
     /**
      * The data tables, then the owner's own files {@code config/almighty/effects/*.json} (in name order), which win:
      * an owner classifies a mod's commands without a datapack ("Incoming strikes are explosive").

@@ -71,7 +71,7 @@ public final class DenyList {
             "maxcommandforkcount", new Cap(1_048_576, "maxCommandForkCount"),
             "maxcommandforks", new Cap(1_048_576, "maxCommandForkCount"));
     /** Commands whose coordinates place, load or move something there: refused in a mod's unsafe region (E2.9). */
-    private static final java.util.Set<String> FAR = java.util.Set.of("teleport", "tp", "spreadplayers", "fill", "clone", "setblock",
+    private static final java.util.Set<String> FAR = java.util.Set.of("teleport", "spreadplayers", "fill", "clone", "setblock",
             "place", "forceload");
     /** The reload wrapper's lines as text (E6.2: {@link #plainReload}, what {@code act/Reloads} takes off the tick). */
     private static final Pattern PLAIN_RELOAD = Pattern.compile("^(reload|datapack\\s+(enable|disable))\\b", Pattern.CASE_INSENSITIVE);

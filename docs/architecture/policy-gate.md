@@ -52,7 +52,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   question (ADR-4, E1.5; the default questions, `SAFE`/`SELF_ONLY`, the teleport partner and the level pre-check are
   deleted) is the owner's `[safety] confirm_first`: effect kinds or methods (a command name is a parse error naming
   `/almighty check`, PURGE-345); a command call meeting it is asked where it is decided
-  (`EffectDecisions.confirmFirst`, `Effects.confirmFirst` over the effects read: a kind or a kind beside it), a function only for its first line (a later one 409), a rule's command refused,
+  (`EffectDecisions.confirmFirst`, `Effects.listed` over the effects read: a kind or a kind beside it), a function only for its first line (a later one 409), a rule's command refused,
   other methods in the gate (`Gate.ownersConfirm`); never an owner's request or an unasked call (`ConfirmFirstTest`,
   `GmDecideGameTests.ownersConfirmFirstStillAsks`). Function macros are expanded in the prompt. → 202 `pending` with an id; the server asks
   that player in a sentence (`policy/Prompts`): the agent's optional `summary` (any call; `policy/Summary`: one

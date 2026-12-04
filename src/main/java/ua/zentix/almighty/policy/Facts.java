@@ -134,8 +134,8 @@ public final class Facts {
 
     /**
      * The command and, for {@code execute … run} chains, each command after a {@code run}, split as text: for the facts'
-     * display order and {@code memory/Personal}'s pure reading, which have no server to parse with. Decisions (the deny
-     * list, the forgery guard, effects) read vanilla's parse instead.
+     * display order and {@code memory/Personal}'s reading. Decisions (the deny list, the forgery guard, effects) read
+     * vanilla's parse; the asks for commands are made where the effects are read, so these could read them too (#586).
      */
     public static List<String> segments(String command) {
         String c = strip(command);

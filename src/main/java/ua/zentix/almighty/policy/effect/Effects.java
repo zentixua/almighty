@@ -53,11 +53,6 @@ public final class Effects {
         return table;
     }
 
-    /** Where the owner's own effect files live ({@code config/almighty/effects/}). */
-    public java.nio.file.Path ownerDir() {
-        return ownerDir;
-    }
-
     private long ownerCheckedAt;
     private String ownerSignature = "";
 

@@ -150,7 +150,6 @@ public final class Gate implements Dispatch.Check {
         charge(agent, requester, a, 0, 0);
     }
 
-
     /**
      * As {@link #charge(String, UUID, ContentLimits.Amounts)}, and the profile's owner limits (F9): {@code explosives}
      * ({@code explosions} of the call), {@code explosive_size} ({@code size}, a mod strike's yield), {@code blocks} and

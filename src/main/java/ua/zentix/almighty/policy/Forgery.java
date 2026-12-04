@@ -85,13 +85,14 @@ public final class Forgery {
     }
 
     /**
-     * Why text a player reads (a command's text, a bot's chat or sign line) may not be shown below owner, or null:
-     * the checks of the class comment, none of which depend on whose name the text runs under.
+     * Why text a player reads may not be shown below owner, or null: the one check for shown text (#593), whoever
+     * shows it: a command's text, the GM's say, a rule's say, a pack prompt, a bot's chat or sign line. The checks of
+     * the class comment, none of which depend on whose name the text runs under.
      */
-    public static String text(String command) {
-        String text = fold(decode(command));
+    public static String text(String shown) {
+        String text = fold(decode(shown));
         String flat = text.replace("\\", "");
-        if (names(flat)) return "Below owner, commands may not carry [Almighty] (reserved for the server's own messages)";
+        if (names(flat)) return "Below owner, text may not carry [Almighty] (reserved for the server's own messages)";
         if (speakerAny(flat)) {
             return "Below owner, text may not write the game master's name as a speaker (" + ua.zentix.almighty.GmConfig.name()
                     + ": or " + ua.zentix.almighty.GmConfig.name() + " →): that is the shape of its own lines";

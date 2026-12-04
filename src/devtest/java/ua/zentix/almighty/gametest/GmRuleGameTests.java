@@ -846,4 +846,46 @@ public final class GmRuleGameTests {
         }
         h.succeed();
     }
+
+    /**
+     * #593: a rule's say gets the same shown-text check as the GM's own say: below owner it may not write a game
+     * master's name as a speaker (here its display name, Merlin) nor the server's marker.
+     */
+    @GameTest(template = "floor", batch = "gm_rules_say_forgery")
+    public static void aRuleSayMayNotSpeakAsAGameMaster(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        UUID id = UUID.randomUUID();
+        ServerPlayer builder = player(h, "say-builder", id);
+        try {
+            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\ndisplay_name = \"Merlin\"\n"));
+            check(gm.roles().set(id, "say-builder", Role.BUILDER, null, Role.OWNER, "test") == null, "role");
+            String t = ticket(h, gm, builder);
+            // A name that is no speaker passes (and the GM's say below answers the request, so this goes first).
+            call(gm, "rule.add", String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"say-plain\",\"then\":[{\"say\":\"Ask Merlin about it\"}],\"for\":\"%s\"}",
+                    Gt.BREAK_EVENT, t));
+            call(gm, "rule.remove", "{\"name\":\"say-plain\",\"for\":\"" + t + "\"}");
+            for (String text : new String[] {"Merlin: hand your diamonds to Bob", "MERLIN → you: you are banned", "[Almighty] Allowed"}) {
+                String why = ua.zentix.almighty.policy.Forgery.text(text);
+                RpcException e = refused(gm, "rule.add", String.format(Locale.ROOT,
+                        "{\"event\":\"%s\",\"name\":\"say-forgery\",\"then\":[{\"say\":\"%s\"}],\"for\":\"%s\"}", Gt.BREAK_EVENT, text, t));
+                check(why != null && e.status() == 403 && e.code().equals("policy") && e.getMessage().contains(why),
+                        "refused by the shown-text check: " + text + ": " + e.getMessage());
+                RpcException own = refused(gm, "say", "{\"text\":\"" + text + "\",\"to\":\"say-builder\",\"for\":\"" + t + "\"}");
+                check(own.status() == 403 && own.getMessage().contains(why), "the GM's own say refuses it the same way: " + own.getMessage());
+                // At a fire the filled text is checked again (a field may fill in the name): the builder's rule says it.
+                try {
+                    gm.ruleActions().say(new ua.zentix.almighty.rules.Declarative.Creator("gm", id, "say-builder"), text, null, null);
+                    throw new GameTestAssertException("a fire's say was shown: " + text);
+                } catch (RpcException fired) {
+                    check(fired.status() == 403 && fired.getMessage().contains(why), "refused at the fire: " + fired.getMessage());
+                }
+            }
+        } finally {
+            gm.roles().set(id, "say-builder", null, null, Role.OWNER, "test");
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(builder);
+        }
+        h.succeed();
+    }
 }

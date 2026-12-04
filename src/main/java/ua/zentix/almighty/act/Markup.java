@@ -335,8 +335,8 @@ public final class Markup {
             String text = String.join(":", v.subList(1, v.size()));
             if (tooManyTags(text)) return null;
             var shown = MiniMessage.builder().strict(false).tags(resolvers(true)).build().deserialize(text);
-            // The server's marker is its own, in a hover too.
-            if (!owner && Forgery.prefix(toGame(shown).getString())) return null;
+            // The server's marker and a GM's name as a speaker are the server's own, in a hover too (Forgery.text).
+            if (!owner && Forgery.text(toGame(shown).getString()) != null) return null;
             return Tag.styling(HoverEvent.showText(shown));
         }
 

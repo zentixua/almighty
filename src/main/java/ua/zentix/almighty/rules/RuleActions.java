@@ -116,7 +116,8 @@ public final class RuleActions implements Guard {
         // Only a chat line to the creator themself is a reply; anyone else, or a title, speaks to all.
         boolean all = ua.zentix.almighty.rules.Declarative.speaksToAll(to, style, c);
         if (!owner(c)) {
-            if (ua.zentix.almighty.policy.Forgery.prefix(text)) throw new RpcException(403, "policy", "Rule text may not carry " + ua.zentix.almighty.act.Chat.RESERVED);
+            String forged = ua.zentix.almighty.policy.Forgery.text(text);
+            if (forged != null) throw new RpcException(403, "policy", "Rule text: " + forged);
             ua.zentix.almighty.policy.Node node = all ? ua.zentix.almighty.policy.Node.SPEAK_ALL : ua.zentix.almighty.policy.Node.SPEAK_REPLY;
             if (!gm.gate().holds(c.agent(), c.player(), node)) throw new RpcException(403, "policy", c.describe() + " may not " + node.description());
         }

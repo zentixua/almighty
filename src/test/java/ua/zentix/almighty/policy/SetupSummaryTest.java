@@ -74,4 +74,34 @@ class SetupSummaryTest {
         assertThrows(Profiles.Invalid.class, () -> Setup.world("setup = \"maybe\""));
         assertEquals("rp", Setup.world("profile = \"rp\"\nlater = 1\n", false).profile(), "a file on disk is read leniently");
     }
+
+    /** The setup words moved into Kinds (#592): pinned as the owner reads them; a kind without words shows its id. */
+    @Test
+    void plainWordsAreTheOwnersSummary() {
+        java.util.Map<String, String> words = java.util.Map.ofEntries(
+                java.util.Map.entry("read", "look things up"),
+                java.util.Map.entry("chat.reply", "get replies"),
+                java.util.Map.entry("chat.all", "have the GM speak to everyone"),
+                java.util.Map.entry("blocks", "build and change blocks"),
+                java.util.Map.entry("self.move", "teleport themselves"),
+                java.util.Map.entry("self.state", "get effects, XP, healing"),
+                java.util.Map.entry("self.creative", "switch themselves to creative"),
+                java.util.Map.entry("self.items", "get items"),
+                java.util.Map.entry("spawn", "summon mobs"),
+                java.util.Map.entry("world.shared", "change time and weather"),
+                java.util.Map.entry("world.explosive", "use explosives and fire"),
+                java.util.Map.entry("others.give", "give to others"),
+                java.util.Map.entry("others.move", "teleport others"),
+                java.util.Map.entry("others.prank", "prank others"),
+                java.util.Map.entry("others.take", "take others' items"),
+                java.util.Map.entry("others.observe", "look into others' places and inventories"),
+                java.util.Map.entry("others.harm", "hurt or kill others"),
+                java.util.Map.entry("world.rules", "change game rules"),
+                java.util.Map.entry("server.admin", "op, ban, kick, whitelist"),
+                java.util.Map.entry("code", "run code"),
+                java.util.Map.entry("mods", "run unknown mod commands"),
+                java.util.Map.entry("*", "everything"));
+        words.forEach((kind, plain) -> assertEquals(plain, Setup.plain(kind), kind));
+        for (String id : new String[] {"server.restart", "server.op", "world.reset", "nonsense"}) assertEquals(id, Setup.plain(id));
+    }
 }

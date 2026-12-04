@@ -159,8 +159,8 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   gives it). Java, not the tables: the vocabulary is closed (a table naming another kind is an error) and the traits
   name the mod's mechanisms and a safety floor no datapack may lower. What a table may tune per kind is data: its undo
   default, `lane`, `holds`, and `claims` (G95: the kinds whose commands' entity targets and places claims guard,
-  `EffectTable.claimed`; vanilla's: spawn, explosives, taking, harm, pranks). A bot's use of an item is read from item
-  tags (`Bots.useKind`): `#almighty:lighters` (`#minecraft:creeper_igniters`), `#almighty:explosive`,
+  `EffectTable.claimed`; vanilla's: spawn, explosives, taking, harm, pranks; like `undoable`, `lane` and `holds` it needs the shipped table: with none loaded claims guard blocks only). A bot's use of an item is read from item
+  tags (`Bots.useKind`): `#almighty:lighters` (flint and steel, fire charge; listed, not `#minecraft:creeper_igniters`, which is for creepers), `#almighty:explosive`,
   `#almighty:changes_blocks`; buckets by class (every fluid's bucket). Kept in Java, each with its reason beside it:
   the deny list's literals, rule caps and far commands (a guard for every caller that no data may lift), the forgery
   guard's `say`/`me` (how vanilla prints a source's name), `ContentLimits`' literal checks and `EffectReader`'s reads of

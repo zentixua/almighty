@@ -88,6 +88,6 @@ where it summons or sets off): the top-level `"claims"` of the tables names them
 | `almighty:harm` (mob effects) | Effects that hurt another player whatever their length (instant damage): giving one is `others.harm`, not a prank; add your damaging effects |
 | `almighty:harm_above_one` (mob effects) | Effects that hurt another player above level I (wither, poison) |
 | `almighty:lifts` (mob effects) | Effects that lift their target (levitation): long and strong enough for a deadly fall, `others.harm` |
-| `almighty:lighters` (items) | Items that set fire or light TNT when a bot uses them (`#minecraft:creeper_igniters`) |
+| `almighty:lighters` (items) | Items that set fire or light TNT when a bot uses them (flint and steel and a fire charge; add your own) |
 | `almighty:explosive` (items) | Items whose use by a bot sets down an explosive (end crystals, TNT minecarts): `world.explosive` |
 | `almighty:changes_blocks` (items) | Items whose use on a block by a bot changes it (bone meal, axes, hoes, shovels): `blocks` |

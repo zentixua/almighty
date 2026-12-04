@@ -173,7 +173,7 @@ public final class Setup {
     }
 
     /** A kind in plain words, as the owner reads it in a setup summary ({@code Kinds}; the id when it has none). */
-    private static String plain(String kind) {
+    static String plain(String kind) {
         if (kind.equals("*")) return "everything";
         var k = ua.zentix.almighty.policy.effect.Kinds.get(kind);
         return k != null && k.plain() != null ? k.plain() : kind;

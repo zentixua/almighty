@@ -551,7 +551,7 @@ public final class Bots {
                 || held.getItem() instanceof net.minecraft.world.item.BlockItem b && b.getBlock().defaultBlockState().is(ua.zentix.almighty.policy.effect.EffectReader.EXPLOSIVE_BLOCK);
     }
 
-    /** Items that set fire or light TNT ({@code #minecraft:creeper_igniters}: flint and steel, a fire charge). */
+    /** Items that set fire or light TNT (flint and steel, a fire charge; listed, not vanilla's creeper tag, which mods widen for creepers). */
     public static final net.minecraft.tags.TagKey<net.minecraft.world.item.Item> LIGHTERS = itemTag("lighters");
     /** Items whose use sets down an explosive (an end crystal, a TNT minecart). */
     public static final net.minecraft.tags.TagKey<net.minecraft.world.item.Item> EXPLOSIVE_ITEMS = itemTag("explosive");

@@ -3,7 +3,6 @@ package ua.zentix.almighty;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonPrimitive;
 import ua.zentix.almighty.bridge.Args;
 import ua.zentix.almighty.bridge.Method;
 import ua.zentix.almighty.bridge.RpcException;
@@ -11,7 +10,6 @@ import ua.zentix.almighty.bridge.RpcException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
 /**

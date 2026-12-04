@@ -205,11 +205,6 @@ public final class Status {
         p.sendSystemMessage(text(s.line, s.position, GmMessages.language(p)), true);
     }
 
-    /** The actionbar text of {@link #heard} in the player's language. */
-    public static Component thinkingLine(String lang) {
-        return text(Line.THINKING, 0, lang);
-    }
-
     /** A line's text in the player's language. */
     public static Component text(Line line, int position, String lang) {
         return line.queued()
@@ -255,12 +250,6 @@ public final class Status {
     public ServerBossEvent bar(UUID player) {
         Bar b = bars.get(player);
         return b == null ? null : b.event;
-    }
-
-    /** The job the player's bar shows, or 0. */
-    public long barJob(UUID player) {
-        Bar b = bars.get(player);
-        return b == null ? 0 : b.job;
     }
 
     /** Every 10 ticks: refresh, change or end players' lines, and each player's bar from the newest job made for them. */

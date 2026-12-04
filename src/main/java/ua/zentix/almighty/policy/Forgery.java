@@ -8,7 +8,6 @@ import net.minecraft.commands.arguments.MessageArgument;
 
 import java.text.Normalizer;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -26,7 +25,6 @@ import java.util.regex.Pattern;
  * {@link #refusal}, which parses on the server thread.
  */
 public final class Forgery {
-    public static final String PREFIX = "[almighty]";
     private static final Pattern ESCAPE = Pattern.compile("\\\\+(?:u([0-9a-fA-F]{4})|U([0-9a-fA-F]{8})|x([0-9a-fA-F]{2})|N\\{([^}]{1,64})})");
     /**
      * An argument written as a plain resource id or tag ({@code almighty_test:god}, {@code #minecraft:logs}): it shows
@@ -83,7 +81,7 @@ public final class Forgery {
 
     /** Whether a name, folded, spells the server's marker word (vanilla say would print it as "[Almighty]"). */
     static boolean markerName(String name) {
-        return letters(fold(name)).contains("almighty");
+        return lettersOf(fold(name)).contains("almighty");
     }
 
     /**
@@ -134,12 +132,12 @@ public final class Forgery {
 
     /** Whether shown text (a say line, a rule's say) passes for the server's prefix, folded as {@link #text} does. */
     public static boolean prefix(String shown) {
-        return letters(fold(decode(shown))).contains("almighty");
+        return lettersOf(fold(decode(shown))).contains("almighty");
     }
 
     /** The name in all the letters of the text (what its components show is read on the parse, {@link ComponentCheck}). */
     private static boolean names(String flat) {
-        return letters(flat).contains("almighty");
+        return lettersOf(flat).contains("almighty");
     }
 
     private static Map<Character, Character> lookalikes(String pairs) {
@@ -192,10 +190,6 @@ public final class Forgery {
 
     /** Only the Latin letters of folded text: everything between them gone. */
     static String lettersOf(String folded) {
-        return letters(folded);
-    }
-
-    private static String letters(String folded) {
         StringBuilder out = new StringBuilder(folded.length());
         for (int i = 0; i < folded.length(); i++) {
             char c = folded.charAt(i);

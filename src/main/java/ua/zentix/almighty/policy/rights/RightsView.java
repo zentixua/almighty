@@ -35,9 +35,6 @@ public final class RightsView {
         return b.toString();
     }
 
-    /** The disguise row's kind (E10.2): bots that look like players. */
-    public static final String DISGUISE = RightsCompiler.node(ua.zentix.almighty.policy.Node.BOTS_DISGUISE);
-
     /**
      * Lifted defaults that concern every player whatever their source (G35): chat buttons that act as whoever clicks
      * ({@code speak.clicks}) and what undo cannot restore running without the owner's word ({@code undoable.none}).

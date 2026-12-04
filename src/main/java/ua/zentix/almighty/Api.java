@@ -1,12 +1,10 @@
 package ua.zentix.almighty;
 
-import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import com.mojang.logging.LogUtils;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import org.slf4j.Logger;
 import ua.zentix.almighty.act.Chat;
@@ -33,11 +31,8 @@ import ua.zentix.almighty.world.Observe;
 import ua.zentix.almighty.world.PrepareJob;
 import ua.zentix.almighty.world.Ships;
 
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
 /**

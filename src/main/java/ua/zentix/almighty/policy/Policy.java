@@ -692,10 +692,6 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
 
     /** The file written on first start, with comments; {@code preset} chosen by {@link Policies}. */
     public static String template(Preset preset) {
-        return template0(preset);
-    }
-
-    private static String template0(Preset preset) {
         return """
                 # Almighty policy: who may make the game master do what. Edit by hand and run /almighty reload, or ask
                 # the game master to change it (when you, the owner, ask, it applies at once). A file with a mistake is

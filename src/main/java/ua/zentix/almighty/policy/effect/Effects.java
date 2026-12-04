@@ -1,6 +1,5 @@
 package ua.zentix.almighty.policy.effect;
 
-import com.google.gson.JsonObject;
 import com.mojang.logging.LogUtils;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.server.MinecraftServer;
@@ -8,7 +7,6 @@ import net.minecraft.server.level.ServerPlayer;
 import org.slf4j.Logger;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.CommandWalk;
-import ua.zentix.almighty.policy.Confirmations;
 import ua.zentix.almighty.policy.Profiles;
 import ua.zentix.almighty.policy.Role;
 
@@ -55,11 +53,6 @@ public final class Effects {
         return table;
     }
 
-    /** Where the owner's own effect files live ({@code config/almighty/effects/}). */
-    public java.nio.file.Path ownerDir() {
-        return ownerDir;
-    }
-
     private long ownerCheckedAt;
     private String ownerSignature = "";
 
@@ -73,11 +66,6 @@ public final class Effects {
         ownerCheckedAt = now;
         ownerSignature = listOwnerFiles();
         return ownerSignature;
-    }
-
-    /** Read the owner's files again on the next call (after writing one). */
-    public void reread() {
-        ownerCheckedAt = 0;
     }
 
     private String listOwnerFiles() {

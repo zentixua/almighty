@@ -129,6 +129,6 @@ final class BeforeTable {
 
     private static void limit(List<BeforeQuotas.Charge> charges, Map<String, Integer> lim, String key, long amount) {
         Integer max = lim.get(key);
-        if (max != null && amount > 0) charges.add(new BeforeQuotas.Charge(key, amount, max, Gate.LIMIT_WINDOW_MS, true));
+        if (max != null && amount > 0) charges.add(new BeforeQuotas.Charge(key, amount, max, ua.zentix.almighty.policy.rights.RightsCompiler.TEN_MIN, true));
     }
 }

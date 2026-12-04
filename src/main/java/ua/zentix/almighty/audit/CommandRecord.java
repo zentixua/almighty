@@ -68,7 +68,7 @@ import java.util.function.Supplier;
  * and a random selector in the chain, {@code execute store}, {@code execute summon} or a dimension argument of the
  * command itself ({@code clone from|to}) leave the change partial instead. One command copies at most
  * {@link #MAX_POSITIONS} positions; beyond, its change is partial. Cost, measured in
- * {@code GmJournalGameTests.boxCopyCost}: a few ms for {@code 131 072} positions, the same order as the fill itself.
+ * {@code GmUndoGameTests.boxCopyCost}: a few ms for {@code 131 072} positions, the same order as the fill itself.
  *
  * <p>Why our own: WorldEdit and CoreProtect record at their own edit API or through global hooks, and the mod's promise
  * is not to follow what the game does on its own; vanilla records nothing.

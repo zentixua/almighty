@@ -44,9 +44,9 @@ Jobs run within the tick budget at tick end; world access only on the server thr
   block entity; otherwise its data would survive the new block, "DUMMY"), snapshot via `saveWithFullMetadata`,
   `Clearable.tryClear`, `BlockInput.place` with `UPDATE_CLIENTS`, then `blockUpdated` after the slice. Writes suppress drops (`UPDATE_SUPPRESS_DROPS`):
   a door half or a torch that a write breaks drops no free item; a block broken by a write's knock-on
-  shape update (a lantern under a ceiling an undo removed), where vanilla clears that flag, drops nothing either
-  (not blocks that pop off in `neighborChanged`: rails, redstone wire)
-  (`BuildJob.writing`, and `CommandRecord.writing` for a recorded command, `mixin/LevelMixin`; `aHangingLanternDropsNothingOnUndo`).
+  shape update (a lantern under a ceiling an undo removed), where vanilla clears that flag, drops nothing only where
+  an undo would put it back (not blocks that pop off in `neighborChanged`: rails, redstone wire)
+  (`CommandRecord.restores`: the open change's recorded positions or a running command's `WRITING` boxes; `mixin/LevelMixin`; `aHangingLanternNotInTheChangeDropsOnUndo`).
 - A completed job's description in its future is shared by all waiters: copy responses (`GmServer.await`), or a
   snapshot would append the image to the shared object, retaining it in history and returning it again.
 - PNG uses our own writer (`Png`, Deflater): a server image may lack AWT and fonts. Encode on the bridge thread,

@@ -78,7 +78,7 @@ public final class GlobalLane {
 
     /**
      * A global change has run. Returns it, and marks earlier changes of the same kind by other owners within the
-     * window as overridden by it; those the caller must tell ({@link #overridden}) are returned through {@code tell}.
+     * window as overridden by it; those the caller must tell ({@link Entry#overriddenBy}) are returned through {@code tell}.
      */
     public Entry changed(String kind, String command, String owner, UUID requester, String ticket, String player, String agent,
                          List<Entry> tell) {

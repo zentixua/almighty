@@ -164,8 +164,8 @@ public final class GmCapsGameTests {
             GmDecideGameTests.run(gm, "rule.add", p);
             long after = gm.feed().read(0, 4096, 0).get("next").getAsLong();
             // Lagging for 10 s (the guard's hold): rules made below the owner pause, and the event names them.
-            gm.lagUpdate(500, 50, now);
-            gm.lagUpdate(500, 50, now + 10_001);
+            gm.ticks().lagUpdate(500, 50, now);
+            gm.ticks().lagUpdate(500, 50, now + 10_001);
             JsonObject lag = null;
             for (JsonElement e : gm.feed().read(after, 100, 0).getAsJsonArray("events")) {
                 if (e.getAsJsonObject().get("type").getAsString().equals("lag_guard")) lag = e.getAsJsonObject();
@@ -174,21 +174,21 @@ public final class GmCapsGameTests {
             Gt.breaks(h.getLevel(), at, Blocks.STONE.defaultBlockState(), bea);
             check(!h.getLevel().getBlockState(mark).is(Blocks.GOLD_BLOCK), "paused while lagging");
             // Caught up for 10 s: the rule runs again.
-            gm.lagUpdate(10, 50, now + 20_002);
-            gm.lagUpdate(10, 50, now + 30_003);
+            gm.ticks().lagUpdate(10, 50, now + 20_002);
+            gm.ticks().lagUpdate(10, 50, now + 30_003);
             Gt.breaks(h.getLevel(), at, Blocks.STONE.defaultBlockState(), bea);
             check(h.getLevel().getBlockState(mark).is(Blocks.GOLD_BLOCK), "runs again after the lag");
             // G3: the owner's default lag_pauses_rules = false keeps rules below the owner firing through lag.
             h.getLevel().setBlockAndUpdate(mark, Blocks.AIR.defaultBlockState());
             GmDecideGameTests.byEffect(h, gm, "survival-friends", owner, "[defaults]\nlag_pauses_rules = false\n");
-            gm.lagUpdate(500, 50, now + 31_000);
-            gm.lagUpdate(500, 50, now + 41_001);
+            gm.ticks().lagUpdate(500, 50, now + 31_000);
+            gm.ticks().lagUpdate(500, 50, now + 41_001);
             Gt.breaks(h.getLevel(), at, Blocks.STONE.defaultBlockState(), bea);
             check(h.getLevel().getBlockState(mark).is(Blocks.GOLD_BLOCK), "the owner's default lets the rule run through lag");
         } finally {
             // Off whatever happened (twice, 10 s apart: the guard's hold), so no other test runs in a lag.
-            gm.lagUpdate(10, 50, now + 60_004);
-            gm.lagUpdate(10, 50, now + 70_005);
+            gm.ticks().lagUpdate(10, 50, now + 60_004);
+            gm.ticks().lagUpdate(10, 50, now + 70_005);
             try {
                 gm.rules().remove(new ua.zentix.almighty.bridge.Args(com.google.gson.JsonParser.parseString("{\"name\":\"cap-lag-rule\"}").getAsJsonObject()),
                         c -> true);

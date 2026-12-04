@@ -84,7 +84,7 @@ public final class Observe {
         work.addProperty("jobs", gm.jobs().running());
         work.addProperty("chunks_held", gm.areas().held());
         work.addProperty("chunk_tickets", gm.areas().ticketed());
-        work.addProperty("lag_guard", gm.lagging());
+        work.addProperty("lag_guard", gm.ticks().lagging());
         // How full the change journal is, and how many kept changes are not fully undoable (E0.11).
         work.add("journal", gm.journal().pressure());
         if (gm.pause().all()) work.addProperty("paused", "all");

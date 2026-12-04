@@ -29,19 +29,16 @@ import ua.zentix.almighty.policy.DenyList;
 import ua.zentix.almighty.rules.Rules;
 import ua.zentix.almighty.work.Job;
 import ua.zentix.almighty.work.Jobs;
-import ua.zentix.almighty.work.LagGuard;
+import ua.zentix.almighty.work.Ticks;
 import ua.zentix.almighty.world.Areas;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.file.Path;
 import com.google.gson.JsonArray;
-import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Queue;
-import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -55,48 +52,6 @@ public final class GmServer {
     private static final Logger LOG = LogUtils.getLogger();
     private static volatile GmServer current;
 
-    /**
-     * The jobs' clock: real time plus an offset that only grows, so it never runs backwards. While a GameTest holds
-     * the test clock ({@link #testClock}), each reading also adds 1 ms to the offset: GameTest ticks run without
-     * pauses, so a job slices by readings, a few portions per tick, whatever the machine's speed. A hold ends when its
-     * test releases it or at its end tick, so a failed test (whose cleanup never runs) cannot leave every later
-     * test's jobs crawling, and concurrent tests never restore each other's clock (26.x runs batches side by side).
-     */
-    public static long jobNanos() {
-        long now = System.nanoTime();
-        if (TEST_HOLDS.isEmpty()) return now + TEST_OFFSET.get();
-        int tick = testTick;
-        TEST_HOLDS.values().removeIf(until -> until < tick);
-        return now + (TEST_HOLDS.isEmpty() ? TEST_OFFSET.get() : TEST_OFFSET.addAndGet(1_000_000L));
-    }
-
-    private static final java.util.concurrent.atomic.AtomicLong TEST_OFFSET = new java.util.concurrent.atomic.AtomicLong();
-    private static final java.util.Map<Object, Integer> TEST_HOLDS = new java.util.concurrent.ConcurrentHashMap<>();
-    private static volatile int testTick;
-
-    /** GameTest: hold the 1 ms-per-reading job clock for at most {@code ticks} ticks; release it with the token. */
-    public static Object testClock(int ticks) {
-        Object token = new Object();
-        TEST_HOLDS.put(token, testTick + ticks);
-        return token;
-    }
-
-    public static void releaseTestClock(Object token) {
-        TEST_HOLDS.remove(token);
-    }
-
-    /** Whether any test holds the clock now (expired holds dropped). */
-    public static boolean testClockHeld() {
-        int tick = testTick;
-        TEST_HOLDS.values().removeIf(until -> until < tick);
-        return !TEST_HOLDS.isEmpty();
-    }
-
-    /** Whether this hold is still live. */
-    public static boolean testClockHeldBy(Object token) {
-        testClockHeld();
-        return TEST_HOLDS.containsKey(token);
-    }
     /** {@code config/almighty} of the running server (policy, agents). */
     private static Path configDir;
 
@@ -128,6 +83,8 @@ public final class GmServer {
     private final Inbox inbox;
     private final ua.zentix.almighty.feed.Status status;
     private final ua.zentix.almighty.feed.Receipts receipts = new ua.zentix.almighty.feed.Receipts(System::currentTimeMillis);
+    /** Sends each request's receipt when its work is done, and keeps the request's changes together for one undo. */
+    private final ua.zentix.almighty.feed.ReceiptSender receiptSender = new ua.zentix.almighty.feed.ReceiptSender(this);
     private final ua.zentix.almighty.feed.Mutes mutes;
     private final Pause pause;
     private final ua.zentix.almighty.policy.rights.Usage usage = new ua.zentix.almighty.policy.rights.Usage(System::currentTimeMillis);
@@ -162,46 +119,29 @@ public final class GmServer {
     private final Audit audit;
     private Bridge bridge;
     private Mcp mcp;
-    private long lastTick;
-    /** World calls from bridge threads, run at tick end under the GM budget ({@link #runWorldCalls}). */
-    private final Queue<Runnable> worldCalls = new ConcurrentLinkedQueue<>();
-    private final LagGuard lagGuard = new LagGuard();
+    /** The GM's share of each tick: its budget, queued world calls, the lag guard. */
+    private final Ticks ticks;
     /** E6.2: the GM's reload and datapack enable|disable, off the server thread; each run ends in a reload feed event. */
     private final ua.zentix.almighty.act.Reloads reloads;
     /** E6.3: the GM's datapacks, documents of the world's store written out to {@code <world>/datapacks}. */
     private final ua.zentix.almighty.packs.DataPacks dataPacks;
     private volatile boolean stopped;
-    /** A drain of world calls is queued with the server's task queue (runs between ticks). */
-    private final java.util.concurrent.atomic.AtomicBoolean drainQueued = new java.util.concurrent.atomic.AtomicBoolean();
-    /** World-call time spent since this tick started (server thread only). */
-    private long usedThisTick;
-    /** Server thread: waits out a world call that ran past the tick length (BUG-329). */
-    private final ua.zentix.almighty.work.Pacer pacer = new ua.zentix.almighty.work.Pacer();
-    /**
-     * Whether queued calls are paced: only where vanilla's watchdog runs, a dedicated server (Fabric's GameTest server
-     * reports itself dedicated, so it is named). GameTest and single-player have no watchdog, and on 26.x GameTests run
-     * side by side: the server's own heavy ticks would hold the queue far past a test's timeout (BUG-329's CI run).
-     */
-    private final boolean paced;
-    /** When this tick started (server thread): the server's own work in it ends where ours begins. */
-    private long tickStartNanos;
-
     private GmServer(MinecraftServer server) {
-        this.paced = server.isDedicatedServer() && !(server instanceof net.minecraft.gametest.framework.GameTestServer);
         // The owner's pause survives a restart (E0.9); GameTest keeps it in memory, so a failed run never pauses the next.
         this.pause = new Pause(server instanceof net.minecraft.gametest.framework.GameTestServer || GmServer.configDir == null ? null
                 : GmServer.configDir.resolve("pause.json"));
         this.server = server;
+        this.ticks = new Ticks(this, server);
         this.effectDecisions = new ua.zentix.almighty.policy.effect.EffectDecisions(this, server);
-        this.jobs = new Jobs(feed, GmServer::jobNanos);
+        this.jobs = new Jobs(feed, Ticks::jobNanos);
         jobs.bounds(GmConfig.JOBS_PER_WORKER.get(), GmConfig.JOBS_PER_AGENT.get());
         this.areas = new Areas(GmConfig.MAX_CHUNKS.get());
         this.rules = new Rules(server, ua.zentix.almighty.platform.Platform.get().events(), feed, state,
                 server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("rules.json"));
         this.bots = new Bots(this);
         // F9: rules made below the owner pause under lag, unless the owner's default says they run on (G3).
-        rules.lagging(() -> lagGuard.lagging() && ua.zentix.almighty.policy.Policy.Defaults.live().lagPausesRules());
-        this.reloads = new ua.zentix.almighty.act.Reloads(server, lagGuard::lagging, r -> feed.add("reload", r));
+        rules.lagging(() -> ticks.lagging() && ua.zentix.almighty.policy.Policy.Defaults.live().lagPausesRules());
+        this.reloads = new ua.zentix.almighty.act.Reloads(server, ticks::lagging, r -> feed.add("reload", r));
         this.effects = new ua.zentix.almighty.policy.effect.Effects(server, bots::isBotName,
                 (GmServer.configDir == null ? server.getServerDirectory().resolve("config").resolve("almighty") : GmServer.configDir).resolve("effects"));
         this.journal = new Journal(server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("changes"),
@@ -656,143 +596,6 @@ public final class GmServer {
         return params.get("for") instanceof com.google.gson.JsonPrimitive t ? t.getAsString() : null;
     }
 
-    /** Tick end: requests whose work is all done hear their one receipt. */
-    private void sendReceipts() {
-        if (server.getTickCount() % 10 != 0) return;
-        for (var done : receipts.due(this::jobState, id -> journal.describe(id) instanceof JsonObject m && m.has("open"))) {
-            inbox.friction().done(done.ticket());
-            receipt(done);
-        }
-    }
-
-    /**
-     * The agent's closing reply ({@code say {done: true}}, design 4.3): when the request's work is all finished, its
-     * receipt is this reply, so the server sends no "Done for you" line; returns the change its [Undo] reverts (with
-     * the rest of the request, as the receipt's would), or null when nothing can be undone. {@code state} gets
-     * {@code closed}, {@code working} (the server's receipt still comes when the work ends) or {@code none}. Server thread.
-     */
-    public Long closeByReply(String ticket, java.util.function.Consumer<String> state) {
-        Long[] undo = {null};
-        var close = receipts.closeByReply(ticket, this::jobState,
-                id -> journal.describe(id) instanceof JsonObject m && m.has("open"), done -> {
-                    inbox.friction().done(done.ticket());
-                    if (!done.calls().isEmpty()) undo[0] = group(done);
-                });
-        state.accept(close.name().toLowerCase(java.util.Locale.ROOT));
-        return undo[0];
-    }
-
-    private ua.zentix.almighty.feed.Receipts.JobState jobState(long id) {
-        ua.zentix.almighty.work.Job j = jobs.get(id);
-        if (j == null) return ua.zentix.almighty.feed.Receipts.JobState.GONE;
-        if (!j.state().finished()) return ua.zentix.almighty.feed.Receipts.JobState.GOING;
-        return j.state() == ua.zentix.almighty.work.Job.State.DONE ? ua.zentix.almighty.feed.Receipts.JobState.DONE
-                : ua.zentix.almighty.feed.Receipts.JobState.ENDED;
-    }
-
-    /**
-     * A finished request's undoable changes, newest first, registered so one [Undo] (and /gm undo) reverts them all;
-     * returns the newest (the button's), or null.
-     */
-    private Long group(ua.zentix.almighty.feed.Receipts.Done done) {
-        Long undoable = null;
-        List<Long> changes = new ArrayList<>();
-        for (var c : done.calls()) {
-            JsonObject meta = c.change() > 0 ? journal.describe(c.change()) : null;
-            // G85: an undo call of the request is no member: its target already is not (undone), and reverting it would
-            // redo the target (a redo is the owner's).
-            if (meta != null && !meta.has("open") && !meta.has("undone_by") && !"undo".equals(meta.has("method") ? meta.get("method").getAsString() : null)) {
-                undoable = c.change();
-                changes.addFirst(c.change());
-            }
-        }
-        // [Undo] (and /gm undo) reverts the whole request, newest change first, not just the last call's change.
-        List<Long> group = List.copyOf(changes);
-        for (long id : group) requestChanges.put(id, group);
-        // Kept in the journal's index too: [Undo] after a restart still reverts the whole request (E3.11).
-        journal.group(group);
-        for (var it = requestChanges.keySet().iterator(); requestChanges.size() > 4000 && it.hasNext(); ) {
-            it.next();
-            it.remove();
-        }
-        return undoable;
-    }
-
-    /** "Done for you: … [Undo]" for a finished request: its last call that wrote blocks leads, with its undo. */
-    private void receipt(ua.zentix.almighty.feed.Receipts.Done done) {
-        net.minecraft.server.level.ServerPlayer p = server.getPlayerList().getPlayer(done.player());
-        if (p == null) {
-            // G87: the player left: the request's [Undo] group is recorded all the same (so /gm undo reverts all of it),
-            // and the receipt waits for their next join.
-            group(done);
-            String summary = null;
-            for (var c : done.calls()) if (summary == null) summary = ua.zentix.almighty.policy.Summary.of(c.params());
-            if (summary == null) summary = Confirmations.render(done.calls().getLast().method(), done.calls().getLast().params());
-            JsonObject o = new JsonObject();
-            o.addProperty("key", "almighty.receipt.done");
-            JsonArray args = new JsonArray();
-            args.add(summary);
-            o.add("args", args);
-            requests.untold(done.player(), o);
-            return;
-        }
-        ua.zentix.almighty.feed.Receipts.Call lead = null;
-        for (var c : done.calls()) {
-            JsonObject meta = c.change() > 0 ? journal.describe(c.change()) : null;
-            if (meta != null && !meta.has("open") && !meta.has("undone_by")) lead = c;
-        }
-        Long undoable = group(done);
-        if (lead == null) lead = done.calls().getLast();
-        String summary = ua.zentix.almighty.policy.Summary.of(lead.params());
-        StringBuilder exact = new StringBuilder();
-        for (var c : done.calls()) {
-            if (summary == null) summary = ua.zentix.almighty.policy.Summary.of(c.params());
-            if (!exact.isEmpty()) exact.append('\n');
-            exact.append(Confirmations.render(c.method(), c.params()));
-        }
-        // A command call's facts were described from the effects it was decided on (read with the requester's own source).
-        var facts = ua.zentix.almighty.policy.Facts.of(lead.method(), lead.params(), effectDecisions.decided().facts(lead.change()));
-        // A change of it that is not fully undoable (truncated, failed: E0.11) is said beside [Undo].
-        boolean partial = false;
-        for (var c : done.calls()) {
-            JsonObject meta = c.change() > 0 ? journal.describe(c.change()) : null;
-            if (meta != null && meta.has("undo")) partial = true;
-        }
-        p.sendSystemMessage(ua.zentix.almighty.policy.Prompts.receipt(summary, facts, exact.toString(), undoable, partial,
-                ua.zentix.almighty.feed.GmMessages.language(p)));
-        ua.zentix.almighty.feed.Status.chime(p, false);
-        // The receipt is a real answer: a line still showing ends with it.
-        status.end(p.getUUID(), true);
-        receiptsSent++;
-        // A global setting another request changed after this one: the player hears what holds now, beside the receipt.
-        consistency.answered(done.ticket());
-    }
-
-    /** Each change of a receipt's request → all of that request's undoable changes, newest first (bounded). */
-    private final Map<Long, List<Long>> requestChanges = new LinkedHashMap<>();
-
-    /** Tests: forget the request groups held in memory, as a restart does (the journal's index keeps them). */
-    public void forgetRequestGroups() {
-        requestChanges.clear();
-    }
-
-    /**
-     * The changes one undo of change {@code id} reverts, newest first: every undoable change of the request whose
-     * receipt it was on, or the change alone. Server thread.
-     */
-    public List<Long> requestChanges(long id) {
-        List<Long> group = requestChanges.get(id);
-        if (group == null) group = journal.groupOf(id);
-        return group == null || group.isEmpty() ? List.of(id) : group;
-    }
-
-    /** Receipts sent this run (tests). */
-    private int receiptsSent;
-
-    public int receiptsSent() {
-        return receiptsSent;
-    }
-
     public ua.zentix.almighty.act.Reloads reloads() {
         return reloads;
     }
@@ -878,69 +681,16 @@ public final class GmServer {
         return ua.zentix.almighty.mcp.signin.SignIn.loopback(host);
     }
 
-    /** Tick start: a pause longer than {@code lag_ms} since the previous tick emits a {@code lag} event. */
-    void tickStart() {
-        usedThisTick = 0;
-        tickStartNanos = System.nanoTime();
-        testTick = server.getTickCount();
-        long now = System.nanoTime();
-        if (lastTick != 0) {
-            long ms = (now - lastTick) / 1_000_000L;
-            if (ms > GmConfig.LAG_MS.get()) {
-                JsonObject d = new JsonObject();
-                d.addProperty("ms", ms);
-                feed.add("lag", d);
-            }
-        }
-        lastTick = now;
-    }
-
     /**
      * Tick end: bots (where the server ticks player connections), world calls and jobs within one shared budget
-     * (the minimum while the lag guard holds), then chunk expiry and release.
+     * ({@link Ticks#runGmWork}), then chunk expiry and release, and the rest of the GM's per-tick work.
      */
-    /**
-     * The lag guard's reading (plan 4.11) at the end of a tick. On a change: a {@code lag_guard} event; while on, rules
-     * made below the owner pause (F9), and the event names them with the live mobs the GM summoned, so the agent can
-     * tell who to ask. Server thread.
-     */
-    public void lagUpdate(double mspt, double targetMspt, long now) {
-        var defaults = ua.zentix.almighty.policy.Policy.Defaults.live();
-        if (!lagGuard.update(mspt, targetMspt, now, defaults.lagMarginMs(), defaults.lagHoldSeconds() * 1000L)) return;
-        requests.lagging(lagGuard.lagging());
-        JsonObject d = new JsonObject();
-        d.addProperty("on", lagGuard.lagging());
-        d.addProperty("mspt", Math.round(mspt * 100) / 100.0);
-        if (lagGuard.lagging() && defaults.lagPausesRules()) {
-            JsonObject paused = rules.pauseForLag();
-            paused.entrySet().forEach(e -> d.add(e.getKey(), e.getValue()));
-            long mobs = 0;
-            for (net.minecraft.server.level.ServerLevel level : server.getAllLevels()) {
-                for (net.minecraft.world.entity.Entity e : level.getAllEntities()) {
-                    if (e instanceof net.minecraft.world.entity.Mob && Mc.tags(e).stream().anyMatch(t -> t.startsWith("almighty.c"))) mobs++;
-                }
-            }
-            d.addProperty("gm_mobs", mobs);
-        }
-        feed.add("lag_guard", d);
-        LOG.info("Almighty: lag guard {} (average tick {} ms)", lagGuard.lagging()
-                        ? "on: GM work at its minimum" + (defaults.lagPausesRules() ? ", rules made below the owner paused" : "") : "off",
-                d.get("mspt"));
-    }
-
     void tickEnd() {
-        // One long tick (an autosave, a GC pause) counts as at most two tick lengths: it never stretches the next wait.
-        if (tickStartNanos != 0) pacer.own(Math.min(System.nanoTime() - tickStartNanos, 2 * server.tickRateManager().nanosecondsPerTick()));
+        ticks.serverWorkEnded();
         bots.tick();
         // The gate reads the last profile read (bridge threads): keep it within 5 s of world.toml and /reload.
         if (server.getTickCount() % 100 == 0) profile();
-        lagUpdate(server.getAverageTickTimeNanos() / 1e6, server.tickRateManager().millisecondsPerTick(), System.currentTimeMillis());
-        long budget = budget();
-        runWorldCalls(Math.max(0, budget - usedThisTick), true);
-        long jobsStart = System.nanoTime();
-        jobs.tick(Math.max(0, budget - usedThisTick));
-        // Jobs count too: calls answered between ticks get only what this tick left.
-        usedThisTick += System.nanoTime() - jobsStart;
+        ticks.runGmWork(jobs);
         areas.tick(server.getTickCount());
         closeRuleChanges(false);
         // The owner's journal bounds, read again as the config file changes (E3.7).
@@ -955,7 +705,7 @@ public final class GmServer {
         status.tick(server.getTickCount(), jobs.active());
         // Settled global changes answer before receipts are due (VISION V22).
         consistency.tick();
-        sendReceipts();
+        receiptSender.tick();
         decisions.tick(server.getTickCount());
         if (server.getTickCount() % 20 == 0) {
             lifted.tick(this, server.getPlayerList().getPlayers());
@@ -965,54 +715,12 @@ public final class GmServer {
         if (server.getTickCount() % 72_000 == 0) usage.prune();
     }
 
-    /** The GM budget per tick; a quarter of it while the lag guard holds, so builds and views slow down but go on. */
     private static long journalBytes() {
         return (long) GmConfig.JOURNAL_MAX_MB.get() << 20;
     }
 
     private static long journalAge() {
         return GmConfig.JOURNAL_MAX_DAYS.get() * 86_400_000L;
-    }
-
-    private long budget() {
-        return lagGuard.lagging() ? GmConfig.workNanosPerTick() / 4 : GmConfig.workNanosPerTick();
-    }
-
-    /**
-     * Run queued world calls while {@code nanos} last; {@code atLeastOne} at tick end, so the queue always progresses,
-     * except while it waits out a call that ran past the tick length ({@link Pacer}: the server catches up meanwhile,
-     * so back-to-back heavy calls cannot push it behind its tick schedule until vanilla's watchdog stops it, BUG-329).
-     * Time used counts against this tick's GM budget.
-     */
-    private void runWorldCalls(long nanos, boolean atLeastOne) {
-        if (worldCalls.isEmpty() || (!atLeastOne && nanos <= 0)) return;
-        long start = System.nanoTime();
-        if (paced && !pacer.ready(server.getTickCount())) return;
-        long tick = server.tickRateManager().nanosecondsPerTick();
-        Runnable call;
-        while ((call = worldCalls.poll()) != null) {
-            long t = System.nanoTime();
-            call.run();
-            long end = System.nanoTime();
-            long wait = paced ? pacer.ran(t, end, tick, server.getTickCount()) : 0;
-            if (end - t >= 1_000_000_000L) {
-                LOG.info("Almighty: a call held the server thread {} ms; queued calls wait {} ticks so the server catches up",
-                        (end - t) / 1_000_000L, wait);
-            }
-            if (end - start >= nanos || wait > 0) break;
-        }
-        usedThisTick += System.nanoTime() - start;
-    }
-
-    /** Between ticks: answer queued calls at once while this tick's budget lasts; the rest wait for tick end. */
-    private void drainBetweenTicks() {
-        drainQueued.set(false);
-        runWorldCalls(budget() - usedThisTick, false);
-    }
-
-    /** Whether the lag guard holds GM work at its minimum. */
-    public boolean lagging() {
-        return lagGuard.lagging();
     }
 
     /**
@@ -1026,7 +734,7 @@ public final class GmServer {
         ua.zentix.almighty.documents.DocumentStore.listen(null);
         if (bridge != null) bridge.stop();
         bridge = null;
-        for (Runnable call; (call = worldCalls.poll()) != null; ) call.run();
+        ticks.runQueued();
         bots.stop();
         rules.stop();
         jobs.cancelAll();
@@ -1454,6 +1162,14 @@ public final class GmServer {
         return receipts;
     }
 
+    public ua.zentix.almighty.feed.ReceiptSender receiptSender() {
+        return receiptSender;
+    }
+
+    public Ticks ticks() {
+        return ticks;
+    }
+
     public ua.zentix.almighty.feed.Mutes mutes() {
         return mutes;
     }
@@ -1518,13 +1234,8 @@ public final class GmServer {
         if (server.isSameThread()) run.run();
         else if (stopped) out.completeExceptionally(RpcException.unavailable("The server is stopping"));
         else {
-            worldCalls.add(run);
-            // Stopped meanwhile: the drain in stop() may have missed this call; it fails fast when run here.
-            if (stopped) {
-                for (Runnable r; (r = worldCalls.poll()) != null; ) r.run();
-            } else if (drainQueued.compareAndSet(false, true)) {
-                server.execute(this::drainBetweenTicks);
-            }
+            // Stopped meanwhile: the drain in stop() may have missed this call; it fails fast when run then.
+            ticks.queue(run, () -> stopped);
         }
         return out;
     }

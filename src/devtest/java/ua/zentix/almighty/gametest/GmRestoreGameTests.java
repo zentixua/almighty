@@ -401,7 +401,7 @@ public final class GmRestoreGameTests {
         Heard alex = heard(h, "f7alex"), bob = heard(h, "f7victim");
         gm.policies().set(policy("private", alex.id()));
         ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
-        int sent = gm.receiptsSent();
+        int sent = gm.receiptSender().receiptsSent();
         try {
             String t = ticket(h, gm, alex.player(), "make Bob glow");
             command(gm, t, "effect give f7victim minecraft:glowing 30", "summon minecraft:pig " + xyz(bob.player().blockPosition()));
@@ -414,7 +414,7 @@ public final class GmRestoreGameTests {
             gm.policies().set(before);
         }
         h.succeedWhen(() -> {
-            check(gm.receiptsSent() > sent, "Alex's receipt not sent yet");
+            check(gm.receiptSender().receiptsSent() > sent, "Alex's receipt not sent yet");
             check(bob.ours().isEmpty(), "the server told Bob nothing: " + bob.ours());
             check(!alex.ours().isEmpty(), "Alex heard the receipt and the reply");
             leave(h, alex, bob);

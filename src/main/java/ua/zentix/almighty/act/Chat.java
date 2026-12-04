@@ -106,7 +106,7 @@ public final class Chat {
             if (!reaches) closed = "kept";
             else if (GmServer.of(server) instanceof GmServer gm) {
                 String[] state = {null};
-                undo = gm.closeByReply(ticket, s -> state[0] = s);
+                undo = gm.receiptSender().closeByReply(ticket, s -> state[0] = s);
                 closed = state[0];
             }
         }

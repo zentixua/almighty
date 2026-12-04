@@ -11,6 +11,7 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import ua.zentix.almighty.Almighty;
 import ua.zentix.almighty.GmServer;
+import ua.zentix.almighty.work.Ticks;
 import ua.zentix.almighty.bridge.Agents;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.RpcException;
@@ -142,7 +143,7 @@ public final class GmAuditGameTests {
     @GameTest(template = "floor", batch = "gm_audit_stop", timeoutTicks = 400)
     public static void stopEndsJobsRulesAndBots(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
-        Object clock = GmServer.testClock(400);
+        Object clock = Ticks.testClock(400);
         BlockPos from = h.absolutePos(new BlockPos(2, 2, 2)), to = h.absolutePos(new BlockPos(13, 3, 13));
         for (int cx = (Math.min(from.getX(), to.getX()) >> 4) - 1; cx <= (Math.max(from.getX(), to.getX()) >> 4) + 1; cx++)
             for (int cz = (Math.min(from.getZ(), to.getZ()) >> 4) - 1; cz <= (Math.max(from.getZ(), to.getZ()) >> 4) + 1; cz++)
@@ -168,7 +169,7 @@ public final class GmAuditGameTests {
             }
             check(job > 0, "the build's job: " + gm.jobs().describe());
         } catch (Exception | Error e) {
-            GmServer.releaseTestClock(clock);
+            Ticks.releaseTestClock(clock);
             gm.stop("audit-stopper");
             gm.pause().resume("audit-stopper");
             throw e;
@@ -186,7 +187,7 @@ public final class GmAuditGameTests {
                         if (running.has("change")) change[0] = running.get("change").getAsLong();
                         r = gm.stop("audit-stopper");
                     } finally {
-                        GmServer.releaseTestClock(clock);
+                        Ticks.releaseTestClock(clock);
                     }
                     check(gm.jobs().get(id).state().finished(), "the build still runs after the stop: " + gm.jobs().get(id).describe());
                     check(r.get("jobs_cancelled").getAsInt() >= 1 && r.get("rules_off").toString().contains("stop-rule"), "stop: " + r);

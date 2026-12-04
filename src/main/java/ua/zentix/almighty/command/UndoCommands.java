@@ -192,7 +192,7 @@ public final class UndoCommands {
         GmServer gm = GmServer.of(source.getServer());
         if (gm == null) return 0;
         // A receipt's request made several changes (a house in three builds): its [Undo] reverts them all.
-        List<Long> group = gm.requestChanges(id);
+        List<Long> group = gm.receiptSender().requestChanges(id);
         if (group.size() > 1) return undoAll(source, gm, id, group, lang);
         var meta = gm.journal().describe(id);
         if (meta == null) {

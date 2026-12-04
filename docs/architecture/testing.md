@@ -73,7 +73,7 @@ The unit tests and GameTests behind the promises in the other architecture pages
 - GameTest (`src/devtest`, `almighty:floor` template from `scripts/gen_test_structures.py`): one batch per test
   (job clock and GM tickets are shared server-wide). The test world decides by effect on `survival-friends`
   (`GmGameTests.DEFAULT_PROFILE`, written by the first `gm(h)`; E1.1); a test that needs another profile sets it with
-  `GmGameTests.useProfile` and puts the default back with `restoreProfile`. Hold the job clock (`GmServer.testClock(ticks)`, 1 ms per
+  `GmGameTests.useProfile` and puts the default back with `restoreProfile`. Hold the job clock (`Ticks.testClock(ticks)`, 1 ms per
   reading on top of real time, never backwards) for per-tick slices without wall-clock timing, and release it at the
   end; a hold also ends by itself at its end tick, so a failed test never leaves it on for later tests, and tests
   running side by side (26.x) never restore each other's clock (`testClockHoldEndsByItself`). A GameTest tick is not

@@ -253,7 +253,7 @@ Steps at point (a):
 ### ADR-3. The journal is the only undo, and it covers what the GM can do
 - **Decision.** Delete job undo. Add record types: globals before/after, block-entity edits (hooks before the edit;
   restore by replacing the entity, not merging), living kills (full NBT; the drops are tagged, and the entity comes back
-  **only if its tagged drops are still there**, else it is reported `kept`, the summon rule of `Journal.held`), file
+  **only if its tagged drops are still there**, else it is reported `kept`, the summon rule of `Fingerprints.held`), file
   pointers (ADR-7), rule fires, bot programs and GM pack functions (per minute changes). Bound by age and bytes (the
   number is an owner default, set after measuring), never silently: a truncated or failed change is marked and the
   result says "not fully undoable". Hooks are built on all 5 nodes: Stonecutter-conditioned mixins or `platform/` seams

@@ -11,6 +11,7 @@ import net.minecraft.world.Clearable;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import ua.zentix.almighty.audit.Fingerprints;
 import ua.zentix.almighty.audit.Journal;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.platform.Mc;
@@ -355,7 +356,7 @@ public final class BuildJob extends Job {
         // conflict, left as it is, unless the undo puts the same block back (its contents then are the snapshot's).
         if (plan == null && be instanceof net.minecraft.world.Container box && !box.isEmpty()
                 && Block.stateById(restore.state[restoreAt]).getBlock() != old.getBlock()
-                && !(restore.contents.containsKey(restoreAt) && restore.contents.get(restoreAt) == Journal.contents(box))) {
+                && !(restore.contents.containsKey(restoreAt) && restore.contents.get(restoreAt) == Fingerprints.contents(box))) {
             conflicts++;
             return false;
         }
@@ -394,7 +395,7 @@ public final class BuildJob extends Job {
             // items): undoing it later is not "someone filled it since".
             // Recorded in the journal (record type 8), the one undo's container rule (E3.1).
             ua.zentix.almighty.audit.Journal.Change jc = ua.zentix.almighty.audit.Journal.current();
-            if (jc != null) jc.left(dim, pos, level.getBlockEntity(pos) instanceof net.minecraft.world.Container left ? Journal.contents(left) : 0);
+            if (jc != null) jc.left(dim, pos, level.getBlockEntity(pos) instanceof net.minecraft.world.Container left ? Fingerprints.contents(left) : 0);
             placed++;
         } else {
             unchanged++;

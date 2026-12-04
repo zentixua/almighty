@@ -505,7 +505,7 @@ public final class CommandRecord implements CommandRunner.Recorder {
                             if (Block.getId(now) != states[i]) {
                                 BlockPos at = p.immutable();
                                 change.record(dim, at, Block.stateById(states[i]), now, before);
-                                if (be instanceof net.minecraft.world.Container box) change.left(dim, at, Journal.contents(box));
+                                if (be instanceof net.minecraft.world.Container box) change.left(dim, at, Fingerprints.contents(box));
                             } else if (before != null && be != null && !before.equals(be.saveWithFullMetadata(level.registryAccess()))) {
                                 BlockPos at = p.immutable();
                                 if (!change.covers(dim, at)) change.beforeEdit(dim, at, before);

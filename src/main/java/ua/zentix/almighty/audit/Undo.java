@@ -165,10 +165,10 @@ public final class Undo {
      * Put back the global settings a change set (E3.2), newest first: each through vanilla's own commands, only while the
      * setting still holds what the change left; the rest are conflicts. Server thread.
      */
-    private JsonObject revertGlobals(List<Journal.Global> globals) {
+    private JsonObject revertGlobals(List<JournalFiles.Global> globals) {
         JsonArray restored = new JsonArray(), conflicts = new JsonArray();
         for (int i = globals.size() - 1; i >= 0; i--) {
-            Journal.Global g = globals.get(i);
+            JournalFiles.Global g = globals.get(i);
             var recorded = new ua.zentix.almighty.world.Globals.Recorded(g.kind(), g.after(), g.restore());
             if (ua.zentix.almighty.world.Globals.holds(server, g.kind(), g.after()) && ua.zentix.almighty.world.Globals.restore(server, recorded)) {
                 restored.add(g.kind());
@@ -188,7 +188,7 @@ public final class Undo {
      * as a block write's revert never empties a container filled since. 1 restored, 0 a conflict, -1 its chunk is not
      * loaded. Server thread.
      */
-    private int restoreEdit(Journal.Edited e) {
+    private int restoreEdit(JournalFiles.Edited e) {
         net.minecraft.server.level.ServerLevel level = ua.zentix.almighty.audit.PlayerSnapshot.level(server, e.dim());
         net.minecraft.core.BlockPos pos = net.minecraft.core.BlockPos.of(e.pos());
         if (level == null || level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) == null) return -1;
@@ -305,14 +305,14 @@ public final class Undo {
         final Journal.Part only = victim;
         // Claimed before the file is read (final audit: parallel undos of one large change each read it whole).
         if (!reverting.add(id)) throw RpcException.conflict("Change " + id + " is being undone already");
-        final Journal.Records rec;
+        final JournalFiles.Records rec;
         final List<Object[]> pieces;
         // Positions skipped for a block whose mod is gone: the change is then not wholly undone and stays revertible
         // (the owner may force it later, or revert again once the mod is back).
         int missingSkipped;
-        List<Journal.Edited> editsToRestore;
+        List<JournalFiles.Edited> editsToRestore;
         try {
-            Journal.Records r;
+            JournalFiles.Records r;
             try {
                 var blocks = server.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.BLOCK);
                 r = journal.read(id, tag -> net.minecraft.nbt.NbtUtils.readBlockState(blocks, tag));
@@ -327,7 +327,7 @@ public final class Undo {
             editsToRestore = new ArrayList<>(rec.blockEntities());
             if (!editsToRestore.isEmpty() && rec.size() > 0) {
                 Map<String, it.unimi.dsi.fastutil.longs.LongOpenHashSet> editAt = new java.util.HashMap<>();
-                for (Journal.Edited e : editsToRestore) editAt.computeIfAbsent(e.dim(), k -> new it.unimi.dsi.fastutil.longs.LongOpenHashSet()).add(e.pos());
+                for (JournalFiles.Edited e : editsToRestore) editAt.computeIfAbsent(e.dim(), k -> new it.unimi.dsi.fastutil.longs.LongOpenHashSet()).add(e.pos());
                 it.unimi.dsi.fastutil.longs.LongOpenHashSet[] byDim = new it.unimi.dsi.fastutil.longs.LongOpenHashSet[rec.dims().size()];
                 for (int d = 0; d < byDim.length; d++) byDim[d] = editAt.get(rec.dims().get(d));
                 Map<String, it.unimi.dsi.fastutil.longs.LongOpenHashSet> writtenEdit = new java.util.HashMap<>();
@@ -423,7 +423,7 @@ public final class Undo {
             throw RpcException.conflict("Change " + id + " was already undone");
         }
         final int skippedFinal = missingSkipped;
-        final List<Journal.Edited> edits = editsToRestore;
+        final List<JournalFiles.Edited> edits = editsToRestore;
         CompletableFuture<JsonObject> result = gm.onMain(() -> {
             List<Job> started = new ArrayList<>();
             try {
@@ -480,7 +480,7 @@ public final class Undo {
             // one in an unloaded chunk leaves the change revertible (undo it again once that chunk is loaded).
             int editsPut = 0, editsConflict = 0, editsUnloaded = 0;
             if (only == null) {
-                for (Journal.Edited e : edits) {
+                for (JournalFiles.Edited e : edits) {
                     switch (restoreEdit(e)) {
                         case 1 -> editsPut++;
                         case 0 -> editsConflict++;
@@ -582,18 +582,18 @@ public final class Undo {
      * {@code players} result fields, and {@code incomplete} when a player was offline (the change then stays revertible
      * for them).
      */
-    JsonObject revertOthers(Journal.Records rec, long id) {
+    JsonObject revertOthers(JournalFiles.Records rec, long id) {
         JsonObject out = new JsonObject();
         if (!rec.entities().isEmpty() && !journal.restored(id, null)) {
             int removed = 0, missing = 0, kept = 0;
             String tag = Journal.summonTag(id);
             for (int i = rec.entities().size() - 1; i >= 0; i--) {
-                Journal.Summoned s = rec.entities().get(i);
+                JournalFiles.Summoned s = rec.entities().get(i);
                 net.minecraft.server.level.ServerLevel level = ua.zentix.almighty.audit.PlayerSnapshot.level(server, s.dim());
                 net.minecraft.world.entity.Entity e = level == null ? null : level.getEntity(s.id());
                 if (e == null || e.isRemoved() || !Mc.tags(e).contains(tag)) {
                     missing++;
-                } else if (Journal.held(e) != s.held()) {
+                } else if (Fingerprints.held(e) != s.held()) {
                     kept++;
                 } else {
                     e.discard();
@@ -662,7 +662,7 @@ public final class Undo {
      * found exactly what the victim's own earlier changes ({@code part.own}, oldest first) left there. Off the server
      * thread (reads change files); at most {@link #BUILT_READ_MAX} positions of own changes are read.
      */
-    private void built(Journal.Records rec, Journal.Part part) {
+    private void built(JournalFiles.Records rec, Journal.Part part) {
         Map<String, Map<Long, net.minecraft.world.level.block.state.BlockState>> first = new java.util.HashMap<>();
         for (int i = 0; i < rec.size(); i++) {
             if (rec.before()[i] == null) continue;
@@ -672,7 +672,7 @@ public final class Undo {
         var blocks = server.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.BLOCK);
         long read = 0;
         for (long own : part.own()) {
-            Journal.Records o;
+            JournalFiles.Records o;
             try {
                 o = journal.read(own, tag -> net.minecraft.nbt.NbtUtils.readBlockState(blocks, tag));
             } catch (java.io.IOException e) {
@@ -698,16 +698,16 @@ public final class Undo {
      * own player delta, and (when the change took items from them) the items it gave others, taken back as one plan.
      * Their part is marked put back at once, so a second restore is refused while the block pieces still run.
      */
-    JsonObject restoreFor(Journal.Records rec, long id, Journal.Part part) {
+    JsonObject restoreFor(JournalFiles.Records rec, long id, Journal.Part part) {
         JsonObject out = new JsonObject();
         if (!rec.entities().isEmpty()) {
             int removed = 0;
             String tag = Journal.summonTag(id);
             for (int i = rec.entities().size() - 1; i >= 0; i--) {
-                Journal.Summoned s = rec.entities().get(i);
+                JournalFiles.Summoned s = rec.entities().get(i);
                 net.minecraft.server.level.ServerLevel level = ua.zentix.almighty.audit.PlayerSnapshot.level(server, s.dim());
                 net.minecraft.world.entity.Entity e = level == null ? null : level.getEntity(s.id());
-                if (part.player().equals(s.at()) && e != null && !e.isRemoved() && Mc.tags(e).contains(tag) && Journal.held(e) == s.held()) {
+                if (part.player().equals(s.at()) && e != null && !e.isRemoved() && Mc.tags(e).contains(tag) && Fingerprints.held(e) == s.held()) {
                     e.discard();
                     removed++;
                 }

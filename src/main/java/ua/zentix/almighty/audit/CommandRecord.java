@@ -81,8 +81,12 @@ public final class CommandRecord implements CommandRunner.Recorder {
     static final double AT_REACH = 2;
     private static final java.lang.reflect.Field ORDER = orderField();
 
-    /** The boxes recorded commands running on this thread copied: what they hold comes back on undo ({@code mixin/LevelMixin}). */
-    private static final ThreadLocal<java.util.ArrayDeque<List<Box>>> WRITING = ThreadLocal.withInitial(java.util.ArrayDeque::new);
+    /**
+     * What writes running on this thread will put back on undo or write themselves ({@code mixin/BlockMixin}): the boxes
+     * recorded commands copied, and the positions a running revert has still to write ({@link #writing}).
+     */
+    private static final ThreadLocal<java.util.ArrayDeque<java.util.function.BiPredicate<ServerLevel, BlockPos>>> WRITING =
+            ThreadLocal.withInitial(java.util.ArrayDeque::new);
 
     private final Supplier<EffectTable> table;
 
@@ -92,7 +96,8 @@ public final class CommandRecord implements CommandRunner.Recorder {
 
     /**
      * Whether an undo would put back the block at {@code pos}: the open change already recorded it (a build's or an
-     * undo's write, an earlier command's), or a running recorded command copied it. Only such a block, broken by a
+     * undo's write, an earlier command's), a running recorded command copied it, or a running revert will still write
+     * it (#587: it ends as it was before the change whether it popped off or not). Only such a block, broken by a
      * knock-on update (a torch on a block a {@code fill … replace} removed), drops no item: an undo putting it back
      * beside its drop would duplicate it (N9). Any other block drops as vanilla's: nothing brings it back.
      */
@@ -100,12 +105,21 @@ public final class CommandRecord implements CommandRunner.Recorder {
         if (!(level instanceof ServerLevel server)) return false;
         Journal.Change change = Journal.current();
         if (change == null) return false;
-        for (List<Box> boxes : WRITING.get()) {
-            for (Box b : boxes) {
-                if (b.level() == server && b.contains(pos)) return true;
-            }
-        }
+        for (var covers : WRITING.get()) if (covers.test(server, pos)) return true;
         return change.covers(Mc.id(server.dimension()).toString(), pos);
+    }
+
+    /**
+     * Run {@code writes} with {@code covers} counted as what undo puts back ({@link #restores}): a revert's positions it
+     * has still to write, so a block that pops off there before its own turn drops nothing.
+     */
+    public static void writing(java.util.function.BiPredicate<ServerLevel, BlockPos> covers, Runnable writes) {
+        WRITING.get().push(covers);
+        try {
+            writes.run();
+        } finally {
+            WRITING.get().remove(covers);
+        }
     }
 
     /** What one command, or a function's lines together, will record. */
@@ -411,9 +425,13 @@ public final class CommandRecord implements CommandRunner.Recorder {
         Collection<ServerPlayer> targets = plan.allPlayers ? server.getPlayerList().getPlayers() : plan.players.values();
         List<PlayerSnapshot.Live> players = PlayerSnapshot.capture(targets);
         List<Box> boxes = List.copyOf(plan.boxes);
-        WRITING.get().push(boxes);
+        java.util.function.BiPredicate<ServerLevel, BlockPos> copied = (level, pos) -> {
+            for (Box b : boxes) if (b.level() == level && b.contains(pos)) return true;
+            return false;
+        };
+        WRITING.get().push(copied);
         return ran -> {
-            WRITING.get().remove(boxes);
+            WRITING.get().remove(copied);
             if (ran && plan.unrecorded) change.unrecorded();
             if (ran && plan.unrestorable) change.unrestorable();
             for (Copy c : copies) c.record(change);

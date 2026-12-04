@@ -427,6 +427,97 @@ public final class GmJournalGameTests {
     }
 
     /**
+     * #587: a rail and redstone wire in a recorded command's own box pop off in {@code neighborChanged} (through
+     * {@code Block.dropResources}, not {@code destroyBlock}) when the command removes their support. They drop nothing,
+     * and the undo brings both back with their blocks: never an item beside a block the undo restored.
+     */
+    @GameTest(template = "floor", batch = "gm_journal_pop_off", timeoutTicks = 300)
+    public static void railsAndRedstoneThatPopOffAreNotDuplicatedByUndo(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        BlockPos railBase = h.absolutePos(new BlockPos(4, 2, 4)), wireBase = railBase.east(2);
+        BlockPos rail = railBase.above(), wire = wireBase.above();
+        h.getLevel().setBlockAndUpdate(railBase, Blocks.STONE.defaultBlockState());
+        h.getLevel().setBlockAndUpdate(wireBase, Blocks.STONE.defaultBlockState());
+        h.getLevel().setBlockAndUpdate(rail, Blocks.RAIL.defaultBlockState());
+        h.getLevel().setBlockAndUpdate(wire, Blocks.REDSTONE_WIRE.defaultBlockState());
+        // Only the stone is replaced; the rail and the wire are in the box and pop off by their own neighbour checks.
+        gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"fill %d %d %d %d %d %d minecraft:air replace minecraft:stone\"]}",
+                railBase.getX(), railBase.getY(), railBase.getZ(), wire.getX(), wire.getY(), wire.getZ())).join();
+        long id = newest(gm);
+        net.minecraft.world.phys.AABB box = new net.minecraft.world.phys.AABB(railBase).minmax(new net.minecraft.world.phys.AABB(wire)).inflate(3);
+        java.util.function.Supplier<java.util.List<String>> items = () -> h.getLevel()
+                .getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, box).stream()
+                .map(i -> i.getItem().toString()).toList();
+        check(!h.getLevel().getBlockState(rail).is(Blocks.RAIL) && !h.getLevel().getBlockState(wire).is(Blocks.REDSTONE_WIRE),
+                "the rail and the wire popped off");
+        check(items.get().isEmpty(), "nothing dropped where undo restores: " + items.get());
+        gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"wait\":0}", id));
+        long[] undo = new long[1];
+        h.startSequence()
+                .thenWaitUntil(() -> check(gm.journal().describe(id).has("undone_by"), "undone"))
+                .thenExecute(() -> {
+                    check(h.getLevel().getBlockState(railBase).is(Blocks.STONE) && h.getLevel().getBlockState(rail).is(Blocks.RAIL)
+                            && h.getLevel().getBlockState(wireBase).is(Blocks.STONE) && h.getLevel().getBlockState(wire).is(Blocks.REDSTONE_WIRE),
+                            "the stone, the rail and the wire come back: " + h.getLevel().getBlockState(railBase) + " " + h.getLevel().getBlockState(rail)
+                                    + " " + h.getLevel().getBlockState(wireBase) + " " + h.getLevel().getBlockState(wire));
+                    check(items.get().isEmpty(), "no rail or redstone item beside them: " + items.get());
+                    // Undoing the undo removes the stone again, bottom up: the rail and the wire pop off before their
+                    // own turn and still drop nothing (their write ends them as air anyway).
+                    undo[0] = gm.journal().describe(id).get("undone_by").getAsLong();
+                    try {
+                        gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"wait\":0}", undo[0]));
+                    } catch (RpcException e) {
+                        throw new GameTestAssertException("undo of the undo: " + e.getMessage());
+                    }
+                })
+                .thenWaitUntil(() -> check(gm.journal().describe(undo[0]).has("undone_by"), "the undo undone"))
+                .thenExecute(() -> {
+                    check(h.getLevel().getBlockState(railBase).isAir() && h.getLevel().getBlockState(rail).isAir()
+                            && h.getLevel().getBlockState(wireBase).isAir() && h.getLevel().getBlockState(wire).isAir(), "all gone again");
+                    check(items.get().isEmpty(), "still no item: " + items.get());
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * #587, review of #600: an undo that takes a GM build away runs bottom up too, so the floor goes before what stands
+     * on it. A torch, a rail and a door the same change placed on that floor pop off before their own turn and drop
+     * nothing: their own write ends them as air anyway, so an item there would come from nothing.
+     */
+    @GameTest(template = "floor", batch = "gm_journal_pop_off_removal", timeoutTicks = 300)
+    public static void undoingAFloorWithThingsOnItDropsNothing(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        BlockPos a = h.absolutePos(new BlockPos(3, 2, 4)), b = a.east(2), c = a.east(4);
+        String[] cmds = {
+                "setblock %d %d %d minecraft:stone".formatted(a.getX(), a.getY(), a.getZ()),
+                "setblock %d %d %d minecraft:stone".formatted(b.getX(), b.getY(), b.getZ()),
+                "setblock %d %d %d minecraft:stone".formatted(c.getX(), c.getY(), c.getZ()),
+                "setblock %d %d %d minecraft:torch".formatted(a.getX(), a.getY() + 1, a.getZ()),
+                "setblock %d %d %d minecraft:rail".formatted(b.getX(), b.getY() + 1, b.getZ()),
+                "setblock %d %d %d minecraft:oak_door[half=lower]".formatted(c.getX(), c.getY() + 1, c.getZ()),
+                "setblock %d %d %d minecraft:oak_door[half=upper]".formatted(c.getX(), c.getY() + 2, c.getZ())};
+        JsonObject call = new JsonObject();
+        com.google.gson.JsonArray list = new com.google.gson.JsonArray();
+        for (String cmd : cmds) list.add(cmd);
+        call.add("commands", list);
+        gm.dispatch().invoke(GM, "command", call).join();
+        long id = newest(gm);
+        check(h.getLevel().getBlockState(a.above()).is(Blocks.TORCH) && h.getLevel().getBlockState(b.above()).is(Blocks.RAIL)
+                && h.getLevel().getBlockState(c.above()).is(Blocks.OAK_DOOR) && h.getLevel().getBlockState(c.above(2)).is(Blocks.OAK_DOOR), "built");
+        net.minecraft.world.phys.AABB box = new net.minecraft.world.phys.AABB(a).minmax(new net.minecraft.world.phys.AABB(c.above(2))).inflate(3);
+        gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"wait\":0}", id));
+        h.succeedWhen(() -> {
+            check(gm.journal().describe(id).has("undone_by"), "undone");
+            for (BlockPos p : new BlockPos[] {a, b, c, a.above(), b.above(), c.above(), c.above(2)}) {
+                check(h.getLevel().getBlockState(p).isAir(), "air again at " + p.toShortString() + ": " + h.getLevel().getBlockState(p));
+            }
+            java.util.List<String> dropped = h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, box).stream()
+                    .map(i -> i.getItem().toString()).toList();
+            check(dropped.isEmpty(), "no item from nothing: " + dropped);
+        });
+    }
+
+    /**
      * A crash mid-build leaves an undoable journal: while a slow build still runs, what it wrote is already on disk,
      * and a journal opened afresh on the same directory (a restart) lists the change as interrupted and reads it.
      */

@@ -441,10 +441,11 @@ public final class GmLadderGameTests {
                     out.getX(), in.getY(), out.getZ(), in.getX() - 3, in.getY(), in.getZ() - 3, t);
             check(refused(gm, "command", params(fill)).getMessage().contains("Zone spawn"), "a fill straddling the zone is a build there");
             // A relative place after a command that moves its source is read on the parse, behind execute too.
-            for (String mover : new String[]{"tp @s %d %d %d", "execute as @s run teleport @s %d %d %d"}) {
+            for (String mover : new String[]{"tp @s %d %d %d", "execute if entity @s run teleport @s %d %d %d"}) {
                 String two = String.format(Locale.ROOT, "{\"commands\":[\"" + mover + "\",\"setblock ~ ~1 ~ minecraft:stone\"],\"for\":\"%s\"}",
                         out.getX(), out.getY(), out.getZ(), t);
-                check(refused(gm, "command", params(two)).getMessage().contains("separate call"), "relative after a move: " + mover);
+                String why = refused(gm, "command", params(two)).getMessage();
+                check(why.contains("separate call"), "relative after a move: " + mover + ": " + why);
             }
             String moved = String.format(Locale.ROOT, "{\"commands\":[\"execute positioned %d %d %d run setblock ~ ~ ~ minecraft:stone\"],\"for\":\"%s\"}",
                     in.getX(), in.getY(), in.getZ(), t);

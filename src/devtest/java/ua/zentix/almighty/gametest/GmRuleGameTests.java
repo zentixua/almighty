@@ -873,6 +873,13 @@ public final class GmRuleGameTests {
                         "refused by the shown-text check: " + text + ": " + e.getMessage());
                 RpcException own = refused(gm, "say", "{\"text\":\"" + text + "\",\"to\":\"say-builder\",\"for\":\"" + t + "\"}");
                 check(own.status() == 403 && own.getMessage().contains(why), "the GM's own say refuses it the same way: " + own.getMessage());
+                // At a fire the filled text is checked again (a field may fill in the name): the builder's rule says it.
+                try {
+                    gm.ruleActions().say(new ua.zentix.almighty.rules.Declarative.Creator("gm", id, "say-builder"), text, null, null);
+                    throw new GameTestAssertException("a fire's say was shown: " + text);
+                } catch (RpcException fired) {
+                    check(fired.status() == 403 && fired.getMessage().contains(why), "refused at the fire: " + fired.getMessage());
+                }
             }
         } finally {
             gm.roles().set(id, "say-builder", null, null, Role.OWNER, "test");

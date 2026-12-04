@@ -694,11 +694,10 @@ public final class Api {
                 String prompt = a.string("prompt", null);
                 // G115: the pack screen's prompt is shown as the server's own; below the owner it may not speak as it
                 // (the marker, a GM's name as a speaker), as say may not.
-                if (prompt != null && a.caller().agent() != null
-                        && gm.gate().rights(a.caller(), a.raw()).effective() != ua.zentix.almighty.policy.Role.OWNER
-                        && ua.zentix.almighty.policy.Forgery.text(prompt) != null) {
-                    throw new RpcException(403, "policy", "prompt: " + ua.zentix.almighty.policy.Forgery.text(prompt));
-                }
+                String forged = prompt == null || a.caller().agent() == null
+                        || gm.gate().rights(a.caller(), a.raw()).effective() == ua.zentix.almighty.policy.Role.OWNER
+                        ? null : ua.zentix.almighty.policy.Forgery.text(prompt);
+                if (forged != null) throw new RpcException(403, "policy", "prompt: " + forged);
                 JsonElement who = a.raw().get("players");
                 java.util.List<String> names;
                 if (who == null || who.isJsonNull()) {

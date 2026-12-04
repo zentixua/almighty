@@ -74,8 +74,10 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   stands outside it as `others.harm` (G110), lava, fire or a solid block written where another player's feet or head
   are as `others.harm` (G114; clone and build too, G117; an absolute destination in an unloaded chunk is not known safe, G116), lowering another player's experience as
   `others.take` (G77), a reading another player's data (`data get entity`, and G122 an `execute if|unless entity|items entity|data entity` condition on them; a `data get block` of a container in someone's claim meets the claim) as `others.observe` (G78: admins in every template, as `observe.players`),
-  a harmful effect on another player as `others.prank` (≤ 30 s, not instant damage, wither or poison above I) or
-  `others.harm`, the content limit that refuses it (an entry's `caps`, G101: an argument's maximum over the forks,
+  a harmful effect on another player as `others.prank` (≤ 30 s, not in the mob-effect tag `#almighty:harm` (instant
+  damage), not one in `#almighty:harm_above_one` (wither, poison) above I, not one in `#almighty:lifts` (levitation)
+  lifting to a deadly fall) or `others.harm`; a summoned living type counts toward the live-mob limits unless it is in
+  `#almighty:not_a_mob` (armor stands), the content limit that refuses it (an entry's `caps`, G101: an argument's maximum over the forks,
   below the owner; `particle` `count` 10 000, its kind by who sees it), `box` (the two coordinate arguments of the box it
   writes: the tick's volume bound and the blocks quota), and `undoable` (E3.8, ADR-2: `journal|partial|none`, what an
   undo of its change brings back; a kind's default in the tables' top-level `undoable`, an entry's own value or values
@@ -120,7 +122,7 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   decided at its turn: a refused first line refuses the call, a later one stops the rest and the call answers with
   what ran (`ok: false`, `stopped` with `ran_lines`); what undo cannot restore asks an owner once (only the owner's yes to
   that call passes), never after other lines of a function (409). Refusals are 403
-  `policy` with `layer`, `kinds` and F10's `missing` (the kinds in plain words, `Effect.WORDS`), `who_can_allow` and
+  `policy` with `layer`, `kinds` and F10's `missing` (the kinds in plain words, `Effect.words`), `who_can_allow` and
   `plain` (every 403 `policy` does, G18: one raised without them, a zone, a content limit, a claim or a node, gets the
   owners and a plain line filled in at `Dispatch`, `OwnerAsks.explain`, `DispatchTest.everyPolicyRefusalSaysWhoCanAllowIt`).
   Methods other than command and function keep their nodes. `/almighty check <player> <command>` shows the
@@ -150,3 +152,17 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   for every line of a function vanilla runs whole (`CommandRunner.function`) and in `Scripts.compile` (rules loaded
   from a file).
   An accident guard, not security.
+
+- The kinds (`policy/effect/Kinds`): one source for the vocabulary (`Profiles.KINDS`, `EffectTable.KINDS`), each
+  kind's refusal words (`Effect.words`) and setup words (`Setup`), and its traits: `READS` (the journal records
+  nothing: `EffectTable.readLike`), `ITEMS` (the journal diffs the targets' slots), `NEVER_GRANTED` (`Roles`: no click
+  gives it). Java, not the tables: the vocabulary is closed (a table naming another kind is an error) and the traits
+  name the mod's mechanisms and a safety floor no datapack may lower. What a table may tune per kind is data: its undo
+  default, `lane`, `holds`, and `claims` (G95: the kinds whose commands' entity targets and places claims guard,
+  `EffectTable.claimed`; vanilla's: spawn, explosives, taking, harm, pranks). A bot's use of an item is read from item
+  tags (`Bots.useKind`): `#almighty:lighters` (`#minecraft:creeper_igniters`), `#almighty:explosive`,
+  `#almighty:changes_blocks`; buckets by class (every fluid's bucket). Kept in Java, each with its reason beside it:
+  the deny list's literals, rule caps and far commands (a guard for every caller that no data may lift), the forgery
+  guard's `say`/`me` (how vanilla prints a source's name), `ContentLimits`' literal checks and `EffectReader`'s reads of
+  teleport, world border, clone, fill and experience arguments (parse rules over vanilla's own arguments). Tests:
+  `KindsTest`, `EffectTableTest.claimsAreData`, `GmEffectsGameTests.harmfulEffectsAreReadFromTags`.

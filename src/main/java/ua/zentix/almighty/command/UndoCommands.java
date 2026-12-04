@@ -1,54 +1,16 @@
 package ua.zentix.almighty.command;
 
-import com.mojang.brigadier.arguments.StringArgumentType;
-import com.mojang.brigadier.context.CommandContext;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.network.chat.Component;
 import ua.zentix.almighty.GmServer;
-import ua.zentix.almighty.bridge.Agent;
-import ua.zentix.almighty.bridge.Agents;
-import ua.zentix.almighty.bridge.Bridge;
 import ua.zentix.almighty.platform.Mc;
-import java.io.IOException;
-import java.nio.file.Path;
-import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The undo commands of /almighty: undo a change or a request's changes, undo since, cancel a job, change lists.
+ * The undo commands of /almighty: undo a change or a request's changes, undo since, cancel a job.
  */
 public final class UndoCommands {
     private UndoCommands() {}
-
-    static int change(CommandContext<CommandSourceStack> c, String what) {
-        CommandSourceStack source = c.getSource();
-        Bridge bridge = AlmightyCommand.need(source);
-        if (bridge == null) return 0;
-        String name = StringArgumentType.getString(c, "name");
-        Agents agents = bridge.agents();
-        try {
-            String done = switch (what) {
-                case "add" -> {
-                    Path file = agents.add(name);
-                    yield "Agent " + name + " added; its token is in " + file.toAbsolutePath();
-                }
-                case "remove" -> {
-                    agents.remove(name);
-                    yield "Agent " + name + " removed; its token no longer works";
-                }
-                default -> {
-                    Path file = agents.revoke(name);
-                    yield "Token of agent " + name + " rotated: the old one no longer works; the new one is in " + file.toAbsolutePath();
-                }
-            };
-            source.sendSuccess(() -> Component.literal(done), true);
-            return 1;
-        } catch (IllegalArgumentException | IllegalStateException | IOException e) {
-            source.sendFailure(Component.literal(e.getMessage()));
-            return 0;
-        }
-    }
 
     /**
      * {@code /almighty undo since <time> [agent|all] [force]}: {@code time} is a duration back from now ({@code 30m},
@@ -112,7 +74,6 @@ public final class UndoCommands {
         return 1;
     }
 
-    /** Undo a journal change: the player it was made for (typed by them), or the console / a level-4 operator. */
     /**
      * Undo every change of one request ({@code group}, newest first), one after another: each revert starts once the
      * one before has finished, so a later build over an earlier one is reverted before the earlier one (no false
@@ -217,6 +178,7 @@ public final class UndoCommands {
         }));
     }
 
+    /** Undo a journal change: the player it was made for (typed by them), or the console / a level-4 operator. */
     static int undo(CommandSourceStack source, int id) {
         net.minecraft.server.level.ServerPlayer typed = Mc.typedBy(source);
         return undo(source, id, ua.zentix.almighty.feed.GmMessages.language(typed));

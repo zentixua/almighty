@@ -3,6 +3,7 @@ package ua.zentix.almighty.command;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -89,9 +90,9 @@ public final class AlmightyCommand {
         root.then(owner("agents").executes(c -> agents(c.getSource())));
         root.then(trueOwner("agent")
                 .then(Commands.literal("add").then(Commands.argument("name", StringArgumentType.word())
-                        .executes(c -> UndoCommands.change(c, "add"))))
+                        .executes(c -> change(c, "add"))))
                 .then(Commands.literal("remove").then(Commands.argument("name", StringArgumentType.word()).suggests(AGENTS)
-                        .executes(c -> UndoCommands.change(c, "remove")))));
+                        .executes(c -> change(c, "remove")))));
         root.then(trueOwner("script")
                 .then(Commands.literal("approve").then(Commands.argument("name", StringArgumentType.word())
                         .executes(c -> PolicyCommands.script(c.getSource(), StringArgumentType.getString(c, "name"), true))))
@@ -100,7 +101,7 @@ public final class AlmightyCommand {
                 .then(Commands.literal("list").executes(c -> PolicyCommands.scripts(c.getSource()))));
         root.then(trueOwner("policy").then(Commands.literal("undo").executes(c -> PolicyCommands.policyUndo(c.getSource()))));
         root.then(trueOwner("revoke").then(Commands.argument("name", StringArgumentType.word()).suggests(AGENTS)
-                .executes(c -> UndoCommands.change(c, "revoke"))));
+                .executes(c -> change(c, "revoke"))));
         root.then(owner("reload").executes(c -> reload(c.getSource())));
         // E2.13: the rights table's rows that apply to a player, a role or an agent, with their sources.
         root.then(owner("rights").executes(c -> rights(c.getSource(), "agent", null, null))
@@ -376,6 +377,35 @@ public final class AlmightyCommand {
     }
 
     /** The red button: pause (or resume) one agent or every agent. */
+    private static int change(CommandContext<CommandSourceStack> c, String what) {
+        CommandSourceStack source = c.getSource();
+        Bridge bridge = need(source);
+        if (bridge == null) return 0;
+        String name = StringArgumentType.getString(c, "name");
+        Agents agents = bridge.agents();
+        try {
+            String done = switch (what) {
+                case "add" -> {
+                    Path file = agents.add(name);
+                    yield "Agent " + name + " added; its token is in " + file.toAbsolutePath();
+                }
+                case "remove" -> {
+                    agents.remove(name);
+                    yield "Agent " + name + " removed; its token no longer works";
+                }
+                default -> {
+                    Path file = agents.revoke(name);
+                    yield "Token of agent " + name + " rotated: the old one no longer works; the new one is in " + file.toAbsolutePath();
+                }
+            };
+            source.sendSuccess(() -> Component.literal(done), true);
+            return 1;
+        } catch (IllegalArgumentException | IllegalStateException | IOException e) {
+            source.sendFailure(Component.literal(e.getMessage()));
+            return 0;
+        }
+    }
+
     private static int pause(CommandSourceStack source, String agent, boolean on) {
         GmServer gm = GmServer.of(source.getServer());
         if (gm == null) return 0;

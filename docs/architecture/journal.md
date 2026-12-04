@@ -5,6 +5,9 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
 - `command/AlmightyCommand`: owner command `/almighty` (permission level 4): agents, `pause [agent]`/`resume [agent]`, `stop [agent]`, `cancel <job|all>`,
   `log [agent|player] [count]`; pause, resume, stop, cancel, `undo since` and `undo <change>` also for a verified owner from
   `policy.toml` typing them in game without op (principle 2, G61, `AlmightyCommand.stopper`, `GmAuditGameTests.aPolicyOwnerStopsTheGmWithoutOp`).
+  The tree is built in `AlmightyCommand`; the undo subcommands (`undo`, `undo since`, `cancel`) run in `command/UndoCommands`,
+  the owner's answers and policy subcommands (confirm, deny, grant, grants, show, inbox, role, owner, script, policy undo) in
+  `command/PolicyCommands`.
 
 - `audit/`: `Audit` writes one JSON line per call with effects and per refusal (`Dispatch` listener) to
   `logs/almighty/audit-<date>.jsonl` on its own thread (never the server thread), keeps the last 1000 in memory

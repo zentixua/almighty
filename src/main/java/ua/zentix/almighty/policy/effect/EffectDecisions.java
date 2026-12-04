@@ -186,7 +186,7 @@ public final class EffectDecisions {
         // A rule's fill runs in one go each fire, as a command call's: the same volume bound, from the parse (E2.10).
         ua.zentix.almighty.act.CommandVolume.check(ua.zentix.almighty.act.CommandVolume.of(list));
         // The owner's [safety] confirm_first: nobody is there to confirm when a rule fires.
-        String listed = ua.zentix.almighty.policy.effect.Effects.listed(gm.gate().confirmFirst(), list);
+        String listed = ua.zentix.almighty.policy.effect.Effects.listed(gm.gate().asks().confirmFirst(), list);
         if (listed != null) {
             throw new RpcException(403, "policy", "Not in a rule: \"" + command + "\" is something the owner wants confirmed each time (confirm_first: " + listed + ")");
         }
@@ -339,8 +339,8 @@ public final class EffectDecisions {
                 // decides with their own rights for that one call.
                 if (mayAsk && deciderOp < 0 && r.ticket() != null && Confirmations.running() == null
                         && (d.layer().equals(ua.zentix.almighty.policy.effect.Decide.ALLOWANCE) || d.layer().equals(ua.zentix.almighty.policy.effect.Decide.LEVEL))
-                        && ua.zentix.almighty.policy.effect.Effects.listed(gm.gate().askAdmin(), list) != null) {
-                    gm.gate().askAdmins(caller, method, params, r, ua.zentix.almighty.policy.Node.APPROVE);
+                        && ua.zentix.almighty.policy.effect.Effects.listed(gm.gate().asks().askAdmin(), list) != null) {
+                    gm.gate().asks().askAdmins(caller, method, params, r, ua.zentix.almighty.policy.Node.APPROVE);
                 }
                 RpcException e = new RpcException(403, "policy", "Not allowed: " + d.reason());
                 e.detail("layer", d.layer());
@@ -355,20 +355,20 @@ public final class EffectDecisions {
                         words.add(ua.zentix.almighty.policy.effect.Effect.words(k));
                         needed = ua.zentix.almighty.policy.Role.values()[Math.max(needed.ordinal(), lowestHolding(profile, k).ordinal())];
                     }
-                    gm.gate().notYours(e, r, String.join(", ", words), needed);
+                    gm.gate().asks().notYours(e, r, String.join(", ", words), needed);
                     // F10: the owner's one line for these kinds; [Members, tonight/always] give them to the asker's role
                     // only where a role up to a builder holds every one of them here, and never the kinds no click gives.
                     if (mayAsk && deciderOp < 0 && d.layer().equals(ua.zentix.almighty.policy.effect.Decide.ALLOWANCE)) {
                         boolean grantable = needed.compareTo(ua.zentix.almighty.policy.Role.BUILDER) <= 0;
                         for (String k : d.missing()) if (ua.zentix.almighty.policy.Roles.NEVER_GRANTED.contains(k)) grantable = false;
-                        gm.gate().ownerAsk(caller, method, params, r, needed, "effect:" + String.join(",", d.missing()),
+                        gm.gate().asks().ownerAsk(caller, method, params, r, needed, "effect:" + String.join(",", d.missing()),
                                 String.join(", ", words), grantable ? java.util.List.copyOf(d.missing()) : null, e);
                     }
                 }
                 if (d.layer().equals(ua.zentix.almighty.policy.effect.Decide.LEVEL)) {
                     e.detail("needs_level", new com.google.gson.JsonPrimitive(allowance.levelNeeded()));
                     // Who could allow it: the lowest role whose level reaches it here.
-                    gm.gate().notYours(e, r, "commands at permission level " + allowance.levelNeeded(), lowestLevel(profile, allowance.levelNeeded()));
+                    gm.gate().asks().notYours(e, r, "commands at permission level " + allowance.levelNeeded(), lowestLevel(profile, allowance.levelNeeded()));
                 }
                 throw e;
             }
@@ -494,7 +494,7 @@ public final class EffectDecisions {
                 needed = ua.zentix.almighty.policy.Role.values()[Math.max(needed.ordinal(), lowestHolding(profile, k).ordinal())];
             }
             e.detail("kinds", m);
-            gm.gate().notYours(e, r, String.join(", ", words), needed);
+            gm.gate().asks().notYours(e, r, String.join(", ", words), needed);
         }
         return e;
     }
@@ -634,7 +634,7 @@ public final class EffectDecisions {
      */
     private void confirmFirst(ua.zentix.almighty.bridge.Caller caller, Gate.Rights r, String method, JsonObject params,
                               java.util.List<ua.zentix.almighty.policy.effect.Effect> list, boolean mayAsk) throws RpcException {
-        java.util.Set<String> first = gm.gate().confirmFirst();
+        java.util.Set<String> first = gm.gate().asks().confirmFirst();
         if (first.isEmpty() || r.ticket() == null || Nodes.role(r.ticket().player()) == ua.zentix.almighty.policy.Role.OWNER) return;
         String listed = ua.zentix.almighty.policy.effect.Effects.listed(first, list);
         if (listed == null) return;
@@ -658,7 +658,7 @@ public final class EffectDecisions {
     /**
      * Principle 5 (E3.9, ADR-2): what undo cannot restore on others or the world is the owner's to decide. One question
      * to the first owner online, whose yes runs this very call; with no owner online, a refusal that names them and says
-     * they are not online now, the ask kept in their inbox and the player told ({@link Gate#ownerDecidesOffline}).
+     * they are not online now, the ask kept in their inbox and the player told ({@link OwnerAsks#ownerDecidesOffline}).
      */
     private void askOwner(ua.zentix.almighty.bridge.Caller caller, Gate.Rights r, String method, JsonObject params,
                           ua.zentix.almighty.policy.effect.Decide.Decision d) throws RpcException {
@@ -675,7 +675,7 @@ public final class EffectDecisions {
         if (owner == null) {
             RpcException e = new RpcException(403, "policy", "Not run yet: " + d.reason());
             e.detail("layer", d.layer());
-            gm.gate().ownerDecidesOffline(caller, method, params, r, d.reason(), e);
+            gm.gate().asks().ownerDecidesOffline(caller, method, params, r, d.reason(), e);
             throw e;
         }
         Confirmations.Pending p = gm.decisions().confirmations().ask(Confirmations.Kind.REQUESTER, caller, method, params, owner,

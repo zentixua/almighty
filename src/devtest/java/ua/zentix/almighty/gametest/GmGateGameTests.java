@@ -85,7 +85,7 @@ public final class GmGateGameTests {
 
     @GameTest(template = "floor", batch = "gm_gate")
     public static void everyLiveMethodHasANode(GameTestHelper h) throws RpcException {
-        for (String m : gm(h).dispatch().names()) check(Gate.node(m, new JsonObject(), n -> false) != null, "no node for " + m);
+        for (String m : gm(h).dispatch().names()) check(ua.zentix.almighty.policy.MethodNodes.node(m, new JsonObject(), n -> false) != null, "no node for " + m);
         h.succeed();
     }
 

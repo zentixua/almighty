@@ -11,7 +11,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   a known "no" holds until the new answer, unknown → ladder); bridge threads ask the handler directly; default resolver = role
   ladder `Role`: policy owners (verified) → owner, op level ≥ 3 → admin, 2 → builder, verified → member on friends
   and guest otherwise, unverified → guest whatever a plugin says). `Gate` (a `Dispatch` check after the deny list
-  and pause): every method maps to a node (`Gate.node`, parameters refine it: `see` a player, `rule.add` with
+  and pause): every method maps to a node (`MethodNodes.node`, parameters refine it: `see` a player, `rule.add` with
   script, creative bots, payloads, `notes` with text); none → refused. Rights: no `for` → the agent's trust floor
   (private: = ceiling; friends: member; public: guest; or `floor`); `for: <ticket>` → that player's rights, capped
   by the ceiling (a ticket only narrows). `say` needs `speak.all` unless it is a chat/actionbar reply to the ticket's
@@ -174,7 +174,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   other origin it waits for the owner's click on the server's summary (`almighty.policy.approve`)
   (`GmGrantGameTests.ownersWordsProposeATimeBoundRow`).
 
-- The owner's one-line answer (feedback F10, `Gate.ownerAsk`): on a profile whose `above_rights` is `ask_owner_now`
+- The owner's one-line answer (feedback F10, `OwnerAsks.ownerAsk`): on a profile whose `above_rights` is `ask_owner_now`
   (never public profiles or a public preset, single-player), a verified player's request beyond their rights
   (a node refusal in `Gate.check`, or the allowance layer in `EffectDecisions.decide`) goes at once to the owners online and
   the admins online who hold the right, its role and `approve` (`Nodes.onlineDeciders`), as one line
@@ -191,10 +191,10 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   the 403 with `asked`, `asking`, `id`. With nobody online who could allow it (E2.7, ADR-2) the ask is no wait for
   nobody: the 403 has `asked: false`, `not_online`, `inbox`, `id`, `request_closed` and `plain` saying so; the ask waits
   in the inbox and digest; the server tells the player (`almighty.ask.not_online`), ends their status line and closes
-  their request unless a worker holds it (`Gate.NotOnline`, `Requests.closeQueued`). The ask column (E2.7): `[safety]
+  their request unless a worker holds it (`OwnerAsks.NotOnline`, `Requests.closeQueued`). The ask column (E2.7): `[safety]
   confirm_first` (`requester`, on allow), `ask_admin` (`admin`, on refuse) and the profile's `above_rights =
   "ask_owner_now"` (`owner_now`, `*`, on refuse) are rows of the rights table, and their readers take them from it
-  (`Gate.confirmFirst`, `askAdmin`, `asksOwnerNow`, `RightsTable.askKeys`). Tests: `RolesTest`, GameTest
+  (`OwnerAsks.confirmFirst`, `askAdmin`, `asksOwnerNow`, `RightsTable.askKeys`). Tests: `RolesTest`, GameTest
   `GmGrantGameTests` (`noDeciderOnlineSaysSoAndWaitsInTheInbox`), `RightsTableSwitchTest.asksAreRowsOfTheAskColumn`.
 
 - `policy/rights/` (E2.1, ADR-1; E2.2: the one evaluator; E2.3: method defaults are data): `RightsTable`, one table of

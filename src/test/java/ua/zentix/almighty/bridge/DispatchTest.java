@@ -317,7 +317,7 @@ class DispatchTest {
                 List.of((caller, method, params) -> {
                     if (params.has("claim")) throw new RpcException(403, "policy", "a claimed chunk");
                 }), (m, p) -> false, clock::get);
-        d.explain((c, e) -> ua.zentix.almighty.policy.Gate.explain(e, java.util.Arrays.asList("Artem", null)));
+        d.explain((c, e) -> ua.zentix.almighty.policy.OwnerAsks.explain(e, java.util.Arrays.asList("Artem", null)));
         java.util.List<RpcException> seen = new java.util.ArrayList<>();
         seen.add(assertThrows(RpcException.class, () -> d.invoke(gm, "zone", json("{}"))));
         seen.add(assertThrows(RpcException.class, () -> d.invoke(gm, "ok", json("{\"claim\":1}"))));

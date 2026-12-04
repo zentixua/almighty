@@ -12,7 +12,7 @@ public enum Node {
     NOTES_WRITE("notes.write", "write world notes"),
     OBSERVE_WORLD("observe.world", "look at the world: status, maps, views, blocks, entities, jobs"),
     OBSERVE_PLAYERS("observe.players", "look at other players: where they are and what they see"),
-    // F3: the requester's own state is theirs to read; only a ticket's own player maps here (Gate.selfScoped).
+    // F3: the requester's own state is theirs to read; only a ticket's own player maps here (MethodNodes.selfScoped).
     OBSERVE_SELF("observe.self", "look at the requester themself: status, position, inventory, view"),
     // F20: the server reads public HTTPS pages for the GM (web.read): friends' members yes, a public server's guests no.
     WEB_READ("web.read", "read public web pages (HTTPS, no private addresses)"),

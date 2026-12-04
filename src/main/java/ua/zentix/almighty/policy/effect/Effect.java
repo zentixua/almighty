@@ -148,7 +148,7 @@ public record Effect(String command, boolean parsed, List<String> path, String m
             Map.entry("others.claims", "build in other players' claims"), Map.entry("speak.clicks", "chat buttons that act as whoever clicks"),
             Map.entry(UNRESTORABLE, "what undo cannot restore, without the owner's word"),
             Map.entry("observe.players", "see where other players are and what they see"),
-            Map.entry("undo.any", "undo what was made for other players"));
+            Map.entry("undo.any", "undo what was made for other players and remove their rules"));
 
     public static String words(String kind) {
         return WORDS.getOrDefault(kind, kind);

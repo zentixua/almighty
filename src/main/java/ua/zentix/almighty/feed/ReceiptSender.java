@@ -27,10 +27,10 @@ public final class ReceiptSender {
     /** Tick end: requests whose work is all done hear their one receipt. */
     public void tick() {
         MinecraftServer server = gm.server();
+        if (server.getTickCount() % 10 != 0) return;
         Receipts receipts = gm.receipts();
         Journal journal = gm.journal();
         Inbox inbox = gm.inbox();
-        if (server.getTickCount() % 10 != 0) return;
         for (var done : receipts.due(this::jobState, id -> journal.describe(id) instanceof JsonObject m && m.has("open"))) {
             inbox.friction().done(done.ticket());
             receipt(done);

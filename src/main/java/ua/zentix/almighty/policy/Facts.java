@@ -261,8 +261,9 @@ public final class Facts {
             }
             default -> {}
         }
-        // The first selector or player name is whom it acts on; without one, a command that acts on someone acts on
-        // whoever runs it (kill, clear, effect clear, gamemode creative).
+        // The first selector or player name is whom it acts on; without one or a place, a command that acts on someone
+        // acts on whoever runs it (kill, clear, effect clear, gamemode creative). A place it writes is where it acts, not
+        // a who (a setblock that buries someone standing there is harm by its kind, never a name told here).
         Object who = null;
         List<String> places = new ArrayList<>();
         for (Effect.Arg arg : a.values()) {
@@ -270,7 +271,7 @@ public final class Facts {
             if (who == null && arg.who() != null) who = who(arg.who(), requesterName);
             if (arg.place()) places.add(word(arg.text()));
         }
-        if (who == null && e.target() != EffectTable.Target.NONE && actsOnSomeone(e.kind())) who = runner(e, requesterName);
+        if (who == null && places.isEmpty() && e.target() != EffectTable.Target.NONE && actsOnSomeone(e.kind())) who = runner(e, requesterName);
         Fact out = who == null ? what : new Fact("almighty.fact.target", what, who);
         if (places.isEmpty()) return out;
         Object where = switch (places.size()) {

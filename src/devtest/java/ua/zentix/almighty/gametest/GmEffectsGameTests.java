@@ -59,6 +59,11 @@ public final class GmEffectsGameTests {
         GmServer gm = gm(h);
         ServerPlayer alex = player(h, "fx-facts-a", UUID.randomUUID()), bob = player(h, "fx-facts-b", UUID.randomUUID());
         try {
+            // On the platform, apart (26.x test players start at the origin, both in one block).
+            for (ServerPlayer p : new ServerPlayer[]{alex, bob}) {
+                BlockPos on = h.absolutePos(new BlockPos(p == alex ? 1 : 3, 2, 1));
+                p.teleportTo(on.getX() + 0.5, on.getY(), on.getZ() + 0.5);
+            }
             java.util.function.Function<String, String> facts = c -> ua.zentix.almighty.policy.Facts.english(ua.zentix.almighty.policy.Facts.of(
                     "command", GmGameTests.params("{\"commands\": \"" + c + "\"}"), "Alex", List.of(read(gm, alex, c))));
             String give = facts.apply("give @s diamond 3");
@@ -69,6 +74,9 @@ public final class GmEffectsGameTests {
             String set = facts.apply("setblock ~ ~ ~ stone");
             BlockPos feet = alex.blockPosition();
             check(set.equals("change blocks at " + xyz(feet)), "a relative place as the block it resolves to: " + set);
+            // A write where another player stands is harm by its kind, but the place is still a place, never a name.
+            String over = facts.apply("setblock " + xyz(bob.blockPosition()) + " stone");
+            check(over.equals("change blocks at " + xyz(bob.blockPosition())), "a place, not a who: " + over);
             String fill = facts.apply("fill " + xyz(at) + " " + xyz(at.offset(2, 0, 2)) + " stone");
             check(fill.equals("change blocks at " + xyz(at) + " … " + xyz(at.offset(2, 0, 2))), fill);
             String ex = facts.apply("execute as fx-facts-b run kill @s");

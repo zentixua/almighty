@@ -18,9 +18,9 @@ Requests and leases for many workers, lease-bound rights, and the GM's memory an
   `Dispatch.leaseActed`; saved; cleared by a handoff to another lane or a `done` that leaves follow-ups; the runner
   prefixes its "interrupted" line for it), and calls with the old lease are refused, so
   a killed worker's late reply never reaches the player twice. Queued requests idle for an hour are dropped (the hour restarts when a request is restored at start, G69; a drop
-  whose player is offline is told at their next join, `GmServer.tellMissedDrop`, kept in `requests.json` under `untold`
-  and bounded by `feed.max_open_requests`, G75; G87: so are a receipt and the GM's reply to a requester who left, the
-  newest `feed.kept_lines` (8) per player, the first of them counting what was cut (`almighty.request.kept_cut`, G132), the request's [Undo] group recorded all the same, and `say` answers `kept_for_join`; one whose every message was answered closes quietly instead, and is the
+  whose player is offline is told at their next join: kept on their `to/<p>` stream (`GmServer.keep`, C3) and shown by
+  `GmServer.showKept`, G75; G87: so are a receipt and the GM's line to a requester who left (`say` answers `kept: true`), the
+  newest `streams.kept_lines` (8) per player, the first of them counting what was cut (`almighty.request.kept_cut`, G132), the request's [Undo] group recorded all the same; one whose every message was answered closes quietly instead, and is the
   first to make room at the cap, G49: `RequestsTest.anAnsweredRequestNeverClosedIsClosedQuietly`); at most
   512 open (both owner defaults: `feed.request_idle_minutes`, `feed.max_open_requests`; job bounds `work.jobs_per_*`) (the oldest queued one dropped for a new one; with all 512 leased the new message is); a leased request is
   never dropped, and every drop is told to its player in their language (`almighty.request.dropped.capacity|idle|trimmed`: a request keeps its newest 50 messages, and an unanswered line pushed out is told, G10; a rule's wake with every open request leased is dropped at once, G1,

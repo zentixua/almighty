@@ -27,8 +27,13 @@ The unit tests and GameTests behind the promises in the other architecture pages
 - Audit and pause: `AuditTest` (effects and refusals recorded, reads not, JSON lines, pruning, bounds);
   GameTest `GmAuditGameTests` (a paused agent reads but cannot act, its build freezes and finishes after resume,
   another agent goes on, the build is audited with its job).
-- Who asked: `AddressingTest` (router fixtures), `TicketsTest`, `IdentityTest`, `FeedTest.agentSeesOnlyItsOwnMessages`;
+- Who asked: `AddressingTest` (router fixtures), `TicketsTest`, `IdentityTest`;
   GameTest `GmInboxGameTests` (identity and ticket on `/gm`, routing, chat addressing and conversation, flood limit).
+- Streams and deliveries (C3, C6): `StreamsTest` (one seq and the mod's stamps, patterns, limit and next, long-poll,
+  a reader's view, retention by count and age, restart keeps seq and events, old segments deleted, a lost tail),
+  `DeliveriesTest` (addresses, routed buttons, bounds), `GateTest` (speak.reply only for lines to the requester alone);
+  GameTest `GmStreamsGameTests` (audiences in one tick, an offline line shown at join once, a selector audience, a
+  game event on `game/<type>`, the events ACL), `GmMarkupGameTests.aButtonRunsAsTheClickerWithinTheSendersRights`.
 - Player status: `ReceiptsTest` (no Done while a job runs, one receipt for a request's calls, an open change holds it,
   failed work is not done, bookkeeping), `MutesTest`, `InboxPresenceTest`; GameTest `GmStatusGameTests` (the thinking line, a bar for the
   requester alone that goes with the job, one receipt only after the jobs, `/gm undo` reverting both builds of the request, `/gm stop` cancels only that player's

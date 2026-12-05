@@ -112,7 +112,7 @@ files are checked with `python3 scripts/export_skills.py --check`, `gen_tools_md
 | `policy/effect/`, `policy/ContentLimits`, `policy/DenyList` | effects read from vanilla's parse, content limits, deny list | [policy-effects](docs/architecture/policy-effects.md) |
 | `documents/`, `policy/ConfigFiles` | file areas, policy edits, the document store, export and import | [documents](docs/architecture/documents.md) |
 | `audit/`, `command/`, `mixin/` | audit, pause and stop, the change journal and undo, holds and the global lane | [journal](docs/architecture/journal.md) |
-| `act/`, `feed/` | commands, chat markup and buttons, the feed, `/gm`, status line, addressing, tickets | [feed-and-chat](docs/architecture/feed-and-chat.md) |
+| `act/`, `feed/`, `stream/` | commands, chat markup and buttons, the streams and `say` deliveries, `/gm`, status line, addressing, tickets | [feed-and-chat](docs/architecture/feed-and-chat.md) |
 | `feed/Requests`, `memory/` | requests, leases, memory and privacy | [requests-and-memory](docs/architecture/requests-and-memory.md) |
 | `knowledge/`, `policy/Profiles`, `policy/Setup` | base instruction, norms, roles, profiles, setup, notes and catalog | [knowledge](docs/architecture/knowledge.md) |
 | `packs/`, `act/Reloads`, `work/Restart` | reload, restart, GM datapacks, resource packs | [levers](docs/architecture/levers.md) |

@@ -160,8 +160,17 @@ final class ApiRequests {
                     return CompletableFuture.completedFuture(out);
                 }
             }
-            return CompletableFuture.completedFuture(gm.requests().limit(a.caller().name(), a.caller().worker(),
-                    Api.lane(a, null), a.string("reason", null), a.bool("reached", true)));
+            String lane = Api.lane(a, null), reason = a.string("reason", null);
+            boolean reached = a.bool("reached", true);
+            JsonObject result = gm.requests().limit(a.caller().name(), a.caller().worker(), lane, reason, reached);
+            // C3: the harness's limits are on the system stream, for every mind and the owner to read.
+            JsonObject e = new JsonObject();
+            e.addProperty("reached", reached);
+            if (reason != null) e.addProperty("reason", reason);
+            if (lane != null) e.addProperty("lane", lane);
+            if (a.caller().worker() != null) e.addProperty("worker", a.caller().worker());
+            gm.streams().append("system", ua.zentix.almighty.stream.Streams.Source.of(a.caller()), GmServer.typed("limit", e));
+            return CompletableFuture.completedFuture(result);
         });
         m.put("memory.search", a -> {
             java.util.UUID player = a.caller().requester();

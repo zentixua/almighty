@@ -2,11 +2,13 @@
 paths:
   - "src/main/java/ua/zentix/almighty/act/**"
   - "src/main/java/ua/zentix/almighty/feed/**"
+  - "src/main/java/ua/zentix/almighty/stream/**"
+  - "src/main/java/ua/zentix/almighty/ApiStreams.java"
   - "src/main/java/ua/zentix/almighty/command/**"
   - "src/main/java/ua/zentix/almighty/GmServer.java"
 ---
 
-# Commands, chat and the feed
+# Commands, chat and the streams
 
 Details: [feed-and-chat.md](../../docs/architecture/feed-and-chat.md); requests and memory:
 [requests-and-memory.md](../../docs/architecture/requests-and-memory.md); deciding a command:
@@ -14,7 +16,18 @@ Details: [feed-and-chat.md](../../docs/architecture/feed-and-chat.md); requests 
 
 ## Pitfalls
 
-- GM commands pass through `CommandEvent` (the feed skips them: only player commands, without private messages)
+- One log: every event goes through `Streams.append(stream, source, fields)` (C3); never a second ring or a side list.
+  `seq`, `time`, `stream` and `source` are the mod's own stamps (a caller's fields of those names are dropped); the
+  source is who caused it (`Source.of(caller)`, `Source.player`, `Source.rule`), never a parameter.
+- `Streams.Reader.view` runs under the streams' lock: no permission-plugin lookups, no waits; ask such things before
+  the read (`ApiStreams.reader` computes `observe.lines` and `observe.players` first). A view returns a copy to redact,
+  never mutates the stored event.
+- An addressed chat line is on two streams: `chat` (as everyone saw it, `addressed: true`) and `player/<p>` (as
+  delivered, with agent and ticket). Count player lines on `player/`, never on everything.
+- `say` resolves every audience and renders and checks every text before the first line goes out: a refused delivery
+  sends none. Name lookups for offline players go through `GmServer.knownPlayer` (the profile cache, else the newest
+  `game/join`): GameTest servers have no profile cache.
+- GM commands pass through `CommandEvent` (the streams skip them: only player commands, without private messages)
   and log an INFO line, "GM: /…"; operators receive no chat notification (`shouldInformAdmins` is false).
 - Functions: `CommandFunction.fromLines` + `ExecutionContext.queueInitialFunctionCall`, like `/function`, without
   a file or `/reload`. JSON macro parameters: integers as `IntTag`/`LongTag` (`NbtOps` would turn a number into `5.0`).
@@ -22,5 +35,5 @@ Details: [feed-and-chat.md](../../docs/architecture/feed-and-chat.md); requests 
   queued by vanilla (`Commands.executeCommandInContext`): no result, runs after the rule exits, bypassing its
   reentry guard. `CommandRunner` temporarily clears `CURRENT_EXECUTION_CONTEXT` (reflection) for its commands
   and runs them immediately in their own execution.
-- The feed records a command only if its source is the player itself (`CommandSourceStack.source`); otherwise
+- `game/command` records a command only if its source is the player itself (`CommandSourceStack.source`); otherwise
   `commandAs` as a player would look like that player's command.

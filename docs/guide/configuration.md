@@ -32,8 +32,10 @@ mistake keeps the current settings, and the log names the key.
 | `feed.default_agent` | `"gm"` | The agent that receives messages addressed to the game master while it runs (made a call in the last minute). Otherwise they go to the owner's own app (an agent with ceiling `owner`) that runs; `/gm @<agent> <text>` picks another. |
 | `feed.away_seconds` | `30` | If the agent has not read a message after this many seconds, the server tells the player the game master is away (the message is kept). |
 | `feed.max_open_requests` | `512` | Players' requests open at once. Past it the oldest waiting one is dropped and its player told; if all are being answered, the new message is. |
-| `feed.kept_lines` | `8` | Lines kept for a player who is offline (the game master's replies, receipts, dropped requests) and told at their next join. Past it the oldest go, and the player is told how many. |
 | `feed.request_idle_minutes` | `60` | A waiting request nobody took, with no new message for this long, is dropped and its player told. A request whose every message was already answered closes quietly instead (also when room is needed for a new one). |
+| `streams.max_events` | `50000` | Events kept in the world's streams (`<world>/almighty/streams/`: what players said to the game master, chat, game events, what each player was shown). Past it the oldest go; a reader is told how many it missed. |
+| `streams.days` | `7` | Days an event stays in the streams. |
+| `streams.kept_lines` | `8` | Lines kept for a player who is offline (the game master's lines to them, receipts, dropped requests) and shown at their next join. Past it the oldest are left out, and the player is told how many. |
 | `memory.transcript`, `memory.observations` | `200`, `100` | Per player: lines kept of their talk with the game master, and what it learned about them. The newest are kept. |
 | `memory.agreements_per_player` | `30` | Per player: agreements kept (permissions, promises, rules about their things). The newest are kept; when one more pushes the oldest out, `status` counts it, the server log says so (at most hourly), and the game master's call that wrote it names the agreement that went. |
 | `memory.exchanges` | `10` | Recent exchanges given to the game master word for word with each request: more means better recall and more tokens. |
@@ -101,6 +103,7 @@ coordinates) holds for every agent; `stop` only goes through the countdown and s
 | `<world>/almighty/rules.json` | Rules saved with the world. |
 | `<world>/almighty/notes/` | World notes the agents write (`world:<name>`). |
 | `<world>/almighty/changes/` | The change journal: every block the game master wrote, for undo. Kept for `journal.max_days` and up to `journal.max_mb`. |
+| `<world>/almighty/streams/` | The streams: what players said to the game master, chat, game and server events, what each player was shown; one JSON event per line, kept for `streams.days` and up to `streams.max_events`. |
 | `logs/almighty/audit-<date>.jsonl` | One line per call with an effect and per refusal. |
 
 Back up `config/almighty/` with the server; anyone who reads a token file controls the server.

@@ -55,8 +55,8 @@ The prompt to start with, in any app:
 
 ```
 You are the game master of my Minecraft server (Almighty). Read notes {id: "almighty:game_master"} first.
-Then loop: wait for events with events {after, wait: 25}; answer players who write to you (gm events, or chat
-that names you) with say {to}; keep next as the next after. Keep going until I stop you.
+Then loop: wait for events with events {after, wait: 25}; answer players who write to you (their player/<name>
+lines) with say to to/<name>; keep next as the next after. Keep going until I stop you.
 ```
 
 | App | How to keep it running |

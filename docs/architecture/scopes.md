@@ -46,7 +46,7 @@ paused, stopped or undone as a whole. Package `scope/`.
   changes close), bots leave (`Bots.removeIn`), programs on other bots end (`Bots.cancelProgramsIn`, keys released),
   prepared areas release (`Areas.releaseIn`), buttons expire (`ChatActions.expireIn`); a removed mind's own tree
   (`mind:<name>`) stops too. What was changed stays until `scope undo`. The stop is told to `Scopes.Stopped`
-  (`scope_stop` feed event now; WP1's stream `stop` event at integration, from which WP3's host interrupts the minds).
+  (a `stop` event on the `system` stream, one per stopped scope with `scope`, `person`, `by` and `removed`, from which the host interrupts the minds).
 - **The fence**: (1) a new call with effects whose acting scope is at or below a fenced scope is refused 409
   `stopped` by a `Dispatch` check (`Scopes.fenced`); (2) a call already in flight is refused when it next reaches the
   server thread (`GmServer.onMain`: its change began at stop count `Change.scopeSeq` before a stop of its scope,

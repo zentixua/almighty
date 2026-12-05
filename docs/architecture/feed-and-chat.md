@@ -29,20 +29,24 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   Streams: `player/<p>` (what a person said to the GM: `/gm`, addressed chat, voice, clicks, `gm_stop`), `chat` (every
   public line, `addressed` true or false), `game/<type>` (join, leave, death, advancement, dimension, command, bot
   events, `emit` of rules and scripts), `server` (`start` with `down_since`, `stop`, `reload`, `lag`, `lag_guard`),
-  `system` (`rule.off`, `rule.error`, `job`, `confirmation`, `global`, `setup`, `gm_dropped`, `wake`), `to/<p>` (what a
+  `system` (`rule.off`, `rule.error`, `job`, `confirmation`, `global`, `setup`, `gm_dropped`, `wake`, the harness's `limit`, and `stop`: one per scope stopped, from `Scopes.onStopped`), `file/<path>` (each write, undo or purge of a file, from `FileTree.listen`, with its readers then), `to/<p>` (what a
   person was shown: each person-delivery's line, a kept line, `notice`s kept for an offline player, `shown_at_join`),
   `mind/<m>` (notes to a mind) and `out/<n>` (outside connectors). Written off-thread to
   `<world>/almighty/streams/<first seq>.jsonl` segments of 4096 events (`StreamFiles`, one writer thread, a bounded
-  queue: a full queue keeps events in memory only and says so once); `seq` holds the last number, so numbering
-  continues even when every segment is gone; a lost tail is not read back. Retention `[streams] max_events` (50000) and
+  queue: a full queue keeps events in memory only and says so once); `seq` holds the newest number flushed to disk
+  (written after the lines, never past them), so numbering continues even when every segment is gone. A torn last line
+  is cut before a segment is appended to again; an unreadable line is skipped and the rest kept: the index allows gaps
+  in seq (binary search by seq, never index arithmetic). Retention `[streams] max_events` (50000) and
   `days` (7) in memory; a segment whose every event is past it is deleted, never the newest. Each stream has an index:
   a read of names only walks the indexes; a pattern with `*` scans (`Patterns`: a plain glob, case-insensitive, no
-  regex). `read(patterns, after, limit, wait, reader)` long-polls under one lock and returns `{next, dropped, events}`;
+  regex). `read(patterns, after, limit, wait, reader)` long-polls and returns `{next, dropped, events}`; the lock is held only
+  to copy references (`Streams.HOLD`, 1024 events a hold), the reader's view runs outside it, so an append on the
+  server thread never waits on a reader;
   `next` passes events the reader may not see. GameTest servers keep streams in memory only. `StreamsTest`.
 - `events {streams, after, wait ≤ 60, limit ≤ 1000}` (`ApiStreams`; default `player/*`, `chat`, `game/*`): the reader
   (`ApiStreams.reader`) shows an event to whoever could have received it: `player/` lines to the agent they went to (or
   that holds them now, N6, with `kept_for`), a line with no agent to every agent its player may reach; `to/` to the
-  sender, the agent serving that person's open request; `mind/<m>` to that mind and the note's sender; `player/` and
+  sender, the agent serving that person's open request; `mind/<m>` to that mind and the note's sender; `file/<path>` to whoever may read the file (`FileAccess.mayRead`); `player/` and
   `to/` of others also to holders of `observe.lines` (a rights-table row, admin by default); player-authored events only
   from players who may reach the reader; places hidden without `observe.players` (G71). Only a read whose patterns cover
   `player/*` moves the agent's away cursor. `GmStreamsGameTests.eventsReadsOnlyWhatTheCallerMay`.
@@ -54,7 +58,8 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   never saw is 404), `to/@a[...]`, `to/@near(x,y,z,r[,dim])`, `to/@all` (spoken lines; muted players skipped), `mind/<m>`
   (a `note` on `mind/<m>`; its delivery id `d<seq>` in the answer), `out/<n>`. Each person-delivery is appended to that
   person's `to/` stream. `as` speaks as a character below the owner only when `Forgery.text` passes and it is no
-  player's name. `MethodNodes.replyToRequester`: speak.reply covers chat or actionbar lines to the requester alone and
+  player's name. Everyone is `to/@all`, a form no name can take (a player named All is `to/All`; `Deliveries.personName`).
+  `MethodNodes.replyToRequester`, by the parsed audience: speak.reply covers chat or actionbar lines to the requester alone and
   notes to minds; anything else is speak.all. `Dispatch.delivery(...)` is the hook C4 fills (`d<seq>` per call; the audit
   row stamps it). `GmStreamsGameTests`, `DeliveriesTest`.
 - `feed/`: a player's

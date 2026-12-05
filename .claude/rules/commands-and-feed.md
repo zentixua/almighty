@@ -19,9 +19,12 @@ Details: [feed-and-chat.md](../../docs/architecture/feed-and-chat.md); requests 
 - One log: every event goes through `Streams.append(stream, source, fields)` (C3); never a second ring or a side list.
   `seq`, `time`, `stream` and `source` are the mod's own stamps (a caller's fields of those names are dropped); the
   source is who caused it (`Source.of(caller)`, `Source.player`, `Source.rule`), never a parameter.
-- `Streams.Reader.view` runs under the streams' lock: no permission-plugin lookups, no waits; ask such things before
-  the read (`ApiStreams.reader` computes `observe.lines` and `observe.players` first). A view returns a copy to redact,
-  never mutates the stored event.
+- `Streams.Reader.view` runs outside the streams' lock (only references are copied under it, `HOLD` at a time), once
+  per examined event: still no permission-plugin lookups or waits in it; ask such things before the read
+  (`ApiStreams.reader` computes `observe.lines`, `observe.players` and the file reader first). A view returns a copy to
+  redact, never mutates the stored event. Never index events by `seq - first`: seq may have gaps.
+- Everyone is `to/@all`; `to/<name>` is always one player (even one named All). Classify an address with
+  `Deliveries.personName`, never by string compare.
 - An addressed chat line is on two streams: `chat` (as everyone saw it, `addressed: true`) and `player/<p>` (as
   delivered, with agent and ticket). Count player lines on `player/`, never on everything.
 - `say` resolves every audience and renders and checks every text before the first line goes out: a refused delivery

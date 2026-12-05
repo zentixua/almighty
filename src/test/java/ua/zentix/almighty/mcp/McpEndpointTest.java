@@ -138,7 +138,7 @@ class McpEndpointTest {
                 .getAsJsonObject("result").getAsJsonArray("tools").size();
         int compact = JsonParser.parseString(post("/mcp?profile=compact&images=false", "secret-gm", legacy, list).body()).getAsJsonObject()
                 .getAsJsonObject("result").getAsJsonArray("tools").size();
-        assertEquals(14, full);
+        assertEquals(15, full);
         assertEquals(6, compact);
         assertEquals(400, post("/mcp?profile=huge", "secret-gm", legacy, list).statusCode());
         int codex = JsonParser.parseString(post("/mcp", "secret-codex", legacy, list).body()).getAsJsonObject()
@@ -146,7 +146,7 @@ class McpEndpointTest {
         int codexFull = JsonParser.parseString(post("/mcp?profile=full", "secret-codex", legacy, list).body()).getAsJsonObject()
                 .getAsJsonObject("result").getAsJsonArray("tools").size();
         assertEquals(6, codex, "the agent's policy profile");
-        assertEquals(14, codexFull, "the URL overrides it");
+        assertEquals(15, codexFull, "the URL overrides it");
         HttpResponse<String> events = post("/mcp", "secret-gm", legacy,
                 "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"events\",\"arguments\":{\"after\":5}}}");
         assertTrue(events.body().contains("\\\"after\\\": 5"), events.body());

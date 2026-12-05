@@ -1,0 +1,299 @@
+package ua.zentix.almighty.gametest;
+
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestAssertException;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.block.Blocks;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import ua.zentix.almighty.Almighty;
+import ua.zentix.almighty.GmServer;
+import ua.zentix.almighty.bridge.Agents;
+import ua.zentix.almighty.bridge.Caller;
+import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.policy.Policy;
+import ua.zentix.almighty.work.Job;
+
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.atomic.AtomicReference;
+
+import static ua.zentix.almighty.gametest.GmGameTests.gm;
+import static ua.zentix.almighty.gametest.GmGameTests.params;
+import static ua.zentix.almighty.gametest.GmGameTests.player;
+
+/**
+ * The ownership tree (gm-sessions C2, the scope tool's description): a stop removes the subtree's rule, job, bot and
+ * area in one tick and leaves a sibling's; a call already in flight in a stopped scope places nothing; a pause freezes a
+ * rule and a job until resume; a scope's undo reverts only its own changes; a person's {@code /gm stop} stops the
+ * scopes that serve them and no one else's. Each test acts as its own agent: 26.x runs batches side by side, and an
+ * agent's current scope is server-wide.
+ */
+@GameTestHolder(Almighty.ID)
+@PrefixGameTestTemplate(false)
+public final class GmScopeGameTests {
+    private GmScopeGameTests() {}
+
+    private static final Agents AGENTS = Agents.of(Map.of("scope-a", "a".repeat(32), "scope-f", "f".repeat(32), "scope-p", "p".repeat(32),
+            "scope-u", "u".repeat(32), "gm", "g".repeat(32)));
+
+    private static void check(boolean ok, String what) {
+        if (!ok) throw new GameTestAssertException(what);
+    }
+
+    private static CompletableFuture<JsonElement> as(GmServer gm, Caller c, String method, String json, Object... args) {
+        try {
+            return gm.dispatch().invoke(c, method, params(json, args));
+        } catch (RpcException e) {
+            throw new GameTestAssertException(method + ": " + e.getMessage());
+        }
+    }
+
+    private static JsonObject now(CompletableFuture<JsonElement> f) {
+        return GmGameTests.now(f).getAsJsonObject();
+    }
+
+    private static String at(GameTestHelper h, int x, int y, int z) {
+        BlockPos p = h.absolutePos(new BlockPos(x, y, z));
+        return "[" + p.getX() + "," + p.getY() + "," + p.getZ() + "]";
+    }
+
+    private static void loadNow(GameTestHelper h, int x1, int z1, int x2, int z2) {
+        BlockPos a = h.absolutePos(new BlockPos(x1, 0, z1)), b = h.absolutePos(new BlockPos(x2, 0, z2));
+        for (int cx = (Math.min(a.getX(), b.getX()) >> 4) - 1; cx <= (Math.max(a.getX(), b.getX()) >> 4) + 1; cx++) {
+            for (int cz = (Math.min(a.getZ(), b.getZ()) >> 4) - 1; cz <= (Math.max(a.getZ(), b.getZ()) >> 4) + 1; cz++) {
+                h.getLevel().getChunk(cx, cz);
+            }
+        }
+    }
+
+    /** The newest build job of {@code agent}. */
+    private static Job lastBuild(GmServer gm, String agent) {
+        return gm.jobs().active().stream().filter(j -> j.agent().equals(agent) && j.kind().equals("build")).reduce((x, y) -> y).orElseThrow();
+    }
+
+    private static JsonObject rule(GmServer gm, String name) {
+        for (JsonElement e : gm.rules().describe()) {
+            JsonObject o = e.getAsJsonObject();
+            if (o.has("name") && o.get("name").getAsString().equals(name)) return o;
+        }
+        return null;
+    }
+
+    /** A 32×8×32 fill (8192 positions): it runs over several ticks. */
+    private static String fill(GameTestHelper h, int x, int z, String extra) {
+        return String.format(java.util.Locale.ROOT, "{\"ops\":[{\"op\":\"fill\",\"from\":%s,\"to\":%s,\"block\":\"minecraft:stone\"}],\"wait\":0%s}",
+                at(h, x, 2, z), at(h, x + 31, 9, z + 31), extra);
+    }
+
+    /**
+     * "stop is the hard off: ... its rules, jobs, bots, bot programs, areas, buttons and minds are removed in the same
+     * tick": everything of war (and war/battle below it) goes before the next tick; peace, a sibling, keeps its own.
+     */
+    @GameTest(template = "floor", batch = "gm_scope_stop", timeoutTicks = 200)
+    public static void stopRemovesTheSubtreeInOneTick(GameTestHelper h) {
+        GmServer gm = gm(h);
+        Caller a = new Caller(AGENTS.get("scope-a"), "test");
+        loadNow(h, 0, 0, 40, 40);
+        BlockPos botAt = h.absolutePos(new BlockPos(3, 2, 3));
+        BlockPos area = h.absolutePos(new BlockPos(1, 0, 1));
+        now(as(gm, a, "scope.open", "{\"name\":\"war/battle\"}"));
+        String peaceRule = "scope-peace-rule", battleRule = "scope-battle-rule";
+        long battleArea = 0, peaceArea = 0;
+        try {
+            now(as(gm, a, "rule.add", "{\"event\":\"%s\",\"name\":\"%s\",\"then\":[\"emit\"]}", Gt.BREAK_EVENT, battleRule));
+            as(gm, a, "build", fill(h, 8, 8, ""));
+            Job battleJob = lastBuild(gm, "scope-a");
+            check("agent:scope-a/war/battle".equals(battleJob.scope()), "the job joined the current scope: " + battleJob.describe());
+            now(as(gm, a, "bot.spawn", "{\"name\":\"ScopeBotA\",\"pos\":[%d.5,%d,%d.5]}", botAt.getX(), botAt.getY(), botAt.getZ()));
+            battleArea = now(as(gm, a, "area.prepare", "{\"from\":[%d,%d],\"to\":[%d,%d]}", area.getX(), area.getZ(), area.getX(), area.getZ()))
+                    .get("id").getAsLong();
+            now(as(gm, a, "scope.open", "{\"name\":\"peace\"}"));
+            now(as(gm, a, "rule.add", "{\"event\":\"%s\",\"name\":\"%s\",\"then\":[\"emit\"]}", Gt.BREAK_EVENT, peaceRule));
+            peaceArea = now(as(gm, a, "area.prepare", "{\"from\":[%d,%d],\"to\":[%d,%d]}", area.getX(), area.getZ(), area.getX(), area.getZ()))
+                    .get("id").getAsLong();
+            JsonObject list = now(as(gm, a, "scopes", "{}"));
+            check(list.toString().contains("ScopeBotA") && list.toString().contains(battleRule), "the list names what runs: " + list);
+
+            JsonObject r = now(as(gm, a, "scope.stop", "{\"name\":\"war\"}"));
+            // The same tick: nothing ticked since the stop.
+            check(rule(gm, battleRule) == null, "the battle's rule is gone: " + r);
+            check(battleJob.state() == Job.State.CANCELLED, "the battle's job is cancelled: " + battleJob.describe());
+            check(gm.bots().find("ScopeBotA") == null, "the battle's bot left");
+            check(gm.areas().get(battleArea) == null, "the battle's area is released");
+            check(rule(gm, peaceRule) != null && gm.areas().get(peaceArea) != null, "peace keeps its rule and area");
+            check(!gm.scopes().fenced(a) && gm.scopes().current(a).equals("agent:scope-a/peace"), "the stopper goes on where it acts");
+        } finally {
+            if (gm.bots().find("ScopeBotA") != null) GmGameTests.call(h, "bot.remove", params("{\"name\":\"ScopeBotA\"}"));
+            for (String name : List.of(peaceRule, battleRule)) if (rule(gm, name) != null) GmGameTests.call(h, "rule.remove", params("{\"name\":\"%s\"}", name));
+            if (peaceArea > 0 && gm.areas().get(peaceArea) != null) gm.areas().get(peaceArea).release();
+            gm.cancelJobs("scope-a", false);
+        }
+        h.succeed();
+    }
+
+    /**
+     * The fence reaches calls already in flight: a build parsed on a bridge thread before the stop, whose world call
+     * reaches the server thread after it, is refused 409 stopped and places nothing.
+     */
+    @GameTest(template = "floor", batch = "gm_scope_inflight", timeoutTicks = 200)
+    public static void aBuildInFlightAfterTheStopPlacesNothing(GameTestHelper h) throws InterruptedException {
+        GmServer gm = gm(h);
+        Caller f = new Caller(AGENTS.get("scope-f"), "test");
+        loadNow(h, 0, 0, 4, 4);
+        BlockPos at = h.absolutePos(new BlockPos(2, 2, 2));
+        now(as(gm, f, "scope.open", "{\"name\":\"raid\"}"));
+        AtomicReference<CompletableFuture<JsonElement>> call = new AtomicReference<>();
+        // A bridge thread: the call parses there and queues its world call for the server thread, busy with this test.
+        Thread bridge = new Thread(() -> call.set(as(gm, f, "build", "{\"ops\":[{\"op\":\"set\",\"pos\":%s,\"block\":\"minecraft:gold_block\"}],\"wait\":0}",
+                at(h, 2, 2, 2))));
+        bridge.start();
+        bridge.join(10_000);
+        check(call.get() != null && !call.get().isDone(), "the build waits for the server thread");
+        now(as(gm, f, "scope.stop", "{\"name\":\"raid\"}"));
+        h.startSequence()
+                .thenWaitUntil(() -> check(call.get().isDone(), "the queued call has not run yet"))
+                .thenExecute(() -> {
+                    Throwable cause = null;
+                    try {
+                        call.get().join();
+                    } catch (CompletionException e) {
+                        cause = e.getCause();
+                    }
+                    check(cause instanceof RpcException r && r.status() == 409 && r.code().equals("stopped"), "refused as stopped: " + cause);
+                    check(!h.getLevel().getBlockState(at).is(Blocks.GOLD_BLOCK), "nothing placed");
+                })
+                .thenSucceed();
+    }
+
+    /** "pause freezes the scope's rules, jobs, ...; resume continues": a rule skips its fires and a build waits. */
+    @GameTest(template = "floor", batch = "gm_scope_pause", timeoutTicks = 400)
+    public static void pauseFreezesARuleAndAJobUntilResume(GameTestHelper h) {
+        GmServer gm = gm(h);
+        Caller p = new Caller(AGENTS.get("scope-p"), "test");
+        loadNow(h, 0, 0, 4, 4);
+        BlockPos at = h.absolutePos(new BlockPos(2, 2, 2));
+        String name = "scope-pause-rule";
+        now(as(gm, p, "scope.open", "{\"name\":\"game\"}"));
+        now(as(gm, p, "rule.add", "{\"event\":\"%s\",\"name\":\"%s\",\"then\":[\"emit\"]}", Gt.JOIN_EVENT, name));
+        now(as(gm, p, "scope.pause", "{\"name\":\"game\"}"));
+        as(gm, p, "build", "{\"ops\":[{\"op\":\"set\",\"pos\":%s,\"block\":\"minecraft:gold_block\"}],\"wait\":0}", at(h, 2, 2, 2));
+        Job job = lastBuild(gm, "scope-p");
+        long fired = rule(gm, name).get("fired").getAsLong();
+        List<net.minecraft.world.entity.Entity> pigs = new java.util.ArrayList<>();
+        pigs.add(h.spawn(Gt.PIG, 3, 2, 3));
+        long[] before = {0};
+        h.startSequence()
+                .thenIdle(10)
+                .thenExecute(() -> {
+                    check(!job.state().finished() && !h.getLevel().getBlockState(at).is(Blocks.GOLD_BLOCK), "the build waits: " + job.describe());
+                    check(rule(gm, name).get("fired").getAsLong() == fired, "the paused rule skipped the pig's arrival");
+                    before[0] = fired;
+                    now(as(gm, p, "scope.resume", "{\"name\":\"game\"}"));
+                    pigs.add(h.spawn(Gt.PIG, 4, 2, 3));
+                })
+                .thenWaitUntil(() -> check(h.getLevel().getBlockState(at).is(Blocks.GOLD_BLOCK), "the build continued after resume"))
+                .thenExecute(() -> {
+                    check(rule(gm, name).get("fired").getAsLong() > before[0], "the rule fires again");
+                    GmGameTests.call(h, "rule.remove", params("{\"name\":\"%s\"}", name));
+                    pigs.forEach(net.minecraft.world.entity.Entity::discard);
+                })
+                .thenSucceed();
+    }
+
+    /** "undo reverts the scope's recorded changes": one scope's build goes back, its sibling's stays. */
+    @GameTest(template = "floor", batch = "gm_scope_undo", timeoutTicks = 400)
+    public static void undoOfAScopeRevertsOnlyItsChanges(GameTestHelper h) {
+        GmServer gm = gm(h);
+        Caller u = new Caller(AGENTS.get("scope-u"), "test");
+        loadNow(h, 0, 0, 6, 6);
+        BlockPos a = h.absolutePos(new BlockPos(2, 2, 2)), b = h.absolutePos(new BlockPos(4, 2, 4));
+        now(as(gm, u, "scope.open", "{\"name\":\"one\"}"));
+        as(gm, u, "build", "{\"ops\":[{\"op\":\"set\",\"pos\":%s,\"block\":\"minecraft:gold_block\"}],\"wait\":0}", at(h, 2, 2, 2));
+        now(as(gm, u, "scope.open", "{\"name\":\"two\"}"));
+        as(gm, u, "build", "{\"ops\":[{\"op\":\"set\",\"pos\":%s,\"block\":\"minecraft:diamond_block\"}],\"wait\":0}", at(h, 4, 2, 4));
+        AtomicReference<CompletableFuture<JsonElement>> undo = new AtomicReference<>();
+        h.startSequence()
+                .thenWaitUntil(() -> check(h.getLevel().getBlockState(a).is(Blocks.GOLD_BLOCK) && h.getLevel().getBlockState(b).is(Blocks.DIAMOND_BLOCK)
+                        && gm.jobs().active().stream().noneMatch(j -> j.agent().equals("scope-u")), "both builds done"))
+                .thenExecute(() -> undo.set(as(gm, u, "scope.undo", "{\"name\":\"one\"}")))
+                .thenWaitUntil(() -> check(undo.get().isDone() && h.getLevel().getBlockState(a).isAir(), "scope one undone"))
+                .thenExecute(() -> {
+                    JsonObject r = undo.get().join().getAsJsonObject();
+                    check(r.getAsJsonArray("reverted").size() == 1, "one change reverted: " + r);
+                    check(h.getLevel().getBlockState(b).is(Blocks.DIAMOND_BLOCK), "scope two's build stays");
+                    h.getLevel().setBlockAndUpdate(b, Blocks.AIR.defaultBlockState());
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * "A person's /gm stop stops every scope that serves them": Alex's companion's build stops and its next call meets
+     * the fence until Alex speaks again; Bob's companion goes on.
+     */
+    @GameTest(template = "floor", batch = "gm_scope_gmstop", timeoutTicks = 200, skyAccess = true)
+    public static void gmStopOfAStopsOnlyTheScopesServingA(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "scope-alex", UUID.randomUUID()), bob = player(h, "scope-bob", UUID.randomUUID());
+        Caller gmAgent = new Caller(AGENTS.get("gm"), "test");
+        // Each person's companion mind (WP3 opens them and sets whom their root serves).
+        Caller alexMind = gmAgent.withMind("companion-scope-alex"), bobMind = gmAgent.withMind("companion-scope-bob");
+        gm.scopes().serve("mind:companion-scope-alex", alex.getUUID(), "scope-alex");
+        gm.scopes().serve("mind:companion-scope-bob", bob.getUUID(), "scope-bob");
+        Job a = null, b = null;
+        try {
+            gm.policies().set(Policy.parse("preset = \"private\"\nidentity = \"proxy\"\nowners = [\"" + alex.getUUID() + "\", \"" + bob.getUUID() + "\"]"));
+            ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+            loadNow(h, 0, 0, 71, 31);
+            String ta = ticket(h, gm, alex, "build a"), tb = ticket(h, gm, bob, "build b");
+            as(gm, alexMind, "build", fill(h, 0, 0, ",\"for\":\"" + ta + "\""));
+            a = lastBuild(gm, "gm");
+            as(gm, bobMind, "build", fill(h, 40, 0, ",\"for\":\"" + tb + "\""));
+            b = lastBuild(gm, "gm");
+            Job alexJob = a, bobJob = b;
+            check(alexJob != bobJob && "mind:companion-scope-alex".equals(alexJob.scope()) && "mind:companion-scope-bob".equals(bobJob.scope()),
+                    "each build joined its mind's root: " + alexJob.describe() + " " + bobJob.describe());
+            h.getLevel().getServer().getCommands().performPrefixedCommand(alex.createCommandSourceStack(), "gm stop");
+            check(a.state() == Job.State.CANCELLED, "Alex's build stopped: " + a.describe());
+            check(!b.state().finished(), "Bob's build goes on");
+            try {
+                gm.dispatch().invoke(alexMind, "build", params(fill(h, 0, 0, ",\"for\":\"" + ta + "\"")));
+                throw new GameTestAssertException("Alex's companion acted through the fence");
+            } catch (RpcException e) {
+                check(e.status() == 409 && e.code().equals("stopped"), "the fence: " + e.status() + " " + e.getMessage());
+            }
+            check(!gm.scopes().fenced(bobMind), "Bob's companion has no fence");
+            ticket(h, gm, alex, "hello again");
+            check(!gm.scopes().fenced(alexMind), "Alex's next line lifts the fence");
+        } finally {
+            gm.policies().set(before);
+            // Only this test's jobs: other batches act as gm side by side (26.x).
+            for (Job j : new Job[] {a, b}) if (j != null) gm.jobs().cancel(j.id());
+            h.getLevel().getServer().getPlayerList().remove(alex);
+            h.getLevel().getServer().getPlayerList().remove(bob);
+        }
+        h.succeed();
+    }
+
+    /** A /gm line's ticket, as the agent reads it from the feed. */
+    private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p, String text) {
+        long after = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+        h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
+        for (JsonElement e : gm.feed().read(after, 100, 0).getAsJsonArray("events")) {
+            JsonObject o = e.getAsJsonObject();
+            if (o.get("type").getAsString().equals("gm") && o.get("player").getAsString().equals(Mc.name(p.getGameProfile()))) {
+                return o.get("ticket").getAsString();
+            }
+        }
+        throw new GameTestAssertException("no /gm event");
+    }
+}

@@ -198,4 +198,19 @@ class ToolsTest {
         }
         assertTrue(ua.zentix.almighty.Api.readOnly("requests.take", new com.google.gson.JsonObject()), "events stays read-only");
     }
+
+    /** gm-sessions C2: one scope tool; list is the read-only scopes, every other action its scope.* method. */
+    @Test
+    void scopeActionsAreMethods() throws Tools.ToolError {
+        call("scope", "{}", "scopes", "{}");
+        call("scope", "{\"action\":\"list\",\"name\":\"war\"}", "scopes", "{\"name\":\"war\"}");
+        call("scope", "{\"action\":\"open\",\"name\":\"war\",\"for\":\"t1\"}", "scope.open", "{\"name\":\"war\",\"for\":\"t1\"}");
+        call("scope", "{\"action\":\"undo\",\"name\":\"war\",\"select\":{\"kind\":\"build\"}}", "scope.undo",
+                "{\"name\":\"war\",\"select\":{\"kind\":\"build\"}}");
+        assertThrows(Tools.ToolError.class, () -> route("scope", "{\"action\":\"stop\"}"), "stop names its scope");
+        assertThrows(Tools.ToolError.class, () -> route("scope", "{\"action\":\"stop\",\"name\":\"w\",\"select\":{}}"));
+        assertThrows(Tools.ToolError.class, () -> route("scope", "{\"action\":\"close\",\"name\":\"w\"}"));
+        assertTrue(ua.zentix.almighty.Api.readOnly("scopes", new com.google.gson.JsonObject()));
+        assertFalse(ua.zentix.almighty.Api.readOnly("scope.use", new com.google.gson.JsonObject()));
+    }
 }

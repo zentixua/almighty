@@ -1,0 +1,262 @@
+package ua.zentix.almighty.scope;
+
+import com.google.gson.JsonObject;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import ua.zentix.almighty.bridge.Agents;
+import ua.zentix.almighty.bridge.Args;
+import ua.zentix.almighty.bridge.Caller;
+import ua.zentix.almighty.bridge.RpcException;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.Predicate;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * The ownership tree (gm-sessions C2, the scope tool's description): roots per principal, children by path, the current
+ * scope, what a stop removes (and only there), the fence on new and in-flight calls, pause, persistence and select.
+ */
+class ScopesTest {
+    private static final Agents AGENTS = Agents.of(Map.of("gm", "g".repeat(32), "other", "o".repeat(32)));
+    private static final Caller GM = new Caller(AGENTS.get("gm"), "test");
+    private static final Caller MIND = GM.withMind("companion-Alex");
+    private static final Caller OTHER = new Caller(AGENTS.get("other"), "test");
+
+    /** A holder of one kind, by the scope each artifact carries, as the server's holders are. */
+    private static final class Fake implements Scopes.Holder {
+        final Map<String, String> live = new LinkedHashMap<>();
+
+        @Override
+        public Map<String, String> live() {
+            return live;
+        }
+
+        @Override
+        public List<String> stop(Predicate<String> in, String why) {
+            List<String> gone = new ArrayList<>();
+            live.entrySet().removeIf(e -> {
+                if (!in.test(e.getValue())) return false;
+                gone.add(e.getKey());
+                return true;
+            });
+            return gone;
+        }
+    }
+
+    private static Scopes scopes() {
+        return new Scopes(null, () -> 1000L);
+    }
+
+    /** "Your root scope is mind:<you>; open makes a child and makes it your current scope; use switches it." */
+    @Test
+    void rootsChildrenAndTheCurrentScope() throws RpcException {
+        Scopes s = scopes();
+        assertEquals("mind:companion-Alex", s.current(MIND), "a mind's root is its principal");
+        assertEquals("agent:gm", s.current(GM), "an agent's own token has its own root");
+        s.open(MIND, ScopePaths.resolve("mind:companion-Alex", "war/battle"), null, null);
+        assertEquals("mind:companion-Alex/war/battle", s.current(MIND), "open makes it current");
+        assertTrue(s.exists("mind:companion-Alex/war"), "missing parents are made");
+        assertEquals("agent:gm", s.current(GM), "another principal's current scope is its own");
+        s.use(MIND, "mind:companion-Alex/war");
+        assertEquals("mind:companion-Alex/war", s.current(MIND));
+        s.use(MIND, "mind:companion-Alex");
+        assertEquals("mind:companion-Alex", s.current(MIND), "use names the root by its full name");
+        assertThrows(RpcException.class, () -> s.use(MIND, "agent:gm"), "the current scope is in one's own tree");
+        assertThrows(RpcException.class, () -> s.use(MIND, "mind:companion-Alex/nothing"), "use needs an existing scope");
+    }
+
+    @Test
+    void pathsAreNamesBelowARoot() throws RpcException {
+        assertEquals("agent:gm/war", ScopePaths.resolve("agent:gm", "war"));
+        assertEquals("mind:x/war", ScopePaths.resolve("agent:gm", "mind:x/war"), "absolute");
+        for (String bad : new String[] {"", "war//b", "../x", "war/b c", "evil:x/war", "a/b/c/d/e/f/g"}) {
+            assertThrows(RpcException.class, () -> ScopePaths.resolve("agent:gm", bad), bad);
+        }
+        assertTrue(ScopePaths.within("a:x/war/b", "a:x/war"));
+        assertFalse(ScopePaths.within("a:x/war-2", "a:x/war"), "a sibling with a longer name is not below");
+        assertFalse(ScopePaths.within(null, "a:x"), "no stamp is in no scope");
+    }
+
+    /** The person a scope serves: the for person at open, inherited by its children; a root's is set by WP3. */
+    @Test
+    void servesIsTheForPersonAtOpenAndInherited() throws RpcException {
+        Scopes s = scopes();
+        UUID alex = UUID.randomUUID();
+        s.open(GM, "agent:gm/alex", alex, "Alex");
+        s.open(GM, "agent:gm/alex/house", null, null);
+        s.open(GM, "agent:gm/other", null, null);
+        assertEquals(List.of("agent:gm/alex"), s.serving(alex), "the top scope serving Alex, not each below it");
+        s.serve("mind:companion-Alex", alex, "Alex");
+        assertEquals(List.of("agent:gm/alex", "mind:companion-Alex"), s.serving(alex));
+    }
+
+    /**
+     * "stop is the hard off: a fence refuses new effects in that scope at once, then its rules, jobs, bots ... are
+     * removed; what it already changed stays." Only the subtree: a sibling and the parent keep theirs.
+     */
+    @Test
+    void stopRemovesOnlyTheSubtreesArtifactsAndFences() throws RpcException {
+        Scopes s = scopes();
+        Fake rules = new Fake(), jobs = new Fake();
+        s.hold(Scopes.Kind.RULE, rules);
+        s.hold(Scopes.Kind.JOB, jobs);
+        s.open(GM, "agent:gm/war/battle", null, null);
+        s.open(GM, "agent:gm/war-2", null, null);
+        s.open(GM, "agent:gm/war", null, null);
+        rules.live.put("in-battle", "agent:gm/war/battle");
+        rules.live.put("in-war", "agent:gm/war");
+        rules.live.put("sibling", "agent:gm/war-2");
+        rules.live.put("root", "agent:gm");
+        jobs.live.put("7", "agent:gm/war/battle");
+        long before = s.seq();
+        JsonObject r = s.stop("agent:gm/war", UUID.randomUUID(), "Alex", true);
+        assertEquals(List.of("sibling", "root"), List.copyOf(rules.live.keySet()), "the sibling's and the parent's stay");
+        assertTrue(jobs.live.isEmpty());
+        assertEquals("[\"in-battle\",\"in-war\"]", r.getAsJsonObject("removed").get("rule").toString());
+        assertTrue(s.fenced(GM), "the caller acting in the stopped scope meets the fence");
+        assertFalse(s.fenced(OTHER), "another principal does not");
+        assertTrue(s.stoppedSince("agent:gm/war/battle", before), "a call in flight since before the stop is refused");
+        assertFalse(s.stoppedSince("agent:gm/war-2", before), "a sibling's is not");
+        assertFalse(s.stoppedSince("agent:gm/war", s.seq()), "a call begun after the stop is not");
+        assertThrows(RpcException.class, () -> s.use(GM, "agent:gm/war"), "a stopped scope is not used, it is opened again");
+    }
+
+    /** The fence lifts (the host read the stop, or the person spoke again): the caller moves to the live scope above. */
+    @Test
+    void liftMovesTheCallerToTheLiveScopeAbove() throws RpcException {
+        Scopes s = scopes();
+        UUID alex = UUID.randomUUID();
+        s.open(GM, "agent:gm/war/battle", null, null);
+        s.stop("agent:gm/war", alex, "Alex", true);
+        s.heard(UUID.randomUUID());
+        assertTrue(s.fenced(GM), "someone else's line lifts nothing");
+        s.heard(alex);
+        assertFalse(s.fenced(GM), "the stopper's next line lifts it");
+        assertEquals("agent:gm", s.current(GM));
+        assertTrue(s.stoppedSince("agent:gm/war/battle", 0), "calls in flight from before stay refused after the lift");
+        s.open(GM, "agent:gm/war", null, null);
+        assertEquals("agent:gm/war", s.current(GM), "open starts a stopped scope anew");
+        assertFalse(s.isStopped("agent:gm/war"));
+    }
+
+    /** A stop without a held fence (the stopper knows): new calls go on in the scope above at once. */
+    @Test
+    void ownStopLiftsAtOnceAndARootLivesOn() throws RpcException {
+        Scopes s = scopes();
+        s.open(GM, "agent:gm/task", null, null);
+        s.stop("agent:gm/task", null, "agent:gm", false);
+        assertFalse(s.fenced(GM));
+        assertEquals("agent:gm", s.current(GM));
+        s.stop("agent:gm", null, "the owner", false);
+        assertFalse(s.isStopped("agent:gm"), "a principal always has its root: live again, empty");
+    }
+
+    /** Minds join by join (until WP3 holds them); a stopped mind's own tree stops with it. */
+    @Test
+    void aStoppedMindsTreeStopsToo() throws RpcException {
+        Scopes s = scopes();
+        Fake rules = new Fake();
+        s.hold(Scopes.Kind.RULE, rules);
+        s.open(GM, "agent:gm/bb", null, null);
+        s.join("agent:gm/bb", Scopes.Kind.MIND, "judge");
+        Caller judge = GM.withMind("judge");
+        s.open(judge, "mind:judge/round", null, null);
+        rules.live.put("judge-rule", "mind:judge/round");
+        JsonObject r = s.stop("agent:gm/bb", null, "agent:gm", false);
+        assertEquals("[\"judge\"]", r.getAsJsonObject("removed").get("mind").toString());
+        assertTrue(rules.live.isEmpty(), "the judge's own rule went with it");
+        assertTrue(s.isStopped("mind:judge/round"));
+    }
+
+    /** "pause freezes ... (resume continues)": below a paused scope everything is paused; a stopped one cannot be. */
+    @Test
+    void pauseCoversTheSubtree() throws RpcException {
+        Scopes s = scopes();
+        s.open(GM, "agent:gm/game/round", null, null);
+        assertFalse(s.paused("agent:gm/game/round"));
+        s.pause("agent:gm/game");
+        assertTrue(s.paused("agent:gm/game/round"));
+        assertFalse(s.paused("agent:gm"), "not above");
+        s.resume("agent:gm/game");
+        assertFalse(s.paused("agent:gm/game/round"));
+        s.stop("agent:gm/game", null, null, false);
+        assertThrows(RpcException.class, () -> s.pause("agent:gm/game"));
+    }
+
+    /** "list shows the tree with what each scope holds, what is running, its spend": spend and ticks roll up. */
+    @Test
+    void listShowsItemsAndRollsUpSpend() throws RpcException {
+        Scopes s = scopes();
+        Fake jobs = new Fake();
+        s.hold(Scopes.Kind.JOB, jobs);
+        s.open(MIND, "mind:companion-Alex/war/battle", null, null);
+        jobs.live.put("12", "mind:companion-Alex/war/battle");
+        s.spend("mind:companion-Alex/war", 0.25);
+        s.spend("mind:companion-Alex/war/battle", 0.5);
+        s.ticks("mind:companion-Alex/war/battle", 3_000_000);
+        Map<String, JsonObject> byPath = new HashMap<>();
+        for (var e : s.list(p -> true, p -> null)) byPath.put(e.getAsJsonObject().get("path").getAsString(), e.getAsJsonObject());
+        JsonObject war = byPath.get("mind:companion-Alex/war"), battle = byPath.get("mind:companion-Alex/war/battle");
+        assertEquals(0.75, war.get("usd_total").getAsDouble(), 1e-9);
+        assertEquals(3.0, war.get("tick_ms_total").getAsDouble(), 1e-9);
+        assertEquals("[\"12\"]", battle.getAsJsonObject("items").get("job").toString());
+        assertEquals(1, battle.get("running").getAsInt());
+        assertEquals(0, war.get("running").getAsInt(), "items are listed where they joined");
+        assertTrue(battle.has("current_of"), "who acts there now");
+    }
+
+    /** scopes.json keeps the tree, states, totals, minds and current scopes; a restart ends fences and other artifacts. */
+    @Test
+    void theTreeSurvivesARestart(@TempDir Path dir) throws RpcException {
+        Path file = dir.resolve("almighty").resolve("scopes.json");
+        Scopes s = new Scopes(file, () -> 1000L);
+        UUID alex = UUID.randomUUID();
+        s.open(MIND, "mind:companion-Alex/war", alex, "Alex");
+        s.open(MIND, "mind:companion-Alex/build", null, null);
+        s.pause("mind:companion-Alex/war");
+        s.spend("mind:companion-Alex/war", 1.5);
+        s.join("mind:companion-Alex/war", Scopes.Kind.MIND, "judge");
+        s.join("mind:companion-Alex/war", Scopes.Kind.JOB, "3");
+        s.close();
+        Scopes again = new Scopes(file, () -> 2000L);
+        assertEquals("mind:companion-Alex/build", again.current(MIND));
+        assertTrue(again.paused("mind:companion-Alex/war"));
+        assertEquals(List.of("mind:companion-Alex/war"), again.serving(alex));
+        JsonObject war = null;
+        for (var e : again.list(p -> true, p -> null)) if (e.getAsJsonObject().get("path").getAsString().endsWith("/war")) war = e.getAsJsonObject();
+        assertEquals(1.5, war.get("usd").getAsDouble(), 1e-9);
+        assertEquals("[\"judge\"]", war.getAsJsonObject("items").get("mind").toString(), "minds stay");
+        assertNull(war.getAsJsonObject("items").get("job"), "jobs end with the server");
+    }
+
+    /** scope undo's select: kind is the change's method (any rule's fires are rule), since is epoch ms. */
+    @Test
+    void selectNarrowsUndoByKindAndTime() throws RpcException {
+        Predicate<JsonObject> p = ScopeMethods.select(new Args(com.google.gson.JsonParser.parseString(
+                "{\"select\":{\"kind\":\"rule\",\"since\":500}}").getAsJsonObject()));
+        assertTrue(p.test(change("rule guard", 600)));
+        assertFalse(p.test(change("rule guard", 400)), "older");
+        assertFalse(p.test(change("build", 600)), "another kind");
+        assertTrue(ScopeMethods.select(new Args(new JsonObject())).test(change("build", 1)), "no select: all");
+        assertThrows(RpcException.class, () -> ScopeMethods.select(new Args(com.google.gson.JsonParser.parseString(
+                "{\"select\":{\"agent\":\"x\"}}").getAsJsonObject())));
+    }
+
+    private static JsonObject change(String method, long time) {
+        JsonObject o = new JsonObject();
+        o.addProperty("method", method);
+        o.addProperty("time", time);
+        return o;
+    }
+}

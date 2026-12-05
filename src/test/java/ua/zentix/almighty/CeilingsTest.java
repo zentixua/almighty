@@ -123,6 +123,8 @@ class CeilingsTest {
             Map.entry("rules/Declarative.MAX_CONDITIONS", INPUT + " (conditions in one rule)"),
             Map.entry("rules/Declarative.MAX_TEXT", INPUT + " (a rule's text)"),
             Map.entry("rules/Rules.MAX_SCRIPT", INPUT + " (a rule's script)"),
+            Map.entry("scope/ScopePaths.MAX_DEPTH", INPUT + " (levels of one scope path)"),
+            Map.entry("scope/Scopes.MAX", HEAP + " (scopes the tree keeps; the oldest stopped leaf goes first)"),
             Map.entry("script/Json.MAX_DEPTH", OUTPUT + " (nesting a script's result shows)"),
             Map.entry("script/Json.MAX_ITEMS", OUTPUT + " (items a script's result shows)"),
             Map.entry("script/Json.MAX_TEXT", OUTPUT + " (text a script's result shows)"),

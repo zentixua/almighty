@@ -44,7 +44,7 @@ import java.util.regex.Pattern;
  * <li>{@code to/@a[...]}: a vanilla selector audience, read with vanilla's own {@link EntitySelectorParser} (never a
  * regex) and resolved as the server's console would;</li>
  * <li>{@code to/@near(x,y,z,r[,dimension])}: everyone within r blocks;</li>
- * <li>{@code to/all}: everyone online;</li>
+ * <li>{@code to/@all}: everyone online (a form no player's name can take: a player named All is {@code to/All});</li>
  * <li>{@code mind/<name>}: another mind's inbox (an event on {@code mind/<name>}, origin {@code note}, the sender
  * its source; who takes it is the mind registry's business);</li>
  * <li>{@code out/<name>}: an outside connector's stream.</li>
@@ -178,13 +178,27 @@ public final class Deliveries {
         return new Button(label, c, ttl);
     }
 
-    /** An address: {@code to/<player>}, {@code to/@a[...]}, {@code to/@near(x,y,z,r)}, {@code to/all}, {@code mind/<n>}, {@code out/<n>}. */
+    /**
+     * The player a {@code to/<player>} address names, or null for any other address (a selector, {@code @near},
+     * {@code @all}, a mind, an outside stream, or no address). Every audience starting with {@code @} is a form no
+     * player's name can take, so a player named All is only ever {@code to/All}. No selector is parsed here (the
+     * gate's reply check runs it on the bridge thread without the game's registries).
+     */
+    public static String personName(String to) {
+        if (to == null || !to.startsWith("to/")) return null;
+        String who = to.substring(3);
+        return PLAYER.matcher(who).matches() ? who : null;
+    }
+
+    /** An address: {@code to/<player>}, {@code to/@a[...]}, {@code to/@near(x,y,z,r)}, {@code to/@all}, {@code mind/<n>}, {@code out/<n>}. */
     static Audience audience(String to) throws RpcException {
         if (to.startsWith("mind/") && NAME.matcher(to.substring(5)).matches()) return new ToMind(to.substring(5));
         if (to.startsWith("out/") && NAME.matcher(to.substring(4)).matches()) return new ToOut(to.substring(4));
-        if (!to.startsWith("to/")) throw RpcException.badRequest("to: to/<player>, to/@a[...], to/@near(x,y,z,r), to/all, mind/<name> or out/<name>, not " + to);
+        if (!to.startsWith("to/")) throw RpcException.badRequest("to: to/<player>, to/@a[...], to/@near(x,y,z,r), to/@all, mind/<name> or out/<name>, not " + to);
         String who = to.substring(3);
-        if (who.equals("all")) return new ToAll();
+        String person = personName(to);
+        if (person != null) return new ToPlayer(person);
+        if (who.equals("@all")) return new ToAll();
         if (who.startsWith("@near(") && who.endsWith(")")) {
             String[] parts = who.substring("@near(".length(), who.length() - 1).split(",", -1);
             if (parts.length != 4 && parts.length != 5) throw RpcException.badRequest("to/@near(x,y,z,r) or to/@near(x,y,z,r,dimension)");
@@ -208,8 +222,7 @@ public final class Deliveries {
                 throw RpcException.badRequest("to: " + e.getMessage());
             }
         }
-        if (!PLAYER.matcher(who).matches()) throw RpcException.badRequest("to/<player>: a player's name, not " + who);
-        return new ToPlayer(who);
+        throw RpcException.badRequest("to/<player>: a player's name, not " + who);
     }
 
     /** Who one person-delivery reaches: online players, or the offline player it is kept for. */
@@ -454,8 +467,10 @@ public final class Deliveries {
                     String to = r.get("to").getAsString();
                     if (!r.has("received")) continue;
                     bar &= "actionbar".equals(ua.zentix.almighty.platform.JsonFields.string(r, "style"));
-                    boolean named = to.startsWith("to/") && !to.startsWith("to/@") && !to.equals("to/all");
-                    for (JsonElement n : r.getAsJsonArray("received")) (named ? direct : many).add(n.getAsString());
+                    String named = personName(to);
+                    // A line kept for an offline player reaches them (at their next join): it answers them as well.
+                    if (named != null && r.get("kept") instanceof com.google.gson.JsonPrimitive k && k.getAsBoolean()) direct.add(named);
+                    for (JsonElement n : r.getAsJsonArray("received")) (named != null ? direct : many).add(n.getAsString());
                 }
             }
             return new Reached(direct, many, bar && !(direct.isEmpty() && many.isEmpty()));

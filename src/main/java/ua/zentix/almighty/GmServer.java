@@ -492,7 +492,7 @@ public final class GmServer {
                 JsonObject d = e.getAsJsonObject();
                 String to = d.get("to").getAsString();
                 String line = texts.getOrDefault(to, "");
-                boolean named = to.startsWith("to/") && !to.startsWith("to/@") && !to.equals("to/all");
+                boolean named = ua.zentix.almighty.act.Deliveries.personName(to) != null;
                 if (named && d.has("kept")) said.add(new String[]{to.substring(3), line});
                 if (!d.has("received")) continue;
                 for (JsonElement n : d.getAsJsonArray("received")) {

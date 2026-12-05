@@ -109,7 +109,10 @@ public final class MethodNodes {
             if (address.startsWith("mind/")) continue;
             String style = d.get("style") instanceof com.google.gson.JsonPrimitive s && s.isString() ? s.getAsString().toLowerCase(java.util.Locale.ROOT) : "chat";
             if (!Set.of("chat", "actionbar").contains(style)) return false;
-            if (!address.startsWith("to/") || !Nodes.isSelf(t.player(), t.name(), address.substring(3))) return false;
+            // The parsed audience first: only a to/<player> address can be the requester (to/@all, selectors and @near
+            // never are, whatever a player is named).
+            String person = ua.zentix.almighty.act.Deliveries.personName(address);
+            if (person == null || !Nodes.isSelf(t.player(), t.name(), person)) return false;
         }
         return true;
     }

@@ -392,7 +392,7 @@ final class ApiRequests {
     static java.util.function.Predicate<java.util.UUID> heardBy(GmServer gm, ua.zentix.almighty.bridge.Caller caller) {
         if (caller.agent() == null) return id -> true;
         ua.zentix.almighty.policy.Role floor = gm.policies().current().floor(caller.agent().name());
-        // Once per author per read, never waiting on a permission plugin: this runs under the feed lock (final audit).
+        // Once per author per read, never waiting on a permission plugin: this runs for every event a stream read examines.
         java.util.Map<java.util.UUID, Boolean> seen = new java.util.HashMap<>();
         return id -> seen.computeIfAbsent(id, x -> ua.zentix.almighty.policy.Nodes.covers(x, floor, true));
     }

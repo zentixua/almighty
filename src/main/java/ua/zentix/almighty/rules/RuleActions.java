@@ -124,7 +124,7 @@ public final class RuleActions implements Guard {
         }
         // One delivery through say's own path (C6): its line is on the readers' to/<p> streams, the rule its source.
         JsonObject d = new JsonObject();
-        d.addProperty("to", to == null ? "to/all" : "to/" + to);
+        d.addProperty("to", to == null ? "to/@all" : "to/" + to);
         d.addProperty("text", text);
         d.addProperty("style", style == null ? "chat" : style);
         JsonObject p = new JsonObject();

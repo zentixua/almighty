@@ -407,7 +407,7 @@ public final class GmStatusGameTests {
                     try {
                         // A public line answering no request of Alex's (another request's, with for) is not Alex's reply.
                         String other = ticket(h, gm, bob, "hello there");
-                        call(gm, "say", params("{\"deliveries\":[{\"to\":\"to/all\",\"text\":\"hi Bob\"}],\"for\":\"%s\"}", other));
+                        call(gm, "say", params("{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"hi Bob\"}],\"for\":\"%s\"}", other));
                         check(gm.status().thinking(alex.getUUID()), "Bob's reply leaves Alex's line");
                         check(gm.status().line(bob.getUUID()) == null, "Bob's own line ended with his reply");
                         call(gm, "say", params("{\"deliveries\":[{\"to\":\"to/until-alex\",\"text\":\"Follow the bridges\"}],\"lease\":\"%s\"}", lease));

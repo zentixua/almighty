@@ -219,6 +219,12 @@ public final class GmStreamsGameTests {
             line.addProperty("agent", "gm");
             line.addProperty("text", "only for gm");
             gm.streams().append("player/wp1-alice", Streams.Source.player("wp1-alice"), line);
+            // A sender is matched by kind and name: a rule (or a player) named like the agent is not the agent.
+            JsonObject byRule = new JsonObject();
+            byRule.addProperty("type", "line");
+            byRule.addProperty("text", "the rule's line");
+            gm.streams().append("to/wp1-alice", Streams.Source.rule("spy"), byRule);
+            gm.streams().append("mind/scout", Streams.Source.rule("spy"), byRule);
             String ask = String.format(java.util.Locale.ROOT, "{\"streams\": [\"to/*\", \"mind/*\", \"player/*\"], \"after\": %d}", after);
             JsonArray spy = gm.dispatch().invoke(SPY, "events", params(ask)).join().getAsJsonObject().getAsJsonArray("events");
             check(spy.isEmpty(), "another agent reads none of it: " + spy);
@@ -229,7 +235,7 @@ public final class GmStreamsGameTests {
                     "the sender reads what it sent and its own lines: " + streams);
             Caller scout = new Caller(AGENTS.get("spy"), "test", null, null, "scout");
             JsonArray inbox = gm.dispatch().invoke(scout, "events", params(ask)).join().getAsJsonObject().getAsJsonArray("events");
-            check(inbox.size() == 1 && inbox.get(0).getAsJsonObject().get("stream").getAsString().equals("mind/scout"), "the mind reads its inbox: " + inbox);
+            check(inbox.size() == 2 && inbox.get(0).getAsJsonObject().get("stream").getAsString().equals("mind/scout") && inbox.get(1).getAsJsonObject().get("stream").getAsString().equals("mind/scout"), "the mind reads its inbox: " + inbox);
             Caller other = new Caller(AGENTS.get("spy"), "test", null, null, "other");
             check(gm.dispatch().invoke(other, "events", params(ask)).join().getAsJsonObject().getAsJsonArray("events").isEmpty(),
                     "another mind does not");

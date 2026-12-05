@@ -71,18 +71,24 @@ class GateTest {
         assertThrows(RpcException.class, () -> g.check(gm, "player", json("{\"name\":\"Bob\"}")));
         Gate pub = gate("preset = \"public\"");
         assertThrows(RpcException.class, () -> pub.check(gm, "build", new JsonObject()), "public floor is guest");
-        assertThrows(RpcException.class, () -> pub.check(gm, "say", json("{\"deliveries\":[{\"to\":\"to/all\",\"text\":\"hi\"}]}")), "everyone needs speak.all");
+        assertThrows(RpcException.class, () -> pub.check(gm, "say", json("{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"hi\"}]}")), "everyone needs speak.all");
         assertThrows(RpcException.class, () -> pub.check(gm, "say", json("{\"deliveries\":[{\"to\":\"to/Bob\",\"text\":\"hi\"}]}")),
                 "unasked, even a whisper is speak.all: speak.reply is a reply to the requester alone");
         String t = Tickets.newId();
         tickets.mint(t, guest, "Guest", "gm", 1, true);
         pub.check(gm, "say", json("{\"deliveries\":[{\"to\":\"to/guest\",\"text\":\"hi\"},{\"to\":\"mind/gm\",\"text\":\"noted\"}],\"for\":\"" + t + "\"}"));
         pub.check(gm, "say", json("{\"deliveries\":[{\"to\":\"to/Guest\",\"text\":\"hi\",\"style\":\"actionbar\"}],\"for\":\"" + t + "\"}"));
-        for (String bad : new String[]{"[]", "[{\"to\":\"to/all\",\"text\":\"hi\"}]", "[{\"to\":\"to/Guest\",\"text\":\"hi\"},{\"to\":\"to/Bob\",\"text\":\"hi\"}]",
+        for (String bad : new String[]{"[]", "[{\"to\":\"to/@all\",\"text\":\"hi\"}]", "[{\"to\":\"to/Guest\",\"text\":\"hi\"},{\"to\":\"to/Bob\",\"text\":\"hi\"}]",
                 "[{\"to\":\"to/Guest\",\"text\":\"hi\",\"style\":\"TITLE\"}]", "[{\"to\":\"to/@a\",\"text\":\"hi\"}]", "[{\"to\":\"out/log\",\"text\":\"hi\"}]"}) {
             assertThrows(RpcException.class, () -> pub.check(gm, "say", json("{\"deliveries\":" + bad + ",\"for\":\"" + t + "\"}")),
                     bad + ": not a private reply to the requester");
         }
+        // Review of WP1: a requester named All replies to to/All alone; everyone (to/@all) stays speak.all.
+        String all = Tickets.newId();
+        tickets.mint(all, UUID.randomUUID(), "All", "gm", 1, true);
+        pub.check(gm, "say", json("{\"deliveries\":[{\"to\":\"to/All\",\"text\":\"hi\"}],\"for\":\"" + all + "\"}"));
+        assertThrows(RpcException.class, () -> pub.check(gm, "say", json("{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"hi\"}],\"for\":\"" + all + "\"}")),
+                "everyone is never a reply, whatever the requester is named");
     }
 
     @Test

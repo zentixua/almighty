@@ -101,7 +101,8 @@ final class ApiStreams {
 
     /**
      * What this caller may read of each event (the class comment), redacted where it may read the event but not
-     * where another player is. Runs under the streams' lock: nothing here waits on a permission plugin.
+     * where another player is. Runs for every event a read examines (outside the streams' lock): nothing here waits
+     * on a permission plugin.
      * {@code moved}: kept messages that belong to another agent now, by event.
      */
     static Streams.Reader reader(GmServer gm, Args a, Map<JsonObject, String> moved) throws RpcException {
@@ -112,7 +113,7 @@ final class ApiStreams {
         java.util.function.Predicate<UUID> heard = ApiRequests.heardBy(gm, a.caller());
         java.util.function.Predicate<JsonObject> mine = ApiRequests.holders(gm, me, moved);
         boolean lines = holds(gm, a, Node.OBSERVE_LINES);
-        // Asked before the read, never under the streams' lock.
+        // Asked once, before the read.
         boolean players = Api.seesPlayers(gm, a, "where other players are in the streams");
         Map<UUID, Boolean> serving = new java.util.HashMap<>();
         return e -> {
@@ -121,8 +122,10 @@ final class ApiStreams {
             UUID author = e.get("uuid") instanceof com.google.gson.JsonPrimitive u ? UUID.fromString(u.getAsString()) : null;
             // Player-authored text only from players who may reach this agent (its trust floor, plan 4.2).
             if (e.has("untrusted") && author != null && !heard.test(author)) return null;
-            String source = e.getAsJsonObject("source").get("name").getAsString();
-            boolean sent = source.equals(mind != null ? mind : me);
+            // The sender is this caller only when kind and name both match (a player or a rule may share its name).
+            JsonObject source = e.getAsJsonObject("source");
+            boolean sent = source.get("kind").getAsString().equals(mind != null ? "mind" : "agent")
+                    && source.get("name").getAsString().equals(mind != null ? mind : me);
             switch (kind) {
                 case "player" -> {
                     if (!lines && e.has("agent") && !mine.test(e)) return null;

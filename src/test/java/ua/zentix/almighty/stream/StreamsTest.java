@@ -216,9 +216,9 @@ class StreamsTest {
         bare.stop();
     }
 
-    /** A log whose tail was lost (the seq file is ahead of it) keeps numbering and reads nothing broken. */
+    /** Review of WP1: a seq file ahead of the log keeps numbering and keeps every event the log holds. */
     @Test
-    void aLostTailIsNotReadBack(@TempDir Path dir) throws Exception {
+    void seqAheadKeepsHistory(@TempDir Path dir) throws Exception {
         Streams s = new Streams(dir, () -> new Streams.Retention(100, Long.MAX_VALUE), now::get);
         s.append("chat", Streams.Source.SERVER, typed("c"));
         s.append("chat", Streams.Source.SERVER, typed("c"));
@@ -226,10 +226,85 @@ class StreamsTest {
         Files.writeString(dir.resolve("seq"), "7");
         Streams again = new Streams(dir, () -> new Streams.Retention(100, Long.MAX_VALUE), now::get);
         assertEquals(7, again.last());
-        JsonArray events = again.read(List.of("*"), 0, 100, 0, Streams.ALL).getAsJsonArray("events");
-        assertTrue(events.isEmpty(), "no broken run: " + events);
         assertEquals(8, again.append("chat", Streams.Source.SERVER, typed("c")));
+        assertEquals(List.of(1L, 2L, 8L), seqs(again.read(List.of("*"), 0, 100, 0, Streams.ALL)), "the history around a gap is kept");
+        assertEquals(List.of(8L), seqs(again.read(List.of("chat"), 2, 100, 0, Streams.ALL)), "a cursor inside the gap");
+        assertNull(again.get(5));
         assertEquals(8, again.get(8).get("seq").getAsLong());
         again.stop();
+        Streams third = new Streams(dir, () -> new Streams.Retention(100, Long.MAX_VALUE), now::get);
+        assertEquals(List.of(1L, 2L, 8L), seqs(third.read(List.of("*"), 0, 100, 0, Streams.ALL)), "and after the next restart");
+        third.stop();
+    }
+
+    /** Review of WP1: a torn last line (a crash mid-write) is cut before the segment is appended to; nothing else is lost. */
+    @Test
+    void aTornLastLineIsCut(@TempDir Path dir) throws Exception {
+        Streams s = new Streams(dir, () -> new Streams.Retention(100, Long.MAX_VALUE), now::get);
+        s.append("chat", Streams.Source.SERVER, typed("one"));
+        s.append("chat", Streams.Source.SERVER, typed("two"));
+        s.stop();
+        Path segment;
+        try (var files = Files.list(dir)) {
+            segment = files.filter(f -> f.toString().endsWith(".jsonl")).findFirst().orElseThrow();
+        }
+        Files.writeString(segment, "{\"seq\":3,\"ti", java.nio.file.StandardOpenOption.APPEND);
+        Streams again = new Streams(dir, () -> new Streams.Retention(100, Long.MAX_VALUE), now::get);
+        assertEquals(2, again.last(), "the torn line is no event");
+        assertEquals(3, again.append("chat", Streams.Source.SERVER, typed("three")));
+        again.stop();
+        assertFalse(Files.readString(segment).contains("\"ti{"), "the next line starts on its own");
+        Streams third = new Streams(dir, () -> new Streams.Retention(100, Long.MAX_VALUE), now::get);
+        assertEquals(List.of(1L, 2L, 3L), seqs(third.read(List.of("chat"), 0, 100, 0, Streams.ALL)));
+        assertEquals("three", third.get(3).get("type").getAsString());
+        third.stop();
+    }
+
+    /** Review of WP1: a reader's view runs outside the lock: an append never waits on a slow reader. */
+    @Test
+    void appendsNeverWaitOnAReader() throws Exception {
+        Streams s = memory(100, Long.MAX_VALUE);
+        s.append("chat", Streams.Source.SERVER, typed("c"));
+        java.util.concurrent.CountDownLatch inView = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        CompletableFuture<JsonObject> reading = CompletableFuture.supplyAsync(() -> {
+            try {
+                return s.read(List.of("*"), 0, 100, 0, e -> {
+                    inView.countDown();
+                    try {
+                        release.await();
+                    } catch (InterruptedException x) {
+                        throw new RuntimeException(x);
+                    }
+                    return e;
+                });
+            } catch (InterruptedException e) {
+                throw new RuntimeException(e);
+            }
+        });
+        assertTrue(inView.await(5, java.util.concurrent.TimeUnit.SECONDS));
+        CompletableFuture<Long> append = CompletableFuture.supplyAsync(() -> s.append("chat", Streams.Source.SERVER, typed("d")));
+        assertEquals(2, append.get(2, java.util.concurrent.TimeUnit.SECONDS), "the append went through while the view ran");
+        release.countDown();
+        assertEquals(List.of(1L), seqs(reading.get(5, java.util.concurrent.TimeUnit.SECONDS)).subList(0, 1));
+    }
+
+    /** A read past {@link Streams#HOLD} events (several holds of the lock) misses none and keeps order. */
+    @Test
+    void longReadsSpanSeveralHolds() throws Exception {
+        Streams s = memory(10_000, Long.MAX_VALUE);
+        for (int i = 0; i < Streams.HOLD * 3 + 7; i++) s.append(i % 3 == 0 ? "chat" : "system", Streams.Source.SERVER, typed("t"));
+        int chats = (Streams.HOLD * 3 + 7 + 2) / 3;
+        assertEquals(chats, s.read(List.of("ch*"), 0, 10_000, 0, Streams.ALL).getAsJsonArray("events").size());
+        List<Long> exact = seqs(s.read(List.of("chat", "system"), 0, 10_000, 0, Streams.ALL));
+        assertEquals(Streams.HOLD * 3 + 7, exact.size());
+        for (int i = 1; i < exact.size(); i++) assertTrue(exact.get(i) > exact.get(i - 1), "in seq order");
+        assertEquals(s.last(), s.read(List.of("nothing"), 0, 10, 0, Streams.ALL).get("next").getAsLong());
+    }
+
+    private static List<Long> seqs(JsonObject page) {
+        List<Long> out = new java.util.ArrayList<>();
+        for (var e : page.getAsJsonArray("events")) out.add(e.getAsJsonObject().get("seq").getAsLong());
+        return out;
     }
 }

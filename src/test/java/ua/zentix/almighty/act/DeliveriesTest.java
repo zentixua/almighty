@@ -26,7 +26,14 @@ class DeliveriesTest {
     @Test
     void addresses() throws RpcException {
         assertEquals(new Deliveries.ToPlayer("Alex"), Deliveries.audience("to/Alex"));
-        assertEquals(new Deliveries.ToAll(), Deliveries.audience("to/all"));
+        assertEquals(new Deliveries.ToAll(), Deliveries.audience("to/@all"));
+        // Review of WP1: a player may be named All; everyone is a form no name can take.
+        assertEquals(new Deliveries.ToPlayer("All"), Deliveries.audience("to/All"));
+        assertEquals(new Deliveries.ToPlayer("all"), Deliveries.audience("to/all"));
+        assertEquals("All", Deliveries.personName("to/All"));
+        for (String notPerson : List.of("to/@all", "to/@a[name=All]", "to/@near(0,0,0,5)", "mind/All", "out/All", "All")) {
+            assertEquals(null, Deliveries.personName(notPerson), notPerson);
+        }
         assertEquals(new Deliveries.ToMind("scout"), Deliveries.audience("mind/scout"));
         assertEquals(new Deliveries.ToOut("log"), Deliveries.audience("out/log"));
         assertEquals(new Deliveries.ToNear(1, 64, -3.5, 16, "minecraft:overworld"), Deliveries.audience("to/@near(1, 64, -3.5, 16)"));
@@ -41,7 +48,7 @@ class DeliveriesTest {
     /** C6: buttons are routed when said (a wrong call fails the say), carry no sender ticket, and live ttl_minutes. */
     @Test
     void buttonsAreRoutedCalls() throws RpcException {
-        List<Deliveries.Delivery> ds = parse("{\"deliveries\":[{\"to\":\"to/all\",\"text\":\"Day?\",\"buttons\":[{\"label\":\"day\","
+        List<Deliveries.Delivery> ds = parse("{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"Day?\",\"buttons\":[{\"label\":\"day\","
                 + "\"call\":{\"tool\":\"command\",\"args\":{\"commands\":[\"time set day\"],\"for\":\"t1\"}},\"ttl_minutes\":2}]},"
                 + "{\"to\":\"mind/scout\",\"text\":\"note\"}]}");
         assertEquals(2, ds.size());
@@ -52,21 +59,31 @@ class DeliveriesTest {
         assertTrue(ds.get(1).buttons().isEmpty());
         for (String bad : List.of(
                 "{\"deliveries\":[]}",
-                "{\"deliveries\":[{\"to\":\"to/all\"}]}",
-                "{\"deliveries\":[{\"to\":\"to/all\",\"text\":\"a\",\"component\":\"b\"}]}",
-                "{\"deliveries\":[{\"to\":\"to/all\",\"text\":\"a\",\"style\":\"loud\"}]}",
-                "{\"deliveries\":[{\"to\":\"to/all\",\"text\":\"a\",\"colour\":\"red\"}]}",
-                "{\"deliveries\":[{\"to\":\"to/all\",\"text\":\"a\",\"as\":\"Line\\nbreak\"}]}",
+                "{\"deliveries\":[{\"to\":\"to/@all\"}]}",
+                "{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"a\",\"component\":\"b\"}]}",
+                "{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"a\",\"style\":\"loud\"}]}",
+                "{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"a\",\"colour\":\"red\"}]}",
+                "{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"a\",\"as\":\"Line\\nbreak\"}]}",
                 "{\"deliveries\":[{\"to\":\"mind/x\",\"text\":\"a\",\"buttons\":[{\"label\":\"l\",\"call\":{\"tool\":\"status\"}}]}]}",
-                "{\"deliveries\":[{\"to\":\"to/all\",\"text\":\"a\",\"style\":\"title\",\"buttons\":[{\"label\":\"l\",\"call\":{\"tool\":\"status\"}}]}]}",
-                "{\"deliveries\":[{\"to\":\"to/all\",\"text\":\"a\",\"buttons\":[{\"label\":\"l\",\"call\":{\"tool\":\"nope\"}}]}]}",
-                "{\"deliveries\":[{\"to\":\"to/all\",\"text\":\"a\",\"buttons\":[{\"label\":\"l\",\"call\":{\"tool\":\"status\"},\"ttl_minutes\":0}]}]}")) {
+                "{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"a\",\"style\":\"title\",\"buttons\":[{\"label\":\"l\",\"call\":{\"tool\":\"status\"}}]}]}",
+                "{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"a\",\"buttons\":[{\"label\":\"l\",\"call\":{\"tool\":\"nope\"}}]}]}",
+                "{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"a\",\"buttons\":[{\"label\":\"l\",\"call\":{\"tool\":\"status\"},\"ttl_minutes\":0}]}]}")) {
             assertThrows(RpcException.class, () -> parse(bad), bad);
         }
         StringBuilder many = new StringBuilder("{\"deliveries\":[");
-        for (int i = 0; i <= Deliveries.MAX_DELIVERIES; i++) many.append(i == 0 ? "" : ",").append("{\"to\":\"to/all\",\"text\":\"a\"}");
+        for (int i = 0; i <= Deliveries.MAX_DELIVERIES; i++) many.append(i == 0 ? "" : ",").append("{\"to\":\"to/@all\",\"text\":\"a\"}");
         assertThrows(RpcException.class, () -> parse(many + "]}"), "at most MAX_DELIVERIES");
         JsonObject one = new JsonObject();
         assertThrows(RpcException.class, () -> Deliveries.parse(new Args(one, CONSOLE)), "deliveries is required");
+    }
+
+    /** Review of WP1: a line kept for an offline requester reaches them (it answers their request); everyone is many. */
+    @Test
+    void reachedCountsKeptLines() {
+        JsonObject result = JsonParser.parseString("{\"deliveries\":[{\"to\":\"to/Ann\",\"style\":\"chat\",\"received\":[],\"kept\":true},"
+                + "{\"to\":\"to/@all\",\"style\":\"chat\",\"received\":[\"All\",\"Bob\"]},{\"to\":\"mind/x\",\"seq\":4}]}").getAsJsonObject();
+        Deliveries.Reached r = Deliveries.Reached.of(result);
+        assertEquals(List.of("Ann"), r.direct());
+        assertEquals(List.of("All", "Bob"), r.many(), "a player named All reached by everyone is one of many");
     }
 }

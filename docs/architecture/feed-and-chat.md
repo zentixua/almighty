@@ -51,7 +51,7 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   delivered on the server thread in one tick: every audience is resolved and every text rendered and checked first, so
   a refused delivery sends none. Addresses: `to/<player>` (a whisper; offline, kept on `to/<p>` and shown at the next
   join by `GmServer.showKept`, the newest `streams.kept_lines`, the first counting what was cut; a player the server
-  never saw is 404), `to/@a[...]`, `to/@near(x,y,z,r[,dim])`, `to/all` (spoken lines; muted players skipped), `mind/<m>`
+  never saw is 404), `to/@a[...]`, `to/@near(x,y,z,r[,dim])`, `to/@all` (spoken lines; muted players skipped), `mind/<m>`
   (a `note` on `mind/<m>`; its delivery id `d<seq>` in the answer), `out/<n>`. Each person-delivery is appended to that
   person's `to/` stream. `as` speaks as a character below the owner only when `Forgery.text` passes and it is no
   player's name. `MethodNodes.replyToRequester`: speak.reply covers chat or actionbar lines to the requester alone and

@@ -383,15 +383,15 @@ public final class GmRequestsGameTests {
             JsonObject taken = call(gm, "requests.take", new JsonObject());
             check(!taken.has("private"), "plain words: not flagged by the server: " + taken);
             String lease = taken.get("lease").getAsString(), request = taken.get("request").getAsString();
-            call(gm, "say", params("{\"deliveries\":[{\"to\":\"to/all\",\"text\":\"On it\"}],\"keep_private\":\"secret\",\"lease\":\"%s\"}", lease));
+            call(gm, "say", params("{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"On it\"}],\"keep_private\":\"secret\",\"lease\":\"%s\"}", lease));
             check(gm.requests().flags(request).secret(), "say's keep_private raised it to secret");
-            call(gm, "say", params("{\"deliveries\":[{\"to\":\"to/all\",\"text\":\"Still on it\"}],\"keep_private\":\"none\",\"lease\":\"%s\"}", lease));
+            call(gm, "say", params("{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"Still on it\"}],\"keep_private\":\"none\",\"lease\":\"%s\"}", lease));
             check(gm.requests().flags(request).secret(), "none never lowers it");
             JsonObject shared = call(gm, "memory.share", params("{\"text\":\"e76_eve may use the shed\",\"players\":[\"e76_eve\"],"
                     + "\"lease\":\"%s\"}", lease));
             check(shared.has("result") && shared.get("result").getAsString().contains("not shared"), "rule 0: a secret request shares nothing: " + shared);
             try {
-                gm.dispatch().invoke(GM, "say", params("{\"deliveries\":[{\"to\":\"to/all\",\"text\":\"x\"}],\"keep_private\":\"maybe\",\"lease\":\"%s\"}", lease));
+                gm.dispatch().invoke(GM, "say", params("{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"x\"}],\"keep_private\":\"maybe\",\"lease\":\"%s\"}", lease));
                 throw new GameTestAssertException("an unknown keep_private ran");
             } catch (RpcException e) {
                 check(e.status() == 400, "unknown value refused: " + e.getMessage());

@@ -79,7 +79,10 @@ public final class Streams {
         }
     }
 
-    /** What a reader may see of an event: the event, a redacted copy, or null (not readable). Called under the lock. */
+    /**
+     * What a reader may see of an event: the event, a redacted copy (never the stored event changed), or null (not
+     * readable). Called outside the streams' lock, so a slow view never holds up an append.
+     */
     @FunctionalInterface
     public interface Reader {
         JsonObject view(JsonObject event);
@@ -97,7 +100,10 @@ public final class Streams {
 
     private final ReentrantLock lock = new ReentrantLock();
     private final Condition added = lock.newCondition();
-    /** Every kept event in seq order (seq has no gaps: the event at index i has seq {@code first + i}). */
+    /**
+     * Every kept event in seq order. Seq may have gaps (a line lost on disk): every lookup is a binary search by seq,
+     * never index arithmetic, so one missing line never drops the history around it.
+     */
     private final Ring all = new Ring();
     /** Each stream's events in seq order, by the stream's lowercase name. */
     private final Map<String, Ring> byStream = new HashMap<>();
@@ -118,12 +124,6 @@ public final class Streams {
             StreamFiles.Loaded loaded = files.load();
             for (JsonObject e : loaded.events()) keep(e);
             last = Math.max(loaded.last(), all.isEmpty() ? 0 : all.peekLast().get("seq").getAsLong());
-            if (!all.isEmpty() && all.peekLast().get("seq").getAsLong() != last) {
-                // Lines after the disk's tail were lost (the writer fell behind): seq continues, the broken run is not kept.
-                LOG.warn("Almighty streams: the log ends before seq {}; earlier events are not read back", last);
-                all.clear();
-                byStream.clear();
-            }
             first = all.isEmpty() ? last + 1 : all.peekFirst().get("seq").getAsLong();
             prune();
             if (last > 0) LOG.info("Almighty: streams continue at seq {} ({} events kept)", last + 1, all.size());
@@ -237,45 +237,83 @@ public final class Streams {
      * Events after {@code after} on streams matching {@code patterns} ({@code *} matches any run of characters:
      * {@code game/*}, {@code player/*}, {@code *}), as {@code reader} may see them, at most {@code limit}; when none
      * is there yet, wait up to {@code waitMillis} for one. The page: {@code next} (the cursor for the next read; it
-     * covers skipped and unreadable events too), {@code dropped} (events after the cursor the retention removed) and
-     * {@code events}. A cursor beyond the newest event (another world's) reads from the start.
+     * covers skipped and unreadable events too), {@code dropped} (seq numbers after the cursor the retention removed)
+     * and {@code events}. A cursor beyond the newest event (another world's) reads from the start.
+     *
+     * <p>The lock is held only to copy references, at most {@link #HOLD} events at a time; the reader's view (rights,
+     * redaction) runs outside it, so an append on the server thread never waits on a reader's work.
      */
     public JsonObject read(List<String> patterns, long after, int limit, long waitMillis, Reader reader) throws InterruptedException {
         Patterns match = Patterns.of(patterns);
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(waitMillis);
+        long dropped;
         lock.lock();
         try {
             if (after > last) after = 0;
-            long left = TimeUnit.MILLISECONDS.toNanos(waitMillis);
-            long dropped = Math.max(0, first - after - 1);
-            JsonArray events = new JsonArray();
-            long scanned = after;
-            while (true) {
-                scanned = scan(match, scanned, limit, reader, events);
-                if (!events.isEmpty() || left <= 0) break;
-                long seen = last;
-                while (last == seen && left > 0) left = added.awaitNanos(left);
-            }
-            JsonObject page = new JsonObject();
-            page.addProperty("next", scanned);
-            page.addProperty("dropped", dropped);
-            page.add("events", events);
-            return page;
+            dropped = Math.max(0, first - after - 1);
         } finally {
             lock.unlock();
         }
+        long cursor = after;
+        JsonArray events = new JsonArray();
+        while (true) {
+            Batch batch;
+            lock.lock();
+            try {
+                batch = collect(match, cursor);
+            } finally {
+                lock.unlock();
+            }
+            for (JsonObject e : batch.events()) {
+                JsonObject seen = reader.view(e);
+                if (seen == null) continue;
+                events.add(seen);
+                if (events.size() >= limit) return page(e.get("seq").getAsLong(), dropped, events);
+            }
+            cursor = batch.upTo();
+            if (!batch.caughtUp()) continue;
+            if (!events.isEmpty()) break;
+            long left = deadline - System.nanoTime();
+            if (left <= 0) break;
+            lock.lock();
+            try {
+                while (last == cursor && left > 0) left = added.awaitNanos(left);
+            } finally {
+                lock.unlock();
+            }
+            if (last == cursor) break;
+        }
+        return page(cursor, dropped, events);
+    }
+
+    /** Events examined per hold of the lock by a read. */
+    static final int HOLD = 1024;
+
+    /** Matching events after a cursor ({@code upTo}: the seq examined up to; {@code caughtUp}: nothing newer is kept). */
+    private record Batch(List<JsonObject> events, long upTo, boolean caughtUp) {}
+
+    private static JsonObject page(long next, long dropped, JsonArray events) {
+        JsonObject page = new JsonObject();
+        page.addProperty("next", next);
+        page.addProperty("dropped", dropped);
+        page.add("events", events);
+        return page;
     }
 
     /**
-     * Add readable events after {@code after} to {@code out} until it holds {@code limit}; returns the seq read up to.
-     * Exact names read their streams' indexes (merged by seq); a pattern with {@code *} scans every kept event.
+     * Under the lock: references to the matching events after {@code after}, examining at most {@link #HOLD}. Names
+     * only read their streams' indexes (merged by seq); a pattern with {@code *} walks every kept event.
      */
-    private long scan(Patterns match, long after, int limit, Reader reader, JsonArray out) {
+    private Batch collect(Patterns match, long after) {
+        List<JsonObject> out = new ArrayList<>();
         if (!match.indexed()) {
-            for (long seq = Math.max(after + 1, first); seq <= last; seq++) {
-                JsonObject e = all.get((int) (seq - first));
-                if (match.test(key(e.get("stream").getAsString())) && add(reader, e, out) && out.size() >= limit) return seq;
+            int i = all.firstAfter(after), end = Math.min(all.size(), i + HOLD);
+            for (; i < end; i++) {
+                JsonObject e = all.get(i);
+                if (match.test(key(e.get("stream").getAsString()))) out.add(e);
             }
-            return last;
+            if (end == all.size()) return new Batch(out, last, true);
+            return new Batch(out, all.get(end - 1).get("seq").getAsLong(), false);
         }
         List<Ring> rings = new ArrayList<>();
         List<Integer> at = new ArrayList<>();
@@ -285,29 +323,24 @@ public final class Streams {
             rings.add(r);
             at.add(r.firstAfter(after));
         }
-        while (true) {
+        long upTo = after;
+        for (int taken = 0; taken < HOLD; taken++) {
             int best = -1;
             long bestSeq = Long.MAX_VALUE;
             for (int i = 0; i < rings.size(); i++) {
                 if (at.get(i) >= rings.get(i).size()) continue;
-                long s = rings.get(i).get(at.get(i)).get("seq").getAsLong();
-                if (s < bestSeq) {
-                    bestSeq = s;
+                long seq = rings.get(i).get(at.get(i)).get("seq").getAsLong();
+                if (seq < bestSeq) {
+                    bestSeq = seq;
                     best = i;
                 }
             }
-            if (best < 0) return last;
-            JsonObject e = rings.get(best).get(at.get(best));
+            if (best < 0) return new Batch(out, last, true);
+            out.add(rings.get(best).get(at.get(best)));
             at.set(best, at.get(best) + 1);
-            if (add(reader, e, out) && out.size() >= limit) return bestSeq;
+            upTo = bestSeq;
         }
-    }
-
-    private static boolean add(Reader reader, JsonObject e, JsonArray out) {
-        JsonObject seen = reader.view(e);
-        if (seen == null) return false;
-        out.add(seen);
-        return true;
+        return new Batch(out, upTo, false);
     }
 
     /** One stream's kept events after {@code after}, oldest first, without waiting (the server's own reads). */
@@ -328,7 +361,8 @@ public final class Streams {
     public JsonObject get(long seq) {
         lock.lock();
         try {
-            return seq < first || seq > last ? null : all.get((int) (seq - first));
+            int i = all.firstAfter(seq - 1);
+            return i < all.size() && all.get(i).get("seq").getAsLong() == seq ? all.get(i) : null;
         } finally {
             lock.unlock();
         }
@@ -336,7 +370,7 @@ public final class Streams {
 
     /** Write out what is queued and stop the writer (server stop). */
     public void stop() {
-        if (files != null) files.stop(last);
+        if (files != null) files.stop();
     }
 
     /** A growable ring of events in seq order. */
@@ -382,12 +416,6 @@ public final class Streams {
             head = (head + 1) & (items.length - 1);
             size--;
             return e;
-        }
-
-        void clear() {
-            items = new JsonObject[16];
-            head = 0;
-            size = 0;
         }
 
         /** The index of the first event whose seq is above {@code seq} ({@link #size} when none). */

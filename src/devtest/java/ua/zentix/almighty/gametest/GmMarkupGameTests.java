@@ -136,7 +136,7 @@ public final class GmMarkupGameTests {
             alex.teleportTo(start.getX() + 0.5, start.getY(), start.getZ() + 0.5);
             check(ChatActions.act(alex.createCommandSourceStack(), id) == 0 && at(alex, start), "once");
             // A command run as the player (execute as) is not their click.
-            gm.dispatch().invoke(GM, "say", params("{\"deliveries\": [{\"to\": \"to/all\", \"text\": \"<coords:%d %d %d>\"}]}", target.getX(), target.getY(), target.getZ())).join();
+            gm.dispatch().invoke(GM, "say", params("{\"deliveries\": [{\"to\": \"to/@all\", \"text\": \"<coords:%d %d %d>\"}]}", target.getX(), target.getY(), target.getZ())).join();
             String broadcast = ChatActions.newest().id();
             server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "execute as markup-bob run almighty act " + broadcast);
             check(at(bob, start), "only the player's own click");
@@ -204,7 +204,7 @@ public final class GmMarkupGameTests {
             // The buttons are minted first, by an agent that may speak to anyone (private: its floor is the owner).
             gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\nidentity = \"proxy\""));
             // One line to both (everyone online in this batch), so one button serves both readers.
-            String line = String.format(java.util.Locale.ROOT, "{\"deliveries\": [{\"to\": \"to/all\", \"text\": \"<action:tp %d %d %d>here</action>\"}]}",
+            String line = String.format(java.util.Locale.ROOT, "{\"deliveries\": [{\"to\": \"to/@all\", \"text\": \"<action:tp %d %d %d>here</action>\"}]}",
                     target.getX(), target.getY(), target.getZ());
             gm.dispatch().invoke(GM, "say", params(line)).join();
             String onPublic = ChatActions.newest().id();
@@ -264,7 +264,7 @@ public final class GmMarkupGameTests {
         ServerPlayer member = player(h, "run-member", memberId), builder = player(h, "run-builder", builderId);
         ua.zentix.almighty.policy.Policy before = gm.policies().current();
         try {
-            String line = "{\"deliveries\": [{\"to\": \"to/all\", \"text\": \"Want creative?\", \"buttons\": [{\"label\": \"creative\","
+            String line = "{\"deliveries\": [{\"to\": \"to/@all\", \"text\": \"Want creative?\", \"buttons\": [{\"label\": \"creative\","
                     + " \"call\": {\"tool\": \"command\", \"args\": {\"commands\": [\"gamemode creative @s\"]}}}]}]}";
             // gm's floor is the owner (it may do anything); low is an agent at the friends floor (member). The sender's
             // rights are read when the button is clicked.

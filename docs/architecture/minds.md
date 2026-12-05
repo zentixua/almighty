@@ -28,11 +28,14 @@ the deliveries; the host (`mcp/gm/host`, WP6) runs the sessions. Code: `mind/` (
 
 ## Rights
 
-A mind's rights are the host agent's (`Gate.rights`), capped by its opener's agent (`capAgent`: a mind opened by an
-agent other than the host never does more than that agent) and by every person it was opened for (`capPersons`),
-minus `drop` (`Gate.MindCap`, `RightsTable.Subject.drop`): a dropped node is missing from the table for that subject,
-a 403 with no ask. A mind a mind opens inherits its parent's caps and drops. `file:<path>` drops hide the file or folder
-from the mind (`FileTree.hide`, WP5): reads 404, lists leave it out. Drop takes rights-table node ids and `file:<path>`.
+A mind's rights are its opener's (`Gate.capped`): the host agent's, or, for a mind an agent X opened, X's as the
+table's subject (X's ceiling, floor, its own deny rows and quotas), each person it was opened for capping ceiling and
+floor (`capPersons`), minus `drop` (`Gate.MindCap`, `RightsTable.Subject.drop`): a dropped node is missing from the
+table for that subject, a 403 with no ask. A mind a mind opens inherits its parent's caps and drops. What a mind made
+keeps its rights at each use: a rule's fires (`Declarative.Creator.mind`, from its scope's root) and a button it sent
+(`Gate.holds(…, mind)`), nothing once it closed. `file:<path>` drops hide the file or folder from the mind
+(`FileTree.hide`, WP5): reads 404, lists leave it out. Drop takes rights-table node ids and `file:<path>`. The name
+`companion-<person>` is the default route's alone (`mind.open` refuses it; the route takes only its own).
 
 ## Lines, notes and `for` (C4)
 

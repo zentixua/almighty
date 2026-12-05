@@ -240,6 +240,7 @@ public final class Tools {
                 yield call("job", "id", a.get("id"), "wait", a.get("wait"));
             }
             case "bot" -> bot(a);
+            case "scope" -> scope(a);
             case "notes" -> {
                 a.allow("id", "query", "kind", "text", "offset", "limit", "memory", "keep_private", "project", "share", "players", "everyone");
                 int memory = (a.has("memory") ? 1 : 0) + (a.has("keep_private") ? 1 : 0) + (a.has("project") ? 1 : 0) + (a.has("share") ? 1 : 0);
@@ -466,6 +467,19 @@ public final class Tools {
                 yield call("bot.act", "name", a.get("name"), "actions", a.get("actions"), "replace", a.get("replace"), "wait", a.get("wait"));
             }
         };
+    }
+
+    /** One tool for the ownership tree: each action is a {@code scope.*} method, {@code list} is {@code scopes}. */
+    private static Call scope(A a) throws ToolError {
+        a.allow("action", "name", "select");
+        String action = a.string("action", "list");
+        if (!List.of("open", "use", "list", "pause", "resume", "stop", "undo").contains(action)) {
+            throw new ToolError("scope: action is open, use, list, pause, resume, stop or undo, not '" + action + "'");
+        }
+        if (!action.equals("undo")) a.only("scope " + action, "select");
+        if (action.equals("list")) return call("scopes", "name", a.get("name"));
+        a.need("name");
+        return call("scope." + action, "name", a.get("name"), "select", a.get("select"));
     }
 
     private static JsonObject strip(JsonObject args, String... keys) {

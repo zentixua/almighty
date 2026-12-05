@@ -169,6 +169,17 @@ public final class Areas {
             return agent;
         }
 
+        /** The scope its {@code area.prepare} joined ({@code scope/Scopes}): a stop of it releases the area. */
+        private String scope;
+
+        public void scope(String scope) {
+            this.scope = scope;
+        }
+
+        public String scope() {
+            return scope;
+        }
+
         public boolean released() {
             return released;
         }
@@ -181,6 +192,7 @@ public final class Areas {
             JsonObject out = new JsonObject();
             out.addProperty("id", id);
             out.addProperty("owner", owner);
+            if (scope != null) out.addProperty("scope", scope);
             out.addProperty("dimension", Mc.id(level.dimension()).toString());
             JsonArray from = new JsonArray();
             from.add(minX + MARGIN);
@@ -261,6 +273,24 @@ public final class Areas {
                 ttlTicks <= 0 ? Long.MAX_VALUE : now + ttlTicks);
         leases.put(lease.id, lease);
         return lease;
+    }
+
+    /** Prepared areas still held, by id, with the scope each joined (a scope's list). */
+    public Map<String, String> scoped() {
+        Map<String, String> out = new LinkedHashMap<>();
+        for (Lease l : leases.values()) if (l.agent() != null && l.scope != null && !l.released()) out.put(String.valueOf(l.id), l.scope);
+        return out;
+    }
+
+    /** A scope's stop: release the prepared areas whose scope {@code in} accepts; their ids. */
+    public java.util.List<String> releaseIn(java.util.function.Predicate<String> in) {
+        java.util.List<String> ids = new java.util.ArrayList<>();
+        for (Lease l : java.util.List.copyOf(leases.values())) {
+            if (l.agent() == null || l.released() || !in.test(l.scope)) continue;
+            l.release();
+            ids.add(String.valueOf(l.id));
+        }
+        return ids;
     }
 
     /** Areas {@code agent} prepared that are still held ({@code area.prepare}). */

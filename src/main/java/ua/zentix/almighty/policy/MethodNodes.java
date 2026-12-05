@@ -68,6 +68,10 @@ public final class MethodNodes {
             case "bot.act" -> payload(p) ? Node.BOTS_ADMIN : Node.BOTS;
             case "bot.remove" -> Node.BOTS;
             case "audit" -> Node.AUDIT;
+            // One's own scopes: opening, using, listing, pausing and stopping them only orders or reduces what one does;
+            // undoing them reverts changes, as undo does (each change still with the caller's own right to revert it).
+            case "scopes", "scope.open", "scope.use", "scope.pause", "scope.resume", "scope.stop" -> Node.KNOWLEDGE;
+            case "scope.undo" -> Node.BUILD;
             case "file", "role", "grant" -> Node.POLICY;
             // E6.6: listing packs is a look; a required pack (declining disconnects) is its own, the owner's by default.
             case "pack" -> {

@@ -29,6 +29,8 @@ final class Program {
     final java.util.UUID requester;
     /** The agent whose call gave this program ({@code internal} for scripts and rules): its work is that agent's (E3.6). */
     String agent = "internal";
+    /** The scope it joined ({@code scope/Scopes}): a stop of it cancels the program, a pause holds it in place. */
+    String scope;
 
     Program(long id, List<Steps.Step> steps) {
         this(id, steps, null);
@@ -99,6 +101,7 @@ final class Program {
         JsonObject o = new JsonObject();
         o.addProperty("program", id);
         o.addProperty("state", state);
+        if (scope != null) o.addProperty("scope", scope);
         o.addProperty("steps_done", index);
         o.addProperty("steps", steps.size());
         if (error != null) o.addProperty("error", error);

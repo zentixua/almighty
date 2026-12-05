@@ -26,6 +26,9 @@ const CFG = {
   effort: env.GM_EFFORT ?? 'low',
   workerModel: env.GM_WORKER_MODEL ?? 'claude-sonnet-5-5',
   control: Number(env.GM_CONTROL_PORT ?? 25710),
+  // At most this many Claude Code processes at once (0 = no limit): before a mind starts, the least recently used idle
+  // mind (no turn running, no background task) is parked and resumes on its next line. Check 6 modes only (box memory).
+  liveMax: Number(env.GM_LIVE_MAX ?? 0),
   // Only these players' lines and stops (several hosts on one server in one measurement); empty = everyone.
   players: new Set((env.GM_PLAYERS ?? '').split(',').map(x => x.trim()).filter(Boolean)),
   // "name,name=model;name=model": a companion's model by player (a second model in the same run)
@@ -74,10 +77,20 @@ export class Host {
     m = new Mind(rec, {
       st: this.st, bridgeUrl: CFG.bridge, token: this.bridge.token, workerModel: CFG.workerModel,
       shim: (n) => shimFor(this, n), hooks: (n) => this.hooks(n), onMessage: (n, msg) => this.onMessage(n, msg),
+      beforeStart: (n) => this.makeRoom(n),
     });
     this.minds.set(name, m);
     this.st.ev('mind_open', { mind: name, player: o.player, by: o.by });
     return m;
+  }
+
+  makeRoom(starting: string) {
+    if (!CFG.liveMax) return;
+    const live = [...this.minds.values()].filter(m => m.alive && m.name !== starting);
+    if (live.length < CFG.liveMax) return;
+    const idle = live.filter(m => !m.busy && !(this.st.s.minds[m.name]?.tasks ?? []).length).sort((a, b) => a.lastUsed - b.lastUsed);
+    if (idle.length) idle[0].park();
+    else this.st.ev('live_max_exceeded', { starting, live: live.map(m => m.name) });
   }
 
   closeMind(name: string) {

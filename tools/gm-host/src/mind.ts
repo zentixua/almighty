@@ -14,6 +14,7 @@ export interface MindEnv {
   shim: (mind: string) => any;            // the in-process MCP server for this mind (identity bound by closure)
   hooks: (mind: string) => Record<string, { matcher?: string; hooks: HookCallback[] }[]>;
   onMessage: (mind: string, m: any) => void;
+  beforeStart?: (mind: string) => void;   // a mind's process is about to start (the host may park another)
 }
 
 // Methods a mind may not reach through `call`: other players' lines and memory are the host's to route (Stream and
@@ -27,6 +28,8 @@ export class Mind {
   busy = false;
   alive = false;
   private closed = false;
+  private gen = 0;          // one per query(): a parked query's generator and loop end without touching the next
+  lastUsed = Date.now();
 
   constructor(public rec: MindRec, private env: MindEnv) {}
 
@@ -37,8 +40,9 @@ export class Mind {
     const cwd = path.join(st.dir, 'minds', this.name);
     fs.mkdirSync(cwd, { recursive: true });
     const self = this;
+    const gen = ++this.gen;
     async function* input(): AsyncGenerator<SDKUserMessage> {
-      while (!self.closed) {
+      while (!self.closed && self.gen === gen) {
         while (self.q.length) { const m = self.q.shift()!; self.busy = true; yield m; }
         await new Promise<void>(r => (self.wake = r));
       }
@@ -95,12 +99,14 @@ export class Mind {
       } catch (e) {
         st.ev('mind_error', { mind: this.name, err: String(e).slice(0, 1000) });
       } finally {
-        this.alive = false;
+        if (this.gen === gen) this.alive = false;
       }
     })();
   }
 
   push(text: string, opts: { origin?: any; priority?: 'now' | 'next' | 'later' } = {}) {
+    this.lastUsed = Date.now();
+    if (!this.alive && !this.closed) this.env.beforeStart?.(this.name);
     if (!this.alive && !this.closed) this.start();
     this.q.push({
       type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null,
@@ -112,6 +118,17 @@ export class Mind {
   async interrupt() {
     if (!this.query || !this.alive) return null;
     return this.query.interrupt();
+  }
+
+  /** Park an idle mind: its Claude Code process ends; the next line resumes the same session (`resume`, as after a
+   * host restart). Only called when the mind has no turn running and no background task. */
+  park() {
+    if (!this.alive) return;
+    this.gen++;
+    this.alive = false;
+    this.wake?.();
+    try { this.query?.close?.(); } catch { /* already gone */ }
+    this.env.st.ev('mind_park', { mind: this.name, session: this.rec.sessionId });
   }
 
   close() {

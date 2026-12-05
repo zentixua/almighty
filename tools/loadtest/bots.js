@@ -11,7 +11,7 @@
 //   POST /quit {names}         log out (no reconnect)
 // The log keeps only what a load test needs: lines that name the game master (its replies, public or private),
 // the action bar (its status line: "heard you · thinking…", "used its budget"), when it changes for that player
-// and every 10 s while it stays, and connection events. Other players' public chat is left out (with 50 players it is most of the traffic).
+// and every 10 s while it stays, and connection events (BOT_LOG_ALL=1: every chat line). Other players' public chat is left out (with 50 players it is most of the traffic).
 const mineflayer = require('mineflayer');
 const http = require('http');
 const MC_HOST = process.env.MC_HOST || '127.0.0.1';
@@ -20,11 +20,28 @@ const BOTS_PORT = Number(process.env.BOTS_PORT || 25700);
 const GM = process.env.GM_NAME || 'Almighty';
 const LOCALE = process.env.BOT_LOCALE || 'en_us';
 const MC_VERSION = process.env.MC_VERSION || '1.21.1';
+const LOG_ALL = !!process.env.BOT_LOG_ALL;   // also other players' public chat (small casts: whether a muted line reached anyone)
 const log = [];
 const bots = {};
 const names = new Set();
 const quit = new Set();
 const lastBar = {};
+
+// The buttons in a line (run_command click events, e.g. the mod's "/almighty act <id>"), with their label, so a driver
+// can click one by typing its command (what a client does on a click).
+function acts(json) {
+  const out = [];
+  const text = c => typeof c === 'string' ? c : !c || typeof c !== 'object' ? '' :
+    (c.text || '') + (Array.isArray(c.extra) ? c.extra.map(text).join('') : '');
+  const walk = c => {
+    if (!c || typeof c !== 'object') return;
+    const ce = c.clickEvent || c.click_event;
+    if (ce && ce.action === 'run_command') out.push({ cmd: ce.value || ce.command, label: text(c).slice(0, 80) });
+    for (const k of ['extra', 'with']) if (Array.isArray(c[k])) c[k].forEach(walk);
+  };
+  walk(json);
+  return out;
+}
 
 function push(e) { log.push(e); if (log.length > 200000) log.splice(0, 50000); }
 
@@ -44,8 +61,9 @@ function connect(name) {
       if (!text.includes(GM)) return;
       return push({ t: now, player: name, position, text });
     }
-    if (!text.includes(GM)) return;
-    push({ t: Date.now(), player: name, position, text });
+    if (!text.includes(GM) && !LOG_ALL) return;
+    const a = acts(msg.json);
+    push(a.length ? { t: Date.now(), player: name, position, text, acts: a } : { t: Date.now(), player: name, position, text });
   });
   b.on('kicked', r => push({ t: Date.now(), player: name, kind: 'kicked', reason: JSON.stringify(r).slice(0, 300) }));
   b.on('error', e => push({ t: Date.now(), player: name, kind: 'error', reason: String(e.message).slice(0, 300) }));

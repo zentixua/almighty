@@ -57,9 +57,9 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   (`EffectTable`: longest prefix, kinds by target self|others|entities|none, later files and datapacks override;
   vanilla's in `data/minecraft/almighty/effects/vanilla.json`; none → `mods`), whom it targets (selectors and game
   profiles resolved per fork: the requester and their pets or vehicle, another player and theirs, a named mob counts
-  as someone's, else entities; bots are entities), its arguments in plain words for questions, receipts and the
-  memory's privacy label (`Effect.args`, `policy/Facts`, `memory/Personal`; never a decision; the effects each call was
-  decided on are described by its change, `DecidedCalls`: bounded facts and a running privacy label, not the effects), places, quota amounts, explosives (`#almighty:explosive` summoned: TNT, crystals, fireballs, wither skulls, lightning (G86); G65: a block in the block tag
+  as someone's, else entities; bots are entities), its arguments in plain words for questions, receipts
+  (`Effect.args`, `policy/Facts`; never a decision; the effects each call was
+  decided on are described by its change, `DecidedCalls`: bounded facts, not the effects), places, quota amounts, explosives (`#almighty:explosive` summoned: TNT, crystals, fireballs, wither skulls, lightning (G86); G65: a block in the block tag
   `#almighty:explosive` placed by setblock or fill, and an entity's NBT that explodes: explosive `Passengers`, `ignited`,
   `ExplosionRadius`/`ExplosionPower` as the size, `EffectReader.explosiveNbt`), a
   move of another player to a deadly place (G74, G94: below the floor, into lava, fire or a wall, a fall of 20 blocks;

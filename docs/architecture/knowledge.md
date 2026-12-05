@@ -19,7 +19,7 @@ What the GM is told: the base instruction, house norms, roles, profiles, setup b
   every GM): `requests.take` returns it as `role` (trusted, beside the untrusted `context`) and the runner sends it first
   in a new session (it falls back to `almighty:game_master` on a mod without `almighty:base`). House norms (`knowledge/Norms`): `<world>/almighty/norms.md`, at most `[defaults] norms_max_chars` (1,000) characters, served as
   note `server:norms`, in `status.norms` and as `norms` beside every `events` page holding an addressed message (the
-  per-request digest, plan M4); written only by an owner origin (`notes {id: "server:norms", text}` with the owner's
+  per-request digest, plan M4); written only by an owner origin (`file {action: "write", path: "norms.md", text}` with the owner's
   ticket, `file` path `norms.md`, the console), with history in `norms.history/` and `file {action: "undo", path:
   "norms.md"}`; a norms write changes no right. Profiles (`policy/Profiles`): templates
   `data/<ns>/almighty/profiles/<name>.toml` (creative-friends, survival-friends, rp, minigames, public, skyblock,
@@ -41,13 +41,14 @@ What the GM is told: the base instruction, house norms, roles, profiles, setup b
   (`kind: "lan_guest"`, `lan = "asked"` in world.toml) telling the agent to ask the host once (`GmSetupGameTests`,
   `SetupSummaryTest`).
 
-- `knowledge/`: what the agent learns about this server, one method `notes`. `Notes`: notes from mods and
-  datapacks (`data/<namespace>/almighty/notes/<name>.md` in the server's current data, refreshed after `/reload`,
-  id `<namespace>:<name>`; a datapack overrides a mod note at the same path, an empty file removes it), the
-  owner's `config/almighty/notes/` (`server:<name>`) and world notes `<world>/almighty/notes/` (`world:<name>`,
-  written by agents with server-set provenance `author`, `requester`, `confirmed`, `updated` that the text cannot
-  forge). Optional Agent Skills frontmatter (`name`, `description`); without it the first line is the description.
-  Progressive disclosure: the index carries ids and descriptions only, `notes {id}` one note. `Catalog`: the live
+- `knowledge/`: what the agent learns about this server, read through `file` (WP5; [documents](documents.md#the-file-tree)).
+  `Notes`: notes from mods and datapacks (`data/<namespace>/almighty/notes/<name>.md` in the server's current data,
+  refreshed after `/reload`; a datapack overrides a mod note at the same path, an empty file removes it), served by
+  `Knowledge.manual` as the read-only files `notes/<namespace>/<name>.md` (the base with the default agent's role
+  first). What agents learn goes into world files (`notes/`, `skills/`, `world/`); the owner's server notes and the
+  world notes with provenance are gone. Optional Agent Skills frontmatter (`name`, `description`); without it the
+  first line is the description. Progressive disclosure: `file list` carries paths and first lines only,
+  `file read` one note. `Catalog` (`catalog/<kind>` in the tree, `Knowledge.catalog`): the live
   catalog (mods, registries, tags, recipes, commands, events, mod config without secret-like keys); registries
   off the server thread (recipe types too), what `/reload` replaces (loot table ids, advancements with title and parent)
   snapshotted on it once per reload, recipe details off it; paged.

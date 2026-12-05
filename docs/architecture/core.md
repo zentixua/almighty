@@ -63,7 +63,7 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   `#almighty:explosive`, or one per fork of a table's `world.explosive` command), `explosive_size` (the argument an
   effect table names, `{"kind": …, "size": "<argument>"}`), `blocks`, `summons`; over → 429 `limit` with `limit`,
   `used`, `needs`, `window_minutes`, `who_can_allow` (the owners) and `plain`, never a question; so does every 429 of an
-  owner default, `quota`, `areas`, `max_rules` and `max_world_notes` (429 `limit`), `rate`, `jobs` and the admin asks' `ask_limit` too
+  owner default, `quota`, `areas`, `max_rules` and `max_files` (429 `limit`), `rate`, `jobs` and the admin asks' `ask_limit` too
   (G34, G56; a player's 3 waiting questions and 1000 in all are stability caps marked `hard`: "No right on this server
   allows it") (`Dispatch.ownerDefault`, `DispatchTest.everyPolicyRefusalSaysWhoCanAllowIt`). Live caps
   (`EffectDecisions.liveCaps`, at decision time when a call or a rule's filled command summons living entities, by default
@@ -77,7 +77,7 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   charges every `rate` row (`Bots` charges its minutes there) and `liveCaps` reads the `live` ones. Tests: `UsageTest`, `LadderTest`,
   `EffectTableTest.sizeArgumentNamed`, GameTest `GmCapsGameTests`. Idempotency: `/rpc` body `key` (≤ 128 characters): the same agent's repeat of a call
   with effects within 10 minutes returns the first result (joining it if still running); the same key for a
-  different call → 409; read-only calls (`Api.readOnly`; `notes` with `text` writes) ignore keys (images are never kept); a failed call
+  different call → 409; read-only calls (`Api.readOnly`; `file` write, undo and purge are not) ignore keys (images are never kept); a failed call
   forgets its key. Vanilla caps one `fill`/`clone` at 32 768 blocks; one agent call may fill/clone/fillbiome at most 131 072
   positions in all (`act/CommandVolume`, 400 "use build"): larger work uses `build`. The volume is read from the parse
   (E2.10): each box from its parsed corners per `execute` fork, summed over the forks (`CommandWalk.Walked.volume`

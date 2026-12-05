@@ -34,10 +34,6 @@ mistake keeps the current settings, and the log names the key.
 | `feed.max_open_requests` | `512` | Players' requests open at once. Past it the oldest waiting one is dropped and its player told; if all are being answered, the new message is. |
 | `feed.kept_lines` | `8` | Lines kept for a player who is offline (the game master's replies, receipts, dropped requests) and told at their next join. Past it the oldest go, and the player is told how many. |
 | `feed.request_idle_minutes` | `60` | A waiting request nobody took, with no new message for this long, is dropped and its player told. A request whose every message was already answered closes quietly instead (also when room is needed for a new one). |
-| `memory.transcript`, `memory.observations` | `200`, `100` | Per player: lines kept of their talk with the game master, and what it learned about them. The newest are kept. |
-| `memory.agreements_per_player` | `30` | Per player: agreements kept (permissions, promises, rules about their things). The newest are kept; when one more pushes the oldest out, `status` counts it, the server log says so (at most hourly), and the game master's call that wrote it names the agreement that went. |
-| `memory.exchanges` | `10` | Recent exchanges given to the game master word for word with each request: more means better recall and more tokens. |
-| `memory.log`, `memory.projects` | `2000`, `200` | For all players together: what the game master did, and shared project notes. The oldest go first, `status` counts them, and the server log says so (at most hourly). |
 | `consistency.hold_seconds` | `60` | The game master's block work for one player's request holds its place while it runs and this many seconds after: another player's request there is refused as busy and the game master tells that player whose work is there, so two requests never silently overwrite each other. One player's own requests never block each other. 0: off. |
 | `consistency.global_window_seconds` | `60` | When another request changes the same global setting (time, weather, a game rule, difficulty, the world border) within this many seconds of a player's request, the server tells that player what holds now. 0: never. |
 | `consistency.global_settle_ms` | `1000` | A change of a global setting answers the game master after this many ms (counted in server ticks of 50 ms), with the state then, so it tells its player the true end state. |
@@ -76,7 +72,7 @@ game master proposes the change, so it waits for you.
 | `lag_hold_seconds` | `10` | How long the average must stay over (or back under) that line before the guard turns on (or off). |
 | `lag_pauses_rules` | `true` | While the guard is on, rules made below the owner pause and the bots they drive stop. The game master's own work is always cut to a quarter while it is on. |
 | `norms_max_chars` | `1000` | The house norms' length in characters. The game master reads them beside every message addressed to it, so longer norms cost more of its attention. |
-| `max_world_notes` | `500` | World notes the agents may keep (`world:<name>`). |
+| `max_files` | `2000` | Files the game masters may keep in the world (memory, games, skills, notes; not the owner's tables). |
 
 ## Stability caps
 

@@ -12,7 +12,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   ladder `Role`: policy owners (verified) → owner, op level ≥ 3 → admin, 2 → builder, verified → member on friends
   and guest otherwise, unverified → guest whatever a plugin says). `Gate` (a `Dispatch` check after the deny list
   and pause): every method maps to a node (`MethodNodes.node`, parameters refine it: `see` a player, `rule.add` with
-  script, creative bots, payloads, `notes` with text); none → refused. Rights: no `for` → the agent's trust floor
+  script, creative bots, payloads, `file` writes); none → refused. Rights: no `for` → the agent's trust floor
   (private: = ceiling; friends: member; public: guest; or `floor`); `for: <ticket>` → that player's rights, capped
   by the ceiling (a ticket only narrows). `say` needs `speak.all` unless it is a chat/actionbar reply to the ticket's
   player alone; `entities` needs `observe.players` unless it asks for a non-player type; `undo`/`cancel` of another
@@ -43,7 +43,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   `Caller.requester` (from a valid `for`, set in `Dispatch`) travels with the call: jobs record `requester`, and a
   receipt ("[Almighty] Done for you: … [Undo]") reaches that player once per request (`feed/Receipts` decides when, `feed/ReceiptSender` sends it: when every job
   its calls started has finished and no change of it is still open, after 5 s without a call or at once after the
-  agent's reply with that ticket; bookkeeping such as `say`, `area.*`, `notes`, `pending`, `events`, `cancel` never
+  agent's reply with that ticket; bookkeeping such as `say`, `area.*`, `file`, `pending`, `events`, `cancel` never
   makes one; a failed or stopped job's call is left out), with a soft sound; its [Undo] (and `/gm undo`) reverts every
   undoable change of that request, newest first, each after the one before finished (`ReceiptSender.requestChanges`; the group is kept in the journal's index (`group`),
   so [Undo] still reverts the whole request after a restart; the request's own `undo` calls are no members, G85: the newest change holds the list, members name it in
@@ -154,7 +154,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   policy; larger ones are a grant in `PolicyEdits`): `script_ms_below_owner` 50, `rule_budget_ms_below_owner` 2.5,
   `rule_ttl_days_below_owner` 7, `max_rules` 100, `max_areas_per_agent` 16, `conversation_seconds` 180,
   `admin_asks_per_hour` 20, `admin_ask_minutes` 10, `direct_asks_per_admin` 3, `owner_asks_per_hour` 6,
-  `digest_minutes` 10, and the lag guard's `lag_margin_ms` 0, `lag_hold_seconds` 10, `lag_pauses_rules` true, `norms_max_chars` 1000, `max_world_notes` 500 (G56; the budget cut
+  `digest_minutes` 10, and the lag guard's `lag_margin_ms` 0, `lag_hold_seconds` 10, `lag_pauses_rules` true, `norms_max_chars` 1000, `max_files` 2000 (G56; the budget cut
   stays the stability part, `LagGuardTest.theOwnersMarginAndHold`) (`PolicyTest.defaultsParse`, `AddressingTest.conversationWindowIsTheOwnersDefault`,
   `ConfirmationsTest.adminAskLimitsAreTheOwnersDefaults`); stability caps stay constants, listed in
   docs/guide/configuration.md. Role ladder without a plugin: `/almighty role <player> <role|clear>
@@ -230,7 +230,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   One decision path (#590): what was a direct role check is a row or reads the table. A rule that cancels an event with
   no place (chat, a command) everywhere needs `almighty.rules.everywhere` (owner by default; `rule.add` and each fire,
   `RuleActions.cancel`). An undo of a change that wrote files checks every document it wrote
-  (`ConfigFiles.walksBack`): norms, roles, the owner's notes and scripts by the area's `file.<area>` row at a request;
+  (`ConfigFiles.walksBack`): norms, roles and scripts by the area's `file.<area>` row at a request;
   anything else, a path the list does not name included, only the owner (a step back may grant). Whether the agent's ceiling allows a node
   (an ask can be offered; "beyond what this game master may ever do") is the compiled table's answer for the ceiling's
   role through that agent (`Gate.ceilingHolds`: its own `grant`/`deny` rows count; `GateTest.theCeilingIsReadFromTheTable`),

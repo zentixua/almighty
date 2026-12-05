@@ -115,7 +115,7 @@ class ToolsTest {
 
     @Test
     void definitionsCoverTheToolsWithHints() {
-        assertEquals(Set.of("status", "entities", "command", "say", "script", "rule", "events", "view", "build", "area", "job", "scope", "bot", "file", "call"),
+        assertEquals(Set.of("status", "entities", "command", "say", "script", "rule", "events", "view", "build", "area", "job", "scope", "mind", "bot", "file", "call"),
                 Tools.names());
         for (var e : Tools.list(Profile.FULL)) {
             JsonObject t = e.getAsJsonObject();
@@ -147,6 +147,7 @@ class ToolsTest {
                 java.util.Map.entry("job", List.of("{}", "{\"id\":1}", "{\"id\":1,\"cancel\":true}")),
                 java.util.Map.entry("bot", List.of("{}", "{\"action\":\"spawn\",\"name\":\"Bob\"}")),
                 java.util.Map.entry("scope", List.of("{}", "{\"action\":\"stop\",\"name\":\"war\"}")),
+                java.util.Map.entry("mind", List.of("{}", "{\"action\":\"close\",\"name\":\"judge\"}")),
                 java.util.Map.entry("file", List.of("{}", "{\"action\":\"write\",\"path\":\"world/x.md\",\"text\":\"t\"}")),
                 java.util.Map.entry("call", List.of("{\"method\":\"players\"}", "{\"method\":\"give\",\"params\":{\"item\":\"bread\"}}")));
         assertEquals(Tools.names(), samples.keySet(), "a sample for every tool");
@@ -169,27 +170,36 @@ class ToolsTest {
                 .filter(t -> t.get("name").getAsString().equals("say")).findFirst().orElseThrow();
         assertFalse(say.getAsJsonObject("annotations").get("destructiveHint").getAsBoolean(), "say is not destructive");
     }
-    /** Scaling X1/X2: requests fold into events, and every tool passes lease through (WP5: the memory is files). */
+    /**
+     * gm-sessions WP3: requests and leases are gone; events, say and every tool keep only what minds use (for is a
+     * person's name), and the host protocol is never a tool.
+     */
     @Test
-    void requestsFoldIntoExistingTools() throws Tools.ToolError {
-        Tools.Call take = route("events", "{\"request\":\"take\",\"lane\":\"talk\",\"wait\":25}");
-        assertEquals("requests.take", take.method());
-        assertEquals("talk", take.params().get("lane").getAsString());
-        Tools.Call beat = route("events", "{\"request\":\"heartbeat\",\"lease\":\"l1\"}");
-        assertEquals("requests.heartbeat", beat.method());
-        assertEquals("l1", beat.params().get("lease").getAsString());
-        assertEquals("requests.handoff", route("events", "{\"request\":\"handoff\",\"lease\":\"l1\",\"lane\":\"master\",\"note\":\"n\"}").method());
-        assertEquals("requests.done", route("events", "{\"request\":\"done\",\"lease\":\"l1\"}").method());
+    void noRequestsLeasesOrHostProtocolInTools() throws Tools.ToolError {
+        assertThrows(Tools.ToolError.class, () -> route("events", "{\"request\":\"take\"}"), "no request queue");
+        assertThrows(Tools.ToolError.class, () -> route("say", "{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"ok\"}],\"done\":true}"));
         assertThrows(Tools.ToolError.class, () -> route("say", "{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"ok\"}],\"keep_private\":\"prank\"}"),
                 "WP5: privacy is a file's readers");
-        assertThrows(Tools.ToolError.class, () -> route("events", "{\"request\":\"handoff\",\"lease\":\"l1\"}"), "handoff needs a lane");
-        assertThrows(Tools.ToolError.class, () -> route("events", "{\"lane\":\"talk\"}"), "lane only with request");
-        assertEquals("l1", route("file", "{\"action\":\"read\",\"path\":\"memory/lena/a.md\",\"lease\":\"l1\"}").params().get("lease").getAsString());
-        assertEquals("l1", route("command", "{\"commands\":[\"time set day\"],\"lease\":\"l1\"}").params().get("lease").getAsString());
+        assertThrows(Tools.ToolError.class, () -> route("call", "{\"method\":\"host.poll\"}"), "host.* is the host's, on /rpc");
+        assertEquals("Alex", route("command", "{\"commands\":[\"time set day\"],\"for\":\"Alex\"}").params().get("for").getAsString());
         for (var t : Tools.list(Profile.FULL)) {
-            assertTrue(t.getAsJsonObject().getAsJsonObject("inputSchema").getAsJsonObject("properties").has("lease"), t.toString());
+            assertFalse(t.getAsJsonObject().getAsJsonObject("inputSchema").getAsJsonObject("properties").has("lease"), t.toString());
         }
-        assertTrue(ua.zentix.almighty.Api.readOnly("requests.take", new com.google.gson.JsonObject()), "events stays read-only");
+    }
+
+    /** gm-sessions WP3 (S6 mind.json): one mind tool; each action its method, taking only its own arguments. */
+    @Test
+    void mindActionsAreMethods() throws Tools.ToolError {
+        call("mind", "{}", "minds", "{}");
+        call("mind", "{\"action\":\"open\",\"name\":\"judge\",\"brief\":\"b\",\"model\":\"sonnet\",\"drop\":[\"file:games/bb\"]}",
+                "mind.open", "{\"name\":\"judge\",\"brief\":\"b\",\"model\":\"sonnet\",\"drop\":[\"file:games/bb\"]}");
+        call("mind", "{\"action\":\"set\",\"name\":\"judge\",\"budget_usd\":2}", "mind.set", "{\"name\":\"judge\",\"budget_usd\":2}");
+        call("mind", "{\"action\":\"close\",\"name\":\"judge\"}", "mind.close", "{\"name\":\"judge\"}");
+        assertThrows(Tools.ToolError.class, () -> route("mind", "{\"action\":\"open\",\"name\":\"judge\"}"), "open needs a brief");
+        assertThrows(Tools.ToolError.class, () -> route("mind", "{\"action\":\"close\",\"name\":\"judge\",\"brief\":\"b\"}"), "close takes only name");
+        assertThrows(Tools.ToolError.class, () -> route("mind", "{\"action\":\"fork\"}"));
+        call("scope", "{\"action\":\"open\",\"name\":\"war\",\"budget_usd\":5}", "scope.open", "{\"name\":\"war\",\"budget_usd\":5}");
+        assertThrows(Tools.ToolError.class, () -> route("scope", "{\"action\":\"stop\",\"name\":\"war\",\"budget_usd\":5}"), "budget only on open");
     }
 
     /** gm-sessions C2: one scope tool; list is the read-only scopes, every other action its scope.* method. */

@@ -56,11 +56,11 @@ public final class Api {
     }
     private static final Logger LOG = LogUtils.getLogger();
     /**
-     * Which bridge pool serves a method ({@link ua.zentix.almighty.bridge.Lanes}): parked polls (the feed, a worker
-     * waiting for a request) apart from the methods that may wait for a job, a player's answer or a web page, both
+     * Which bridge pool serves a method ({@link ua.zentix.almighty.bridge.Lanes}): parked polls (the streams, the GM host
+     * waiting for its minds' items) apart from the methods that may wait for a job, a player's answer or a web page, both
      * apart from ordinary calls.
      */
-    public static final ua.zentix.almighty.bridge.Lanes LANES = new ua.zentix.almighty.bridge.Lanes(java.util.Set.of("events", "requests.take"),
+    public static final ua.zentix.almighty.bridge.Lanes LANES = new ua.zentix.almighty.bridge.Lanes(java.util.Set.of("events", "host.poll"),
             java.util.Set.of("job", "build", "undo", "area.prepare", "map", "look", "see", "bot.act", "bot.spawn", "pending", "web.read"));
 
     /**
@@ -89,9 +89,9 @@ public final class Api {
     public static final java.util.Set<String> READ_ONLY = java.util.Set.of(
             "status", "players", "player", "entities", "blocks", "map", "look", "see", "jobs", "job", "areas",
             "bots", "bot", "ships", "rules", "event.types", "events", "audit", "pending", "changes", "web.read",
-            // Requests change the queue, not the world: no journal change, no audit line per heartbeat, allowed while paused.
-            "requests.take", "requests.heartbeat", "requests.handoff", "requests.done", "requests.limit",
-            "scopes");
+            // The host protocol (C5) moves deliveries, not the world: no journal change, allowed while the host's agent is paused.
+            "host.poll", "host.minds", "host.session", "host.ack", "host.report", "host.stopped", "host.limit",
+            "scopes", "minds");
 
     private Api() {}
 
@@ -127,7 +127,6 @@ public final class Api {
                 style.addProperty("reply_privately", profile.style().replyPrivately(server.getPlayerCount()));
                 s.add("style", style);
                 if (setup != null) s.add("setup", setup);
-                s.add("requests", gm.requests().describe());
                 var voice = ua.zentix.almighty.voice.Voice.of(server);
                 if (voice != null) s.add("voice", voice.status());
                 // How full the bridge's pools are, and what they refused since start (VISION V21: proven by numbers).
@@ -304,7 +303,7 @@ public final class Api {
         m.put("bot", a -> {
             String name = a.string("name");
             long after = a.longValue("after", 0, 0, Long.MAX_VALUE);
-            java.util.function.Predicate<java.util.UUID> heard = ApiRequests.heardBy(gm, a.caller());
+            java.util.function.Predicate<java.util.UUID> heard = ApiStreams.heardBy(gm, a.caller());
             return gm.onMain(() -> gm.bots().get(name).describe(after, heard));
         });
         m.put("bot.spawn", a -> {
@@ -350,7 +349,7 @@ public final class Api {
                 throw new RpcException(403, "policy", "A rule cannot be made through an admin's approval: rules act for their own creator");
             }
             ua.zentix.almighty.rules.Declarative.Creator creator = creator(gm, a);
-            boolean owner = creator.agent() == null || gm.gate().role(creator.agent(), creator.player()) == ua.zentix.almighty.policy.Role.OWNER;
+            boolean owner = creator.agent() == null || gm.gate().role(creator.agent(), creator.player(), creator.mind()) == ua.zentix.almighty.policy.Role.OWNER;
             Rules.Spec spec = Rules.parse(a, creator, owner, System.currentTimeMillis());
             // Event fields in the feed carry players' names and places (final audit M1): below owner, observe.players.
             if (!owner && spec.writesFields()) {
@@ -376,7 +375,7 @@ public final class Api {
                 }
             }
             ua.zentix.almighty.rules.Declarative.Creator mine = creator;
-            boolean admin = owner || gm.gate().holds(creator.agent(), creator.player(), ua.zentix.almighty.policy.Node.UNDO_ANY);
+            boolean admin = owner || gm.gate().holds(creator.agent(), creator.player(), ua.zentix.almighty.policy.Node.UNDO_ANY, creator.mind());
             java.util.List<String> templates = new java.util.ArrayList<>();
             if (spec.decl() != null && !owner) for (ua.zentix.almighty.rules.Declarative.Action c : spec.decl().actions("command")) templates.add(c.text());
             return gm.onMain(() -> {
@@ -388,7 +387,7 @@ public final class Api {
         m.put("rule.remove", a -> {
             // Without undo.any (an admin's by default), only rules made for you (the same player, or the same agent unasked).
             ua.zentix.almighty.rules.Declarative.Creator me = creator(gm, a);
-            boolean admin = me.agent() == null || gm.gate().holds(me.agent(), me.player(), ua.zentix.almighty.policy.Node.UNDO_ANY);
+            boolean admin = me.agent() == null || gm.gate().holds(me.agent(), me.player(), ua.zentix.almighty.policy.Node.UNDO_ANY, me.mind());
             return gm.onMain(() -> gm.rules().remove(a, c -> admin || sameCreator(c, me)));
         });
         m.put("rules", a -> gm.onMain(() -> gm.rules().describe()));
@@ -407,15 +406,9 @@ public final class Api {
                             && (method == null || e.get("method").getAsString().equals(method))));
         });
         ApiStreams.register(gm, m);
-        ApiRequests.register(gm, m);
+        // The minds and the host protocol (gm-sessions WP3, C5).
+        ua.zentix.almighty.mind.MindMethods.add(gm, m);
         return m;
-    }
-
-    /** A lane name: lowercase letters, digits, - and _. */
-    static String lane(Args a, String fallback) throws RpcException {
-        String lane = a.string("lane", fallback);
-        if (lane != null && !lane.matches("[a-z0-9_-]{1,32}")) throw RpcException.badRequest("lane: lowercase letters, digits, - and _ (talk, master …)");
-        return lane;
     }
 
     /** The same rule creator: the same player, or the same agent unasked (the owner's rules are nobody's below admin). */

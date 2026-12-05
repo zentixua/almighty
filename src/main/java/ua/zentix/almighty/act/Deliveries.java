@@ -165,9 +165,8 @@ public final class Deliveries {
         } catch (ua.zentix.almighty.mcp.Tools.ToolError err) {
             throw RpcException.badRequest("deliveries[" + i + "].buttons.call: " + err.getMessage());
         }
-        // The clicker's own request: the sender's ticket or lease never rides along.
+        // The clicker's own request: the sender's for never rides along.
         routed.params().remove("for");
-        routed.params().remove("lease");
         long ttl = Math.round(b.number("ttl_minutes", 10, 0.1, 10_080) * 60_000);
         JsonObject c = new JsonObject();
         c.addProperty("label", label);
@@ -233,13 +232,17 @@ public final class Deliveries {
      * before the first line goes out, so a refused delivery sends none. {@code source}: who the streams name (the
      * authenticated caller, or the rule that spoke).
      */
-    public static JsonObject deliver(GmServer gm, Caller caller, JsonObject raw, List<Delivery> deliveries, Streams.Source source,
-                                     boolean done) throws RpcException {
+    public static JsonObject deliver(GmServer gm, Caller caller, JsonObject raw, List<Delivery> deliveries, Streams.Source source)
+            throws RpcException {
         MinecraftServer server = gm.server();
         boolean owner = Chat.owner(gm, caller, raw);
         boolean clicks = owner || Chat.clicksLifted(gm, caller, raw);
         List<Reach> reaches = new ArrayList<>();
         for (Delivery d : deliveries) {
+            // A note goes to a live mind's inbox (C4): a name nobody answers to is the sender's 404, before anything goes out.
+            if (d.audience() instanceof ToMind m && !gm.minds().isLive(m.name())) {
+                throw RpcException.notFound("No live mind " + m.name() + " (mind list shows them)");
+            }
             reaches.add(d.people() ? reach(gm, d) : null);
             if (d.as() != null && !owner) {
                 // A character's name is never a game master's, the server's marker, or a player's (no one speaks as Steve).
@@ -261,31 +264,6 @@ public final class Deliveries {
             List<UUID> ids = r == null ? List.of() : r.players().stream().map(ServerPlayer::getUUID).toList();
             lines.add(d.people() ? Chat.text(server, caller, raw, d.text(), d.component(), ids, owner, clicks) : null);
         }
-        // done (design 4.3): this line closes the request it answers; when its work is all finished it is the receipt,
-        // with the receipt's [Undo] for the requester, and the server sends no "Done for you" line of its own.
-        UUID requester = caller.requester();
-        String closed = null;
-        Long undo = null;
-        if (done) {
-            String ticket = ua.zentix.almighty.platform.JsonFields.string(raw, "for");
-            if (requester == null || ticket == null) throw RpcException.badRequest("done: with for, the ticket of the request this line closes");
-            // Only a chat line the requester actually reads can be their receipt (it carries the [Undo]).
-            boolean reaches0 = false;
-            for (int i = 0; i < deliveries.size(); i++) {
-                Reach r = reaches.get(i);
-                if (r == null || !deliveries.get(i).style().equals("chat")) continue;
-                boolean direct = deliveries.get(i).audience() instanceof ToPlayer;
-                for (ServerPlayer p : r.players()) {
-                    if (p.getUUID().equals(requester) && (direct || gm.mutes() == null || !gm.mutes().muted(requester))) reaches0 = true;
-                }
-            }
-            if (!reaches0) closed = "kept";
-            else {
-                String[] state = {null};
-                undo = gm.receiptSender().closeByReply(ticket, s -> state[0] = s);
-                closed = state[0];
-            }
-        }
         JsonArray results = new JsonArray();
         String speaker = caller.agent() == null ? GmConfig.name() : GmConfig.displayName(caller.name());
         List<ServerPlayer> direct = new ArrayList<>();
@@ -304,7 +282,10 @@ public final class Deliveries {
                 if (d.as() != null) e.addProperty("as", d.as());
                 long seq = gm.streams().append(d.to(), source, e);
                 result.addProperty("seq", seq);
-                if (d.audience() instanceof ToMind) result.addProperty("delivery", "d" + seq);
+                if (d.audience() instanceof ToMind m) {
+                    gm.minds().noted(m.name(), seq);
+                    result.addProperty("delivery", "d" + seq);
+                }
                 results.add(result);
                 continue;
             }
@@ -323,11 +304,10 @@ public final class Deliveries {
                 if (d.audience() instanceof ToAll && d.style().equals("chat")) everyone = true;
                 List<UUID> ids = r.players().stream().map(ServerPlayer::getUUID).toList();
                 var buttons = buttons(server, caller, d, ids);
-                Long undoChange = undo;
                 for (ServerPlayer p : r.players()) {
                     // A muted player reads no line meant for many; a line to them by name still reaches them.
                     if (!isDirect && gm.mutes() != null && gm.mutes().muted(p.getUUID())) continue;
-                    send(p, d, line, speaker, isDirect, buttons, undoChange != null && p.getUUID().equals(requester) ? undoChange : null);
+                    send(p, d, line, speaker, isDirect, buttons);
                     received.add(Mc.name(p.getGameProfile()));
                     gm.streams().append("to/" + Mc.name(p.getGameProfile()), source, shown(d, line.shown().getString(), Mc.name(p.getGameProfile()), p.getUUID()));
                 }
@@ -344,12 +324,6 @@ public final class Deliveries {
         }
         JsonObject out = new JsonObject();
         out.add("deliveries", results);
-        if (closed != null) {
-            // closed: this line was the receipt; working: the server's receipt comes when the work ends; kept: the line
-            // does not reach the requester as chat, so the server's receipt stays; none: nothing open.
-            out.addProperty("request", closed);
-            if (undo != null) out.addProperty("undo_change", undo);
-        }
         return out;
     }
 
@@ -427,7 +401,7 @@ public final class Deliveries {
 
     /** One player's copy of a delivery, in its style and their language. */
     private static void send(ServerPlayer p, Delivery d, Markup.Line line, String speaker, boolean direct,
-                             java.util.function.Function<String, Component> buttons, Long undo) {
+                             java.util.function.Function<String, Component> buttons) {
         String lang = GmMessages.language(p);
         switch (d.style()) {
             case "chat" -> {
@@ -435,7 +409,6 @@ public final class Deliveries {
                         : d.as() != null ? Chat.speech(d.as(), line.shown(), Chat.CHARACTER_COLOR) : Chat.speech(speaker, line.shown());
                 MutableComponent mine = line.forPlayer(shape, p).copy();
                 if (buttons != null) mine.append(buttons.apply(lang));
-                if (undo != null) mine.append(ua.zentix.almighty.policy.Prompts.undoButton(undo, lang));
                 p.sendSystemMessage(mine);
             }
             case "title", "subtitle" -> {

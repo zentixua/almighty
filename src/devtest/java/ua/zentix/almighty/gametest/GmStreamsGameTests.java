@@ -60,6 +60,8 @@ public final class GmStreamsGameTests {
     @GameTest(template = "floor", batch = "gm_streams_audiences")
     public static void twoAudiencesInOneTick(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
+        GmGameTests.mind(gm, "scout");
+        GmGameTests.mind(gm, "other");
         var server = h.getLevel().getServer();
         List<Component> toA = new ArrayList<>(), toB = new ArrayList<>();
         List<Integer> ticks = new ArrayList<>();
@@ -180,15 +182,16 @@ public final class GmStreamsGameTests {
         check(source.get("kind").getAsString().equals("player") && source.get("name").getAsString().equals("wp1-joiner"), "source: " + source);
         check(read(gm, after, "game/leave").size() == 1, "leave too");
         check(read(gm, after, "game/*").size() >= 2, "game/* reads both");
-        // C3: the harness's limits are on system, with who reported them.
+        // C3, C5: the host's limits are on system, with who reported them.
         long before = gm.streams().last();
-        gm.dispatch().invoke(GM, "requests.limit", params("{\"reached\": true, \"reason\": \"workers\"}")).join();
-        gm.dispatch().invoke(GM, "requests.limit", params("{\"reached\": false}")).join();
+        // One mind's limit (a global one would hold every person's status line in tests beside this one).
+        GmGameTests.mind(gm, "wp1-limited");
+        gm.dispatch().invoke(GM, "host.limit", params("{\"reason\": \"model_limit\", \"mind\": \"wp1-limited\", \"detail\": \"rate limited\"}")).join();
+        gm.minds().close("wp1-limited", "test");
         JsonArray limits = read(gm, before, "system");
-        check(limits.size() == 2 && limits.get(0).getAsJsonObject().get("type").getAsString().equals("limit")
-                && limits.get(0).getAsJsonObject().get("reason").getAsString().equals("workers")
-                && limits.get(0).getAsJsonObject().getAsJsonObject("source").get("name").getAsString().equals("gm")
-                && !limits.get(1).getAsJsonObject().get("reached").getAsBoolean(), "limits on system: " + limits);
+        check(limits.size() == 1 && limits.get(0).getAsJsonObject().get("type").getAsString().equals("limit")
+                && limits.get(0).getAsJsonObject().get("reason").getAsString().equals("model_limit")
+                && limits.get(0).getAsJsonObject().getAsJsonObject("source").get("name").getAsString().equals("gm"), "limits on system: " + limits);
         h.succeed();
     }
 
@@ -200,6 +203,8 @@ public final class GmStreamsGameTests {
     @GameTest(template = "floor", batch = "gm_streams_acl")
     public static void eventsReadsOnlyWhatTheCallerMay(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
+        GmGameTests.mind(gm, "scout");
+        GmGameTests.mind(gm, "other");
         var server = h.getLevel().getServer();
         ua.zentix.almighty.policy.Policy before = gm.policies().current();
         UUID aliceId = UUID.randomUUID();

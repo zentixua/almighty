@@ -114,7 +114,7 @@ files are checked with `python3 scripts/export_skills.py --check`, `gen_tools_md
 | `audit/`, `command/`, `mixin/` | audit, pause and stop, the change journal and undo, holds and the global lane | [journal](docs/architecture/journal.md) |
 | `scope/` | the ownership tree: what each call makes joins its scope; list, pause, stop (fence), undo | [scopes](docs/architecture/scopes.md) |
 | `act/`, `feed/`, `stream/` | commands, chat markup and buttons, the streams and `say` deliveries, `/gm`, status line, addressing, tickets | [feed-and-chat](docs/architecture/feed-and-chat.md) |
-| `feed/Requests`, `memory/` | requests, leases, memory and privacy | [requests-and-memory](docs/architecture/requests-and-memory.md) |
+| `mind/` | minds: registry, tokens, rights minus drop, lines and `for`, the host protocol | [minds](docs/architecture/minds.md) |
 | `knowledge/`, `policy/Profiles`, `policy/Setup` | base instruction, norms, roles, profiles, setup, notes and catalog | [knowledge](docs/architecture/knowledge.md) |
 | `packs/`, `act/Reloads`, `work/Restart` | reload, restart, GM datapacks, resource packs | [levers](docs/architecture/levers.md) |
 | `script/`, `rules/` | Groovy scripts and event rules | [scripts-and-rules](docs/architecture/scripts-and-rules.md) |

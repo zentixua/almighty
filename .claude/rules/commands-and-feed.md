@@ -10,8 +10,8 @@ paths:
 
 # Commands, chat and the streams
 
-Details: [feed-and-chat.md](../../docs/architecture/feed-and-chat.md); requests and memory:
-[requests-and-memory.md](../../docs/architecture/requests-and-memory.md); deciding a command:
+Details: [feed-and-chat.md](../../docs/architecture/feed-and-chat.md); minds, lines and the host:
+[minds.md](../../docs/architecture/minds.md); deciding a command:
 [policy-effects.md](../../docs/architecture/policy-effects.md).
 
 ## Pitfalls

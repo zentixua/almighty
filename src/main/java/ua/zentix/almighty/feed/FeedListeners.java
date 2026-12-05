@@ -136,7 +136,7 @@ public final class FeedListeners {
         // A root the player's source may not reach (a permission layer on msg) parses to nothing: read it again with
         // the server's source, so private words never fall into the feed.
         if (ua.zentix.almighty.policy.CommandWalk.roots(dispatcher, parse).isEmpty() && privateCommand(Mc.server(p), command)) return;
-        // Player-authored text: each agent reads it only if the player may reach it (ApiRequests.heardBy, by trust floor).
+        // Player-authored text: each agent reads it only if the player may reach it (ApiStreams.heardBy, by trust floor).
         JsonObject d = who(p);
         d.addProperty("command", command);
         d.add("untrusted", Inbox.untrusted("command"));

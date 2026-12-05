@@ -121,6 +121,20 @@ public final class GmGameTests {
         }
     }
 
+    /**
+     * A live mind for a test, opened by the gm agent unless it is live already (gm-sessions WP3: only a live mind acts;
+     * its rights are the host agent's).
+     */
+    static void mind(GmServer gm, String name) {
+        if (gm.minds().isLive(name)) return;
+        try {
+            gm.minds().open(new ua.zentix.almighty.mind.Minds.Opening(name, "agent:gm", null, null, null, java.util.Set.of(),
+                    java.util.List.of(), java.util.Set.of(), "A test mind.", null, null, 0, 0, false, 60, null));
+        } catch (ua.zentix.almighty.bridge.RpcException e) {
+            throw new GameTestAssertException("open mind " + name + ": " + e.getMessage());
+        }
+    }
+
     static JsonObject params(String json, Object... args) {
         return JsonParser.parseString(String.format(Locale.ROOT, json, args)).getAsJsonObject();
     }
@@ -741,6 +755,8 @@ public final class GmGameTests {
         for (JsonElement e : events) {
             JsonObject o = e.getAsJsonObject();
             if (!o.has("player") || !o.get("player").getAsString().equals("gm-feed-player")) continue;
+            // gm-sessions C4: the /gm line's copy on its mind's inbox (mind/<m>) is the mind's, not the feed's.
+            if (o.get("stream").getAsString().startsWith("mind/")) continue;
             types.append(o.get("type").getAsString()).append(' ');
             if (o.get("type").getAsString().equals("death")) death = o.get("message").getAsString().contains("gm-feed-player");
             if (o.get("type").getAsString().equals("gm")) toGm = o.get("text").getAsString().equals("привет, ведущий") && o.has("dimension");

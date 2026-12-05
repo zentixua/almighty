@@ -17,6 +17,7 @@
     "area": "builder",
     "rules": "builder",
     "rules.everywhere": "owner",
+    "minds": "member",
     "scripts.run": "builder",
     "undo.any": "admin",
     "audit": "admin",

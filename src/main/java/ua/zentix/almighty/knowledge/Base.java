@@ -16,7 +16,7 @@ import java.nio.charset.StandardCharsets;
  * 3,000. The whole base, then the asking game master's role ({@link GmRoles}, E7.2), is the first note,
  * {@value #NOTE_ID}: what a harness without the runner reads first, framed as instructions. The base alone is
  * {@value #BASE_ID} (by id, not in the index): the runner's system prompt, one cached prefix for every GM, which takes
- * the role from {@code requests.take} instead (ADR-9). The plugin's {@code game_master} skill is the base and the
+ * the role from its brief instead (ADR-9). The plugin's {@code game_master} skill is the base and the
  * Companion.
  */
 public final class Base {

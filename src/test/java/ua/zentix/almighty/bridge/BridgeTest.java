@@ -279,8 +279,7 @@ class BridgeTest {
         assertEquals(new Lanes.Size(128, 128), l.size(Lanes.Lane.POLL));
         assertEquals(8, ua.zentix.almighty.GmConfig.BRIDGE_CALL_THREADS.get());
         assertEquals(128, ua.zentix.almighty.GmConfig.BRIDGE_POLL_QUEUE.get());
-        assertEquals(512, ua.zentix.almighty.GmConfig.MAX_OPEN_REQUESTS.get());
-        assertEquals(60, ua.zentix.almighty.GmConfig.REQUEST_IDLE_MINUTES.get());
+        assertEquals(30, ua.zentix.almighty.GmConfig.MINDS_TICKET_MINUTES.get());
         assertEquals(32, ua.zentix.almighty.GmConfig.JOBS_PER_WORKER.get());
         assertEquals(256, ua.zentix.almighty.GmConfig.JOBS_PER_AGENT.get());
     }

@@ -20,8 +20,9 @@ import java.util.concurrent.CompletableFuture;
  * streams ({@link Deliveries}).
  *
  * <p>Who reads what ({@link #reader}): an event is readable by whoever could have received it. A person's line
- * ({@code player/<p>}) by the agent it was delivered to (or that took it over while its agent was away, N6), and what
- * a person was shown ({@code to/<p>}) by its sender and the agent serving that person's open request; both by
+ * ({@code player/<p>}) by the agent it was delivered to (or that took it over while its agent was away, N6), and of a
+ * line to the GM host's agent by the mind it was delivered to; what a person was shown ({@code to/<p>}) by its sender
+ * and a mind holding a line of theirs it may still act for (it serves them now); both by
  * holders of {@code observe.lines} (a rights-table row, admin by default), and a line with no agent (a control such as
  * {@code gm_stop}) by every agent that person may reach. A mind's inbox ({@code mind/<m>}) by that mind and the
  * note's sender. A file's change ({@code file/<path>}) by whoever may read the file ({@code FileAccess.mayRead} with
@@ -45,9 +46,8 @@ final class ApiStreams {
 
     private static CompletableFuture<JsonElement> say(GmServer gm, Args a) throws RpcException {
         List<Deliveries.Delivery> deliveries = Deliveries.parse(a);
-        boolean done = a.bool("done", false);
         Streams.Source source = Streams.Source.of(a.caller());
-        return gm.onMain(() -> Deliveries.deliver(gm, a.caller(), a.raw(), deliveries, source, done));
+        return gm.onMain(() -> Deliveries.deliver(gm, a.caller(), a.raw(), deliveries, source));
     }
 
     private static CompletableFuture<JsonElement> events(GmServer gm, Args a) throws RpcException {
@@ -102,11 +102,12 @@ final class ApiStreams {
         String me = a.caller().agent().name();
         String mind = a.caller().mind();
         UUID self = a.caller().requester();
-        java.util.function.Predicate<UUID> heard = ApiRequests.heardBy(gm, a.caller());
-        java.util.function.Predicate<JsonObject> mine = ApiRequests.holders(gm, me, moved);
+        java.util.function.Predicate<UUID> heard = heardBy(gm, a.caller());
+        java.util.function.Predicate<JsonObject> mine = holders(gm, me, moved);
         boolean lines = holds(gm, a, Node.OBSERVE_LINES);
         // Asked once, before the read.
         boolean players = Api.seesPlayers(gm, a, "where other players are in the streams");
+        // A mind serves the people whose lines reached it (asked once per person, before nothing waits).
         Map<UUID, Boolean> serving = new java.util.HashMap<>();
         ua.zentix.almighty.documents.FileAccess.Who files = gm.who(a);
         return e -> {
@@ -122,11 +123,14 @@ final class ApiStreams {
             switch (kind) {
                 case "player" -> {
                     if (!lines && e.has("agent") && !mine.test(e)) return null;
+                    // A line to the host's agent is its mind's: another mind of the same host does not read it.
+                    if (!lines && mind != null && e.has("agent") && !(e.get("mind") instanceof com.google.gson.JsonPrimitive to
+                            && to.getAsString().equals(mind))) return null;
                     if (!e.has("agent") && author != null && !heard.test(author)) return null;
                 }
                 case "to" -> {
-                    if (!lines && !sent && (author == null
-                            || !serving.computeIfAbsent(author, p -> gm.requests().openFor(p, me) != null))) return null;
+                    if (!lines && !sent && (author == null || mind == null
+                            || !serving.computeIfAbsent(author, p -> gm.minds().serves(mind, p)))) return null;
                 }
                 case "mind" -> {
                     if (!sent && (mind == null || !stream.substring(5).equalsIgnoreCase(mind))) return null;
@@ -170,6 +174,41 @@ final class ApiStreams {
         copy.addProperty("place_hidden", true);
         if (moved.containsKey(e)) moved.put(copy, moved.get(e));
         return copy;
+    }
+
+    /**
+     * For agent {@code me}: whether an event is for it (no agent, or the agent it belongs to now is {@code me}),
+     * recording in {@code moved} each event that belongs to another agent than it was first sent to: the one its live
+     * ticket is bound to now, or {@code me} if a message routed by default would move to it
+     * ({@link ua.zentix.almighty.feed.Inbox#handsOver}, asked once per original agent and player per read).
+     */
+    static java.util.function.Predicate<JsonObject> holders(GmServer gm, String me, Map<JsonObject, String> moved) {
+        Map<String, Boolean> asked = new java.util.HashMap<>();
+        return e -> {
+            if (!e.has("agent")) return true;
+            String first = e.get("agent").getAsString();
+            ua.zentix.almighty.policy.Tickets.Ticket t = e.has("ticket") ? gm.tickets().peek(e.get("ticket").getAsString()) : null;
+            String holder = first;
+            if (t != null) {
+                holder = t.agent();
+                if (!holder.equals(me) && !t.named() && asked.computeIfAbsent(t.agent() + " " + t.player(),
+                        k -> gm.inbox().handsOver(t.agent(), me, t.player()))) holder = me;
+            }
+            if (!holder.equals(first)) moved.put(e, holder);
+            return holder.equals(me);
+        };
+    }
+
+    /**
+     * Whose player-authored text an agent may read: players who hold every right it has unasked (its trust floor;
+     * {@link ua.zentix.almighty.policy.Nodes#covers}). In-process callers read everything.
+     */
+    static java.util.function.Predicate<UUID> heardBy(GmServer gm, ua.zentix.almighty.bridge.Caller caller) {
+        if (caller.agent() == null) return id -> true;
+        ua.zentix.almighty.policy.Role floor = gm.policies().current().floor(caller.agent().name());
+        // Once per author per read, never waiting on a permission plugin: this runs for every event a stream read examines.
+        Map<UUID, Boolean> seen = new java.util.HashMap<>();
+        return id -> seen.computeIfAbsent(id, x -> ua.zentix.almighty.policy.Nodes.covers(x, floor, true));
     }
 
     /** Whether this call's rights hold {@code node} (no refusal: a read leaves out what it may not see). */

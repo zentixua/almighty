@@ -57,6 +57,9 @@ public final class RightsCompiler {
         return "profile " + p.name() + ("config".equals(p.source()) ? OWNER_COPY : "");
     }
 
+    /** The counter of the {@code minds.open} rows: live minds one person (or an agent unasked) may have opened. */
+    public static final String MINDS_OPEN = "minds.open";
+
     public static String node(Node n) {
         return NODE + n.id();
     }
@@ -124,6 +127,18 @@ public final class RightsCompiler {
                         new HowMuch(isLive ? "live" : "rate", e.getKey(), e.getValue(), isLive ? 0 : TEN_MIN), null, null,
                         "profile limits", 0, false));
             }
+        }
+        // 4a. How many live minds one person (or an agent unasked) may have opened (gm-sessions WP3, minds.open): the
+        // owner's [minds] settings per role; an admin and the owner without a bound. Equal rows: the larger wins.
+        for (Role r : List.of(Role.GUEST, Role.MEMBER, Role.BUILDER, Role.ADMIN)) {
+            long n = switch (r) {
+                case GUEST -> ua.zentix.almighty.GmConfig.MINDS_OPEN_GUEST.get();
+                case MEMBER -> ua.zentix.almighty.GmConfig.MINDS_OPEN_MEMBER.get();
+                case BUILDER -> ua.zentix.almighty.GmConfig.MINDS_OPEN_BUILDER.get();
+                default -> Long.MAX_VALUE;
+            };
+            rows.add(new Row(new AtLeast(r), "*", new RightsTable.Anywhere(), new HowMuch("max", MINDS_OPEN, n, 0), null, null,
+                    "settings [minds] open_" + r.id(), 0, false));
         }
         // 4b. The ask column (E2.7, ADR-2): the owner's [safety] confirm_first (the requester confirms what runs),
         // ask_admin (an admin decides what is refused) and the profile's above_rights = "ask_owner_now" (the owners and

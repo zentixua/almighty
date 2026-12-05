@@ -1,0 +1,289 @@
+package ua.zentix.almighty.mind;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import ua.zentix.almighty.GmServer;
+import ua.zentix.almighty.bridge.Args;
+import ua.zentix.almighty.bridge.Caller;
+import ua.zentix.almighty.bridge.Method;
+import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.policy.Gate;
+import ua.zentix.almighty.policy.Node;
+import ua.zentix.almighty.scope.ScopePaths;
+
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+
+/**
+ * The bridge methods of the minds: {@code mind.open}, {@code mind.set}, {@code mind.close} and {@code minds} (the
+ * list), behind the {@code mind} tool; and the host protocol (gm-sessions C5: {@code host.poll}, {@code host.minds},
+ * {@code host.session}, {@code host.ack}, {@code host.report}, {@code host.stopped}, {@code host.limit}), for the host
+ * agent only and never an MCP tool ({@code mcp/Tools} refuses them through {@code call}).
+ */
+public final class MindMethods {
+    private MindMethods() {}
+
+    /** The longest {@code host.poll} wait, in seconds (the host's HTTP timeout is its wait plus 15 s). */
+    static final int MAX_WAIT_S = 55;
+
+    public static void add(GmServer gm, Map<String, Method> m) {
+        Minds minds = gm.minds();
+        m.put("mind.open", a -> open(gm, a));
+        m.put("mind.set", a -> {
+            String name = name(a);
+            mayChange(gm, a, name);
+            Minds.Change c = new Minds.Change(brief(a, false), model(a), effort(a), a.has("drop") ? drop(a) : null,
+                    a.has("budget_usd") ? a.number("budget_usd", 0, 0, 1_000_000) : null,
+                    a.has("ttl_hours") ? (long) (a.number("ttl_hours", 0, 0, 720) * 3_600_000L) : null,
+                    a.has("delivery") ? batch(a) : null, a.has("batch_s") ? a.integer("batch_s", 5, 3600) : null);
+            return CompletableFuture.completedFuture(minds.set(name, c));
+        });
+        m.put("mind.close", a -> {
+            String name = name(a);
+            Caller c = a.caller();
+            if (!("mind:" + name).equals(c.principal())) mayChange(gm, a, name);
+            String by = c.principal();
+            // Its scope's work ends with it: the root stops on the server thread (Scopes: rules, jobs, bots, minds it opened).
+            return gm.onMain(() -> {
+                boolean was = minds.close(name, "closed by " + by);
+                if (!was) throw RpcException.notFound("No live mind " + name);
+                String root = "mind:" + name;
+                JsonObject out = new JsonObject();
+                out.addProperty("closed", name);
+                if (gm.scopes().exists(root)) out.add("stopped", gm.scopes().stop(root, null, by, false));
+                return out;
+            });
+        });
+        m.put("minds", a -> {
+            Caller c = a.caller();
+            boolean all = c.agent() == null || holds(gm, a, Node.UNDO_ANY);
+            String me = c.principal();
+            java.util.function.Predicate<String> visible = all ? n -> true
+                    : n -> me.equals("mind:" + n) || me.equals(minds.opener(n));
+            JsonObject out = new JsonObject();
+            out.add("minds", minds.list(visible, n -> gm.scopes().paused("mind:" + n)
+                    || minds.scoped().get(n) instanceof String s && gm.scopes().paused(s)));
+            return CompletableFuture.completedFuture(out);
+        });
+
+        // ---- the host protocol (C5) ----
+        Host host = minds.host();
+        m.put("host.poll", a -> {
+            hostOnly(gm, a);
+            Long after = a.has("after") ? a.longValue("after", 0, 0, Long.MAX_VALUE) : null;
+            int wait = a.integer("wait", 25, 0, MAX_WAIT_S);
+            try {
+                return CompletableFuture.completedFuture(host.poll(after, wait * 1000L));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw RpcException.unavailable("The bridge is stopping");
+            }
+        });
+        m.put("host.minds", a -> {
+            hostOnly(gm, a);
+            JsonObject out = new JsonObject();
+            out.add("minds", host.minds());
+            return CompletableFuture.completedFuture(out);
+        });
+        m.put("host.session", a -> {
+            hostOnly(gm, a);
+            String id = a.string("session_id");
+            if (id.length() > 200) throw RpcException.badRequest("session_id: at most 200 characters");
+            host.session(a.string("mind"), id);
+            return ok();
+        });
+        m.put("host.ack", a -> {
+            hostOnly(gm, a);
+            host.ack(a.string("mind"), a.string("delivery"));
+            return ok();
+        });
+        m.put("host.report", a -> {
+            hostOnly(gm, a);
+            JsonArray tasks = a.has("tasks") ? a.array("tasks") : new JsonArray();
+            if (tasks.size() > 256) throw RpcException.badRequest("tasks: at most 256");
+            JsonArray kept = new JsonArray();
+            for (JsonElement t : tasks) {
+                if (!(t instanceof JsonObject o) || !o.has("id")) throw RpcException.badRequest("tasks: [{id, description}]");
+                JsonObject k = new JsonObject();
+                k.addProperty("id", ua.zentix.almighty.platform.PlainText.clip(o.get("id").getAsString(), 200));
+                if (o.has("description")) k.addProperty("description", ua.zentix.almighty.platform.PlainText.clip(o.get("description").getAsString(), 500));
+                kept.add(k);
+            }
+            // A difference since the last report the host made (C5), never a total.
+            double spend = a.number("spend_usd", 0, 0, 10_000);
+            host.report(a.string("mind"), kept, spend);
+            return ok();
+        });
+        m.put("host.stopped", a -> {
+            hostOnly(gm, a);
+            String path = host.stopped(a.string("mind"), a.string("stop"));
+            if (path != null) gm.scopes().lift(path);
+            JsonObject out = new JsonObject();
+            out.addProperty("ok", true);
+            if (path != null) out.addProperty("lifted", path);
+            return CompletableFuture.completedFuture(out);
+        });
+        m.put("host.limit", a -> {
+            hostOnly(gm, a);
+            String detail = a.string("detail", null);
+            host.limit(a.string("reason"), a.string("mind", null),
+                    detail == null ? null : ua.zentix.almighty.platform.PlainText.clip(detail, 1000));
+            return ok();
+        });
+    }
+
+    private static CompletableFuture<JsonElement> ok() {
+        JsonObject o = new JsonObject();
+        o.addProperty("ok", true);
+        return CompletableFuture.completedFuture(o);
+    }
+
+    /** The host protocol is the host agent's: a mind's token or any other agent is refused (in-process calls pass). */
+    static void hostOnly(GmServer gm, Args a) throws RpcException {
+        Caller c = a.caller();
+        if (c.agent() == null) return;
+        String host = gm.minds().hostAgent();
+        if (c.mind() != null || !c.agent().name().equals(host)) {
+            throw new RpcException(403, "host", "Only the GM host calls host.* (agent " + host + ", the owner's [minds] host_agent setting)");
+        }
+    }
+
+    private static String name(Args a) throws RpcException {
+        String name = a.string("name");
+        if (!Minds.NAME.matcher(name).matches()) throw RpcException.badRequest("name: 1-48 lowercase letters, digits, - and _");
+        return name;
+    }
+
+    private static String brief(Args a, boolean need) throws RpcException {
+        if (!a.has("brief")) {
+            if (need) throw RpcException.badRequest("brief: who the mind is, what it does, how it talks, what it must not do");
+            return null;
+        }
+        String b = a.string("brief").strip();
+        if (b.isEmpty() || b.length() > Minds.MAX_BRIEF) throw RpcException.badRequest("brief: 1 to " + Minds.MAX_BRIEF + " characters");
+        return b;
+    }
+
+    private static String model(Args a) throws RpcException {
+        String m = a.string("model", null);
+        if (m != null && !Minds.MODELS.contains(m)) throw RpcException.badRequest("model: opus, sonnet or haiku");
+        return m;
+    }
+
+    private static String effort(Args a) throws RpcException {
+        String e = a.string("effort", null);
+        if (e != null && !Minds.EFFORTS.contains(e)) throw RpcException.badRequest("effort: low, medium, high or max");
+        return e;
+    }
+
+    private static boolean batch(Args a) throws RpcException {
+        String d = a.string("delivery", "live");
+        if (!d.equals("live") && !d.equals("batch")) throw RpcException.badRequest("delivery: live or batch");
+        return d.equals("batch");
+    }
+
+    /**
+     * {@code drop}: node ids ({@code observe.players}, the rights table's nodes) and {@code file:<path>} (a file or a
+     * folder of the world's tree). Anything else is refused, so a drop never silently fails to keep a secret.
+     */
+    static List<String> drop(Args a) throws RpcException {
+        List<String> given = a.strings("drop");
+        if (given.size() > Minds.MAX_DROP) throw RpcException.badRequest("drop: at most " + Minds.MAX_DROP + " entries");
+        LinkedHashSet<String> out = new LinkedHashSet<>();
+        for (String d : given) {
+            String s = d.strip();
+            if (s.startsWith("almighty.")) s = s.substring("almighty.".length());
+            if (s.startsWith("file:")) {
+                out.add("file:" + ua.zentix.almighty.documents.FileTree.clean(s.substring(5), true));
+                continue;
+            }
+            String id = s;
+            if (java.util.Arrays.stream(Node.values()).noneMatch(n -> n.id().equals(id) && !n.playerOnly())) {
+                throw RpcException.badRequest("drop: " + d + " is no right; a node (" + java.util.Arrays.stream(Node.values())
+                        .filter(n -> !n.playerOnly()).map(Node::id).collect(java.util.stream.Collectors.joining(", "))
+                        + ") or file:<path>");
+            }
+            out.add(id);
+        }
+        return new ArrayList<>(out);
+    }
+
+    /**
+     * {@code mind.open}: a mind with its opener's rights (a mind's own with its drops, an agent's, the person whose call
+     * opened it) minus {@code drop}; an item of the scope the call acts in (stopping that scope closes it). How many a
+     * person (or an agent unasked) may have open is the {@code minds.open} row of the rights table.
+     */
+    private static CompletableFuture<JsonElement> open(GmServer gm, Args a) throws RpcException {
+        Minds minds = gm.minds();
+        Caller c = a.caller();
+        String name = name(a);
+        // A person's companion is the default route's alone: a mind of that name would take their lines and act for them.
+        if (name.startsWith("companion-")) {
+            throw RpcException.badRequest("name: companion-<person> is the default route's own mind for that person; pick another name");
+        }
+        String brief = brief(a, true);
+        List<String> drop = a.has("drop") ? drop(a) : List.of();
+        double budget = a.number("budget_usd", 0, 0, 1_000_000);
+        long ttl = (long) (a.number("ttl_hours", 0, 0, 720) * 3_600_000L);
+        boolean batch = batch(a);
+        int batchS = a.integer("batch_s", 60, 5, 3600);
+        String model = model(a), effort = effort(a);
+        UUID person = c.requester();
+        String personName = null;
+        String capAgent = null;
+        Set<UUID> capPersons = new LinkedHashSet<>();
+        Set<String> dropAll = new LinkedHashSet<>(drop);
+        if (c.agent() != null) {
+            Gate.Rights r = gm.gate().rights(c, a.raw());
+            if (r.ticket() != null) personName = r.ticket().name();
+            long may = gm.gate().mindsOpen(r);
+            int open = minds.openedBy(c.principal(), person);
+            if (open >= may) {
+                String who = personName != null ? personName : c.principal();
+                throw new RpcException(429, "limit", who + " has " + open + " live mind" + (open == 1 ? "" : "s") + " open, as many as"
+                        + " their role may (the rights table's minds.open row: the owner's [minds] open_<role> settings): close one first");
+            }
+            if (c.mind() != null) {
+                Minds.Caps parent = minds.caps(c.mind());
+                if (parent == null) throw new RpcException(403, "mind", "Mind " + c.mind() + " is closed: it acts no more");
+                capAgent = parent.capAgent();
+                capPersons.addAll(parent.capPersons());
+                dropAll.addAll(parent.drop());
+                if (model == null) model = parent.model();
+            } else if (!c.agent().name().equals(minds.hostAgent())) {
+                capAgent = c.agent().name();
+            }
+        }
+        if (person != null) capPersons.add(person);
+        String scope = gm.scopes().here();
+        // A mind is never an item of its own tree (it would close itself when that tree stops).
+        if (scope != null && ScopePaths.within(scope, "mind:" + name)) scope = null;
+        return CompletableFuture.completedFuture(minds.open(new Minds.Opening(name, c.principal(), person, personName, capAgent, capPersons,
+                drop, dropAll, brief, model, effort, budget, ttl, batch, batchS, scope)));
+    }
+
+    /** Only the mind's opener changes or closes it, or someone who may act on others' work ({@code undo.any}). */
+    private static void mayChange(GmServer gm, Args a, String name) throws RpcException {
+        Caller c = a.caller();
+        if (c.agent() == null) return;
+        String opener = gm.minds().opener(name);
+        if (opener == null) throw RpcException.notFound("No mind " + name);
+        if (opener.equals(c.principal())) return;
+        gm.gate().require(c, a.raw(), Node.UNDO_ANY, "mind " + name + " was opened by " + opener);
+    }
+
+    private static boolean holds(GmServer gm, Args a, Node node) {
+        try {
+            gm.gate().require(a.caller(), a.raw(), node, "read");
+            return true;
+        } catch (RpcException e) {
+            return false;
+        }
+    }
+}

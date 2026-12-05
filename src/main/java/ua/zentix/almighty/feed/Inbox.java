@@ -142,7 +142,7 @@ public final class Inbox {
     /**
      * A public chat line: addressed to the GM or not, always on {@code chat}; addressed, also on {@code player/<p>}
      * with its ticket. An agent reads it only if its author may reach that agent (the read filters by trust floor,
-     * {@code ApiRequests.heardBy}); below the default agent's floor the line is never addressed (no ticket).
+     * {@code ApiStreams.heardBy}); below the default agent's floor the line is never addressed (no ticket).
      */
     public void chat(ServerPlayer player, JsonObject d, String text) {
         refreshBook();
@@ -214,35 +214,41 @@ public final class Inbox {
 
     /**
      * A person's line to the game master ({@code /gm}, chat addressed to it, voice): appended to {@code player/<p>} with
-     * the agent it is routed to and its ticket; the ticket is bound to the line's seq.
+     * the agent it is routed to and its ticket; the ticket is bound to the line's seq. A line to the GM host's agent
+     * goes on to the mind that takes it (gm-sessions C4: {@code mind/Minds#route}, by default the person's companion),
+     * named on the line ({@code mind}); other agents read it from the streams.
      */
     private void deliver(ServerPlayer player, String type, JsonObject d, Addressing.Via via, String agentName, boolean named) {
         if (via != Addressing.Via.CONVERSATION) addressing.opened(player.getUUID());
         waiting.add(player.getUUID());
         String id = Tickets.newId();
         boolean verified = Identity.verified(player.getUUID());
+        String name = Mc.name(player.getGameProfile());
+        String viaName = via.name().toLowerCase(java.util.Locale.ROOT);
         d.addProperty("addressed", true);
-        d.addProperty("via", via.name().toLowerCase(java.util.Locale.ROOT));
+        d.addProperty("via", viaName);
         d.addProperty("agent", agentName);
         // A GM bot's /gm is an agent speaking through its bot: no ticket (rights audit m9), or an agent could mint
         // requesters (and per-player ask_admin budgets) by spawning bots.
         boolean bot = bot(player);
+        ua.zentix.almighty.GmServer gm = bot ? null : ua.zentix.almighty.GmServer.of(server);
+        // The person spoke again after their /gm stop: its fence lifts (unless a mind's host has still to read the stop).
+        if (gm != null) gm.scopes().heard(player.getUUID());
+        boolean toMinds = gm != null && agentName.equals(gm.minds().hostAgent());
+        String mind = toMinds ? gm.minds().route(player.getUUID(), name) : null;
+        if (mind != null) d.addProperty("mind", mind);
         if (!bot) d.addProperty("ticket", id);
-        long seq = streams.append("player/" + Mc.name(player.getGameProfile()), source(player), ua.zentix.almighty.GmServer.typed(type, d));
-        if (!bot) tickets.mint(id, player.getUUID(), Mc.name(player.getGameProfile()), agentName, seq, verified, named);
-        if (!bot) friction.asked(player.getUUID(), Mc.name(player.getGameProfile()), id);
-        // Scaling X1: the message joins its player's request (a follow-up joins the open one) and their transcript.
-        if (!bot && ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm
-                && !gm.heard(player, d, id, agentName, via.name().toLowerCase(java.util.Locale.ROOT), named, verified)) {
-            // Dropped (every open request is being worked on): the player was told so; no "thinking" or away line.
-            return;
-        }
+        long seq = streams.append("player/" + name, source(player), ua.zentix.almighty.GmServer.typed(type, d));
+        if (!bot) tickets.mint(id, player.getUUID(), name, agentName, seq, verified, named);
+        if (!bot) friction.asked(player.getUUID(), name, id);
+        // To the host's agent: the line reaches its mind's inbox, or the person is told nobody takes it (never silent).
+        if (toMinds && gm.heard(player, d, seq, id, mind, viaName) == null) return;
         Agents known = agents.get();
         // A solo player's every line reaches the GM unasked: no "thinking", away or paused line for chatting. /gm, its
         // name and an open conversation (the player is talking to the GM) are told as one (G37).
         if (via == Addressing.Via.ALONE) return;
         // Paused by the owner (lead's F8): the agent cannot answer; the player hears it now, not silence.
-        if (ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm && gm.pause().paused(agentName)) {
+        if (ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer g && g.pause().paused(agentName)) {
             tell(player, "almighty.gm.paused");
             return;
         }
@@ -384,23 +390,20 @@ public final class Inbox {
         if (tickCount % 20 != 0 || awaiting.isEmpty()) return;
         long now = System.currentTimeMillis();
         Agents known = agents.get();
-        // An agent that works through requests (it took, renewed or reported its limits lately) is not away: a request
-        // still queued is its owner's limits, which the status line tells the player (feed/Status), not "away".
-        ua.zentix.almighty.feed.Requests requests = ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm ? gm.requests() : null;
+        // The GM host's agent, while it polls, is not away: a line it holds back waits behind a limit, which the status
+        // line tells the player (feed/Status), not "away".
+        ua.zentix.almighty.mind.Minds minds = ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm ? gm.minds() : null;
         // Looked up again: a rotated token makes a new Agent object.
         for (UUID id : awaiting.due(now, name -> {
             Agent agent = known == null ? null : known.get(name);
             return agent == null ? Long.MIN_VALUE : agent.readUpTo();
-        }, name -> requests != null && requests.serving(name))) {
+        }, name -> minds != null && name.equals(minds.hostAgent()) && minds.host().present())) {
             ServerPlayer p = server.getPlayerList().getPlayer(id);
             if (p != null) away(p);
         }
     }
 
-    /**
-     * A worker of {@code agent} took or renewed {@code player}'s request ({@code requests.take},
-     * {@code requests.heartbeat}): their messages reached the agent, so no away notice for them (E0.3).
-     */
+    /** The GM host took {@code player}'s line to a mind ({@code host.poll}): it reached the agent, so no away notice (E0.3). */
     public void taken(String agent, UUID player) {
         awaiting.taken(agent, player);
     }

@@ -16,8 +16,7 @@ What the GM is told: the base instruction, house norms, roles, profiles, setup b
   the store, empty text: back to the Companion), none: the Companion. The templates are served as one note `almighty:roles`
   (after the other notes, so it never pushes them out of the instructions' cap; it says how the owner's pick is
   written, G8). Never in the system prompt (one cached prefix for
-  every GM): `requests.take` returns it as `role` (trusted, beside the untrusted `context`) and the runner sends it first
-  in a new session (it falls back to `almighty:game_master` on a mod without `almighty:base`). House norms (`knowledge/Norms`): `<world>/almighty/norms.md`, at most `[defaults] norms_max_chars` (1,000) characters, served as
+  every GM): the host sends it first in a new session (it falls back to `almighty:game_master` on a mod without `almighty:base`). House norms (`knowledge/Norms`): `<world>/almighty/norms.md`, at most `[defaults] norms_max_chars` (1,000) characters, served as
   note `server:norms`, in `status.norms` and as `norms` beside every `events` page holding an addressed message (the
   per-request digest, plan M4); written only by an owner origin (`file {action: "write", path: "norms.md", text}` with the owner's
   ticket, `file` path `norms.md`, the console), with history in `norms.history/` and `file {action: "undo", path:

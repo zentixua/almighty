@@ -24,12 +24,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * as an owner's default (the settings key that overrides it, its default equal to the constant) or as a named
  * protection with its reason. A new hard-coded cap fails until it is one or the other; a cap removed fails until its
  * line goes. That a reached limit is told, never silent, is pinned per limit elsewhere ({@code StatusTest},
- * {@code RequestsTest.theCapDropIsTold}).
+ * {@code MindsTest}).
  */
 class CeilingsTest {
     /** Caps the owner sets: constant → {@code section.key} in the settings file. */
     static final Map<String, String> OWNERS = Map.of(
-            "feed/Requests.MAX_OPEN", "feed.max_open_requests",
             "stream/Streams.MAX_EVENTS", "streams.max_events",
             "work/Jobs.MAX_PER_WORKER", "work.jobs_per_worker",
             "work/Jobs.MAX_PER_AGENT", "work.jobs_per_agent");
@@ -83,8 +82,14 @@ class CeilingsTest {
             Map.entry("feed/Friction.MAX_EVENTS", HEAP + " (friction events kept)"),
             Map.entry("feed/Friction.MAX_OPEN", HEAP + " (requests watched for friction)"),
             Map.entry("feed/Receipts.MAX_MS", HEAP + " (a request that never settles is forgotten)"),
-            Map.entry("feed/Requests.MAX_MESSAGES", HEAP + " (messages one request keeps; a trimmed unanswered line is told)"),
-            Map.entry("feed/Requests.MAX_WAKE_KEYS", HEAP + " (names merged into one wake)"),
+            Map.entry("mind/Host.LIMIT_MS", "a guard: how long a host's limit holds a mind's lines without an ack or report"),
+            Map.entry("mind/MindMethods.MAX_WAIT_S", "a guard: one host.poll waits at most this long (the poll lane's timeout)"),
+            Map.entry("mind/Minds.MAX_LIVE", HEAP + " (live minds; the owner's minds.open rows bound each person first)"),
+            Map.entry("mind/Minds.MAX_CLOSED", HEAP + " (closed minds kept for list)"),
+            Map.entry("mind/Minds.MAX_INBOX", HEAP + " (unacked deliveries one mind keeps; past it the person is told)"),
+            Map.entry("mind/Minds.MAX_EFFECTS", HEAP + " (effects one delivery carries for a redelivery)"),
+            Map.entry("mind/Minds.MAX_BRIEF", INPUT + " (a mind's brief)"),
+            Map.entry("mind/Minds.MAX_DROP", INPUT + " (rights one mind drops)"),
             Map.entry("audit/Undo.BUILT_READ_MAX", TICK + " (positions read for one victim's restore)"),
             Map.entry("audit/Undo.UNDO_SINCE_MAX", HEAP + " (the journal's index, as MAX_CHANGES)"),
             Map.entry("knowledge/Catalog.MAX_TEXT", OUTPUT + " (one catalog entry)"),
@@ -123,7 +128,7 @@ class CeilingsTest {
             Map.entry("policy/Facts.MAX_NAMES", OUTPUT + " (players one target names in a question)"),
             Map.entry("policy/OfflineAnswers.MAX", HEAP + " (permission answers cached)"),
             Map.entry("policy/Summary.MAX", OUTPUT + " (a GM's summary in a question)"),
-            Map.entry("policy/Tickets.MAX", HEAP + " (tickets kept; raised with the owner's max_open_requests)"),
+            Map.entry("policy/Tickets.MAX", HEAP + " (tickets kept; held tickets are dropped last)"),
             Map.entry("rules/Declarative.MAX_ACTIONS", INPUT + " (actions in one rule)"),
             Map.entry("rules/Declarative.MAX_CONDITIONS", INPUT + " (conditions in one rule)"),
             Map.entry("rules/Declarative.MAX_TEXT", INPUT + " (a rule's text)"),

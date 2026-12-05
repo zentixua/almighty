@@ -22,7 +22,7 @@ mistake keeps the current settings, and the log names the key.
 | `bridge.integrated` | `false` | Also start the bridge in single-player and LAN worlds, on loopback only. |
 | `bridge.call_threads`, `bridge.call_queue` | `8`, `64` | Threads for ordinary calls and how many may wait for one; past the queue the bridge answers busy (503) at once. Measured: 8 threads serve hundreds of workers. |
 | `bridge.wait_threads`, `bridge.wait_queue` | `64`, `64` | Threads for calls that wait for a job, a player's answer or a web page: one per worker waiting at once. |
-| `bridge.poll_threads`, `bridge.poll_queue` | `128`, `128` | Threads for standing polls (`events` and `requests.take` with a wait): one per standing poll. Keep the queue at least the threads. |
+| `bridge.poll_threads`, `bridge.poll_queue` | `128`, `128` | Threads for standing polls (`events` and the GM host's `host.poll` with a wait): one per standing poll. Keep the queue at least the threads. |
 | `work.ms_per_tick` | `3.0` | Time per server tick for builds, undos, pictures and other world calls, in ms (0.5 to 20). When the server lags, the game master gets a quarter of it until the server recovers. |
 | `work.build_max_blocks` | `2000000` | Most block positions in one build. |
 | `work.max_chunks` | `1500` | Most chunks the game master keeps loaded at once for builds and prepared areas, counting a ring of neighbouring chunks. |
@@ -31,8 +31,10 @@ mistake keeps the current settings, and the log names the key.
 | `feed.gm_messages` | `120` | Messages one player may address to the game master per hour; more get a reply from the server saying when they can write again and never reach the agent. The server's owners have no limit. |
 | `feed.default_agent` | `"gm"` | The agent that receives messages addressed to the game master while it runs (made a call in the last minute). Otherwise they go to the owner's own app (an agent with ceiling `owner`) that runs; `/gm @<agent> <text>` picks another. |
 | `feed.away_seconds` | `30` | If the agent has not read a message after this many seconds, the server tells the player the game master is away (the message is kept). |
-| `feed.max_open_requests` | `512` | Players' requests open at once. Past it the oldest waiting one is dropped and its player told; if all are being answered, the new message is. |
-| `feed.request_idle_minutes` | `60` | A waiting request nobody took, with no new message for this long, is dropped and its player told. A request whose every message was already answered closes quietly instead (also when room is needed for a new one). |
+| `minds.host_agent` | `gm` | The agent the GM host runs as: only it reads the minds' lines (`host.*`), and each mind acts as it, with that mind's own token. |
+| `minds.ticket_minutes` | `30` | How long after a person's line reached a mind that mind may still act for them (`for: <name>`). |
+| `minds.person_budget_usd` | `0` | What one person's companion mind may spend with everything it opens, in USD (0: no limit). Past it their lines wait and they see that the budget is used. |
+| `minds.open_guest`, `minds.open_member`, `minds.open_builder` | `0`, `1`, `3` | Live minds a guest, member or builder may have open (opened by their own call or for them); admins and owners have no bound. |
 | `streams.max_events` | `50000` | Events kept in the world's streams (`<world>/almighty/streams/`: what players said to the game master, chat, game events, what each player was shown). Past it the oldest go; a reader is told how many it missed. |
 | `streams.days` | `7` | Days an event stays in the streams. |
 | `streams.kept_lines` | `8` | Lines kept for a player who is offline (the game master's lines to them, receipts, dropped requests) and shown at their next join. Past it the oldest are left out, and the player is told how many. |

@@ -52,6 +52,8 @@ public final class GmInboxGameTests {
             if (o.get("stream").getAsString().equals("chat") && o.get("addressed").getAsBoolean()) continue;
             // What the player was shown is not what they said.
             if (o.get("stream").getAsString().startsWith("to/")) continue;
+            // gm-sessions C4: the copy delivered to the person's mind (mind/<m>) is that mind's inbox, not another line.
+            if (o.get("stream").getAsString().startsWith("mind/")) continue;
             if (o.has("player") && o.get("player").getAsString().equals(player)) out.add(o);
         }
         return out;

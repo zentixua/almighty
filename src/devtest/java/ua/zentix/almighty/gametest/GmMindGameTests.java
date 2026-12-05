@@ -1,0 +1,253 @@
+package ua.zentix.almighty.gametest;
+
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestAssertException;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import ua.zentix.almighty.Almighty;
+import ua.zentix.almighty.GmServer;
+import ua.zentix.almighty.bridge.Agents;
+import ua.zentix.almighty.bridge.Caller;
+import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.mind.Minds;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+
+import static ua.zentix.almighty.gametest.GmGameTests.gm;
+import static ua.zentix.almighty.gametest.GmGameTests.params;
+import static ua.zentix.almighty.gametest.GmGameTests.player;
+
+/**
+ * Minds on a real server (gm-sessions WP3; the mind tool's description, C1, C4, C5): a mind's token acts with its
+ * opener's rights minus drop; {@code for} a person whose line did not reach the mind is refused; a mind opened in a
+ * scope closes when that scope stops; a person's line goes to their companion and leaves its inbox at the ack; a stop
+ * reaching a mind is a stop item for its host and the fence holds until {@code host.stopped}. The host agent is
+ * {@code gm} ({@code [minds] host_agent}'s default).
+ */
+@GameTestHolder(Almighty.ID)
+@PrefixGameTestTemplate(false)
+public final class GmMindGameTests {
+    private GmMindGameTests() {}
+
+    private static final Agents AGENTS = Agents.of(Map.of("gm", "g".repeat(32), "mind-a", "m".repeat(32)));
+    private static final Caller GM = new Caller(AGENTS.get("gm"), "test");
+
+    private static void check(boolean ok, String what) {
+        if (!ok) throw new GameTestAssertException(what);
+    }
+
+    private static CompletableFuture<JsonElement> as(GmServer gm, Caller c, String method, String json, Object... args) {
+        try {
+            return gm.dispatch().invoke(c, method, params(json, args));
+        } catch (RpcException e) {
+            return CompletableFuture.failedFuture(e);
+        }
+    }
+
+    /** The call's refusal, or a failed test when it ran. */
+    private static RpcException refused(CompletableFuture<JsonElement> f, String what) {
+        try {
+            f.join();
+        } catch (CompletionException e) {
+            if (e.getCause() instanceof RpcException r) return r;
+            throw new GameTestAssertException(what + ": " + e.getCause());
+        }
+        throw new GameTestAssertException(what + ": it ran");
+    }
+
+    private static Minds.Opening opening(String name, List<String> drop) {
+        return new Minds.Opening(name, "agent:gm", null, null, null, Set.of(), drop, Set.copyOf(drop), "A test mind.", null, null, 0, 0,
+                false, 60, null);
+    }
+
+    /** Close a mind and stop its tree, as mind close does. */
+    private static void close(GmServer gm, String mind) {
+        if (gm.minds().close(mind, "test") && gm.scopes().exists("mind:" + mind)) {
+            try {
+                gm.scopes().stop("mind:" + mind, null, "test", false);
+            } catch (RpcException e) {
+                throw new GameTestAssertException("stop: " + e);
+            }
+        }
+    }
+
+    /** The host's poll now: its items of {@code kind} for {@code mind}. */
+    private static List<JsonObject> items(GmServer gm, String mind, String kind) {
+        List<JsonObject> out = new ArrayList<>();
+        JsonObject r = GmGameTests.now(as(gm, GM, "host.poll", "{\"wait\":0}")).getAsJsonObject();
+        for (JsonElement e : r.getAsJsonArray("items")) {
+            JsonObject o = e.getAsJsonObject();
+            if (o.get("kind").getAsString().equals(kind) && o.get("mind").getAsString().equals(mind)) out.add(o);
+        }
+        return out;
+    }
+
+    /** C1: the token the host reads authenticates as the mind; the mind acts with its opener's rights minus drop, and only the host agent speaks the host protocol. */
+    @GameTest(template = "floor", batch = "gm_mind_token")
+    public static void aMindsTokenActsWithTheOpenersRightsMinusDrop(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        String name = "mt-token";
+        try {
+            GmGameTests.now(as(gm, GM, "mind.open", "{\"name\":\"%s\",\"brief\":\"You count cows.\",\"drop\":[\"observe.players\"]}", name));
+            String token = null;
+            for (JsonElement e : GmGameTests.now(as(gm, GM, "host.minds", "{}")).getAsJsonObject().getAsJsonArray("minds")) {
+                if (e.getAsJsonObject().get("name").getAsString().equals(name)) token = e.getAsJsonObject().get("token").getAsString();
+            }
+            check(token != null, "host.minds gives the host the mind's token");
+            check(name.equals(gm.minds().authenticate("Bearer " + token)), "the token is the mind's");
+            Caller mind = GM.withMind(name);
+            GmGameTests.now(as(gm, mind, "status", "{}"));
+            check(GmGameTests.now(as(gm, GM, "players", "{}")) != null, "the opener sees players");
+            RpcException dropped = refused(as(gm, mind, "players", "{}"), "a dropped node");
+            check(dropped.status() == 403, "the mind does not: " + dropped.getMessage());
+            RpcException host = refused(as(gm, mind, "host.poll", "{\"wait\":0}"), "host.poll by a mind");
+            check(host.status() == 403, "the host protocol is the host agent's alone: " + host.getMessage());
+            GmGameTests.now(as(gm, GM, "mind.close", "{\"name\":\"%s\"}", name));
+            check(gm.minds().authenticate("Bearer " + token) == null, "closed: the token is revoked");
+        } finally {
+            close(gm, name);
+        }
+        h.succeed();
+    }
+
+    /** C4: for names a person; with no line of theirs delivered to the mind the call is refused (403 for) and says why. */
+    @GameTest(template = "floor", batch = "gm_mind_for")
+    public static void forAPersonWhoseLineDidNotReachTheMindIsRefused(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        String name = "mt-for";
+        try {
+            gm.minds().open(opening(name, List.of()));
+            RpcException r = refused(as(gm, GM.withMind(name), "status", "{\"for\":\"mt-nobody\"}"), "for nobody");
+            check(r.status() == 403 && "for".equals(r.code()), "refused: " + r.status() + " " + r.code());
+            check(r.getMessage().contains("can allow"), "says who can allow it: " + r.getMessage());
+        } finally {
+            close(gm, name);
+        }
+        h.succeed();
+    }
+
+    /** The mind tool: a mind opened in a scope closes when that scope stops (its token with it). */
+    @GameTest(template = "floor", batch = "gm_mind_scope")
+    public static void closingTheOpenersScopeClosesTheMind(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Caller opener = new Caller(AGENTS.get("mind-a"), "test");
+        String name = "mt-judge";
+        try {
+            GmGameTests.now(as(gm, opener, "scope.open", "{\"name\":\"mt-game\"}"));
+            GmGameTests.now(as(gm, opener, "mind.open", "{\"name\":\"%s\",\"brief\":\"You judge.\"}", name));
+            check(gm.minds().isLive(name), "opened");
+            GmGameTests.now(as(gm, opener, "scope.stop", "{\"name\":\"mt-game\"}"));
+            check(!gm.minds().isLive(name), "the scope stopped: its mind closed");
+            check(items(gm, name, "close").size() == 1, "the host is told to close it");
+        } finally {
+            close(gm, name);
+            gm.scopes().lift("agent:mind-a");
+        }
+        h.succeed();
+    }
+
+    /** C4, C5: a person's line goes to their companion mind (opened on first use), is handed to the host and leaves at the ack. */
+    @GameTest(template = "floor", batch = "gm_mind_companion", timeoutTicks = 100)
+    public static void aLineIsDeliveredToTheCompanionAndAcked(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer alex = player(h, "mt-alex", UUID.randomUUID());
+        String name = Minds.companionName("mt-alex");
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        try {
+            // Alex owns the server: their line reaches the agent whatever the preset.
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\nidentity = \"proxy\"\nowners = [\"" + alex.getUUID() + "\"]"));
+            ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+            check(gm.inbox().gm(alex, "build me a hut", "gm", () -> {}), "the line was accepted");
+            check(gm.minds().isLive(name), "the default route opened the companion");
+            List<JsonObject> lines = items(gm, name, "line");
+            check(lines.size() == 1 && lines.getFirst().get("text").getAsString().equals("build me a hut"), "handed to the host: " + lines);
+            check(gm.minds().serves(name, alex.getUUID()), "the companion serves Alex now");
+            check(gm.minds().host().waiting(alex.getUUID()).taken(), "Alex's status: the host has it");
+            String delivery = lines.getFirst().get("delivery").getAsString();
+            GmGameTests.now(as(gm, GM, "host.ack", "{\"mind\":\"%s\",\"delivery\":\"%s\"}", name, delivery));
+            check(gm.minds().host().waiting(alex.getUUID()) == null, "acked: nothing waits");
+            GmGameTests.now(as(gm, GM, "host.minds", "{}"));
+            check(items(gm, name, "line").isEmpty(), "an acked line never goes again");
+        } finally {
+            close(gm, name);
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(alex);
+        }
+        h.succeed();
+    }
+
+    /** C5: a stop that reaches a mind is a stop item for its host; the scope's fence holds until host.stopped confirms it. */
+    @GameTest(template = "floor", batch = "gm_mind_stop")
+    public static void aStopIsAStopItemAndFencesUntilConfirmed(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        String name = "mt-stopper";
+        Caller mind = GM.withMind(name);
+        try {
+            gm.minds().open(opening(name, List.of()));
+            GmGameTests.now(as(gm, mind, "scope.open", "{\"name\":\"round\"}"));
+            String round = "mind:" + name + "/round";
+            check(gm.minds().reaches(round, "agent:gm"), "the stop reaches the mind");
+            UUID person = UUID.randomUUID();
+            gm.scopes().stop(round, person, "agent:gm", true);
+            check(gm.scopes().fenced(mind), "fenced");
+            gm.scopes().heard(person);
+            check(gm.scopes().fenced(mind), "the person's next line does not lift a fence a host has yet to confirm");
+            List<JsonObject> stops = items(gm, name, "stop");
+            check(stops.size() == 1, "one stop item: " + stops);
+            check(gm.scopes().fenced(mind), "still fenced until the host confirms");
+            JsonObject r = GmGameTests.now(as(gm, GM, "host.stopped", "{\"mind\":\"%s\",\"stop\":\"%s\"}", name,
+                    stops.getFirst().get("stop").getAsString())).getAsJsonObject();
+            check(round.equals(r.has("lifted") ? r.get("lifted").getAsString() : null), "confirmed: lifted " + r);
+            check(!gm.scopes().fenced(mind), "the fence lifted");
+        } finally {
+            close(gm, name);
+        }
+        h.succeed();
+    }
+
+    /**
+     * C4 with confirmations: a mind's call for a person that the person must confirm first ({@code [safety]
+     * confirm_first}) runs once they allow it: the rerun keeps the ticket its {@code for} was bound to.
+     */
+    @GameTest(template = "floor", batch = "gm_mind_confirm", timeoutTicks = 100)
+    public static void aConfirmedCallOfAMindRuns(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "mt-confirm", UUID.randomUUID());
+        String name = Minds.companionName("mt-confirm");
+        net.minecraft.core.BlockPos at = h.absolutePos(new net.minecraft.core.BlockPos(1, 2, 1));
+        try {
+            GmDecideGameTests.byEffect(h, gm, "survival-friends", UUID.randomUUID(), "[safety]\nconfirm_first = [\"blocks\"]\n");
+            GmDecideGameTests.ticket(h, gm, alex, "a gold block here");
+            check(gm.minds().isLive(name), "the line opened Alex's companion");
+            RpcException asked = refused(as(gm, GM.withMind(name), "command", "{\"commands\":[\"setblock %d %d %d minecraft:gold_block\"],\"for\":\"mt-confirm\"}",
+                    at.getX(), at.getY(), at.getZ()), "asked first");
+            check(asked.status() == 202, "confirm_first asks Alex: " + asked.status() + " " + asked.getMessage());
+            ua.zentix.almighty.policy.Confirmations.Pending p = gm.decisions().confirmations().get(asked.details().get("id").getAsString());
+            check(gm.decisions().decide(p.nonce(), alex, true).decided(), "Alex allows it");
+        } catch (Exception | AssertionError e) {
+            GmDecideGameTests.restore(h, gm, before);
+            close(gm, name);
+            h.getLevel().getServer().getPlayerList().remove(alex);
+            throw e;
+        }
+        h.startSequence()
+                .thenWaitUntil(() -> h.assertBlockPresent(net.minecraft.world.level.block.Blocks.GOLD_BLOCK, new net.minecraft.core.BlockPos(1, 2, 1)))
+                .thenExecute(() -> {
+                    GmDecideGameTests.restore(h, gm, before);
+                    close(gm, name);
+                    h.getLevel().getServer().getPlayerList().remove(alex);
+                })
+                .thenSucceed();
+    }
+}

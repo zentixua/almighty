@@ -31,7 +31,9 @@ public final class ScopeMethods {
             java.util.UUID person = a.caller().requester();
             String name = person == null ? null : gm.gate().rights(a.caller(), a.raw()).ticket() instanceof ua.zentix.almighty.policy.Tickets.Ticket t
                     ? t.name() : null;
-            return CompletableFuture.completedFuture(scopes.open(a.caller(), path, person, name));
+            // A game's budget (gm-sessions WP3): set at open, or changed by opening the open scope again with another one.
+            Double budget = a.has("budget_usd") ? a.number("budget_usd", 0, 0, 1_000_000) : null;
+            return CompletableFuture.completedFuture(scopes.open(a.caller(), path, person, name, budget));
         });
         m.put("scope.use", a -> {
             String path = ScopePaths.resolve(a.caller().principal(), a.string("name"));
@@ -48,10 +50,10 @@ public final class ScopeMethods {
         m.put("scope.stop", a -> {
             String path = mine(gm, a);
             String by = a.caller().principal();
-            // The fence goes up and, the stopper knowing it, lifts at once: new calls move to the scope above; calls
-            // already in flight in the stopped scope stay refused (onMain). Holding it for a mind until its host read the
-            // stop is WP3's (Scopes.lift from host.stopped).
-            return gm.onMain(() -> scopes.stop(path, null, by, false));
+            // The fence goes up. The stopper knowing it, it lifts at once (new calls move to the scope above; calls already
+            // in flight in the stopped scope stay refused, onMain), unless the scope is in another mind's tree: that mind's
+            // host must read the stop first, and the fence lifts on its host.stopped (gm-sessions C5).
+            return gm.onMain(() -> scopes.stop(path, null, by, gm.minds().reaches(path, by)));
         });
         m.put("scope.undo", a -> {
             String path = mine(gm, a);

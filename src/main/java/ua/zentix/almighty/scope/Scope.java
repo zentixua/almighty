@@ -44,6 +44,8 @@ final class Scope {
     /** Spend the host reported for minds working here (USD), and the server tick time its rules and jobs used. */
     double usd;
     long tickNanos;
+    /** The most its minds may spend with everything below it (USD; 0: no budget of its own), {@code scope open {budget_usd}}. */
+    double budgetUsd;
     /** Artifacts that joined by {@link Scopes#join} (kinds without a holder that stamps them): kind → ids. */
     final Map<Scopes.Kind, LinkedHashSet<String>> joined = new EnumMap<>(Scopes.Kind.class);
 
@@ -67,6 +69,7 @@ final class Scope {
             if (stoppedBy != null) o.addProperty("stopped_by", stoppedBy);
         }
         if (usd > 0) o.addProperty("usd", usd);
+        if (budgetUsd > 0) o.addProperty("budget_usd", budgetUsd);
         if (tickNanos > 0) o.addProperty("tick_ns", tickNanos);
         if (!joined.isEmpty()) {
             JsonObject j = new JsonObject();
@@ -90,6 +93,7 @@ final class Scope {
         if (o.has("stopped_time")) s.stoppedTime = o.get("stopped_time").getAsLong();
         if (o.has("stopped_by")) s.stoppedBy = o.get("stopped_by").getAsString();
         if (o.has("usd")) s.usd = o.get("usd").getAsDouble();
+        if (o.has("budget_usd")) s.budgetUsd = o.get("budget_usd").getAsDouble();
         if (o.has("tick_ns")) s.tickNanos = o.get("tick_ns").getAsLong();
         if (o.get("joined") instanceof JsonObject j) {
             for (var e : j.entrySet()) {

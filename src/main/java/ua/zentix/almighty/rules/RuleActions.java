@@ -18,9 +18,6 @@ public final class RuleActions implements Guard {
         this.gm = gm;
     }
 
-    /** The last wake event told per request and rule (server thread): a burst within the merge window is told once. */
-    private final java.util.Map<String, Long> wakesTold = new java.util.LinkedHashMap<>();
-
     /** G22: when each player was last told that a rule stopped them (player and rule), at most once a minute. */
     private final java.util.Map<String, Long> canceledTold = new java.util.concurrent.ConcurrentHashMap<>();
 
@@ -45,33 +42,33 @@ public final class RuleActions implements Guard {
                 ua.zentix.almighty.feed.GmMessages.language(p), rule, c.describe()));
     }
 
-    /** E5.3: a wake is a system request of the creator's agent; a player's rule carries a ticket of the creator. */
+    /**
+     * E5.3: a wake is a note to the mind that made the rule (gm-sessions C4: on its inbox {@code mind/<m>}, origin
+     * {@code note}, the rule as its source), which the host hands it as a scheduled run; a rule an agent made (not a mind)
+     * wakes it through the {@code system} stream ({@code wake}), which it reads with {@code events}. The rule's fields
+     * travel with the note (who and where), as emit's do.
+     */
     @Override
     public void wake(ua.zentix.almighty.rules.Declarative.Creator c, String rule, String note, String key, JsonObject fields, int used,
                      int perHour) {
-        String agent = c.agent() != null ? c.agent() : GmConfig.FEED_DEFAULT_AGENT.get();
-        // Minted only when the wake starts a new message (Requests.system): never one per fire.
-        java.util.function.Supplier<String> ticket = c.player() == null ? null : () -> {
-            String id = ua.zentix.almighty.policy.Tickets.newId();
-            gm.tickets().mint(id, c.player(), c.name(), agent, 0, ua.zentix.almighty.policy.Identity.verified(c.player()), true);
-            return id;
-        };
         String event = fields == null ? "" : fields.toString();
         String text = note + "\nEvent: " + ua.zentix.almighty.platform.PlainText.clip(event, 1501);
-        long now = System.currentTimeMillis();
-        String request = gm.requests().system(rule, agent, c.agent(), c.player(), c.name(), ticket, text, key, now, used, perHour);
-        if (request == null) return;   // dropped (every open request is being worked on): nothing to take
-        // E5.6: a harness that follows the feed (the chat channel) wakes its session on this; the request itself
-        // is taken with requests.take (only by this agent). A burst merged into one request wakes it once.
-        String last = request + "@" + rule;
-        Long seen = wakesTold.put(last, now);
-        if (seen != null && now - seen < ua.zentix.almighty.feed.Requests.WAKE_MERGE_MS) return;
-        wakesTold.keySet().removeIf(k -> !k.equals(last) && wakesTold.size() > 256);
+        String root = c.scope() == null ? null : ua.zentix.almighty.scope.ScopePaths.root(c.scope());
+        String mind = root != null && root.startsWith("mind:") ? root.substring(5) : null;
         JsonObject e = new JsonObject();
-        e.addProperty("agent", agent);
+        e.addProperty("type", "wake");
         e.addProperty("rule", rule);
-        e.addProperty("request", request);
-        gm.streams().append("system", ua.zentix.almighty.stream.Streams.Source.rule(rule), ua.zentix.almighty.GmServer.typed("wake", e));
+        e.addProperty("text", text);
+        e.addProperty("wakes_this_hour", used);
+        e.addProperty("wakes_per_hour", perHour);
+        if (mind != null && gm.minds().isLive(mind)) {
+            e.addProperty("origin", "note");
+            long seq = gm.streams().append("mind/" + mind, ua.zentix.almighty.stream.Streams.Source.rule(rule), e);
+            gm.minds().noted(mind, seq);
+            return;
+        }
+        e.addProperty("agent", c.agent() != null ? c.agent() : GmConfig.FEED_DEFAULT_AGENT.get());
+        gm.streams().append("system", ua.zentix.almighty.stream.Streams.Source.rule(rule), e);
     }
 
     /** E3.5: every fire, a script's included, writes into the rule's minute change (stability M9). */
@@ -82,12 +79,12 @@ public final class RuleActions implements Guard {
 
     @Override
     public boolean owner(ua.zentix.almighty.rules.Declarative.Creator c) {
-        return c.agent() == null || gm.gate().role(c.agent(), c.player()) == ua.zentix.almighty.policy.Role.OWNER;
+        return c.agent() == null || gm.gate().role(c.agent(), c.player(), c.mind()) == ua.zentix.almighty.policy.Role.OWNER;
     }
 
     @Override
     public String lacks(ua.zentix.almighty.rules.Declarative.Creator c, ua.zentix.almighty.policy.Node node) {
-        return gm.gate().holds(c.agent(), c.player(), node) ? null : "no " + node.key() + " any more";
+        return gm.gate().holds(c.agent(), c.player(), node, c.mind()) ? null : "no " + node.key() + " any more";
     }
 
     /** The event's place: a block event's position, else its entity's; null for an event without one. */
@@ -102,14 +99,14 @@ public final class RuleActions implements Guard {
         Object[] at = place(e);
         if (at == null) return lacks(c, ua.zentix.almighty.policy.Node.RULES_EVERYWHERE) == null ? null
                 : "this event has no place in the world; a server-wide cancel needs " + ua.zentix.almighty.policy.Node.RULES_EVERYWHERE.key();
-        if (!gm.gate().holds(c.agent(), c.player(), ua.zentix.almighty.policy.Node.BUILD)) return c.describe() + " may not build";
+        if (!gm.gate().holds(c.agent(), c.player(), ua.zentix.almighty.policy.Node.BUILD, c.mind())) return c.describe() + " may not build";
         net.minecraft.server.level.ServerLevel level = (net.minecraft.server.level.ServerLevel) at[0];
         net.minecraft.core.BlockPos pos = (net.minecraft.core.BlockPos) at[1];
         int[] p = {pos.getX(), pos.getY(), pos.getZ()};
-        String zone = gm.gate().zoneDenies(gm.gate().role(c.agent(), c.player()), c.agent(), ua.zentix.almighty.policy.Node.BUILD,
+        String zone = gm.gate().zoneDenies(gm.gate().role(c.agent(), c.player(), c.mind()), c.agent(), ua.zentix.almighty.policy.Node.BUILD,
                 ua.zentix.almighty.world.Dims.id(level), p, p);
         if (zone != null) return zone;
-        return gm.claimRefusal(gm.creator(c, gm.gate().role(c.agent(), c.player())), c.player(), level, p[0], p[2], p[0], p[2]);
+        return gm.claimRefusal(gm.creator(c, gm.gate().role(c.agent(), c.player(), c.mind())), c.player(), level, p[0], p[2], p[0], p[2]);
     }
 
     @Override
@@ -120,7 +117,7 @@ public final class RuleActions implements Guard {
             String forged = ua.zentix.almighty.policy.Forgery.text(text);
             if (forged != null) throw new RpcException(403, "policy", "Rule text: " + forged);
             ua.zentix.almighty.policy.Node node = all ? ua.zentix.almighty.policy.Node.SPEAK_ALL : ua.zentix.almighty.policy.Node.SPEAK_REPLY;
-            if (!gm.gate().holds(c.agent(), c.player(), node)) throw new RpcException(403, "policy", c.describe() + " may not " + node.description());
+            if (!gm.gate().holds(c.agent(), c.player(), node, c.mind())) throw new RpcException(403, "policy", c.describe() + " may not " + node.description());
         }
         // One delivery through say's own path (C6): its line is on the readers' to/<p> streams, the rule its source.
         JsonObject d = new JsonObject();
@@ -133,7 +130,7 @@ public final class RuleActions implements Guard {
         p.add("deliveries", list);
         var parsed = ua.zentix.almighty.act.Deliveries.parse(new ua.zentix.almighty.bridge.Args(p));
         ua.zentix.almighty.act.Deliveries.deliver(gm, ua.zentix.almighty.bridge.Caller.INTERNAL, p, parsed,
-                ua.zentix.almighty.stream.Streams.Source.rule(rule), false);
+                ua.zentix.almighty.stream.Streams.Source.rule(rule));
     }
 
     @Override
@@ -146,7 +143,7 @@ public final class RuleActions implements Guard {
         }
         net.minecraft.server.level.ServerLevel level = at == null ? gm.server().overworld() : (net.minecraft.server.level.ServerLevel) at[0];
         net.minecraft.world.phys.Vec3 pos = net.minecraft.world.phys.Vec3.atBottomCenterOf(at == null ? Mc.spawnPos(level) : (net.minecraft.core.BlockPos) at[1]);
-        ua.zentix.almighty.policy.Role role = c.agent() == null ? ua.zentix.almighty.policy.Role.OWNER : gm.gate().role(c.agent(), c.player());
+        ua.zentix.almighty.policy.Role role = c.agent() == null ? ua.zentix.almighty.policy.Role.OWNER : gm.gate().role(c.agent(), c.player(), c.mind());
         // The owner's rule: as the GM, or as the owner's own player at level 4 while they are online. Below the
         // owner the decision by effect picks the source and level (decideRule).
         ua.zentix.almighty.act.CommandRunner.As as = c.player() == null || gm.server().getPlayerList().getPlayer(c.player()) == null

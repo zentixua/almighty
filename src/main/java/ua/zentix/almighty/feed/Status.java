@@ -19,16 +19,15 @@ import java.util.function.LongSupplier;
 /**
  * What a player sees of the game master's work for them, with vanilla's own UI only (server side, any client):
  * <ul>
- *   <li>one actionbar line per player from an addressed message the agent took ({@link #heard}) until the first
- *       real answer (VISION V2, V4; brief X5): "Almighty heard you · thinking…", then "Almighty is on it…" once the
- *       request is handed to another lane ({@link #handedOff}) or work for it starts ({@link #onIt}), and "Almighty
- *       is busy · you are #2 in line" only while the owner's limits, as the harness reports them, hold it back
- *       ({@link Requests#limit}). Sent again every {@value #REPEAT_MS} ms, so it never blinks out. It ends at the
- *       request's first {@code say} to the player, its {@code requests.done} ({@link #end}), {@code /gm stop}, logout
- *       and server stop. While a worker holds the request's lease the line stays; without one it lasts
- *       {@value #HOLD_MS} ms from its last change. Where the agent works through requests the end is never silent: a
- *       lease lost with no new holder within {@value #LOST_GRACE_MS} ms, or a request nobody took in time, is told
- *       to the player in plain words ({@link #step});</li>
+ *   <li>one actionbar line per player from a line delivered to a mind ({@link #heard}) until the first real answer
+ *       (VISION V2, V4; brief X5): "Almighty heard you · thinking…", then "Almighty is on it…" once work for them
+ *       starts ({@link #onIt}), "Almighty is busy · you are #2 in line" while the host reports it has no room, and
+ *       "Almighty has used its budget for now · you are #2 in line" while a budget holds the mind's lines (the
+ *       registry's {@code Host.waiting}: which limit, and the person's place). Sent again every {@value #REPEAT_MS} ms,
+ *       so it never blinks out. It ends at that mind's first {@code say} reaching the player, when the turn that read
+ *       the line ends (the host's ack, {@link #end}), {@code /gm stop}, logout and server stop. While the host holds the
+ *       line the line stays; without one it lasts {@value #HOLD_MS} ms from its last change, and a line no host took
+ *       in that time is told to the player in plain words ({@link #step});</li>
  *   <li>one boss bar per player, "Building · 43%", while a build or undo made for that player's request runs
  *       (the newest such job; {@link #tick}); only that player sees it; removed when the job ends, on logout
  *       ({@link #left}) and at server stop ({@link #stop}).</li>
@@ -40,9 +39,7 @@ public final class Status {
     static final long HOLD_MS = 60_000;
     /** Vanilla fades an actionbar line after about 3 s: it is sent again this often while it should stay. */
     static final long REPEAT_MS = 2_000;
-    /** A lost lease that no other worker took up within this long is told to the player. */
-    static final long LOST_GRACE_MS = 5_000;
-    /** The plain "lost" or "waiting" words go to chat at most this often per player, else to the actionbar. */
+    /** The plain "waiting" words go to chat at most this often per player, else to the actionbar. */
     static final long TELL_EVERY_MS = 5 * 60_000;
 
     /** The line a player reads. */
@@ -98,36 +95,34 @@ public final class Status {
     }
 
     /** What becomes of a line at a tick: it stays, ends quietly, or ends with the player told why. */
-    enum Outcome { KEEP, END, LOST, WAITING }
+    enum Outcome { KEEP, END, WAITING }
 
     /**
-     * One tick of a line given its request ({@code v} null: no open request). Pure, for unit tests. Where the agent
-     * works through requests: a held lease keeps the line; a limit shows the place in line; a lease lost with nobody
-     * taking it over, or a request left waiting past the hold, ends the line with plain words. Elsewhere the line
-     * just lasts {@value #HOLD_MS} ms.
+     * One tick of a line given the person's unacked line to a mind ({@code w} null: none). Pure, for unit tests. The
+     * host holding it keeps the line; a limit shows which and the place in line; a line no host took past the hold
+     * ends with plain words. With no line to a mind it just lasts {@value #HOLD_MS} ms.
      */
-    static Outcome step(Shown s, Requests.View v, long now) {
-        if (v == null || !v.served()) return now >= s.until ? Outcome.END : Outcome.KEEP;
-        if (v.leased()) {
+    static Outcome step(Shown s, ua.zentix.almighty.mind.Host.Waiting w, long now) {
+        if (w == null) return now >= s.until ? Outcome.END : Outcome.KEEP;
+        if (w.taken()) {
             if (s.line.queued()) s.set(Line.THINKING, now);
             s.until = Math.max(s.until, now + HOLD_MS);
             return Outcome.KEEP;
         }
-        if (v.position() > 0) {
-            if (s.position != v.position()) s.dirty = true;
-            s.position = v.position();
-            s.set(Line.queued(v.limit()), now);
+        if (w.position() > 0) {
+            if (s.position != w.position()) s.dirty = true;
+            s.position = w.position();
+            s.set(Line.queued(w.limit()), now);
             return Outcome.KEEP;
         }
-        // The limit was lifted: waiting to be taken, no longer behind it.
+        // The limit was lifted: waiting for the host to take it, no longer behind it.
         if (s.line.queued()) s.set(Line.THINKING, now);
-        if (v.lostAt() > 0 && now - v.lostAt() >= LOST_GRACE_MS) return Outcome.LOST;
         return now >= s.until ? Outcome.WAITING : Outcome.KEEP;
     }
 
     private final MinecraftServer server;
     private final LongSupplier clock;
-    private Function<UUID, Requests.View> requests = p -> null;
+    private Function<UUID, ua.zentix.almighty.mind.Host.Waiting> waiting = p -> null;
     private final Map<UUID, Shown> lines = new HashMap<>();
     private final Map<UUID, Long> told = new HashMap<>();
     private final Map<UUID, Bar> bars = new HashMap<>();
@@ -139,9 +134,9 @@ public final class Status {
         this.clock = clock;
     }
 
-    /** Where the lines read their players' requests from (scaling X1), set once the requests exist. */
-    public void requests(Function<UUID, Requests.View> view) {
-        this.requests = view;
+    /** Where the lines read the person's unacked line to a mind (gm-sessions WP3), set once the minds exist. */
+    public void waiting(Function<UUID, ua.zentix.almighty.mind.Host.Waiting> view) {
+        this.waiting = view;
     }
 
     /** GameTest: this player's line reads time {@code ms} later from now on (a minute passes at once, for them only). */
@@ -159,18 +154,12 @@ public final class Status {
         return ua.zentix.almighty.GmConfig.name();
     }
 
-    /** An addressed message the agent took: "Almighty heard you · thinking…" on the player's actionbar at once. */
+    /** A line delivered to a mind: "Almighty heard you · thinking…" on the player's actionbar at once. */
     public void heard(ServerPlayer player) {
         // A follow-up while the owner's limits hold the request: the place in line stays.
         Line now = line(player.getUUID());
         if (now != null && now.queued()) return;
         show(player, Line.THINKING);
-    }
-
-    /** The request was handed to another lane (the master): "Almighty is on it…" at once, with no model turn. */
-    public void handedOff(UUID player) {
-        ServerPlayer p = server.getPlayerList().getPlayer(player);
-        if (p != null) show(p, Line.ON_IT);
     }
 
     /**
@@ -184,12 +173,6 @@ public final class Status {
         // Already "on it": more work renews the hold without sending the line again.
         if (s.line == Line.ON_IT) s.set(Line.ON_IT, now() + s.skew);
         else show(p, Line.ON_IT);
-    }
-
-    /** A worker took the player's request: a player with no line sees "thinking" again (a request back in the queue). */
-    public void taken(UUID player) {
-        ServerPlayer p = server.getPlayerList().getPlayer(player);
-        if (p != null && !lines.containsKey(player)) show(p, Line.THINKING);
     }
 
     private void show(ServerPlayer p, Line line) {
@@ -235,13 +218,13 @@ public final class Status {
         return s == null ? null : s.line;
     }
 
-    /** The player's place in line while the owner's limits hold their request (0: not queued). */
+    /** The player's place in line while a limit holds their line (0: not queued). */
     public int position(UUID player) {
         Shown s = lines.get(player);
         return s == null || !s.line.queued() ? 0 : s.position;
     }
 
-    /** When the player was last told their request was lost or left waiting (status clock), 0 if never. */
+    /** When the player was last told their line was left waiting (status clock), 0 if never. */
     public long toldAt(UUID player) {
         return told.getOrDefault(player, 0L);
     }
@@ -265,7 +248,7 @@ public final class Status {
             }
             Shown s = e.getValue();
             long at = now + s.skew;
-            Outcome o = step(s, requests.apply(e.getKey()), at);
+            Outcome o = step(s, waiting.apply(e.getKey()), at);
             if (o == Outcome.KEEP) {
                 if (s.dirty || now - s.sent >= REPEAT_MS) send(p, s, now);
                 continue;
@@ -275,9 +258,8 @@ public final class Status {
                 p.sendSystemMessage(Component.empty(), true);
                 continue;
             }
-            // Never silence where the agent works through requests: the player hears plainly what happened.
-            Component words = GmMessages.get(o == Outcome.LOST ? "almighty.status.lost" : "almighty.status.waiting",
-                    GmMessages.language(p), name());
+            // Never silence: a line no host took in time is told plainly.
+            Component words = GmMessages.get("almighty.status.waiting", GmMessages.language(p), name());
             boolean chat = now - told.getOrDefault(e.getKey(), Long.MIN_VALUE / 2) >= TELL_EVERY_MS;
             if (chat) {
                 told.put(e.getKey(), now);

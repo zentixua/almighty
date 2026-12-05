@@ -32,6 +32,9 @@ public enum Node {
     // #590: an event with no place in the world (chat, a command) canceled by a rule is canceled server-wide.
     RULES_EVERYWHERE("rules.everywhere", "rules that cancel an event with no place in the world (chat, commands) for everyone"),
     SCRIPTS_RUN("scripts.run", "run scripts the owner approved (script {name})"),
+    // gm-sessions WP3: a mind acts with its opener's rights minus what the opener drops; how many each may have open is
+    // the minds.open row (RightsCompiler).
+    MINDS("minds", "open, change and close minds: separate game master sessions with the opener's rights minus what it drops"),
     UNDO_ANY("undo.any", "undo other agents' changes and remove rules made for others"),
     AUDIT("audit", "read the audit log"),
     APPROVE("approve", "approve players' commands above their rights (ask_admin)"),

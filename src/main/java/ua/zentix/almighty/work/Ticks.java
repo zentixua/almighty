@@ -142,7 +142,6 @@ public final class Ticks {
     public void lagUpdate(double mspt, double targetMspt, long now) {
         var defaults = ua.zentix.almighty.policy.Policy.Defaults.live();
         if (!lagGuard.update(mspt, targetMspt, now, defaults.lagMarginMs(), defaults.lagHoldSeconds() * 1000L)) return;
-        gm.requests().lagging(lagGuard.lagging());
         JsonObject d = new JsonObject();
         d.addProperty("on", lagGuard.lagging());
         d.addProperty("mspt", Math.round(mspt * 100) / 100.0);

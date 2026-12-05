@@ -237,7 +237,8 @@ public final class GmScopeGameTests {
 
     /**
      * "A person's /gm stop stops every scope that serves them": Alex's companion's build stops and its next call meets
-     * the fence until Alex speaks again; Bob's companion goes on.
+     * the fence until the host confirms the companion read the stop (C5: Alex speaking again does not lift it before);
+     * Bob's companion goes on.
      */
     @GameTest(template = "floor", batch = "gm_scope_gmstop", timeoutTicks = 200, skyAccess = true)
     public static void gmStopOfAStopsOnlyTheScopesServingA(GameTestHelper h) throws Exception {
@@ -245,7 +246,7 @@ public final class GmScopeGameTests {
         Policy before = gm.policies().current();
         ServerPlayer alex = player(h, "scope-alex", UUID.randomUUID()), bob = player(h, "scope-bob", UUID.randomUUID());
         Caller gmAgent = new Caller(AGENTS.get("gm"), "test");
-        // Each person's companion mind (WP3 opens them and sets whom their root serves).
+        // Each person's companion mind (their /gm line opens it on the default route and sets whom its root serves).
         Caller alexMind = gmAgent.withMind("companion-scope-alex"), bobMind = gmAgent.withMind("companion-scope-bob");
         gm.scopes().serve("mind:companion-scope-alex", alex.getUUID(), "scope-alex");
         gm.scopes().serve("mind:companion-scope-bob", bob.getUUID(), "scope-bob");
@@ -254,10 +255,11 @@ public final class GmScopeGameTests {
             gm.policies().set(Policy.parse("preset = \"private\"\nidentity = \"proxy\"\nowners = [\"" + alex.getUUID() + "\", \"" + bob.getUUID() + "\"]"));
             ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
             loadNow(h, 0, 0, 71, 31);
-            String ta = ticket(h, gm, alex, "build a"), tb = ticket(h, gm, bob, "build b");
-            as(gm, alexMind, "build", fill(h, 0, 0, ",\"for\":\"" + ta + "\""));
+            ticket(h, gm, alex, "build a");
+            ticket(h, gm, bob, "build b");
+            as(gm, alexMind, "build", fill(h, 0, 0, ",\"for\":\"scope-alex\""));
             a = lastBuild(gm, "gm");
-            as(gm, bobMind, "build", fill(h, 40, 0, ",\"for\":\"" + tb + "\""));
+            as(gm, bobMind, "build", fill(h, 40, 0, ",\"for\":\"scope-bob\""));
             b = lastBuild(gm, "gm");
             Job alexJob = a, bobJob = b;
             check(alexJob != bobJob && "mind:companion-scope-alex".equals(alexJob.scope()) && "mind:companion-scope-bob".equals(bobJob.scope()),
@@ -266,18 +268,28 @@ public final class GmScopeGameTests {
             check(a.state() == Job.State.CANCELLED, "Alex's build stopped: " + a.describe());
             check(!b.state().finished(), "Bob's build goes on");
             try {
-                gm.dispatch().invoke(alexMind, "build", params(fill(h, 0, 0, ",\"for\":\"" + ta + "\"")));
+                gm.dispatch().invoke(alexMind, "build", params(fill(h, 0, 0, ",\"for\":\"scope-alex\"")));
                 throw new GameTestAssertException("Alex's companion acted through the fence");
             } catch (RpcException e) {
                 check(e.status() == 409 && e.code().equals("stopped"), "the fence: " + e.status() + " " + e.getMessage());
             }
             check(!gm.scopes().fenced(bobMind), "Bob's companion has no fence");
             ticket(h, gm, alex, "hello again");
-            check(!gm.scopes().fenced(alexMind), "Alex's next line lifts the fence");
+            check(gm.scopes().fenced(alexMind), "the companion has yet to read the stop: still fenced");
+            String stop = null;
+            for (JsonElement e : now(as(gm, gmAgent, "host.poll", "{\"wait\":0}")).getAsJsonArray("items")) {
+                JsonObject o = e.getAsJsonObject();
+                if (o.get("kind").getAsString().equals("stop") && o.get("mind").getAsString().equals("companion-scope-alex")) stop = o.get("stop").getAsString();
+            }
+            check(stop != null, "the stop is an item for Alex's companion");
+            now(as(gm, gmAgent, "host.stopped", "{\"mind\":\"companion-scope-alex\",\"stop\":\"%s\"}", stop));
+            check(!gm.scopes().fenced(alexMind), "the host confirmed: the fence lifts");
         } finally {
             gm.policies().set(before);
             // Only this test's jobs: other batches act as gm side by side (26.x).
             for (Job j : new Job[] {a, b}) if (j != null) gm.jobs().cancel(j.id());
+            gm.minds().close("companion-scope-alex", "test");
+            gm.minds().close("companion-scope-bob", "test");
             h.getLevel().getServer().getPlayerList().remove(alex);
             h.getLevel().getServer().getPlayerList().remove(bob);
         }

@@ -518,53 +518,62 @@ public final class GmRuleGameTests {
     }
 
     /**
-     * E5.3 (ADR-5): a rule's wake opens one system request for the creator's agent, and a burst merges into it with
-     * every event's key fields: 10 players breaking a block within a moment give one request listing all 10 names;
-     * the agent answers with the lease (say) and closes it (requests.done).
+     * E5.3, gm-sessions C4: a rule a mind made wakes that mind: each wake is a note on its inbox {@code mind/<m>} with
+     * the event's key fields, handed to the host; a rule the agent itself made wakes it on the {@code system} stream.
      */
     @GameTest(template = "floor", batch = "gm_rules_wake", timeoutTicks = 200)
-    public static void aBurstOfWakesIsOneRequestWithEveryName(GameTestHelper h) throws Exception {
+    public static void aWakeIsANoteToTheMindThatMadeTheRule(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         java.util.List<ServerPlayer> players = new java.util.ArrayList<>();
         BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
+        Caller judge = GM.withMind("wake-judge");
         try {
-            // Drain what other tests left (each closed, as GmRequestsGameTests does).
-            for (int i = 0; i < 100; i++) {
-                JsonObject r = call(gm, "requests.take", "{\"wait\":0}").getAsJsonObject();
-                if (!r.has("lease") || r.get("lease").isJsonNull()) break;
-                if (!r.has("follow_up")) call(gm, "requests.done", String.format(Locale.ROOT, "{\"lease\":\"%s\"}", r.get("lease").getAsString()));
-            }
+            gm.minds().open(new ua.zentix.almighty.mind.Minds.Opening("wake-judge", "agent:gm", null, null, null, java.util.Set.of(),
+                    java.util.List.of(), java.util.Set.of(), "You watch the floor.", null, null, 0, 0, false, 60, null));
             long feedBefore = gm.streams().last();
-            call(gm, "rule.add", String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"wake-burst\",\"then\":[{\"wake\":\"A block was broken\"}]}",
+            GmGameTests.now(gm.dispatch().invoke(judge, "rule.add", params(String.format(Locale.ROOT,
+                    "{\"event\":\"%s\",\"name\":\"wake-mind\",\"then\":[{\"wake\":\"A block was broken\"}]}", Gt.BREAK_EVENT))));
+            call(gm, "rule.add", String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"wake-agent\",\"then\":[{\"wake\":\"A block was broken\"}]}",
                     Gt.BREAK_EVENT));
-            for (int i = 0; i < 10; i++) {
+            for (int i = 0; i < 3; i++) {
                 ServerPlayer p = player(h, "wkburst" + i, UUID.randomUUID());
                 players.add(p);
                 breaks(h, at, p);
             }
-            // E5.6: a harness that follows the feed (the chat channel) sees each wake.
-            boolean woke = false;
+            int notes = 0;
+            for (JsonObject o : gm.streams().stream("mind/wake-judge", 0)) {
+                if (o.get("type").getAsString().equals("wake") && o.get("rule").getAsString().equals("wake-mind")) {
+                    notes++;
+                    check(o.get("text").getAsString().contains("wkburst"), "the event's fields travel with the note: " + o);
+                }
+            }
+            check(notes == 3, "one note per wake on the mind's inbox: " + notes);
+            int items = 0;
+            for (com.google.gson.JsonElement e : gm.minds().host().poll(null, 0).getAsJsonArray("items")) {
+                JsonObject o = e.getAsJsonObject();
+                if (o.get("kind").getAsString().equals("note") && o.get("mind").getAsString().equals("wake-judge")) items++;
+            }
+            check(items == 3, "the host is handed each note: " + items);
+            boolean system = false, leaked = false;
             for (com.google.gson.JsonElement e : gm.streams().read(feedBefore, 4096, 0).getAsJsonArray("events")) {
                 JsonObject o = e.getAsJsonObject();
-                if (o.get("type").getAsString().equals("wake") && o.get("rule").getAsString().equals("wake-burst")) woke = true;
+                if (!o.get("type").getAsString().equals("wake")) continue;
+                if (o.get("rule").getAsString().equals("wake-agent")) system = true;
+                if (o.get("rule").getAsString().equals("wake-mind") && !o.get("stream").getAsString().startsWith("mind/")) leaked = true;
             }
-            check(woke, "a wake feed event for the rule");
-            JsonObject taken = call(gm, "requests.take", "{\"wait\":0}").getAsJsonObject();
-            check(taken.has("lease") && taken.has("system"), "a system request for the rule: " + taken);
-            String text = taken.getAsJsonArray("messages").toString();
-            for (int i = 0; i < 10; i++) check(text.contains("wkburst" + i), "every player's name is kept: wkburst" + i + " in " + text);
-            check(taken.getAsJsonArray("messages").size() == 1, "one message: the burst merged into it");
-            JsonObject again = call(gm, "requests.take", "{\"wait\":0}").getAsJsonObject();
-            check(!again.has("lease") || again.get("lease").isJsonNull(), "one request for the burst, not ten: " + again);
-            String lease = taken.get("lease").getAsString();
-            call(gm, "say", String.format(Locale.ROOT, "{\"deliveries\":[{\"to\":\"to/wkburst0\",\"text\":\"Welcome!\"}],\"lease\":\"%s\"}", lease));
-            JsonObject done = call(gm, "requests.done", String.format(Locale.ROOT, "{\"lease\":\"%s\"}", lease)).getAsJsonObject();
-            check(done.toString().contains("true"), "closed: " + done);
+            check(system, "the agent's own rule wakes it on system");
+            check(!leaked, "the mind's wake is only on its inbox");
         } finally {
-            try {
-                call(gm, "rule.remove", "{\"name\":\"wake-burst\"}");
-            } catch (Exception ignored) {
-                // Not added.
+            for (String r : new String[]{"wake-mind", "wake-agent"}) {
+                try {
+                    call(gm, "rule.remove", "{\"name\":\"" + r + "\"}");
+                } catch (Exception ignored) {
+                    // Not added.
+                }
+            }
+            // Closing the mind stops its tree: its rule goes with it.
+            if (gm.minds().close("wake-judge", "test") && gm.scopes().exists("mind:wake-judge")) {
+                gm.scopes().stop("mind:wake-judge", null, "test", false);
             }
             for (ServerPlayer p : players) h.getLevel().getServer().getPlayerList().remove(p);
         }
@@ -603,11 +612,6 @@ public final class GmRuleGameTests {
                 // Not added.
             }
             for (ServerPlayer p : players) h.getLevel().getServer().getPlayerList().remove(p);
-            for (int i = 0; i < 20; i++) {
-                JsonObject r = call(gm, "requests.take", "{\"wait\":0}").getAsJsonObject();
-                if (!r.has("lease") || r.get("lease").isJsonNull()) break;
-                if (!r.has("follow_up")) call(gm, "requests.done", String.format(Locale.ROOT, "{\"lease\":\"%s\"}", r.get("lease").getAsString()));
-            }
         }
         h.succeed();
     }

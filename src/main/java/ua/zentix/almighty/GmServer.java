@@ -342,7 +342,8 @@ public final class GmServer {
                 String ticket = caller.requester() != null ? ticket(params) : null;
                 if (ticket != null) inbox.friction().replied(ticket);
                 // The request's messages up to this one are answered: a new holder after a lost lease never repeats it.
-                if (ticket != null) requests().answered(ticket, to);
+                if (ticket != null) requests().answered(ticket, to,
+                        params.get("text") instanceof com.google.gson.JsonPrimitive said ? said.getAsString() : null);
                 // A question back to the player before acting (say {ask: true}): counted, so needless ones show.
                 if (caller.requester() != null && params.get("ask") instanceof com.google.gson.JsonPrimitive ask
                         && ask.isBoolean() && ask.getAsBoolean()) {

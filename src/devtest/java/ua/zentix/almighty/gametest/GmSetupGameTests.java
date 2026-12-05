@@ -113,7 +113,7 @@ public final class GmSetupGameTests {
             String hint = SignInCommand.setupHint(gm);
             check(hint.contains("two sentences") && hint.contains("survival-friends"), "approve reply: " + hint);
             JsonObject status = gm.dispatch().invoke(GM, "status", params("{}")).join().getAsJsonObject();
-            check(status.has("setup") && status.getAsJsonObject("setup").get("hint").getAsString().contains("almighty:setup"), "status: " + status.get("setup"));
+            check(status.has("setup") && status.getAsJsonObject("setup").get("hint").getAsString().contains("notes/almighty/setup.md"), "status: " + status.get("setup"));
             long seen = gm.feed().read(0, 4096, 0).get("next").getAsLong();
             ticket(h, gm, owner, "hello");
             JsonObject page = gm.dispatch().invoke(GM, "events", params("{\"after\":%d}", seen)).join().getAsJsonObject();
@@ -161,7 +161,7 @@ public final class GmSetupGameTests {
         withOwner(h, FRIENDS, (gm, owner, t) -> {
             Setup.write(gm.profiles().worldToml(), new Setup.World("survival-friends", true, false));
             gm.profiles().reread();
-            JsonObject r = gm.dispatch().invoke(GM, "notes", params("{\"id\":\"server:norms\",\"text\":\"Survival with three friends, small pranks are fine.\",\"for\":\"%s\"}", t))
+            JsonObject r = gm.dispatch().invoke(GM, "file", params("{\"action\":\"write\",\"path\":\"norms.md\",\"text\":\"Survival with three friends, small pranks are fine.\",\"for\":\"%s\"}", t))
                     .join().getAsJsonObject();
             check(gm.norms().text().startsWith("Survival with three friends"), "norms at once: " + gm.norms().text());
             // G45: norms choose no rights, so setup stays open and the answer says the profile is still to choose.

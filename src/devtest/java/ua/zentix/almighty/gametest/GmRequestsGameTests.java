@@ -14,13 +14,11 @@ import ua.zentix.almighty.bridge.Agents;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.feed.Requests;
-import ua.zentix.almighty.memory.Memory;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.Policy;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
@@ -32,8 +30,8 @@ import static ua.zentix.almighty.gametest.GmGameTests.player;
 /**
  * Scaling X1 and X2 on a live server: a worker killed mid-request loses nothing (another takes the request, the
  * player gets one reply, the dead worker's late reply is refused); a restart keeps an open request (its ticket valid
- * again, not extended) and the memory; a lease acts only for its own player; a secret request's act is the requester's
- * alone in every other player's context.
+ * again, not extended); a lease acts only for its own player. What the game masters remember is files (WP5,
+ * {@code GmFilesGameTests}).
  */
 @GameTestHolder(Almighty.ID)
 @PrefixGameTestTemplate(false)
@@ -77,12 +75,6 @@ public final class GmRequestsGameTests {
         }
     }
 
-    private static int count(String text, String part) {
-        int n = 0;
-        for (int i = text.indexOf(part); i >= 0; i = text.indexOf(part, i + 1)) n++;
-        return n;
-    }
-
     /** X1: a worker killed mid-request; another takes it, the player gets one reply, the dead worker's late reply is refused. */
     @GameTest(template = "floor", batch = "gm_requests_killed", timeoutTicks = 100)
     public static void aKilledWorkersRequestIsTakenAgainAndAnsweredOnce(GameTestHelper h) throws Exception {
@@ -94,7 +86,7 @@ public final class GmRequestsGameTests {
             gmCommand(h, ann, "build me a lighthouse by the bay");
             JsonObject a = call(gm, "requests.take", params("{\"worker\":\"a\"}"));
             check(a.get("player").getAsString().equals("x1-ann"), "worker a takes it: " + a);
-            check(a.get("context").getAsString().contains("build me a lighthouse"), "its context carries the message: " + a);
+            check(a.get("messages").toString().contains("build me a lighthouse"), "it carries the message: " + a);
             check(a.get("rights").getAsJsonObject().get("for").getAsString().equals("x1-ann")
                     && a.get("rights").getAsJsonObject().get("profile").getAsString().equals(gm.profile().name()), "with the player's rights and the world's profile (G45): " + a);
             String dead = a.get("lease").getAsString();
@@ -120,8 +112,6 @@ public final class GmRequestsGameTests {
             }
             call(gm, "say", params("{\"text\":\"On it!\",\"to\":[\"x1-ann\"],\"lease\":\"%s\"}", live));
             check(call(gm, "requests.done", params("{\"lease\":\"%s\"}", live)).get("closed").getAsBoolean(), "closed");
-            String ctx = gm.memory().context(ann.getUUID(), "x1-ann", "lighthouse", null, null);
-            check(count(ctx, "you: On it!") == 1, "the player got one reply:\n" + ctx);
             check(gm.requests().openFor(ann.getUUID()) == null, "nothing left open");
         } finally {
             restore(h, gm, before, ann);
@@ -133,7 +123,7 @@ public final class GmRequestsGameTests {
      * VISION S4 ("If a worker fails, another picks it up and continues from what was already said, so nothing is lost or
      * repeated"): worker A takes Ann's request, tells her it is building under its lease, places a block and then its
      * lease lapses. Worker B's take carries what A did: the message A answered ({@code answered: 1}), A's line in the
-     * context ("you: Building the lighthouse now") and that A already acted ({@code acted: true}), so B checks the
+     * notes ("you: Building the lighthouse now") and that A already acted ({@code acted: true}), so B checks the
      * world before doing it again.
      */
     @GameTest(template = "floor", batch = "gm_requests_taken_over", timeoutTicks = 100)
@@ -158,7 +148,7 @@ public final class GmRequestsGameTests {
             JsonObject b = call(gm, "requests.take", params("{\"worker\":\"b\"}"));
             check(b.get("request").getAsString().equals(a.get("request").getAsString()), "worker b takes the same request: " + b);
             check(b.has("answered") && b.get("answered").getAsInt() == 1, "the message a answered is marked: " + b);
-            check(b.get("context").getAsString().contains("you: Building the lighthouse now"), "what a said is in the context: " + b.get("context"));
+            check(b.has("notes") && b.get("notes").toString().contains("you: Building the lighthouse now"), "what a said is in its notes: " + b);
             check(b.has("acted") && b.get("acted").getAsBoolean(), "and that a acted: " + b);
             call(gm, "requests.done", params("{\"lease\":\"%s\"}", b.get("lease").getAsString()));
         } finally {
@@ -278,8 +268,6 @@ public final class GmRequestsGameTests {
             }
             JsonObject s = call(gm, "status", params("{\"lease\":\"%s\"}", lease));
             check(s.getAsJsonObject("rights").get("for").getAsString().equals("x2-ann"), "the lease alone acts as its player: " + s.get("rights"));
-            JsonObject found = call(gm, "memory.search", params("{\"query\":\"secret word zebra\",\"lease\":\"%s\"}", lease));
-            check(!found.toString().contains("zebra"), "a lease searches only its player's memory: " + found);
             call(gm, "requests.done", params("{\"lease\":\"%s\"}", lease));
             call(gm, "requests.done", params("{\"lease\":\"%s\"}", bobs.get("lease").getAsString()));
         } finally {
@@ -288,9 +276,9 @@ public final class GmRequestsGameTests {
         h.succeed();
     }
 
-    /** X1: a restart keeps an open request (its ticket minted again with its age, valid) and the memory. */
+    /** X1: a restart keeps an open request (its ticket minted again with its age, valid). */
     @GameTest(template = "floor", batch = "gm_requests_restart", timeoutTicks = 100)
-    public static void aRestartKeepsAnOpenRequestAndTheMemory(GameTestHelper h) throws Exception {
+    public static void aRestartKeepsAnOpenRequest(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Path dir = Files.createTempDirectory("almighty-x1");
         UUID ann = UUID.randomUUID();
@@ -302,11 +290,6 @@ public final class GmRequestsGameTests {
                 new int[] {0, 64, 0}), true, false);
         one.take("gm", null, "a", 0, (x, p) -> true);
         one.save(true);
-        Memory before = new Memory(dir.resolve("memory"), java.time.ZoneId::systemDefault);
-        before.heard(ann, "x1-restart", "a bridge over the river", now);
-        before.consolidate(ann, "x1-restart", List.of("builds near the river"), List.of(new Memory.AgreementIn(
-                "the river bridge is x1-restart's", Memory.Scope.SERVER, List.of(), false)), List.of(), now);
-        before.close();
         // The server restarts: new objects over the same files.
         Requests two = new Requests(System::currentTimeMillis, dir.resolve("requests.json"));
         check(two.load(gm.tickets()::restore) == 1, "the open request is back");
@@ -317,172 +300,6 @@ public final class GmRequestsGameTests {
         check(!again.equals(ticket), "a fresh ticket id (none on disk)");
         var t = gm.tickets().check(again, "gm");
         check(t.player().equals(ann) && t.created() == now, "valid, for the player, with its first time (not extended)");
-        Memory after = new Memory(dir.resolve("memory"), java.time.ZoneId::systemDefault);
-        String ctx = after.context(ann, "x1-restart", "bridge", null, null);
-        check(ctx.contains("the river bridge is x1-restart's") && ctx.contains("builds near the river") && ctx.contains("a bridge over the river"),
-                "the memory is back:\n" + ctx);
-        after.close();
-        h.succeed();
-    }
-
-    /**
-     * V23: a secret request's act (marked by the agent through the contract, ADR-11: the server reads no words for it)
-     * is the requester's alone: another player's context shows only that something private happened, never what or
-     * where.
-     */
-    @GameTest(template = "floor", batch = "gm_requests_secret", timeoutTicks = 200)
-    public static void aSecretRequestsActIsTheRequestersAlone(GameTestHelper h) throws Exception {
-        GmServer gm = gm(h);
-        Policy before = friends(h, gm);
-        ServerPlayer cid = player(h, "x1-cid", UUID.randomUUID()), zed = player(h, "x1-zed", UUID.randomUUID());
-        BlockPos at = h.absolutePos(new BlockPos(2, 2, 2));
-        String dim = Mc.id(h.getLevel().dimension()).toString();
-        int[] where = {at.getX(), at.getY(), at.getZ()};
-        try {
-            drain(gm);
-            gmCommand(h, cid, "по секрету: сделай мне тайник под домом");
-            JsonObject taken = call(gm, "requests.take", new JsonObject());
-            check(!taken.has("private"), "the server reads no words for secrecy (E7.7): " + taken);
-            String lease = taken.get("lease").getAsString();
-            call(gm, "memory.keep_private", params("{\"kind\":\"secret\",\"lease\":\"%s\"}", lease));
-            h.getLevel().getChunk(at);
-            // Not joined: a build's answer may wait for a tick, and this is the server thread (Pitfalls).
-            gm.dispatch().invoke(GM, "build", params("{\"ops\":[{\"op\":\"set\",\"pos\":[%d,%d,%d],\"block\":\"minecraft:chest\"}],\"wait\":0,"
-                    + "\"summary\":\"a hidden stash\",\"lease\":\"%s\"}", at.getX(), at.getY(), at.getZ(), lease));
-            call(gm, "requests.done", params("{\"lease\":\"%s\"}", lease));
-        } finally {
-            restore(h, gm, before, cid, zed);
-        }
-        UUID cidId = cid.getUUID(), zedId = zed.getUUID();
-        h.succeedWhen(() -> {
-            String theirs = gm.memory().context(cidId, "x1-cid", "stash", dim, where);
-            check(theirs.contains("a hidden stash"), "the requester sees it:\n" + theirs);
-            String others = gm.memory().context(zedId, "x1-zed", "stash тайник chest", dim, where);
-            // Only x1-cid's own lines count: tests share the memory store and run side by side on 26.x, so another
-            // test's chest may well turn up in the search.
-            String place = String.format(Locale.ROOT, "%d %d %d", at.getX(), at.getY(), at.getZ());
-            check(!others.contains("stash") && !others.contains(place)
-                    && others.lines().filter(l -> l.contains("x1-cid")).allMatch(l -> l.contains("something private")),
-                    "another player sees neither what nor where:\n" + others);
-            check(others.contains("for x1-cid: something private"), "only that something private happened:\n" + others);
-        });
-    }
-
-    /**
-     * ADR-11 (E7.6): any harness marks its request private with keep_private on say and requests.done: the flag
-     * rises (none never lowers it), rule 0 holds (a secret request's agreement for others is kept as the player's own).
-     */
-    @GameTest(template = "floor", batch = "gm_requests_keep_private", timeoutTicks = 100)
-    public static void keepPrivateOnSayAndDoneOnlyRaises(GameTestHelper h) throws Exception {
-        GmServer gm = gm(h);
-        Policy before = friends(h, gm);
-        ServerPlayer dan = player(h, "e76-dan", UUID.randomUUID());
-        try {
-            drain(gm);
-            gmCommand(h, dan, "build me a little shed by the lake");
-            JsonObject taken = call(gm, "requests.take", new JsonObject());
-            check(!taken.has("private"), "plain words: not flagged by the server: " + taken);
-            String lease = taken.get("lease").getAsString(), request = taken.get("request").getAsString();
-            call(gm, "say", params("{\"text\":\"On it\",\"keep_private\":\"secret\",\"lease\":\"%s\"}", lease));
-            check(gm.requests().flags(request).secret(), "say's keep_private raised it to secret");
-            call(gm, "say", params("{\"text\":\"Still on it\",\"keep_private\":\"none\",\"lease\":\"%s\"}", lease));
-            check(gm.requests().flags(request).secret(), "none never lowers it");
-            JsonObject shared = call(gm, "memory.share", params("{\"text\":\"e76_eve may use the shed\",\"players\":[\"e76_eve\"],"
-                    + "\"lease\":\"%s\"}", lease));
-            check(shared.has("result") && shared.get("result").getAsString().contains("not shared"), "rule 0: a secret request shares nothing: " + shared);
-            try {
-                gm.dispatch().invoke(GM, "say", params("{\"text\":\"x\",\"keep_private\":\"maybe\",\"lease\":\"%s\"}", lease));
-                throw new GameTestAssertException("an unknown keep_private ran");
-            } catch (RpcException e) {
-                check(e.status() == 400, "unknown value refused: " + e.getMessage());
-            }
-            call(gm, "requests.done", params("{\"lease\":\"%s\",\"keep_private\":\"prank\"}", lease));
-            check(gm.requests().flags(request).prank() && gm.requests().flags(request).secret(), "done's keep_private raised prank too, secret kept");
-        } finally {
-            restore(h, gm, before, dan);
-        }
-        h.succeed();
-    }
-
-    /**
-     * Scaling X6: what the GM records during a turn ({@code memory.share} with the request's lease) reaches the named
-     * player's next request at once, nobody else's; the consolidator reads the backlog unasked, and a call answering a
-     * player cannot; the reply language comes beside the request.
-     */
-    @GameTest(template = "floor", batch = "gm_requests_share", timeoutTicks = 100)
-    public static void aSharedAgreementReachesTheNamedPlayerAtOnce(GameTestHelper h) throws Exception {
-        GmServer gm = gm(h);
-        Policy before = friends(h, gm);
-        ServerPlayer kostya = player(h, "x6_kostya", UUID.randomUUID()), lena = player(h, "x6_lena", UUID.randomUUID()),
-                zed = player(h, "x6_zed", UUID.randomUUID());
-        try {
-            drain(gm);
-            gmCommand(h, kostya, "Lena can use my furnace any time");
-            JsonObject taken = call(gm, "requests.take", new JsonObject());
-            check("English".equals(taken.has("language") ? taken.get("language").getAsString() : null), "the reply language: " + taken);
-            String lease = taken.get("lease").getAsString();
-            JsonObject made = call(gm, "memory.share", params("{\"text\":\"x6_lena may use x6_kostya's furnace\",\"players\":[\"x6_lena\"],"
-                    + "\"lease\":\"%s\"}", lease));
-            check("players".equals(made.get("scope").getAsString()), "scoped to the named: " + made);
-            boolean refused = false;
-            try {
-                call(gm, "memory.backlog", params("{\"lease\":\"%s\"}", lease));
-            } catch (java.util.concurrent.CompletionException | RpcException e) {
-                refused = true;
-            }
-            check(refused, "the consolidator's read is never a call answering a player");
-            call(gm, "requests.done", params("{\"lease\":\"%s\"}", lease));
-            JsonObject backlog = call(gm, "memory.backlog", params("{\"player\":\"x6_kostya\"}"));
-            check(backlog.getAsJsonArray("lines").toString().contains("furnace"), "the backlog holds his words: " + backlog);
-            gmCommand(h, lena, "привет, можно мне печку?");
-            gmCommand(h, zed, "hi, can I use a furnace?");
-            for (int i = 0; i < 2; i++) {
-                JsonObject t = call(gm, "requests.take", new JsonObject());
-                String ctx = t.get("context").getAsString();
-                if (t.get("player").getAsString().equals("x6_lena")) check(ctx.contains("may use x6_kostya's furnace"), "Lena's request carries it:\n" + ctx);
-                else check(!ctx.contains("x6_kostya's furnace"), "nobody else's:\n" + ctx);
-                call(gm, "requests.done", params("{\"lease\":\"%s\"}", t.get("lease").getAsString()));
-            }
-        } finally {
-            drain(gm);
-            restore(h, gm, before, kostya, lena, zed);
-        }
-        h.succeed();
-    }
-
-    /**
-     * G7 (principle 6): an agreement the GM shared in a turn is undone with the change that wrote it, so the named
-     * player's next request no longer carries it; the player's own {@code /gm undo} never picks such a change (it is
-     * bookkeeping, not what the GM did for them).
-     */
-    @GameTest(template = "floor", batch = "gm_requests_share_undo", timeoutTicks = 100)
-    public static void aSharedAgreementIsUndoneWithItsChange(GameTestHelper h) throws Exception {
-        GmServer gm = gm(h);
-        Policy before = friends(h, gm);
-        ServerPlayer kostya = player(h, "g7_kostya", UUID.randomUUID()), lena = player(h, "g7_lena", UUID.randomUUID());
-        try {
-            drain(gm);
-            gmCommand(h, kostya, "Lena can use my anvil any time");
-            String lease = call(gm, "requests.take", new JsonObject()).get("lease").getAsString();
-            call(gm, "memory.share", params("{\"text\":\"g7_lena may use g7_kostya's anvil\",\"players\":[\"g7_lena\"],"
-                    + "\"lease\":\"%s\"}", lease));
-            call(gm, "requests.done", params("{\"lease\":\"%s\"}", lease));
-            var shares = gm.journal().list(5, e -> e.get("method").getAsString().equals("memory.share") && e.has("requester")
-                    && e.get("requester").getAsString().equals(kostya.getUUID().toString()));
-            check(shares.size() == 1, "the share is a change of its own: " + shares);
-            long change = shares.get(0).getAsJsonObject().get("id").getAsLong();
-            JsonObject latest = gm.journal().latestFor(kostya.getUUID());
-            check(latest == null || latest.get("id").getAsLong() != change, "/gm undo never picks a memory change: " + latest);
-            JsonObject undone = gm.dispatch().invoke(Caller.INTERNAL, "undo", params("{\"change\":%d,\"wait\":0}", change)).join().getAsJsonObject();
-            check(undone.toString().contains("\"memory\"") && undone.toString().contains("\"removed\":[\"agreement"), "the undo says what went: " + undone);
-            gmCommand(h, lena, "can I use the anvil?");
-            JsonObject t = call(gm, "requests.take", new JsonObject());
-            check(!t.get("context").getAsString().contains("g7_kostya's anvil"), "undone, Lena's request no longer carries it:\n" + t.get("context"));
-            call(gm, "requests.done", params("{\"lease\":\"%s\"}", t.get("lease").getAsString()));
-        } finally {
-            drain(gm);
-            restore(h, gm, before, kostya, lena);
-        }
         h.succeed();
     }
 }

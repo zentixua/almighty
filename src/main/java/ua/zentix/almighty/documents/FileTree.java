@@ -64,7 +64,7 @@ public final class FileTree {
     public static final String NEW = "new";
     /** Entries one list or search answers with, at most. */
     static final int MAX_LISTED = 200;
-    static final int MAX_FOUND = 50;
+    public static final int MAX_FOUND = 50;
 
     /** A path segment: lowercase letters, digits, {@code _ - .}, not starting with a dot. */
     private static final Pattern SEGMENT = Pattern.compile("[a-z0-9_-][a-z0-9_.-]{0,63}");
@@ -248,8 +248,9 @@ public final class FileTree {
     }
 
     /** {@code then} with the read-only note at {@code path} (null when it is none). */
-    private CompletableFuture<JsonElement> manualOr(String path, OnManual then) {
-        if (!path.startsWith("notes/")) return CompletableFuture.completedFuture(unchecked(() -> then.apply(null)));
+    private CompletableFuture<JsonElement> manualOr(String path, OnManual then) throws IOException, RpcException {
+        // Off notes/ there is no manual to wait for: the answer (or the refusal) comes at once, on this thread.
+        if (!path.startsWith("notes/")) return CompletableFuture.completedFuture(then.apply(null));
         return manual.get().thenApply(all -> unchecked(() -> {
             Manual found = null;
             for (Manual m : all) if (m.path().equals(path)) found = m;
@@ -259,7 +260,7 @@ public final class FileTree {
     }
 
     /** A write, undo or purge, refused on the manual (a world file never shadows a note a mod or datapack ships). */
-    private CompletableFuture<JsonElement> changing(String path, Io<JsonElement> change) throws RpcException {
+    private CompletableFuture<JsonElement> changing(String path, Io<JsonElement> change) throws IOException, RpcException {
         RpcException readOnly = new RpcException(403, "policy", path + " is the manual a mod or datapack ships: read-only (write your own how-to "
                 + "under notes/<name>.md)");
         if (path.startsWith(MANUAL)) throw readOnly;
@@ -734,7 +735,7 @@ public final class FileTree {
             case "search" -> {
                 String query = a.string("query", "").strip();
                 if (query.isEmpty() && kind == null) throw RpcException.badRequest("query: the words to find, or a namespace (\"create:\")");
-                return c.search(kind, query.isEmpty() ? null : query, 0, MAX_FOUND).thenApply(o -> o);
+                return c.search(kind, query.isEmpty() ? null : query, a.integer("offset", 0, 0, Integer.MAX_VALUE), MAX_FOUND).thenApply(o -> o);
             }
             default -> throw RpcException.badRequest("catalog/ is the live catalog: list or search it (it is read-only)");
         }

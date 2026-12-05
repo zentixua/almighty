@@ -227,6 +227,21 @@ class RequestsTest {
         assertNull(rq.openFor(id("p0"), "gm"));
     }
 
+    /**
+     * VISION S4 (a worker that fails is continued "from what was already said"): a reply to the request's player joins its
+     * notes, so the next holder's take carries it; a reply to someone else does not.
+     */
+    @Test
+    void whatWasSaidComesWithTheNextTake() throws Exception {
+        say(rq, "Ann", "build me a castle");
+        String lease = take(null).get("lease").getAsString();
+        rq.answered("t-build me a castle", List.of("Bob"), "not for Ann");
+        rq.answered("t-build me a castle", List.of(), "On it, by the river");
+        rq.handoff(lease, "gm", Requests.DEFAULT_LANE, null);
+        JsonObject again = take(null);
+        assertEquals("[\"you: On it, by the river\"]", again.get("notes").toString());
+    }
+
     /** Review of G49: a request handed to the master was answered by the front ("on it"), yet its work is the note. */
     @Test
     void aHandedOffRequestIsNeverClosedAsAnswered() throws Exception {

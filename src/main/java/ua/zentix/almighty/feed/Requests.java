@@ -790,6 +790,14 @@ public final class Requests {
      * {@code requests.done}. Returns the request's answered count, or -1 when no open request holds it.
      */
     public int answered(String ticket, List<String> to) {
+        return answered(ticket, to, null);
+    }
+
+    /**
+     * As {@link #answered(String, List)}, and the reply's {@code text} joins the request's notes as {@code you: <text>}
+     * (S4: a holder after a lost lease continues from what was already said; the transcript once kept by the memory).
+     */
+    public int answered(String ticket, List<String> to, String text) {
         if (ticket == null) return -1;
         lock.lock();
         try {
@@ -797,6 +805,11 @@ public final class Requests {
                 for (int i = 0; i < r.messages.size(); i++) {
                     if (!ticket.equals(r.messages.get(i).ticket())) continue;
                     if (!to.isEmpty() && to.stream().noneMatch(n -> n.equalsIgnoreCase(r.name))) return r.answered;
+                    if (text != null && !text.isBlank()) {
+                        r.notes.add(clip("you: " + text));
+                        while (r.notes.size() > 10) r.notes.removeFirst();
+                        changed();
+                    }
                     int k = r.lease != null ? Math.min(i + 1, r.given) : i + 1;
                     if (k > r.answered) {
                         r.answered = k;

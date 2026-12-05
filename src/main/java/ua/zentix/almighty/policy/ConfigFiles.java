@@ -31,10 +31,8 @@ import java.util.regex.Pattern;
  * for one owner's approval (the admin digest, decided by a holder of {@code almighty.policy.approve}).</li>
  * </ul>
  */
-public final class ConfigFiles {
+public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.Tables {
     private static final Pattern SCRIPT = Pattern.compile("scripts/[a-z0-9_-]{1,40}\\.groovy");
-    /** The owner's server-wide notes ({@code server:<name>} in {@code notes}), plan 4.10. */
-    private static final Pattern NOTE = Pattern.compile("notes/[a-z0-9_-]{1,40}(/[a-z0-9_-]{1,40})?\\.md");
     /** A game master's role in the owner's words ({@code roles/<agent>.md}, E7.2; none: the Companion). */
     private static final Pattern ROLE = Pattern.compile("roles/[a-z0-9_-]{1,40}\\.md");
     /**
@@ -354,11 +352,10 @@ public final class ConfigFiles {
     }
 
     private Path resolve(String path) throws RpcException {
-        if (path.equals("policy.toml") || SCRIPT.matcher(path).matches() || NOTE.matcher(path).matches() || ROLE.matcher(path).matches()
-                || TABLE.matcher(path).matches()) {
+        if (path.equals("policy.toml") || SCRIPT.matcher(path).matches() || ROLE.matcher(path).matches() || TABLE.matcher(path).matches()) {
             return dir.resolve(path);
         }
-        throw RpcException.badRequest("path: policy.toml, scripts/<name>.groovy, notes/<name>.md, roles/<agent>.md, rights/<name>.json, "
+        throw RpcException.badRequest("path: policy.toml, scripts/<name>.groovy, roles/<agent>.md, rights/<name>.json, "
                 + "effects/<name>.json, profiles/<name>.toml (lowercase letters, "
                 + "digits, - and _), " + NORMS + " or " + WORLD);
     }
@@ -419,9 +416,9 @@ public final class ConfigFiles {
      * patterns {@code file} accepts there; {@code PortableTest} checks each pattern has an example here and each example
      * travels with {@code /almighty export} unless {@link #STAYS} says why not. A new writer adds its example.
      */
-    public static final List<String> WRITES = List.of("policy.toml", "scripts/x.groovy", "notes/x.md", "notes/a/b.md", "roles/x.md",
+    public static final List<String> WRITES = List.of("policy.toml", "scripts/x.groovy", "roles/x.md",
             "rights/x.json", "effects/x.json", "profiles/x.toml", APPROVED, "roles.json", "kind-grants.json");
-    public static final List<Pattern> PATHS = List.of(SCRIPT, NOTE, ROLE, TABLE);
+    public static final List<Pattern> PATHS = List.of(SCRIPT, ROLE, TABLE);
     /** What never travels: approvals pin code to this server's owner (imported scripts wait for the new owner). */
     public static final java.util.Set<String> STAYS = java.util.Set.of(APPROVED);
     /** Documents only the owner undoes through {@code file} (their history is the store's, E4.2): a step back may grant. */
@@ -432,17 +429,17 @@ public final class ConfigFiles {
     }
 
     /**
-     * {@code file {action: "undo", path}} for a document other than policy.toml (E4.2): the owner's notes, scripts,
+     * {@code file {action: "undo", path}} for a document other than policy.toml (E4.2): scripts,
      * script approvals, granted roles and grants to roles. Only the owner: putting back an earlier text may grant
      * (a revoked approval, an expired role) and scripts are the owner's code. Refused (409) after a hand edit since.
      */
     private JsonObject undoDocument(Args a, String path) throws IOException, RpcException {
         // Approvals, granted roles, grants to roles, the profile and the rights tables: a step back may grant, so the
-        // owner's alone whatever row is lowered (E4.5 review, G15); notes, roles and scripts follow their area's row.
+        // owner's alone whatever row is lowered (E4.5 review, G15); roles and scripts follow their area's row.
         Node row = walksBack(path);
         if (row == null ? !owner(a) : !may(a, row)) throw new RpcException(403, "policy", path + " is walked back only when the owner asks");
         try {
-            var r = store(path, NOTE.matcher(path).matches() || ROLE.matcher(path).matches() || TABLE.matcher(path).matches()).undo(path);
+            var r = store(path, ROLE.matcher(path).matches() || TABLE.matcher(path).matches()).undo(path);
             if (r == null) throw RpcException.notFound("No earlier " + path + " saved");
             if (r.reload() != null) throw new RpcException(500, "reload", r.reload());
             return done(path, "undo", "the earlier text is back");
@@ -453,7 +450,24 @@ public final class ConfigFiles {
         }
     }
 
-    /** {@code file {action: list | read | write | undo, path?, text?}}. Bridge thread (small files). */
+    /** Where {@code file {action: "history"}} finds a table's earlier texts (the profile choice and datapacks keep none here). */
+    @Override
+    public ua.zentix.almighty.documents.FileTree.StoredAt stored(String path) {
+        if (path.equals(NORMS)) return norms == null ? null : new ua.zentix.almighty.documents.FileTree.StoredAt(
+                ua.zentix.almighty.documents.DocumentStore.at(norms.file().getParent()), NORMS);
+        if (path.equals(SETTINGS)) return new ua.zentix.almighty.documents.FileTree.StoredAt(
+                ua.zentix.almighty.documents.DocumentStore.at(dir.getParent()), ua.zentix.almighty.documents.Settings.FILE);
+        if (path.equals("policy.toml") || SCRIPT.matcher(path).matches() || ROLE.matcher(path).matches() || TABLE.matcher(path).matches()) {
+            return new ua.zentix.almighty.documents.FileTree.StoredAt(ua.zentix.almighty.documents.DocumentStore.at(dir), path);
+        }
+        return null;
+    }
+
+    /**
+     * The owner's tables under {@code file} ({@code documents/FileTree} hands them here): {@code {action: list | read |
+     * write | undo, path?, text?}}. Bridge thread (small files).
+     */
+    @Override
     public JsonObject call(Args a) throws RpcException {
         String action = a.string("action");
         try {
@@ -503,12 +517,6 @@ public final class ConfigFiles {
                 });
             }
         }
-        Path notes = dir.resolve("notes");
-        if (Files.isDirectory(notes)) {
-            try (java.util.stream.Stream<Path> w = Files.walk(notes, 2)) {
-                w.filter(x -> NOTE.matcher(dir.relativize(x).toString().replace('\\', '/')).matches()).sorted().forEach(paths::add);
-            }
-        }
         for (Path p : paths) {
             if (!Files.isRegularFile(p)) continue;
             JsonObject f = new JsonObject();
@@ -547,7 +555,6 @@ public final class ConfigFiles {
     private JsonObject read(Args a, String path) throws IOException, RpcException {
         Path p = resolve(path);
         // Scripts are the owner's code (they may hold anything the owner wrote): only the owner reads them here.
-        // Notes are served to every agent by notes anyway.
         if (SCRIPT.matcher(path).matches() && !may(a, Node.FILE_SCRIPTS)) throw new RpcException(403, "policy", "Scripts are read only when the owner asks");
         if (!Files.isRegularFile(p)) throw RpcException.notFound("No " + path);
         JsonObject out = new JsonObject();
@@ -605,7 +612,6 @@ public final class ConfigFiles {
         // settings, the GM's datapacks, a path this list does not know) is the owner's (review of #602).
         if (path.equals(NORMS)) return Node.FILE_NORMS;
         if (ROLE.matcher(path).matches()) return Node.FILE_ROLES;
-        if (NOTE.matcher(path).matches()) return Node.FILE_NOTES;
         if (SCRIPT.matcher(path).matches() && !OWNER_DOCUMENTS.contains(path)) return Node.FILE_SCRIPTS;
         return null;
     }
@@ -615,7 +621,6 @@ public final class ConfigFiles {
         if (path.equals(NORMS)) return Node.FILE_NORMS;
         if (path.equals(WORLD)) return Node.FILE_WORLD;
         if (ROLE.matcher(path).matches()) return Node.FILE_ROLES;
-        if (NOTE.matcher(path).matches()) return Node.FILE_NOTES;
         if (SCRIPT.matcher(path).matches()) return Node.FILE_SCRIPTS;
         return Node.FILE_POLICY;
     }
@@ -715,17 +720,6 @@ public final class ConfigFiles {
             }
             store(path, true).write(path, text);
             return done(path, what, "written; it is that game master's role from its next request");
-        }
-        if (NOTE.matcher(path).matches()) {
-            // The owner's server notes are served as the owner's (plan 5.4): written only when the owner asks. The
-            // agent's own notes go to world notes (notes {id: "world:<name>", text}), with provenance.
-            if (!may(a, Node.FILE_NOTES)) throw new RpcException(403, "policy", "Server notes are written only when the owner asks; write a world note instead (notes {id: \"world:<name>\", text})");
-            if (text.isEmpty()) {
-                if (Files.exists(p)) store(path, true).write(path, "");
-                return done(path, what, "removed");
-            }
-            store(path, true).write(path, text);
-            return done(path, what, "written; served as server:" + path.substring("notes/".length(), path.length() - 3));
         }
         if (!path.equals("policy.toml")) {
             // Scripts run code in the server JVM: only the owner writes them (and approves them to run, step 11).

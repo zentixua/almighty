@@ -7,7 +7,6 @@ import ua.zentix.almighty.bridge.Agents;
 import ua.zentix.almighty.bridge.Args;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.RpcException;
-import ua.zentix.almighty.knowledge.Notes;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -49,18 +48,18 @@ class DocumentWritersTest {
     }
 
     @Test
-    void ownerNotesAndScriptsKeepHistoryAndUndo(@TempDir Path dir) throws Exception {
+    void ownerRolesAndScriptsKeepHistoryAndUndo(@TempDir Path dir) throws Exception {
         ConfigFiles f = files(dir);
-        call(f, console, "write", "notes/arena.md", "first");
-        call(f, console, "write", "notes/arena.md", "second");
-        assertEquals(2, Files.list(dir.resolve("notes/arena.history")).filter(x -> x.toString().endsWith(".md")).count(), "'none' and the first text");
-        assertEquals(403, assertThrows(RpcException.class, () -> call(f, gm, "undo", "notes/arena.md", null)).status(), "only the owner");
-        call(f, console, "undo", "notes/arena.md", null);
-        assertEquals("first", Files.readString(dir.resolve("notes/arena.md")));
-        call(f, console, "write", "notes/arena.md", "");
-        assertFalse(Files.exists(dir.resolve("notes/arena.md")), "an empty text removes it");
-        call(f, console, "undo", "notes/arena.md", null);
-        assertEquals("first", Files.readString(dir.resolve("notes/arena.md")), "a removal is walked back too");
+        call(f, console, "write", "roles/arena.md", "first");
+        call(f, console, "write", "roles/arena.md", "second");
+        assertEquals(2, Files.list(dir.resolve("roles/arena.history")).filter(x -> x.toString().endsWith(".md")).count(), "'none' and the first text");
+        assertEquals(403, assertThrows(RpcException.class, () -> call(f, gm, "undo", "roles/arena.md", null)).status(), "only the owner");
+        call(f, console, "undo", "roles/arena.md", null);
+        assertEquals("first", Files.readString(dir.resolve("roles/arena.md")));
+        call(f, console, "write", "roles/arena.md", "");
+        assertFalse(Files.exists(dir.resolve("roles/arena.md")), "an empty text removes it");
+        call(f, console, "undo", "roles/arena.md", null);
+        assertEquals("first", Files.readString(dir.resolve("roles/arena.md")), "a removal is walked back too");
 
         call(f, console, "write", "scripts/hello.groovy", "return 1");
         call(f, console, "write", "scripts/hello.groovy", "return 2");
@@ -111,11 +110,20 @@ class DocumentWritersTest {
         Setup.store(toml).undo("world.toml");
         assertEquals("survival-friends", Setup.world(toml).profile());
 
-        Path notes = world.resolve("notes");
-        Notes.Author author = new Notes.Author("gm", null, false);
-        Notes.write(notes, "world:farm", "The farm is at 10 64 10.", author);
-        Notes.write(notes, "world:farm", "The farm moved to 50 64 50.", author);
-        assertEquals(2, Files.list(world.resolve("notes/farm.history")).filter(x -> x.toString().endsWith(".md")).count(), "'none' and the first text");
-        assertEquals(1, Notes.all(java.util.List.of(), null, notes).size(), "the history is never served as a note");
+        // WP5: the game masters' files go through the same store (history beside each file, never listed as a file).
+        var tree = new ua.zentix.almighty.documents.FileTree(world);
+        com.google.gson.JsonObject w = new com.google.gson.JsonObject();
+        w.addProperty("action", "write");
+        w.addProperty("path", "world/farm.md");
+        w.addProperty("text", "The farm is at 10 64 10.");
+        tree.call(new ua.zentix.almighty.bridge.Args(w, ua.zentix.almighty.bridge.Caller.INTERNAL), ua.zentix.almighty.documents.FileAccess.Who.SERVER).join();
+        w.addProperty("text", "The farm moved to 50 64 50.");
+        tree.call(new ua.zentix.almighty.bridge.Args(w, ua.zentix.almighty.bridge.Caller.INTERNAL), ua.zentix.almighty.documents.FileAccess.Who.SERVER).join();
+        assertEquals(2, Files.list(world.resolve("files/world/farm.history")).filter(x -> x.toString().endsWith(".md")).count(), "'none' and the first text");
+        com.google.gson.JsonObject l = new com.google.gson.JsonObject();
+        l.addProperty("action", "list");
+        var listed = tree.call(new ua.zentix.almighty.bridge.Args(l, ua.zentix.almighty.bridge.Caller.INTERNAL), ua.zentix.almighty.documents.FileAccess.Who.SERVER)
+                .join().getAsJsonObject().getAsJsonArray("files");
+        assertEquals(1, listed.size(), "the history is never listed as a file: " + listed);
     }
 }

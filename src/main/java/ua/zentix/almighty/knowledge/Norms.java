@@ -23,7 +23,7 @@ import java.util.List;
  * since. Small files on the calling thread.
  */
 public final class Norms {
-    public static final String ID = "server:norms";
+    public static final String ID = "norms.md";
     /** The norms' length, an owner default ({@code policy.toml [defaults] norms_max_chars}, G56). */
     public static int maxChars() {
         return ua.zentix.almighty.policy.Policy.Defaults.live().normsMaxChars();
@@ -55,15 +55,6 @@ public final class Norms {
         } catch (IOException e) {
             return "";
         }
-    }
-
-    /** The norms as note {@code server:norms}; null while unset. */
-    static Notes.Note note(String text) {
-        if (text.isEmpty()) return null;
-        java.util.Map<String, String> fields = new java.util.LinkedHashMap<>();
-        fields.put("name", "norms");
-        fields.put("description", "House norms: how this server plays, in the owner's words. Read before you act.");
-        return new Notes.Note(ID, "owner", new Frontmatter(fields, text), null);
     }
 
     /** Whether a page of feed events holds a message addressed to an agent (one with a ticket): then the norms go with it. */

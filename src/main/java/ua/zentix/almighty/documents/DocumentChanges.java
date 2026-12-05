@@ -57,8 +57,8 @@ public final class DocumentChanges implements DocumentStore.Listener {
     /**
      * Every document change {@code id} wrote that others may not put back under the usual undo rules (policy, profile,
      * norms, roles, grants, scripts, approvals, the owner's notes, settings, datapacks): who may is the caller's rule
-     * per document ({@code ConfigFiles.walksBack}). Empty when every document is one others may restore (world notes,
-     * rules.json, packs.json).
+     * per document ({@code ConfigFiles.walksBack}). Empty when every document is one others may restore (the world's
+     * file tree, rules.json, packs.json).
      */
     public java.util.List<Doc> restricted(long id) throws IOException {
         java.util.List<Doc> out = new java.util.ArrayList<>();
@@ -74,7 +74,9 @@ public final class DocumentChanges implements DocumentStore.Listener {
             String path = p.get("path").getAsString();
             boolean worldDoc = Path.of(p.get("root").getAsString()).toAbsolutePath().normalize().equals(world);
             // packs.json (E6.6): an undo pops or pushes packs back, under the usual undo rules.
-            if (!(worldDoc && (path.startsWith("notes/") || path.equals("rules.json") || path.equals("packs.json")))) out.add(new Doc(worldDoc, path));
+            // The world's file tree (FileTree: memory, games, skills, notes, world facts) under the usual undo rules too.
+            if (!(worldDoc && (path.startsWith(FileTree.DIR + "/") || path.startsWith(FileTree.META + "/") || path.equals("rules.json")
+                    || path.equals("packs.json")))) out.add(new Doc(worldDoc, path));
         }
         return out;
     }
@@ -108,6 +110,24 @@ public final class DocumentChanges implements DocumentStore.Listener {
                 // Released on the server thread, as every change: its file is written there.
                 if (onServerThread.getAsBoolean()) mine.release();
                 else serverThread.execute(mine::release);
+            }
+        }
+    }
+
+    /**
+     * A purged document's texts leave the journal too (a person's right to be forgotten): their copies by hash go, so
+     * an undo of a change that wrote them reports the earlier text gone instead of bringing it back.
+     */
+    @Override
+    public void purged(DocumentStore store, String path, java.util.Set<String> shas) {
+        synchronized (lock) {
+            for (String sha : shas) {
+                if (!sha.matches("[0-9a-f]{64}")) continue;
+                try {
+                    Files.deleteIfExists(dir.resolve("files").resolve(sha + ".txt"));
+                } catch (IOException e) {
+                    LOG.warn("Almighty documents: {} not removed from the journal: {}", path, e.toString());
+                }
             }
         }
     }

@@ -43,13 +43,9 @@ public final class MethodNodes {
                 yield (name != null && !isBot.test(name)) || a.has("uuid") ? Node.OBSERVE_PLAYERS : Node.OBSERVE_WORLD;
             }
             case "players", "player" -> Node.OBSERVE_PLAYERS;
-            case "notes" -> a.has("text") ? Node.NOTES_WRITE : Node.KNOWLEDGE;
             case "events", "event.types" -> Node.KNOWLEDGE;
-            // Scaling X1: taking requests reads the messages (as events); the memory is read with the requester's
-            // rights; writing it (a project, the consolidator's observations and agreements) is a note's write.
-            case "requests.take", "requests.heartbeat", "requests.handoff", "requests.done", "requests.limit", "memory.search", "memory.keep_private" -> Node.KNOWLEDGE;
-            // The consolidator's read (memory.backlog) holds every player's words: as strong as its write.
-            case "memory.project", "memory.share", "memory.consolidate", "memory.backlog" -> Node.NOTES_WRITE;
+            // Scaling X1: taking requests reads the messages (as events).
+            case "requests.take", "requests.heartbeat", "requests.handoff", "requests.done", "requests.limit" -> Node.KNOWLEDGE;
             case "web.read" -> Node.WEB_READ;
             case "say" -> Node.SPEAK_ALL;
             case "build", "undo", "cancel" -> Node.BUILD;
@@ -68,7 +64,19 @@ public final class MethodNodes {
             case "bot.act" -> payload(p) ? Node.BOTS_ADMIN : Node.BOTS;
             case "bot.remove" -> Node.BOTS;
             case "audit" -> Node.AUDIT;
-            case "file", "role", "grant" -> Node.POLICY;
+            case "file" -> {
+                // WP5: the owner's tables keep their own rows and friction (ConfigFiles, under policy); the world's tree
+                // is read with knowledge and changed with files.write, each file's readers and writers deciding the rest.
+                String path;
+                try {
+                    path = ua.zentix.almighty.documents.FileTree.clean(a.string("path", ""), true);
+                } catch (RpcException e) {
+                    path = "";
+                }
+                if (!path.isEmpty() && ua.zentix.almighty.documents.FileTree.table(path)) yield Node.POLICY;
+                yield Set.of("write", "undo", "purge").contains(a.string("action", "list")) ? Node.FILES_WRITE : Node.KNOWLEDGE;
+            }
+            case "role", "grant" -> Node.POLICY;
             // E6.6: listing packs is a look; a required pack (declining disconnects) is its own, the owner's by default.
             case "pack" -> {
                 String action = a.string("action", null);

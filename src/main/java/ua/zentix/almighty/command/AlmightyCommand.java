@@ -148,7 +148,7 @@ public final class AlmightyCommand {
                         .then(Commands.argument("count", IntegerArgumentType.integer(1, 100))
                                 .executes(c -> log(c.getSource(), StringArgumentType.getString(c, "who"),
                                         IntegerArgumentType.getInteger(c, "count"))))));
-        // Scaling X1: the open requests, queued and leased, and the GM's memory.
+        // Scaling X1: the open requests, queued and leased.
         root.then(owner("requests").executes(c -> requests(c.getSource())));
         // F12: what the GM's players met in the last hours (questions, refusals, messages not passed on, latencies).
         root.then(owner("friction").executes(c -> friction(c.getSource(), 24))
@@ -164,9 +164,9 @@ public final class AlmightyCommand {
         com.google.gson.JsonObject d = gm.requests().describe();
         List<String> lines = gm.requests().lines();
         StringBuilder out = new StringBuilder(String.format(java.util.Locale.ROOT,
-                "Almighty requests: %d queued, %d leased; this run %d taken, %d closed, %d back after a lost lease. Memory: %s",
+                "Almighty requests: %d queued, %d leased; this run %d taken, %d closed, %d back after a lost lease.",
                 d.get("queued").getAsInt(), d.get("leased").getAsInt(), d.get("taken").getAsLong(), d.get("closed").getAsLong(),
-                d.get("requeued").getAsLong(), gm.memory().describe()));
+                d.get("requeued").getAsLong()));
         for (String l : lines.subList(0, Math.min(20, lines.size()))) out.append("\n").append(l);
         if (lines.size() > 20) out.append("\n… and ").append(lines.size() - 20).append(" more");
         source.sendSuccess(() -> Component.literal(out.toString()), false);
@@ -551,7 +551,7 @@ public final class AlmightyCommand {
                         + (scripts.isEmpty() ? "" : "; scripts to approve before they run: " + scripts + " (/almighty script approve <name>)")
                         + (why == null ? "; policy.toml now lists " + gm.policies().current().owners().size() + " owner(s): check them"
                                 : "; policy.toml refused, the previous policy stays: " + why)
-                        + ". Restart the server to load rules and memory.");
+                        + ". Restart the server to load rules.");
             } catch (ua.zentix.almighty.documents.Portable.Refused e) {
                 ok[0] = false;
                 return Component.literal("Not imported: " + e.getMessage());

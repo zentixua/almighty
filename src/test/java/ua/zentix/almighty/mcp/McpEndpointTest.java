@@ -41,8 +41,8 @@ class McpEndpointTest {
                 "status", a -> CompletableFuture.completedFuture(new JsonPrimitive("status as " + a.caller().name()
                         + (a.caller().worker() == null ? "" : " worker " + a.caller().worker()))),
                 "events", a -> CompletableFuture.completedFuture(a.raw()),
-                "notes", a -> CompletableFuture.completedFuture(JsonParser.parseString(
-                        "{\"notes\":[{\"id\":\"almighty:game_master\",\"description\":\"How to run the server\"}]}")));
+                "file", a -> CompletableFuture.completedFuture(JsonParser.parseString(
+                        "{\"files\":[{\"path\":\"notes/almighty/game_master.md\",\"first\":\"How to run the server\"}]}")));
         bridge = new Bridge(new InetSocketAddress("127.0.0.1", 0), Agents.of(Map.of("gm", "secret-gm", "codex", "secret-codex")),
                 new Dispatch(methods), new ua.zentix.almighty.bridge.Lanes(Set.of("events"), Set.of()), Set.of());
         McpEndpoint endpoint = new McpEndpoint(bridge, "test", null);
@@ -89,7 +89,7 @@ class McpEndpointTest {
             switch (r.json().get("method").getAsString()) {
                 case "server/discover" -> {
                     String instructions = result.get("instructions").getAsString();
-                    assertTrue(instructions.contains("almighty:game_master: How to run the server"), instructions);
+                    assertTrue(instructions.contains("notes/almighty/game_master.md: How to run the server"), instructions);
                     assertTrue(instructions.length() < 4096);
                 }
                 case "tools/call" -> assertTrue(result.toString().contains("status as codex"), "the call runs as the token's agent");
@@ -154,12 +154,10 @@ class McpEndpointTest {
 
     @Test
     void instructionsKeepTheNotesBriefWithinItsRoom() {
-        String note = "{\"id\":\"m:n\",\"description\":\"" + "d".repeat(300) + "\"},";
-        String many = McpEndpoint.notesBrief(JsonParser.parseString("{\"notes\":[" + note.repeat(200)
-                + "{\"id\":\"last\",\"description\":\"x\"}]}"), McpEndpoint.MAX_INSTRUCTIONS - 900);
+        String note = "{\"path\":\"notes/m/n.md\",\"first\":\"" + "d".repeat(300) + "\"},";
+        String many = McpEndpoint.notesBrief(JsonParser.parseString("{\"files\":[" + note.repeat(200)
+                + "{\"path\":\"notes/last.md\",\"first\":\"x\"}]}"), McpEndpoint.MAX_INSTRUCTIONS - 900);
         assertTrue(many.length() <= McpEndpoint.MAX_INSTRUCTIONS - 900, "notes brief " + many.length());
-        assertTrue(many.contains("more: the notes tool"));
-        assertTrue(McpEndpoint.notesBrief(JsonParser.parseString("[{\"id\":\"old:a\",\"text\":\"Legacy first line\\nmore\"}]"), 1000)
-                .contains("old:a: Legacy first line"), "older bridges return a plain list");
+        assertTrue(many.contains("more: file {action: \"list\", path: \"notes/\"}"));
     }
 }

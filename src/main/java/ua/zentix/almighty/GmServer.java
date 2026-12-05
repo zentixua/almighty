@@ -78,8 +78,8 @@ public final class GmServer {
     private final Tickets tickets = new Tickets(System::currentTimeMillis);
     /** Players' requests as leased work items (scaling X1). */
     private final ua.zentix.almighty.feed.Requests requests;
-    /** The GM's memory of players, agreements, acts and projects (scaling X1, the study's E′). */
-    private final ua.zentix.almighty.memory.Memory memory;
+    /** WP5: the world's file tree (memory, games, skills, notes, world facts) beside the owner's tables. */
+    private ua.zentix.almighty.documents.FileTree fileTree;
     private final Inbox inbox;
     private final ua.zentix.almighty.feed.Status status;
     private final ua.zentix.almighty.feed.Receipts receipts = new ua.zentix.almighty.feed.Receipts(System::currentTimeMillis);
@@ -98,8 +98,6 @@ public final class GmServer {
     private final ua.zentix.almighty.audit.Undo undo;
     private final ua.zentix.almighty.documents.DocumentChanges documents;
     private final ua.zentix.almighty.rules.RuleUndo ruleUndo;
-    /** Memory the GM wrote in a change (agreements, observations, projects), undone by the inverse (G7). */
-    private final ua.zentix.almighty.audit.ChangeLists memoryUndo;
     /** Box holds and the global lane (VISION V22): requests never silently overwrite each other. */
     private final ua.zentix.almighty.world.Consistency consistency;
     private final Policies policies;
@@ -408,7 +406,7 @@ public final class GmServer {
                 });
             }
         });
-        // Requests and memory (scaling X1): GameTest keeps them in memory, as the audit.
+        // Requests (scaling X1): GameTest keeps them in memory, as the audit.
         boolean test = server instanceof net.minecraft.gametest.framework.GameTestServer;
         this.requests = new ua.zentix.almighty.feed.Requests(System::currentTimeMillis, test ? null : worldAlmighty.resolve("requests.json"));
         // E2.7, ADR-2: an ask with nobody online who could allow it: the player hears it at once, their request ends.
@@ -430,11 +428,11 @@ public final class GmServer {
         if (requests.maxOpen() > 512) tickets.capacity(requests.maxOpen() * ua.zentix.almighty.feed.Requests.MAX_MESSAGES + 8192);
         int restored = requests.load(tickets::restore);
         if (restored > 0) LOG.info("Almighty: {} open requests from the last run are back in the queue", restored);
-        this.memory = new ua.zentix.almighty.memory.Memory(test ? null : worldAlmighty.resolve("memory"),
-                () -> policies.current().timezone());
-        this.memoryUndo = new ua.zentix.almighty.audit.ChangeLists(journal, worldAlmighty.resolve("changes"), "memory");
-        memory.undoLog(memoryUndo::record);
-        this.undo = new ua.zentix.almighty.audit.Undo(this, server, journal, jobs, areas, gate, documents, ruleUndo, memoryUndo, rules, memory);
+        this.fileTree = new ua.zentix.almighty.documents.FileTree(worldAlmighty).tables(files)
+                .manual(() -> onMain(() -> ua.zentix.almighty.knowledge.Knowledge.fromData(server))
+                        .thenApply(data -> ua.zentix.almighty.knowledge.Knowledge.manual(data, ua.zentix.almighty.knowledge.GmRoles.text(files.dir(), "gm"))))
+                .catalog(ua.zentix.almighty.knowledge.Knowledge.catalog(this));
+        this.undo = new ua.zentix.almighty.audit.Undo(this, server, journal, jobs, areas, gate, documents, ruleUndo, rules);
         dispatch.leases((caller, lease) -> {
             var b = requests.bound(lease, caller.name());
             // The request holds its tickets while open, and bound() mints one if none lives (ADR-6).
@@ -448,94 +446,32 @@ public final class GmServer {
         // G39: a ticket of a request another lease holds answers only through that lease. A call the server runs again
         // after its player's confirmation is the player's own yes, whoever holds the request now.
         dispatch.held(ticket -> Confirmations.running() != null ? null : requests.leaseHolding(ticket));
-        dispatch.listen(this::remember);
     }
 
-    /** Methods whose success is not an act of the GM in the world (the action log leaves them out). */
-    private static final java.util.Set<String> NOT_ACTS = java.util.Set.of("file", "role", "grant");
-
     /**
-     * The memory's side of every call (scaling X1): a line the GM said to a player joins that player's transcript (the
-     * requester's, or each player named in {@code to}); an act with effects joins the action log with who it was for,
-     * where, the server's own description and the request's secrecy flags.
+     * Who a {@code file} call is for its files' readers and writers (WP5): the mind or agent that made it (from the
+     * request, never from parameters), the person its ticket names and whether that person is an owner. The console
+     * and in-process calls are the server.
      */
-    private void remember(ua.zentix.almighty.bridge.Caller caller, String method, JsonObject params, String text, JsonElement result,
-                          Throwable error, long nanos, long change) {
-        // The agents' calls: in-process ones (the console's confirmations run as the asking agent) are not the GM's.
-        if (error != null || caller.agent() == null) return;
-        long now = System.currentTimeMillis();
-        java.util.UUID player = caller.requester();
-        Tickets.Ticket t = player == null ? null : tickets.peek(ticket(params) == null ? "" : ticket(params));
-        String name = t != null ? t.name() : null;
-        if (method.equals("say")) {
-            String line = params.get("text") instanceof com.google.gson.JsonPrimitive tx ? tx.getAsString()
-                    : params.has("component") ? params.get("component").toString() : "";
-            java.util.List<String> to = ua.zentix.almighty.platform.JsonFields.strings(params.get("to"));
-            // A line joins the transcripts of those who got it: the requester's when it names no one (a reply), else
-            // each player named (at most 8), the requester only if named; never someone it was not sent to.
-            if (to.isEmpty()) {
-                if (player != null) memory.said(player, name, line, now);
-                return;
+    public ua.zentix.almighty.documents.FileAccess.Who who(ua.zentix.almighty.bridge.Args a) throws ua.zentix.almighty.bridge.RpcException {
+        ua.zentix.almighty.bridge.Caller c = a.caller();
+        if (c.agent() == null && c.mind() == null) return ua.zentix.almighty.documents.FileAccess.Who.SERVER;
+        String person = null;
+        boolean owner = false;
+        if (c.requester() != null) {
+            ua.zentix.almighty.policy.Gate.Rights r = gate.rights(c, a.raw());
+            if (r.ticket() != null) {
+                person = r.ticket().name();
+                owner = r.owner();
             }
-            if (to.size() > 8) return;
-            // The player list is read on the server thread.
-            server.execute(() -> {
-                for (String n : to) {
-                    var online = Mc.playerByName(server, n);
-                    java.util.UUID id = online != null ? online.getUUID() : memory.uuidOf(n);
-                    if (id != null) memory.said(id, online != null ? Mc.name(online.getGameProfile()) : n, line, now);
-                }
-            });
-            return;
         }
-        if (Api.readOnly(method, params) || ua.zentix.almighty.feed.Receipts.bookkeeping(method) || NOT_ACTS.contains(method)
-                || method.startsWith("requests.") || method.startsWith("memory.")) return;
-        if (ua.zentix.almighty.policy.Decisions.failed(result)) return;
-        // The request the act belongs to: open, or closed while its work still ran (done before the build ended).
-        String request = player == null ? null : requests.currentFor(player);
-        ua.zentix.almighty.memory.Privacy.Flags flags = request == null ? ua.zentix.almighty.memory.Privacy.Flags.NONE : requests.flags(request);
-        String detail;
-        if (method.equals("command") || method.equals("function")) {
-            detail = Confirmations.render(method, params);
-        } else {
-            String facts = ua.zentix.almighty.policy.Facts.english(ua.zentix.almighty.policy.Facts.of(method, params, name == null ? "" : name, null));
-            detail = facts.isBlank() ? Confirmations.render(method, params) : facts;
-        }
-        int[] pos = position(params);
-        String dim = params.get("dimension") instanceof com.google.gson.JsonPrimitive d ? ua.zentix.almighty.world.Dims.id(d.getAsString()) : "minecraft:overworld";
-        if (pos == null && request != null && requests.lastMessage(request) instanceof ua.zentix.almighty.feed.Requests.Message m && m.pos() != null) {
-            pos = m.pos();
-            dim = m.dim();
-        }
-        // Personal by the effects its commands were decided on (their targets all the requester's own); no other call is.
-        boolean personal = player != null && effectDecisions.decided().personal(change);
-        memory.log(new ua.zentix.almighty.memory.Memory.Entry(now, player, name, request, method,
-                ua.zentix.almighty.policy.Summary.of(params), detail, dim, pos, personal, flags));
-    }
-
-    /** Where a call acts: its {@code pos}, or the first point of its first build op; null if neither. */
-    static int[] position(JsonObject params) {
-        if (params.get("pos") instanceof com.google.gson.JsonArray a && a.size() == 3) return ints(a);
-        if (params.get("ops") instanceof com.google.gson.JsonArray ops && !ops.isEmpty() && ops.get(0) instanceof JsonObject op) {
-            for (var e : op.entrySet()) if (e.getValue() instanceof com.google.gson.JsonArray a && a.size() == 3) return ints(a);
-        }
-        return null;
-    }
-
-    private static int[] ints(com.google.gson.JsonArray a) {
-        int[] out = new int[3];
-        for (int i = 0; i < 3; i++) {
-            if (!(a.get(i) instanceof com.google.gson.JsonPrimitive n) || !n.isNumber()) return null;
-            out[i] = (int) Math.floor(n.getAsDouble());
-        }
-        return out;
+        return new ua.zentix.almighty.documents.FileAccess.Who(false, c.mind(), c.agent() == null ? null : c.agent().name(), person, owner);
     }
 
     /**
-     * A message addressed to the GM (server thread): its request (a follow-up joins the open one) and the player's
-     * transcript, with the language of their game. Not for a GM bot's messages. Secrecy is the agent's to say
-     * ({@code keep_private}, ADR-11): the server reads no words for it. False when the message was dropped (every open
-     * request is being worked on: told to the player at once, nothing else should follow).
+     * A message addressed to the GM (server thread): its request (a follow-up joins the open one). Not for a GM bot's
+     * messages. False when the message was dropped (every open request is being worked on: told to the player at
+     * once, nothing else should follow).
      */
     public boolean heard(net.minecraft.server.level.ServerPlayer player, JsonObject d, String ticket, String agent, String via, boolean named, boolean verified) {
         String text = d.get("text") instanceof com.google.gson.JsonPrimitive t ? t.getAsString() : "";
@@ -546,7 +482,6 @@ public final class GmServer {
         String request = requests.message(player.getUUID(), name, agent,
                 new ua.zentix.almighty.feed.Requests.Message(ticket, text, now, via, input, Mc.id(player.level().dimension()).toString(), pos),
                 verified, named);
-        memory.heard(player.getUUID(), name, text, now, ua.zentix.almighty.feed.GmMessages.language(player));
         // A capacity drop of this very message: told at once.
         if (request == null) tellDrops();
         return request != null;
@@ -744,7 +679,6 @@ public final class GmServer {
         journal.stop();
         audit.stop();
         requests.close();
-        memory.close();
         areas.releaseAll();
     }
 
@@ -776,8 +710,8 @@ public final class GmServer {
         return requests;
     }
 
-    public ua.zentix.almighty.memory.Memory memory() {
-        return memory;
+    public ua.zentix.almighty.documents.FileTree fileTree() {
+        return fileTree;
     }
 
     public Jobs jobs() {
@@ -967,7 +901,7 @@ public final class GmServer {
         JsonObject out = new JsonObject();
         out.addProperty("pending", true);
         out.addProperty("profile", w.profile());
-        out.addProperty("hint", "Setup not done: read notes {id: \"almighty:setup\"}, then ask the owner once to tell you in two sentences "
+        out.addProperty("hint", "Setup not done: read file {action: \"read\", path: \"notes/almighty/setup.md\"}, then ask the owner once to tell you in two sentences "
                 + "what this server is and how they play; from the answer write the norms and choose the profile (world.toml, the "
                 + "same one if it fits): setup ends with that choice. Until then the " + w.profile() + " profile stays.");
         return out;

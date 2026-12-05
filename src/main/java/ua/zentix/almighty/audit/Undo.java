@@ -34,13 +34,11 @@ public final class Undo {
     private final Gate gate;
     private final ua.zentix.almighty.documents.DocumentChanges documents;
     private final ua.zentix.almighty.rules.RuleUndo ruleUndo;
-    private final ChangeLists memoryUndo;
     private final ua.zentix.almighty.rules.Rules rules;
-    private final ua.zentix.almighty.memory.Memory memory;
 
     public Undo(GmServer gm, MinecraftServer server, Journal journal, Jobs jobs, Areas areas, Gate gate,
                 ua.zentix.almighty.documents.DocumentChanges documents, ua.zentix.almighty.rules.RuleUndo ruleUndo,
-                ChangeLists memoryUndo, ua.zentix.almighty.rules.Rules rules, ua.zentix.almighty.memory.Memory memory) {
+                ua.zentix.almighty.rules.Rules rules) {
         this.gm = gm;
         this.server = server;
         this.journal = journal;
@@ -49,9 +47,7 @@ public final class Undo {
         this.gate = gate;
         this.documents = documents;
         this.ruleUndo = ruleUndo;
-        this.memoryUndo = memoryUndo;
         this.rules = rules;
-        this.memory = memory;
     }
 
     /** {@code /almighty undo since} reaches every change the journal keeps (G79: never only the newest part of them). */
@@ -320,7 +316,7 @@ public final class Undo {
                 throw RpcException.notFound("Change " + id + " cannot be read: " + e.getMessage());
             }
             // A change that wrote only documents (E4.3) or rules (E5.2) has those to put back and no block record.
-            if (r.empty() && (only != null || !documents.has(id) && !ruleUndo.has(id) && !memoryUndo.has(id))) throw RpcException.conflict("Change " + id + " changed nothing that can be undone");
+            if (r.empty() && (only != null || !documents.has(id) && !ruleUndo.has(id))) throw RpcException.conflict("Change " + id + " changed nothing that can be undone");
             rec = r;
             // Block entities it edited whose block it did not write too (E3.3): a write there holds the data before the
             // edit itself. Found here, off the server thread, by long keys (a change can hold millions of writes).
@@ -466,14 +462,6 @@ public final class Undo {
                     JsonObject ruled = new JsonObject();
                     ruled.addProperty("error", e.getMessage());
                     others.add("rules", ruled);
-                }
-                // Memory it wrote (agreements, observations, projects): the inverse of each, newest first (G7).
-                try {
-                    if (memoryUndo.has(id)) others.add("memory", memory.revert(memoryUndo.read(id)));
-                } catch (java.io.IOException | RuntimeException e) {
-                    JsonObject mem = new JsonObject();
-                    mem.addProperty("error", e.getMessage());
-                    others.add("memory", mem);
                 }
             }
             // Block entities it edited without writing their block (E3.3): each back while it holds what the change left;

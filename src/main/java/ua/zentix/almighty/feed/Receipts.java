@@ -27,9 +27,11 @@ public final class Receipts {
     static final long MAX_MS = 30 * 60_000;
 
     /** Calls that only look, prepare or tidy up: the player never asked for them, so they never make a receipt. */
-    static final Set<String> BOOKKEEPING = Set.of("say", "area.prepare", "area.release", "notes", "pending", "events",
+    static final Set<String> BOOKKEEPING = Set.of("say", "area.prepare", "area.release", "pending", "events",
             "cancel", "job", "jobs", "areas", "audit", "changes", "rules", "event.types", "bots", "bot",
-            "memory.keep_private", "memory.project", "memory.share", "memory.consolidate", "memory.backlog");
+            // WP5: the game masters' files (memory, game state, notes) are their notebook, not an act for the player; a
+            // grant through the owner's tables has its own receipt (Decisions.grantReceipt).
+            "file");
 
     public static boolean bookkeeping(String method) {
         return BOOKKEEPING.contains(method);

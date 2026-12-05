@@ -61,7 +61,10 @@ class ToolsTest {
         call("job", "{\"id\":3,\"cancel\":true}", "cancel", "{\"id\":3}");
         call("bot", "{\"action\":\"state\",\"name\":\"B\",\"after\":4}", "bot", "{\"name\":\"B\",\"after\":4}");
         call("bot", "{\"action\":\"act\",\"name\":\"B\",\"actions\":[{\"wait\":1}]}", "bot.act", "{\"name\":\"B\",\"actions\":[{\"wait\":1}]}");
-        call("notes", "{\"id\":\"world:x\",\"text\":\"t\"}", "notes", "{\"id\":\"world:x\",\"text\":\"t\"}");
+        call("file", "{\"action\":\"write\",\"path\":\"world/x.md\",\"text\":\"t\",\"base\":\"new\"}", "file",
+                "{\"action\":\"write\",\"path\":\"world/x.md\",\"text\":\"t\",\"base\":\"new\"}");
+        call("file", "{}", "file", "{\"action\":\"list\"}");
+        call("file", "{\"action\":\"search\",\"query\":\"raid\",\"path\":\"skills/\"}", "file", "{\"action\":\"search\",\"path\":\"skills/\",\"query\":\"raid\"}");
         call("call", "{\"method\":\"ships\",\"params\":{\"name\":\"Grand\"}}", "ships", "{\"name\":\"Grand\"}");
     }
 
@@ -76,7 +79,9 @@ class ToolsTest {
                 {"build", "{\"undo\":1,\"override\":true}"},
                 {"script", "{}"}, {"script", "{\"code\":\"1\",\"name\":\"x\"}"}, {"rule", "{\"action\":\"remove\",\"id\":1,\"when\":{}}"}, {"area", "{\"action\":\"release\"}"}, {"job", "{\"cancel\":true}"},
                 {"job", "{\"id\":1,\"cancel\":true,\"wait\":3}"}, {"bot", "{\"action\":\"act\",\"name\":\"B\"}"}, {"bot", "{\"action\":\"list\",\"name\":\"B\"}"},
-                {"bot", "{\"action\":\"fly\"}"}, {"notes", "{\"text\":\"t\"}"}, {"call", "{}"}}) {
+                {"bot", "{\"action\":\"fly\"}"}, {"file", "{\"text\":\"t\"}"}, {"file", "{\"action\":\"read\"}"},
+                {"file", "{\"action\":\"read\",\"path\":\"a.md\",\"text\":\"t\"}"}, {"file", "{\"action\":\"delete\",\"path\":\"a.md\"}"},
+                {"file", "{\"action\":\"search\"}"}, {"call", "{}"}}) {
             assertThrows(Tools.ToolError.class, () -> route(bad[0], bad[1]), bad[0] + " " + bad[1]);
         }
     }
@@ -110,7 +115,7 @@ class ToolsTest {
 
     @Test
     void definitionsCoverTheFourteenToolsWithHints() {
-        assertEquals(Set.of("status", "entities", "command", "say", "script", "rule", "events", "view", "build", "area", "job", "bot", "notes", "call"),
+        assertEquals(Set.of("status", "entities", "command", "say", "script", "rule", "events", "view", "build", "area", "job", "bot", "file", "call"),
                 Tools.names());
         for (var e : Tools.list(Profile.FULL)) {
             JsonObject t = e.getAsJsonObject();
@@ -141,7 +146,7 @@ class ToolsTest {
                 java.util.Map.entry("area", List.of("{}", "{\"action\":\"prepare\",\"start\":[0,0],\"end\":[1,1]}")),
                 java.util.Map.entry("job", List.of("{}", "{\"id\":1}", "{\"id\":1,\"cancel\":true}")),
                 java.util.Map.entry("bot", List.of("{}", "{\"action\":\"spawn\",\"name\":\"Bob\"}")),
-                java.util.Map.entry("notes", List.of("{}", "{\"id\":\"world:x\",\"text\":\"t\"}")),
+                java.util.Map.entry("file", List.of("{}", "{\"action\":\"write\",\"path\":\"world/x.md\",\"text\":\"t\"}")),
                 java.util.Map.entry("call", List.of("{\"method\":\"players\"}", "{\"method\":\"give\",\"params\":{\"item\":\"bread\"}}")));
         assertEquals(Tools.names(), samples.keySet(), "a sample for every tool");
         for (var e : Tools.list(Profile.FULL)) {
@@ -163,9 +168,9 @@ class ToolsTest {
                 .filter(t -> t.get("name").getAsString().equals("say")).findFirst().orElseThrow();
         assertFalse(say.getAsJsonObject("annotations").get("destructiveHint").getAsBoolean(), "say is not destructive");
     }
-    /** Scaling X1/X2: requests fold into events, the memory into notes, and every tool passes lease through. */
+    /** Scaling X1/X2: requests fold into events, and every tool passes lease through (WP5: the memory is files). */
     @Test
-    void requestsAndMemoryFoldIntoExistingTools() throws Tools.ToolError {
+    void requestsFoldIntoExistingTools() throws Tools.ToolError {
         Tools.Call take = route("events", "{\"request\":\"take\",\"lane\":\"talk\",\"wait\":25}");
         assertEquals("requests.take", take.method());
         assertEquals("talk", take.params().get("lane").getAsString());
@@ -174,23 +179,10 @@ class ToolsTest {
         assertEquals("l1", beat.params().get("lease").getAsString());
         assertEquals("requests.handoff", route("events", "{\"request\":\"handoff\",\"lease\":\"l1\",\"lane\":\"master\",\"note\":\"n\"}").method());
         assertEquals("requests.done", route("events", "{\"request\":\"done\",\"lease\":\"l1\"}").method());
-        assertEquals("secret", route("events", "{\"request\":\"done\",\"lease\":\"l1\",\"keep_private\":\"secret\"}").params()
-                .get("keep_private").getAsString(), "E7.6: done carries keep_private");
-        assertEquals("prank", route("say", "{\"text\":\"ok\",\"lease\":\"l1\",\"keep_private\":\"prank\"}").params()
-                .get("keep_private").getAsString(), "E7.6: say carries keep_private");
-        assertThrows(Tools.ToolError.class, () -> route("events", "{\"keep_private\":\"secret\"}"), "keep_private only with request done");
+        assertThrows(Tools.ToolError.class, () -> route("say", "{\"text\":\"ok\",\"keep_private\":\"prank\"}"), "WP5: privacy is a file's readers");
         assertThrows(Tools.ToolError.class, () -> route("events", "{\"request\":\"handoff\",\"lease\":\"l1\"}"), "handoff needs a lane");
         assertThrows(Tools.ToolError.class, () -> route("events", "{\"lane\":\"talk\"}"), "lane only with request");
-        Tools.Call search = route("notes", "{\"memory\":\"furnace\",\"lease\":\"l1\"}");
-        assertEquals("memory.search", search.method());
-        assertEquals("l1", search.params().get("lease").getAsString());
-        assertEquals("memory.keep_private", route("notes", "{\"keep_private\":\"prank\"}").method());
-        assertEquals("memory.project", route("notes", "{\"project\":\"harbour\",\"text\":\"t\"}").method());
-        assertThrows(Tools.ToolError.class, () -> route("notes", "{\"memory\":\"x\",\"keep_private\":\"secret\"}"));
-        Tools.Call share = route("notes", "{\"share\":\"Lena may use the furnace\",\"players\":[\"Lena\"]}");
-        assertEquals("memory.share", share.method());
-        assertEquals("Lena", share.params().getAsJsonArray("players").get(0).getAsString());
-        assertThrows(Tools.ToolError.class, () -> route("notes", "{\"query\":\"x\",\"players\":[\"Lena\"]}"), "players only with share");
+        assertEquals("l1", route("file", "{\"action\":\"read\",\"path\":\"memory/lena/a.md\",\"lease\":\"l1\"}").params().get("lease").getAsString());
         assertEquals("l1", route("command", "{\"commands\":[\"time set day\"],\"lease\":\"l1\"}").params().get("lease").getAsString());
         for (var t : Tools.list(Profile.FULL)) {
             assertTrue(t.getAsJsonObject().getAsJsonObject("inputSchema").getAsJsonObject("properties").has("lease"), t.toString());

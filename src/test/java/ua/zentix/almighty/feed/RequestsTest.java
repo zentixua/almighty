@@ -4,7 +4,6 @@ import com.google.gson.JsonObject;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import ua.zentix.almighty.bridge.RpcException;
-import ua.zentix.almighty.memory.Privacy;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -270,14 +269,6 @@ class RequestsTest {
     }
 
     @Test
-    void flagsOnlyRise() {
-        String r = say(rq, "Ann", "one");
-        rq.flag(r, new Privacy.Flags(true, false));
-        rq.flag(r, Privacy.Flags.NONE);
-        assertTrue(rq.flags(r).secret());
-    }
-
-    @Test
     void openRequestsSurviveARestart(@TempDir Path dir) throws Exception {
         Path file = dir.resolve("requests.json");
         Requests one = new Requests(clock::get, file);
@@ -399,17 +390,13 @@ class RequestsTest {
         rq.close();
     }
 
-    /** An act finishing after done (a build) still belongs to its request, with its flags, for 30 minutes. */
+    /** An act finishing after done (a build) still belongs to its request for 30 minutes. */
     @Test
     void aClosedRequestStillOwnsItsLateActs() throws Exception {
-        String r = say(rq, "Ann", "по секрету: тайник");
-        rq.flag(r, new Privacy.Flags(true, false));
+        String r = say(rq, "Ann", "a hidden chest");
         rq.done(take(null).get("lease").getAsString(), "gm");
         assertNull(rq.openFor(id("Ann")));
         assertEquals(r, rq.currentFor(id("Ann")));
-        assertTrue(rq.flags(r).secret());
-        rq.flag(r, new Privacy.Flags(false, true));
-        assertTrue(rq.flags(r).prank() && rq.flags(r).secret(), "raised after done too");
         clock.addAndGet(Requests.CLOSED_MS + 1);
         assertNull(rq.currentFor(id("Ann")));
     }

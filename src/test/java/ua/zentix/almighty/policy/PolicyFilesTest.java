@@ -182,31 +182,55 @@ class PolicyFilesTest {
         assertEquals(3, Files.list(dir.resolve("policy.history")).filter(x -> x.toString().endsWith(".toml")).count());
     }
 
-    /** Plan 4.10: file reaches the owner's server notes; only the owner writes them, anyone with the node reads them. */
+    private static JsonObject file(ua.zentix.almighty.documents.FileTree tree, Caller as, ua.zentix.almighty.documents.FileAccess.Who who,
+                                   String json) throws Exception {
+        try {
+            return tree.call(new Args(com.google.gson.JsonParser.parseString(json).getAsJsonObject(), as), who).join().getAsJsonObject();
+        } catch (java.util.concurrent.CompletionException e) {
+            throw (Exception) e.getCause();
+        }
+    }
+
+    /**
+     * WP5: the owner's tables are paths of the one file tree, handed to their own writer with its validators, rights rows
+     * and friction (the agent unasked writes no rights table; the console does); a read gives the version a write may
+     * name as base; a path outside the tables (notes/) is the world's file tree, never the config folder.
+     */
     @Test
-    void serverNotesAreTheOwners(@TempDir Path dir) throws Exception {
+    void theOwnersTablesAreFilesOfTheTree(@TempDir Path dir) throws Exception {
         ConfigFiles f = files(dir, friends(""));
+        Path world = Files.createDirectories(dir.resolve("world"));
+        var tree = new ua.zentix.almighty.documents.FileTree(world).tables(f);
+        var agent = new ua.zentix.almighty.documents.FileAccess.Who(false, null, "gm", null, false);
         Caller console = new Caller(null, "console", null);
-        JsonObject p = new JsonObject();
-        p.addProperty("action", "write");
-        p.addProperty("path", "notes/arena.md");
-        p.addProperty("text", "The arena is at 5000 70 5000.");
-        assertTrue(f.call(new Args(p, console)).get("how").getAsString().contains("server:arena"));
-        assertEquals("The arena is at 5000 70 5000.", Files.readString(dir.resolve("notes/arena.md")));
-        assertEquals(403, assertThrows(RpcException.class, () -> f.call(new Args(p, gm))).status(), "the agent on its own writes world notes instead");
-        JsonObject read = new JsonObject();
-        read.addProperty("action", "read");
-        read.addProperty("path", "notes/arena.md");
-        assertTrue(f.call(new Args(read, gm)).get("text").getAsString().contains("5000"));
-        JsonObject list = new JsonObject();
-        list.addProperty("action", "list");
-        assertTrue(f.call(new Args(list, gm)).toString().contains("notes/arena.md"));
-        p.addProperty("path", "notes/../token.md");
-        assertEquals(400, assertThrows(RpcException.class, () -> f.call(new Args(p, console))).status());
-        p.addProperty("path", "notes/arena.md");
-        p.addProperty("text", "");
-        f.call(new Args(p, console));
-        assertTrue(!Files.exists(dir.resolve("notes/arena.md")), "an empty text removes the note");
+        String table = "{\"defaults\": {\"build\": \"guest\"}}";
+        JsonObject w = new JsonObject();
+        w.addProperty("action", "write");
+        w.addProperty("path", "rights/mine.json");
+        w.addProperty("text", table);
+        RpcException refused = assertThrows(RpcException.class, () -> f.call(new Args(w.deepCopy(), gm)));
+        assertEquals(403, refused.status(), "rights decide rights: the agent unasked never writes them");
+        assertEquals(403, assertThrows(RpcException.class, () -> file(tree, gm, agent, w.toString())).status(), "the same writer through the tree");
+        file(tree, console, ua.zentix.almighty.documents.FileAccess.Who.SERVER, w.toString());
+        assertTrue(Files.exists(dir.resolve("rights/mine.json")), "written where the rights reader reads it");
+        JsonObject read = file(tree, gm, agent, "{\"action\":\"read\",\"path\":\"rights/mine.json\"}");
+        assertEquals(ua.zentix.almighty.documents.FileTree.version(table), read.get("version").getAsString());
+        w.addProperty("text", "{\"defaults\": {\"build\": \"member\"}}");
+        w.addProperty("base", "0000000000");
+        RpcException stale = assertThrows(RpcException.class, () -> file(tree, console, ua.zentix.almighty.documents.FileAccess.Who.SERVER, w.toString()));
+        assertEquals(409, stale.status(), "a stale base is a conflict for a table too");
+        assertEquals(table, stale.details().get("text").getAsString(), "with the current text");
+        w.addProperty("text", "{\"defaults\": {\"nope\": \"member\"}}");
+        w.addProperty("base", read.get("version").getAsString());
+        assertEquals(400, assertThrows(RpcException.class, () -> file(tree, console, ua.zentix.almighty.documents.FileAccess.Who.SERVER, w.toString())).status(),
+                "the table's own validator still decides");
+        JsonObject hist = file(tree, console, ua.zentix.almighty.documents.FileAccess.Who.SERVER, "{\"action\":\"history\",\"path\":\"rights/mine.json\"}");
+        assertEquals(ua.zentix.almighty.documents.FileTree.version(table), hist.get("version").getAsString());
+        assertTrue(file(tree, gm, agent, "{\"action\":\"list\",\"path\":\"rights/\"}").toString().contains("rights/mine.json"));
+        file(tree, gm, agent, "{\"action\":\"write\",\"path\":\"notes/arena.md\",\"text\":\"The arena is at 5000 70 5000.\"}");
+        assertTrue(Files.exists(world.resolve("files/notes/arena.md")) && !Files.exists(dir.resolve("notes/arena.md")), "notes/ is the world's tree now");
+        assertEquals(400, assertThrows(RpcException.class, () -> file(tree, console, ua.zentix.almighty.documents.FileAccess.Who.SERVER,
+                "{\"action\":\"purge\",\"path\":\"policy.toml\"}")).status(), "a table is never purged");
     }
 
     @Test

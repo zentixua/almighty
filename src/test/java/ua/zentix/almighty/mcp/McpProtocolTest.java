@@ -327,15 +327,15 @@ class McpProtocolTest {
         JsonArray notes = new JsonArray();
         for (int i = 0; i < 300; i++) {
             JsonObject n = new JsonObject();
-            n.addProperty("id", "mod" + i + ":note");
-            n.addProperty("description", "d".repeat(200));
+            n.addProperty("path", "notes/mod" + i + "/note.md");
+            n.addProperty("first", "d".repeat(200));
             notes.add(n);
         }
         JsonObject index = new JsonObject();
-        index.add("notes", notes);
+        index.add("files", notes);
         String full = McpEndpoint.compose(index);
         assertTrue(full.length() <= McpEndpoint.MAX_INSTRUCTIONS, "instructions " + full.length());
-        assertTrue(full.contains("more: the notes tool"), "notes that do not fit are named by count");
+        assertTrue(full.contains("more: file {action: \"list\", path: \"notes/\"}"), "notes that do not fit are named by count");
         String none = McpEndpoint.compose(new JsonArray());
         assertTrue(none.length() < 2_000, "core rules alone " + none.length() + " chars, room left for notes");
     }

@@ -71,6 +71,19 @@ public final class GmMessages {
         return player == null ? "en_us" : player.clientInformation().language();
     }
 
+    /**
+     * The language of a player's game, in English ("Russian"), from the client's locale ({@code ru_ru}); null when
+     * unknown or not a language code. The reply language is the model's to read from the player's own words; this is
+     * the hint beside them.
+     */
+    public static String languageName(String locale) {
+        if (locale == null || locale.isBlank()) return null;
+        Locale l = Locale.forLanguageTag(locale.strip().replace('_', '-'));
+        if (l.getLanguage().isEmpty()) return null;
+        String name = l.getDisplayLanguage(Locale.ENGLISH);
+        return name.isEmpty() || name.equalsIgnoreCase(l.getLanguage()) ? null : name;
+    }
+
     private static JsonObject load(String language) {
         String path = "/assets/almighty/lang/" + language + ".json";
         var stream = GmMessages.class.getResourceAsStream(path);

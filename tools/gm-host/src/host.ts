@@ -135,7 +135,8 @@ export class Host {
         const to = toList(ti.to);
         this.st.ev('say', { mind, agent: input.agent_id ?? null, to, text: ti.text ?? ti.component });
         const now = Date.now();
-        for (const l of Object.values(this.st.s.lines))
+        // Only the conversation's own say answers its lines; a background worker's progress line does not (v2).
+        if (!input.agent_id) for (const l of Object.values(this.st.s.lines))
           if (l.mind === mind && l.status === 'delivered' && to.includes(l.player)) { l.status = 'answered'; l.answeredAt = now; }
         this.st.save();
       } else {

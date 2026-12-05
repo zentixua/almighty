@@ -11,24 +11,17 @@ import java.util.function.LongSupplier;
 
 /**
  * Request tickets (plan 4.6): minted by the server only for a message a player addressed to the game master, bound to
- * (player UUID, agent, feed event, time). A ticket of a message in an open request ({@code feed/Requests}) lives as
- * long as that request (ADR-6: the request is the authority for a reply; {@link #hold}); once the request closes or is
- * dropped it falls back to its own life, as any other ticket (a chat button's): {@value #TTL_MS} ms from its message,
- * never extended (so a confirmation asked during the request can still run after it closes). A ticket says who asked; it never raises rights (the gate evaluates the requester's rights live at each
- * call, so an old ticket never widens anything). Unguessable: 128 random bits. Thread-safe: minted on the server
- * thread, checked on bridge threads.
+ * (player UUID, agent, feed event, time). A ticket of a line delivered to a mind lives {@code [minds] ticket_minutes}
+ * from the line (gm-sessions C4: the delivery is the authority for acting for its person; {@link #hold}); any other
+ * ticket (a chat button's) lives {@value #TTL_MS} ms from its message, never extended. A ticket says who asked; it never
+ * raises rights (the gate evaluates the requester's rights live at each call, so an old ticket never widens anything).
+ * Unguessable: 128 random bits. Thread-safe: minted on the server thread, checked on bridge threads.
  */
 public final class Tickets {
     public static final long TTL_MS = 10 * 60_000;
-    /** Above every open request's tickets ({@code Requests.MAX_OPEN} × {@code MAX_MESSAGES}) plus a flood of others. */
+    /** The table's bound: a flood of lines cannot grow it; held tickets are dropped last. */
     static final int MAX = 32_768;
-    /** The table's bound: {@link #MAX}, or more for an owner's higher request ceiling ({@link #capacity}). */
-    private volatile int max = MAX;
-
-    /** At least {@code n} tickets fit (the owner raised the request ceiling: every open request's tickets stay held). */
-    public void capacity(int n) {
-        max = Math.max(MAX, n);
-    }
+    private final int max = MAX;
     private static final SecureRandom RANDOM = new SecureRandom();
 
     /**
@@ -62,8 +55,8 @@ public final class Tickets {
 
     private final LongSupplier clockMillis;
     private final Map<String, Ticket> byId = new ConcurrentHashMap<>();
-    /** Tickets of messages in open requests: they live while the request does, whatever their age. */
-    private final java.util.Set<String> held = ConcurrentHashMap.newKeySet();
+    /** Tickets of lines delivered to a mind: they live until this time (epoch ms), whatever their own life. */
+    private final Map<String, Long> held = new ConcurrentHashMap<>();
 
     public Tickets(LongSupplier clockMillis) {
         this.clockMillis = clockMillis;
@@ -85,38 +78,33 @@ public final class Tickets {
     }
 
     /**
-     * A ticket minted again after a restart for a request that was open ({@code feed/Requests}): a fresh id, its
-     * original time, held at once, so it lives as long as the restored request (and, once released, no longer than
-     * the first one would have).
+     * A ticket minted again after a restart for a line delivered to a mind ({@code mind/Minds}): a fresh id, its
+     * original time, held until {@code until}, so it lives no longer than the first one would have.
      */
-    public String restore(UUID player, String name, String agent, long created, boolean verified, boolean named) {
+    public String restore(UUID player, String name, String agent, long created, boolean verified, boolean named, long until) {
         String id = newId();
         mint(id, player, name, agent, 0, verified, named, created);
-        held.add(id);
+        held.put(id, until);
         return id;
     }
 
-    /** The ticket's message joined an open request: it lives while the request does. */
-    public void hold(String id) {
-        if (id != null && byId.containsKey(id)) held.add(id);
-    }
-
-    /** The ticket's message left its request, or the request ended: back to the ticket's own life. */
-    public void release(String id) {
-        if (id != null) held.remove(id);
+    /** The ticket's line was delivered to a mind: it lives until {@code until} (epoch ms), at least its own life. */
+    public void hold(String id, long until) {
+        if (id != null && byId.containsKey(id)) held.merge(id, until, Math::max);
     }
 
     private boolean alive(Ticket t, long now) {
-        return t.expires() >= now || held.contains(t.id());
+        return t.expires() >= now || held.getOrDefault(t.id(), Long.MIN_VALUE) >= now;
     }
 
     private Ticket mint(String id, UUID player, String name, String agent, long seq, boolean verified, boolean named, long created) {
         long now = clockMillis.getAsLong();
         if (byId.size() >= max) {
             byId.values().removeIf(t -> !alive(t, now));
-            // Still full: drop the oldest not held by a request, then the oldest, so a flood cannot grow the table.
+            held.values().removeIf(until -> until < now);
+            // Still full: drop the oldest not held for a delivery, then the oldest, so a flood cannot grow the table.
             while (byId.size() >= max) {
-                var oldest = byId.values().stream().filter(t -> !held.contains(t.id())).min(java.util.Comparator.comparingLong(Ticket::created))
+                var oldest = byId.values().stream().filter(t -> !held.containsKey(t.id())).min(java.util.Comparator.comparingLong(Ticket::created))
                         .or(() -> byId.values().stream().min(java.util.Comparator.comparingLong(Ticket::created)));
                 oldest.ifPresent(t -> {
                     byId.remove(t.id());
@@ -135,10 +123,10 @@ public final class Tickets {
      */
     public Ticket check(String id, String agent) throws RpcException {
         Ticket t = byId.get(id);
-        if (t == null) throw new RpcException(403, "ticket", "Unknown ticket (tickets end with a server restart unless their request is open): ask the player to repeat");
+        if (t == null) throw new RpcException(403, "ticket", "Unknown ticket (tickets end with a server restart unless their line was delivered to a mind): ask the player to repeat");
         if (!alive(t, clockMillis.getAsLong())) {
             byId.remove(id);
-            throw new RpcException(403, "ticket", "The ticket expired (its request is closed and its message is over 10 minutes old): ask the player to repeat");
+            throw new RpcException(403, "ticket", "The ticket expired (its line is too old to act for): ask the player to repeat");
         }
         if (!t.agent().equals(agent)) {
             Handover h = handover;

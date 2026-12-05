@@ -96,9 +96,10 @@ public final class Gate implements Dispatch.Check {
 
     /** The table's subject for these rights: the requester's role under the ceiling, or the agent unasked at its floor. */
     public static ua.zentix.almighty.policy.rights.RightsTable.Subject subject(Rights r) {
-        if (r.ticket == null) return new ua.zentix.almighty.policy.rights.RightsTable.Subject(r.floor, null, true, r.agent, r.ceiling, 0);
+        if (r.ticket == null) return new ua.zentix.almighty.policy.rights.RightsTable.Subject(r.floor, null, true, r.agent, r.ceiling, 0, r.drop);
         UUID p = r.ticket.player();
-        return new ua.zentix.almighty.policy.rights.RightsTable.Subject(Role.min(Nodes.role(p), r.ceiling), p, Identity.verified(p), r.agent, r.ceiling, 0);
+        return new ua.zentix.almighty.policy.rights.RightsTable.Subject(Role.min(Nodes.role(p), r.ceiling), p, Identity.verified(p), r.agent,
+                r.ceiling, 0, r.drop);
     }
 
     /**
@@ -292,8 +293,19 @@ public final class Gate implements Dispatch.Check {
         throw Confirmations.waiting(p, r.ticket.name());
     }
 
-    /** The rights a call runs with. */
-    public record Rights(String agent, Role ceiling, Role floor, Tickets.Ticket ticket) {
+    /**
+     * The rights a call runs with. {@code drop}: the table's keys a mind's opener took away (gm-sessions WP3), refused
+     * whatever else allows them, for its own calls and those it makes for a person.
+     */
+    public record Rights(String agent, Role ceiling, Role floor, Tickets.Ticket ticket, Set<String> drop) {
+        public Rights {
+            drop = drop == null ? Set.of() : Set.copyOf(drop);
+        }
+
+        public Rights(String agent, Role ceiling, Role floor, Tickets.Ticket ticket) {
+            this(agent, ceiling, floor, ticket, Set.of());
+        }
+
         /** The role this call acts with on the ladder (requester capped by the ceiling, or the floor). */
         public Role effective() {
             return ticket == null ? floor : Role.min(Nodes.role(ticket.player()), ceiling);
@@ -310,22 +322,57 @@ public final class Gate implements Dispatch.Check {
         }
     }
 
+    /**
+     * What a mind's rights inherit (gm-sessions WP3): its opener's (an agent other than the host caps them by its own
+     * ceiling and floor, the people whose calls opened it by their roles), minus what was dropped ({@code drop}: node
+     * ids, {@code file:<path>} entries are the file tree's). Null: the mind is not live.
+     */
+    public record MindCap(String capAgent, Set<UUID> capPersons, Set<String> drop) {}
+
+    private volatile java.util.function.Function<String, MindCap> minds = m -> null;
+
+    public void minds(java.util.function.Function<String, MindCap> minds) {
+        this.minds = minds;
+    }
+
+    /** The table's keys of a mind's drops: each node's key ({@code file:} entries are not the table's). */
+    public static Set<String> dropKeys(java.util.Collection<String> drop) {
+        Set<String> out = new java.util.HashSet<>();
+        for (String d : drop) {
+            for (Node n : Node.values()) if (n.id().equals(d)) out.add(ua.zentix.almighty.policy.rights.RightsCompiler.node(n));
+        }
+        return out;
+    }
+
     public Rights rights(Caller caller, JsonObject params) throws RpcException {
         Policy policy = policies.current();
         String agent = caller.name();
+        Role ceiling = policy.ceiling(agent), floor = policy.floor(agent);
+        Set<String> drop = Set.of();
+        if (caller.mind() != null) {
+            MindCap cap = minds.apply(caller.mind());
+            if (cap == null) throw new RpcException(403, "mind", "Mind " + caller.mind() + " is closed: it acts no more");
+            if (cap.capAgent() != null) {
+                ceiling = Role.min(ceiling, policy.ceiling(cap.capAgent()));
+                floor = Role.min(floor, policy.floor(cap.capAgent()));
+            }
+            for (UUID p : cap.capPersons()) floor = Role.min(floor, Role.min(Nodes.role(p), ceiling));
+            floor = Role.min(floor, ceiling);
+            drop = dropKeys(cap.drop());
+        }
         Confirmations.Pending running = Confirmations.running();
         if (running != null && running.kind == Confirmations.Kind.ADMIN && running.decider != null) {
             // One call an admin approved: their rights, for this call only (nothing is stored or handed out).
             Tickets.Ticket approved = new Tickets.Ticket("approved", running.decider, running.deciderName, agent, 0,
                     System.currentTimeMillis(), Identity.verified(running.decider));
-            return new Rights(agent, policy.ceiling(agent), policy.floor(agent), approved);
+            return new Rights(agent, ceiling, floor, approved, drop);
         }
         Tickets.Ticket ticket = null;
         if (params.has("for")) {
             if (!params.get("for").isJsonPrimitive()) throw RpcException.badRequest("for: the ticket of the player's message");
             ticket = tickets.check(params.get("for").getAsString(), agent);
         }
-        return new Rights(agent, policy.ceiling(agent), policy.floor(agent), ticket);
+        return new Rights(agent, ceiling, floor, ticket, drop);
     }
 
     @Override
@@ -366,6 +413,12 @@ public final class Gate implements Dispatch.Check {
         if (holds(r, node, null)) {
             ownersConfirm(caller, method, params, r, node, decided);
             return;
+        }
+        if (r.drop().contains(ua.zentix.almighty.policy.rights.RightsCompiler.node(node))) {
+            // Structural (a kept secret): no ask, no grant reaches it while this mind lives.
+            throw new RpcException(403, "policy", "Not allowed: " + node.key() + " (" + node.description() + "): the opener of mind "
+                    + caller.mind() + " dropped it; nobody can give it back to this mind (its opener may open another mind without the drop)")
+                    .detail("node", node.key());
         }
         ua.zentix.almighty.policy.rights.RightsTable t = table();
         if (ZONED.contains(method)) {
@@ -484,6 +537,16 @@ public final class Gate implements Dispatch.Check {
         throw e;
     }
 
+    /**
+     * How many live minds these rights may have opened (gm-sessions WP3): the {@code minds.open} row of the table for the
+     * subject (the requester under the ceiling, else the floor unasked); unbounded when no row says.
+     */
+    public long mindsOpen(Rights r) {
+        var limits = table().limits(subject(r), Set.of("*"), null, now());
+        var row = limits.get(ua.zentix.almighty.policy.rights.RightsCompiler.MINDS_OPEN);
+        return row == null ? Long.MAX_VALUE : row.n();
+    }
+
     /** The nodes these rights hold: the refusal's hint and {@code status} rights. */
     public JsonArray allowed(Rights r) {
         JsonArray out = new JsonArray();
@@ -567,6 +630,13 @@ public final class Gate implements Dispatch.Check {
         out.addProperty("ceiling", r.ceiling.id());
         out.addProperty("floor", r.floor.id());
         if (r.ticket != null) out.addProperty("for", r.ticket.name());
+        if (caller.mind() != null) out.addProperty("mind", caller.mind());
+        if (!r.drop.isEmpty()) {
+            JsonArray d = new JsonArray();
+            r.drop.stream().sorted().forEach(k -> d.add(k.startsWith(ua.zentix.almighty.policy.rights.RightsCompiler.NODE)
+                    ? "almighty." + k.substring(ua.zentix.almighty.policy.rights.RightsCompiler.NODE.length()) : k));
+            out.add("dropped", d);
+        }
         out.add("allowed", allowed(r));
         // E2.13: the rows behind the answer, from the same view as /almighty rights, when asked (status {rows: true}).
         if (params != null && params.get("rows") instanceof com.google.gson.JsonPrimitive p && p.isBoolean() && p.getAsBoolean()) {

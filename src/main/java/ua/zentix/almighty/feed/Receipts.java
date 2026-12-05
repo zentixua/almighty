@@ -138,29 +138,6 @@ public final class Receipts {
         return going ? null : kept;
     }
 
-    /** What the agent's closing reply ({@code say {done: true}}) found. */
-    public enum Close { CLOSED, WORKING, NONE }
-
-    /**
-     * The agent's own reply closes its request (feedback F1, design 4.3: one line per request): when every job of the
-     * request has finished, the request leaves the waiting ones and {@code closed} gets what it did (empty when
-     * nothing), so the agent's line carries the [Undo] instead of the server's "Done for you". While work still runs the
-     * server's receipt stays (it tells the player when the work ends): the agent cannot close what is not done.
-     */
-    public Close closeByReply(String ticket, LongFunction<JobState> jobs, java.util.function.LongPredicate open,
-                              java.util.function.Consumer<Done> closed) {
-        Request r = requests.get(ticket);
-        if (r == null) return Close.NONE;
-        List<Call> kept = settled(r, jobs, open);
-        if (kept == null) {
-            r.replied = true;
-            return Close.WORKING;
-        }
-        requests.remove(ticket);
-        closed.accept(new Done(r.player, ticket, kept));
-        return Close.CLOSED;
-    }
-
     /** The player left or stopped their requests: what waited for them gives no receipt. */
     public void forget(UUID player) {
         for (var it = requests.entrySet().iterator(); it.hasNext(); ) {

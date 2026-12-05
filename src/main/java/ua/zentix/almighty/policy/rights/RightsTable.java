@@ -248,9 +248,18 @@ public final class RightsTable {
     /**
      * Who acts: the requester's role on the ladder capped by the agent's ceiling (the identity layer decides it: owners,
      * ops, presets, roles.json; an owner under an admin ceiling acts as an admin: zones and quotas apply), the player
-     * (null: the agent unasked, at its floor), the agent, its ceiling, the player's own op level.
+     * (null: the agent unasked, at its floor), the agent, its ceiling, the player's own op level, and the keys of the
+     * table its opener dropped (a mind's {@code drop}, gm-sessions WP3): refused whatever any row says.
      */
-    public record Subject(Role role, UUID player, boolean verified, String agent, Role ceiling, int opLevel) {}
+    public record Subject(Role role, UUID player, boolean verified, String agent, Role ceiling, int opLevel, Set<String> drop) {
+        public Subject {
+            drop = drop == null ? Set.of() : Set.copyOf(drop);
+        }
+
+        public Subject(Role role, UUID player, boolean verified, String agent, Role ceiling, int opLevel) {
+            this(role, player, verified, agent, ceiling, opLevel, Set.of());
+        }
+    }
 
     /** The answer: allowed (every kind), the kinds missing, the command level, questions to ask, amounts per counter. */
     public record Verdict(boolean allowed, Set<String> missing, int level, List<String> questions, Map<String, HowMuch> limits) {}
@@ -325,6 +334,7 @@ public final class RightsTable {
      * such a call and the method checks its exact box ({@code Gate.zone}), where a deny zone meeting that box refuses.
      */
     public boolean grantedIn(Subject s, String kind, Zone z, long now) {
+        if (s.drop().contains(kind)) return false;
         if (s.role() == Role.OWNER) return true;
         if (!one(cap(s), kind, null, now).allowed()) return false;
         Place box = box(z);
@@ -414,7 +424,7 @@ public final class RightsTable {
             questions(s, k, p, now, own.allowed() ? Ask.ON_ALLOW : Ask.ON_REFUSE, questions);
             // An unclassified mod command is never refused by kind (design 2.5): a hard rule, not a row; its level is.
             if (k.equals(MODS)) continue;
-            if (!own.allowed() || !one(c, k, null, now).allowed()) {
+            if (s.drop().contains(k) || !own.allowed() || !one(c, k, null, now).allowed()) {
                 if (missing == null) missing = new LinkedHashSet<>();
                 missing.add(k);
             }

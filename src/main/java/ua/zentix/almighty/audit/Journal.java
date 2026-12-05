@@ -657,7 +657,15 @@ public final class Journal {
     }
 
     /** Open a change acting in {@code scope} (null: none), which its index entry names. */
-    public synchronized Change begin(String agent, String method, UUID requester, String scope) {
+    public Change begin(String agent, String method, UUID requester, String scope) {
+        return begin(agent, method, requester, scope, null, null);
+    }
+
+    /**
+     * As {@link #begin(String, String, UUID, String)}, made by {@code mind} (null: an agent's own call) for the delivered
+     * line {@code delivery} (gm-sessions C4, null: none): its index entry names both.
+     */
+    public synchronized Change begin(String agent, String method, UUID requester, String scope, String mind, String delivery) {
         Change c = new Change(next++, agent, method, requester, scope);
         JsonObject e = new JsonObject();
         e.addProperty("id", c.id);
@@ -665,6 +673,8 @@ public final class Journal {
         e.addProperty("method", method);
         if (requester != null) e.addProperty("requester", requester.toString());
         if (scope != null) e.addProperty("scope", scope);
+        if (mind != null) e.addProperty("mind", mind);
+        if (delivery != null) e.addProperty("delivery", delivery);
         e.addProperty("time", c.time);
         e.addProperty("open", true);
         index.put(c.id, e);

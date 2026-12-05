@@ -148,8 +148,8 @@ public final class AlmightyCommand {
                         .then(Commands.argument("count", IntegerArgumentType.integer(1, 100))
                                 .executes(c -> log(c.getSource(), StringArgumentType.getString(c, "who"),
                                         IntegerArgumentType.getInteger(c, "count"))))));
-        // Scaling X1: the open requests, queued and leased.
-        root.then(owner("requests").executes(c -> requests(c.getSource())));
+        // gm-sessions WP3: the minds the GM host runs, who opened them, what they hold and spent.
+        root.then(owner("minds").executes(c -> minds(c.getSource())));
         // F12: what the GM's players met in the last hours (questions, refusals, messages not passed on, latencies).
         root.then(owner("friction").executes(c -> friction(c.getSource(), 24))
                 .then(Commands.argument("hours", IntegerArgumentType.integer(1, 24))
@@ -157,20 +157,27 @@ public final class AlmightyCommand {
         dispatcher.register(root);
     }
 
-    /** {@code /almighty requests}: counts, then one line per open request, oldest first (at most 20). */
-    private static int requests(CommandSourceStack source) {
+    /** {@code /almighty minds}: one line per mind, live first (at most 20): state, opener, model, inbox, spend, held. */
+    private static int minds(CommandSourceStack source) {
         GmServer gm = GmServer.of(source.getServer());
         if (gm == null) return 0;
-        com.google.gson.JsonObject d = gm.requests().describe();
-        List<String> lines = gm.requests().lines();
-        StringBuilder out = new StringBuilder(String.format(java.util.Locale.ROOT,
-                "Almighty requests: %d queued, %d leased; this run %d taken, %d closed, %d back after a lost lease.",
-                d.get("queued").getAsInt(), d.get("leased").getAsInt(), d.get("taken").getAsLong(), d.get("closed").getAsLong(),
-                d.get("requeued").getAsLong()));
-        for (String l : lines.subList(0, Math.min(20, lines.size()))) out.append("\n").append(l);
-        if (lines.size() > 20) out.append("\n… and ").append(lines.size() - 20).append(" more");
+        com.google.gson.JsonArray all = gm.minds().list(n -> true, n -> gm.scopes().paused("mind:" + n));
+        StringBuilder out = new StringBuilder(String.format(java.util.Locale.ROOT, "Almighty minds: %d (host %s)", all.size(),
+                gm.minds().host().present() ? "connected" : "not connected"));
+        int n = 0;
+        for (var e : all) {
+            if (n++ == 20) {
+                out.append("\n… and ").append(all.size() - 20).append(" more");
+                break;
+            }
+            com.google.gson.JsonObject m = e.getAsJsonObject();
+            out.append(String.format(java.util.Locale.ROOT, "\n%s: %s, opened by %s, %s, $%.2f", m.get("name").getAsString(),
+                    m.get("state").getAsString(), m.get("opener").getAsString(), m.get("model").getAsString(), m.get("spend_usd").getAsDouble()));
+            if (m.has("inbox")) out.append(", ").append(m.get("inbox").getAsInt()).append(" unread");
+            if (m.has("held")) out.append(", held: ").append(m.get("held").getAsString());
+        }
         source.sendSuccess(() -> Component.literal(out.toString()), false);
-        return lines.size();
+        return all.size();
     }
 
     /** {@code /almighty friction [hours]}: one line per player (since the server started, at most 24 hours). */

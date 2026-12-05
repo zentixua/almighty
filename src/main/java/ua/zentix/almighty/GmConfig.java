@@ -24,7 +24,9 @@ public final class GmConfig {
     public static final Setting<Integer> BRIDGE_CALL_THREADS, BRIDGE_CALL_QUEUE, BRIDGE_WAIT_THREADS, BRIDGE_WAIT_QUEUE,
             BRIDGE_POLL_THREADS, BRIDGE_POLL_QUEUE;
     public static final Setting<Integer> JOBS_PER_WORKER, JOBS_PER_AGENT;
-    public static final Setting<Integer> MAX_OPEN_REQUESTS, REQUEST_IDLE_MINUTES;
+    public static final Setting<String> MINDS_HOST_AGENT;
+    public static final Setting<Integer> MINDS_TICKET_MINUTES, MINDS_OPEN_GUEST, MINDS_OPEN_MEMBER, MINDS_OPEN_BUILDER;
+    public static final Setting<Double> MINDS_PERSON_BUDGET_USD;
     public static final Setting<Integer> STREAMS_MAX_EVENTS, STREAMS_DAYS, KEPT_LINES;
     public static final Setting<Double> WORK_MS_PER_TICK;
     public static final Setting<Integer> BUILD_MAX_BLOCKS;
@@ -95,11 +97,16 @@ public final class GmConfig {
         FEED_DEFAULT_AGENT = b.string("default_agent", "gm", "Agent that receives messages addressed to the game master while it has made a call in the last minute. Otherwise they go to the most recently active agent with an owner ceiling, if it called within the last minute; if none is, they wait for this agent. /gm @<agent> <text> picks another.");
         FEED_AWAY_SECONDS = b.integer("away_seconds", 30, 5, 3600, "If the agent has not read a message this many seconds after it arrived, the server tells the player",
                         "the game master is away (the message is kept).");
-        MAX_OPEN_REQUESTS = b.integer("max_open_requests", 512, 16, 8192, "Players' requests open at once (queued or being answered). Past it the oldest queued one is",
-                        "dropped and its player told; with all of them being answered, the new message is. Each costs memory and a line",
-                        "in <world>/almighty/requests.json.");
-        REQUEST_IDLE_MINUTES = b.integer("request_idle_minutes", 60, 1, 10_080, "A queued request nobody took, with no new message for this many minutes, is dropped and its player told.",
-                        "One whose every message was answered closes quietly instead.");
+        // gm-sessions WP3: the minds the GM host runs (one Claude Code session each), <world>/almighty/minds.json.
+        b.section("minds");
+        MINDS_HOST_AGENT = b.string("host_agent", "gm", "The agent the GM host runs as (its token: config/almighty/token for gm). Only it gets the minds'",
+                        "tokens (host.minds) and their lines (host.poll); people's lines routed to it go to their minds.");
+        MINDS_TICKET_MINUTES = b.integer("ticket_minutes", 30, 1, 1440, "How long after a person's line reached a mind that mind may still act for them (for: <name>).");
+        MINDS_PERSON_BUDGET_USD = b.real("person_budget_usd", 0.0, 0.0, 1_000_000.0, "What one person's companion mind may spend, with all it opens (USD); its lines wait past it",
+                        "and the system stream says so. 0: no budget per person.");
+        MINDS_OPEN_GUEST = b.integer("open_guest", 0, 0, 1000, "Live minds a guest may have open (opened by their own call or for them); admins and owners: no bound.");
+        MINDS_OPEN_MEMBER = b.integer("open_member", 1, 0, 1000, "Live minds a member may have open.");
+        MINDS_OPEN_BUILDER = b.integer("open_builder", 3, 0, 1000, "Live minds a builder may have open.");
         b.section("consistency");
         HOLD_SECONDS = b.integer("hold_seconds", 60, 0, 3600, "Block work for one request (a build, or a command's fill, setblock or clone) holds its box while it runs and",
                         "this many seconds after: other requests' block work there is refused as busy, naming the holder, so two players'",

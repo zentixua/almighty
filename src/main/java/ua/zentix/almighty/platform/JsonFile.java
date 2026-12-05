@@ -1,10 +1,9 @@
-package ua.zentix.almighty.scope;
+package ua.zentix.almighty.platform;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import ua.zentix.almighty.platform.AtomicFiles;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -17,37 +16,43 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 
 /**
- * {@code <world>/almighty/scopes.json}: the tree, written whole ({@link AtomicFiles}) on its own thread at most every
- * {@value #COALESCE_MS} ms, never on the server thread, as the open requests are.
+ * One JSON state file of the world ({@code scopes.json}, {@code minds.json}), written whole ({@link AtomicFiles}) on its
+ * own thread at most every {@value #COALESCE_MS} ms, never on the server thread. {@code secret}: owner-only file
+ * permissions, as the agents' tokens.
  */
-final class ScopeFile {
-    private static final Logger LOG = LoggerFactory.getLogger(ScopeFile.class);
-    static final long COALESCE_MS = 1000;
+public final class JsonFile {
+    private static final Logger LOG = LoggerFactory.getLogger(JsonFile.class);
+    public static final long COALESCE_MS = 1000;
 
     private final Path file;
+    private final boolean secret;
+    private final String name;
     private final AtomicBoolean queued = new AtomicBoolean();
-    private final ScheduledExecutorService writer = Executors.newSingleThreadScheduledExecutor(r -> {
-        Thread t = new Thread(r, "Almighty scopes writer");
-        t.setDaemon(true);
-        return t;
-    });
+    private final ScheduledExecutorService writer;
 
-    ScopeFile(Path file) {
+    public JsonFile(Path file, String name, boolean secret) {
         this.file = file;
+        this.name = name;
+        this.secret = secret;
+        this.writer = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "Almighty " + name + " writer");
+            t.setDaemon(true);
+            return t;
+        });
     }
 
-    /** The saved tree, or null (none yet, or unreadable: logged, and the next write replaces it). */
-    JsonObject read() {
+    /** The saved state, or null (none yet, or unreadable: logged, and the next write replaces it). */
+    public JsonObject read() {
         if (!Files.isRegularFile(file)) return null;
         try {
             return JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject();
         } catch (IOException | RuntimeException e) {
-            LOG.warn("Almighty: could not read {}: {}; starting with an empty scope tree", file, e.toString());
+            LOG.warn("Almighty: could not read {}: {}; starting with empty {}", file, e.toString(), name);
             return null;
         }
     }
 
-    void saveSoon(Supplier<JsonObject> tree) {
+    public void saveSoon(Supplier<JsonObject> tree) {
         if (!queued.compareAndSet(false, true)) return;
         try {
             writer.schedule(() -> {
@@ -59,7 +64,7 @@ final class ScopeFile {
         }
     }
 
-    void close(Supplier<JsonObject> tree) {
+    public void close(Supplier<JsonObject> tree) {
         writer.shutdownNow();
         try {
             writer.awaitTermination(5, TimeUnit.SECONDS);
@@ -71,7 +76,8 @@ final class ScopeFile {
 
     private synchronized void write(JsonObject tree) {
         try {
-            AtomicFiles.write(file, tree.toString());
+            if (secret) AtomicFiles.writeSecret(file, tree.toString());
+            else AtomicFiles.write(file, tree.toString());
         } catch (IOException e) {
             LOG.warn("Almighty: could not write {}: {}", file, e.toString());
         }

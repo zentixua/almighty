@@ -59,13 +59,16 @@ public final class Tools {
     }
 
     /**
-     * Every tool takes {@code for} (plan 4.13: one optional parameter everywhere, no new tools): the ticket of the
-     * player's message the call answers. The server then acts with that player's rights (capped by the agent's
-     * ceiling), asks that player first only for what the owner listed in confirm_first, and sends the player a receipt.
+     * Every tool takes {@code for} (plan 4.13: one optional parameter everywhere, no new tools): the person the call is
+     * made for. A mind names the person (gm-sessions C4: the server resolves it to their line delivered to that mind,
+     * else refuses); another agent passes the ticket of the person's line. The server then acts with that person's
+     * rights (capped by the agent's ceiling), asks them first only for what the owner listed in confirm_first, and sends
+     * them a receipt.
      */
-    public static final String FOR = "Ticket of the player's message this call answers (the ticket field of an addressed event): "
-            + "the server then acts with that player's rights, asks them to confirm what cannot be undone and tells them "
-            + "it was done. Without it the call runs with your own rights when unasked (your trust floor; status shows them).";
+    public static final String FOR = "The person you act for (a player name). The call is then limited to what that person may do as well "
+            + "as what you may do; act for the person whose line you are serving (it works while their line to you is under "
+            + "30 minutes old). An agent that is not a mind passes the ticket of the person's line instead. Without it the call "
+            + "runs with your own rights (status shows them).";
 
     /** Every tool also takes {@code summary}: the agent's short words for the call, shown to the player beside the server's facts. */
     public static final String SUMMARY = "Pass with for: a short plain phrase (up to " + ua.zentix.almighty.policy.Summary.MAX
@@ -74,20 +77,12 @@ public final class Tools {
             + "description of what runs; formatting, brackets and quotes are dropped, and a summary that spells the server's "
             + "own words (its name, \"what runs\", \"asked by\", \"cannot be undone\", in English or Russian) is not shown.";
 
-    /** Every tool also takes {@code lease}: the request a worker holds (scaling X2). */
-    public static final String LEASE = "The lease of the request you work on (events request take): the call acts only for that "
-            + "request's player, as with for and their ticket; a for of another player is refused. Calls with a lease that ended are refused.";
-
     private static void withFor(JsonObject tool) {
         JsonObject props = tool.getAsJsonObject("inputSchema").getAsJsonObject("properties");
         JsonObject f = new JsonObject();
         f.addProperty("type", "string");
         f.addProperty("description", FOR);
         props.add("for", f);
-        JsonObject l = new JsonObject();
-        l.addProperty("type", "string");
-        l.addProperty("description", LEASE);
-        props.add("lease", l);
         JsonObject s = new JsonObject();
         s.addProperty("type", "string");
         s.addProperty("description", SUMMARY);
@@ -148,19 +143,14 @@ public final class Tools {
         JsonObject rest = args == null ? new JsonObject() : args.deepCopy();
         JsonElement ticket = rest.remove("for");
         if (ticket != null && !ticket.isJsonNull() && !(ticket.isJsonPrimitive() && ticket.getAsJsonPrimitive().isString())) {
-            throw new ToolError(name + ": for is the ticket string of a player's message");
+            throw new ToolError(name + ": for is the name of the person you act for");
         }
         JsonElement summary = rest.remove(ua.zentix.almighty.policy.Summary.PARAM);
         if (summary != null && !summary.isJsonNull() && !(summary.isJsonPrimitive() && summary.getAsJsonPrimitive().isString())) {
             throw new ToolError(name + ": summary is a short phrase");
         }
-        JsonElement lease = rest.remove("lease");
-        if (lease != null && !lease.isJsonNull() && !(lease.isJsonPrimitive() && lease.getAsJsonPrimitive().isString())) {
-            throw new ToolError(name + ": lease is the lease string of a request you took");
-        }
         Call c = routeTool(name, rest);
         if (ticket != null && !ticket.isJsonNull() && !c.params().has("for")) c.params().add("for", ticket);
-        if (lease != null && !lease.isJsonNull() && !c.params().has("lease")) c.params().add("lease", lease);
         if (summary != null && !summary.isJsonNull() && !c.params().has(ua.zentix.almighty.policy.Summary.PARAM)) {
             c.params().add(ua.zentix.almighty.policy.Summary.PARAM, summary);
         }
@@ -193,9 +183,9 @@ public final class Tools {
                         "override", a.get("override"));
             }
             case "say" -> {
-                a.allow("deliveries", "done", "ask");
+                a.allow("deliveries");
                 a.need("deliveries");
-                yield call("say", "deliveries", a.get("deliveries"), "done", a.get("done"), "ask", a.get("ask"));
+                yield call("say", "deliveries", a.get("deliveries"));
             }
             case "script" -> {
                 a.allow("code", "name", "args", "timeout_ms");
@@ -204,9 +194,7 @@ public final class Tools {
             }
             case "rule" -> rule(a);
             case "events" -> {
-                a.allow("streams", "after", "wait", "limit", "request", "lane", "note", "worker");
-                if (a.has("request")) yield request(a);
-                a.only("events", "lane", "note", "worker");
+                a.allow("streams", "after", "wait", "limit");
                 yield call("events", "streams", a.get("streams"), "after", a.get("after"), "wait", a.get("wait"), "limit", a.get("limit"));
             }
             case "view" -> view(a);
@@ -241,6 +229,7 @@ public final class Tools {
             }
             case "bot" -> bot(a);
             case "scope" -> scope(a);
+            case "mind" -> mind(a);
             case "file" -> {
                 // WP5: one tool over the file tree; each action takes only its own arguments.
                 a.allow("action", "path", "text", "base", "readers", "writers", "subject", "query");
@@ -265,6 +254,8 @@ public final class Tools {
                 a.need("method");
                 JsonElement params = a.get("params");
                 if (params != null && !params.isJsonObject()) throw new ToolError("call: params must be an object");
+                // The host protocol (C5) is the GM host's on /rpc, never a tool a mind or an app could reach.
+                if (a.get("method").getAsString().startsWith("host.")) throw new ToolError("call: host.* is the GM host's protocol, not a tool");
                 yield new Call(a.get("method").getAsString(), params == null ? new JsonObject() : params.getAsJsonObject().deepCopy());
             }
             case "act" -> {
@@ -301,32 +292,6 @@ public final class Tools {
                 };
             }
             default -> throw new ToolError("No tool " + name);
-        };
-    }
-
-    /** {@code events} with {@code request}: the request queue (scaling X1). */
-    private static Call request(A a) throws ToolError {
-        String action = a.string("request", "take");
-        a.only("events request", "streams", "after", "limit");
-        return switch (action) {
-            case "take" -> {
-                a.only("events request take", "note");
-                yield call("requests.take", "lane", a.get("lane"), "worker", a.get("worker"), "wait", a.get("wait"));
-            }
-            case "heartbeat" -> {
-                a.only("events request heartbeat", "lane", "note", "worker", "wait");
-                yield call("requests.heartbeat");
-            }
-            case "handoff" -> {
-                a.only("events request handoff", "worker", "wait");
-                a.need("lane");
-                yield call("requests.handoff", "lane", a.get("lane"), "note", a.get("note"));
-            }
-            case "done" -> {
-                a.only("events request done", "lane", "note", "worker", "wait");
-                yield call("requests.done");
-            }
-            default -> throw new ToolError("events: request is take, heartbeat, handoff or done, not '" + action + "'");
         };
     }
 
@@ -470,15 +435,34 @@ public final class Tools {
 
     /** One tool for the ownership tree: each action is a {@code scope.*} method, {@code list} is {@code scopes}. */
     private static Call scope(A a) throws ToolError {
-        a.allow("action", "name", "select");
+        a.allow("action", "name", "select", "budget_usd");
         String action = a.string("action", "list");
         if (!List.of("open", "use", "list", "pause", "resume", "stop", "undo").contains(action)) {
             throw new ToolError("scope: action is open, use, list, pause, resume, stop or undo, not '" + action + "'");
         }
         if (!action.equals("undo")) a.only("scope " + action, "select");
+        if (!action.equals("open")) a.only("scope " + action, "budget_usd");
         if (action.equals("list")) return call("scopes", "name", a.get("name"));
         a.need("name");
-        return call("scope." + action, "name", a.get("name"), "select", a.get("select"));
+        return call("scope." + action, "name", a.get("name"), "select", a.get("select"), "budget_usd", a.get("budget_usd"));
+    }
+
+    /** {@code mind}: open, set, close or list minds (gm-sessions WP3); each action takes only its own arguments. */
+    private static Call mind(A a) throws ToolError {
+        List<String> all = List.of("name", "brief", "model", "drop", "budget_usd", "ttl_hours", "delivery", "batch_s");
+        a.allow("action", "name", "brief", "model", "drop", "budget_usd", "ttl_hours", "delivery", "batch_s");
+        String action = a.string("action", "list");
+        Map<String, List<String>> takes = Map.of("open", all, "set", all, "close", List.of("name"), "list", List.of());
+        if (!takes.containsKey(action)) throw new ToolError("mind: action is open, set, close or list, not '" + action + "'");
+        List<String> not = new ArrayList<>(all);
+        not.removeAll(takes.get(action));
+        a.only("mind " + action, not.toArray(String[]::new));
+        if (action.equals("list")) return call("minds");
+        a.need("name");
+        if (action.equals("open")) a.need("brief");
+        JsonObject p = new JsonObject();
+        for (String k : takes.get(action)) if (a.has(k)) p.add(k, a.get(k).deepCopy());
+        return new Call("mind." + action, p);
     }
 
     private static JsonObject strip(JsonObject args, String... keys) {

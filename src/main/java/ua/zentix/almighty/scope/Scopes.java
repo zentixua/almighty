@@ -73,7 +73,7 @@ public final class Scopes {
     private final Map<String, String> current = new HashMap<>();
     private final Map<Kind, Holder> holders = new EnumMap<>(Kind.class);
     private final LongSupplier clock;
-    private final ScopeFile file;
+    private final ua.zentix.almighty.platform.JsonFile file;
     private volatile Stopped stopped = (p, person, by, removed) -> { };
     /** Stops so far (this run): a change records it at begin; a stop after that fences the change's call. */
     private volatile long seq;
@@ -83,7 +83,7 @@ public final class Scopes {
     /** {@code file} null: kept in memory only (GameTest, unit tests). */
     public Scopes(java.nio.file.Path file, LongSupplier clock) {
         this.clock = clock;
-        this.file = file == null ? null : new ScopeFile(file);
+        this.file = file == null ? null : new ua.zentix.almighty.platform.JsonFile(file, "scopes", false);
         if (this.file != null) load(this.file.read());
     }
 
@@ -276,6 +276,14 @@ public final class Scopes {
      * opens again empty. {@code serves}: the person of the call ({@code for}); else the parent's. Returns its description.
      */
     public synchronized JsonObject open(Caller caller, String path, UUID serves, String servesName) throws RpcException {
+        return open(caller, path, serves, servesName, null);
+    }
+
+    /**
+     * As {@link #open(Caller, String, UUID, String)}; {@code budgetUsd} (null: as it is) sets the scope's budget, also
+     * on a scope already open: what its minds may spend with everything below it (gm-sessions WP3, a game's budget).
+     */
+    public synchronized JsonObject open(Caller caller, String path, UUID serves, String servesName, Double budgetUsd) throws RpcException {
         String root = ScopePaths.root(path);
         root(root, caller.name());
         if (ScopePaths.isRoot(path)) throw RpcException.badRequest("name: a root is not opened; open a scope below it (\"war\")");
@@ -303,6 +311,7 @@ public final class Scopes {
             s.serves = leaf && serves != null ? serves : parent.serves;
             s.servesName = leaf && serves != null ? servesName : parent.servesName;
         }
+        if (budgetUsd != null) tree.get(path).budgetUsd = budgetUsd;
         // Opening in another principal's tree (an admin's, the owner's) makes the scope, not their current one.
         boolean own = root.equals(caller.principal());
         if (own) current.put(root, path);
@@ -449,14 +458,50 @@ public final class Scopes {
         saveSoon();
     }
 
-    /** {@code person} spoke to the GM again: fences their {@code /gm stop} put up lift (until hosts confirm stops, WP3). */
+    /**
+     * {@code person} spoke to the GM again: fences their {@code /gm stop} put up lift, except those a mind's host has
+     * not confirmed yet ({@link #keepFence}: they lift on {@code host.stopped}, gm-sessions C5).
+     */
     public void heard(UUID person) {
         if (fences == 0) return;
         List<String> mine = new ArrayList<>();
         synchronized (this) {
             for (Scope s : tree.values()) if (s.fenced && person.equals(s.fenceFor)) mine.add(s.path);
         }
+        // Asked outside the tree's lock: the registry takes its own lock, which may ask the tree (lock order: minds, scopes).
+        mine.removeIf(keepFence);
         mine.forEach(this::lift);
+    }
+
+    /** Fences a person's next line does not lift: a stop a mind's host has still to read (WP3). */
+    private volatile Predicate<String> keepFence = p -> false;
+
+    public void keepFence(Predicate<String> keep) {
+        this.keepFence = keep;
+    }
+
+    /** Set the budget of a scope (a root is made if missing): {@code usd} 0 removes it. */
+    public synchronized void budget(String path, double usd) {
+        Scope s = ScopePaths.isRoot(path) ? root(path, null) : tree.get(path);
+        if (s == null) return;
+        s.budgetUsd = Math.max(0, usd);
+        saveSoon();
+    }
+
+    /**
+     * The scope at or above {@code path} whose spend, with everything below it, reached its budget; null when none
+     * (gm-sessions WP3: its minds' deliveries wait, and a {@code system} {@code limit} event names it).
+     */
+    public synchronized String overBudget(String path) {
+        if (path == null) return null;
+        for (String p = path; p != null; p = ScopePaths.parent(p)) {
+            Scope s = tree.get(p);
+            if (s == null || s.budgetUsd <= 0) continue;
+            double total = 0;
+            for (Scope below : subtree(p)) total += below.usd;
+            if (total >= s.budgetUsd) return p;
+        }
+        return null;
     }
 
     /** The top scopes serving {@code person} that are not stopped (none below another): what their {@code /gm stop} stops. */
@@ -585,6 +630,7 @@ public final class Scopes {
         if (current.getOrDefault(root, root).equals(s.path)) actingHere.add(root);
         if (!actingHere.isEmpty()) d.add("current_of", actingHere);
         if (s.usd > 0) d.addProperty("usd", s.usd);
+        if (s.budgetUsd > 0) d.addProperty("budget_usd", s.budgetUsd);
         if (s.tickNanos > 0) d.addProperty("tick_ms", s.tickNanos / 1_000_000.0);
         return d;
     }

@@ -109,8 +109,8 @@ class ToolsTest {
     }
 
     @Test
-    void definitionsCoverTheFourteenToolsWithHints() {
-        assertEquals(Set.of("status", "entities", "command", "say", "script", "rule", "events", "view", "build", "area", "job", "bot", "notes", "call"),
+    void definitionsCoverTheToolsWithHints() {
+        assertEquals(Set.of("status", "entities", "command", "say", "script", "rule", "events", "view", "build", "area", "job", "scope", "bot", "notes", "call"),
                 Tools.names());
         for (var e : Tools.list(Profile.FULL)) {
             JsonObject t = e.getAsJsonObject();
@@ -141,6 +141,7 @@ class ToolsTest {
                 java.util.Map.entry("area", List.of("{}", "{\"action\":\"prepare\",\"start\":[0,0],\"end\":[1,1]}")),
                 java.util.Map.entry("job", List.of("{}", "{\"id\":1}", "{\"id\":1,\"cancel\":true}")),
                 java.util.Map.entry("bot", List.of("{}", "{\"action\":\"spawn\",\"name\":\"Bob\"}")),
+                java.util.Map.entry("scope", List.of("{}", "{\"action\":\"stop\",\"name\":\"war\"}")),
                 java.util.Map.entry("notes", List.of("{}", "{\"id\":\"world:x\",\"text\":\"t\"}")),
                 java.util.Map.entry("call", List.of("{\"method\":\"players\"}", "{\"method\":\"give\",\"params\":{\"item\":\"bread\"}}")));
         assertEquals(Tools.names(), samples.keySet(), "a sample for every tool");
@@ -196,5 +197,20 @@ class ToolsTest {
             assertTrue(t.getAsJsonObject().getAsJsonObject("inputSchema").getAsJsonObject("properties").has("lease"), t.toString());
         }
         assertTrue(ua.zentix.almighty.Api.readOnly("requests.take", new com.google.gson.JsonObject()), "events stays read-only");
+    }
+
+    /** gm-sessions C2: one scope tool; list is the read-only scopes, every other action its scope.* method. */
+    @Test
+    void scopeActionsAreMethods() throws Tools.ToolError {
+        call("scope", "{}", "scopes", "{}");
+        call("scope", "{\"action\":\"list\",\"name\":\"war\"}", "scopes", "{\"name\":\"war\"}");
+        call("scope", "{\"action\":\"open\",\"name\":\"war\",\"for\":\"t1\"}", "scope.open", "{\"name\":\"war\",\"for\":\"t1\"}");
+        call("scope", "{\"action\":\"undo\",\"name\":\"war\",\"select\":{\"kind\":\"build\"}}", "scope.undo",
+                "{\"name\":\"war\",\"select\":{\"kind\":\"build\"}}");
+        assertThrows(Tools.ToolError.class, () -> route("scope", "{\"action\":\"stop\"}"), "stop names its scope");
+        assertThrows(Tools.ToolError.class, () -> route("scope", "{\"action\":\"stop\",\"name\":\"w\",\"select\":{}}"));
+        assertThrows(Tools.ToolError.class, () -> route("scope", "{\"action\":\"close\",\"name\":\"w\"}"));
+        assertTrue(ua.zentix.almighty.Api.readOnly("scopes", new com.google.gson.JsonObject()));
+        assertFalse(ua.zentix.almighty.Api.readOnly("scope.use", new com.google.gson.JsonObject()));
     }
 }

@@ -424,9 +424,9 @@ public final class AlmightyCommand {
     }
 
     /**
-     * {@code /almighty stop [agent]}: pause (kept across restarts), cancel the jobs (their changes close, so
-     * {@code /almighty undo} reverts them), stop the bots, turn the agent rules off. {@code /almighty resume} lifts the
-     * pause only.
+     * {@code /almighty stop [agent]}: pause (kept across restarts), then stop each of its scope roots: rules, jobs (their
+     * changes close, so {@code /almighty undo} reverts them), bots and their programs, prepared areas and buttons go
+     * now. {@code /almighty resume} lifts the pause only.
      */
     private static int stop(CommandSourceStack source, String agent) {
         GmServer gm = GmServer.of(source.getServer());
@@ -434,10 +434,13 @@ public final class AlmightyCommand {
         com.google.gson.JsonObject r = gm.stop(agent);
         gm.audit().owner(source.getTextName(), "stop", agent == null ? "all" : agent);
         String who = agent == null ? "every agent" : "agent " + agent;
-        int rules = r.getAsJsonArray("rules_off").size();
+        com.google.gson.JsonObject removed = r.getAsJsonObject("removed");
+        java.util.function.ToIntFunction<String> n = k -> removed.has(k) ? removed.getAsJsonArray(k).size() : 0;
         source.sendSuccess(() -> Component.literal("Stopped " + who + ": " + (r.has("restart_cancelled") ? "the pending server stop called off, " : "")
-                + r.get("jobs_cancelled").getAsInt() + " job(s) cancelled, "
-                + r.get("bots_stopped").getAsInt() + " bot(s) stopped, " + rules + " rule(s) off; paused until /almighty resume"
+                + n.applyAsInt("job") + " job(s) cancelled, " + n.applyAsInt("bot") + " bot(s) removed, "
+                + (r.get("bots_stopped").getAsInt() > 0 ? r.get("bots_stopped").getAsInt() + " controlled bot(s) stopped, " : "")
+                + n.applyAsInt("program") + " bot program(s) ended, " + n.applyAsInt("rule") + " rule(s) removed, "
+                + n.applyAsInt("area") + " area(s) released; paused until /almighty resume"
                 + (agent == null ? "" : " " + agent) + " (also after a restart). /almighty log" + (agent == null ? "" : " " + agent) + " shows its changes; /almighty undo <change> reverts one"), true);
         return 1;
     }

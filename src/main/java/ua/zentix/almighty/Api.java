@@ -129,7 +129,8 @@ public final class Api {
             "status", "players", "player", "entities", "blocks", "map", "look", "see", "jobs", "job", "areas",
             "bots", "bot", "ships", "rules", "event.types", "events", "audit", "pending", "changes", "web.read",
             // Requests change the queue, not the world: no journal change, no audit line per heartbeat, allowed while paused.
-            "requests.take", "requests.heartbeat", "requests.handoff", "requests.done", "requests.limit", "memory.search", "memory.backlog");
+            "requests.take", "requests.heartbeat", "requests.handoff", "requests.done", "requests.limit", "memory.search", "memory.backlog",
+            "scopes");
 
     private Api() {}
 
@@ -333,6 +334,7 @@ public final class Api {
                 Areas.Lease lease = gm.areas().acquire(Dims.level(server, a), "area", from[0], from[1], to[0], to[1], ttl * 20L);
                 lease.owner("area #" + lease.id());
                 lease.agent(a.caller().name());
+                lease.scope(gm.scopes().here());
                 return lease;
             }).thenCompose(lease -> wait == 0
                     ? gm.onMain(lease::describe)
@@ -448,6 +450,8 @@ public final class Api {
             return gm.onMain(() -> gm.rules().remove(a, c -> admin || sameCreator(c, me)));
         });
         m.put("rules", a -> gm.onMain(() -> gm.rules().describe()));
+        // The ownership tree (gm-sessions C2): scope.open, scope.use, scopes, scope.pause|resume|stop|undo.
+        ua.zentix.almighty.scope.ScopeMethods.add(gm, m);
         m.put("event.types", a -> {
             String query = a.string("query", "");
             int limit = a.integer("limit", 50, 1, 500);
@@ -549,12 +553,16 @@ public final class Api {
         return c.agent() != null && java.util.Objects.equals(c.player(), me.player()) && (me.player() != null || c.agent().equals(me.agent()));
     }
 
-    /** Who a rule is for: the console or internal caller (the owner), the requester of this call, or the agent unasked. */
+    /**
+     * Who a rule is for: the console or internal caller (the owner), the requester of this call, or the agent unasked;
+     * in the scope the call acts in (a stop or pause of it reaches the rule).
+     */
     private static ua.zentix.almighty.rules.Declarative.Creator creator(GmServer gm, Args a) throws RpcException {
-        if (a.caller().agent() == null) return ua.zentix.almighty.rules.Declarative.Creator.OWNER;
+        String scope = gm.scopes().here();
+        if (a.caller().agent() == null) return ua.zentix.almighty.rules.Declarative.Creator.OWNER.in(scope);
         ua.zentix.almighty.policy.Gate.Rights r = gm.gate().rights(a.caller(), a.raw());
-        return r.ticket() == null ? new ua.zentix.almighty.rules.Declarative.Creator(r.agent(), null, null)
-                : new ua.zentix.almighty.rules.Declarative.Creator(r.agent(), r.ticket().player(), r.ticket().name());
+        return (r.ticket() == null ? new ua.zentix.almighty.rules.Declarative.Creator(r.agent(), null, null)
+                : new ua.zentix.almighty.rules.Declarative.Creator(r.agent(), r.ticket().player(), r.ticket().name())).in(scope);
     }
 
     /**

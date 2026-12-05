@@ -684,6 +684,43 @@
    }
   },
   {
+   "name": "scope",
+   "title": "What belongs together",
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": false
+   },
+   "description": "The ownership tree: every rule, job, bot, bot program, prepared area, chat button, mind and change a call makes joins the caller's current scope, so one game or one task can be listed, paused, stopped or undone as a whole. Your root scope is mind:<you> (agent:<you> for an agent's own token); open makes a child (\"war\", \"war/wave2\") and makes it your current scope until you open or use another; use switches the current scope (your root by its full name). list shows your tree with what each scope holds, how much of it runs, its spend, tick time and changes (\"what is running now?\" is answered from here). pause freezes the scope's rules, jobs, bot programs (its bots stand in place) and buttons; resume continues. stop is the hard off: a fence refuses new effects in that scope at once, then its rules, jobs, bots, bot programs, areas, buttons and minds are removed in the same tick; what it already changed stays until undo, and your next calls act in the scope above it. undo reverts the scope's recorded changes newest first, each with your own right to revert it (conflict-aware: blocks someone changed since stay, counted in conflicts; a change it could not revert is listed in failed); select narrows it ({\"kind\": \"build\", \"since\": <epoch ms>}). A person's /gm stop stops every scope that serves them: one opened with for them, and for-<name>, where a call made for them acts when your scope serves someone else or nobody. Example: {\"action\": \"open\", \"name\": \"war\"} ... {\"action\": \"stop\", \"name\": \"war/battle\"}.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "open",
+       "use",
+       "list",
+       "pause",
+       "resume",
+       "stop",
+       "undo"
+      ],
+      "default": "list"
+     },
+     "name": {
+      "type": "string",
+      "description": "Scope path, relative to your root (\"war\", \"war/battle\") or absolute (\"mind:companion-Alex/war\"); list: only that subtree"
+     },
+     "select": {
+      "type": "object",
+      "description": "undo: only some changes {\"kind\": \"build|command|rule|...\", \"since\": epoch ms}"
+     }
+    }
+   }
+  },
+  {
    "name": "bot",
    "title": "Player bots",
    "annotations": {

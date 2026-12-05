@@ -219,6 +219,7 @@
   "almighty.markup.undo.hover": "Нажмите: отменить последнее, что сделано для вас",
   "almighty.markup.expired": "Срок этой кнопки истёк.",
   "almighty.markup.not_yours": "Эта кнопка была отправлена другому игроку.",
+  "almighty.markup.paused": "Эта кнопка ждёт: её игра на паузе.",
   "almighty.markup.used": "Вы уже нажимали эту кнопку.",
   "almighty.markup.players_only": "Этой кнопкой может пользоваться только игрок, которому её отправили.",
   "almighty.markup.no_place": "Такого места на этом сервере нет.",

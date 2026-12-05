@@ -123,19 +123,36 @@ public final class Rules {
     }
 
     /**
-     * The owner's stop (E0.9): every rule made by {@code agent} (null: by any agent) turns off as if it broke a budget:
-     * it stays in {@code rules} with the reason, its listener is gone and the bots it drove stop. The console's and
-     * internal rules (no agent) stay. Returns the names (or ids) turned off. Server thread.
+     * A scope's stop: every rule whose scope {@code in} accepts ends now (its listener gone, the bots it drove stopped,
+     * a {@code rule.off} event with the reason), as at its limit: nothing it did is undone here (that is
+     * {@code scope undo}). Returns the names (or {@code #id}) removed. Server thread.
      */
-    public JsonArray turnOffAgents(String agent, String reason) {
-        JsonArray names = new JsonArray();
+    public List<String> removeIn(java.util.function.Predicate<String> in, String reason) {
+        List<String> names = new java.util.ArrayList<>();
         for (Rule r : List.copyOf(rules.values())) {
-            String by = r.spec.creator().agent();
-            if (r.off != null || by == null || (agent != null && !agent.equals(by))) continue;
-            r.turnOff(reason);
-            names.add(r.spec.name() != null ? r.spec.name() : "#" + r.id);
+            if (!in.test(r.spec.creator().scope())) continue;
+            r.stopDriven(reason);
+            r.end(reason);
+            names.add(r.label());
         }
         return names;
+    }
+
+    /** Live rules by name (or {@code #id}), with the scope each joined (a scope's list). Server thread. */
+    public Map<String, String> scoped() {
+        Map<String, String> out = new java.util.LinkedHashMap<>();
+        for (Rule r : rules.values()) if (r.off == null && r.spec.creator().scope() != null) out.put(r.label(), r.spec.creator().scope());
+        return out;
+    }
+
+    /** Whether a scope is paused ({@code scope pause}): its rules skip their fires meanwhile. */
+    private java.util.function.Predicate<String> scopePaused = s -> false;
+    /** Told the server tick time each fire used, by its rule's scope. */
+    private java.util.function.ObjLongConsumer<String> spent = (s, n) -> { };
+
+    public void scopes(java.util.function.Predicate<String> paused, java.util.function.ObjLongConsumer<String> spent) {
+        this.scopePaused = paused;
+        this.spent = spent;
     }
 
     public Rules(MinecraftServer server, GameEvents bus, Feed feed, Map<String, Object> state, Path store) {
@@ -227,7 +244,7 @@ public final class Rules {
         double ttlHours = a.number("ttl_hours", owner ? 0 : maxHours, 0, owner ? 1e6 : maxHours);
         if (!owner && ttlHours <= 0) ttlHours = maxHours;
         long expires = ttlHours > 0 ? now + (long) (ttlHours * 3_600_000) : 0;
-        if (creator.agent() != null) params.add("creator", creator.json());
+        if (creator.agent() != null || creator.scope() != null) params.add("creator", creator.json());
         if (expires > 0) params.addProperty("expires", expires);
         GameEvents.Found event = ua.zentix.almighty.platform.Platform.get().events().resolve(a.string("event"));
         String name = a.string("name", null);
@@ -587,6 +604,8 @@ public final class Rules {
             if (paused.getAsBoolean() && (spec.script() != null || spec.creator().agent() != null)) return;
             // One agent paused: its rules stop too (the console's and internal rules have no agent).
             if (spec.creator().agent() != null && agentPaused.test(spec.creator().agent())) return;
+            // Its scope paused (scope pause): skipped until resume.
+            if (scopePaused.test(spec.creator().scope())) return;
             if (!server.isSameThread()) {
                 if (!wrongThread) {
                     wrongThread = true;
@@ -640,7 +659,7 @@ public final class Rules {
             running = true;
             // Every fire records into the rule's journal change (E3.5): a script's writes are undoable too.
             Declarative.Creator creator = spec.creator();
-            String label = spec.name() != null ? spec.name() : "#" + id;
+            String label = label();
             try {
                 if (spec.decl() != null) {
                     // A script alone reads no fields: they are not built for it (they cost the rule's budget).
@@ -654,7 +673,9 @@ public final class Rules {
                 }
             } finally {
                 running = false;
-                if (warm) timeNanos += System.nanoTime() - start;
+                long used = System.nanoTime() - start;
+                if (warm) timeNanos += used;
+                if (spec.creator().scope() != null) spent.accept(spec.creator().scope(), used);
                 warm = true;
                 fired++;
             }
@@ -868,8 +889,14 @@ public final class Rules {
             return d;
         }
 
+        /** Its name, else {@code #id}. */
+        String label() {
+            return spec.name() != null ? spec.name() : "#" + id;
+        }
+
         JsonObject describe() {
             JsonObject out = who();
+            if (spec.creator().scope() != null) out.addProperty("scope", spec.creator().scope());
             out.addProperty("event", spec.event().name());
             out.addProperty("mod", spec.event().mod());
             out.addProperty("state", off == null ? "on" : "off");

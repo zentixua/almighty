@@ -23,8 +23,9 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   agent's too; only the console's and internal rules run on). The console, internal callers and the owner's commands
   (`/almighty undo`) are never paused (`Pause.paused`; the agent name `internal` is reserved, `Agents.RESERVED`), so the
   owner's undo runs during a pause of all (E0.8, `PauseTest`, `GmAuditGameTests.ownersUndoRunsDuringPauseOfAll`).
-  `/almighty stop [agent]` (E0.9, `GmServer.stop`): pause, cancel that agent's jobs (every agent's: all but `internal`),
-  which closes their changes so `/almighty undo` reverts them, stop its bots and turn its rules off (`Rules.turnOffAgents`);
+  `/almighty stop [agent]` (E0.9, `GmServer.stop`): pause, then the scope stop of each of that agent's roots (every
+  agent's: all but `agent:internal`; [scopes](scopes.md)): its jobs cancel, which closes their changes so `/almighty
+  undo` reverts them, its bots leave and its rules are removed, in one tick;
   a server stop still counting down is called off and players told (G84, `Restart.cancel`, `RestartTest`);
   `resume` lifts the pause only. `/almighty cancel <job|all>` ends any job, or every job, now
   (`PauseTest.pauseSurvivesAReload`, `GmAuditGameTests.stopEndsJobsRulesAndBots`).

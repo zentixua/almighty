@@ -121,6 +121,10 @@ public final class Bots {
         // Who spawns it, while the call's caller is still known (the login continues in later stages).
         ua.zentix.almighty.bridge.Caller caller = ua.zentix.almighty.bridge.Dispatch.current();
         String by = caller.name();
+        // The scope of the call that spawns it, while it is still known (the login continues in later stages).
+        String scope = gm.scopes().here();
+        // And the stop count then: the login stages run as futures, where no change is current to fence them.
+        long seq = gm.scopes().seq();
         return gm.onMain(() -> {
             check(spec, caller);
             // The first minute up front: an agent whose bot minutes are used up gets 429 before anything loads.
@@ -133,13 +137,17 @@ public final class Bots {
                                 : profile.flatMap(p -> Mc.properties(p).get("textures").stream().findFirst())))
                 .thenCompose(textures -> gm.onMain(() -> {
                     check(spec, caller);
+                    if (scope != null && gm.scopes().stoppedSince(scope, seq)) throw ua.zentix.almighty.scope.Scopes.refusal(scope);
                     return prepare(spec);
                 }).thenCompose(ready -> ready).thenCompose(lease -> gm.onMain(() -> {
                     Bot bot;
                     try {
                         check(spec, caller);
+                        // A stop of its scope while the bot was on its way: it never logs in.
+                        if (scope != null && gm.scopes().stoppedSince(scope, seq)) throw ua.zentix.almighty.scope.Scopes.refusal(scope);
                         bot = place(spec, textures.orElse(null));
                         bot.spawner = by;
+                        bot.scope = scope;
                     } catch (RpcException | RuntimeException e) {
                         if (lease != null) lease.release();
                         throw e;
@@ -362,6 +370,44 @@ public final class Bots {
     /** Whether {@code agent} is paused by the owner (its bots get no new programs). */
     boolean paused(String agent) {
         return gm.pause().paused(agent);
+    }
+
+    /** The scope a program given now joins. */
+    String scopeHere() {
+        return gm.scopes().here();
+    }
+
+    /** Whether a program's scope is paused: the bot holds in place. */
+    boolean scopePaused(String scope) {
+        return gm.scopes().paused(scope);
+    }
+
+    /** A scope's stop (server thread): its bots leave. Returns their names. */
+    public List<String> removeIn(java.util.function.Predicate<String> in, String why) {
+        List<String> gone = new java.util.ArrayList<>();
+        for (Bot bot : all()) {
+            if (!in.test(bot.scope)) continue;
+            remove(bot, why);
+            gone.add(bot.name());
+        }
+        return gone;
+    }
+
+    /** A scope's stop (server thread): its programs on any bot end. Returns them as {@code <bot>#<id>}. */
+    public List<String> cancelProgramsIn(java.util.function.Predicate<String> in, String why) {
+        List<String> ended = new java.util.ArrayList<>();
+        for (Bot bot : all()) ended.addAll(bot.cancelIn(in, why));
+        return ended;
+    }
+
+    /** Bots by name with the scope each joined; with {@code programs}, their programs ({@code <bot>#<id>}) instead. */
+    public java.util.Map<String, String> scoped(boolean programs) {
+        java.util.Map<String, String> out = new java.util.LinkedHashMap<>();
+        for (Bot bot : all()) {
+            if (programs) bot.programs(out);
+            else if (bot.scope != null) out.put(bot.name(), bot.scope);
+        }
+        return out;
     }
 
     public boolean isBotName(String name) {

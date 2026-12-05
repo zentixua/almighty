@@ -93,19 +93,57 @@ public final class Undo {
         for (JsonElement e : found) ids.add(e.getAsJsonObject().get("id").getAsLong());
         JsonObject summary = new JsonObject();
         if (!stillOpen.isEmpty()) summary.add("open", stillOpen);
-        JsonArray reverted = new JsonArray(), failed = new JsonArray();
-        JsonObject missing = new JsonObject();
-        long[] conflicts = {0};
         JsonArray listed = new JsonArray();
         ids.forEach(listed::add);
         summary.add("changes", listed);
         JsonObject params = new JsonObject();
         if (force) params.addProperty("force", true);
+        return chain(ids, null, params, summary);
+    }
+
+    /**
+     * {@code scope undo} (gm-sessions C2): every change acting in {@code scope} or below it that {@code select} accepts,
+     * not yet undone and not itself an undo (a redo is the owner's), newest first through the same chain as
+     * {@link #undoSince}, each with {@code caller}'s own right to revert it (another requester's change still needs
+     * {@code undo.any}: a scope never widens rights; such a change is listed in {@code failed}). Open rule changes of
+     * the scope close first; changes still being written are named in {@code open}. Server thread.
+     */
+    public CompletableFuture<JsonObject> undoScope(String scope, ua.zentix.almighty.bridge.Caller caller,
+                                                   java.util.function.Predicate<JsonObject> select) {
+        java.util.function.Predicate<String> in = p -> ua.zentix.almighty.scope.ScopePaths.within(p, scope);
+        gm.closeRuleChanges(in);
+        java.util.function.Predicate<JsonObject> concerned = e -> e.get("scope") instanceof com.google.gson.JsonPrimitive sp
+                && in.test(sp.getAsString()) && !e.has("undone_by") && !REDOES.contains(e.get("method").getAsString()) && select.test(e);
+        List<Long> ids = new ArrayList<>();
+        for (JsonElement e : journal.list(UNDO_SINCE_MAX, e -> concerned.test(e) && !e.has("open"))) ids.add(e.getAsJsonObject().get("id").getAsLong());
+        JsonArray stillOpen = new JsonArray();
+        for (JsonElement e : journal.list(UNDO_SINCE_MAX, e -> concerned.test(e) && e.has("open"))) stillOpen.add(e.getAsJsonObject().get("id"));
+        JsonObject summary = new JsonObject();
+        summary.addProperty("scope", scope);
+        if (!stillOpen.isEmpty()) summary.add("open", stillOpen);
+        JsonArray listed = new JsonArray();
+        ids.forEach(listed::add);
+        summary.add("changes", listed);
+        return chain(ids, caller, new JsonObject(), summary);
+    }
+
+    /** Changes a scope undo leaves: undoing an undo is a redo, which needs the owner ({@link #revert}). */
+    static final java.util.Set<String> REDOES = java.util.Set.of("undo", "scope.undo");
+
+    /**
+     * Revert {@code ids} newest first, each after the one before has finished; a change that cannot be reverted is
+     * reported in {@code failed} and the rest go on. Completes on the server thread with {@code summary} plus
+     * {@code reverted}, {@code conflicts} (kept: changed since), {@code missing_mod} and {@code failed}.
+     */
+    private CompletableFuture<JsonObject> chain(List<Long> ids, ua.zentix.almighty.bridge.Caller caller, JsonObject params, JsonObject summary) {
+        JsonArray reverted = new JsonArray(), failed = new JsonArray();
+        JsonObject missing = new JsonObject();
+        long[] conflicts = {0};
         CompletableFuture<Void> chain = CompletableFuture.completedFuture(null);
         for (long id : ids) {
             chain = chain.thenCompose(v -> CompletableFuture.supplyAsync(() -> {
                 try {
-                    return revert(id, null, params, 0);
+                    return revert(id, caller, params, 0);
                 } catch (RpcException e) {
                     throw new java.util.concurrent.CompletionException(e);
                 }

@@ -41,11 +41,24 @@ public final class Jobs {
         this.clock = clock;
     }
 
-    /** Agents whose jobs wait without running (paused by the owner); never null. */
-    private java.util.function.Predicate<String> paused = a -> false;
+    /**
+     * Jobs that wait without running: their agent paused by the owner, or their scope paused ({@code scope pause});
+     * never null. Only jobs with effects freeze.
+     */
+    private java.util.function.Predicate<Job> paused = j -> false;
 
-    public void paused(java.util.function.Predicate<String> paused) {
+    public void paused(java.util.function.Predicate<Job> paused) {
         this.paused = paused;
+    }
+
+    /** The scope a job submitted now joins ({@code Scopes.here}); none until the server sets it. */
+    private java.util.function.Supplier<String> scope = () -> null;
+    /** Told the server tick time each job used ({@code Scopes.ticks}). */
+    private java.util.function.ObjLongConsumer<String> spent = (s, n) -> { };
+
+    public void scopes(java.util.function.Supplier<String> scope, java.util.function.ObjLongConsumer<String> spent) {
+        this.scope = scope;
+        this.spent = spent;
     }
 
     /**
@@ -104,6 +117,7 @@ public final class Jobs {
 
     <J extends Job> J submit(J job, String agent, java.util.UUID requester, String worker) {
         job.assign(nextId++, agent, requester, worker);
+        job.scope = scope.get();
         ua.zentix.almighty.audit.Journal.Change c = ua.zentix.almighty.audit.Journal.current();
         if (c != null && job.effects()) {
             job.change = c.retain();
@@ -134,7 +148,7 @@ public final class Jobs {
         for (Job job : active) {
             // A paused agent's builds and undos are frozen in place (resume continues them, cancel ends them); views
             // and area preparation go on, so the paused agent can still look.
-            if (job.effects() && paused.test(job.agent())) continue;
+            if (job.effects() && paused.test(job)) continue;
             runnable.add(job);
             agents.add(job.agent());
         }
@@ -172,11 +186,13 @@ public final class Jobs {
         });
     }
 
-    private static void run(Job job, Budget budget) {
+    private void run(Job job, Budget budget) {
+        long start = System.nanoTime();
         ua.zentix.almighty.audit.Journal.with(job.change, () -> {
             job.run(budget);
             return null;
         });
+        if (job.scope != null) spent.accept(job.scope, System.nanoTime() - start);
     }
 
     /** A job left the queue: its share of the change ends. */
@@ -212,15 +228,20 @@ public final class Jobs {
         return List.copyOf(active);
     }
 
-    /**
-     * Cancel every waiting or running job made for this player's requests ({@code /gm stop}); others' jobs and the
-     * agents' own go on. Returns the cancelled jobs.
-     */
-    public List<Job> cancelFor(java.util.UUID requester) {
-        List<Job> mine = new ArrayList<>();
-        for (Job job : active) if (requester.equals(job.requester())) mine.add(job);
-        for (Job job : mine) cancel(job.id());
-        return mine;
+    /** Cancel every waiting or running job whose scope {@code in} accepts (a scope's stop); their ids. */
+    public List<String> cancelIn(java.util.function.Predicate<String> in) {
+        List<Job> hit = new ArrayList<>();
+        for (Job job : active) if (in.test(job.scope)) hit.add(job);
+        List<String> ids = new ArrayList<>();
+        for (Job job : hit) if (cancel(job.id())) ids.add(String.valueOf(job.id()));
+        return ids;
+    }
+
+    /** Waiting and running jobs by id, with the scope each joined (a scope's list). */
+    public java.util.Map<String, String> scoped() {
+        java.util.Map<String, String> out = new java.util.LinkedHashMap<>();
+        for (Job job : active) if (job.scope != null) out.put(String.valueOf(job.id()), job.scope);
+        return out;
     }
 
     /** Server shutdown: cancel every job and release their tickets. */

@@ -116,6 +116,14 @@ public final class GmServer {
     /** The owner's method defaults ({@code config/almighty/rights/}, E2.3). */
     private final Path rightsDir;
     private static final java.util.Set<String> PAUSE_ALLOWS = java.util.Set.of("cancel", "area.release", "rule.remove", "bot.remove");
+    /**
+     * What a stopped scope's fence lets through: cleaning up (as a pause does), undo, and moving to another scope; every
+     * other call with effects acting in a stopped scope is refused 409 {@code stopped}.
+     */
+    static final java.util.Set<String> FENCE_ALLOWS = java.util.Set.of("cancel", "area.release", "rule.remove", "bot.remove", "undo",
+            "scope.open", "scope.use", "scope.pause", "scope.resume", "scope.stop", "scope.undo");
+    /** The ownership tree (gm-sessions C2): what each call makes joins its caller's current scope. */
+    private final ua.zentix.almighty.scope.Scopes scopes;
     private final Audit audit;
     private Bridge bridge;
     private Mcp mcp;
@@ -139,6 +147,23 @@ public final class GmServer {
         this.rules = new Rules(server, ua.zentix.almighty.platform.Platform.get().events(), feed, state,
                 server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("rules.json"));
         this.bots = new Bots(this);
+        // GameTest keeps the tree in memory, as the audit: a failed run never leaves a scope paused for the next.
+        this.scopes = new ua.zentix.almighty.scope.Scopes(server instanceof net.minecraft.gametest.framework.GameTestServer ? null
+                : server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("scopes.json"), System::currentTimeMillis);
+        jobs.scopes(scopes::here, scopes::ticks);
+        // A person's work scope is named for them (for-<name>); the profile cache is safe off the server thread.
+        scopes.names(id -> ua.zentix.almighty.platform.Mc.cachedName(server, id));
+        rules.scopes(scopes::paused, scopes::ticks);
+        ua.zentix.almighty.scope.ScopeHolders.register(this, scopes);
+        // Every stop is an event (gm-sessions C3/C5: the stream's stop event, from which the host interrupts the minds).
+        scopes.onStopped((path, person, by, removed) -> {
+            JsonObject d = new JsonObject();
+            d.addProperty("scope", path);
+            if (person != null) d.addProperty("person", person.toString());
+            if (by != null) d.addProperty("by", by);
+            d.add("removed", removed);
+            feed.add("scope_stop", d);
+        });
         // F9: rules made below the owner pause under lag, unless the owner's default says they run on (G3).
         rules.lagging(() -> ticks.lagging() && ua.zentix.almighty.policy.Policy.Defaults.live().lagPausesRules());
         this.reloads = new ua.zentix.almighty.act.Reloads(server, ticks::lagging, r -> feed.add("reload", r));
@@ -180,7 +205,8 @@ public final class GmServer {
         this.audit = new Audit(server instanceof net.minecraft.gametest.framework.GameTestServer ? null
                 : server.getServerDirectory().resolve("logs").resolve("almighty"),
                 GmConfig.AUDIT_DAYS.get());
-        jobs.paused(pause::paused);
+        // The owner's pause of the agent, or a pause of the job's scope (scope pause), freezes its builds and undos.
+        jobs.paused(j -> pause.paused(j.agent()) || scopes.paused(j.scope()));
         rules.paused(pause::all);
         // One agent paused: all its rules stop; pause of all keeps the owner's (rules.paused above).
         rules.agentPaused(pause::pausedAlone);
@@ -241,6 +267,12 @@ public final class GmServer {
                     // Cancelling, releasing and removing only reduce effects: allowed, so a paused agent can clean up.
                     if (!Api.readOnly(method, params) && !PAUSE_ALLOWS.contains(method) && pause.paused(caller.name())) {
                         throw new RpcException(423, "paused", "Paused by the owner (/almighty resume): only reading is allowed");
+                    }
+                },
+                (caller, method, params) -> {
+                    // A stopped scope's fence (scope stop, /gm stop): nothing more with effects acts there until it lifts.
+                    if (!Api.readOnly(method, params) && !FENCE_ALLOWS.contains(method) && scopes.fenced(caller)) {
+                        throw ua.zentix.almighty.scope.Scopes.refusal(scopes.fencedAt(scopes.acting(caller)));
                     }
                 },
                 gate),
@@ -304,7 +336,12 @@ public final class GmServer {
                     java.util.UUID player = caller.requester();
                     server.execute(() -> status.onIt(player));
                 }
-                Journal.Change c = journal.begin(caller.name(), method, caller.requester());
+                // The change acts in the caller's scope: the index names it (scope undo), and a stop of it after this
+                // moment fences what the call still does on the server thread (onMain).
+                // The stop count first: a stop between the two reads then fences this call rather than slipping past.
+                long seq = scopes.seq();
+                Journal.Change c = journal.begin(caller.name(), method, caller.requester(), scopes.acting(caller));
+                c.scopeSeq = seq;
                 // G13: a script declares no box first, so its commands meet other requests' holds one by one; the owner's
                 // and in-process work pass (as a build's override does).
                 if (method.equals("script") && caller.agent() != null && !ownersWork(caller, params)) c.guarded = true;
@@ -541,6 +578,8 @@ public final class GmServer {
         String text = d.get("text") instanceof com.google.gson.JsonPrimitive t ? t.getAsString() : "";
         String name = Mc.name(player.getGameProfile());
         long now = System.currentTimeMillis();
+        // The person spoke again after their /gm stop: its fence lifts (until minds' hosts confirm a stop was read, WP3).
+        scopes.heard(player.getUUID());
         int[] pos = {player.getBlockX(), player.getBlockY(), player.getBlockZ()};
         String input = d.get("input") instanceof com.google.gson.JsonPrimitive i ? i.getAsString() : null;
         String request = requests.message(player.getUUID(), name, agent,
@@ -745,6 +784,7 @@ public final class GmServer {
         audit.stop();
         requests.close();
         memory.close();
+        scopes.close();
         areas.releaseAll();
     }
 
@@ -782,6 +822,11 @@ public final class GmServer {
 
     public Jobs jobs() {
         return jobs;
+    }
+
+    /** The ownership tree (gm-sessions C2). */
+    public ua.zentix.almighty.scope.Scopes scopes() {
+        return scopes;
     }
 
     public Areas areas() {
@@ -1033,11 +1078,15 @@ public final class GmServer {
      * ({@code GmJournalGameTests.undoSinceRevertsAnOpenMinuteChange}).
      */
     public Journal.Change ruleChange(ua.zentix.almighty.rules.Declarative.Creator c, String rule) {
-        String key = (c.agent() == null ? "" : c.agent()) + "/" + (c.player() == null ? "" : c.player()) + "/" + rule;
+        String key = (c.agent() == null ? "" : c.agent()) + "/" + (c.player() == null ? "" : c.player()) + "/" + rule
+                + "/" + (c.scope() == null ? "" : c.scope());
         Journal.Change open = ruleChanges.get(key);
         if (open != null) return open;
+        // In the rule's scope: what its fires make (jobs, bots driven, buttons) joins it, and scope undo finds its writes.
+        long seq = scopes.seq();
         Journal.Change change = journal.begin(c.agent() == null ? ua.zentix.almighty.bridge.Caller.INTERNAL.name() : c.agent(),
-                "rule " + rule, c.player());
+                "rule " + rule, c.player(), c.scope());
+        change.scopeSeq = seq;
         // G13: a rule's commands meet other requests' holds (its creator owns what it writes); the owner's rules pass.
         change.guarded = c.agent() != null && !ruleActions.owner(c);
         ruleChanges.put(key, change);
@@ -1052,6 +1101,17 @@ public final class GmServer {
         for (var it = ruleChanges.entrySet().iterator(); it.hasNext(); ) {
             var entry = it.next();
             if (!all && now - ruleChangeOpened.get(entry.getKey()) < RULE_CHANGE_TICKS) continue;
+            entry.getValue().release();
+            ruleChangeOpened.remove(entry.getKey());
+            it.remove();
+        }
+    }
+
+    /** Close the open rule changes acting in a scope {@code in} accepts (its stop: scope undo reverts them at once). */
+    public void closeRuleChanges(java.util.function.Predicate<String> in) {
+        for (var it = ruleChanges.entrySet().iterator(); it.hasNext(); ) {
+            var entry = it.next();
+            if (!in.test(entry.getValue().scope)) continue;
             entry.getValue().release();
             ruleChangeOpened.remove(entry.getKey());
             it.remove();
@@ -1114,17 +1174,35 @@ public final class GmServer {
 
     /**
      * {@code /almighty stop [agent]} (hard rule 2, E0.9): pause that agent (or, null, every agent; kept across restarts),
-     * cancel its jobs (every agent's: all but the owner's own, {@code internal}), which closes their changes so
-     * {@code /almighty undo} can revert them, stop its bots and turn its rules off. {@code resume} lifts the pause only.
-     * Server thread.
+     * then the same scope stop for each of its roots (every agent's: all but the owner's own, {@code agent:internal}):
+     * its rules, jobs, bots and programs, prepared areas and buttons go in this tick, and the jobs' changes close so
+     * {@code /almighty undo} can revert them. {@code resume} lifts the pause only. Server thread.
      */
     public JsonObject stop(String agent) {
         JsonObject out = new JsonObject();
         // G84: a server stop still counting down is the GM's work too: the owner's stop calls it off.
         if (ua.zentix.almighty.work.Restart.cancel()) out.addProperty("restart_cancelled", true);
+        pause.pause(agent);
+        com.google.gson.JsonArray roots = new com.google.gson.JsonArray();
+        JsonObject removed = new JsonObject();
+        for (String root : scopes.roots(agent)) {
+            try {
+                // No fence kept: the pause refuses its calls, and in-flight calls of the stopped scopes are fenced anyway.
+                JsonObject r = scopes.stop(root, null, "the owner (/almighty stop)", false);
+                roots.add(root);
+                for (var e : r.getAsJsonObject("removed").entrySet()) {
+                    com.google.gson.JsonArray all = removed.has(e.getKey()) ? removed.getAsJsonArray(e.getKey()) : new com.google.gson.JsonArray();
+                    all.addAll(e.getValue().getAsJsonArray());
+                    removed.add(e.getKey(), all);
+                }
+            } catch (RpcException gone) {
+                // A root that went meanwhile has nothing to stop.
+            }
+        }
+        out.add("scopes", roots);
+        out.add("removed", removed);
+        // Bots the agent controls (handed to it by bot.control, spawned by another) stop too, as a pause stops them.
         out.addProperty("bots_stopped", pause(agent));
-        out.addProperty("jobs_cancelled", cancelJobs(agent, false));
-        out.add("rules_off", rules.turnOffAgents(agent, "stopped by the owner (/almighty stop)"));
         // E6.3: the GM's datapacks are the owner's, so only a stop of every agent turns their functions off.
         if (agent == null) out.addProperty("datapacks_disabled", dataPacks.disableAll());
         // Its rules' open changes close now, so /almighty undo reverts their work at once.
@@ -1217,6 +1295,12 @@ public final class GmServer {
         Runnable run = () -> {
             if (stopped) {
                 out.completeExceptionally(RpcException.unavailable("The server is stopping"));
+                return;
+            }
+            // A call already in flight when its scope was stopped does nothing more there (the fence, gm-sessions C2).
+            if (change != null && change.scopeSeq < scopes.seq() && !FENCE_ALLOWS.contains(change.method)
+                    && scopes.stoppedSince(change.scope, change.scopeSeq)) {
+                out.completeExceptionally(ua.zentix.almighty.scope.Scopes.refusal(change.scope));
                 return;
             }
             try {

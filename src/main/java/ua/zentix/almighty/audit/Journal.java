@@ -123,6 +123,14 @@ public final class Journal {
         public final String method;
         public final UUID requester;
         /**
+         * The scope this change's call acts in ({@code scope/Scopes}; null: none, a test's own change): its index entry
+         * and file header carry it, so {@code scope undo} finds the scope's changes, and a stop of that scope refuses
+         * what the call still tries on the server thread.
+         */
+        public final String scope;
+        /** The stop count when the change began ({@code Scopes.seq}): a stop after it fences the call (in memory only). */
+        public volatile long scopeSeq;
+        /**
          * G13: this change's commands are checked against other owners' holds before each runs (a script call's or a
          * rule's below the owner, {@code act/CommandRunner}): one whose box meets another's hold does not run, and the
          * first such refusal is kept here for the call to answer busy.
@@ -282,11 +290,12 @@ public final class Journal {
             keep = true;
         }
 
-        Change(long id, String agent, String method, UUID requester) {
+        Change(long id, String agent, String method, UUID requester, String scope) {
             this.id = id;
             this.agent = agent;
             this.method = method;
             this.requester = requester;
+            this.scope = scope;
             this.time = System.currentTimeMillis();
             this.file = dir.resolve(id + ".bin");
         }
@@ -361,7 +370,7 @@ public final class Journal {
         private void open() throws IOException {
             if (out != null) return;
             Files.createDirectories(dir);
-            out = JournalFiles.append(file, id, agent, method, requester, time);
+            out = JournalFiles.append(file, id, agent, method, requester, scope, time);
         }
 
         private int dim(String dim) throws IOException {
@@ -643,13 +652,19 @@ public final class Journal {
     }
 
     /** Open a change for a call with effects (server or bridge thread). */
-    public synchronized Change begin(String agent, String method, UUID requester) {
-        Change c = new Change(next++, agent, method, requester);
+    public Change begin(String agent, String method, UUID requester) {
+        return begin(agent, method, requester, null);
+    }
+
+    /** Open a change acting in {@code scope} (null: none), which its index entry names. */
+    public synchronized Change begin(String agent, String method, UUID requester, String scope) {
+        Change c = new Change(next++, agent, method, requester, scope);
         JsonObject e = new JsonObject();
         e.addProperty("id", c.id);
         e.addProperty("agent", agent);
         e.addProperty("method", method);
         if (requester != null) e.addProperty("requester", requester.toString());
+        if (scope != null) e.addProperty("scope", scope);
         e.addProperty("time", c.time);
         e.addProperty("open", true);
         index.put(c.id, e);

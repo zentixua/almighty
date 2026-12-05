@@ -52,6 +52,13 @@ public abstract class Job {
     private java.util.UUID requester;
     /** The worker the submitting client named ({@code X-Almighty-Worker}), or null. */
     private String worker;
+    /** The scope it joined ({@code scope/Scopes}): its call's, or its rule's; null when submitted outside any. */
+    String scope;
+
+    /** The scope the job joined, or null. */
+    public String scope() {
+        return scope;
+    }
 
     protected Job(String kind) {
         this.kind = kind;
@@ -181,6 +188,7 @@ public abstract class Job {
         out.addProperty("id", id);
         out.addProperty("kind", kind);
         out.addProperty("agent", agent);
+        if (scope != null) out.addProperty("scope", scope);
         if (change != null) out.addProperty("change", change.id);
         String why = change != null ? change.partial() : partial;
         // Not "undo": a build's description uses that key for its own job undo.
